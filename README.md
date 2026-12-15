@@ -32,7 +32,7 @@ npm run check
 npm pack
 ```
 
-The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The package stays private. There is no registry release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations.
+The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The package stays private. There is no registry release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below.
 
 | Entry point | Use |
 | --- | --- |
@@ -52,7 +52,7 @@ const { server } = createHost(game, {
 server.listen(3177, "127.0.0.1");
 ```
 
-Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](test/consumer/game.ts) for bot, replay and private view examples.
+Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](test/consumer/main.ts) for bot, replay and private view examples.
 
 ## Agent workflow
 

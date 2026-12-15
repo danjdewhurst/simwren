@@ -32,7 +32,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     join(directory, "package.json"),
     JSON.stringify({ name: "consumer", private: true, type: "module" }),
   );
-  copyFileSync("test/consumer/game.ts", join(directory, "game.ts"));
+  for (const name of ["game.ts", "main.ts"]) copyFileSync(join("test/consumer", name), join(directory, name));
   // Resolve all dependencies from npm ci, including when the runner has no registry cache.
   npm(
     directory,
@@ -44,6 +44,8 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     process.execPath,
     [
       resolve("node_modules/typescript/bin/tsc"),
+      "--ignoreConfig",
+      "--rewriteRelativeImportExtensions",
       "--module",
       "NodeNext",
       "--target",
@@ -53,9 +55,9 @@ test("a separate game compiles and runs against only the private SDK tarball", t
       "node",
       "--skipLibCheck",
       "false",
-      "game.ts",
+      "main.ts",
     ],
     { ...options, cwd: directory },
   );
-  execFileSync(process.execPath, ["game.js"], { ...options, cwd: directory });
+  execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
 });
