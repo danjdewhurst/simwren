@@ -18,7 +18,7 @@ If capture fails, the host reports the failure on stderr and play continues. The
 
 ## Use a temporary directory
 
-Use a trusted parent directory. The capture directory must be a real directory owned by the current user with no group or other permissions on Unix. If cleanup fails after publication, the final file remains valid. Remove leftover `.capture-*` directories after you stop the host.
+Use one host per capture directory. Two concurrent hosts can exceed the file limit. Use a trusted parent directory. The capture directory must be a real directory owned by the current user with no group or other permissions on Unix. If cleanup fails after publication, the final file remains valid. Remove leftover `.capture-*` directories after you stop the host.
 
 Pass an existing temporary directory or a path under it to the same [capture factory](../examples/seed-dash/capture.ts) as the demo.
 

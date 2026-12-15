@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -237,6 +238,10 @@ test("capture refuses a linked directory or an exhausted file limit", t => {
     const link = join(root, "link");
     symlinkSync(directory, link, "dir");
     assert.throws(() => createCapture(link)(game.initial()).finish(), /directory/);
+    assert.throws(() => createCapture(link + "/")(game.initial()).finish(), /directory/);
+    chmodSync(directory, 0o755);
+    assert.throws(() => createCapture(directory)(game.initial()).finish(), /directory/);
+    chmodSync(directory, 0o700);
     assert.deepEqual(readdirSync(directory), []);
   }
   for (let i = 0; i < 100; i++) writeFileSync(join(directory, `seed-dash-${i}.json`), "");
