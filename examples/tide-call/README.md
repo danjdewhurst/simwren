@@ -4,6 +4,23 @@ Two players share a deck of cards numbered 1 to 15. Each player gets five differ
 
 Choose one card in secret each round. The higher card wins on the flood (rounds 1, 3 and 5). The lower card wins on the ebb (rounds 2 and 4). Save a good card for later or spend it now. The server reveals both cards together, removes them from the hands and awards one point. There are no ties because each card appears once. The player with more points after round five wins.
 
+## Local WebSocket host
+
+Use Node.js 24 or 26. Run these commands from the repository root.
+
+```sh
+npm ci
+npm run start:tide-call
+```
+
+The host listens on the loopback interface on port 3178. Set `PORT` to change it. Connect two WebSocket clients to `/play` on that port. The host has no browser page yet. Seed Dash still uses `npm start` and defaults to port 3177.
+
+Each client receives JSON snapshots with `{ slot, connected, state }`. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed for each deal. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, disconnect one client and reconnect it.
+
+Send one object from `state.actions` as a JSON text message. Each snapshot contains only that slot's view. Tide Call ignores `SIMWREN_CAPTURE`. The host never serves a trace or the full deal.
+
+Run `npm test` to build the demo assets and test both hosts. The [host tests](../../test/hosts.test.ts) use real WebSocket clients on temporary ports.
+
 ## Player contract
 
 Each slot sees its own sorted hand, pending card and legal actions. Both slots see the deal ID, current round and tide, scores, last reveal and match winner. Scores and revealed cards use slot order, starting at 0. The last reveal stays visible through the next choice. The round stays at 5 after the final reveal.
