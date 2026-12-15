@@ -1,0 +1,32 @@
+# Build a two-player game with Simwren
+
+Use Node 24 or later. Start with the private package installed in a trusted SDK directory. From there, choose an unused game directory and keep the SDK in place. Use these commands in a shell that stops on errors.
+
+```sh
+set -e
+./node_modules/.bin/simwren create ../game --json
+cd ../game
+npm install
+npm run --silent check
+```
+
+## Change the game
+
+- In `game.ts`, declare JSON-compatible state and inputs. Use `Game<State, Move>` for shared state or `PrivateGame<State, Move, View>` for a per-slot view. Only the view reaches that player and their bot. Never put private choices in another player's view.
+- Define a repeatable `initial()`. Check each input's shape with `accepts`. Check the slot, turn and stale moves with `legal`. Each server step receives one input per slot or `null`. Only the latest accepted command per slot enters the next tick. Return fresh state. Keep clocks, I/O and unseeded randomness outside the rules.
+- In `simwren.ts`, set a new game ID, rules revision, one bot per slot, `done` and a tick budget. Return a small public result from `report`. Keep a deterministic setup for bots and replay. The live room assigns slots and starts fresh after a join or departure. The starter uses a separate live match ID.
+- In `client.ts`, render snapshots from `connect`. Each snapshot has `slot`, `connected` and `state`. Send choices to the server. Treat every client as untrusted. Keep the runtime browser code in this file. Use type-only imports from the rules. Edit `index.html` for markup and styles. You can use Canvas, HTML or both.
+
+## Prove the result
+
+```sh
+npm run --silent check
+./node_modules/.bin/simwren playtest --record proof.json --json
+./node_modules/.bin/simwren replay proof.json --json
+./node_modules/.bin/simwren inspect proof.json --tick 1 --json
+npm run --silent dev -- --port 0 --json
+```
+
+Use a new file for each recording. Inspect tick 0 for the initial state. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. Stop with Ctrl+C and restart after edits.
+
+For an initial player image, install `playwright-core` in the game, set `CHROME_PATH` to a local Chromium executable and run `./node_modules/.bin/simwren screenshot first.png --json`. Keep private traces and screenshots out of commits. The commands execute trusted project code with your permissions.

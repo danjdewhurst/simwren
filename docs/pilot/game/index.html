@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Beacon Link</title>
+  <link rel="icon" href="data:,">
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #081c28; color: #fff2d1; font: 1rem/1.4 system-ui; }
+    main { max-width: 36rem; padding: clamp(1rem,4vh,3rem) 1rem 1rem; margin: auto; text-align: center; }
+    h1 { margin: 0; font: 500 clamp(2.6rem,11vw,4rem)/1 Georgia,serif; letter-spacing: -.035em; }
+    p { margin: .65rem 0; }
+    .sky { width: 100%; display: block; margin-top: 1rem; border-radius: 16px 16px 0 0; }
+    .lantern { fill: #346271; stroke: #0b2432; stroke-width: 3; }
+    .lit { fill: #fff2a2; stroke: #ffc264; filter: drop-shadow(0 0 10px #ffa429); }
+    .log { display: flex; justify-content: space-between; padding: .7rem; background: #102f3e;
+      border-radius: 0 0 16px 16px; color: #bfe1e6; font-size: .9rem; }
+    .log b { color: #ffda8c; }
+    .pair { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; margin: 1rem 0; }
+    section { background: #122f40; color: #cee6e9; border: 2px solid #295263; padding: .7rem .15rem;
+      border-radius: 12px; font-size: .9rem; }
+    section.mine { background: #173d46; border-color: #7de4d2; color: #b8f7ea; }
+    section strong { display: block; text-transform: capitalize; color: #fff4d9; font: bold 1.8rem/1.4 Georgia, serif; }
+    #status { font-weight: 600; color: #ffda8c; }
+    nav { position: relative; isolation: isolate; margin: 1rem auto; display: grid;
+      grid-template: ". north ." "west star east" ". south ." / 1fr 1fr 1fr; gap: .35rem; max-width: 20rem; }
+    nav::before { content: ""; width: 59%; aspect-ratio: 1; position: absolute; left: 50%; top: 50%;
+      transform: translate(-50%, -50%); border-radius: 50%; border: 1px dashed #487382; z-index: -1; }
+    #north { grid-area: north; } #south { grid-area: south; } #east { grid-area: east; } #west { grid-area: west; }
+    nav svg { grid-area: star; width: 3.5rem; justify-self: center; align-self: center; }
+    button { padding: .75rem 0; background: #94ebdc; color: #08232b; border: 2px solid transparent;
+      border-radius: 14px; font: bold 1.05rem/1.35 system-ui; cursor: pointer; touch-action: manipulation; }
+    button:disabled { color: #bdd1d9; background: #224051; cursor: default; }
+    button[aria-pressed=true] { background: #ffd18a; border-color: white; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    @media (hover:hover) { button:enabled:hover { filter: brightness(1.15); } }
+    footer { margin-top: 1.5rem; color: #b0ccd4; font-size: .9rem; }
+    @media (max-height: 730px) {
+      main { padding-top: .65rem; } h1 { font-size: 2.4rem; }
+      .sky { max-height: 90px; } nav, .pair { margin: .6rem auto; }
+      section { padding: .3rem 0; } footer { margin-top: .5rem; }
+    }
+  </style>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Beacon Link</h1>
+    <p>Match both targets to light a beacon.<br>Light all three together to win.</p>
+    <svg class="sky" viewBox="0 0 540 135" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="dusk" x2="0" y2="1">
+          <stop stop-color="#1f4056"/><stop offset="1" stop-color="#e89c78"/>
+        </linearGradient>
+        <g id="tower">
+          <path d="M-14 0L-9 -45H9L14 0Z" fill="#ffe8bc"/>
+          <path d="M-11 -23L11 -31L10 -40L-10 -33Z" fill="#ce5946"/>
+          <path d="M-15 -43H15M-13 -62L0 -72L13 -62Z" stroke="#0b2432" stroke-width="4" fill="#0b2432"/>
+          <path d="M-36 0L-18 -10L20 -10L36 0ZM-4 -10V-21H4V-10" fill="#102f3e"/>
+        </g>
+      </defs>
+      <path fill="url(#dusk)" d="M0 0H540V100H0Z"/>
+      <circle cx="414" cy="42" r="24" fill="#ffdb9b"/>
+      <path d="M28 31h3m129-13h3m33 30h3m148-29h3m-10 35h3m165-27h3" stroke="#ffe7bf" stroke-width="3"/>
+      <path d="M0 64L42 74L86 70L198 98L377 92L490 64L540 60V110H0Z" fill="#265467"/>
+      <path d="M0 92H540V135H0Z" fill="#174355"/>
+      <path d="M28 103h40m67 16h53m63-10h77m28 15h74m32-22h51m-325-3h42m134 7h49m-362 21h55" stroke="#4b9095" stroke-width="3"/>
+      <use href="#tower" x="100" y="112"/><use href="#tower" x="270" y="96"/><use href="#tower" x="440" y="112"/>
+      <rect class="lantern" x="90" y="50" width="20" height="17"/>
+      <rect class="lantern" x="260" y="34" width="20" height="17"/>
+      <rect class="lantern" x="430" y="50" width="20" height="17"/>
+    </svg>
+    <div class="log">
+      <span>Keeper <b id="slot" data-testid="slot">–</b></span>
+      <span><b id="score" data-testid="score">0</b> / 3 lit</span>
+      <span id="phase" data-testid="phase">waiting</span>
+    </div>
+    <div class="pair">
+      <section id="keeper0"><span id="shore0">West shore</span><strong id="target0">—</strong><span id="choice0">Set: —</span></section>
+      <section id="keeper1"><span id="shore1">East shore</span><strong id="target1">—</strong><span id="choice1">Set: —</span></section>
+    </div>
+    <p id="status" role="status">Join the room…</p>
+    <nav aria-label="Compass">
+      <button id="north" data-testid="north" disabled>North</button>
+      <button id="west" data-testid="west" disabled>West</button>
+      <svg aria-hidden="true" viewBox="0 0 60 60">
+        <path d="M30 0L37 23L60 30L37 37L30 60L23 37L0 30L23 23Z" fill="#ffda8c"/>
+        <path d="M30 30L30 0L37 23L30 30L60 30L37 37L30 30V60L23 37L30 30H0L23 23Z" fill="#bc7950"/>
+      </svg>
+      <button id="east" data-testid="east" disabled>East</button>
+      <button id="south" data-testid="south" disabled>South</button>
+    </nav>
+    <footer>Tap your target direction or press N, E, S or W.<br>Use the arrow keys or tap again to change it.</footer>
+  </main>
+</body>
+</html>

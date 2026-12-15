@@ -6,6 +6,8 @@ Read the [architecture guide](ARCHITECTURE.md) for the simulation, server and CL
 
 See [Contributing](CONTRIBUTING.md) for engineering standards, API principles and the definition of done. The [test strategy](docs/testing.md) covers automated checks and browser verification.
 
+To create your own game, use the [agent guide](docs/agent-guide.md). The [Beacon Link pilot](docs/pilot/README.md) includes the brief, implementation and independent checks.
+
 ## Try Seed Dash
 
 Use Node.js 24 or later and npm. From the repository root, run:
