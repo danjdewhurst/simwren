@@ -89,7 +89,7 @@ Use a trusted game. The command runs the same compiler and project as `dev`, sta
 Install Playwright Core in the game directory and point `CHROME_PATH` at an existing Chrome or Chromium executable. This dependency is optional. The command does not download a browser. If you already installed Playwright's matching Chromium, you can omit `CHROME_PATH`.
 
 ```sh
-npm install --save-dev playwright-core@^1.60
+npm install --save-dev playwright-core@^1.66
 export CHROME_PATH=/path/to/chrome
 ./node_modules/.bin/simwren screenshot first.png --width 390 --height 844 --json
 ```
@@ -97,3 +97,7 @@ export CHROME_PATH=/path/to/chrome
 The default viewport is 1280 × 720 CSS pixels. Both dimensions must be whole numbers from 240 through 2560. A successful command exits 0 with `ok`, `file`, `width` and `height`. Choose a new path with a `.png` extension in an existing private directory on a file system that supports hard links. Output uses mode 0600 on Unix.
 
 Usage errors exit 2. Build, project, browser, render and file errors exit 1. See `reason` and `nextStep` in the JSON result. Allow 10 seconds for Chromium startup and 12 seconds for the page, its first WebSocket snapshot, fonts and capture. These limits do not sandbox or limit execution time for trusted project code. The browser blocks off-origin page requests and other WebSockets. Use local assets. A screenshot does not test a second player or prove that your controls work.
+
+Capture uses a separate Node worker for the host. It admits one room connection and delivers just the first snapshot. The SDK connection emits a `simwren:draw` event on the window when your first draw callback completes. Return a promise if you need to decode assets or defer the draw. For a custom connection, dispatch `window.dispatchEvent(new Event("simwren:draw"))` after the first complete draw. Do not wait for a second player or another tick. The CLI waits for the event, fonts and a paint. Client-side clocks and animations can still change the image.
+
+The starter ignores `first.png` and the `.screenshots/` directory. Choose a private location for other names.

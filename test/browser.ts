@@ -1,4 +1,5 @@
-import { spawnSync, execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
 import { existsSync, writeFileSync, readFileSync, rmSync, statSync, mkdtempSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
@@ -29,7 +30,10 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
       page.on("console", msg => {
         if (msg.type() === "error") errors.push(msg.location().url + " " + msg.text());
       });
-      await page.goto(url);
+      const solo = page
+        .waitForEvent("websocket")
+        .then(peer => peer.waitForEvent("framereceived", { timeout: 5000 }));
+      await Promise.all([page.goto(url), solo]);
       assert.equal(page.url(), url);
       return page;
     }
@@ -155,24 +159,32 @@ async function starter(browser: Browser) {
       ],
       { ...flags, cwd },
     );
-    const screenshot = (status: number, ...args: string[]) => {
-      const child = spawnSync(join(cwd, "node_modules/.bin/simwren"), ["screenshot", ...args, "--json"], {
-        ...flags,
+    const screenshot = async (status: number, ...args: string[]) => {
+      const child = spawn(join(cwd, "node_modules/.bin/simwren"), ["screenshot", ...args, "--json"], {
         cwd,
+        timeout: 45000,
       });
-      assert.ifError(child.error);
-      assert.equal(child.status, status, child.stderr);
-      return JSON.parse(child.stdout);
+      let stdout = "",
+        stderr = "";
+      child.stdout.on("data", chunk => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", chunk => {
+        stderr += chunk;
+      });
+      const [code] = await once(child, "close");
+      assert.equal(code, status, stderr);
+      return JSON.parse(stdout);
     };
     const file = join(cwd, "one.png");
-    const result = screenshot(0, file, "--width", "390", "--height", "844");
+    const result = await screenshot(0, file, "--width", "390", "--height", "844");
     assert.deepEqual(result, { ok: true, file, width: 390, height: 844 });
     const png = readFileSync(file);
     assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
     assert.equal(png.readUInt32BE(16), 390);
     assert.equal(png.readUInt32BE(20), 844);
     if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
-    assert.equal(screenshot(1, file).code, "write");
+    assert.equal((await screenshot(1, file)).code, "write");
     assert.deepEqual(readFileSync(file), png);
     const { default: project } = await import(pathToFileURL(join(cwd, "simwren.ts")).href);
     const host = project.createHost({
@@ -181,13 +193,88 @@ async function starter(browser: Browser) {
       "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
     await smoke(browser, host, lastLight);
+    // A slow first draw must win over the blank page and subsequent fast ticks.
     const html = join(cwd, "index.html");
+    const bare =
+      '<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script><script type="module" src="/client.js"></script><body></body>';
+    writeFileSync(html, bare);
+    const client = join(cwd, "client.ts");
     writeFileSync(
-      html,
-      readFileSync(html, "utf8") + '<script>fetch("https://example.invalid/").catch(()=>{});</script>',
+      client,
+      `import {connect} from "simwren/client";
+    let draws=0;
+    connect(async()=>{
+      draws++;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      document.body.style.background=draws===1?"#154a78":"red";
+    },()=>{});`,
     );
+    const slow = join(cwd, "slow.PNG");
+    await screenshot(0, slow);
+    const viewer = await browser.newPage();
+    try {
+      const pixel = await viewer.evaluate(async src => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx?.drawImage(image, 0, 0);
+        return Array.from(ctx?.getImageData(0, 0, 1, 1).data ?? []);
+      }, "data:image/png;base64," + readFileSync(slow).toString("base64"));
+      assert.deepEqual(pixel, [21, 74, 120, 255]);
+    } finally {
+      await viewer.close();
+    }
+
+    // A failed DNS lookup would also cause a console error. Prove neither
+    // HTTP nor WebSocket traffic reaches another server in the first place.
+    let hits = 0;
+    const other = createServer((_, response) => {
+      hits++;
+      response.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("ok");
+    });
+    other.on("upgrade", (_, socket) => {
+      hits++;
+      socket.destroy();
+    });
+    other.listen(0, "127.0.0.1");
     const blocked = join(cwd, "blocked.png");
-    assert.equal(screenshot(1, blocked).code, "screenshot");
+    try {
+      await once(other, "listening", { signal: AbortSignal.timeout(5000) });
+      const address = other.address();
+      assert(address && typeof address === "object");
+      const target = "127.0.0.1:" + address.port;
+      writeFileSync(
+        html,
+        bare +
+          '<script>fetch("http://' +
+          target +
+          '/").catch(()=>{});new WebSocket("ws://' +
+          target +
+          '/play");</script>',
+      );
+      assert.equal((await screenshot(1, blocked)).code, "screenshot");
+      assert.equal(hits, 0);
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+    writeFileSync(html, bare);
+    writeFileSync(
+      client,
+      'import {connect} from "simwren/client"; const room=connect(()=>room.close(),()=>{});',
+    );
+    assert.equal((await screenshot(1, blocked)).code, "screenshot");
+    writeFileSync(client, 'import {connect} from "simwren/client";connect(()=>{},()=>{});');
+    const rules = join(cwd, "game.ts");
+    writeFileSync(
+      rules,
+      readFileSync(rules, "utf8").replace(
+        "step(state, inputs) {",
+        'step(state, inputs) { if (state.step===0) throw new Error("bad game");',
+      ),
+    );
+    assert.equal((await screenshot(1, blocked)).code, "screenshot");
     assert(!existsSync(blocked));
   } finally {
     rmSync(root, { recursive: true, force: true });

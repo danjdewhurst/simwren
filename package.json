@@ -85,6 +85,8 @@
     "dist/src/cli/commands.d.ts",
     "dist/src/cli/create.js",
     "dist/src/cli/create.d.ts",
+    "dist/src/cli/screenshot-host.js",
+    "dist/src/cli/screenshot-host.d.ts",
     "dist/src/cli/screenshot.js",
     "dist/src/cli/screenshot.d.ts",
     "dist/src/cli/project.js",
