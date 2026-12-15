@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { Game, PrivateGame } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
@@ -29,7 +29,8 @@ export function runHost(
   defaultPort: number,
 ) {
   // Early Node 24 releases lack import.meta.main.
-  if (!(entry.main ?? entry.filename === process.argv[1])) return;
+  const main = process.argv[1];
+  if (!(entry.main ?? (main && existsSync(main) && entry.filename === realpathSync(main)))) return;
   const { server } = create();
   server.listen(Number(process.env.PORT ?? defaultPort), "127.0.0.1", () => {
     const address = server.address();
