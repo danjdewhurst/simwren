@@ -164,6 +164,7 @@ test("bot matches finish all rounds and replay every step from a private trace",
     const { summary, trace } = runTideCallMatch(seed);
     assert.equal(summary.ok, true);
     assert.equal(summary.ticks, 5);
+    assert.equal(summary.winner, summary.scores[0] >= 3 ? 0 : 1);
     assert.deepEqual(trace, runTideCallMatch(seed).trace);
     const copy = JSON.parse(JSON.stringify(trace));
     const replay = replayTrace(rules, copy, rulesRevision);
