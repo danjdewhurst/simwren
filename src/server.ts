@@ -74,6 +74,7 @@ export function attachRoom<State, Input, View = State>(
       } catch {
         return;
       }
+      if (input === null) return;
       if (game.normalizeInput) {
         if (!game.accepts(input)) return;
         input = game.normalizeInput(input);

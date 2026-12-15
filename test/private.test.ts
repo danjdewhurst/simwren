@@ -3,7 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
 import { WebSocket } from "ws";
-import { type PrivateGame, simulate } from "../src/game.ts";
+import { type Game, type Rules, type PrivateGame, simulate } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { runBots } from "../src/testing/runner.ts";
@@ -11,6 +11,10 @@ import { createTraceRecorder } from "../src/testing/trace.ts";
 
 type State = { secret: string; hands: number[]; turn: number; played: readonly (number | null)[] };
 type View = { mine: number; turn: number } | null;
+
+// Erasing the view type must not let callers register a bot that expects full state.
+type AssertFalse<T extends false> = T;
+export type RulesNeedNarrowing = AssertFalse<Rules<State, number> extends Game<State, number> ? true : false>;
 
 // The next legal command changes each turn. A null view hides everything after the first turn.
 const game: PrivateGame<State, number, View> = {
@@ -97,7 +101,9 @@ test("all headless paths reject structurally valid wrong-slot and late commands 
   }
 });
 
-test("a sparse frame cannot skip the simulation predicate", () => {
+test("sparse frames and objects with numeric keys cannot bypass validation", () => {
+  const object = JSON.parse('{"0":17,"1":null,"length":2}');
+  assert.throws(() => simulate(game, [object]), /Invalid input/);
   assert.throws(() => simulate(game, [Array(2)]), /slot 0/);
 });
 
@@ -110,7 +116,13 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   t.mock.timers.enable({ apis: ["setInterval"] });
   const server = createServer();
   const captures: State[] = [];
-  const sockets = attachRoom(server, game, () => ({
+  const permissive: PrivateGame<State, number | null, View> = {
+    ...game,
+    accepts: (value): value is number | null => value === null || game.accepts(value),
+    normalizeInput: input => (input === 99 ? null : input),
+    legal: (state, slot, input) => input === null || (state.turn === 1 && input === state.hands[slot]),
+  };
+  const sockets = attachRoom(server, permissive, () => ({
     record: (_, state) => captures.push(state),
     finish() {},
   }));
@@ -138,6 +150,8 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   for (let i = 0; i < 2; i++) {
     a.send("17");
     a.send("23");
+    a.send("null");
+    a.send("99");
     b.send("17");
     const flushed = [once(a, "pong"), once(b, "pong")];
     a.ping();

@@ -3,6 +3,8 @@ export interface Rules<State, Input> {
   readonly slots: number;
   readonly tickMs: number;
   initial(): State;
+  /** A generic rules reference does not determine what a player can observe. */
+  view?(state: State, slot: number): unknown;
   accepts(value: unknown): value is Input;
   /** Optional canonical form for a validated network command, before queueing and capture. */
   normalizeInput?(input: Input): Input;
@@ -43,7 +45,7 @@ export function acceptsCommand<State, Input>(
   slot: number,
   input: unknown,
 ): input is Input {
-  return game.accepts(input) && (!game.legal || game.legal(state, slot, input));
+  return input !== null && game.accepts(input) && (!game.legal || game.legal(state, slot, input));
 }
 
 export function simulate<State, Input>(
@@ -52,10 +54,10 @@ export function simulate<State, Input>(
 ): State {
   let state = game.initial();
   for (const inputs of frames) {
-    if (inputs.length !== game.slots) throw new Error("Invalid input frame width");
+    if (!Array.isArray(inputs) || inputs.length !== game.slots) throw new Error("Invalid input frame width");
     for (let slot = 0; slot < game.slots; slot++) {
       const input = inputs[slot];
-      if (input !== null && !acceptsCommand(game, state, slot, input)) {
+      if (!Object.hasOwn(inputs, slot) || (input !== null && !acceptsCommand(game, state, slot, input))) {
         throw new Error(`Invalid input frame at slot ${slot}`);
       }
     }
