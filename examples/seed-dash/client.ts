@@ -1,5 +1,6 @@
+import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { columns, rows, type Field } from "./game.ts";
+import { columns, rows, type Field, type Point } from "./game.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Seed Dash requires ${name}`);
@@ -9,7 +10,6 @@ function required<T>(value: T | null, name: string): T {
 const board = required(document.querySelector("canvas"), "a canvas");
 const ctx = required(board.getContext("2d"), "a 2D context");
 const status = required(document.querySelector("#status"), "#status");
-const socket = new WebSocket(new URL("/play", location.href));
 const names = ["Coral", "Sky"];
 const tile = board.width / columns;
 
@@ -70,18 +70,14 @@ function draw({ slot, connected, state }: Snapshot<Field>) {
   if (status.textContent !== message) status.textContent = message;
 }
 
-socket.onmessage = event => draw(JSON.parse(event.data));
-socket.onclose = event => {
+const room = connect<Field, Point>(draw, reason => {
   status.textContent =
-    event.code === 4001 ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
-};
+    reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
+});
 board.onpointerdown = event => {
-  if (socket.readyState !== WebSocket.OPEN) return;
   const box = board.getBoundingClientRect();
-  socket.send(
-    JSON.stringify({
-      x: Math.floor(((event.clientX - box.left) * columns) / box.width),
-      y: Math.floor(((event.clientY - box.top) * rows) / box.height),
-    }),
-  );
+  room.send({
+    x: Math.floor(((event.clientX - box.left) * columns) / box.width),
+    y: Math.floor(((event.clientY - box.top) * rows) / box.height),
+  });
 };
