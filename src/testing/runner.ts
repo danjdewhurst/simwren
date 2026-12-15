@@ -1,8 +1,8 @@
-import type { Game } from "../game.ts";
+import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
 
-interface BotMatch<State, Input> {
+interface BotMatch<State, Input, View> {
   /** One bot per slot. Tick 1 chooses the first frame. Null means no new command. */
-  bots: readonly ((state: State, tick: number) => Input | null)[];
+  bots: readonly ((view: View, tick: number) => Input | null)[];
   /** Maximum number of steps. Zero only checks the initial state. */
   maxTicks: number;
   done: (state: State) => boolean;
@@ -20,7 +20,15 @@ type RunResult<State> = { state: State; ticks: number } & (
 /** ticks counts completed steps. A rejected frame fails at the next tick without advancing the game. */
 export function runBots<State, Input>(
   game: Game<State, Input>,
-  match: BotMatch<State, Input>,
+  match: BotMatch<State, Input, State>,
+): RunResult<State>;
+export function runBots<State, Input, View>(
+  game: PrivateGame<State, Input, View>,
+  match: BotMatch<State, Input, NoInfer<View>>,
+): RunResult<State>;
+export function runBots<State, Input, View>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  match: BotMatch<State, Input, State | View>,
 ): RunResult<State> {
   const { maxTicks } = match;
   let state = game.initial();
@@ -63,8 +71,10 @@ export function runBots<State, Input>(
     }
 
     const tick = ticks + 1;
-    const inputs = bots.map(bot => bot(state, tick));
-    const slot = inputs.findIndex(input => input !== null && !game.accepts(input));
+    const inputs = bots.map((bot, slot) => bot(playerView(game, state, slot), tick));
+    const slot = inputs.findIndex(
+      (input, index) => input !== null && !acceptsCommand(game, state, index, input),
+    );
     if (slot !== -1) {
       return {
         ok: false,

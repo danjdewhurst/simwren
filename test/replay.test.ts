@@ -8,13 +8,13 @@ function state(tick: number, left: number, right: number) {
   return { tick, players: [{ score: left }, { score: right }] };
 }
 
-const game: Game<ReturnType<typeof state>, number> = {
+const game = {
   slots: 2,
   tickMs: 1,
   initial: () => state(0, 0, 0),
   accepts: (value): value is number => typeof value === "number" && Number.isInteger(value),
   step: (previous, inputs) => state(1 - previous.tick, inputs[0] ?? 0, inputs[1] ?? 0),
-};
+} satisfies Game<ReturnType<typeof state>, number>;
 
 const trace = {
   version: 1,
@@ -93,7 +93,11 @@ test("the first difference uses lexical keys and numeric array indices within a 
   const scores = Array.from({ length: 11 }, (_, index) => index);
   const recorded = { z: true, scores };
   const current = { scores: scores.with(10, 99).with(2, 55), z: false };
-  const changed = { ...game, initial: () => current, step: () => assert.fail("unexpected step") };
+  const changed = {
+    ...game,
+    initial: () => current,
+    step: () => assert.fail("unexpected step"),
+  };
   const result = replayTrace(changed, { ...trace, initialState: recorded }, "r2");
   assert(!result.ok && result.code === "initial");
   assert.equal(result.path, "$.scores[2]");

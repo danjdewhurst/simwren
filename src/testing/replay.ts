@@ -1,4 +1,4 @@
-import type { Game } from "../game.ts";
+import { acceptsCommand, type Rules } from "../game.ts";
 import { TraceValidationError, validateJson, validateTrace } from "./trace.ts";
 
 function validateResult(state: unknown, tick: number) {
@@ -78,7 +78,7 @@ function firstDifference(expected: unknown, actual: unknown, path = "$"): Differ
  * if (!result.ok) inspectTick(trace, result.tick);
  */
 export function replayTrace<State, Input>(
-  game: Game<State, Input>,
+  game: Rules<State, Input>,
   trace: unknown,
   rulesRevision: string,
 ): ReplayResult {
@@ -108,7 +108,7 @@ export function replayTrace<State, Input>(
     const frame: (Input | null)[] = [];
     for (let slot = 0; slot < inputs.length; slot++) {
       const command = inputs[slot];
-      if (command !== null && !game.accepts(command)) {
+      if (command !== null && !acceptsCommand(game, state, slot, command)) {
         return {
           ok: false,
           code: "input",

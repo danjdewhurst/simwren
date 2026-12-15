@@ -1,6 +1,6 @@
 import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import type { Game, Snapshot } from "./game.ts";
+import { acceptsCommand, type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
 
 interface RoomCapture<State, Input> {
   record(inputs: readonly (Input | null)[], state: State): void;
@@ -12,9 +12,9 @@ interface RoomCapture<State, Input> {
  * Hooks run synchronously and must leave the game's inputs and states unchanged.
  * A failed record discards the capture without calling finish.
  */
-export function attachRoom<State, Input>(
+export function attachRoom<State, Input, View = State>(
   server: Server,
-  game: Game<State, Input>,
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
   startCapture?: (initialState: State) => RoomCapture<State, Input>,
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
@@ -27,7 +27,7 @@ export function attachRoom<State, Input>(
     const connected = players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
-      const snapshot: Snapshot<State> = { slot, connected, state };
+      const snapshot: Snapshot<State | View> = { slot, connected, state: playerView(game, state, slot) };
       player.send(JSON.stringify(snapshot));
     });
   }
@@ -74,12 +74,11 @@ export function attachRoom<State, Input>(
       } catch {
         return;
       }
-      if (!game.accepts(input)) return;
       if (game.normalizeInput) {
-        input = game.normalizeInput(input);
         if (!game.accepts(input)) return;
+        input = game.normalizeInput(input);
       }
-      pending[slot] = input;
+      if (acceptsCommand(game, state, slot, input)) pending[slot] = input;
     });
     socket.on("close", () => {
       players[slot] = null;
