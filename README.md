@@ -73,6 +73,6 @@ A game supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state
 
 ## Scope
 
-This local prototype has a single in-memory room. Each client sees the entire field. Public deployment, private player state, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. The bot replay checks the simulation only. It does not capture live network sessions.
+This local prototype has a single in-memory room. Each client sees the entire field. Public deployment, private player state, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
 See [reference projects](docs/references.md) for upstream designs, exact revisions and licence links. Simwren has no release licence yet.
