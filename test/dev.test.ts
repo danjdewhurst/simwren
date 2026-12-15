@@ -93,7 +93,12 @@ test("check and dev refuse stale builds and keep compiler output off stdout", t 
   const { run, write, file } = fixture(t);
   mkdirSync(file("dist"));
   write("dist/client.js", "stale");
-  write("tsconfig.json", JSON.stringify({ compilerOptions: { ...config.compilerOptions, strict: false } }));
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      compilerOptions: { ...config.compilerOptions, strict: false, noImplicitAny: false, noCheck: true },
+    }),
+  );
   write("client.ts", "export function fail(x) { return x; }");
   for (const command of [["check"], ["dev", "--port", "0"]]) {
     const { result, stderr } = run(command, 1);

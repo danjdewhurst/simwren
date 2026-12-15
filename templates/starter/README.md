@@ -6,7 +6,7 @@ Use Node.js 24 or later and npm. Keep the built Simwren package at the local `fi
 
 ```sh
 npm install
-npm run build
+npm run --silent check
 npm run --silent playtest -- --record match.json
 ./node_modules/.bin/simwren replay match.json --json
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
@@ -14,17 +14,6 @@ npm run --silent playtest -- --record match.json
 
 Use a new trace name each time. Keep traces private. Change the state, moves and rules in `game.ts`. Change the game ID, rules revision, bots and tick limit in `simwren.ts`. The server assigns slots 0 and 1. Each move carries the current match ID and step. The step advances across rematches. The live host assigns a new ID when the players change. Bots use a fixed ID so traces replay offline.
 
-Edit the controls and display in `client.ts` and the page and styles in `index.html`. Rebuild and restart the host after edits. For a local match, run this from the project directory and open the root page on port 3179 in two tabs. Each join or departure resets the match.
+Edit the controls and display in `client.ts` and the page and styles in `index.html`. Run `npm run dev` from this directory for a local match. Open the root page on port 3177 in two tabs. Each join or departure resets the match. Press Ctrl+C and restart after edits.
 
-```sh
-node --input-type=module <<'EOF'
-import { fileURLToPath } from "node:url";
-import project from "./simwren.ts";
-const { server } = project.createHost({
-  "/": ["text/html", "index.html"],
-  "/client.js": ["text/javascript", "dist/client.js"],
-  "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
-});
-server.listen(3179, "127.0.0.1");
-EOF
-```
+Use `npm run --silent dev -- --port 0 --json` to choose a free port and print one JSON readiness line. Both `dev` and `check` compile the project and load its code with your permissions. Use trusted code only. Keep all browser code in `client.ts` and inline styles in `index.html`. The host serves only the page, the compiled client and the shared connection module.

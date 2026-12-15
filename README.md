@@ -67,7 +67,7 @@ Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Ch
   npm run --silent simwren -- create ../last-light --json
   cd ../last-light
   npm install
-  npm run build
+  npm run --silent check
   npm run --silent playtest -- --record match.json
   ./node_modules/.bin/simwren replay match.json --json
   ./node_modules/.bin/simwren inspect match.json --tick 1 --json
@@ -79,6 +79,8 @@ With the private archive already installed, use `./node_modules/.bin/simwren cre
 `create DIRECTORY [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
 In [Last Light](templates/starter/README.md), take one or two lights per turn. The player who takes the last light wins. The two bots finish in seven ticks. Edit `game.ts` for rules, `simwren.ts` for bots and replay identity, and `client.ts` and `index.html` for controls and appearance.
+
+From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Stop with Ctrl+C and restart after edits. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](docs/dev.md) for asset paths, compiler requirements and exit codes.
 
 ### Run a trusted game project
 
