@@ -1,0 +1,81 @@
+import type { Game } from "../game.ts";
+
+interface BotMatch<State, Input> {
+  /** One bot per slot. Tick 1 chooses the first frame. Null means no new command. */
+  bots: readonly ((state: State, tick: number) => Input | null)[];
+  /** Maximum number of steps. Zero only checks the initial state. */
+  maxTicks: number;
+  done: (state: State) => boolean;
+  /** Return a failure reason or undefined. Runs at tick 0 and after every step, before done. */
+  check?: (state: State, tick: number) => string | undefined;
+  /** Receives the actual step arguments and result by reference. Callbacks must not mutate them. */
+  onStep?: (inputs: readonly (Input | null)[], state: State) => void;
+}
+
+type RunResult<State> = { state: State; ticks: number } & (
+  | { ok: true }
+  | { ok: false; code: "config" | "input" | "assertion" | "budget"; tick: number; reason: string }
+);
+
+/** ticks counts completed steps. A rejected frame fails at the next tick without advancing the game. */
+export function runBots<State, Input>(
+  game: Game<State, Input>,
+  match: BotMatch<State, Input>,
+): RunResult<State> {
+  const { bots, maxTicks } = match;
+  let state = game.initial();
+  let ticks = 0;
+  if (!Number.isSafeInteger(maxTicks) || maxTicks < 0) {
+    return {
+      ok: false,
+      state,
+      ticks,
+      tick: 0,
+      code: "config",
+      reason: "Use a non-negative integer tick budget",
+    };
+  }
+  if (bots.length !== game.slots || Array.from(bots).some(bot => typeof bot !== "function")) {
+    return {
+      ok: false,
+      state,
+      ticks,
+      tick: 0,
+      code: "config",
+      reason: `Provide one bot for each of ${game.slots} slots`,
+    };
+  }
+
+  for (;;) {
+    const reason = match.check?.(state, ticks);
+    if (reason !== undefined) return { ok: false, state, ticks, tick: ticks, code: "assertion", reason };
+    if (match.done(state)) return { ok: true, state, ticks };
+    if (ticks === maxTicks) {
+      return {
+        ok: false,
+        state,
+        ticks,
+        tick: ticks,
+        code: "budget",
+        reason: "Match did not finish within the tick budget",
+      };
+    }
+
+    const tick = ticks + 1;
+    const inputs = bots.map(bot => bot(state, tick));
+    const slot = inputs.findIndex(input => input !== null && !game.accepts(input));
+    if (slot !== -1) {
+      return {
+        ok: false,
+        state,
+        ticks,
+        tick,
+        code: "input",
+        reason: `Check the invalid command from bot in slot ${slot}`,
+      };
+    }
+    state = game.step(state, inputs);
+    ticks = tick;
+    match.onStep?.(inputs, state);
+  }
+}
