@@ -2,12 +2,26 @@ import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Game, Snapshot } from "./game.ts";
 
-// One room per server. A new roster always starts a fresh round.
-export function attachRoom<State, Input>(server: Server, game: Game<State, Input>) {
+interface RoomCapture<State, Input> {
+  record(inputs: readonly (Input | null)[], state: State): void;
+  finish(): void;
+}
+
+/**
+ * One room per server. Each nonempty roster starts a fresh capture until the next join or leave.
+ * Hooks run synchronously and must leave the game's inputs and states unchanged.
+ * A failed record discards the capture without calling finish.
+ */
+export function attachRoom<State, Input>(
+  server: Server,
+  game: Game<State, Input>,
+  startCapture?: (initialState: State) => RoomCapture<State, Input>,
+) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
   const pending = Array<Input | null>(game.slots).fill(null);
   let state = game.initial();
+  let capture: RoomCapture<State, Input> | undefined;
 
   function publish() {
     const connected = players.map(Boolean);
@@ -21,6 +35,19 @@ export function attachRoom<State, Input>(server: Server, game: Game<State, Input
   function reset() {
     pending.fill(null);
     state = game.initial();
+    try {
+      capture?.finish();
+    } catch {
+      console.error("Could not save room capture. Check directory permissions, file limits and free space.");
+    }
+    capture = undefined;
+    if (startCapture && players.some(Boolean)) {
+      try {
+        capture = startCapture(state);
+      } catch {
+        console.error("Could not start room capture. Check the initial state and capture settings.");
+      }
+    }
     publish();
   }
 
@@ -47,7 +74,12 @@ export function attachRoom<State, Input>(server: Server, game: Game<State, Input
       } catch {
         return;
       }
-      if (game.accepts(input)) pending[slot] = input;
+      if (!game.accepts(input)) return;
+      if (game.normalizeInput) {
+        input = game.normalizeInput(input);
+        if (!game.accepts(input)) return;
+      }
+      pending[slot] = input;
     });
     socket.on("close", () => {
       players[slot] = null;
@@ -57,8 +89,15 @@ export function attachRoom<State, Input>(server: Server, game: Game<State, Input
 
   const timer = setInterval(() => {
     if (!players.some(Boolean)) return;
-    state = game.step(state, pending.slice());
+    const inputs = pending.slice();
+    state = game.step(state, inputs);
     pending.fill(null);
+    try {
+      capture?.record(inputs, state);
+    } catch {
+      capture = undefined;
+      console.error("Discarded room capture. Check session limits and JSON compatibility.");
+    }
     publish();
   }, game.tickMs);
 

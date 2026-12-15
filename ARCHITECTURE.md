@@ -25,7 +25,7 @@ A tick is one call to `game.step(state, inputs)`. A frame holds one command or `
 3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
 4. The room sends each browser its slot, the connected slots and the full game state. The browser draws that snapshot. A join or departure clears pending commands and resets the single room.
 
-The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. Live rooms currently discard each frame after use.
+The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
 
 ## Planned boundaries
 
