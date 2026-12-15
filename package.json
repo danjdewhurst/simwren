@@ -13,6 +13,7 @@
     "build": "tsc",
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
     "start:tide-call": "npm run build && node dist/examples/tide-call/serve.js",
+    "test:browser": "npm run build && node test/browser.ts",
     "test": "npm run build && node --test test/*.test.ts",
     "check": "npm run lint && npm run format:check && npm test && npm run --silent playtest",
     "playtest": "node examples/seed-dash/playtest.ts",
@@ -22,12 +23,13 @@
     "prepack": "npm run build"
   },
   "dependencies": {
-    "ws": "^8.23.2",
     "@types/node": "^24.19.5",
-    "@types/ws": "^8.18.2"
+    "@types/ws": "^8.18.2",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "playwright-core": "^1.66.0",
     "typescript": "^7.0.2"
   },
   "exports": {
@@ -83,6 +85,8 @@
     "dist/src/cli/commands.d.ts",
     "dist/src/cli/create.js",
     "dist/src/cli/create.d.ts",
+    "dist/src/cli/screenshot.js",
+    "dist/src/cli/screenshot.d.ts",
     "dist/src/cli/project.js",
     "dist/src/cli/project.d.ts",
     "dist/src/dev.js",

@@ -82,7 +82,7 @@ export const createCommand: Command = {
       const manifest = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
       manifest.dependencies = { simwren: `file:${sdk}` };
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
-      write(".gitignore", "node_modules/\ndist/\nmatch.json\n");
+      write(".gitignore", "node_modules/\ndist/\nmatch.json\n*.png\n");
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
         write(name, readFileSync(join(template, name), "utf8"));
       }

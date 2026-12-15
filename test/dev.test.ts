@@ -324,3 +324,29 @@ test("linked SDK copies share the local Host policy including HTTP default ports
   assert(!acceptsHost(server, "localhost"));
   assert(acceptsHost(server, "localhost:8080"));
 });
+
+test("screenshot checks the request before it loads any game and explains missing browser tools", t => {
+  const { run, write } = fixture(t);
+  const help = run(["screenshot", "--help"]).result.help;
+  assert.match(help, /--width/);
+  assert(run(["--help"]).result.help.includes(help));
+  for (const args of [
+    [],
+    ["bad.jpg"],
+    ["ok.png", "--width=239"],
+    ["ok.png", "--height=2561"],
+    ["ok.png", "--width=2e3"],
+    ["ok.png", "--url=http://example.invalid"],
+  ]) {
+    const { result, stderr } = run(["screenshot", ...args], 2);
+    assert.equal(result.code, "usage");
+    assert.doesNotMatch(stderr, /project loaded/);
+  }
+  // Force deterministic missing-browser errors even if the parent has a global Playwright install.
+  write("node_modules/playwright-core.js", "throw Error('unavailable');");
+  const { result } = run(["screenshot", "view.png"], 1);
+  assert.equal(result.code, "browser");
+  assert.match(result.nextStep, /CHROME_PATH/);
+  write("client.ts", "const x:string=1;");
+  assert.equal(run(["screenshot", "view.png"], 1).result.code, "build");
+});

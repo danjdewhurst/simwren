@@ -81,3 +81,19 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |
+
+## Capture a player's view
+
+Use a trusted game. The command runs the same compiler and project as `dev`, starts its own fresh room on an ephemeral loopback port and opens one Chromium player. It takes no URL. The screenshot shows the first player's initial view, which may include a private hand. Keep images out of source control.
+
+Install Playwright Core in the game directory and point `CHROME_PATH` at an existing Chrome or Chromium executable. This dependency is optional. The command does not download a browser. If you already installed Playwright's matching Chromium, you can omit `CHROME_PATH`.
+
+```sh
+npm install --save-dev playwright-core@^1.60
+export CHROME_PATH=/path/to/chrome
+./node_modules/.bin/simwren screenshot first.png --width 390 --height 844 --json
+```
+
+The default viewport is 1280 × 720 CSS pixels. Both dimensions must be whole numbers from 240 through 2560. A successful command exits 0 with `ok`, `file`, `width` and `height`. Choose a new path with a `.png` extension in an existing private directory on a file system that supports hard links. Output uses mode 0600 on Unix.
+
+Usage errors exit 2. Build, project, browser, render and file errors exit 1. See `reason` and `nextStep` in the JSON result. Allow 10 seconds for Chromium startup and 12 seconds for the page, its first WebSocket snapshot, fonts and capture. These limits do not sandbox or limit execution time for trusted project code. The browser blocks off-origin page requests and other WebSockets. Use local assets. A screenshot does not test a second player or prove that your controls work.
