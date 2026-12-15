@@ -192,7 +192,10 @@ test("Tide Call keeps choices private and scores each of five reveals once", { t
     await a.send(two, { ...one, slot: 1 });
     await b.send(one, { ...two, slot: 0 });
     await tick();
-    if (round % 2 === 1) {
+    if (round === 1) {
+      assert(alternate);
+      await Promise.all([a.send({ ...one, card: alternate }, one), b.send(two)]);
+    } else if (round % 2 === 1) {
       await a.send(one, two);
       await tick(x);
       await a.send(one, { ...one, card: alternate });
