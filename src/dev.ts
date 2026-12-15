@@ -1,0 +1,116 @@
+import { spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync, statSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Project } from "./project.ts";
+
+function failure(reason: string, nextStep: string, diagnostics = "") {
+  return { ok: false as const, code: "build", reason, nextStep, diagnostics };
+}
+
+/** Compile the trusted game directory before importing rules or serving any assets. */
+export function buildProject() {
+  const compiler = "node_modules/typescript/bin/tsc";
+  try {
+    for (const file of [
+      "package.json",
+      "tsconfig.json",
+      "simwren.ts",
+      "game.ts",
+      "client.ts",
+      "index.html",
+    ]) {
+      if (!statSync(file, { throwIfNoEntry: false })?.isFile()) {
+        return failure(`Missing project file: ${file}.`, "Restore the file or run from the game directory.");
+      }
+    }
+    if (JSON.parse(readFileSync("package.json", "utf8"))?.type !== "module") {
+      return failure("Expected an ESM project.", 'Set "type": "module" in package.json.');
+    }
+    if (!statSync(compiler, { throwIfNoEntry: false })?.isFile()) {
+      return failure("TypeScript is missing.", "Install typescript@7 and @types/node locally with npm.");
+    }
+  } catch {
+    return failure("Cannot read the project.", "Check file permissions and the JSON in package.json.");
+  }
+
+  const result = spawnSync(
+    process.execPath,
+    [
+      compiler,
+      "--project",
+      "tsconfig.json",
+      "--strict",
+      "--noCheck",
+      "false",
+      "--noEmitOnError",
+      "--pretty",
+      "false",
+      "--listEmittedFiles",
+    ],
+    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+  );
+  if (result.status !== 0) {
+    return failure(
+      "TypeScript compilation failed.",
+      "Check the compiler diagnostics and local dependencies, then retry.",
+      [result.stdout, result.stderr, result.error?.message].filter(Boolean).join("\n"),
+    );
+  }
+
+  // A successful tsc can still skip inputs or emit nothing. Never fall back to a previous build.
+  const prefix = "TSFILE: ";
+  const emitted = new Set(
+    result.stdout
+      .split(/\r?\n/)
+      .filter(line => line.startsWith(prefix))
+      .map(line => resolve(line.slice(prefix.length))),
+  );
+  for (const file of ["dist/client.js", "dist/game.js", "dist/simwren.js"]) {
+    if (!emitted.has(resolve(file))) {
+      return failure(
+        `TypeScript did not emit ${file}.`,
+        "Include all project sources and emit to dist in tsconfig.json.",
+      );
+    }
+  }
+  return { ok: true as const };
+}
+
+/** Start one local room after a successful build. The caller owns shutdown. */
+export async function startDevHost(project: Project, port = 0) {
+  const { server, sockets } = project.createHost({
+    "/": ["text/html", "index.html"],
+    "/client.js": ["text/javascript", "dist/client.js"],
+    "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
+  });
+
+  async function close() {
+    const closed = Promise.all([once(server, "close"), once(sockets, "close")]);
+    server.close();
+    sockets.close();
+    for (const peer of sockets.clients) peer.close(1001, "Server stopped");
+    const timeout = setTimeout(() => {
+      server.closeAllConnections();
+      for (const peer of sockets.clients) peer.terminate();
+    }, 1000);
+    try {
+      await closed;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  try {
+    server.listen(port, "127.0.0.1");
+    // The WebSocket server forwards both listening and bind errors from HTTP.
+    await once(sockets, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("No TCP address.");
+    return { port: address.port, close };
+  } catch (error) {
+    await close();
+    throw error;
+  }
+}
