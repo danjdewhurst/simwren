@@ -81,7 +81,9 @@
     "dist/src/cli/commands.js",
     "dist/src/cli/commands.d.ts",
     "dist/src/cli/project.js",
-    "dist/src/cli/project.d.ts"
+    "dist/src/cli/project.d.ts",
+    "dist/src/dev.js",
+    "dist/src/dev.d.ts"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js"

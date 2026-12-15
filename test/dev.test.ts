@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import test, { type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { startDevHost } from "../src/dev.ts";
+import { defineProject } from "../src/project.ts";
+
+const config = {
+  compilerOptions: {
+    target: "ES2023",
+    module: "NodeNext",
+    types: ["node"],
+    strict: true,
+    rewriteRelativeImportExtensions: true,
+    outDir: "dist",
+  },
+};
+const html = `<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+<script type="module" src="/client.js"></script>`;
+const client = `import { connect } from "simwren/client";
+connect<string, number>(snapshot => document.body.textContent = snapshot.state, () => {});`;
+const game = readFileSync("test/consumer/game.ts", "utf8");
+const entry = 'console.log("project loaded");\n' + readFileSync("test/consumer/simwren.ts", "utf8");
+
+function fixture(t: TestContext) {
+  const cwd = mkdtempSync(join(tmpdir(), "simwren dev "));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const file = (name: string) => join(cwd, name);
+  const write = (name: string, text: string) => writeFileSync(file(name), text);
+
+  // Install only files from the package allowlist, with offline links to npm ci dependencies.
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  const sdk = file("node_modules/simwren");
+  for (const path of ["package.json", ...manifest.files]) cpSync(path, join(sdk, path), { recursive: true });
+  mkdirSync(file("node_modules/@types"));
+  for (const name of ["typescript", ...Object.keys(manifest.dependencies)]) {
+    symlinkSync(resolve("node_modules", name), file("node_modules/" + name), "junction");
+  }
+  const bin = join(sdk, manifest.bin.simwren);
+  write("package.json", '{"type":"module","private":true}');
+  write("tsconfig.json", JSON.stringify(config));
+  write("simwren.ts", entry);
+  write("game.ts", game);
+  write("client.ts", client);
+  write("index.html", html);
+
+  function run(args: string[], status = 0) {
+    const child = spawnSync(process.execPath, [bin, ...args, "--json"], {
+      cwd,
+      encoding: "utf8",
+      timeout: 15000,
+    });
+    assert.ifError(child.error);
+    assert.equal(child.status, status, child.stderr);
+    const result = JSON.parse(child.stdout);
+    assert.equal(result.ok, status === 0);
+    if (status) assert(result.nextStep && child.stderr.includes(result.nextStep));
+    return { result, stderr: child.stderr };
+  }
+  return { cwd, file, write, bin, run };
+}
+
+test("check uses strict TypeScript, bounded bots and replay before it reports success", t => {
+  const { run, write } = fixture(t);
+  const checked = run(["check"]);
+  assert.deepEqual(checked.result, {
+    ok: true,
+    gameId: "consumer",
+    ticks: 1,
+    repeatable: true,
+    report: { complete: true },
+  });
+  assert.match(checked.stderr, /project loaded/);
+
+  write("simwren.ts", entry.replace("Number(view) + 1", "Number(view) + 2"));
+  const invalid = run(["check"], 1).result;
+  assert.equal(invalid.code, "input");
+  assert.equal(invalid.tick, 1);
+  assert.match(invalid.reason, /slot 0/);
+  write("simwren.ts", entry.replace("maxTicks: 2", "maxTicks: 0"));
+  assert.equal(run(["check"], 1).result.code, "budget");
+  write("simwren.ts", entry);
+  write("game.ts", "let count = 0;\n" + game.replace("s.hidden +", "count++ + s.hidden +"));
+  assert.equal(run(["check"], 1).result.code, "repeatability");
+});
+
+test("check and dev refuse stale builds and keep compiler output off stdout", t => {
+  const { run, write, file } = fixture(t);
+  mkdirSync(file("dist"));
+  write("dist/client.js", "stale");
+  write("tsconfig.json", JSON.stringify({ compilerOptions: { ...config.compilerOptions, strict: false } }));
+  write("client.ts", "export function fail(x) { return x; }");
+  for (const command of [["check"], ["dev", "--port", "0"]]) {
+    const { result, stderr } = run(command, 1);
+    assert.equal(result.code, "build");
+    assert.match(stderr, /client.ts.*TS7006/);
+    assert.doesNotMatch(stderr, /project loaded/);
+    assert.equal(readFileSync(file("dist/client.js"), "utf8"), "stale");
+  }
+  write("client.ts", client);
+  write("tsconfig.json", JSON.stringify({ ...config, exclude: ["client.ts"] }));
+  assert.match(run(["dev", "--port=0"], 1).result.reason, /dist\/client.js/);
+  for (const name of ["client.ts", "game.ts", "simwren.ts", "index.html", "tsconfig.json", "package.json"]) {
+    const original = readFileSync(file(name), "utf8");
+    rmSync(file(name));
+    assert(run(["dev", "--port=0"], 1).result.reason.includes(name));
+    write(name, original);
+  }
+  rmSync(file("node_modules/typescript"));
+  assert.match(run(["check"], 1).result.nextStep, /typescript@7/);
+  for (const name of ["dev", "check"]) assert.match(run([name, "--help"]).result.help, /--json/);
+  for (const value of ["-1", "1.5", "65536", "0x80", "1e2"]) {
+    assert.equal(run(["dev", "--port=" + value], 2).result.code, "usage");
+  }
+  assert.equal(run(["check", "--port=0"], 2).result.code, "usage");
+});
+
+test("dev serves three assets and a private room and releases its port on shutdown", {
+  timeout: 30000,
+}, async t => {
+  const { cwd, file, bin, run, write } = fixture(t);
+  write("game.ts", game.replace("String(slot)", "String(slot) + ':' + _state.hidden"));
+  const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json"], { cwd });
+  const exited = once(child, "close");
+  const clients: WebSocket[] = [];
+  const options = { signal: t.signal };
+  let stderr = "";
+  child.stderr.on("data", chunk => {
+    stderr += chunk;
+  });
+  try {
+    const lines = createInterface({ input: child.stdout });
+    const [line] = await Promise.race([once(lines, "line", options), exited.then(() => assert.fail(stderr))]);
+    const { port, ...ready } = JSON.parse(line);
+    assert.deepEqual(ready, { ok: true, ready: true });
+    assert(Number.isInteger(port) && port > 0);
+    const host = "127.0.0.1:" + port;
+    const occupied = run(["dev", "--port=" + port], 1);
+    assert.equal(occupied.result.code, "listen");
+    assert(occupied.result.reason.includes(String(port)));
+    const scripts = readFileSync(file("dist/client.js"), "utf8");
+    assert.match(scripts, /from "simwren\/client"/);
+    const connection = readFileSync(file("node_modules/simwren/dist/src/client/connection.js"), "utf8");
+    assert.doesNotMatch(connection, /node:|^import /m);
+    for (const [path, type, body] of [
+      ["/", "text/html", html],
+      ["/client.js", "text/javascript", scripts],
+      ["/simwren-client.js", "text/javascript", connection],
+    ] as const) {
+      const response = await fetch("http://" + host + path, options);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), type + "; charset=utf-8");
+      assert.equal(await response.text(), body);
+    }
+    for (const path of [
+      "/index.html",
+      "/game.js",
+      "/dist/game.js",
+      "/simwren.ts",
+      "/client.ts",
+      "/client.js?x",
+      "/package.json",
+      "/.simwren/traces/match.json",
+    ]) {
+      const response = await fetch("http://" + host + path, options);
+      assert.equal(response.status, 404);
+      assert.equal(await response.text(), "");
+    }
+    for (const slot of [0, 1]) {
+      const socket = new WebSocket("ws://" + host + "/play");
+      clients.push(socket);
+      const [raw] = await once(socket, "message", options);
+      assert.deepEqual(JSON.parse(raw.toString()), {
+        slot,
+        connected: [true, slot === 1],
+        state: slot + ":0",
+      });
+    }
+    const updates = clients.map(async (peer, slot) => {
+      for (;;) {
+        const [raw] = await once(peer, "message", options);
+        const { state } = JSON.parse(raw.toString());
+        if (state === slot + ":1") return;
+        assert.equal(state, slot + ":0");
+      }
+    });
+    clients[0]?.send("1");
+    await Promise.all(updates);
+    const closed = clients.map(peer => once(peer, "close", options));
+    child.kill("SIGTERM");
+    for (const [code] of await Promise.all(closed)) assert.equal(code, 1001);
+    assert.deepEqual(await exited, [0, null]);
+    assert.match(stderr, /project loaded/);
+  } finally {
+    for (const peer of clients) peer.terminate();
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+  }
+});
+
+test("the dev helper supports an explicit port and closes on bind failure", { timeout: 5000 }, async t => {
+  const project = defineProject(
+    {
+      slots: 1,
+      tickMs: 100,
+      initial: () => 0,
+      accepts: (v): v is number => v === 1,
+      step: () => 0,
+    },
+    { gameId: "counter", rulesRevision: "1", bots: [() => null], maxTicks: 0, done: () => true },
+  );
+  const room = { ...project, createHost: () => project.createHost({}) };
+  const host = await startDevHost(room);
+  try {
+    await assert.rejects(startDevHost(room, host.port), { code: "EADDRINUSE" });
+  } finally {
+    await host.close();
+  }
+  const restarted = await startDevHost(room, host.port);
+  t.after(() => restarted.close());
+  assert.equal(restarted.port, host.port);
+});
