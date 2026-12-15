@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
-import { createHost, runHost } from "../host.ts";
+import { createHost } from "../../src/server/host.ts";
+import { runHost } from "../host.ts";
 import { createTideCall, defaultSeed } from "./game.ts";
 
 export function createTideCallHost() {

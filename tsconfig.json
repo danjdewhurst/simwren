@@ -10,7 +10,9 @@
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
     "verbatimModuleSyntax": true,
-    "noEmitOnError": true
+    "noEmitOnError": true,
+    "declaration": true
   },
-  "include": ["src", "examples", "test"]
+  "include": ["src", "examples", "test"],
+  "exclude": ["test/consumer"]
 }

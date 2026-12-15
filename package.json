@@ -17,15 +17,54 @@
     "playtest": "node examples/seed-dash/playtest.ts",
     "lint": "biome lint --diagnostic-level=warn --error-on-warnings .",
     "format": "biome format --write .",
-    "format:check": "biome format ."
+    "format:check": "biome format .",
+    "prepack": "npm run build"
   },
   "dependencies": {
-    "ws": "^8.23.2"
+    "ws": "^8.23.2",
+    "@types/node": "^24.19.5",
+    "@types/ws": "^8.18.2"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
-    "@types/node": "^24.19.5",
-    "@types/ws": "^8.18.2",
     "typescript": "^7.0.2"
-  }
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/src/game.d.ts",
+      "import": "./dist/src/game.js"
+    },
+    "./server": {
+      "types": "./dist/src/server/index.d.ts",
+      "import": "./dist/src/server/index.js"
+    },
+    "./testing": {
+      "types": "./dist/src/testing/index.d.ts",
+      "import": "./dist/src/testing/index.js"
+    },
+    "./client": {
+      "types": "./dist/src/client/connection.d.ts",
+      "import": "./dist/src/client/connection.js"
+    }
+  },
+  "files": [
+    "dist/src/game.js",
+    "dist/src/game.d.ts",
+    "dist/src/server.js",
+    "dist/src/server.d.ts",
+    "dist/src/server/host.js",
+    "dist/src/server/host.d.ts",
+    "dist/src/server/index.js",
+    "dist/src/server/index.d.ts",
+    "dist/src/client/connection.js",
+    "dist/src/client/connection.d.ts",
+    "dist/src/testing/index.js",
+    "dist/src/testing/index.d.ts",
+    "dist/src/testing/replay.js",
+    "dist/src/testing/replay.d.ts",
+    "dist/src/testing/runner.js",
+    "dist/src/testing/runner.d.ts",
+    "dist/src/testing/trace.js",
+    "dist/src/testing/trace.d.ts"
+  ]
 }
