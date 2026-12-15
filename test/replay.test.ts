@@ -182,3 +182,26 @@ test("a lossy result from edited rules fails before it can enter a JSON diagnost
     path: "$.steps[0].actualState.players[0].score",
   });
 });
+
+test("inspection rejects getters on the trace, step array or step without reading them", () => {
+  const getter = { enumerable: true, get: () => assert.fail("unexpected getter") };
+  for (const value of [
+    Object.defineProperty({ ...trace }, "initialState", getter),
+    { ...trace, steps: Object.defineProperty([...trace.steps], 0, getter) },
+    { ...trace, steps: [Object.defineProperty({ ...trace.steps[0] }, "expectedState", getter)] },
+  ]) {
+    assert.throws(() => inspectTick(value, 1), TraceValidationError);
+  }
+});
+
+test("invalid initial rule output identifies the rules and tick even with a hidden JSON hook", () => {
+  for (const initial of [
+    state(0, NaN, 0),
+    Object.defineProperty(game.initial(), "toJSON", { value: () => 42 }),
+  ]) {
+    assert.throws(() => replayTrace({ ...game, initial: () => initial }, trace, "r2"), {
+      name: "TraceValidationError",
+      message: /rule output at tick 0/,
+    });
+  }
+});

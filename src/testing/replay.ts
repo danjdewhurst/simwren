@@ -1,5 +1,14 @@
 import type { Game } from "../game.ts";
-import { validateJson, validateTrace } from "./trace.ts";
+import { TraceValidationError, validateJson, validateTrace } from "./trace.ts";
+
+function validateResult(state: unknown, tick: number) {
+  try {
+    validateJson(state, tick === 0 ? "$.actualInitialState" : `$.steps[${tick - 1}].actualState`);
+  } catch (cause) {
+    if (!(cause instanceof TraceValidationError)) throw cause;
+    throw new TraceValidationError(cause.path, cause.reason, tick, { cause });
+  }
+}
 
 interface Difference {
   /** State-relative path, e.g. $.players[1].score. */
@@ -76,7 +85,7 @@ export function replayTrace<State, Input>(
   validateTrace(trace);
   const revisions = { recordedRulesRevision: trace.rulesRevision, rulesRevision };
   let state = game.initial();
-  validateJson(state, "$.initialState");
+  validateResult(state, 0);
   const initial = firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };
 
@@ -109,7 +118,7 @@ export function replayTrace<State, Input>(
       frame.push(command);
     }
     state = game.step(state, frame);
-    validateJson(state, `$.steps[${index}].actualState`);
+    validateResult(state, tick);
     const difference = firstDifference(expectedState, state);
     if (difference) return { ok: false, code: "divergence", ...revisions, tick, inputs, ...difference };
   }
