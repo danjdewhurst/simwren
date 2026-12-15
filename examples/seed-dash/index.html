@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Seed Dash · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #102b2a; color: #fff5da; font: 16px system-ui, sans-serif;
+    min-height: 100svh; display: grid; place-items: center }
+  main { width: min(92vw, 76vh, 690px); margin: 2rem auto; text-align: center }
+  small { color: #bfe295; font: bold .8rem monospace; letter-spacing: .22em }
+  h1 { font: italic bold clamp(42px, 8vw, 72px)/1 Georgia, serif; margin: 8px 0 12px; letter-spacing: -.05em }
+  p { margin: 0; color: #d3e2d8 }
+  header { display: flex; justify-content: space-between; margin: 24px 0 10px; font-weight: bold; gap: 8px }
+  #coral { color: #ffac8b } #sky { color: #93ddfa }
+  canvas { width: 100%; display: block; image-rendering: pixelated; cursor: crosshair;
+    border-radius: 12px; box-shadow: 0 6px #081f1c; touch-action: manipulation }
+  #status { margin-top: 22px; color: #ffde89; min-height: 3em }
+</style>
+<main>
+  <small>SIMWREN</small>
+  <h1>Seed Dash</h1>
+  <p>Tap a tile to move. First to five seeds wins.</p>
+  <header><span id="coral">Coral</span><span id="sky">Sky</span></header>
+  <canvas width="312" height="216" aria-label="Seed Dash field"></canvas>
+  <p id="status" role="status">Connecting…</p>
+</main>
+<script type="module" src="/client.js"></script>
+</html>
