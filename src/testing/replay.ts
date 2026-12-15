@@ -1,0 +1,145 @@
+import type { Game } from "../game.ts";
+import { TraceValidationError, validateJson, validateTrace } from "./trace.ts";
+
+function validateResult(state: unknown, tick: number) {
+  try {
+    validateJson(state, tick === 0 ? "$.actualInitialState" : `$.steps[${tick - 1}].actualState`);
+  } catch (cause) {
+    if (!(cause instanceof TraceValidationError)) throw cause;
+    throw new TraceValidationError(cause.path, cause.reason, tick, { cause });
+  }
+}
+
+interface Difference {
+  /** State-relative path, e.g. $.players[1].score. */
+  path: string;
+  expected: unknown;
+  actual: unknown;
+  /** An absent property or array element uses null on this side, distinct from a recorded null. */
+  missing?: "expected" | "actual";
+}
+
+type ReplayResult = {
+  recordedRulesRevision: string;
+  rulesRevision: string;
+} & (
+  | { ok: true; ticks: number }
+  | ({ ok: false; code: "initial"; tick: 0; inputs: null } & Difference)
+  | ({ ok: false; code: "divergence"; tick: number; inputs: readonly unknown[] } & Difference)
+  | {
+      ok: false;
+      code: "input";
+      tick: number;
+      inputs: readonly unknown[];
+      slot: number | null;
+      reason: string;
+    }
+);
+
+function isContainer(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+// Visit array indices numerically and object keys lexically, regardless of insertion order.
+function firstDifference(expected: unknown, actual: unknown, path = "$"): Difference | undefined {
+  if (expected === actual) return;
+  if (!isContainer(expected) || !isContainer(actual) || Array.isArray(expected) !== Array.isArray(actual)) {
+    return { path, expected, actual };
+  }
+
+  const keys =
+    Array.isArray(expected) && Array.isArray(actual)
+      ? Object.keys(expected.length >= actual.length ? expected : actual)
+      : [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
+  for (const key of keys) {
+    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+    const child = Array.isArray(expected) ? `${path}[${key}]` : path + field;
+    if (!Object.prototype.propertyIsEnumerable.call(expected, key)) {
+      return { path: child, expected: null, actual: actual[key], missing: "expected" };
+    }
+    if (!Object.prototype.propertyIsEnumerable.call(actual, key)) {
+      return { path: child, expected: expected[key], actual: null, missing: "actual" };
+    }
+    const difference = firstDifference(expected[key], actual[key], child);
+    if (difference) return difference;
+  }
+}
+
+/**
+ * Select the game by gameId before replay. A revision change alone does not fail replay.
+ * Check tick 0 before any steps, then stop at the first rejected frame or different state.
+ * Within a state, compare object keys in lexical order and array indices in numeric order.
+ * An input error identifies the zero-based slot, or null for a width error.
+ * Invalid traces and non-JSON rule results throw TraceValidationError. Treat inputs and
+ * returned values as read-only references.
+ *
+ * @example
+ * const result = replayTrace(game, trace, "r2");
+ * if (!result.ok) inspectTick(trace, result.tick);
+ */
+export function replayTrace<State, Input>(
+  game: Game<State, Input>,
+  trace: unknown,
+  rulesRevision: string,
+): ReplayResult {
+  validateTrace(trace);
+  const revisions = { recordedRulesRevision: trace.rulesRevision, rulesRevision };
+  let state = game.initial();
+  validateResult(state, 0);
+  const initial = firstDifference(trace.initialState, state);
+  if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };
+
+  for (let index = 0; index < trace.steps.length; index++) {
+    const step = trace.steps[index];
+    if (!step) throw new TraceValidationError(`$.steps[${index}]`, "expected a step object");
+    const { inputs, expectedState } = step;
+    const tick = index + 1;
+    if (inputs.length !== game.slots) {
+      return {
+        ok: false,
+        code: "input",
+        ...revisions,
+        tick,
+        inputs,
+        slot: null,
+        reason: `Provide one command or null for each of ${game.slots} slots at tick ${tick}`,
+      };
+    }
+    const frame: (Input | null)[] = [];
+    for (let slot = 0; slot < inputs.length; slot++) {
+      const command = inputs[slot];
+      if (command !== null && !game.accepts(command)) {
+        return {
+          ok: false,
+          code: "input",
+          ...revisions,
+          tick,
+          inputs,
+          slot,
+          reason: `Check the command in slot ${slot} at tick ${tick} against the selected rules`,
+        };
+      }
+      frame.push(command);
+    }
+    state = game.step(state, frame);
+    validateResult(state, tick);
+    const difference = firstDifference(expectedState, state);
+    if (difference) return { ok: false, code: "divergence", ...revisions, tick, inputs, ...difference };
+  }
+  return { ok: true, ticks: trace.steps.length, ...revisions };
+}
+
+/**
+ * Read recorded values by reference without invoking a game. Tick 0 has no frame.
+ * Invalid traces throw TraceValidationError. Ticks outside 0..steps.length or
+ * non-integers throw RangeError. Trace ticks continue across round resets.
+ */
+export function inspectTick(trace: unknown, tick: number) {
+  validateTrace(trace);
+  if (tick === 0) return { tick: 0, inputs: null, expectedState: trace.initialState };
+  const step = tick > 0 && tick <= trace.steps.length ? trace.steps[tick - 1] : undefined;
+  if (!Number.isSafeInteger(tick) || !step) {
+    throw new RangeError(`Cannot inspect tick ${tick}. Choose an integer from 0 to ${trace.steps.length}.`);
+  }
+  return { tick, inputs: step.inputs, expectedState: step.expectedState };
+}

@@ -25,8 +25,9 @@ export class TraceValidationError extends Error {
   readonly path: string;
   readonly reason: string;
 
-  constructor(path: string, reason: string) {
-    super(`Invalid trace at ${path}: ${reason}`);
+  constructor(path: string, reason: string, ruleTick?: number, options?: ErrorOptions) {
+    const source = ruleTick === undefined ? "trace" : `rule output at tick ${ruleTick}`;
+    super(`Invalid ${source} at ${path}: ${reason}`, options);
     this.name = "TraceValidationError";
     this.path = path;
     this.reason = reason;
@@ -39,12 +40,20 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
+/** @internal Check a trace value or a state returned by the selected rules. */
+export function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
   if (Object.is(value, -0)) throw new TraceValidationError(path, "use 0 because JSON loses the sign of -0");
   if (Number.isFinite(value)) return;
   if (!Array.isArray(value) && !isObject(value)) {
     throw new TraceValidationError(path, "expected a JSON value with finite numbers");
+  }
+  if (Array.isArray(value) && Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new TraceValidationError(path, "use a plain array");
+  }
+  const hook = Object.getOwnPropertyDescriptor(value, "toJSON");
+  if (hook && (!("value" in hook) || typeof hook.value === "function")) {
+    throw new TraceValidationError(path + ".toJSON", "remove the custom JSON hook");
   }
   if (ancestors.size >= 128) throw new TraceValidationError(path, "limit nesting to 128 containers");
   if (ancestors.has(value)) throw new TraceValidationError(path, "remove the circular reference");
@@ -69,14 +78,24 @@ function validateJson(value: unknown, path: string, ancestors = new Set<object>(
   ancestors.delete(value);
 }
 
+function dataField(object: object, key: string | number, path: string): unknown {
+  const property = Object.getOwnPropertyDescriptor(object, key);
+  if (!property) return undefined;
+  if (!property.enumerable || !("value" in property)) {
+    throw new TraceValidationError(path, "expected an own enumerable data property");
+  }
+  return property.value;
+}
+
 function validateStep(step: unknown, index: number): void {
   const path = `$.steps[${index}]`;
   if (!isObject(step)) throw new TraceValidationError(path, "expected a step object");
-  if (!Array.isArray(step.inputs)) {
+  const inputs = dataField(step, "inputs", `${path}.inputs`);
+  if (!Array.isArray(inputs)) {
     throw new TraceValidationError(`${path}.inputs`, "expected an array in slot order");
   }
-  validateJson(step.inputs, `${path}.inputs`);
-  validateJson(step.expectedState, `${path}.expectedState`);
+  validateJson(inputs, `${path}.inputs`);
+  validateJson(dataField(step, "expectedState", `${path}.expectedState`), `${path}.expectedState`);
 }
 
 /**
@@ -86,21 +105,25 @@ function validateStep(step: unknown, index: number): void {
  */
 export function validateTrace(value: unknown): asserts value is Trace {
   if (!isObject(value)) throw new TraceValidationError("$", "expected a trace object");
-  if (typeof value.version !== "number" || !Number.isInteger(value.version)) {
+  const version = dataField(value, "version", "$.version");
+  if (typeof version !== "number" || !Number.isInteger(version)) {
     throw new TraceValidationError("$.version", "expected integer version 1");
   }
-  if (value.version !== 1) {
-    throw new TraceValidationError("$.version", `unsupported version ${value.version}, expected 1`);
+  if (version !== 1) {
+    throw new TraceValidationError("$.version", `unsupported version ${version}, expected 1`);
   }
   for (const key of ["gameId", "rulesRevision"]) {
-    const field = value[key];
+    const field = dataField(value, key, `$.${key}`);
     if (typeof field !== "string" || field.trim() === "") {
       throw new TraceValidationError(`$.${key}`, "expected a nonblank string");
     }
   }
-  validateJson(value.initialState, "$.initialState");
-  if (!Array.isArray(value.steps)) throw new TraceValidationError("$.steps", "expected an array");
-  for (const [index, step] of value.steps.entries()) validateStep(step, index);
+  validateJson(dataField(value, "initialState", "$.initialState"), "$.initialState");
+  const steps = dataField(value, "steps", "$.steps");
+  if (!Array.isArray(steps)) throw new TraceValidationError("$.steps", "expected an array");
+  for (let index = 0; index < steps.length; index++) {
+    validateStep(dataField(steps, index, `$.steps[${index}]`), index);
+  }
 }
 
 /**
