@@ -2,17 +2,48 @@ import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 
-const commands = matchCommands({
-  async playtest() {
-    const { runSeedDashMatch } = await import("./seed-dash/match.ts");
-    return runSeedDashMatch();
+const seedFormat = "1–64 ASCII letters, digits, underscores or hyphens";
+// Keep even the revision modules lazy so inspection needs neither game directory.
+const commands = matchCommands(
+  {
+    gameId: "seed-dash",
+    async playtest() {
+      const { runSeedDashMatch } = await import("./seed-dash/match.ts");
+      return runSeedDashMatch();
+    },
+    async replay(trace) {
+      const { rulesRevision } = await import("./seed-dash/revision.ts");
+      const { game } = await import("./seed-dash/game.ts");
+      return replayTrace(game, trace, rulesRevision);
+    },
   },
-  async replay(trace) {
-    const { gameId, rulesRevision } = await import("./seed-dash/revision.ts");
-    if (trace.gameId !== gameId) return;
-    const { game } = await import("./seed-dash/game.ts");
-    return replayTrace(game, trace, rulesRevision);
+  {
+    gameId: "tide-call",
+    seedHelp: `--seed accepts ${seedFormat} (default harbour). Use --seed=VALUE for a leading dash.`,
+    async playtest(seed) {
+      const { isSeed } = await import("./tide-call/game.ts");
+      if (seed !== undefined && !isSeed(seed)) {
+        return { ok: false, code: "usage", reason: "Invalid --seed.", nextStep: `Use ${seedFormat}.` };
+      }
+      const { runTideCallMatch } = await import("./tide-call/match.ts");
+      return runTideCallMatch(seed);
+    },
+    async replay(trace) {
+      const { rulesRevision } = await import("./tide-call/revision.ts");
+      const { createTideCall, isSeed } = await import("./tide-call/game.ts");
+      const state = trace.initialState;
+      if (!state || typeof state !== "object" || !("seed" in state) || !isSeed(state.seed)) {
+        return {
+          ok: false,
+          code: "trace",
+          path: "$.initialState.seed",
+          reason: "Invalid or absent Tide Call seed at $.initialState.seed.",
+          nextStep: `Use a trace with a seed of ${seedFormat}.`,
+        };
+      }
+      return replayTrace(createTideCall(state.seed), trace, rulesRevision);
+    },
   },
-});
+);
 
 await runCli(process.argv.slice(2), commands);

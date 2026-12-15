@@ -10,10 +10,14 @@ interface Match {
   result: { ok: true } | { ok: false; code: string; tick: number; reason: string };
 }
 
-type Replay = ReturnType<typeof replayTrace> | undefined;
+type Playtest = Match | ReturnType<typeof failure>;
+type Replay = ReturnType<typeof replayTrace> | ReturnType<typeof failure>;
 
 interface MatchOperations {
-  playtest(): Promise<Match>;
+  gameId: string;
+  /** Only games that accept --seed supply its format and default. */
+  seedHelp?: string;
+  playtest(seed?: string): Promise<Playtest>;
   replay(trace: Trace): Promise<Replay>;
 }
 
@@ -96,19 +100,35 @@ function gameFailure(error: unknown) {
   return failure("game", reason, "Check the game module and its rule outputs, then retry.");
 }
 
-export function matchCommands(operations: MatchOperations): Command[] {
+export function matchCommands(defaultGame: MatchOperations, ...others: MatchOperations[]): Command[] {
+  const games = [defaultGame, ...others];
+  const choices = games.map(game => game.gameId).join(", ");
   return [
     {
       name: "playtest",
-      help: "playtest [--record FILE] [--json]",
-      options: ["record"],
+      help: [
+        "playtest [--game ID] [--seed SEED] [--record FILE] [--json]",
+        ...games.map(
+          game =>
+            `    ${game.gameId}${game === defaultGame ? " (default)" : ""} — ${game.seedHelp ?? "no --seed"}`,
+        ),
+      ].join("\n"),
+      options: ["game", "seed", "record"],
       async run({ options }) {
-        let match: Match;
+        const id = options.get("game") ?? defaultGame.gameId;
+        const game = games.find(candidate => candidate.gameId === id);
+        if (!game) return failure("usage", "Unknown --game.", `Choose one of ${choices}.`);
+        const seed = options.get("seed");
+        if (seed !== undefined && !game.seedHelp) {
+          return failure("usage", `${id} does not accept --seed.`, "Omit --seed or choose a seeded game.");
+        }
+        let match: Playtest;
         try {
-          match = await operations.playtest();
+          match = await game.playtest(seed);
         } catch (error) {
           return gameFailure(error);
         }
+        if ("code" in match) return match;
         const { result, summary, trace } = match;
         if (!result.ok) {
           return {
@@ -123,7 +143,7 @@ export function matchCommands(operations: MatchOperations): Command[] {
         if (!summary.ok) {
           return failure(
             "repeatability",
-            "The final state changed on replay.",
+            "The game state changed on replay.",
             "Check the rules for nondeterminism.",
           );
         }
@@ -137,25 +157,26 @@ export function matchCommands(operations: MatchOperations): Command[] {
     },
     {
       name: "replay",
-      help: "replay FILE [--json]",
+      help: "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
       argument: "a trace file",
       async run({ argument }) {
         const data = readTrace(argument);
         if (!data.ok) return data;
-        let result: Replay;
-        try {
-          result = await operations.replay(data.trace);
-        } catch (error) {
-          return gameFailure(error);
-        }
-        if (!result) {
+        const game = games.find(candidate => candidate.gameId === data.trace.gameId);
+        if (!game) {
           return failure(
             "unknown-game",
             `Unsupported gameId in ${argument}.`,
-            "Use a trace for a registered game.",
+            `Use a trace for one of ${choices}.`,
           );
         }
-        if (result.ok) return result;
+        let result: Replay;
+        try {
+          result = await game.replay(data.trace);
+        } catch (error) {
+          return gameFailure(error);
+        }
+        if (result.ok || "nextStep" in result) return result;
         const reason =
           result.code === "input" ? result.reason : `Replay differs at tick ${result.tick}, ${result.path}.`;
         return { ...result, reason, nextStep: `Run inspect on the same trace with --tick ${result.tick}.` };
@@ -163,7 +184,7 @@ export function matchCommands(operations: MatchOperations): Command[] {
     },
     {
       name: "inspect",
-      help: "inspect FILE --tick N [--json]",
+      help: "inspect FILE --tick N [--json]\n    Read private trace data without running game rules.",
       argument: "a trace file",
       options: ["tick"],
       run({ argument, options }) {
