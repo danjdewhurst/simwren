@@ -12,12 +12,13 @@ import {
   writeFileSync,
 } from "node:fs";
 import { setTimeout } from "node:timers/promises";
-import { get } from "node:http";
+import { createServer, get } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
+import { acceptsHost } from "../src/server.ts";
 import { startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
@@ -307,4 +308,19 @@ test("a stop during compilation also stops the local compiler", {
       }
     }
   }
+});
+
+test("linked SDK copies share the local Host policy including HTTP default ports", async t => {
+  const server = createServer();
+  const sdk = await import(new URL("../src/server.ts?linked", import.meta.url).href);
+  sdk.requireLocalHost(server);
+  let port = 80;
+  t.mock.method(server, "address", () => ({ port, address: "127.0.0.1", family: "IPv4" }));
+  for (const name of ["127.0.0.1", "localhost", "LOCALHOST", "localhost:80", "127.0.0.1:80"])
+    assert(acceptsHost(server, name));
+  for (const name of [undefined, "localhost:81", "other.invalid:80"]) assert(!acceptsHost(server, name));
+  port = 8080;
+  assert(!acceptsHost(server, "127.0.0.1"));
+  assert(!acceptsHost(server, "localhost"));
+  assert(acceptsHost(server, "localhost:8080"));
 });

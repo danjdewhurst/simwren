@@ -1,5 +1,5 @@
 import { promisify } from "node:util";
-import { execFile } from "node:child_process";
+import { execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
@@ -37,45 +37,47 @@ export async function buildProject() {
     return failure("Cannot read the project.", "Check file permissions and the JSON in package.json.");
   }
 
-  const compilerRun = promisify(execFile)(
-    process.execPath,
-    [
-      compiler,
-      "--project",
-      "tsconfig.json",
-      // TypeScript treats --strict as a default. Explicit tsconfig overrides otherwise win.
-      "--strict",
-      "--alwaysStrict",
-      "--noImplicitAny",
-      "--noImplicitThis",
-      "--strictBindCallApply",
-      "--strictBuiltinIteratorReturn",
-      "--strictFunctionTypes",
-      "--strictNullChecks",
-      "--strictPropertyInitialization",
-      "--useUnknownInCatchVariables",
-      "--noCheck",
-      "false",
-      "--noEmitOnError",
-      "--pretty",
-      "false",
-      "--rootDir",
-      ".",
-      "--listFiles",
-      "--listEmittedFiles",
-    ],
-    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
-  );
-  compilerRun.child.stdin?.end();
+  let child: ChildProcess | undefined;
   let cancelled = false;
   const stop = () => {
     cancelled = true;
-    compilerRun.child.kill("SIGKILL");
+    child?.kill("SIGKILL");
   };
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
   let result: { stdout: string };
   try {
+    const compilerRun = promisify(execFile)(
+      process.execPath,
+      [
+        compiler,
+        "--project",
+        "tsconfig.json",
+        // TypeScript treats --strict as a default. Explicit tsconfig overrides otherwise win.
+        "--strict",
+        "--alwaysStrict",
+        "--noImplicitAny",
+        "--noImplicitThis",
+        "--strictBindCallApply",
+        "--strictBuiltinIteratorReturn",
+        "--strictFunctionTypes",
+        "--strictNullChecks",
+        "--strictPropertyInitialization",
+        "--useUnknownInCatchVariables",
+        "--noCheck",
+        "false",
+        "--noEmitOnError",
+        "--pretty",
+        "false",
+        "--rootDir",
+        ".",
+        "--listFiles",
+        "--listEmittedFiles",
+      ],
+      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+    );
+    child = compilerRun.child;
+    child.stdin?.end();
     result = await compilerRun;
     if (cancelled) return failure("Build stopped.", "Retry the command.");
   } catch (error) {

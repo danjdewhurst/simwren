@@ -3,17 +3,20 @@ import { WebSocketServer, WebSocket } from "ws";
 import { acceptsCommand, type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
-const localOnly = new WeakSet<Server>();
+// Resolve the same key even if a local SDK link loads two module instances.
+const localOnly = Symbol.for("simwren.dev.localOnly");
 
 export function requireLocalHost(server: Server) {
-  localOnly.add(server);
+  Object.defineProperty(server, localOnly, { value: true });
 }
 
 export function acceptsHost(server: Server, host: string | undefined) {
-  if (!localOnly.has(server)) return true;
+  if (!(localOnly in server)) return true;
   const address = server.address();
   if (!address || typeof address === "string") return false;
-  return host === "127.0.0.1:" + address.port || host?.toLowerCase() === "localhost:" + address.port;
+  const name = host?.toLowerCase();
+  if (address.port === 80 && (name === "127.0.0.1" || name === "localhost")) return true;
+  return name === "127.0.0.1:" + address.port || name === "localhost:" + address.port;
 }
 
 interface RoomCapture<State, Input> {
