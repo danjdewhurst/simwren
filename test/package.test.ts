@@ -26,7 +26,14 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     archive.files.map((file: { path: string }) => file.path).sort(),
     ["README.md", "package.json", ...manifest.files].sort(),
   );
-  for (const file of manifest.files) assert.match(file, /^dist\/src\/[\w/-]+\.(js|d\.ts)$/);
+  for (const file of manifest.files) {
+    if (file.startsWith("templates/starter/")) {
+      assert.match(
+        file,
+        /^templates\/starter\/(README\.md|index\.html|(game|client|simwren)\.ts|(package|tsconfig)\.json)$/,
+      );
+    } else assert.match(file, /^dist\/src\/[\w/-]+\.(js|d\.ts)$/);
+  }
 
   writeFileSync(
     join(directory, "package.json"),

@@ -80,8 +80,17 @@
     "dist/src/cli/cli.d.ts",
     "dist/src/cli/commands.js",
     "dist/src/cli/commands.d.ts",
+    "dist/src/cli/create.js",
+    "dist/src/cli/create.d.ts",
     "dist/src/cli/project.js",
-    "dist/src/cli/project.d.ts"
+    "dist/src/cli/project.d.ts",
+    "templates/starter/README.md",
+    "templates/starter/client.ts",
+    "templates/starter/game.ts",
+    "templates/starter/index.html",
+    "templates/starter/package.json",
+    "templates/starter/simwren.ts",
+    "templates/starter/tsconfig.json"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js"
