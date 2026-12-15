@@ -1,3 +1,4 @@
+import { compileProject } from "./project.ts";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
@@ -29,6 +30,8 @@ export const screenshot: Command = {
         nextStep: "Supply a new .png path and dimensions of 240–2560 pixels.",
       };
     }
+    const build = await compileProject();
+    if (!build.ok) return build;
     // Run the ephemeral host in a worker. Errors from a room timer or a player view
     // must fail this command without taking down its JSON output.
     const worker = new Worker(new URL("./screenshot-host.js", import.meta.url), { stdout: true });

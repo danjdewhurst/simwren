@@ -265,7 +265,10 @@ async function starter(browser: Browser) {
       'import {connect} from "simwren/client"; const room=connect(()=>room.close(),()=>{});',
     );
     assert.equal((await screenshot(1, blocked)).code, "screenshot");
-    writeFileSync(client, 'import {connect} from "simwren/client";connect(()=>{},()=>{});');
+    writeFileSync(
+      client,
+      'import {connect} from "simwren/client";connect(async()=>{await new Promise(resolve=>setTimeout(resolve,800));},()=>{});',
+    );
     const rules = join(cwd, "game.ts");
     writeFileSync(
       rules,

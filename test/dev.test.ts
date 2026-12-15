@@ -275,40 +275,44 @@ test("the dev helper supports an explicit port and closes on bind failure", { ti
   t.after(() => restarted.close());
   assert.equal(restarted.port, host.port);
 });
-test("a stop during compilation also stops the local compiler", {
-  timeout: 10000,
-  skip: process.platform === "win32",
-}, async t => {
-  const { cwd, bin, file, write } = fixture(t);
-  rmSync(file("node_modules/typescript"));
-  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
-  write(
-    "node_modules/typescript/bin/tsc",
-    `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
-  );
-  const child = spawn(process.execPath, [bin, "dev", "--port=0", "--json"], { cwd });
-  const exited = once(child, "close", { signal: t.signal });
-  let pid: number | undefined;
-  try {
-    // Read the compiler PID from a marker written by our own fixture, since the CLI captures stderr.
-    while (!existsSync(file("compiler.pid"))) await setTimeout(20, undefined, { signal: t.signal });
-    pid = Number(readFileSync(file("compiler.pid"), "utf8"));
-    assert(Number.isInteger(pid) && pid > 1);
-    child.kill("SIGTERM");
-    await exited;
-    assert.throws(() => process.kill(pid as number, 0), { code: "ESRCH" });
-    pid = undefined;
-  } finally {
-    child.kill("SIGKILL");
-    if (pid && pid > 1) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        /* already closed */
+for (const args of [
+  ["dev", "--port=0"],
+  ["screenshot", "cancel.png"],
+])
+  test("a stop during compilation also stops the local compiler for " + args[0], {
+    timeout: 10000,
+    skip: process.platform === "win32",
+  }, async t => {
+    const { cwd, bin, file, write } = fixture(t);
+    rmSync(file("node_modules/typescript"));
+    mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+    write(
+      "node_modules/typescript/bin/tsc",
+      `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
+    );
+    const child = spawn(process.execPath, [bin, ...args, "--json"], { cwd });
+    const exited = once(child, "close", { signal: t.signal });
+    let pid: number | undefined;
+    try {
+      // Read the compiler PID from a marker written by our own fixture, since the CLI captures stderr.
+      while (!existsSync(file("compiler.pid"))) await setTimeout(20, undefined, { signal: t.signal });
+      pid = Number(readFileSync(file("compiler.pid"), "utf8"));
+      assert(Number.isInteger(pid) && pid > 1);
+      child.kill("SIGTERM");
+      await exited;
+      assert.throws(() => process.kill(pid as number, 0), { code: "ESRCH" });
+      pid = undefined;
+    } finally {
+      child.kill("SIGKILL");
+      if (pid && pid > 1) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* already closed */
+        }
       }
     }
-  }
-});
+  });
 
 test("linked SDK copies share the local Host policy including HTTP default ports", async t => {
   const server = createServer();

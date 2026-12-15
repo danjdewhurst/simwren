@@ -44,18 +44,27 @@ export function projectCommands() {
 }
 
 /** Build first so compiler failures cannot run even the project's top-level code. */
-export async function prepareProject() {
+export async function compileProject() {
   const build = await buildProject();
   if (!build.ok) {
     const { diagnostics, ...failure } = build;
     if (diagnostics) console.error(diagnostics);
     return failure;
   }
+  return build;
+}
+
+export async function importProject() {
   try {
     return { ok: true as const, project: await loadProject() };
   } catch (error) {
     return gameFailure(error, true);
   }
+}
+
+async function prepareProject() {
+  const build = await compileProject();
+  return build.ok ? importProject() : build;
 }
 
 const check: Command = {
