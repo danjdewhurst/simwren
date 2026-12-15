@@ -44,7 +44,7 @@ npm run --silent simwren -- inspect match.json --tick 12 --json
 
 Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` compares the final state.
 
-For [Tide Call](examples/tide-call/README.md), save the trace in a separate directory that Git ignores.
+For [Tide Call](examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
 
 ```sh
 (umask 077 && mkdir -p .simwren/traces)
