@@ -24,7 +24,7 @@ function invoke(args: string[], withStub = false) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-cli-"));
   try {
     const entry = withStub ? ["--input-type=module", "--eval", stub, "--"] : [main];
-    const result = spawnSync(process.execPath, [...entry, ...args], {
+    const result = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...entry, ...args], {
       cwd,
       encoding: "utf8",
       timeout: 5000,
