@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { publishTrace } from "../src/trace-file.ts";
 
 const main = fileURLToPath(new URL("../examples/cli.ts", import.meta.url));
 const moduleUrl = new URL("../src/cli/cli.ts", import.meta.url);
@@ -346,4 +347,31 @@ test("file names cannot add lines or terminal controls to diagnostics", () => {
   assert.equal(result.status, 1);
   assert.equal(result.stderr.trimEnd().split("\n").length, 1);
   assert(!result.stderr.includes("\u001b"));
+});
+
+test("publication and inspection share the 16 MiB limit including UTF-8 and newline", t => {
+  const file = temporaryTrace(t);
+  const trace = { ...baseline, steps: [], rulesRevision: "é" };
+  const room = 16 * 1024 * 1024 - Buffer.byteLength(JSON.stringify(trace) + "\n");
+  trace.rulesRevision += "a".repeat(room);
+  assert.throws(() => publishTrace(file, { ...trace, rulesRevision: trace.rulesRevision + "a" }), /16 MiB/);
+  assert(!existsSync(file));
+  publishTrace(file, trace);
+  assert.equal(statSync(file).size, 16 * 1024 * 1024);
+  assert.equal(command(["inspect", file, "--tick", "0"]).tick, 0);
+});
+
+test("publication preserves parent traversal after a directory link", {
+  skip: process.platform === "win32",
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), "simwren-path-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const volume = existsSync("/dev/shm") && process.platform === "linux" ? "/dev/shm" : root;
+  const parent = mkdtempSync(join(volume, "simwren-parent-"));
+  t.after(() => rmSync(parent, { recursive: true, force: true }));
+  const target = mkdtempSync(join(parent, "child-"));
+  symlinkSync(target, join(root, "link"), "dir");
+  const output = root + "/link/../match.json";
+  publishTrace(output, baseline);
+  assert.deepEqual(JSON.parse(readFileSync(join(parent, "match.json"), "utf8")), baseline);
 });

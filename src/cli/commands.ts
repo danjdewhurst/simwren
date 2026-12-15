@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
-import { publishTrace } from "../trace-file.ts";
+import { maxTraceBytes, publishTrace } from "../trace-file.ts";
 import type { Command } from "./cli.ts";
 
 interface Match {
@@ -31,7 +31,7 @@ function readTrace(file: string) {
       if (!info.isFile()) {
         return failure("read", `Not a regular file: ${file}.`, "Choose a regular trace file.");
       }
-      if (info.size > 16 * 1024 * 1024) {
+      if (info.size > maxTraceBytes) {
         return failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace.");
       }
       bytes = Buffer.alloc(info.size + 1);
@@ -82,6 +82,8 @@ function writeTrace(file: string, trace: Trace) {
   try {
     publishTrace(file, trace);
   } catch (error) {
+    if (error instanceof RangeError)
+      return failure("write", "Cannot save trace within 16 MiB.", "Use a shorter match.");
     if (error instanceof Error && "code" in error && error.code === "EEXIST") {
       return failure("write", `Path already exists: ${file}.`, "Choose a new filename for --record.");
     }
