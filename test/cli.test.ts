@@ -41,7 +41,9 @@ function invoke(args: string[], withStub = false) {
 test("root and command help work in fresh processes without invoking a handler", () => {
   const root = invoke(["--help"]);
   assert.equal(root.status, 0);
-  assert.match(root.stdout, /Usage: simwren/);
+  assert.match(root.stdout, /Usage: npm run --silent simwren -- /);
+  const registered = invoke(["--help"], true);
+  assert.match(registered.stdout, /^ {2}read FILE \[--at INDEX\]$/m);
   assert.equal(root.stderr, "");
   const help = invoke(["read", "--help", "--json"], true);
   assert.equal(help.status, 0);
@@ -77,9 +79,16 @@ test("usage failures always produce one actionable JSON result and exit 2", () =
     const failure = JSON.parse(result.stdout);
     assert.equal(failure.ok, false);
     assert.equal(failure.code, "usage");
-    assert(failure.reason && failure.nextStep);
+    assert.equal(failure.nextStep, "Run npm run --silent simwren -- --help for usage.");
+    assert(failure.reason);
     assert.equal(result.stderr, `${failure.reason} ${failure.nextStep}\n`);
   }
+});
+
+test("an empty command reports a missing command", () => {
+  const result = invoke(["", "file", "--json"]);
+  assert.equal(result.status, 2);
+  assert.equal(JSON.parse(result.stdout).reason, "Specify a command or --help.");
 });
 
 test("operation failures exit 1 without exposing exceptions", () => {

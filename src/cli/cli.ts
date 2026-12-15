@@ -13,18 +13,18 @@ export interface Command {
 }
 
 function usage(reason: string): CommandResult {
-  return { ok: false, code: "usage", reason, nextStep: "Run simwren --help for usage." };
+  return { ok: false, code: "usage", reason, nextStep: "Run npm run --silent simwren -- --help for usage." };
 }
 
 function dispatch(args: string[], commands: readonly Command[]): CommandResult {
   if (args[0] === "--json") args.shift();
   const name = args.shift();
   const rest = args.filter(arg => arg !== "--json");
-  if (!name || name === "--help") {
+  if (!name) return usage("Specify a command or --help.");
+  if (name === "--help") {
     if (rest.length) return usage("Unexpected arguments after --help.");
-    if (!name) return usage("Specify a command or --help.");
-    const names = commands.map(command => `  ${command.name}  ${command.help}`);
-    return { ok: true, help: ["Usage: simwren [--json] --help", ...names].join("\n") };
+    const names = commands.map(command => `  ${command.help}`);
+    return { ok: true, help: ["Usage: npm run --silent simwren -- [--json] --help", ...names].join("\n") };
   }
   const command = commands.find(item => item.name === name);
   if (!command) return usage("Unknown command or option.");
