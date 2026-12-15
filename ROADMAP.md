@@ -8,26 +8,42 @@ The first question is whether Simwren saves development time. Test that locally 
 
 [Seed Dash](examples/seed-dash) runs in one authoritative WebSocket room. Its two bots finish in 51 ticks with a 5–1 score. The [playtest](examples/seed-dash/playtest.ts) compares the final state after replay. It discards the input history on exit. Every client sees the full state, and each roster change resets the match.
 
+## CLI first
+
+The Simwren CLI will be the primary interface for agents, developers and CI. Keep the operations in a shared TypeScript SDK so the CLI handles argument parsing, output and exit codes. The private alpha will work without an MCP server.
+
+Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
+
+The commands below are planned. Until milestone 1, use the [current npm scripts](README.md#agent-workflow).
+
 ## Build order
 
 | Order | Milestone | What it unlocks |
 | --- | --- | --- |
-| 1 · Next | Reproduce a defect | An agent can locate the first wrong tick without a browser. |
+| 1 · Next | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
 | 2 | Build a second game | A different genre tests which parts of the engine are reusable. |
 | 3 | Create games from a brief | A fresh agent can use the public API and CLI without help. |
 | 4 | Run independent matches | Friends can join a private room and resume after a disconnect. |
 | 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
-### 1. Reproduce a defect
+### 1. Reproduce a defect with the CLI
 
 The current check can miss a score error that corrects itself before the match ends. Use that case as the first regression test.
 
 1. Save a known-good Seed Dash run as a versioned fixture. Include the rules revision, initial state, ordered input frames and expected state at each tick.
 2. Extract a headless runner from the example. Let each game supply bots, end conditions and assertions. Bound the run by a tick budget.
-3. Add a replay command that reads the fixture in a fresh process. Report the first mismatch as JSON with tick, input, field path, expected value and actual value. Return a nonzero exit code on failure.
+3. Expose the runner and recorder through the first three CLI commands. Report the first mismatch with tick, input, field path, expected value and actual value. Return a nonzero exit code on failure.
 4. Reuse the recorder in the server. Capture the commands the simulation actually accepted per tick. Start a new trace at each roster reset. Keep traces local to the developer.
 
-**Pass when** the unchanged fixture replays exactly, a one-tick score defect fails at the correct tick even if the final score matches, and a recorded two-client match replays offline. Preserve the current one-line playtest summary.
+An agent can record a reference match before a rule change, replay it after the edit and inspect the first affected tick. For a defect at tick 12, the workflow is
+
+```sh
+simwren playtest --record match.json --json
+simwren replay match.json --json
+simwren inspect match.json --tick 12 --json
+```
+
+**Pass when** a CLI test runs each command in a fresh process and parses stdout as JSON. The unchanged fixture must replay exactly. A one-tick score defect must fail at the correct tick even if the final score matches. Inspection must show the recorded inputs and state at that tick. A recorded two-client match must replay offline. Preserve the current one-line playtest summary.
 
 ### 2. Prove the API with a different game
 
@@ -37,11 +53,11 @@ Build a two-player simultaneous card game. Each player chooses a card in secret.
 - Add seeded randomness and turn resolution. Give bots the same view and legal actions as human players.
 - Extract the browser connection, input and drawing helpers both games need. Leave genre rules in their examples.
 
-**Pass when** both games run with the same server and replay runner. A network test must show that neither client receives the other hand or an unrevealed choice. Repeated or late actions cannot score twice.
+**Pass when** both games use the same server and the same CLI commands for playtests, replay and inspection. A network test must show that neither client receives the other hand or an unrevealed choice. Repeated or late actions cannot score twice.
 
 ### 3. Measure how fast an agent can build a game
 
-Package a small TypeScript API, a minimal starter and CLI commands to create, run, check, inspect and replay a game. Include a short agent guide, structured errors and a two-browser smoke test. Allow custom renderers.
+Package the TypeScript SDK and a minimal starter. Extend the CLI with `simwren create`, `simwren dev`, `simwren check` and `simwren screenshot`. Include a short agent guide and a two-browser smoke test. Allow custom renderers.
 
 **Pass when** a fresh agent can build a third game from a held-out brief without edits to the engine or help from a human. Require a bot match, a repeatable replay and a playable two-client browser session. Run the comparison below before committing to more infrastructure.
 
@@ -62,7 +78,7 @@ Add room creation, invite codes, server-owned player identity, expiring reconnec
 
 ### 5. Ship a self-hosted alpha
 
-Package the browser assets and server in a container. Provide one deployment command, configuration examples, health checks, bounded resource use, logs and rollback instructions. Start with trusted game code and invite-only sessions. Document what happens to active matches on restart.
+Package the browser assets and server in a container. Provide `simwren deploy`, configuration examples, health checks, bounded resource use, logs and rollback instructions. Start with trusted game code and invite-only sessions. Document what happens to active matches on restart.
 
 **Pass when** a fresh host can serve either example from the same deployment recipe. Two devices join by invite, finish a round and recover from a dropped connection. A failed update can roll back to a verified build.
 
@@ -75,7 +91,7 @@ Use the benchmark and playtest reports to choose the next investment.
 | Agents repeatedly recreate the same presentation code | Sprite and audio tools, asset imports, animation and touch controls |
 | A real-time game misses its responsiveness target | Measure latency, then evaluate interpolation, prediction and smaller snapshots |
 | Players need progress across sessions or opponents outside their group | Persistent saves, accounts, lobbies and matchmaking |
-| Agents struggle to discover commands or inspect results | Expose the proven CLI operations through MCP |
+| Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate an optional MCP adapter over the same SDK |
 | A new brief needs spatial mechanics the 2D API cannot express | Prototype a 3D renderer and physics adapter against the same replay tests |
 
 Keep the release licence, managed hosting and public game submissions as separate decisions. The private alpha requires none of them.
