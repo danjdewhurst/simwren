@@ -15,11 +15,23 @@ const announcement = element("announcement");
 const instructions = document.querySelector("dialog");
 element("help").onclick = () => instructions?.showModal();
 
+// Focus moves after a reveal. A held key must not play the next hand or start a new match.
+for (const target of [hand, retry]) {
+  target.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  });
+}
+
 function markCard(node: HTMLElement, card: number) {
   node.className = "card";
   node.dataset.card = String(card);
   node.dataset.art = String((card - 1) % 6);
   node.textContent = String(card);
+  const inverted = document.createElement("span");
+  inverted.className = "inverted";
+  inverted.setAttribute("aria-hidden", "true");
+  inverted.dataset.card = String(card);
+  node.append(inverted);
 }
 
 function reveal(id: string, card: number, won: boolean) {

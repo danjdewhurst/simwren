@@ -97,18 +97,18 @@ main { display: flex; flex-direction: column; align-items: center; margin-block:
   background: #031e2d9c;
 }
 .place svg { width: 49%; height: 22%; }
-.place span, #result {
+.place > span, #result {
   font: bold max(11px, 1.65rem)/1.45 var(--sans);
   letter-spacing: .1em;
   text-transform: uppercase;
 }
-.place span { position: absolute; bottom: 9%; }
+.place > span { position: absolute; bottom: 9%; }
 #result { width: 12rem; white-space: pre-line; }
 .place:has(.card) { border: none; }
 .place:has(.card) svg { display: none; }
 .place:has(.card) span { bottom: 0; }
 .place.won { color: var(--sea); }
-.place .card { width: 75%; align-self: start; font-size: 3.6rem; }
+.place .card { width: min(75%, calc((20.4rem - 19px) / 1.5)); align-self: start; font-size: 3.6rem; }
 .won .card { outline: .35rem solid var(--sea); outline-offset: .2rem; }
 #prompt {
   display: flex;
@@ -156,8 +156,8 @@ main { display: flex; flex-direction: column; align-items: center; margin-block:
   background-origin: content-box;
   z-index: -1;
 }
-.card::after {
-  content: attr(data-card);
+.inverted::before { content: attr(data-card); }
+.inverted {
   position: absolute;
   bottom: .28em;
   right: .32em;
@@ -191,6 +191,7 @@ dialog h2 { font: bold 1.9em/1.1 var(--serif); }
 dialog p { margin-block: 1em; }
 dialog form { text-align: center; }
 dialog button { background: var(--ink); color: var(--cream); }
+dialog :focus-visible { outline-color: var(--ink); }
 dialog button:hover { border-color: var(--ink); }
 
 @media (max-aspect-ratio: 6/5) {
@@ -203,7 +204,7 @@ dialog button:hover { border-color: var(--ink); }
   #result { width: 16rem; }
   #prompt { margin: 4rem 0; }
   #prompt::before, #prompt::after { width: 5rem; }
-  .place .card { font-size: 4rem; }
+  .place .card { width: min(75%, calc((24rem - 19px) / 1.5)); font-size: 4rem; }
 }
 @media (max-aspect-ratio: 4/5) {
   :root { --unit: min(.87svh, 1.5vw); }
@@ -226,7 +227,11 @@ dialog button:hover { border-color: var(--ink); }
 }
 @media (max-height: 500px) and (min-aspect-ratio: 6/5) {
   :root { --unit: .91svh; }
-  #result { width: 18rem; }
+  #result { width: max(18rem, 90px); }
+  .place:has(.card) { height: calc(18rem + 21px); }
+  .place .card { width: 75%; }
+  .tide { margin-block: 1rem; }
+  #prompt { margin-block: 1rem 2rem; }
   .score > div { font-size: 4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
