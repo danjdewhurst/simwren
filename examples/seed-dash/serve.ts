@@ -1,4 +1,5 @@
-import { createHost, runHost } from "../host.ts";
+import { createHost } from "../../src/server/host.ts";
+import { runHost } from "../host.ts";
 import { createCapture } from "./capture.ts";
 import { game } from "./game.ts";
 

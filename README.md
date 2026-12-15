@@ -22,6 +22,38 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](examples/tide-call/README.md).
 
+## Use the private SDK
+
+Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
+
+```sh
+npm ci
+npm run check
+npm pack
+```
+
+The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The package stays private. There is no registry release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations.
+
+| Entry point | Use |
+| --- | --- |
+| `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
+| `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
+| `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
+| `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
+
+```ts
+import { createHost } from "simwren/server";
+import { game } from "./game.ts";
+
+const { server } = createHost(game, {
+  "/": ["text/html", "index.html"],
+  "/client.js": ["text/javascript", "dist/client.js"],
+});
+server.listen(3177, "127.0.0.1");
+```
+
+Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](test/consumer/game.ts) for bot, replay and private view examples.
+
 ## Agent workflow
 
 1. Edit [the rules](examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.

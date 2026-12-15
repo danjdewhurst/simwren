@@ -7,12 +7,12 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
-import type { createHost } from "../examples/host.ts";
 import { game } from "../examples/seed-dash/game.ts";
 import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { createTideCallHost } from "../examples/tide-call/serve.ts";
 import type { Snapshot } from "../src/game.ts";
+import type { createHost } from "../src/server/host.ts";
 
 async function start(t: TestContext, { server, sockets }: ReturnType<typeof createHost>) {
   t.after(async () => {
