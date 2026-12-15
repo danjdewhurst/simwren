@@ -4,6 +4,7 @@ export type CommandResult =
 
 export interface Command {
   name: string;
+  /** Full command syntax, including the command name, for root and command help. */
   help: string;
   /** Name of the single required positional argument, if any. */
   argument?: string;
