@@ -1,6 +1,7 @@
 node_modules/
 dist/
 coverage/
+.simwren/traces/
 .env
 .env.*
 *.log

@@ -1,0 +1,227 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { createCapture } from "../examples/seed-dash/capture.ts";
+import { type Field, game } from "../examples/seed-dash/game.ts";
+import { gameId, rulesRevision } from "../examples/seed-dash/revision.ts";
+import type { Snapshot } from "../src/game.ts";
+import { attachRoom } from "../src/server.ts";
+import { validateTrace } from "../src/testing/trace.ts";
+
+async function snapshot(socket: WebSocket): Promise<Snapshot<Field>> {
+  const [raw] = await once(socket, "message");
+  return JSON.parse(raw.toString());
+}
+
+// The server processes all earlier messages on this socket before it sends the pong.
+async function flush(socket: WebSocket) {
+  socket.ping();
+  await once(socket, "pong");
+}
+
+async function setup(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const root = mkdtempSync(join(tmpdir(), "simwren-"));
+  const directory = join(root, "traces");
+  const server = createServer();
+  const sockets = attachRoom(server, game, createCapture(directory));
+  t.after(async () => {
+    const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+    await closed;
+    rmSync(root, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return {
+    directory,
+    connect: () => new WebSocket(`ws://127.0.0.1:${address.port}/play`),
+    tick(...clients: WebSocket[]) {
+      const views = clients.map(snapshot);
+      t.mock.timers.tick(game.tickMs);
+      return Promise.all(views);
+    },
+    async leaveLast(client: WebSocket) {
+      assert.equal(sockets.clients.size, 1);
+      const [peer] = sockets.clients;
+      assert(peer);
+      client.close();
+      await once(peer, "close");
+    },
+  };
+}
+
+function captures(directory: string) {
+  return readdirSync(directory).map(name => {
+    assert.match(name, /^seed-dash-.*\.json$/);
+    const path = join(directory, name);
+    if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o777, 0o600);
+    const trace: unknown = JSON.parse(readFileSync(path, "utf8"));
+    validateTrace(trace);
+    assert.equal(trace.gameId, gameId);
+    assert.equal(trace.rulesRevision, rulesRevision);
+    assert.deepEqual(trace.initialState, game.initial());
+    return trace.steps;
+  });
+}
+
+test("each roster saves only the frames and results seen by the game", { timeout: 5000 }, async t => {
+  const { connect, tick, leaveLast, directory } = await setup(t);
+  const step = t.mock.method(game, "step");
+  const a = connect();
+  assert.deepEqual(await snapshot(a), { slot: 0, connected: [true, false], state: game.initial() });
+  a.send('{"x":3,"y":4}');
+  await flush(a);
+  await tick(a);
+  a.send('{"x":5,"y":0}');
+  await flush(a);
+
+  const b = connect();
+  const joined = await Promise.all([snapshot(a), snapshot(b)]);
+  assert.deepEqual(
+    joined.map(v => v.slot),
+    [0, 1],
+  );
+  assert.deepEqual(joined[0]?.state, game.initial());
+  const [solo] = captures(directory);
+  assert.deepEqual(
+    solo?.map(s => s.inputs),
+    [[{ x: 3, y: 4 }, null]],
+  );
+  await tick(a, b);
+
+  b.send('{"x":8,"y":6}');
+  a.send('{"x":2,"y":4}');
+  a.send('{"x":6,"y":4}');
+  a.send("bad json");
+  a.send('{"x":4,"y":3,"slot":1}');
+  a.send(Buffer.from('{"x":1,"y":1}'));
+  b.send('{"x":-1,"y":2}');
+  await Promise.all([flush(a), flush(b)]);
+  const [left, right] = await tick(a, b);
+  assert.deepEqual(left, { slot: 0, connected: [true, true], state: step.mock.calls[2]?.result });
+  assert.deepEqual(right, { ...left, slot: 1 });
+  await tick(a, b);
+  b.send('{"x":0,"y":1}');
+  await flush(b);
+  a.close();
+  assert.deepEqual(await snapshot(b), { slot: 1, connected: [false, true], state: game.initial() });
+  const match = captures(directory).find(steps => steps.length === 3);
+  assert.deepEqual(
+    match?.map(s => s.inputs),
+    [
+      [null, null],
+      [
+        { x: 6, y: 4 },
+        { x: 8, y: 6 },
+      ],
+      [null, null],
+    ],
+  );
+  assert.deepEqual(
+    match,
+    step.mock.calls.slice(1).map(call => ({
+      inputs: call.arguments[1],
+      expectedState: call.result,
+    })),
+  );
+
+  await tick(b);
+  await leaveLast(b);
+  const saved = captures(directory);
+  assert.equal(saved.length, 3);
+  const last = [{ inputs: [null, null], expectedState: step.mock.calls[4]?.result }];
+  assert.deepEqual(new Set(saved), new Set([solo, match, last]));
+});
+
+test("a round reset remains a step in the same trace", { timeout: 5000 }, async t => {
+  const { connect, tick, leaveLast, directory } = await setup(t);
+  const a = connect();
+  let { state } = await snapshot(a);
+  while (state.winner === null && state.tick < 100) {
+    a.send(JSON.stringify(state.seed));
+    await flush(a);
+    const [view] = await tick(a);
+    assert(view);
+    state = view.state;
+  }
+  assert.equal(state.winner, 0);
+  for (let i = 0; i < state.resetIn; i++) await tick(a);
+  await leaveLast(a);
+  const saved = captures(directory);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]?.length, state.tick + state.resetIn);
+  assert.deepEqual(saved[0]?.at(-1)?.expectedState, game.initial());
+});
+
+test("a failed capture start still lets the client join and play", { timeout: 5000 }, async t => {
+  const error = t.mock.method(console, "error", () => {});
+  const { connect, tick, leaveLast } = await setup(t);
+  const initial = game.initial();
+  t.mock.method(game, "initial", () => ({ ...initial, tick: -0 }), { times: 1 });
+  const a = connect();
+  assert.deepEqual((await snapshot(a)).state, initial);
+  const [view] = await tick(a);
+  assert.equal(view?.state.tick, 1);
+  await leaveLast(a);
+  assert.equal(error.mock.callCount(), 1);
+});
+
+test("a valid -0 command drops the whole trace but play and later captures continue", {
+  timeout: 5000,
+}, async t => {
+  const error = t.mock.method(console, "error", () => {});
+  const { connect, tick, leaveLast, directory } = await setup(t);
+  const a = connect();
+  await snapshot(a);
+  await tick(a);
+  a.send('{"x":-0,"y":4}');
+  await flush(a);
+  const [moved] = await tick(a);
+  assert.equal(moved?.state.birds[0]?.x, 0);
+  const [next] = await tick(a);
+  assert.equal(next?.state.tick, 3);
+  await leaveLast(a);
+  assert.equal(error.mock.callCount(), 1);
+  const b = connect();
+  await snapshot(b);
+  await tick(b);
+  await leaveLast(b);
+  const saved = captures(directory);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0]?.length, 1);
+});
+
+test("a failed save leaves prior files intact and starts the next capture", { timeout: 5000 }, async t => {
+  const error = t.mock.method(console, "error", () => {});
+  const { connect, tick, leaveLast, directory } = await setup(t);
+  writeFileSync(directory, "keep");
+  const a = connect();
+  await snapshot(a);
+  await tick(a);
+  const b = connect();
+  await Promise.all([snapshot(a), snapshot(b)]);
+  assert.equal(error.mock.callCount(), 1);
+  assert.equal(readFileSync(directory, "utf8"), "keep");
+  rmSync(directory);
+  await tick(a, b);
+  a.close();
+  await snapshot(b);
+  assert.equal(captures(directory)[0]?.length, 1);
+  await leaveLast(b);
+  assert.deepEqual(
+    captures(directory)
+      .map(steps => steps.length)
+      .sort(),
+    [0, 1],
+  );
+});
