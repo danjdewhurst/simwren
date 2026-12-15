@@ -12,7 +12,10 @@ permissions:
 jobs:
   check:
     name: Check (Node ${{ matrix.node }})
-    runs-on: ubuntu-latest
+    if: >-
+      github.event.repository.private &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, linux, x64, simwren]
     timeout-minutes: 10
     strategy:
       fail-fast: false
