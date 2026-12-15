@@ -49,13 +49,38 @@ test("bots see the same state and the observer sees each accepted step exactly o
   assert.equal(calls, 2);
 });
 
-test("an invalid bot command fails before step or observation", () => {
-  const seen: number[] = [];
+test("changes to the source bot list cannot shorten later frames", () => {
+  const bots = [...match.bots];
+  const widths: number[] = [];
   const result = runBots(counter, {
     ...match,
-    bots: [() => 1, (_, tick) => (tick === 2 ? 9 : null)],
-    onStep: (_, state) => seen.push(state),
+    bots,
+    onStep(inputs) {
+      widths.push(inputs.length);
+      bots.pop();
+    },
   });
+  assert(result.ok);
+  assert.deepEqual(widths, [2, 2]);
+});
+
+test("an invalid bot command fails before step or observation", () => {
+  const seen: number[] = [];
+  let calls = 0;
+  const result = runBots(
+    {
+      ...counter,
+      step(state, inputs) {
+        calls++;
+        return counter.step(state, inputs);
+      },
+    },
+    {
+      ...match,
+      bots: [() => 1, (_, tick) => (tick === 2 ? 9 : null)],
+      onStep: (_, state) => seen.push(state),
+    },
+  );
   assert(!result.ok);
   assert.equal(result.code, "input");
   assert.equal(result.tick, 2);
@@ -63,6 +88,7 @@ test("an invalid bot command fails before step or observation", () => {
   assert.equal(result.ticks, 1);
   assert.equal(result.state, 1);
   assert.deepEqual(seen, [1]);
+  assert.equal(calls, 1);
 });
 
 test("an assertion failure takes precedence over completion at the budget limit", () => {

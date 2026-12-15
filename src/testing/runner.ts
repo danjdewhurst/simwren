@@ -22,7 +22,8 @@ export function runBots<State, Input>(
   game: Game<State, Input>,
   match: BotMatch<State, Input>,
 ): RunResult<State> {
-  const { bots, maxTicks } = match;
+  const { maxTicks } = match;
+  const bots = Array.from(match.bots);
   let state = game.initial();
   let ticks = 0;
   if (!Number.isSafeInteger(maxTicks) || maxTicks < 0) {
@@ -35,7 +36,7 @@ export function runBots<State, Input>(
       reason: "Use a non-negative integer tick budget",
     };
   }
-  if (bots.length !== game.slots || Array.from(bots).some(bot => typeof bot !== "function")) {
+  if (bots.length !== game.slots || bots.some(bot => typeof bot !== "function")) {
     return {
       ok: false,
       state,
