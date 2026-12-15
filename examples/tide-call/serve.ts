@@ -8,7 +8,15 @@ export function createTideCallHost() {
     ...createTideCall(defaultSeed),
     initial: () => createTideCall(randomBytes(32).toString("hex")).initial(),
   };
-  return createHost(game, {});
+  return createHost(game, {
+    "/": ["text/html", "examples/tide-call/index.html"],
+    "/client.js": ["text/javascript", "dist/examples/tide-call/client.js"],
+    "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
+    "/ui.css": ["text/css", "examples/tide-call/ui.css"],
+    "/sea.webp": ["image/webp", "examples/tide-call/sea.webp"],
+    "/coast.webp": ["image/webp", "examples/tide-call/coast.webp"],
+    "/cards.webp": ["image/webp", "examples/tide-call/cards.webp"],
+  });
 }
 
 runHost(import.meta, createTideCallHost, "Tide Call", 3178);

@@ -4,7 +4,7 @@ Two players share a deck of cards numbered 1 to 15. Each player gets five differ
 
 Choose one card in secret each round. The higher card wins on the flood (rounds 1, 3 and 5). The lower card wins on the ebb (rounds 2 and 4). Save a good card for later or spend it now. The server reveals both cards together, removes them from the hands and awards one point. There are no ties because each card appears once. The player with more points after round five wins.
 
-## Local WebSocket host
+## Play in two tabs
 
 Use Node.js 24 or 26. Run these commands from the repository root.
 
@@ -13,9 +13,15 @@ npm ci
 npm run start:tide-call
 ```
 
-The host listens on the loopback interface on port 3178. Set `PORT` to change it. Connect two WebSocket clients to `/play` on that port. The host has no browser page yet. Seed Dash still uses `npm start` and defaults to port 3177.
+The host listens on the loopback interface on port 3178. Set `PORT` to change it. Open the root page in two tabs. Seed Dash still uses `npm start` and defaults to port 3177.
 
-Each client receives JSON snapshots with `{ slot, connected, state }`. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed for each deal. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, disconnect one client. Wait for its slot to clear in the other player’s `connected` array before you reconnect. An early attempt can receive code 4001.
+Click or tap a card, or use Tab and Enter. You can send one choice per round. The highlighted card is yours. The table shows the last reveal until the next one. After the match, choose **New match** in one tab. This reloads that player and resets the room. If the room still reports that both seats are full, use **Rejoin** when a seat is free.
+
+The original WebP illustrations use a maritime poster style. The scene and six card motifs came from OpenAI image generation. The motifs repeat. Only the numbers determine a round.
+
+## WebSocket host
+
+Each client connects to `/play` and receives JSON snapshots with `{ slot, connected, state }`. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed for each deal. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, disconnect one client. Wait for its slot to clear in the other player’s `connected` array before you reconnect. An early attempt can receive code 4001.
 
 Send one object from `state.actions` as a JSON text message. Each snapshot contains only that slot's view. Tide Call ignores `SIMWREN_CAPTURE`. The host never serves a trace or the full deal.
 

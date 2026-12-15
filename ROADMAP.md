@@ -4,7 +4,7 @@
 
 The first question is whether Simwren saves development time. Test that locally before investing in hosting. The milestones below are proposals in dependency order. Advance when the acceptance test passes.
 
-## Starting point
+## Original starting point
 
 [Seed Dash](examples/seed-dash) runs in one authoritative WebSocket room. Its two bots finish in 51 ticks with a 5–1 score. The [playtest](examples/seed-dash/playtest.ts) compares the final state after replay. It discards the input history on exit. Every client sees the full state, and each roster change resets the match.
 
@@ -21,8 +21,8 @@ Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. La
 | Order | Milestone | What it unlocks |
 | --- | --- | --- |
 | 1 · Complete | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
-| 2 · Next | Build a second game | A different genre tests which parts of the engine are reusable. |
-| 3 | Create games from a brief | A fresh agent can use the public API and CLI without help. |
+| 2 · Complete | Build a second game | A different genre tests which parts of the engine are reusable. |
+| 3 · Next | Create games from a brief | A fresh agent can use the public API and CLI without help. |
 | 4 | Run independent matches | Friends can join a private room and resume after a disconnect. |
 | 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
@@ -45,13 +45,19 @@ npm run --silent simwren -- inspect match.json --tick 12 --json
 
 ### 2. Prove the API with a different game
 
-Use the [milestone 2 issues](https://github.com/danjdewhurst/simwren/milestone/2) to build Tide Call, a two-player simultaneous card game. Each player chooses a card in secret. The server reveals the choices together and awards the round. This tests private information, discrete turns and repeatable shuffles alongside Seed Dash's continuous movement.
+The [milestone 2 issues](https://github.com/danjdewhurst/simwren/milestone/2) deliver [Tide Call](examples/tide-call), a two-player simultaneous card game. Each player chooses a card in secret. The server reveals the choices together and awards the round. This tests private information, discrete turns and repeatable shuffles alongside Seed Dash's continuous movement.
 
 - Give each player a restricted view of state. Keep full state and traces on the server. Check whether an action is legal for that player and turn.
 - Add seeded randomness and turn resolution. Give bots the same view and legal actions as human players.
 - Extract the browser connection, input and drawing helpers both games need. Leave genre rules in their examples.
 
 **Pass when** both games use the same server and the same CLI commands for playtests, replay and inspection. A network test must show that neither client receives the other hand or an unrevealed choice. Repeated or late actions cannot score twice.
+
+**Evidence** from the [network tests](test/hosts.test.ts), [CLI tests](test/cli.test.ts) and [browser checks](docs/testing.md#tide-call-browser-check)
+
+- Both hosts use the same room. The two clients receive different hands. They can commit in the same tick or wait for each other. A roster change replaces the deal.
+- Both games share the browser connection and CLI. Their controls and drawing code remain separate because only Seed Dash uses a canvas.
+- A recorded Tide Call match with seed `port` replays in five ticks. The score reaches 2–2 before slot 0 wins. Inspection needs no game code.
 
 ### 3. Measure how fast an agent can build a game
 

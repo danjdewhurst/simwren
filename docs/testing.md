@@ -41,3 +41,14 @@ This check is manual today. Use `npm start` and the [example instructions](../RE
 ## Keep failures reproducible
 
 Use bounded ticks, explicit seeds for random behaviour and event-based waits with deadlines. Avoid sleeps and external services. Keep temporary output outside the working tree. Commit only small, synthetic fixtures with their rules revision. Review fixture changes against the intended behaviour before replacing a baseline.
+
+## Tide Call browser check
+
+Run `npm run start:tide-call` and open the root page on port 3178.
+
+1. Open **How to play** and close it with Escape. The first tab must show a disabled hand. Open a second tab and check that both players can choose. A third tab must report a full room.
+2. Use Tab and Enter on one card. Press Enter again. Only one command should leave the first tab. Its highlighted choice must leave the second player's screen unchanged. Tap a card there.
+3. Compare both cards and scores on the two screens. Each tab shows its own card on the left. The winning card gets an outline. Confirm that the tide changes and the chosen cards leave both hands.
+4. Finish five rounds with mouse and touch. Confirm opposite results, then use **New match** in one tab. Both scores must reset to zero. Close and replace one tab. Stop the host and check for the disconnect notice.
+
+For #20, a temporary Playwright script exercised the compiled hosts on Linux. Chrome 156 and Firefox 162 passed the Tide Call flow at 1440×900 and 390×844 with emulated touch. The script checked one outbound choice per round, both reveals and the scores after every round. It checked the full room, rematch, replacement and disconnect states. The hand fit the viewport at 320×568, 568×320, 844×390, 768×1024, 820×820, 1024×768 and 1280×720. Chrome also passed the Seed Dash check above. No page errors or console warnings appeared. WebKit lacked system libraries. Physical devices and assistive technology remain unverified.

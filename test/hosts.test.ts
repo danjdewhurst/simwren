@@ -32,20 +32,51 @@ async function start(t: TestContext, { server, sockets }: ReturnType<typeof crea
 test("hosts serve only their explicit browser assets", { timeout: 5000 }, async t => {
   const seedDash = await start(t, createSeedDashHost());
   const tideCall = await start(t, createTideCallHost());
-  const files = [
-    ["/", "text/html", "examples/seed-dash/index.html"],
-    ["/client.js", "text/javascript", "dist/examples/seed-dash/client.js"],
-    ["/game.js", "text/javascript", "dist/examples/seed-dash/game.js"],
+  const connection = [
+    "/src/client/connection.js",
+    "text/javascript",
+    "dist/src/client/connection.js",
   ] as const;
-  for (const [path, type, file] of files) {
-    const response = await fetch("http://" + seedDash + path, { signal: t.signal });
-    assert.equal(response.status, 200);
-    assert.equal(response.headers.get("content-type"), type + "; charset=utf-8");
-    assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file));
-    assert.equal((await fetch("http://" + tideCall + path, { signal: t.signal })).status, 404);
-  }
-  for (const host of [seedDash, tideCall]) {
-    for (const path of ["/serve.js", "/package.json", "/.simwren/traces/match.json", "/client.js?x"]) {
+  const sites = [
+    [
+      seedDash,
+      [
+        ["/", "text/html", "examples/seed-dash/index.html"],
+        ["/client.js", "text/javascript", "dist/examples/seed-dash/client.js"],
+        ["/game.js", "text/javascript", "dist/examples/seed-dash/game.js"],
+        connection,
+      ],
+    ],
+    [
+      tideCall,
+      [
+        ["/", "text/html", "examples/tide-call/index.html"],
+        ["/client.js", "text/javascript", "dist/examples/tide-call/client.js"],
+        ["/ui.css", "text/css", "examples/tide-call/ui.css"],
+        ["/sea.webp", "image/webp", "examples/tide-call/sea.webp"],
+        ["/coast.webp", "image/webp", "examples/tide-call/coast.webp"],
+        ["/cards.webp", "image/webp", "examples/tide-call/cards.webp"],
+        connection,
+      ],
+    ],
+  ] as const;
+  for (const [host, files] of sites) {
+    for (const [path, type, file] of files) {
+      const response = await fetch("http://" + host + path, { signal: t.signal });
+      assert.equal(response.status, 200);
+      const mime = type.startsWith("text/") ? type + "; charset=utf-8" : type;
+      assert.equal(response.headers.get("content-type"), mime);
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file));
+    }
+    const foreign = host === tideCall ? "/game.js" : "/cards.webp";
+    for (const path of [
+      foreign,
+      "/match.js",
+      "/serve.js",
+      "/package.json",
+      "/.simwren/traces/match.json",
+      "/client.js?x",
+    ]) {
       const response = await fetch("http://" + host + path, { signal: t.signal });
       assert.equal(response.status, 404);
       assert.equal(await response.text(), "");

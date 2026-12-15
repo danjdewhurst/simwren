@@ -194,7 +194,7 @@ dialog button { background: var(--ink); color: var(--cream); }
 dialog button:hover { border-color: var(--ink); }
 
 @media (max-aspect-ratio: 6/5) {
-  :root { --unit: min(1svh, 1.05vw); --card: 17.7vw; }
+  :root { --unit: min(.84svh, 1.05vw); --card: min(17.7vw, 18svh); }
   body { background-image: url(/coast.webp); }
   header { padding: 2.4rem 4vw; }
   .score .round { font-size: 2.3rem; }
@@ -206,7 +206,7 @@ dialog button:hover { border-color: var(--ink); }
   .place .card { font-size: 4rem; }
 }
 @media (max-aspect-ratio: 4/5) {
-  :root { --unit: min(1.1svh, 1.5vw); }
+  :root { --unit: min(.87svh, 1.5vw); }
   header { padding: 3rem 4vw; }
   h1 { font-size: 4.5rem; }
   #help { font-size: 11px; letter-spacing: .06em; padding: .9em; }
@@ -221,8 +221,13 @@ dialog button:hover { border-color: var(--ink); }
   #prompt { min-height: 2.5em; margin: 2rem 0; }
   #prompt::before, #prompt::after { display: none; }
   #hand { gap: .65rem; }
-  button.card { font-size: 5.7vw; }
+  button.card { font-size: calc(var(--card) * .318); }
   button.card::before { outline: 0; }
+}
+@media (max-height: 500px) and (min-aspect-ratio: 6/5) {
+  :root { --unit: .91svh; }
+  #result { width: 18rem; }
+  .score > div { font-size: 4rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .card { transition: none; }
