@@ -3,7 +3,9 @@
  * Tick 0 is initialState and has no input frame. For ticks 1 through steps.length,
  * steps[tick - 1] holds the frame and the state returned by that call to game.step.
  * A round reset does not restart trace ticks. Start a new trace on a roster reset.
- * States and commands must be JSON values. Keep full traces private to the developer.
+ * States and input frames support up to 128 nested JSON containers. Use plain data
+ * properties, dense arrays and finite numbers. Use 0 for zero because JSON loses
+ * the sign of -0. Keep full traces private to the developer.
  */
 export interface Trace<State = unknown, Input = unknown> {
   readonly version: 1;
@@ -39,16 +41,30 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (Object.is(value, -0)) throw new TraceValidationError(path, "use 0 because JSON loses the sign of -0");
   if (Number.isFinite(value)) return;
   if (!Array.isArray(value) && !isObject(value)) {
     throw new TraceValidationError(path, "expected a JSON value with finite numbers");
   }
+  if (ancestors.size >= 128) throw new TraceValidationError(path, "limit nesting to 128 containers");
   if (ancestors.has(value)) throw new TraceValidationError(path, "remove the circular reference");
   ancestors.add(value);
-  if (Array.isArray(value)) {
-    for (const [index, item] of value.entries()) validateJson(item, `${path}[${index}]`, ancestors);
-  } else {
-    for (const [key, item] of Object.entries(value)) validateJson(item, `${path}.${key}`, ancestors);
+  const keys = Object.keys(value);
+  const array = Array.isArray(value);
+  if (array && keys.length !== value.length) {
+    throw new TraceValidationError(path, "use a dense array without extra fields");
+  }
+  for (const [index, key] of keys.entries()) {
+    if (array && key !== String(index)) {
+      throw new TraceValidationError(path, "use a dense array without extra fields");
+    }
+    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+    const child = array ? `${path}[${index}]` : path + field;
+    const property = Object.getOwnPropertyDescriptor(value, key);
+    if (!property || !("value" in property)) {
+      throw new TraceValidationError(child, "use a data property instead of an accessor");
+    }
+    validateJson(property.value, child, ancestors);
   }
   ancestors.delete(value);
 }

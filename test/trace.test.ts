@@ -93,3 +93,30 @@ test("a rejected capture leaves the previous trace intact", () => {
   assert.throws(() => recorder.record([1], Infinity), { path: "$.steps[1].expectedState" });
   assert.deepEqual(recorder.snapshot(), before);
 });
+
+test("the recorder rejects values that change across JSON or property reads", () => {
+  const recorder = createTraceRecorder("counter", "r1", 0);
+  let reads = 0;
+  const command = {
+    get score() {
+      return ++reads === 1 ? 1 : Infinity;
+    },
+  };
+  for (const input of [command, Object.assign([1], { score: 2 }), -0]) {
+    assert.throws(() => recorder.record([input], 0), TraceValidationError);
+  }
+  assert.equal(reads, 0);
+  assert.deepEqual(recorder.snapshot().steps, []);
+  assert.throws(() => validateTrace({ ...empty, initialState: { ["line\nbreak"]: NaN } }), {
+    path: '$.initialState["line\\nbreak"]',
+  });
+});
+
+test("state and frame nesting stops at 128 containers", () => {
+  let nested: unknown = true;
+  for (let i = 0; i < 128; i++) nested = [nested];
+  const recorder = createTraceRecorder("counter", "r1", nested);
+  validateTrace(recorder.snapshot());
+  assert.throws(() => recorder.record([nested], 0), { name: "TraceValidationError", reason: /128/ });
+  assert.throws(() => validateTrace({ ...empty, initialState: [nested] }), TraceValidationError);
+});
