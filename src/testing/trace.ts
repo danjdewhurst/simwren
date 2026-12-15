@@ -1,0 +1,141 @@
+/**
+ * Version 1 records one match. gameId and rulesRevision are nonblank strings.
+ * Tick 0 is initialState and has no input frame. For ticks 1 through steps.length,
+ * steps[tick - 1] holds the frame and the state returned by that call to game.step.
+ * A round reset does not restart trace ticks. Start a new trace on a roster reset.
+ * States and input frames support up to 128 nested JSON containers. Use plain data
+ * properties, dense arrays and finite numbers. Use 0 for zero because JSON loses
+ * the sign of -0. Keep full traces private to the developer.
+ */
+export interface Trace<State = unknown, Input = unknown> {
+  readonly version: 1;
+  readonly gameId: string;
+  readonly rulesRevision: string;
+  readonly initialState: State;
+  readonly steps: readonly TraceStep<State, Input>[];
+}
+
+export interface TraceStep<State, Input> {
+  /** One command per slot, starting at slot 0. null means no new command. */
+  readonly inputs: readonly (Input | null)[];
+  readonly expectedState: State;
+}
+
+export class TraceValidationError extends Error {
+  readonly path: string;
+  readonly reason: string;
+
+  constructor(path: string, reason: string) {
+    super(`Invalid trace at ${path}: ${reason}`);
+    this.name = "TraceValidationError";
+    this.path = path;
+    this.reason = reason;
+  }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== "object") return false;
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (Object.is(value, -0)) throw new TraceValidationError(path, "use 0 because JSON loses the sign of -0");
+  if (Number.isFinite(value)) return;
+  if (!Array.isArray(value) && !isObject(value)) {
+    throw new TraceValidationError(path, "expected a JSON value with finite numbers");
+  }
+  if (ancestors.size >= 128) throw new TraceValidationError(path, "limit nesting to 128 containers");
+  if (ancestors.has(value)) throw new TraceValidationError(path, "remove the circular reference");
+  ancestors.add(value);
+  const keys = Object.keys(value);
+  const array = Array.isArray(value);
+  if (array && keys.length !== value.length) {
+    throw new TraceValidationError(path, "use a dense array without extra fields");
+  }
+  for (const [index, key] of keys.entries()) {
+    if (array && key !== String(index)) {
+      throw new TraceValidationError(path, "use a dense array without extra fields");
+    }
+    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
+    const child = array ? `${path}[${index}]` : path + field;
+    const property = Object.getOwnPropertyDescriptor(value, key);
+    if (!property || !("value" in property)) {
+      throw new TraceValidationError(child, "use a data property instead of an accessor");
+    }
+    validateJson(property.value, child, ancestors);
+  }
+  ancestors.delete(value);
+}
+
+function validateStep(step: unknown, index: number): void {
+  const path = `$.steps[${index}]`;
+  if (!isObject(step)) throw new TraceValidationError(path, "expected a step object");
+  if (!Array.isArray(step.inputs)) {
+    throw new TraceValidationError(`${path}.inputs`, "expected an array in slot order");
+  }
+  validateJson(step.inputs, `${path}.inputs`);
+  validateJson(step.expectedState, `${path}.expectedState`);
+}
+
+/**
+ * Check a decoded JSON value without copying it. Throws TraceValidationError
+ * at the first invalid field. The game-aware caller checks frame width and
+ * passes each non-null command to game.accepts before replay.
+ */
+export function validateTrace(value: unknown): asserts value is Trace {
+  if (!isObject(value)) throw new TraceValidationError("$", "expected a trace object");
+  if (typeof value.version !== "number" || !Number.isInteger(value.version)) {
+    throw new TraceValidationError("$.version", "expected integer version 1");
+  }
+  if (value.version !== 1) {
+    throw new TraceValidationError("$.version", `unsupported version ${value.version}, expected 1`);
+  }
+  for (const key of ["gameId", "rulesRevision"]) {
+    const field = value[key];
+    if (typeof field !== "string" || field.trim() === "") {
+      throw new TraceValidationError(`$.${key}`, "expected a nonblank string");
+    }
+  }
+  validateJson(value.initialState, "$.initialState");
+  if (!Array.isArray(value.steps)) throw new TraceValidationError("$.steps", "expected an array");
+  for (const [index, step] of value.steps.entries()) validateStep(step, index);
+}
+
+/**
+ * Capture the initial state now and each accepted frame and result at record().
+ * Invalid data throws TraceValidationError without appending a step. Each
+ * snapshot() returns an independent copy of the trace so far.
+ *
+ * @example
+ * const recorder = createTraceRecorder("counter", "v1", 0);
+ * recorder.record([1, null], 1);
+ * const trace = recorder.snapshot();
+ */
+export function createTraceRecorder<State, Input = unknown>(
+  gameId: string,
+  rulesRevision: string,
+  initialState: State,
+) {
+  const start = {
+    version: 1 as const,
+    gameId,
+    rulesRevision,
+    initialState,
+    steps: Array<TraceStep<State, Input>>(),
+  };
+  validateTrace(start);
+  const trace = structuredClone(start);
+
+  return {
+    record(inputs: readonly (Input | null)[], expectedState: State) {
+      const step = { inputs, expectedState };
+      validateStep(step, trace.steps.length);
+      trace.steps.push(structuredClone(step));
+    },
+    snapshot(): Trace<State, Input> {
+      return structuredClone(trace);
+    },
+  };
+}
