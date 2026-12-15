@@ -42,8 +42,27 @@ npm run --silent simwren -- replay match.json --json
 npm run --silent simwren -- inspect match.json --tick 12 --json
 ```
 
-- `playtest` runs the Seed Dash bots for up to 500 ticks. On success it returns the same summary as `npm run --silent playtest` above. `repeatable` compares the final state. Optional `--record FILE` saves a successful match as a version 1 trace. Choose a new path in an existing directory. The command creates the file with Unix mode `0600` and refuses to overwrite it. Publication requires hard link support. Git ignores the example path `/match.json`. Keep traces and their output private.
-- `replay` selects the rules by `gameId` (currently `seed-dash`) and checks the initial state and every step. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
+Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` compares the final state.
+
+For [Tide Call](examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
+
+```sh
+(umask 077 && mkdir -p .simwren/traces)
+npm run --silent simwren -- playtest --game tide-call --seed port --record .simwren/traces/port.json --json
+npm run --silent simwren -- replay .simwren/traces/port.json --json
+npm run --silent simwren -- inspect .simwren/traces/port.json --tick 2 --json
+```
+
+Tide Call bots play five rounds in five ticks. The optional `--seed` takes 1–64 case-sensitive ASCII letters, digits, underscores or hyphens. Use `--seed=-port` for a seed that starts with a dash. The default is `harbour`. The same seed reproduces the deal. The summary includes the seed, and `repeatable` checks every tick. The seed `port` gives this result.
+
+```json
+{"ok":true,"repeatable":true,"seed":"port","ticks":5,"scores":[3,2],"winner":0}
+```
+
+Keep traces and command output private. Tide Call traces include both hands, pending choices and the seed.
+
+- `playtest --record FILE` saves a successful match as a version 1 trace. Choose a new path in an existing directory. The command creates the file with Unix mode `0600` and refuses to overwrite it. Publication requires hard link support. Git ignores the example path `/match.json`.
+- `replay` selects the rules by `gameId` (`seed-dash` or `tide-call`) and checks the initial state and every step. For Tide Call, it reconstructs the deal from `initialState.seed`. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
 - `inspect` reads `tick`, `inputs` and `expectedState` from the trace without loading the game. Use a decimal integer from 0 through the number of steps. Tick 0 has the initial state and `inputs: null`. Tick `n` from 1 has the frame and resulting state at `steps[n - 1]`. Inputs follow slot order. A `null` slot means no new command. Trace ticks continue across round resets.
 
 Trace files can contain up to 16 MiB, including the final newline. Both trace readers require a regular UTF-8 JSON file. Use the file directly instead of a symbolic link.
@@ -54,14 +73,18 @@ Trace files can contain up to 16 MiB, including the final newline. Both trace re
 | 1 | Operation failed | `ok: false`, a stable `code`, `reason` and `nextStep` |
 | 2 | Invalid usage | The same error fields with `code: "usage"` |
 
-Invalid or out-of-range ticks exit 2. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown games (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed final state (`repeatability`) or failed game module (`game`) also exits 1. Errors also produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
+Invalid arguments exit 2. These include an unknown `--game`, a seed for Seed Dash, an invalid `--seed` and an invalid or out-of-range tick.
+
+A missing or invalid Tide Call seed in a trace makes replay exit 1 with code `trace` and path `$.initialState.seed`. Inspection still works. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown trace game IDs (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed replay state (`repeatability`) or failed game module (`game`) also exits 1.
+
+Errors produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
 
 ## Structure
 
 | File | Role |
 | --- | --- |
 | [src/game.ts](src/game.ts) | Defines the game contract and replays input frames. |
-| [examples/cli.ts](examples/cli.ts) | Connects the [CLI commands](src/cli/commands.ts) to Seed Dash and the [replay SDK](src/testing/replay.ts). |
+| [examples/cli.ts](examples/cli.ts) | Connects the [CLI commands](src/cli/commands.ts) to Seed Dash, Tide Call and the [replay SDK](src/testing/replay.ts). |
 | [src/server.ts](src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
 | [examples/seed-dash/game.ts](examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
 | [examples/seed-dash/playtest.ts](examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |

@@ -41,13 +41,15 @@ function dispatch(args: string[], commands: readonly Command[]): ReturnType<Comm
     if (!token) return usage("Empty argument.");
     if (token === "--json") continue;
     if (token.startsWith("-")) {
-      if (!token.startsWith("--") || !command.options?.includes(token.slice(2))) {
+      const separator = token.indexOf("=");
+      const key = token.slice(2, separator < 0 ? undefined : separator);
+      if (!token.startsWith("--") || !command.options?.includes(key)) {
         return usage(`Unknown option for ${name}.`);
       }
-      const key = token.slice(2);
       if (options.has(key)) return usage(`Specify --${key} only once.`);
-      const value = args[++i];
-      if (!value || value.startsWith("-")) return usage(`Provide a value for --${key}.`);
+      // An attached value can start with a dash without consuming another option.
+      const value = separator < 0 ? args[++i] : token.slice(separator + 1);
+      if (!value || (separator < 0 && value.startsWith("-"))) return usage(`Provide a value for --${key}.`);
       options.set(key, value);
     } else {
       if (!command.argument || argument) return usage(`Unexpected argument for ${name}.`);

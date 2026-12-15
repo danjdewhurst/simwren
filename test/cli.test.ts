@@ -97,6 +97,9 @@ function temporaryTrace(t: TestContext) {
 
 test("the local entry lists all match commands and provides individual help", () => {
   const root = command(["--help"]);
+  assert.match(root.help, /--game.*--seed/);
+  assert.match(root.help, /seed-dash.*default/);
+  assert.match(root.help, /tide-call.*1–64.*harbour/);
   for (const name of ["playtest", "replay", "inspect"]) {
     const { help } = command([name, "--help"]);
     assert(help.startsWith(name + " "));
@@ -108,6 +111,7 @@ test("separate processes record a private baseline, replay it and inspect saved 
   const file = temporaryTrace(t);
   const summary = { ok: true, repeatable: true, ticks: 51, winner: 0, scores: [5, 1] };
   assert.deepEqual(command(["playtest"]), summary);
+  assert.deepEqual(command(["playtest", "--game", "seed-dash"]), summary);
   assert.deepEqual(command(["playtest", "--record", file]), summary);
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), baseline);
   if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -132,6 +136,111 @@ test("separate processes record a private baseline, replay it and inspect saved 
       ...baseline.steps[tick - 1],
     });
   }
+});
+
+const tideCall = ["playtest", "--game", "tide-call"];
+
+test("Tide Call reports its seed and reproduces the same private trace across processes", t => {
+  const file = temporaryTrace(t);
+  const copy = temporaryTrace(t);
+  const summary = { ok: true, repeatable: true, seed: "port", ticks: 5, scores: [3, 2], winner: 0 };
+  for (const path of [file, copy]) {
+    assert.deepEqual(command([...tideCall, "--seed", "port", "--record", path]), summary);
+    if (process.platform !== "win32") assert.equal(statSync(path).mode & 0o777, 0o600);
+  }
+  const trace = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(trace, JSON.parse(readFileSync(copy, "utf8")));
+  assert.equal(trace.gameId, "tide-call");
+  assert.equal(trace.initialState.seed, "port");
+  assert.deepEqual(command(["replay", file]), {
+    ok: true,
+    ticks: 5,
+    recordedRulesRevision: "1",
+    rulesRevision: "1",
+  });
+  assert.deepEqual(command(["inspect", file, "--tick", "5"]), { ok: true, tick: 5, ...trace.steps[4] });
+  assert.deepEqual(command(tideCall), command([...tideCall, "--seed", "harbour"]));
+  assert.equal(command([...tideCall, "--seed", "A_0-".repeat(16)]).seed, "A_0-".repeat(16));
+  assert.equal(command([...tideCall, "--seed=--json"]).seed, "--json");
+});
+
+test("playtest rejects invalid game and seed arguments before publication", t => {
+  const file = temporaryTrace(t);
+  for (const args of [
+    ["playtest", "--game", "unknown"],
+    ["playtest", "--game", "seed-dash", "--seed", "port"],
+    ["playtest", "--seed", "port"],
+    [...tideCall, "--game", "seed-dash"],
+    [...tideCall, "--seed"],
+    [...tideCall, "--seed", "port", "--seed", "reef"],
+    ...["", "a".repeat(65), "private seed", "é"].map(seed => [...tideCall, "--seed", seed]),
+  ]) {
+    const failure = command([...args, "--record", file], 2);
+    assert.doesNotMatch(JSON.stringify(failure), /private seed/);
+    assert(!existsSync(file));
+  }
+});
+
+test("Tide Call replay validates the recorded seed and reconstructs the initial deal", t => {
+  const file = temporaryTrace(t);
+  command([...tideCall, "--seed", "port", "--record", file]);
+  const trace = JSON.parse(readFileSync(file, "utf8"));
+  for (const initialState of [null, {}, { seed: 123 }, { seed: "private seed" }]) {
+    writeFileSync(file, JSON.stringify({ ...trace, initialState }));
+    const failure = command(["replay", file], 1);
+    assert.equal(failure.code, "trace");
+    assert.equal(failure.path, "$.initialState.seed");
+    assert.doesNotMatch(JSON.stringify(failure), /private seed/);
+    assert.deepEqual(command(["inspect", file, "--tick", "0"]).expectedState, initialState);
+  }
+
+  trace.initialState.seed = "reef";
+  writeFileSync(file, JSON.stringify(trace));
+  const initial = command(["replay", file], 1);
+  assert.equal(initial.code, "initial");
+  assert.equal(initial.tick, 0);
+  assert.equal(initial.path, "$.dealId");
+  assert.equal(initial.expected, trace.initialState.dealId);
+  assert.notEqual(initial.actual, initial.expected);
+});
+
+test("Tide Call replay detects a rule change at the first affected round", t => {
+  const file = temporaryTrace(t);
+  command([...tideCall, "--seed", "port", "--record", file]);
+  const trace = JSON.parse(readFileSync(file, "utf8"));
+  trace.rulesRevision = "old";
+  writeFileSync(file, JSON.stringify(trace));
+  assert.equal(command(["replay", file]).recordedRulesRevision, "old");
+
+  const edited = `
+    import { registerHooks } from "node:module";
+    registerHooks({
+      load(url, context, next) {
+        if (!url.endsWith("/tide-call/game.ts")) return next(url, context);
+        return { shortCircuit: true, format: "module", source: \`
+          import { createTideCall as original } from "\${url}?original";
+          export * from "\${url}?original";
+          export function createTideCall(seed) {
+            const game = original(seed);
+            return { ...game, step(state, inputs) {
+              const result = game.step(state, inputs);
+              if (state.round === 2) result.scores[0]++;
+              return result;
+            }};
+          }
+        \` };
+      }
+    });
+  `;
+  const failure = command(["replay", file], 1, edited);
+  assert.equal(failure.code, "divergence");
+  assert.equal(failure.tick, 2);
+  assert.equal(failure.path, "$.scores[0]");
+  assert.equal(failure.expected, 0);
+  assert.equal(failure.actual, 1);
+  assert.equal(failure.recordedRulesRevision, "old");
+  assert.equal(failure.rulesRevision, "1");
+  assert.deepEqual(failure.inputs, trace.steps[1].inputs);
 });
 
 test("a one-tick rule defect fails replay even when the final state agrees", t => {
@@ -176,16 +285,25 @@ test("a one-tick rule defect fails replay even when the final state agrees", t =
   assert.deepEqual(other.inputs, baseline.steps[12].inputs);
 });
 
-test("inspection works even when the game module fails to load", () => {
+test("inspection works even when neither game module can load", t => {
+  const file = temporaryTrace(t);
+  command([...tideCall, "--record", file]);
+  const trace = JSON.parse(readFileSync(file, "utf8"));
   const broken = `
     import { registerHooks } from "node:module";
     registerHooks({
       load(url, context, next) {
-        if (url.endsWith("/seed-dash/game.ts")) throw new Error("broken game");
+        if (url.includes("/examples/seed-dash/") || url.includes("/examples/tide-call/")) throw new Error("broken game");
         return next(url, context);
       }
     });
   `;
+  assert.equal(command(["replay", file], 1, broken).code, "game");
+  assert.deepEqual(command(["inspect", file, "--tick", "1"], 0, broken), {
+    ok: true,
+    tick: 1,
+    ...trace.steps[0],
+  });
   assert.equal(command(["replay", fixture], 1, broken).code, "game");
   assert.deepEqual(command(["inspect", fixture, "--tick", "12"], 0, broken), {
     ok: true,
