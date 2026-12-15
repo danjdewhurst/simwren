@@ -10,7 +10,7 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 
 ## How a match runs today
 
-The [example server](examples/seed-dash/serve.ts) supplies the [Seed Dash rules](examples/seed-dash/game.ts) to the [room](src/server.ts). The engine accepts any game that implements [`Game<State, Input>`](src/game.ts). Code in `src/` stays independent of individual games.
+The [example server](examples/seed-dash/serve.ts) supplies the [Seed Dash rules](examples/seed-dash/game.ts) to the [room](src/server.ts). The engine accepts a public `Game<State, Input>` or a `PrivateGame<State, Input, View>`. Both implement the same [rules](src/game.ts). Code in `src/` stays independent of individual games.
 
 ```text
 Browser taps ──► WebSocket room ──► input frame ──► game.step ──► snapshot to each browser
@@ -23,7 +23,7 @@ A tick is one call to `game.step(state, inputs)`. A frame holds one command or `
 1. The [browser](examples/seed-dash/client.ts) sends a target tile to `/play`. The room assigns the slot from the connection and checks the command with `game.accepts`.
 2. At each tick, the room takes the last valid command per slot. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
 3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
-4. The room sends each browser its slot, the connected slots and the full game state. The browser draws that snapshot. A join or departure clears pending commands and resets the single room.
+4. The room sends each browser its slot, the connected slots and the slot's view. Seed Dash exposes the full field. The browser draws that snapshot. A join or departure clears pending commands and resets the single room.
 
 The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
 
@@ -41,9 +41,15 @@ The server and headless runner share a [recorder](src/testing/trace.ts). Each tr
 
 With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. An optional future MCP adapter can call the same SDK if agents need persistent sessions.
 
-## Planned private state and rooms
+## Player views and command legality
 
-Before a game uses hidden information, give each player a restricted view. Apply that view before sending snapshots and before asking a bot to choose an action. Keep full traces with the developer. Test the actual messages that reach each client.
+Use `PrivateGame<State, Input, View>` for hidden information. Its required `view(state, slot)` builds an allowlist of fields for one player. The [room](src/server.ts) projects the initial snapshot, each tick and every roster reset. The [bot runner](src/testing/runner.ts) passes the same projection to each bot. A projection can return `null` to reveal nothing. Public games omit the projection and keep their original snapshot format.
+
+`accepts(value)` checks the command shape. The optional `legal(state, slot, input)` then checks ownership, turn and other game constraints. All slots use the same pre-step state. A null frame entry means no new command. The room also ignores raw or normalized `null`, even for games whose predicate accepts it. Such games must send an explicit cancellation command to replace an earlier choice. In a live room, rejected messages leave earlier valid commands intact. A runner, simulation or replay stops before a rejected step. A turn number expires old commands within a match. A roster change clears queued commands but cannot retract packets still in transit. If a turn number can repeat after a reset, include a fresh match identifier in every choice and check it in `legal`. The host supplies that identifier outside deterministic game rules.
+
+Game code is trusted. A projection must return only permitted JSON data and must not mutate the state. Bot callbacks must treat their views as read-only. This API controls the arguments sent to bots. It does not sandbox code in the same process. Assertions, completion checks, capture hooks and developer traces retain full state. Keep these off the player connection. See the [private game tests](test/private.test.ts) for exact payloads, slot ownership and reset behavior.
+
+## Future rooms
 
 The room owns identity, admission and reconnection. The game decides whether a command is legal for the player and turn. Evaluate [Colyseus](docs/references.md) against the same room tests before adding multiple rooms. A transport change must preserve replay results.
 

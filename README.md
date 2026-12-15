@@ -69,10 +69,10 @@ Invalid or out-of-range ticks exit 2. File errors (`read`, `write`), invalid JSO
 | [examples/seed-dash/serve.ts](examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
 | [test](test) | Checks game rules, replay and real WebSocket clients. |
 
-A game supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins. A null command leaves the prior destination in effect in Seed Dash.
+A [public or private game](ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins. A null command leaves the prior destination in effect in Seed Dash.
 
 ## Scope
 
-This local prototype has a single in-memory room. Each client sees the entire field. Public deployment, private player state, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
+This local prototype has a single in-memory room. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
 See [reference projects](docs/references.md) for upstream designs, exact revisions and licence links. Simwren has no release licence yet.

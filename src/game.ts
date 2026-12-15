@@ -1,28 +1,65 @@
 // Slots have stable indices. A null input means no new command this tick.
-export interface Game<State, Input> {
+export interface Rules<State, Input> {
   readonly slots: number;
   readonly tickMs: number;
   initial(): State;
+  /** A generic rules reference does not determine what a player can observe. */
+  readonly view?: (state: State, slot: number) => unknown;
   accepts(value: unknown): value is Input;
   /** Optional canonical form for a validated network command, before queueing and capture. */
   normalizeInput?(input: Input): Input;
+  /** Check a structurally valid command against the slot and current state. */
+  legal?(state: State, slot: number, input: Input): boolean;
   step(state: State, inputs: readonly (Input | null)[]): State;
 }
 
-export interface Snapshot<State> {
+/** Public games expose the same state to every slot. */
+export interface Game<State, Input> extends Rules<State, Input> {
+  readonly view?: never;
+}
+
+/** A private game must project every snapshot and bot observation. */
+export interface PrivateGame<State, Input, View> extends Rules<State, Input> {
+  readonly view: (state: State, slot: number) => View;
+}
+
+export interface Snapshot<View> {
   slot: number;
   connected: boolean[];
-  state: State;
+  state: View;
+}
+
+/** Choose by presence of the projection. Even null is a valid private view. */
+export function playerView<State, Input, View>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  state: State,
+  slot: number,
+): State | View {
+  return game.view ? game.view(state, slot) : state;
+}
+
+/** Validate commands against the pre-step state, never against another slot's pending input. */
+export function acceptsCommand<State, Input>(
+  game: Rules<State, Input>,
+  state: State,
+  slot: number,
+  input: unknown,
+): input is Input {
+  return input !== null && game.accepts(input) && (!game.legal || game.legal(state, slot, input));
 }
 
 export function simulate<State, Input>(
-  game: Game<State, Input>,
+  game: Rules<State, Input>,
   frames: Iterable<readonly (Input | null)[]>,
 ): State {
   let state = game.initial();
   for (const inputs of frames) {
-    if (inputs.length !== game.slots || !inputs.every(i => i === null || game.accepts(i))) {
-      throw new Error("Invalid input frame");
+    if (!Array.isArray(inputs) || inputs.length !== game.slots) throw new Error("Invalid input frame width");
+    for (let slot = 0; slot < game.slots; slot++) {
+      const input = inputs[slot];
+      if (!Object.hasOwn(inputs, slot) || (input !== null && !acceptsCommand(game, state, slot, input))) {
+        throw new Error(`Invalid input frame at slot ${slot}`);
+      }
     }
     state = game.step(state, inputs);
   }
