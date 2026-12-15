@@ -10,7 +10,7 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 
 ## How a match runs today
 
-The [example server](examples/seed-dash/serve.ts) supplies the [Seed Dash rules](examples/seed-dash/game.ts) to the [room](src/server.ts). The engine accepts a public `Game<State, Input>` or a `PrivateGame<State, Input, View>`. Both implement the same [rules](src/game.ts). Code in `src/` stays independent of individual games.
+The [Seed Dash](examples/seed-dash/serve.ts) and [Tide Call](examples/tide-call/serve.ts) hosts supply rules and explicit browser assets to the same [host helper](examples/host.ts) and [room](src/server.ts). Both browsers use the [typed connection](src/client/connection.ts) for snapshots and commands. Seed Dash draws a canvas. Tide Call uses HTML buttons. Each example owns its rendering and controls. The engine accepts a public `Game<State, Input>` or a `PrivateGame<State, Input, View>`. Both implement the same [rules](src/game.ts). Code in `src/` stays independent of individual games.
 
 ```text
 Browser taps ──► WebSocket room ──► input frame ──► game.step ──► snapshot to each browser
@@ -23,7 +23,7 @@ A tick is one call to `game.step(state, inputs)`. A frame holds one command or `
 1. The [browser](examples/seed-dash/client.ts) sends a target tile to `/play`. The room assigns the slot from the connection and checks the command with `game.accepts`.
 2. At each tick, the room takes the last valid command per slot. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
 3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
-4. The room sends each browser its slot, the connected slots and the slot's view. Seed Dash exposes the full field. The browser draws that snapshot. A join or departure clears pending commands and resets the single room.
+4. The room sends each browser its slot, the connected slots and the slot's view. Seed Dash exposes the full field. The browser draws that snapshot. A join or departure clears pending commands and resets the single room. Tide Call generates a new private deal on each reset. Its browser imports only types from the Node rules module.
 
 The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
 

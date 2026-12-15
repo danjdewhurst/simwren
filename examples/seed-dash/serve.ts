@@ -8,6 +8,7 @@ export function createSeedDashHost() {
     {
       "/": ["text/html", "examples/seed-dash/index.html"],
       "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
+      "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
       "/game.js": ["text/javascript", "dist/examples/seed-dash/game.js"],
     },
     process.env.SIMWREN_CAPTURE === "1" ? createCapture() : undefined,

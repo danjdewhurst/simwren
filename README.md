@@ -18,6 +18,10 @@ npm start
 
 The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field.
 
+## Try Tide Call
+
+After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](examples/tide-call/README.md).
+
 ## Agent workflow
 
 1. Edit [the rules](examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
