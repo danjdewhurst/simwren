@@ -1,6 +1,6 @@
 import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
 
-interface BotMatch<State, Input, View> {
+export interface BotMatch<State, Input, View> {
   /** One bot per slot. Tick 1 chooses the first frame. Null means no new command. */
   bots: readonly ((view: View, tick: number) => Input | null)[];
   /** Maximum number of steps. Zero only checks the initial state. */
@@ -12,7 +12,7 @@ interface BotMatch<State, Input, View> {
   onStep?: (inputs: readonly (Input | null)[], state: State) => void;
 }
 
-type RunResult<State> = { state: State; ticks: number } & (
+export type RunResult<State> = { state: State; ticks: number } & (
   | { ok: true }
   | { ok: false; code: "config" | "input" | "assertion" | "budget"; tick: number; reason: string }
 );
@@ -30,8 +30,17 @@ export function runBots<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   match: BotMatch<State, Input, State | View>,
 ): RunResult<State> {
+  return runFromState(game, match, game.initial());
+}
+
+/** @internal Share the exact initial state with a project recorder. */
+export function runFromState<State, Input, View>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  match: BotMatch<State, Input, State | View>,
+  initialState: State,
+): RunResult<State> {
   const { maxTicks } = match;
-  let state = game.initial();
+  let state = initialState;
   let ticks = 0;
   if (!Number.isSafeInteger(maxTicks) || maxTicks < 0) {
     return {

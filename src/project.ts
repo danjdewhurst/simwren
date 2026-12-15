@@ -1,0 +1,81 @@
+import type { Game, PrivateGame } from "./game.ts";
+import { createHost } from "./server/host.ts";
+import { replayTrace } from "./testing/replay.ts";
+import { type BotMatch, runFromState, type RunResult } from "./testing/runner.ts";
+import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
+
+type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep"> & {
+  gameId: string;
+  rulesRevision: string;
+  /** Optional JSON data for developer output. Do not include private hands or credentials. */
+  report?: (state: State) => Record<string, unknown>;
+};
+
+export interface Project<State = unknown, Input = unknown> {
+  gameId: string;
+  rulesRevision: string;
+  playtest(): {
+    result: RunResult<State>;
+    trace: Trace<State, Input>;
+    summary: {
+      ok: boolean;
+      gameId: string;
+      ticks: number;
+      repeatable: boolean;
+      report?: Record<string, unknown>;
+    };
+  };
+  replay(trace: unknown): ReturnType<typeof replayTrace>;
+  createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
+}
+
+/** Define one trusted game for the local CLI. Game initialization must be repeatable. */
+export function defineProject<State, Input>(
+  game: Game<State, Input>,
+  settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<State>>,
+): Project<State, Input>;
+export function defineProject<State, Input, View>(
+  game: PrivateGame<State, Input, View>,
+  settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<View>>,
+): Project<State, Input>;
+export function defineProject<State, Input, View>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  settings: Settings<State, Input, State | View>,
+): Project<State, Input> {
+  const { gameId, rulesRevision } = settings;
+  if (
+    typeof gameId !== "string" ||
+    !gameId.trim() ||
+    typeof rulesRevision !== "string" ||
+    !rulesRevision.trim()
+  ) {
+    throw new TypeError("Supply a nonempty gameId and rulesRevision.");
+  }
+  return {
+    gameId,
+    rulesRevision,
+    playtest() {
+      const initial = game.initial();
+      const recorder = createTraceRecorder<State, Input>(gameId, rulesRevision, initial);
+      const match = { ...settings, onStep: recorder.record };
+      const result = runFromState(game, match, initial);
+      const trace = recorder.snapshot();
+      const repeatable = replayTrace(game, trace, rulesRevision).ok;
+      const summary = {
+        ok: result.ok && repeatable,
+        gameId,
+        ticks: result.ticks,
+        repeatable,
+        ...(result.ok && settings.report ? { report: settings.report(result.state) } : {}),
+      };
+      validateJson(summary, "$.summary");
+      return { result, trace, summary };
+    },
+    replay(trace) {
+      validateTrace(trace);
+      if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
+      return replayTrace(game, trace, rulesRevision);
+    },
+    createHost: files => createHost(game, files),
+  };
+}
