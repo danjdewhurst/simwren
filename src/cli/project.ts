@@ -3,7 +3,7 @@ import { pathToFileURL } from "node:url";
 import { buildProject, startDevHost } from "../dev.ts";
 import type { Project } from "../project.ts";
 import type { Command } from "./cli.ts";
-import { matchCommands } from "./commands.ts";
+import { gameFailure, matchCommands } from "./commands.ts";
 
 /** Only commands that execute trusted game logic may import the project. */
 export async function loadProject(): Promise<Project> {
@@ -45,7 +45,7 @@ export function projectCommands() {
 
 /** Build first so compiler failures cannot run even the project's top-level code. */
 export async function prepareProject() {
-  const build = buildProject();
+  const build = await buildProject();
   if (!build.ok) {
     const { diagnostics, ...failure } = build;
     if (diagnostics) console.error(diagnostics);
@@ -53,18 +53,9 @@ export async function prepareProject() {
   }
   try {
     return { ok: true as const, project: await loadProject() };
-  } catch {
-    return gameFailure();
+  } catch (error) {
+    return gameFailure(error, true);
   }
-}
-
-function gameFailure() {
-  return {
-    ok: false as const,
-    code: "game",
-    reason: "Cannot load or run the game.",
-    nextStep: "Check the default export in simwren.ts, the rules and the bots.",
-  };
 }
 
 const check: Command = {
@@ -93,8 +84,8 @@ const check: Command = {
         };
       }
       return { ...summary, ok: true };
-    } catch {
-      return gameFailure();
+    } catch (error) {
+      return gameFailure(error, true);
     }
   },
 };

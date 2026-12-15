@@ -1,8 +1,10 @@
-import { spawnSync } from "node:child_process";
+import { promisify } from "node:util";
+import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 
 function failure(reason: string, nextStep: string, diagnostics = "") {
@@ -10,7 +12,7 @@ function failure(reason: string, nextStep: string, diagnostics = "") {
 }
 
 /** Compile the trusted game directory before importing rules or serving any assets. */
-export function buildProject() {
+export async function buildProject() {
   const compiler = "node_modules/typescript/bin/tsc";
   try {
     for (const file of [
@@ -35,7 +37,7 @@ export function buildProject() {
     return failure("Cannot read the project.", "Check file permissions and the JSON in package.json.");
   }
 
-  const result = spawnSync(
+  const compilerRun = promisify(execFile)(
     process.execPath,
     [
       compiler,
@@ -57,19 +59,46 @@ export function buildProject() {
       "--noEmitOnError",
       "--pretty",
       "false",
+      "--rootDir",
+      ".",
+      "--listFiles",
       "--listEmittedFiles",
     ],
-    { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
+    { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
   );
-  if (result.status !== 0) {
+  compilerRun.child.stdin?.end();
+  let cancelled = false;
+  const stop = () => {
+    cancelled = true;
+    compilerRun.child.kill("SIGKILL");
+  };
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
+  let result: { stdout: string };
+  try {
+    result = await compilerRun;
+    if (cancelled) return failure("Build stopped.", "Retry the command.");
+  } catch (error) {
+    const output = error as { stdout?: string; stderr?: string };
     return failure(
-      "TypeScript compilation failed.",
+      cancelled ? "Build stopped." : "TypeScript compilation failed.",
       "Check the compiler diagnostics and local dependencies, then retry.",
-      [result.stdout, result.stderr, result.error?.message].filter(Boolean).join("\n"),
+      [output.stdout, output.stderr].filter(Boolean).join("\n"),
     );
+  } finally {
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
   }
 
   // A successful tsc can still skip inputs or emit nothing. Never fall back to a previous build.
+  const files = new Set(result.stdout.split(/\r?\n/).map(line => resolve(line)));
+  for (const source of ["client.ts", "game.ts", "simwren.ts"]) {
+    if (!files.has(resolve(source)))
+      return failure(
+        "TypeScript did not check " + source + ".",
+        "Include the root game, project and client files in tsconfig.json.",
+      );
+  }
   const prefix = "TSFILE: ";
   const emitted = new Set(
     result.stdout
@@ -113,6 +142,7 @@ export async function startDevHost(project: Project, port = 0) {
   }
 
   try {
+    requireLocalHost(server);
     server.listen(port, "127.0.0.1");
     // The WebSocket server forwards both listening and bind errors from HTTP.
     await once(sockets, "listening");

@@ -41,7 +41,7 @@ Use this `tsconfig.json` for a full build.
 }
 ```
 
-Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory.
+Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory. Keep project sources fixed until the command finishes or reports readiness. The host imports live source from disk after compilation. A stop signal during compilation cancels the compiler and returns a build failure.
 
 ## Check without a browser
 
@@ -53,7 +53,7 @@ Both commands compile in strict mode before they import the project. They requir
 
 ## Start and stop a match
 
-`dev` binds only to IPv4 loopback. The default port is 3177. Choose a decimal port from 1 to 65535 or use `--port 0` for an available port. With `--json` the CLI writes one line to stdout after the host starts. For example, the system could assign port 49152.
+`dev` binds only to IPv4 loopback. The SDK host accepts only the loopback IPv4 address or localhost with the selected port in the Host header. Keep the server private. Any local process can connect. The default port is 3177. Choose a decimal port from 1 to 65535 or use `--port 0` for an available port. With `--json` the CLI writes one line to stdout after the host starts. For example, the system could assign port 49152.
 
 ```json
 {"ok":true,"ready":true,"port":49152}

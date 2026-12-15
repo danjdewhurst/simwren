@@ -2,6 +2,20 @@ import type { Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { acceptsCommand, type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
 
+// Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
+const localOnly = new WeakSet<Server>();
+
+export function requireLocalHost(server: Server) {
+  localOnly.add(server);
+}
+
+export function acceptsHost(server: Server, host: string | undefined) {
+  if (!localOnly.has(server)) return true;
+  const address = server.address();
+  if (!address || typeof address === "string") return false;
+  return host === "127.0.0.1:" + address.port || host?.toLowerCase() === "localhost:" + address.port;
+}
+
 interface RoomCapture<State, Input> {
   record(inputs: readonly (Input | null)[], state: State): void;
   finish(): void;
@@ -58,6 +72,7 @@ export function attachRoom<State, Input, View = State>(
 
   sockets.on("connection", (socket, request) => {
     socket.on("error", () => socket.terminate());
+    if (!acceptsHost(server, request.headers.host)) return socket.close(1008, "Host mismatch");
     const origin = request.headers.origin;
     if (
       origin &&

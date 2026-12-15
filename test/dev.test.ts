@@ -1,7 +1,18 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { setTimeout } from "node:timers/promises";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -84,6 +95,8 @@ test("check uses strict TypeScript, bounded bots and replay before it reports su
   assert.match(invalid.reason, /slot 0/);
   write("simwren.ts", entry.replace("maxTicks: 2", "maxTicks: 0"));
   assert.equal(run(["check"], 1).result.code, "budget");
+  write("simwren.ts", entry.replace("state.hidden === 1 })", "Number.NaN })"));
+  assert.match(run(["check"], 1).result.reason, /summary\.report\.complete/);
   write("simwren.ts", entry);
   write("game.ts", "let count = 0;\n" + game.replace("s.hidden +", "count++ + s.hidden +"));
   assert.equal(run(["check"], 1).result.code, "repeatability");
@@ -109,7 +122,27 @@ test("check and dev refuse stale builds and keep compiler output off stdout", t 
   }
   write("client.ts", client);
   write("tsconfig.json", JSON.stringify({ ...config, exclude: ["client.ts"] }));
-  assert.match(run(["dev", "--port=0"], 1).result.reason, /dist\/client.js/);
+  assert.match(run(["dev", "--port=0"], 1).result.reason, /client\.ts/);
+  mkdirSync(file("src"));
+  for (const name of ["client.ts", "game.ts", "simwren.ts"]) cpSync(file(name), file("src/" + name));
+  write("simwren.ts", "const x:string=1;\n" + entry);
+  write(
+    "tsconfig.json",
+    JSON.stringify({ compilerOptions: { ...config.compilerOptions, rootDir: "src" }, include: ["src"] }),
+  );
+  const nested = run(["check"], 1);
+  assert.equal(nested.result.code, "build");
+  assert.doesNotMatch(nested.stderr, /project loaded/);
+  write("simwren.ts", entry);
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      include: ["*.ts"],
+      compilerOptions: { ...config.compilerOptions, noEmit: true },
+    }),
+  );
+  assert.match(run(["check"], 1).result.reason, /dist\/client.js/);
   for (const name of ["client.ts", "game.ts", "simwren.ts", "index.html", "tsconfig.json", "package.json"]) {
     const original = readFileSync(file(name), "utf8");
     rmSync(file(name));
@@ -132,6 +165,7 @@ test("dev serves three assets and a private room and releases its port on shutdo
   write("game.ts", game.replace("String(slot)", "String(slot) + ':' + _state.hidden"));
   const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json"], { cwd });
   const exited = once(child, "close");
+  t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
   const clients: WebSocket[] = [];
   const options = { signal: t.signal };
   let stderr = "";
@@ -148,6 +182,16 @@ test("dev serves three assets and a private room and releases its port on shutdo
     const occupied = run(["dev", "--port=" + port], 1);
     assert.equal(occupied.result.code, "listen");
     assert(occupied.result.reason.includes(String(port)));
+    const headers = { Host: "other.invalid:" + port };
+    const request = get("http://" + host + "/", { headers, ...options });
+    const [response] = await once(request, "response", options);
+    response.resume();
+    assert.equal(response.statusCode, 403);
+    const unexpected = new WebSocket("ws://" + host + "/play", { headers });
+    clients.push(unexpected);
+    const [policy] = await once(unexpected, "close", options);
+    clients.pop();
+    assert.equal(policy, 1008);
     const scripts = readFileSync(file("dist/client.js"), "utf8");
     assert.match(scripts, /from "simwren\/client"/);
     const connection = readFileSync(file("node_modules/simwren/dist/src/client/connection.js"), "utf8");
@@ -229,4 +273,38 @@ test("the dev helper supports an explicit port and closes on bind failure", { ti
   const restarted = await startDevHost(room, host.port);
   t.after(() => restarted.close());
   assert.equal(restarted.port, host.port);
+});
+test("a stop during compilation also stops the local compiler", {
+  timeout: 10000,
+  skip: process.platform === "win32",
+}, async t => {
+  const { cwd, bin, file, write } = fixture(t);
+  rmSync(file("node_modules/typescript"));
+  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+  write(
+    "node_modules/typescript/bin/tsc",
+    `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
+  );
+  const child = spawn(process.execPath, [bin, "dev", "--port=0", "--json"], { cwd });
+  const exited = once(child, "close", { signal: t.signal });
+  let pid: number | undefined;
+  try {
+    // Read the compiler PID from a marker written by our own fixture, since the CLI captures stderr.
+    while (!existsSync(file("compiler.pid"))) await setTimeout(20, undefined, { signal: t.signal });
+    pid = Number(readFileSync(file("compiler.pid"), "utf8"));
+    assert(Number.isInteger(pid) && pid > 1);
+    child.kill("SIGTERM");
+    await exited;
+    assert.throws(() => process.kill(pid as number, 0), { code: "ESRCH" });
+    pid = undefined;
+  } finally {
+    child.kill("SIGKILL");
+    if (pid && pid > 1) {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already closed */
+      }
+    }
+  }
 });
