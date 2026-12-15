@@ -204,3 +204,46 @@ test("failed creation preserves another writer's replacement file", t => {
   assert.equal(readFileSync(file, "utf8"), "replacement");
   assert.match(failure.nextStep, /partial/);
 });
+
+test("create refuses a lossy resolution of a parent link", { skip: process.platform !== "linux" }, t => {
+  const root = workspace(t);
+  const raw = Buffer.concat([Buffer.from(root + "/"), Buffer.from([255])]);
+  const decoded = join(raw.toString(), "game");
+  mkdirSync(raw);
+  mkdirSync(decoded, { recursive: true });
+  const link = join(root, "link");
+  symlinkSync(raw, link);
+  const target = join(link, "game");
+  assert.equal(command(["create", target], 1).code, "create");
+  assert.deepEqual(readdirSync(decoded), []);
+  assert(!existsSync(target));
+});
+
+test("a delayed close failure reports a partial project and closes every descriptor", t => {
+  const root = workspace(t);
+  const directory = join(root, "game");
+  const log = join(root, "closed");
+  const fault = `
+    import fs from "node:fs";
+    import {syncBuiltinESMExports} from "node:module";
+    const open=fs.openSync,close=fs.closeSync;
+    const pending=new Set();
+    fs.openSync=(path,flags,...rest)=>{
+      const fd=open(path,flags,...rest);
+      if(flags==="wx")pending.add(fd);
+      return fd;
+    };
+    fs.closeSync=fd=>{
+      close(fd);
+      if(pending.delete(fd)){
+        fs.writeFileSync(${JSON.stringify(log)},String(pending.size));
+        if(pending.size===7)throw new Error("quota");
+      }
+    };
+    syncBuiltinESMExports();
+  `;
+  const result = command(["create", directory], 1, fault);
+  assert.equal(result.code, "create");
+  assert.match(result.nextStep, /partial/);
+  assert.equal(readFileSync(log, "utf8"), "0");
+});

@@ -44,6 +44,24 @@ export const createCommand: Command = {
     }
 
     const files: { file: string; fd: number }[] = [];
+    function closeFiles() {
+      let success = true;
+      for (const { fd } of files) {
+        try {
+          closeSync(fd);
+        } catch {
+          success = false;
+        }
+      }
+      files.length = 0;
+      return success;
+    }
+    const partial = {
+      ok: false,
+      code: "create",
+      reason: `Cannot write the starter in ${argument}.`,
+      nextStep: "Check the partial directory before retrying.",
+    } as const;
     const sameFile = (a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint }) =>
       a.dev === b.dev && a.ino === b.ino;
     let created: BigIntStats | undefined;
@@ -51,6 +69,8 @@ export const createCommand: Command = {
       created = lstatSync(argument, { bigint: true });
       if (!created.isDirectory()) throw new Error("Directory changed");
       const directory = realpathSync.native(argument);
+      if (!sameFile(created, lstatSync(directory, { bigint: true })))
+        throw new Error("Resolved directory changed");
       function write(name: string, contents: string) {
         const file = join(directory, name);
         const fd = openSync(file, "wx");
@@ -66,10 +86,10 @@ export const createCommand: Command = {
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
         write(name, readFileSync(join(template, name), "utf8"));
       }
+      if (!closeFiles()) return partial;
       return { ok: true, directory, nextStep: "Run npm install in the new directory, then npm run build." };
     } catch {
       // Do not recursively delete files that another process may have added.
-      const reason = `Cannot write the starter in ${argument}.`;
       try {
         if (!created?.isDirectory() || !sameFile(created, lstatSync(argument, { bigint: true })))
           throw new Error("Directory changed");
@@ -80,21 +100,14 @@ export const createCommand: Command = {
         for (const { file } of files) unlinkSync(file);
         rmdirSync(argument);
       } catch {
-        return {
-          ok: false,
-          code: "create",
-          reason,
-          nextStep: "Check the partial directory before retrying.",
-        };
+        return partial;
       }
       return {
-        ok: false,
-        code: "create",
-        reason,
+        ...partial,
         nextStep: "Check the SDK installation and available disk space.",
       };
     } finally {
-      for (const { fd } of files) closeSync(fd);
+      closeFiles();
     }
   },
 };
