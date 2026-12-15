@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { command, invoke } from "./cli-process.ts";
 import {
   readdirSync,
   truncateSync,
@@ -16,39 +16,6 @@ import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { publishTrace } from "../src/trace-file.ts";
-
-const main = fileURLToPath(new URL("../examples/cli.ts", import.meta.url));
-const moduleUrl = new URL("../src/cli/cli.ts", import.meta.url);
-const stub = `
-  import { runCli } from "${moduleUrl}";
-  await runCli(process.argv.slice(1), [{
-    name: "read", argument: "file", help: "read FILE [--at INDEX]", options: ["at"],
-    run({ argument, options }) {
-      if (argument === "throw") throw new Error("private detail");
-      if (argument === "missing") return {ok: false, code: "missing", reason: "File absent.", nextStep: "Check the path."};
-      return {ok: true, file: argument, at: options.get("at")};
-    }
-  }]);
-`;
-
-function invoke(args: string[], withStub = false, preload?: string) {
-  const cwd = mkdtempSync(join(tmpdir(), "simwren-cli-"));
-  try {
-    const entry = withStub ? ["--input-type=module", "--eval", stub, "--"] : [main];
-    if (preload) entry.unshift("--import", "data:text/javascript," + encodeURIComponent(preload));
-    const result = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...entry, ...args], {
-      cwd,
-      encoding: "utf8",
-      timeout: 5000,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    assert.ifError(result.error);
-    assert.equal(result.signal, null);
-    return result;
-  } finally {
-    rmSync(cwd, { recursive: true, force: true });
-  }
-}
 
 test("root and command help work in fresh processes without invoking a handler", () => {
   const root = invoke(["--help"]);
@@ -128,20 +95,6 @@ function temporaryTrace(t: TestContext) {
   return join(dir, "my match.json");
 }
 
-function command(args: string[], status = 0, preload?: string) {
-  const child = invoke([...args, "--json"], false, preload);
-  assert.equal(child.status, status, child.stderr || child.stdout);
-  const result = JSON.parse(child.stdout);
-  assert.equal(result.ok, status === 0);
-  if (status === 0) assert.equal(child.stderr, "");
-  else {
-    assert(result.reason && result.nextStep);
-    assert.equal(child.stderr, `${result.reason} ${result.nextStep}\n`);
-    if (status === 2) assert.equal(result.code, "usage");
-  }
-  return result;
-}
-
 test("the local entry lists all match commands and provides individual help", () => {
   const root = command(["--help"]);
   for (const name of ["playtest", "replay", "inspect"]) {
@@ -181,18 +134,28 @@ test("separate processes record a private baseline, replay it and inspect saved 
   }
 });
 
-test("a one-tick rule defect fails replay even when the final score agrees", () => {
-  const edited = `
+test("a one-tick rule defect fails replay even when the final state agrees", t => {
+  const editAt = (tick: number) => `
     import { game } from "${gameUrl}";
     const step = game.step.bind(game);
     game.step = (state, inputs) => {
       const next = step(state, inputs);
-      if (next.tick === 12) next.birds[0].score++;
-      if (next.tick === 13) next.birds[0].score--;
+      if (next.tick === ${tick}) next.birds[0].score++;
+      if (next.tick === ${tick + 1}) next.birds[0].score--;
       return next;
     };
   `;
-  assert.deepEqual(command(["playtest"], 0, edited).scores, [5, 1]);
+  const edited = editAt(12);
+  assert.equal(command(["replay", fixture]).ticks, 51);
+  const candidate = temporaryTrace(t);
+  const summary = command(["playtest", "--record", candidate], 0, edited);
+  assert.deepEqual(summary.scores, [5, 1]);
+  const changed = JSON.parse(readFileSync(candidate, "utf8"));
+  assert.deepEqual(changed.steps.at(-1).expectedState, baseline.steps.at(-1).expectedState);
+  const expected = structuredClone(baseline);
+  expected.steps[11].expectedState.birds[0].score++;
+  assert.deepEqual(changed, expected);
+
   const failure = command(["replay", fixture], 1, edited);
   assert.equal(failure.code, "divergence");
   assert.equal(failure.tick, 12);
@@ -201,6 +164,16 @@ test("a one-tick rule defect fails replay even when the final score agrees", () 
   assert.equal(failure.expected, 1);
   assert.equal(failure.actual, 2);
   assert.match(failure.nextStep, /--tick 12/);
+  const saved = command(["inspect", fixture, "--tick", String(failure.tick)]);
+  assert.deepEqual(saved, { ok: true, tick: 12, ...baseline.steps[11] });
+  assert.deepEqual(saved.inputs, failure.inputs);
+  assert.equal(saved.expectedState.birds[0].score, failure.expected);
+
+  // Tick 13 has a distinct frame, so a one-step offset in the input diagnostic cannot pass.
+  const other = command(["replay", fixture], 1, editAt(13));
+  assert.equal(other.tick, 13);
+  assert.notDeepEqual(other.inputs, failure.inputs);
+  assert.deepEqual(other.inputs, baseline.steps[12].inputs);
 });
 
 test("inspection works even when the game module fails to load", () => {
