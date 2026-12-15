@@ -21,8 +21,8 @@ test("the browser connection closes on invalid envelopes without logging the pri
     configurable: true,
     value: new URL("http://127.0.0.1:" + address.port + "/"),
   });
-  const diagnostics: string[] = [];
-  t.mock.method(console, "error", (...args: unknown[]) => diagnostics.push(args.join(" ")));
+  const diagnostics: unknown[][] = [];
+  t.mock.method(console, "error", (...args: unknown[]) => diagnostics.push(args));
   const frame = { slot: 0, connected: [true, false], state: null };
   for (const bad of [
     "secret",
@@ -30,13 +30,17 @@ test("the browser connection closes on invalid envelopes without logging the pri
     { slot: 0, connected: [true] },
     { ...frame, slot: 1 },
     { ...frame, connected: [true, "secret"] },
+    { ...frame, state: "secret" },
   ]) {
     const peer = once(server, "connection", { signal: t.signal });
-    const received: Snapshot<null>[] = [];
+    const received: Snapshot<unknown>[] = [];
     const closed = new EventTarget();
     const disconnected = once(closed, "disconnected", { signal: t.signal });
-    const room = connect<null, number>(
-      data => received.push(data),
+    const room = connect<unknown, number>(
+      data => {
+        if (data.state !== null) throw new Error("Invalid view");
+        received.push(data);
+      },
       reason => closed.dispatchEvent(new Event(reason)),
     );
     const [socket] = await peer;
@@ -49,6 +53,8 @@ test("the browser connection closes on invalid envelopes without logging the pri
     assert.equal(room.send(1), false);
     assert.deepEqual(received, [frame]);
   }
-  assert.equal(diagnostics.length, 5);
-  assert.doesNotMatch(diagnostics.join(" "), /secret/);
+  assert.equal(diagnostics.length, 6);
+  for (const args of diagnostics) {
+    assert.deepEqual(args, ["Could not render the room snapshot. Check the host and client versions."]);
+  }
 });

@@ -106,7 +106,7 @@ main { display: flex; flex-direction: column; align-items: center; margin-block:
 #result { width: 12rem; white-space: pre-line; }
 .place:has(.card) { border: none; }
 .place:has(.card) svg { display: none; }
-.place:has(.card) span { bottom: 0; }
+.place:has(.card) > span { bottom: 0; }
 .place.won { color: var(--sea); }
 .place .card { width: min(75%, calc((20.4rem - 19px) / 1.5)); align-self: start; font-size: 3.6rem; }
 .won .card { outline: .35rem solid var(--sea); outline-offset: .2rem; }
@@ -225,7 +225,7 @@ dialog button:hover { border-color: var(--ink); }
   button.card { font-size: calc(var(--card) * .318); }
   button.card::before { outline: 0; }
 }
-@media (max-height: 500px) and (min-aspect-ratio: 6/5) {
+@media (max-height: 500px) and (aspect-ratio > 6/5) {
   :root { --unit: .91svh; }
   #result { width: max(18rem, 90px); }
   .place:has(.card) { height: calc(18rem + 21px); }
