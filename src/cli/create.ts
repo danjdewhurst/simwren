@@ -1,5 +1,9 @@
 import {
+  type BigIntStats,
   closeSync,
+  existsSync,
+  fstatSync,
+  lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
@@ -15,11 +19,19 @@ import type { Command } from "./cli.ts";
 export const createCommand: Command = {
   name: "create",
   argument: "a new project directory",
-  help: "create DIRECTORY [--json]\n    Write a starter in a new directory. Run npm install there to link this SDK.",
+  help: "create DIRECTORY [--json]\n    Build the SDK first. Write a starter in a new directory. Run npm install there to link this SDK.",
   run({ argument }) {
     // The package self-reference resolves to dist/src/game.js in both CLI entry points.
     const sdk = fileURLToPath(new URL("../../", import.meta.resolve("simwren")));
     const template = join(sdk, "templates/starter");
+    if (!existsSync(join(sdk, "dist/src/cli/bin.js"))) {
+      return {
+        ok: false,
+        code: "create",
+        reason: "The local SDK build is missing.",
+        nextStep: "Run npm run build in the SDK checkout and retry.",
+      };
+    }
     try {
       mkdirSync(argument, { mode: 0o700 });
     } catch {
@@ -31,18 +43,20 @@ export const createCommand: Command = {
       };
     }
 
-    const files: string[] = [];
+    const files: { file: string; fd: number }[] = [];
+    const sameFile = (a: { dev: bigint; ino: bigint }, b: { dev: bigint; ino: bigint }) =>
+      a.dev === b.dev && a.ino === b.ino;
+    let created: BigIntStats | undefined;
     try {
-      const directory = realpathSync(argument);
+      created = lstatSync(argument, { bigint: true });
+      if (!created.isDirectory()) throw new Error("Directory changed");
+      const directory = realpathSync.native(argument);
       function write(name: string, contents: string) {
         const file = join(directory, name);
         const fd = openSync(file, "wx");
-        files.push(file);
-        try {
-          writeFileSync(fd, contents);
-        } finally {
-          closeSync(fd);
-        }
+        // Keep descriptors open until rollback is no longer possible, so inodes cannot be reused.
+        files.push({ file, fd });
+        writeFileSync(fd, contents);
       }
 
       const manifest = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
@@ -57,7 +71,13 @@ export const createCommand: Command = {
       // Do not recursively delete files that another process may have added.
       const reason = `Cannot write the starter in ${argument}.`;
       try {
-        for (const file of files) unlinkSync(file);
+        if (!created?.isDirectory() || !sameFile(created, lstatSync(argument, { bigint: true })))
+          throw new Error("Directory changed");
+        for (const { file, fd } of files) {
+          if (!sameFile(fstatSync(fd, { bigint: true }), lstatSync(file, { bigint: true })))
+            throw new Error("File changed");
+        }
+        for (const { file } of files) unlinkSync(file);
         rmdirSync(argument);
       } catch {
         return {
@@ -73,6 +93,8 @@ export const createCommand: Command = {
         reason,
         nextStep: "Check the SDK installation and available disk space.",
       };
+    } finally {
+      for (const { fd } of files) closeSync(fd);
     }
   },
 };

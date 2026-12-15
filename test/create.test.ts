@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { WebSocket } from "ws";
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
@@ -119,20 +121,86 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   assert.deepEqual(run("inspect", "match.json", "--tick", "1"), {
     ok: true,
     tick: 1,
-    inputs: [2, null],
-    expectedState: { lights: 9, turn: 1, winner: null },
+    inputs: [{ match: "offline", step: 0, take: 2 }, null],
+    expectedState: { lights: 9, turn: 1, winner: null, match: "offline", step: 1 },
   });
 
   const { game } = await import(pathToFileURL(join(cwd, "dist/game.js")).href);
   const start = Object.freeze(game.initial());
   assert.deepEqual(game.step(start, [null, null]), start);
-  assert.equal(game.accepts(3), false);
-  assert.equal(game.legal(start, 1, 1), false);
-  assert.equal(game.legal(start, 0, "restart"), false);
-  const last = { lights: 1, turn: 1, winner: null };
-  assert.equal(game.legal(last, 1, 2), false);
-  const end = game.step(last, [null, 1]);
+  const take = { match: "offline", step: 0, take: 2 };
+  assert.equal(game.accepts(take), true);
+  assert.equal(game.accepts({ ...take, take: 3 }), false);
+  assert.equal(game.legal(start, 1, take), false);
+  assert.equal(game.legal(start, 0, { ...take, take: "restart" }), false);
+  assert.equal(game.legal({ ...start, match: "new" }, 0, take), false);
+  const after = game.step(game.step(start, [take, null]), [null, { ...take, step: 1 }]);
+  assert.equal(game.legal(after, 0, take), false);
+  const last = { ...start, lights: 1, turn: 1 };
+  assert.equal(game.legal(last, 1, take), false);
+  const end = game.step(last, [null, { ...take, take: 1 }]);
   assert.equal(end.winner, 1);
-  assert.equal(game.legal(end, 0, "restart"), true);
-  assert.deepEqual(game.step(end, ["restart", null]), start);
+  const restart = { ...take, step: 1, take: "restart" };
+  assert.equal(game.legal(end, 0, restart), true);
+  const reset = game.step(end, [restart, null]);
+  assert.deepEqual(reset, { ...start, step: 2 });
+  assert.equal(game.legal(reset, 0, take), false);
+
+  const { default: project } = await import(pathToFileURL(join(cwd, "dist/simwren.js")).href);
+  const { server, sockets } = project.createHost({});
+  t.after(() => {
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  const signal = AbortSignal.timeout(5000);
+  await once(server, "listening", { signal });
+  const connect = async () => {
+    const client = new WebSocket("ws://127.0.0.1:" + server.address().port + "/play");
+    t.after(() => client.terminate());
+    const [data] = await once(client, "message", { signal });
+    return JSON.parse(data.toString()).state;
+  };
+  const solo = await connect();
+  const pair = await connect();
+  assert.notEqual(solo.match, "offline");
+  assert.notEqual(pair.match, solo.match);
+  assert.equal(game.legal(pair, 0, { ...take, match: solo.match }), false);
+});
+
+test("create preserves parent traversal through a directory link", {
+  skip: process.platform === "win32",
+}, t => {
+  const root = workspace(t);
+  const a = join(root, "a");
+  const b = join(root, "b");
+  mkdirSync(join(a, "game"), { recursive: true });
+  mkdirSync(join(b, "child"), { recursive: true });
+  symlinkSync(join(b, "child"), join(a, "link"));
+  const path = join(a, "link") + "/../game";
+  assert.equal(command(["create", path]).directory, realpathSync.native(join(b, "game")));
+  assert.deepEqual(readdirSync(join(a, "game")), []);
+  assert(existsSync(join(b, "game", "package.json")));
+});
+
+test("failed creation preserves another writer's replacement file", t => {
+  const directory = join(workspace(t), "game");
+  const file = join(directory, "package.json");
+  const fault = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const write = fs.writeFileSync;
+    let writes = 0;
+    fs.writeFileSync = (fd,data)=>{
+      if (++writes !== 3) return write(fd,data);
+      write(${JSON.stringify(file + ".new")},"replacement");
+      fs.renameSync(${JSON.stringify(file + ".new")},${JSON.stringify(file)});
+      throw new Error("disk full");
+    }
+    syncBuiltinESMExports();
+  `;
+  const failure = command(["create", directory], 1, fault);
+  assert.equal(readFileSync(file, "utf8"), "replacement");
+  assert.match(failure.nextStep, /partial/);
 });

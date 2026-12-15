@@ -60,20 +60,23 @@ Use a trusted game and a private project directory. The host reads the files onc
 Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Choose a new directory outside the checkout.
 
 ```sh
-npm ci
-npm run build
-npm run --silent simwren -- create ../last-light --json
-cd ../last-light
-npm install
-npm run build
-npm run --silent playtest -- --record match.json
-./node_modules/.bin/simwren replay match.json --json
-./node_modules/.bin/simwren inspect match.json --tick 1 --json
+(
+  set -e
+  npm ci
+  npm run build
+  npm run --silent simwren -- create ../last-light --json
+  cd ../last-light
+  npm install
+  npm run build
+  npm run --silent playtest -- --record match.json
+  ./node_modules/.bin/simwren replay match.json --json
+  ./node_modules/.bin/simwren inspect match.json --tick 1 --json
+)
 ```
 
 With the private archive already installed, use `./node_modules/.bin/simwren create ../last-light --json` instead of the checkout command. Both write an absolute `file:` dependency on the local SDK directory. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again. npm also installs TypeScript 7 and Node types. No global CLI or Simwren registry release is required.
 
-`create DIRECTORY [--json]` only writes files. Use a trusted, writable parent directory. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
+`create DIRECTORY [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
 In [Last Light](templates/starter/README.md), take one or two lights per turn. The player who takes the last light wins. The two bots finish in seven ticks. Edit `game.ts` for rules, `simwren.ts` for bots and replay identity, and `client.ts` and `index.html` for controls and appearance.
 

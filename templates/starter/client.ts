@@ -14,8 +14,10 @@ const one = element<HTMLButtonElement>("#one");
 const two = element<HTMLButtonElement>("#two");
 const restart = element<HTMLButtonElement>("#restart");
 
+let latest: State | undefined;
 const room = connect<State, Move>(
   ({ slot, connected, state }) => {
+    latest = state;
     const ready = connected.every(Boolean);
     const playing = state.winner === null;
     const canTake = ready && playing && slot === state.turn;
@@ -36,9 +38,12 @@ const room = connect<State, Move>(
   },
 );
 
-one.onclick = () => room.send(1);
-two.onclick = () => room.send(2);
-restart.onclick = () => room.send("restart");
+function send(take: Move["take"]) {
+  if (latest) room.send({ match: latest.match, step: latest.step, take });
+}
+one.onclick = () => send(1);
+two.onclick = () => send(2);
+restart.onclick = () => send("restart");
 document.addEventListener("keydown", event => {
   if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
   if (event.key === "1") one.click();

@@ -12,7 +12,7 @@ npm run --silent playtest -- --record match.json
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
 ```
 
-Use a new trace name each time. Keep traces private. Change the state, moves and rules in `game.ts`. Change the game ID, rules revision, bots and tick limit in `simwren.ts`. The server assigns slots 0 and 1.
+Use a new trace name each time. Keep traces private. Change the state, moves and rules in `game.ts`. Change the game ID, rules revision, bots and tick limit in `simwren.ts`. The server assigns slots 0 and 1. Each move carries the current match ID and step. The step advances across rematches. The live host assigns a new ID when the players change. Bots use a fixed ID so traces replay offline.
 
 Edit the controls and display in `client.ts` and the page and styles in `index.html`. Rebuild and restart the host after edits. For a local match, run this from the project directory and open the root page on port 3179 in two tabs. Each join or departure resets the match.
 
