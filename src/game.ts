@@ -4,7 +4,7 @@ export interface Rules<State, Input> {
   readonly tickMs: number;
   initial(): State;
   /** A generic rules reference does not determine what a player can observe. */
-  view?(state: State, slot: number): unknown;
+  readonly view?: (state: State, slot: number) => unknown;
   accepts(value: unknown): value is Input;
   /** Optional canonical form for a validated network command, before queueing and capture. */
   normalizeInput?(input: Input): Input;
@@ -15,12 +15,12 @@ export interface Rules<State, Input> {
 
 /** Public games expose the same state to every slot. */
 export interface Game<State, Input> extends Rules<State, Input> {
-  view?: never;
+  readonly view?: never;
 }
 
 /** A private game must project every snapshot and bot observation. */
 export interface PrivateGame<State, Input, View> extends Rules<State, Input> {
-  view(state: State, slot: number): View;
+  readonly view: (state: State, slot: number) => View;
 }
 
 export interface Snapshot<View> {

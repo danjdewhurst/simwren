@@ -16,6 +16,12 @@ type View = { mine: number; turn: number } | null;
 type AssertFalse<T extends false> = T;
 export type RulesNeedNarrowing = AssertFalse<Rules<State, number> extends Game<State, number> ? true : false>;
 
+// Compile-only regression. Removing a private projection through a generic alias exposes full state.
+export function cannotRemoveView(rules: Rules<State, number>) {
+  // @ts-expect-error A projection remains read-only even after its return type is erased.
+  delete rules.view;
+}
+
 // The next legal command changes each turn. A null view hides everything after the first turn.
 const game: PrivateGame<State, number, View> = {
   slots: 2,
@@ -105,6 +111,8 @@ test("sparse frames and objects with numeric keys cannot bypass validation", () 
   const object = JSON.parse('{"0":17,"1":null,"length":2}');
   assert.throws(() => simulate(game, [object]), /Invalid input/);
   assert.throws(() => simulate(game, [Array(2)]), /slot 0/);
+  const inherited = Object.setPrototypeOf(Array(2), { 0: 17, 1: null });
+  assert.throws(() => simulate(game, [inherited]), /slot 0/);
 });
 
 async function receive(socket: WebSocket) {
@@ -119,7 +127,10 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   const permissive: PrivateGame<State, number | null, View> = {
     ...game,
     accepts: (value): value is number | null => value === null || game.accepts(value),
-    normalizeInput: input => (input === 99 ? null : input),
+    normalizeInput(input) {
+      assert.notEqual(input, null);
+      return input === 99 ? null : input;
+    },
     legal: (state, slot, input) => input === null || (state.turn === 1 && input === state.hands[slot]),
   };
   const sockets = attachRoom(server, permissive, () => ({
