@@ -10,46 +10,42 @@ The first question is whether Simwren saves development time. Test that locally 
 
 ## CLI first
 
-The Simwren CLI will be the primary interface for agents, developers and CI. Keep the operations in a shared TypeScript SDK so the CLI handles argument parsing, output and exit codes. The private alpha will work without an MCP server.
+The Simwren CLI is the primary interface for agents, developers and CI. Keep the operations in a shared TypeScript SDK so the CLI handles argument parsing, output and exit codes. The private alpha will work without an MCP server.
 
 Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
 
-The commands below are planned. Until milestone 1, use the [current npm scripts](README.md#agent-workflow).
+Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. Later commands remain proposals.
 
 ## Build order
 
 | Order | Milestone | What it unlocks |
 | --- | --- | --- |
-| 1 · Next | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
-| 2 | Build a second game | A different genre tests which parts of the engine are reusable. |
+| 1 · Complete | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
+| 2 · Next | Build a second game | A different genre tests which parts of the engine are reusable. |
 | 3 | Create games from a brief | A fresh agent can use the public API and CLI without help. |
 | 4 | Run independent matches | Friends can join a private room and resume after a disconnect. |
 | 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
 ### 1. Reproduce a defect with the CLI
 
-Use the [milestone 1 issues](https://github.com/danjdewhurst/simwren/milestone/1) to choose a task. Check its blockers before work starts.
+The [milestone 1 issues](https://github.com/danjdewhurst/simwren/milestone/1) delivered a [bounded runner](src/testing/runner.ts), a [versioned recorder](src/testing/trace.ts), [per-tick replay](src/testing/replay.ts) and [local room capture](docs/capture.md). The original npm playtest still emits a one-line summary.
 
-The current check can miss a score error that corrects itself before the match ends. Use that case as the first regression test.
-
-1. Save a known-good Seed Dash run as a versioned fixture. Include the rules revision, initial state, ordered input frames and expected state at each tick.
-2. Extract a headless runner from the example. Let each game supply bots, end conditions and assertions. Bound the run by a tick budget.
-3. Expose the runner and recorder through the first three CLI commands. Report the first mismatch with tick, input, field path, expected value and actual value. Return a nonzero exit code on failure.
-4. Reuse the recorder in the server. Capture the commands the simulation actually accepted per tick. Start a new trace at each roster reset. Keep traces local to the developer.
-
-An agent can record a reference match before a rule change, replay it after the edit and inspect the first affected tick. For a defect at tick 12, the workflow is
+Record the baseline before a rule edit. Replay the same file after the edit. Inspect the first affected tick, such as tick 12.
 
 ```sh
-simwren playtest --record match.json --json
-simwren replay match.json --json
-simwren inspect match.json --tick 12 --json
+npm run --silent simwren -- playtest --record match.json --json
+npm run --silent simwren -- replay match.json --json
+npm run --silent simwren -- inspect match.json --tick 12 --json
 ```
 
-**Pass when** a CLI test runs each command in a fresh process and parses stdout as JSON. The unchanged fixture must replay exactly. A one-tick score defect must fail at the correct tick even if the final score matches. Inspection must show the recorded inputs and state at that tick. A recorded two-client match must replay offline. Preserve the current one-line playtest summary.
+**Evidence** from `npm run check` on Node 24 and 26
+
+- The [CLI regression](test/cli.test.ts) replays the [unmodified fixture](test/fixtures/seed-dash.json) in 51 steps. A test-only rule awards an extra point at tick 12 and removes it at tick 13. Both runs end with the same full state. Replay reports `$.birds[0].score`, expected 1 and actual 2, at tick 12. A separate process reads the recorded frame and state at that tick.
+- The [offline regression](test/capture.test.ts) sends one move from each of two WebSocket clients and compares five live states. It closes the sockets and host before a fresh CLI process replays the saved trace.
 
 ### 2. Prove the API with a different game
 
-Build a two-player simultaneous card game. Each player chooses a card in secret. The server reveals the choices together and awards the round. This tests private information, discrete turns and repeatable shuffles alongside Seed Dash's continuous movement.
+Use the [milestone 2 issues](https://github.com/danjdewhurst/simwren/milestone/2) to build Tide Call, a two-player simultaneous card game. Each player chooses a card in secret. The server reveals the choices together and awards the round. This tests private information, discrete turns and repeatable shuffles alongside Seed Dash's continuous movement.
 
 - Give each player a restricted view of state. Keep full state and traces on the server. Check whether an action is legal for that player and turn.
 - Add seeded randomness and turn resolution. Give bots the same view and legal actions as human players.

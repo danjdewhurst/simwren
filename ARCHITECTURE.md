@@ -5,7 +5,7 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 ## Design rules
 
 1. **Keep the simulation independent.** Given the same initial state and sequence of input frames, the rules must produce the same state at every tick. Keep clocks, sockets, files, browser APIs and unseeded randomness outside the rules.
-2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The planned CLI handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
+2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The [CLI](examples/cli.ts) handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
 3. **Test each boundary.** Test rules with input frames, rooms with real WebSocket clients and CLI commands in separate processes. Use browser tests for controls, visual feedback and agreement between players.
 
 ## How a match runs today
@@ -27,13 +27,11 @@ A tick is one call to `game.step(state, inputs)`. A frame holds one command or `
 
 The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
 
-## Planned boundaries
-
-### Replay and CLI
+## Replay and CLI
 
 Record the frame that enters `game.step`. Two taps can arrive from one player within a tick, and only the last valid tap affects play. Recording the accepted frame makes replay independent of network timing.
 
-The server and headless runner will share a recorder. Each trace will carry a format version, rules revision, initial state and ordered frames with their expected results. Start a new trace when the roster resets. Use the frame index to identify a step across round resets, since a game's own tick counter can restart.
+The server and headless runner share a [recorder](src/testing/trace.ts). Each trace carries a format version, rules revision, initial state and ordered frames with their expected results. Start a new trace when the roster resets. Use the frame index to identify a step across round resets, since a game's own tick counter can restart.
 
 | CLI command | SDK responsibility | Test |
 | --- | --- | --- |
@@ -43,7 +41,7 @@ The server and headless runner will share a recorder. Each trace will carry a fo
 
 With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. An optional future MCP adapter can call the same SDK if agents need persistent sessions.
 
-### Private state and rooms
+## Planned private state and rooms
 
 Before a game uses hidden information, give each player a restricted view. Apply that view before sending snapshots and before asking a bot to choose an action. Keep full traces with the developer. Test the actual messages that reach each client.
 

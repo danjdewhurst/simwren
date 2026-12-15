@@ -22,6 +22,7 @@ import { gameId, rulesRevision } from "../examples/seed-dash/revision.ts";
 import type { Snapshot } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
 import { validateTrace } from "../src/testing/trace.ts";
+import { command } from "./cli-process.ts";
 
 async function snapshot(socket: WebSocket): Promise<Snapshot<Field>> {
   const [raw] = await once(socket, "message");
@@ -40,13 +41,21 @@ async function setup(t: TestContext) {
   const directory = join(root, "traces");
   const server = createServer();
   const sockets = attachRoom(server, game, createCapture(directory));
-  t.after(async () => {
+  async function stop() {
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
     await closed;
-    rmSync(root, { recursive: true, force: true });
+    assert.equal(server.listening, false);
+    assert.equal(sockets.clients.size, 0);
+  }
+  t.after(async () => {
+    try {
+      if (server.listening) await stop();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -54,6 +63,7 @@ async function setup(t: TestContext) {
   assert(address && typeof address === "object");
   return {
     directory,
+    stop,
     connect: () => new WebSocket(`ws://127.0.0.1:${address.port}/play`),
     tick(...clients: WebSocket[]) {
       const views = clients.map(snapshot);
@@ -279,4 +289,57 @@ test("a capture stops at the documented per-roster limit", () => {
   const capture = createCapture()(state);
   for (let i = 0; i < 14400; i++) capture.record([null, null], state);
   assert.throws(() => capture.record([null, null], state), /limit/);
+});
+
+test("the CLI replays both players' accepted moves after the host stops", { timeout: 15000 }, async t => {
+  const { connect, tick, leaveLast, directory, stop } = await setup(t);
+  const a = connect();
+  await snapshot(a);
+  const b = connect();
+  await Promise.all([snapshot(a), snapshot(b)]);
+  const inputs = [
+    { x: 6, y: 4 },
+    { x: 8, y: 4 },
+  ];
+  a.send(JSON.stringify(inputs[0]));
+  b.send(JSON.stringify(inputs[1]));
+  await Promise.all([flush(a), flush(b)]);
+
+  const live = [];
+  for (let n = 0; n < 5; n++) {
+    const [left, right] = await tick(a, b);
+    assert(left && right);
+    assert.deepEqual(left.state, right.state);
+    live.push(left.state);
+  }
+  assert.equal(live.at(-1)?.birds[0]?.score, 1);
+  a.close();
+  await snapshot(b);
+  await leaveLast(b);
+  await stop();
+
+  const matches = readdirSync(directory)
+    .map(name => join(directory, name))
+    .filter(file => {
+      const trace: unknown = JSON.parse(readFileSync(file, "utf8"));
+      validateTrace(trace);
+      return trace.steps.length > 0;
+    });
+  assert.equal(matches.length, 1);
+  const [file] = matches;
+  assert(file);
+  const trace: unknown = JSON.parse(readFileSync(file, "utf8"));
+  validateTrace(trace);
+  assert.deepEqual(trace.steps[0]?.inputs, inputs);
+  assert.deepEqual(
+    trace.steps.map(step => step.expectedState),
+    live,
+  );
+  assert.equal(command(["replay", file]).ticks, live.length);
+  assert.deepEqual(command(["inspect", file, "--tick", "1"]), {
+    ok: true,
+    tick: 1,
+    inputs,
+    expectedState: live[0],
+  });
 });

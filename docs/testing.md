@@ -17,7 +17,7 @@ If checks stay queued, check the repository runner status and labels under Setti
 | `npm test` | Node tests in `test/*.test.ts`, including real WebSocket clients |
 | `npm run --silent playtest` | A bounded Seed Dash bot match and an in-memory final-state replay |
 
-Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The current bot check compares final states. The milestone 1 tests below add checks at each tick.
+Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The npm playtest checks the final state. The [CLI regression](../test/cli.test.ts) compares each tick. The [capture tests](../test/capture.test.ts) also replay a two-client match after the host stops.
 
 ## Choose coverage by change
 
