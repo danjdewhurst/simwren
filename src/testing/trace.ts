@@ -39,7 +39,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
+/** @internal Check a trace value or a state returned by the selected rules. */
+export function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
   if (Object.is(value, -0)) throw new TraceValidationError(path, "use 0 because JSON loses the sign of -0");
   if (Number.isFinite(value)) return;

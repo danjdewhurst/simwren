@@ -1,0 +1,184 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { type Game, simulate } from "../src/game.ts";
+import { inspectTick, replayTrace } from "../src/testing/replay.ts";
+import { TraceValidationError } from "../src/testing/trace.ts";
+
+function state(tick: number, left: number, right: number) {
+  return { tick, players: [{ score: left }, { score: right }] };
+}
+
+const game: Game<ReturnType<typeof state>, number> = {
+  slots: 2,
+  tickMs: 1,
+  initial: () => state(0, 0, 0),
+  accepts: (value): value is number => typeof value === "number" && Number.isInteger(value),
+  step: (previous, inputs) => state(1 - previous.tick, inputs[0] ?? 0, inputs[1] ?? 0),
+};
+
+const trace = {
+  version: 1,
+  gameId: "counter",
+  rulesRevision: "r1",
+  initialState: state(0, 0, 0),
+  steps: [
+    { inputs: [1, null], expectedState: state(1, 1, 0) },
+    { inputs: [null, null], expectedState: state(0, 0, 0) },
+    { inputs: [null, 2], expectedState: state(1, 0, 2) },
+    { inputs: [3, 4], expectedState: state(0, 3, 4) },
+  ],
+} as const;
+const revisions = { recordedRulesRevision: "r1", rulesRevision: "r2" };
+
+test("a JSON round trip replays in slot order despite a new revision and object key order", () => {
+  const decoded: unknown = JSON.parse(JSON.stringify(trace));
+  const reordered = {
+    ...game,
+    step(previous, inputs) {
+      const { tick, players } = game.step(previous, inputs);
+      return { players, tick };
+    },
+  } satisfies typeof game;
+  assert.deepEqual(replayTrace(reordered, decoded, "r2"), { ok: true, ticks: 4, ...revisions });
+  assert.deepEqual(decoded, trace);
+  assert.deepEqual(replayTrace(game, { ...trace, steps: [] }, "r1"), {
+    ok: true,
+    ticks: 0,
+    recordedRulesRevision: "r1",
+    rulesRevision: "r1",
+  });
+});
+
+test("replay stops at a transient score error after a round reset even when final states agree", () => {
+  const frames = trace.steps.map(step => step.inputs);
+  let calls = 0;
+  const edited: typeof game = {
+    ...game,
+    step(previous, inputs) {
+      calls++;
+      if (inputs[1] === 2) return state(1, 0, 9);
+      return game.step(previous, inputs);
+    },
+  };
+  assert.deepEqual(simulate(edited, frames), simulate(game, frames));
+  calls = 0;
+  assert.deepEqual(replayTrace(edited, trace, "r2"), {
+    ok: false,
+    code: "divergence",
+    ...revisions,
+    tick: 3,
+    inputs: [null, 2],
+    path: "$.players[1].score",
+    expected: 2,
+    actual: 9,
+  });
+  assert.equal(calls, 3);
+});
+
+test("a different initial state fails at tick zero before the first frame", () => {
+  const changed = { ...game, initial: () => state(0, 5, 0), step: () => assert.fail("unexpected step") };
+  assert.deepEqual(replayTrace(changed, trace, "r2"), {
+    ok: false,
+    code: "initial",
+    ...revisions,
+    tick: 0,
+    inputs: null,
+    path: "$.players[0].score",
+    expected: 0,
+    actual: 5,
+  });
+});
+
+test("the first difference uses lexical keys and numeric array indices within a tick", () => {
+  const scores = Array.from({ length: 11 }, (_, index) => index);
+  const recorded = { z: true, scores };
+  const current = { scores: scores.with(10, 99).with(2, 55), z: false };
+  const changed = { ...game, initial: () => current, step: () => assert.fail("unexpected step") };
+  const result = replayTrace(changed, { ...trace, initialState: recorded }, "r2");
+  assert(!result.ok && result.code === "initial");
+  assert.equal(result.path, "$.scores[2]");
+  assert.equal(result.expected, 2);
+  assert.equal(result.actual, 55);
+});
+
+test("missing fields stay distinct from null in JSON, including array tails and inherited names", () => {
+  const cases: { recorded: unknown; current: unknown; path: string; missing: string }[] = [
+    { recorded: { "a.b": null }, current: {}, path: '$["a.b"]', missing: "actual" },
+    { recorded: {}, current: { constructor: null }, path: "$.constructor", missing: "expected" },
+    {
+      recorded: { hidden: null },
+      current: Object.defineProperty({}, "hidden", { value: null }),
+      path: "$.hidden",
+      missing: "actual",
+    },
+    { recorded: [0, null], current: [0], path: "$[1]", missing: "actual" },
+    { recorded: [], current: [null], path: "$[0]", missing: "expected" },
+  ];
+  for (const { recorded, current, path, missing } of cases) {
+    const result = replayTrace(
+      { ...game, initial: (): unknown => current },
+      { ...trace, initialState: recorded },
+      "r2",
+    );
+    assert.deepEqual(JSON.parse(JSON.stringify(result)), {
+      ok: false,
+      code: "initial",
+      ...revisions,
+      tick: 0,
+      inputs: null,
+      path,
+      missing,
+      expected: null,
+      actual: null,
+    });
+  }
+});
+
+test("wrong widths and invalid commands fail before the rejected step", () => {
+  for (const inputs of [[1], [1, null, 2], [null, false]]) {
+    let calls = 0;
+    const counted: typeof game = {
+      ...game,
+      step(previous, frame) {
+        calls++;
+        return game.step(previous, frame);
+      },
+    };
+    const invalid = { ...trace, steps: [trace.steps[0], { ...trace.steps[1], inputs }] };
+    const result = replayTrace(counted, invalid, "r2");
+    assert(!result.ok && result.code === "input");
+    assert.equal(result.tick, 2);
+    assert.deepEqual(result.inputs, inputs);
+    assert.equal(result.slot, inputs.length === 2 ? 1 : null);
+    assert.match(result.reason, inputs.length === 2 ? /slot 1/ : /2 slots/);
+    assert.equal(calls, 1);
+  }
+});
+
+test("inspection reads the initial state and recorded frames without game rules", () => {
+  assert.deepEqual(inspectTick(trace, 0), { tick: 0, inputs: null, expectedState: trace.initialState });
+  assert.deepEqual(inspectTick(trace, 1), { tick: 1, ...trace.steps[0] });
+  assert.deepEqual(inspectTick(trace, 4), { tick: 4, ...trace.steps[3] });
+  for (const tick of [-1, 1.5, 5, NaN, Infinity]) {
+    assert.throws(() => inspectTick(trace, tick), { name: "RangeError", message: /0.*4/ });
+  }
+  assert.throws(() => inspectTick({ ...trace, steps: [] }, 1), { name: "RangeError", message: /0.*0/ });
+});
+
+test("replay and inspection reject unsupported versions and malformed steps", () => {
+  for (const invalid of [
+    { ...trace, version: 2 },
+    { ...trace, steps: [{}] },
+  ]) {
+    assert.throws(() => replayTrace(game, invalid, "r1"), TraceValidationError);
+    assert.throws(() => inspectTick(invalid, 0), TraceValidationError);
+  }
+});
+
+test("a lossy result from edited rules fails before it can enter a JSON diagnostic", () => {
+  const invalid = { ...game, step: () => state(1, NaN, 0) };
+  assert.throws(() => replayTrace(invalid, trace, "r2"), {
+    name: "TraceValidationError",
+    path: "$.steps[0].actualState.players[0].score",
+  });
+});
