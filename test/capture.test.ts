@@ -313,10 +313,14 @@ test("the CLI replays both players' accepted moves after the host stops", { time
     live.push(left.state);
   }
   assert.equal(live.at(-1)?.birds[0]?.score, 1);
+  const left = once(a, "close");
+  const reset = snapshot(b);
   a.close();
-  await snapshot(b);
-  await leaveLast(b);
+  await Promise.all([left, reset]);
+  await Promise.all([once(b, "close"), leaveLast(b)]);
   await stop();
+  assert.equal(a.readyState, WebSocket.CLOSED);
+  assert.equal(b.readyState, WebSocket.CLOSED);
 
   const matches = readdirSync(directory)
     .map(name => join(directory, name))

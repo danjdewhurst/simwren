@@ -135,16 +135,17 @@ test("separate processes record a private baseline, replay it and inspect saved 
 });
 
 test("a one-tick rule defect fails replay even when the final state agrees", t => {
-  const edited = `
+  const editAt = (tick: number) => `
     import { game } from "${gameUrl}";
     const step = game.step.bind(game);
     game.step = (state, inputs) => {
       const next = step(state, inputs);
-      if (next.tick === 12) next.birds[0].score++;
-      if (next.tick === 13) next.birds[0].score--;
+      if (next.tick === ${tick}) next.birds[0].score++;
+      if (next.tick === ${tick + 1}) next.birds[0].score--;
       return next;
     };
   `;
+  const edited = editAt(12);
   assert.equal(command(["replay", fixture]).ticks, 51);
   const candidate = temporaryTrace(t);
   const summary = command(["playtest", "--record", candidate], 0, edited);
@@ -167,6 +168,12 @@ test("a one-tick rule defect fails replay even when the final state agrees", t =
   assert.deepEqual(saved, { ok: true, tick: 12, ...baseline.steps[11] });
   assert.deepEqual(saved.inputs, failure.inputs);
   assert.equal(saved.expectedState.birds[0].score, failure.expected);
+
+  // Tick 13 has a distinct frame, so a one-step offset in the input diagnostic cannot pass.
+  const other = command(["replay", fixture], 1, editAt(13));
+  assert.equal(other.tick, 13);
+  assert.notDeepEqual(other.inputs, failure.inputs);
+  assert.deepEqual(other.inputs, baseline.steps[12].inputs);
 });
 
 test("inspection works even when the game module fails to load", () => {
