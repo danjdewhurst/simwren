@@ -10,14 +10,17 @@ export interface Command {
   argument?: string;
   /** Each option takes one non-empty value. */
   options?: readonly string[];
-  run: (args: { argument: string; options: ReadonlyMap<string, string> }) => CommandResult;
+  run: (args: {
+    argument: string;
+    options: ReadonlyMap<string, string>;
+  }) => CommandResult | Promise<CommandResult>;
 }
 
 function usage(reason: string): CommandResult {
   return { ok: false, code: "usage", reason, nextStep: "Run npm run --silent simwren -- --help for usage." };
 }
 
-function dispatch(args: string[], commands: readonly Command[]): CommandResult {
+function dispatch(args: string[], commands: readonly Command[]): ReturnType<Command["run"]> {
   if (args[0] === "--json") args.shift();
   const name = args.shift();
   const rest = args.filter(arg => arg !== "--json");
@@ -56,14 +59,14 @@ function dispatch(args: string[], commands: readonly Command[]): CommandResult {
 }
 
 /** Only the process adapter writes streams or sets an exit status. */
-export function runCli(argv: readonly string[], commands: readonly Command[]) {
+export async function runCli(argv: readonly string[], commands: readonly Command[]) {
   const json = argv.includes("--json");
   let result: CommandResult;
   try {
     result =
       argv.indexOf("--json") !== argv.lastIndexOf("--json")
         ? usage("Specify --json only once.")
-        : dispatch([...argv], commands);
+        : await dispatch([...argv], commands);
     if (json) console.log(JSON.stringify(result));
     else if (result.ok) console.log(result.help ?? JSON.stringify(result, null, 2));
   } catch {
@@ -76,7 +79,10 @@ export function runCli(argv: readonly string[], commands: readonly Command[]) {
     if (json) console.log(JSON.stringify(result));
   }
   if (!result.ok) {
-    console.error(`${result.reason} ${result.nextStep}`);
+    const diagnostic = `${result.reason} ${result.nextStep}`;
+    console.error(
+      diagnostic.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)?.toString(16)}}`),
+    );
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
 }

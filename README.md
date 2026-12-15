@@ -21,7 +21,7 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 ## Agent workflow
 
 1. Edit [the rules](examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
-2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the replay differs.
+2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the final state differs on replay.
 3. Run `npm run check` to check lint and formatting, compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
 
 The default bots produce this result. Slots start at zero.
@@ -34,7 +34,19 @@ The default bots produce this result. Slots start at zero.
 
 After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary.
 
-Help lists registered commands. Use `COMMAND --help` for command syntax. The current entry point provides root help. Use the existing npm playtest script for Seed Dash.
+Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `COMMAND --help` for its syntax.
+
+```sh
+npm run --silent simwren -- playtest --record match.json --json
+npm run --silent simwren -- replay match.json --json
+npm run --silent simwren -- inspect match.json --tick 12 --json
+```
+
+- `playtest` runs the Seed Dash bots for up to 500 ticks. On success it returns the same summary as `npm run --silent playtest` above. `repeatable` compares the final state. Optional `--record FILE` saves a successful match as a version 1 trace. Choose a new path in an existing directory. The command creates the file with Unix mode `0600` and refuses to overwrite it. Publication requires hard link support. Git ignores the example path `/match.json`. Keep traces and their output private.
+- `replay` selects the rules by `gameId` (currently `seed-dash`) and checks the initial state and every step. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
+- `inspect` reads `tick`, `inputs` and `expectedState` from the trace without loading the game. Use a decimal integer from 0 through the number of steps. Tick 0 has the initial state and `inputs: null`. Tick `n` from 1 has the frame and resulting state at `steps[n - 1]`. Inputs follow slot order. A `null` slot means no new command. Trace ticks continue across round resets.
+
+Trace files can contain up to 16 MiB, including the final newline. Both trace readers require a regular UTF-8 JSON file. Use the file directly instead of a symbolic link.
 
 | Exit | Meaning | JSON fields |
 | --- | --- | --- |
@@ -42,13 +54,14 @@ Help lists registered commands. Use `COMMAND --help` for command syntax. The cur
 | 1 | Operation failed | `ok: false`, a stable `code`, `reason` and `nextStep` |
 | 2 | Invalid usage | The same error fields with `code: "usage"` |
 
-Errors also produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
+Invalid or out-of-range ticks exit 2. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown games (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed final state (`repeatability`) or failed game module (`game`) also exits 1. Errors also produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
 
 ## Structure
 
 | File | Role |
 | --- | --- |
 | [src/game.ts](src/game.ts) | Defines the game contract and replays input frames. |
+| [examples/cli.ts](examples/cli.ts) | Connects the [CLI commands](src/cli/commands.ts) to Seed Dash and the [replay SDK](src/testing/replay.ts). |
 | [src/server.ts](src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
 | [examples/seed-dash/game.ts](examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
 | [examples/seed-dash/playtest.ts](examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
@@ -60,6 +73,6 @@ A game supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state
 
 ## Scope
 
-This local prototype has a single in-memory room. Each client sees the entire field. Public deployment, private player state, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. The bot replay checks the simulation only. It does not capture live network sessions.
+This local prototype has a single in-memory room. Each client sees the entire field. Public deployment, private player state, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
 See [reference projects](docs/references.md) for upstream designs, exact revisions and licence links. Simwren has no release licence yet.

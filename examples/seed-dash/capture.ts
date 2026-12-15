@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { linkSync, lstatSync, readdirSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { lstatSync, readdirSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createTraceRecorder } from "../../src/testing/trace.ts";
+import { publishTrace } from "../../src/trace-file.ts";
 import type { Field, Point } from "./game.ts";
 import { gameId, rulesRevision } from "./revision.ts";
 
@@ -17,7 +18,6 @@ export function createCapture(path = ".simwren/traces") {
         recorder.record(inputs, state);
       },
       finish() {
-        const data = JSON.stringify(recorder.snapshot());
         mkdirSync(directory, { recursive: true, mode: 0o700 });
         const info = lstatSync(directory);
         if (
@@ -32,19 +32,7 @@ export function createCapture(path = ".simwren/traces") {
         ) {
           throw new Error("Capture directory reached the 100-file limit");
         }
-        const temporary = mkdtempSync(join(directory, ".capture-"));
-        try {
-          const file = join(temporary, "trace");
-          writeFileSync(file, data, { flag: "wx", mode: 0o600 });
-          // Publish only a complete file. A hard link cannot replace an earlier capture.
-          linkSync(file, join(directory, `${gameId}-${randomUUID()}.json`));
-        } finally {
-          try {
-            rmSync(temporary, { recursive: true, force: true });
-          } catch {
-            console.error("Could not remove capture temporary data. Check .capture-* directories.");
-          }
-        }
+        publishTrace(join(directory, `${gameId}-${randomUUID()}.json`), recorder.snapshot());
       },
     };
   };
