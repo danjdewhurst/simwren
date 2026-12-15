@@ -2,7 +2,7 @@
 
 Simwren is a TypeScript prototype for multiplayer browser games. An agent can edit the rules, run two bots, replay their inputs and check the result without a browser. The server uses the same rules.
 
-See the [roadmap](ROADMAP.md) for the proposed milestones and acceptance tests.
+Read the [architecture guide](ARCHITECTURE.md) for the simulation, server and CLI boundaries. See the [roadmap](ROADMAP.md) for milestones and acceptance tests.
 
 ## Try Seed Dash
 

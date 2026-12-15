@@ -1,0 +1,64 @@
+# Simwren architecture
+
+Simwren runs the same game rules in a live multiplayer room and in a headless test. An agent should be able to reproduce a match from its inputs without a browser, network connection or real-time clock.
+
+## Design rules
+
+1. **Keep the simulation independent.** Given the same initial state and sequence of input frames, the rules must produce the same state at every tick. Keep clocks, sockets, files, browser APIs and unseeded randomness outside the rules.
+2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The planned CLI handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
+3. **Test each boundary.** Test rules with input frames, rooms with real WebSocket clients and CLI commands in separate processes. Use browser tests for controls, visual feedback and agreement between players.
+
+## How a match runs today
+
+The [example server](examples/seed-dash/serve.ts) supplies the [Seed Dash rules](examples/seed-dash/game.ts) to the [room](src/server.ts). The engine accepts any game that implements [`Game<State, Input>`](src/game.ts). Code in `src/` stays independent of individual games.
+
+```text
+Browser taps ──► WebSocket room ──► input frame ──► game.step ──► snapshot to each browser
+Bot choices ──► headless test ───► input frame ──► game.step ──► state for assertions
+Bot frames ───► simulate() ──────► input frame ──► game.step ──► final state
+```
+
+A tick is one call to `game.step(state, inputs)`. A frame holds one command or `null` per player slot in slot order. The room controls when a tick occurs. The headless test advances as fast as it can.
+
+1. The [browser](examples/seed-dash/client.ts) sends a target tile to `/play`. The room assigns the slot from the connection and checks the command with `game.accepts`.
+2. At each tick, the room takes the last valid command per slot. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
+3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
+4. The room sends each browser its slot, the connected slots and the full game state. The browser draws that snapshot. A join or departure clears pending commands and resets the single room.
+
+The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. Live rooms currently discard each frame after use.
+
+## Planned boundaries
+
+### Replay and CLI
+
+Record the frame that enters `game.step`. Two taps can arrive from one player within a tick, and only the last valid tap affects play. Recording the accepted frame makes replay independent of network timing.
+
+The server and headless runner will share a recorder. Each trace will carry a format version, rules revision, initial state and ordered frames with their expected results. Start a new trace when the roster resets. Use the frame index to identify a step across round resets, since a game's own tick counter can restart.
+
+| CLI command | SDK responsibility | Test |
+| --- | --- | --- |
+| `playtest` | Run bots within a tick budget and optionally save a trace | A stalled match stops with a diagnostic. |
+| `replay` | Compare each resulting state with the recorded state | A temporary score error identifies the first affected tick, input, field and values. |
+| `inspect` | Read the recorded input and state at a chosen tick | Inspection still works after the game rules change. |
+
+With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. An optional future MCP adapter can call the same SDK if agents need persistent sessions.
+
+### Private state and rooms
+
+Before a game uses hidden information, give each player a restricted view. Apply that view before sending snapshots and before asking a bot to choose an action. Keep full traces with the developer. Test the actual messages that reach each client.
+
+The room owns identity, admission and reconnection. The game decides whether a command is legal for the player and turn. Evaluate [Colyseus](docs/references.md) against the same room tests before adding multiple rooms. A transport change must preserve replay results.
+
+## How the repository grows
+
+Keep one package while the components share a release cycle. Create a directory with its first implementation. Extract shared helpers once a second game demonstrates the need.
+
+| When | Where new code belongs |
+| --- | --- |
+| Replay and CLI | `src/core/` for game contracts, `src/testing/` for reusable runners and traces, `src/cli/` for commands. Keep regression tests in [test/](test). |
+| Second game | Keep rules, visuals and bots in [examples/](examples). Move shared browser and room code into `src/client/` and `src/server/`. |
+| Project creation | Add `templates/` for starters and `skills/` for agent workflows. Expose the SDK from the same package. |
+| Multiple rooms | Separate the wire protocol in `src/network/` from room lifecycle in `src/rooms/` when those concerns need separate tests. |
+| Deployment | Add `deploy/` and `docker/` with the first self-hosted release. |
+
+Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](README.md#agent-workflow) to verify the current build, rules, WebSocket room and bot replay.
