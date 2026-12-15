@@ -81,3 +81,30 @@ test("project failures preserve the runner tick and do not call the success repo
   assert.equal(summary.ok, false);
   assert.equal(summary.repeatable, true);
 });
+
+test("the runner preserves methods and the captured project identity", () => {
+  class Settings {
+    gameId = "class";
+    rulesRevision = "1";
+    bots = [() => 1];
+    maxTicks = 2;
+    limit = 1;
+    check(state: number) {
+      return state === this.limit ? "reached limit" : undefined;
+    }
+    done(state: number) {
+      return state === this.limit;
+    }
+  }
+  const config = new Settings();
+  const project = defineProject(game, config);
+  const { result } = project.playtest();
+  assert(!result.ok);
+  assert.equal(result.code, "assertion");
+  assert.equal(result.reason, "reached limit");
+  assert.equal(Reflect.set(project, "gameId", "other"), false);
+  assert.equal(Reflect.set(project, "rulesRevision", "2"), false);
+  config.gameId = "other";
+  assert.equal(project.gameId, "class");
+  assert.equal(project.playtest().trace.gameId, "class");
+});

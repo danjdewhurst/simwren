@@ -167,7 +167,9 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
     },
     {
       name: "replay",
-      help: "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
+      help: local
+        ? "replay FILE [--json]\n    Check the game ID and replay from the project’s initial state."
+        : "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
       argument: "a trace file",
       async run({ argument }) {
         const data = readTrace(argument);

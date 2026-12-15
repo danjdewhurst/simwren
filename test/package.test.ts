@@ -77,7 +77,12 @@ function verifyCommands(directory: string) {
     return result;
   };
   const entry = join(directory, "simwren.ts");
-  writeFileSync(entry, 'console.log("diagnostic");\n' + readFileSync(entry, "utf8"));
+  writeFileSync(
+    entry,
+    'import out, { log } from "node:console"; console.log("diagnostic"); out.info("default"); log("named");\n' +
+      readFileSync(entry, "utf8"),
+  );
+  assert.doesNotMatch(run(["replay", "--help"]).help, /seed/);
   assert.match(run(["--help"]).help, /Usage: simwren /);
   const file = "match.json";
   const expected = { ok: true, gameId: "consumer", ticks: 1, repeatable: true, report: { complete: true } };

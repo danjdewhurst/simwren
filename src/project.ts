@@ -12,8 +12,8 @@ type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep">
 };
 
 export interface Project<State = unknown, Input = unknown> {
-  gameId: string;
-  rulesRevision: string;
+  readonly gameId: string;
+  readonly rulesRevision: string;
   playtest(): {
     result: RunResult<State>;
     trace: Trace<State, Input>;
@@ -51,13 +51,19 @@ export function defineProject<State, Input, View>(
   ) {
     throw new TypeError("Supply a nonempty gameId and rulesRevision.");
   }
-  return {
+  return Object.freeze<Project<State, Input>>({
     gameId,
     rulesRevision,
     playtest() {
       const initial = game.initial();
       const recorder = createTraceRecorder<State, Input>(gameId, rulesRevision, initial);
-      const match = { ...settings, onStep: recorder.record };
+      const match = {
+        bots: settings.bots,
+        maxTicks: settings.maxTicks,
+        done: settings.done.bind(settings),
+        check: settings.check?.bind(settings),
+        onStep: recorder.record,
+      };
       const result = runFromState(game, match, initial);
       const trace = recorder.snapshot();
       const repeatable = replayTrace(game, trace, rulesRevision).ok;
@@ -77,5 +83,5 @@ export function defineProject<State, Input, View>(
       return replayTrace(game, trace, rulesRevision);
     },
     createHost: files => createHost(game, files),
-  };
+  });
 }
