@@ -89,7 +89,10 @@ export function replayTrace<State, Input>(
   const initial = firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };
 
-  for (const [index, { inputs, expectedState }] of trace.steps.entries()) {
+  for (let index = 0; index < trace.steps.length; index++) {
+    const step = trace.steps[index];
+    if (!step) throw new TraceValidationError(`$.steps[${index}]`, "expected a step object");
+    const { inputs, expectedState } = step;
     const tick = index + 1;
     if (inputs.length !== game.slots) {
       return {
@@ -103,7 +106,8 @@ export function replayTrace<State, Input>(
       };
     }
     const frame: (Input | null)[] = [];
-    for (const [slot, command] of inputs.entries()) {
+    for (let slot = 0; slot < inputs.length; slot++) {
+      const command = inputs[slot];
       if (command !== null && !game.accepts(command)) {
         return {
           ok: false,

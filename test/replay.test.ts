@@ -205,3 +205,26 @@ test("invalid initial rule output identifies the rules and tick even with a hidd
     });
   }
 });
+
+test("replay reads numeric slots and ticks even when entries is hidden", () => {
+  const inputs = Object.defineProperty([1, null], "entries", { value: () => [].entries() });
+  const steps = Object.defineProperty([{ inputs, expectedState: state(1, 99, 0) }], "entries", {
+    value: () => [].entries(),
+  });
+  const result = replayTrace(game, { ...trace, steps }, "r2");
+  assert(!result.ok && result.code === "divergence");
+  assert.equal(result.actual, 1);
+});
+
+test("rule output cannot inherit a JSON hook from an array subclass", () => {
+  class Altered extends Array<number> {
+    toJSON() {
+      return [42];
+    }
+  }
+  const rules = { ...game, initial: (): unknown => new Altered(1, 2) };
+  assert.throws(
+    () => replayTrace(rules, { ...trace, initialState: [1, 2], steps: [] }, "r2"),
+    TraceValidationError,
+  );
+});

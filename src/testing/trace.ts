@@ -48,6 +48,9 @@ export function validateJson(value: unknown, path: string, ancestors = new Set<o
   if (!Array.isArray(value) && !isObject(value)) {
     throw new TraceValidationError(path, "expected a JSON value with finite numbers");
   }
+  if (Array.isArray(value) && Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new TraceValidationError(path, "use a plain array");
+  }
   const hook = Object.getOwnPropertyDescriptor(value, "toJSON");
   if (hook && (!("value" in hook) || typeof hook.value === "function")) {
     throw new TraceValidationError(path + ".toJSON", "remove the custom JSON hook");
