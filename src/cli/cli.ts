@@ -1,0 +1,82 @@
+export type CommandResult =
+  | { ok: true; [field: string]: unknown }
+  | { ok: false; code: string; reason: string; nextStep: string; [field: string]: unknown };
+
+export interface Command {
+  name: string;
+  /** Full command syntax, including the command name, for root and command help. */
+  help: string;
+  /** Name of the single required positional argument, if any. */
+  argument?: string;
+  /** Each option takes one non-empty value. */
+  options?: readonly string[];
+  run: (args: { argument: string; options: ReadonlyMap<string, string> }) => CommandResult;
+}
+
+function usage(reason: string): CommandResult {
+  return { ok: false, code: "usage", reason, nextStep: "Run npm run --silent simwren -- --help for usage." };
+}
+
+function dispatch(args: string[], commands: readonly Command[]): CommandResult {
+  if (args[0] === "--json") args.shift();
+  const name = args.shift();
+  const rest = args.filter(arg => arg !== "--json");
+  if (!name) return usage("Specify a command or --help.");
+  if (name === "--help") {
+    if (rest.length) return usage("Unexpected arguments after --help.");
+    const names = commands.map(command => `  ${command.help}`);
+    return { ok: true, help: ["Usage: npm run --silent simwren -- [--json] --help", ...names].join("\n") };
+  }
+  const command = commands.find(item => item.name === name);
+  if (!command) return usage("Unknown command or option.");
+  if (rest.length === 1 && rest[0] === "--help") return { ok: true, help: command.help };
+
+  const options = new Map<string, string>();
+  let argument = "";
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (!token) return usage("Empty argument.");
+    if (token === "--json") continue;
+    if (token.startsWith("-")) {
+      if (!token.startsWith("--") || !command.options?.includes(token.slice(2))) {
+        return usage(`Unknown option for ${name}.`);
+      }
+      const key = token.slice(2);
+      if (options.has(key)) return usage(`Specify --${key} only once.`);
+      const value = args[++i];
+      if (!value || value.startsWith("-")) return usage(`Provide a value for --${key}.`);
+      options.set(key, value);
+    } else {
+      if (!command.argument || argument) return usage(`Unexpected argument for ${name}.`);
+      argument = token;
+    }
+  }
+  if (command.argument && !argument) return usage(`Provide ${command.argument} for ${name}.`);
+  return command.run({ argument, options });
+}
+
+/** Only the process adapter writes streams or sets an exit status. */
+export function runCli(argv: readonly string[], commands: readonly Command[]) {
+  const json = argv.includes("--json");
+  let result: CommandResult;
+  try {
+    result =
+      argv.indexOf("--json") !== argv.lastIndexOf("--json")
+        ? usage("Specify --json only once.")
+        : dispatch([...argv], commands);
+    if (json) console.log(JSON.stringify(result));
+    else if (result.ok) console.log(result.help ?? JSON.stringify(result, null, 2));
+  } catch {
+    result = {
+      ok: false,
+      code: "operation",
+      reason: "The command failed unexpectedly.",
+      nextStep: "Check the command inputs and retry.",
+    };
+    if (json) console.log(JSON.stringify(result));
+  }
+  if (!result.ok) {
+    console.error(`${result.reason} ${result.nextStep}`);
+    process.exitCode = result.code === "usage" ? 2 : 1;
+  }
+}

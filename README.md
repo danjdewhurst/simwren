@@ -30,6 +30,20 @@ The default bots produce this result. Slots start at zero.
 {"ok":true,"repeatable":true,"ticks":51,"winner":0,"scores":[5,1]}
 ```
 
+## Local CLI
+
+After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary.
+
+Help lists registered commands. Use `COMMAND --help` for command syntax. The current entry point provides root help. Use the existing npm playtest script for Seed Dash.
+
+| Exit | Meaning | JSON fields |
+| --- | --- | --- |
+| 0 | Success | `ok: true` and the result, such as `help` |
+| 1 | Operation failed | `ok: false`, a stable `code`, `reason` and `nextStep` |
+| 2 | Invalid usage | The same error fields with `code: "usage"` |
+
+Errors also produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
+
 ## Structure
 
 | File | Role |

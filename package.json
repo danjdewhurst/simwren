@@ -8,6 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
+    "simwren": "node --disable-warning=ExperimentalWarning src/cli/main.ts",
     "build": "tsc",
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
     "test": "node --test test/*.test.ts",
