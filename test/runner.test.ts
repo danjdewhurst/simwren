@@ -133,3 +133,15 @@ test("Seed Dash keeps its one-line summary and final-state replay", () => {
   const output = execFileSync(process.execPath, ["examples/seed-dash/playtest.ts"], { encoding: "utf8" });
   assert.equal(output, '{"ok":true,"repeatable":true,"ticks":51,"winner":0,"scores":[5,1]}\n');
 });
+
+test("the runner rejects a wrong slot count before it reads the bot list", () => {
+  const bots = [() => 1];
+  Object.defineProperty(bots, 0, {
+    get() {
+      assert.fail("unexpected bot access");
+    },
+  });
+  const result = runBots(counter, { ...match, bots });
+  assert(!result.ok);
+  assert.equal(result.code, "config");
+});
