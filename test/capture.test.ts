@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  symlinkSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -176,7 +185,7 @@ test("a failed capture start still lets the client join and play", { timeout: 50
   assert.equal(error.mock.callCount(), 1);
 });
 
-test("a valid -0 command drops the whole trace but play and later captures continue", {
+test("Seed Dash normalizes signed zero before simulation and capture", {
   timeout: 5000,
 }, async t => {
   const error = t.mock.method(console, "error", () => {});
@@ -184,12 +193,30 @@ test("a valid -0 command drops the whole trace but play and later captures conti
   const a = connect();
   await snapshot(a);
   await tick(a);
+  const step = t.mock.method(game, "step");
   a.send('{"x":-0,"y":4}');
   await flush(a);
   const [moved] = await tick(a);
   assert.equal(moved?.state.birds[0]?.x, 0);
   const [next] = await tick(a);
   assert.equal(next?.state.tick, 3);
+  await leaveLast(a);
+  assert.equal(error.mock.callCount(), 0);
+  const [saved] = captures(directory);
+  assert.equal(saved?.length, 3);
+  assert.deepEqual(step.mock.calls[0]?.arguments[1], [{ x: 0, y: 4 }, null]);
+  assert.deepEqual(saved?.[1], { inputs: [{ x: 0, y: 4 }, null], expectedState: moved?.state });
+});
+
+test("a record error discards only the affected trace", { timeout: 5000 }, async t => {
+  const error = t.mock.method(console, "error", () => {});
+  const { connect, tick, leaveLast, directory } = await setup(t);
+  const a = connect();
+  await snapshot(a);
+  await tick(a);
+  t.mock.method(game, "step", () => ({ ...game.initial(), tick: -0 }), { times: 1 });
+  await tick(a);
+  await tick(a);
   await leaveLast(a);
   assert.equal(error.mock.callCount(), 1);
   const b = connect();
@@ -199,6 +226,22 @@ test("a valid -0 command drops the whole trace but play and later captures conti
   const saved = captures(directory);
   assert.equal(saved.length, 1);
   assert.equal(saved[0]?.length, 1);
+});
+
+test("capture refuses a linked directory or an exhausted file limit", t => {
+  const root = mkdtempSync(join(tmpdir(), "simwren-storage-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const directory = join(root, "traces");
+  mkdirSync(directory, { mode: 0o700 });
+  if (process.platform !== "win32") {
+    const link = join(root, "link");
+    symlinkSync(directory, link, "dir");
+    assert.throws(() => createCapture(link)(game.initial()).finish(), /directory/);
+    assert.deepEqual(readdirSync(directory), []);
+  }
+  for (let i = 0; i < 100; i++) writeFileSync(join(directory, `seed-dash-${i}.json`), "");
+  assert.throws(() => createCapture(directory)(game.initial()).finish(), /limit/);
+  assert.equal(readdirSync(directory).length, 100);
 });
 
 test("a failed save leaves prior files intact and starts the next capture", { timeout: 5000 }, async t => {
@@ -224,4 +267,11 @@ test("a failed save leaves prior files intact and starts the next capture", { ti
       .sort(),
     [0, 1],
   );
+});
+
+test("a capture stops at the documented per-roster limit", () => {
+  const state = game.initial();
+  const capture = createCapture()(state);
+  for (let i = 0; i < 14400; i++) capture.record([null, null], state);
+  assert.throws(() => capture.record([null, null], state), /limit/);
 });

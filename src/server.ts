@@ -38,7 +38,7 @@ export function attachRoom<State, Input>(
     try {
       capture?.finish();
     } catch {
-      console.error("Could not save room capture. Check the output directory and free space.");
+      console.error("Could not save room capture. Check directory permissions, file limits and free space.");
     }
     capture = undefined;
     if (startCapture && players.some(Boolean)) {
@@ -74,7 +74,12 @@ export function attachRoom<State, Input>(
       } catch {
         return;
       }
-      if (game.accepts(input)) pending[slot] = input;
+      if (!game.accepts(input)) return;
+      if (game.normalizeInput) {
+        input = game.normalizeInput(input);
+        if (!game.accepts(input)) return;
+      }
+      pending[slot] = input;
     });
     socket.on("close", () => {
       players[slot] = null;
@@ -91,7 +96,7 @@ export function attachRoom<State, Input>(
       capture?.record(inputs, state);
     } catch {
       capture = undefined;
-      console.error("Discarded room capture. Check that inputs and states round-trip through JSON.");
+      console.error("Discarded room capture. Check session limits and JSON compatibility.");
     }
     publish();
   }, game.tickMs);

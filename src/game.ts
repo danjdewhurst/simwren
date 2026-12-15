@@ -4,6 +4,8 @@ export interface Game<State, Input> {
   readonly tickMs: number;
   initial(): State;
   accepts(value: unknown): value is Input;
+  /** Optional canonical form for a validated network command, before queueing and capture. */
+  normalizeInput?(input: Input): Input;
   step(state: State, inputs: readonly (Input | null)[]): State;
 }
 

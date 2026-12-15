@@ -54,6 +54,8 @@ export const game: Game<Field, Point> = {
       Object.keys(value).length === 2
     );
   },
+  // Signed zero names the same tile. Store the form that survives JSON serialization.
+  normalizeInput: ({ x, y }) => ({ x: x === 0 ? 0 : x, y: y === 0 ? 0 : y }),
   step(state, inputs) {
     if (state.winner !== null) {
       return state.resetIn === 1
