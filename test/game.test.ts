@@ -7,9 +7,13 @@ test("replay reaches the same score without changing the initial field", () => {
   const field = game.initial();
   const frames = [[field.seed, null], ...Array.from({ length: 4 }, () => [null, null])];
   const final = simulate(game, frames);
-  assert.deepEqual(final.birds.map(b => b.score), [1, 0]);
+  assert.deepEqual(
+    final.birds.map(b => b.score),
+    [1, 0],
+  );
   assert.deepEqual(simulate(game, frames), final);
-  game.step(field, frames[0]!);
+  assert(frames[0]);
+  game.step(field, frames[0]);
   assert.deepEqual(field, game.initial());
 });
 
@@ -26,7 +30,10 @@ test("a tie at the goal extends play, then the winner gets three seconds", () =>
   for (const b of state.birds) b.score = goal - 1;
   for (let i = 0; i < 5; i++) state = game.step(state, [state.seed, state.seed]);
   assert.equal(state.winner, null);
-  assert.deepEqual(state.birds.map(b => b.score), [goal, goal]);
+  assert.deepEqual(
+    state.birds.map(b => b.score),
+    [goal, goal],
+  );
   for (let i = 0; i < 20 && state.winner === null; i++) state = game.step(state, [null, state.seed]);
   assert.equal(state.winner, 1);
   assert.equal(state.resetIn * game.tickMs, 3000);

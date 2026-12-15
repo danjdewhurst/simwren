@@ -12,7 +12,13 @@ for (let tick = 0; tick < 500 && state.winner === null; tick++) {
 const replay = simulate(game, frames);
 const repeatable = JSON.stringify(replay) === JSON.stringify(state);
 const ok = repeatable && state.winner !== null;
-console.log(JSON.stringify({
-  ok, repeatable, ticks: frames.length, winner: state.winner, scores: state.birds.map(b => b.score),
-}));
+console.log(
+  JSON.stringify({
+    ok,
+    repeatable,
+    ticks: frames.length,
+    winner: state.winner,
+    scores: state.birds.map(b => b.score),
+  }),
+);
 if (!ok) process.exitCode = 1;

@@ -1,0 +1,17 @@
+Closes #
+
+## Change and evidence
+
+<!-- Map each acceptance criterion to a test or observation. -->
+
+## Verification
+
+- [ ] I ran `npm run check` and reviewed the diff.
+- [ ] I covered affected boundaries and regressions.
+- [ ] I checked the documentation, examples and compatibility impact.
+
+<!-- Include browser evidence when relevant. List any gaps or remaining risks. -->
+
+## Dependencies and contracts
+
+<!-- Explain new runtime dependencies, alternatives and licences. Include migration steps for breaking changes. -->

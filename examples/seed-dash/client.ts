@@ -1,9 +1,14 @@
 import type { Snapshot } from "../../src/game.ts";
 import { columns, rows, type Field } from "./game.ts";
 
-const board = document.querySelector("canvas")!;
-const ctx = board.getContext("2d")!;
-const status = document.querySelector("#status")!;
+function required<T>(value: T | null, name: string): T {
+  if (value === null) throw new Error(`Seed Dash requires ${name}`);
+  return value;
+}
+
+const board = required(document.querySelector("canvas"), "a canvas");
+const ctx = required(board.getContext("2d"), "a 2D context");
+const status = required(document.querySelector("#status"), "#status");
 const socket = new WebSocket(new URL("/play", location.href));
 const names = ["Coral", "Sky"];
 const tile = board.width / columns;
@@ -23,21 +28,23 @@ function draw({ slot, connected, state }: Snapshot<Field>) {
       }
     }
   }
-  const sx = state.seed.x * tile, sy = state.seed.y * tile;
+  const sx = state.seed.x * tile,
+    sy = state.seed.y * tile;
   rect(sx + 6, sy + 9, 12, 10, "#d78132");
   rect(sx + 8, sy + 7, 8, 10, "#ffda5e");
   rect(sx + 10, sy + 8, 3, 4, "#fff9c0");
   rect(sx + 12, sy + 4, 6, 3, "#c5f27f");
 
   state.birds.forEach((b, i) => {
-    const label = document.querySelector(i ? "#sky" : "#coral")!;
+    const label = required(document.querySelector(i ? "#sky" : "#coral"), "a score label");
     label.textContent = names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? b.score : "—");
     if (!connected[i]) return;
     const color = i ? "#82d5ff" : "#ff946c";
     ctx.save();
     ctx.translate(b.x * tile + 12, b.y * tile + 12);
-    const shared = state.birds.some((other, j) =>
-      j !== i && connected[j] && b.x === other.x && b.y === other.y);
+    const shared = state.birds.some(
+      (other, j) => j !== i && connected[j] && b.x === other.x && b.y === other.y,
+    );
     if (shared) {
       ctx.translate(i ? 6 : -6, 0);
       ctx.scale(0.55, 0.55);
@@ -54,21 +61,27 @@ function draw({ slot, connected, state }: Snapshot<Field>) {
     if (slot === i) rect(-3, -11, 6, 2, "#fff7db");
     ctx.restore();
   });
-  const message = state.winner !== null ? names[state.winner] + " wins! New round soon."
-    : connected.every(Boolean) ? "Two players · Race for the gold seed."
-    : "Solo practice · Open a second tab to start a match.";
+  const message =
+    state.winner !== null
+      ? names[state.winner] + " wins! New round soon."
+      : connected.every(Boolean)
+        ? "Two players · Race for the gold seed."
+        : "Solo practice · Open a second tab to start a match.";
   if (status.textContent !== message) status.textContent = message;
 }
 
 socket.onmessage = event => draw(JSON.parse(event.data));
 socket.onclose = event => {
-  status.textContent = event.code === 4001 ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
+  status.textContent =
+    event.code === 4001 ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
 };
 board.onpointerdown = event => {
   if (socket.readyState !== WebSocket.OPEN) return;
   const box = board.getBoundingClientRect();
-  socket.send(JSON.stringify({
-    x: Math.floor((event.clientX - box.left) * columns / box.width),
-    y: Math.floor((event.clientY - box.top) * rows / box.height),
-  }));
+  socket.send(
+    JSON.stringify({
+      x: Math.floor(((event.clientX - box.left) * columns) / box.width),
+      y: Math.floor(((event.clientY - box.top) * rows) / box.height),
+    }),
+  );
 };

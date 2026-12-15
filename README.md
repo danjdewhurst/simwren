@@ -4,6 +4,8 @@ Simwren is a TypeScript prototype for multiplayer browser games. An agent can ed
 
 Read the [architecture guide](ARCHITECTURE.md) for the simulation, server and CLI boundaries. See the [roadmap](ROADMAP.md) for milestones and acceptance tests.
 
+See [Contributing](CONTRIBUTING.md) for engineering standards, API principles and the definition of done. The [test strategy](docs/testing.md) covers automated checks and browser verification.
+
 ## Try Seed Dash
 
 Use Node.js 24 or later and npm. From the repository root, run:
@@ -20,7 +22,7 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 1. Edit [the rules](examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
 2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the replay differs.
-3. Run `npm run check` to compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
+3. Run `npm run check` to check lint and formatting, compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
 
 The default bots produce this result. Slots start at zero.
 

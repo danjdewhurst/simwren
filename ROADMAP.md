@@ -28,6 +28,8 @@ The commands below are planned. Until milestone 1, use the [current npm scripts]
 
 ### 1. Reproduce a defect with the CLI
 
+Use the [milestone 1 issues](https://github.com/danjdewhurst/simwren/milestone/1) to choose a task. Check its blockers before work starts.
+
 The current check can miss a score error that corrects itself before the match ends. Use that case as the first regression test.
 
 1. Save a known-good Seed Dash run as a versioned fixture. Include the rules revision, initial state, ordered input frames and expected state at each tick.

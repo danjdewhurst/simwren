@@ -1,6 +1,8 @@
 import type { Game } from "../../src/game.ts";
 
-export const columns = 13, rows = 9, goal = 5;
+export const columns = 13,
+  rows = 9,
+  goal = 5;
 export type Point = { x: number; y: number };
 type Bird = Point & { score: number; target: Point };
 export type Field = { tick: number; resetIn: number; birds: Bird[]; seed: Point; winner: number | null };
@@ -33,17 +35,30 @@ export const game: Game<Field, Point> = {
   slots: 2,
   tickMs: 125,
   initial: () => ({
-    tick: 0, resetIn: 0, birds: [bird(1), bird(11)], seed: { x: 6, y: 4 }, winner: null,
+    tick: 0,
+    resetIn: 0,
+    birds: [bird(1), bird(11)],
+    seed: { x: 6, y: 4 },
+    winner: null,
   }),
   accepts(value): value is Point {
     if (!value || typeof value !== "object") return false;
     const { x, y } = value as Point;
-    return Number.isInteger(x) && x >= 0 && x < columns &&
-      Number.isInteger(y) && y >= 0 && y < rows && Object.keys(value).length === 2;
+    return (
+      Number.isInteger(x) &&
+      x >= 0 &&
+      x < columns &&
+      Number.isInteger(y) &&
+      y >= 0 &&
+      y < rows &&
+      Object.keys(value).length === 2
+    );
   },
   step(state, inputs) {
     if (state.winner !== null) {
-      return state.resetIn === 1 ? this.initial() : { ...state, tick: state.tick + 1, resetIn: state.resetIn - 1 };
+      return state.resetIn === 1
+        ? this.initial()
+        : { ...state, tick: state.tick + 1, resetIn: state.resetIn - 1 };
     }
     const birds = state.birds.map((b, i) => move(b, inputs[i] ?? undefined));
     const arrivals = birds.filter(b => same(b, state.seed));

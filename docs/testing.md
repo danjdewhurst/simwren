@@ -1,0 +1,39 @@
+# Test strategy
+
+Use the smallest test that can reproduce the problem. Add a boundary test when data passes between components. Keep a regression test for each fix.
+
+## Current checks
+
+Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the same commands on Node.js 24 and 26 for pull requests and pushes to main.
+
+| Command | What it verifies |
+| --- | --- |
+| `npm run lint` and `npm run format:check` | Biome lint errors, warnings and format changes in TypeScript and JSON |
+| `npm run build` | Strict TypeScript compilation of the engine, examples and tests |
+| `npm test` | Node tests in `test/*.test.ts`, including real WebSocket clients |
+| `npm run --silent playtest` | A bounded Seed Dash bot match and an in-memory final-state replay |
+
+Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The current bot check compares final states. The milestone 1 tests below add checks at each tick.
+
+## Choose coverage by change
+
+| Change | Evidence to add |
+| --- | --- |
+| Simulation | Use explicit initial state and ordered frames. Run the same inputs twice. Compare the states, check that inputs stay unchanged, and cover null commands, invalid bounds, ties or resets as relevant. See [game tests](../test/game.test.ts). |
+| Replay and capture | Round-trip a known-good, versioned fixture through JSON. Compare the initial state and each tick. Inject a temporary error that disappears by the end. Assert the first mismatch, field path, input, expected value and actual value. Cover malformed and unsupported files. |
+| SDK and CLI | Test the SDK directly. Launch each command in a new process with a temporary directory. Assert exit codes, parse stdout, check stderr separately and exercise invalid arguments. Verify that inspection works without rerunning game logic. |
+| Multiplayer | Use an ephemeral port and actual clients. Check the messages each receives. Exercise slot ownership, invalid commands, simultaneous inputs, disconnects and room reset. Close sockets, timers and servers on failure too. See [room tests](../test/server.test.ts). |
+| Browser or controls | Run the browser smoke test below. Record viewport, browser, action and observed outcome. Add automated coverage for recurring failures when a browser harness exists. |
+
+## Browser smoke test
+
+This check is manual today. Use `npm start` and the [example instructions](../README.md#try-seed-dash). Restart after edits.
+
+1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command.
+2. Join with a second client. Verify distinct slots and a fresh round. Move one player to a seed. Both clients must show the same score.
+3. Try a third client. Verify the full-room message. Close one active client, then rejoin and verify the reset.
+4. Check desktop and phone layouts for clipped controls and console errors. Stop the server. Record anything you could not verify.
+
+## Keep failures reproducible
+
+Use bounded ticks, explicit seeds for random behaviour and event-based waits with deadlines. Avoid sleeps and external services. Keep temporary output outside the working tree. Commit only small, synthetic fixtures with their rules revision. Review fixture changes against the intended behaviour before replacing a baseline.

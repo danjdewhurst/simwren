@@ -27,7 +27,11 @@ export function attachRoom<State, Input>(server: Server, game: Game<State, Input
   sockets.on("connection", (socket, request) => {
     socket.on("error", () => socket.terminate());
     const origin = request.headers.origin;
-    if (origin && origin !== "http://" + request.headers.host && origin !== "https://" + request.headers.host) {
+    if (
+      origin &&
+      origin !== "http://" + request.headers.host &&
+      origin !== "https://" + request.headers.host
+    ) {
       return socket.close(1008, "Origin mismatch");
     }
     const slot = players.indexOf(null);
@@ -38,7 +42,11 @@ export function attachRoom<State, Input>(server: Server, game: Game<State, Input
     socket.on("message", (data, binary) => {
       if (binary) return;
       let input: unknown;
-      try { input = JSON.parse(data.toString()); } catch { return; }
+      try {
+        input = JSON.parse(data.toString());
+      } catch {
+        return;
+      }
       if (game.accepts(input)) pending[slot] = input;
     });
     socket.on("close", () => {
