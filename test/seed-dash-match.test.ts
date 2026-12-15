@@ -11,7 +11,11 @@ test("importing the Seed Dash setup does not start a match or emit output", () =
     game.initial = () => { throw new Error("unexpected match on import"); };
     await import("./examples/seed-dash/match.ts");
   `;
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { encoding: "utf8" });
+  const child = spawnSync(
+    process.execPath,
+    ["--disable-warning=ExperimentalWarning", "--input-type=module", "-e", script],
+    { encoding: "utf8" },
+  );
   assert.equal(child.status, 0, child.stderr);
   assert.equal(child.stdout, "");
   assert.equal(child.stderr, "");
