@@ -79,7 +79,10 @@ export async function runCli(argv: readonly string[], commands: readonly Command
     if (json) console.log(JSON.stringify(result));
   }
   if (!result.ok) {
-    console.error(`${result.reason} ${result.nextStep}`);
+    const diagnostic = `${result.reason} ${result.nextStep}`;
+    console.error(
+      diagnostic.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)?.toString(16)}}`),
+    );
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
 }

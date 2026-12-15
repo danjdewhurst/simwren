@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  readdirSync,
+  truncateSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -302,4 +312,38 @@ test("inspection requires a decimal integer within the trace", () => {
     command(["inspect", fixture, "--tick", value], 2);
   }
   assert.match(command(["inspect", fixture, "--tick", "52"], 2).nextStep, /0 to 51/);
+});
+
+test("a partial write never publishes a file or prevents a retry", t => {
+  const file = temporaryTrace(t);
+  const fault = `
+    import fs from "node:fs";
+    import { syncBuiltinESMExports } from "node:module";
+    const write = fs.writeFileSync;
+    fs.writeFileSync = (file, data, opts) => {
+      write(file, data.slice(0, 10), opts);
+      throw Object.assign(new Error("disk full"), { code: "ENOSPC" });
+    };
+    syncBuiltinESMExports();
+  `;
+  const args = ["playtest", "--record", file];
+  assert.equal(command(args, 1, fault).code, "write");
+  assert.deepEqual(readdirSync(dirname(file)), []);
+  assert.equal(command(args).ticks, 51);
+});
+
+test("oversize files fail before JSON parsing", t => {
+  const file = temporaryTrace(t);
+  writeFileSync(file, "");
+  truncateSync(file, 16 * 1024 * 1024 + 1);
+  const result = command(["replay", file], 1);
+  assert.equal(result.code, "read");
+  assert.match(result.reason, /16 MiB/);
+});
+
+test("file names cannot add lines or terminal controls to diagnostics", () => {
+  const result = invoke(["replay", "invalid\nfile\u001b[31m", "--json"]);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trimEnd().split("\n").length, 1);
+  assert(!result.stderr.includes("\u001b"));
 });

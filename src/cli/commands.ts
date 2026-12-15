@@ -1,6 +1,7 @@
-import { closeSync, constants, fstatSync, openSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
+import { publishTrace } from "../trace-file.ts";
 import type { Command } from "./cli.ts";
 
 interface Match {
@@ -26,10 +27,24 @@ function readTrace(file: string) {
     // Do not wait for a writer on a FIFO. Check the same descriptor we read.
     const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK | constants.O_NOFOLLOW);
     try {
-      if (!fstatSync(fd).isFile()) {
+      const info = fstatSync(fd);
+      if (!info.isFile()) {
         return failure("read", `Not a regular file: ${file}.`, "Choose a regular trace file.");
       }
-      bytes = readFileSync(fd);
+      if (info.size > 16 * 1024 * 1024) {
+        return failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace.");
+      }
+      bytes = Buffer.alloc(info.size + 1);
+      let offset = 0;
+      while (offset < bytes.length) {
+        const count = readSync(fd, bytes, offset, bytes.length - offset, null);
+        if (!count) break;
+        offset += count;
+      }
+      if (offset !== info.size) {
+        return failure("read", "Trace size changed.", "Wait for the file to finish and retry.");
+      }
+      bytes = bytes.subarray(0, offset);
     } finally {
       closeSync(fd);
     }
@@ -65,12 +80,12 @@ function readTrace(file: string) {
 
 function writeTrace(file: string, trace: Trace) {
   try {
-    writeFileSync(file, JSON.stringify(trace) + "\n", { flag: "wx", mode: 0o600 });
+    publishTrace(file, trace);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "EEXIST") {
       return failure("write", `Path already exists: ${file}.`, "Choose a new filename for --record.");
     }
-    return failure("write", `Cannot create ${file}.`, "Choose a new filename in a writable directory.");
+    return failure("write", `Cannot create ${file}.`, "Use a writable directory with hard link support.");
   }
 }
 
