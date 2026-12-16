@@ -57,6 +57,10 @@ Use `PrivateGame<State, Input, View>` for hidden information. Its required `view
 
 Game code is trusted. A projection must return only permitted JSON data and must not mutate the state. Bot callbacks must treat their views as read-only. This API controls the arguments sent to bots. It does not sandbox code in the same process. Assertions, completion checks, capture hooks and developer traces retain full state. Keep these off the player connection. See the [private game tests](test/private.test.ts) for exact payloads, slot ownership and reset behavior.
 
+## Movement and collisions
+
+The optional [physics module](src/physics.ts) moves axis-aligned boxes by one fixed tick inside `game.step`. Bodies live in game state as JSON data. Every value sits on a 1/1024 grid, so each sum is exact and the order of bodies cannot change a result. Each body moves along x, then y, and stops at static solids. Bodies that overlap after the move separate along one axis in shared passes. The module uses no clock or browser API, so a client can run the same step for prediction. See [movement and collisions](docs/physics.md) and the [Crate Drop fixture](test/fixtures/crate-drop/game.ts).
+
 ## Independent private rooms
 
 The [single room](src/server.ts) and the [private room host](src/server/rooms.ts) use the same [match](src/server/match.ts). It owns the current state, input queue, step count, projection and optional recorder. The transport decides when to reset, pause, resume or end a match. Neither the rules nor the replay format depends on network identity. See the [transport decision](docs/references.md#decision).

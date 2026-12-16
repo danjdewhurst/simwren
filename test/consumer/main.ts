@@ -15,6 +15,7 @@ import {
   attachRooms,
 } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
+import { physicsUnit, snap, stepBodies } from "simwren/physics";
 
 import { game } from "./game.ts";
 
@@ -69,3 +70,11 @@ assert.deepEqual(enterLevel(levels, "a", 0).entities, []);
 // The public API does not promise the location or signature of the internal validator.
 const internal = "simwren/dist/src/testing/trace.js";
 await assert.rejects(import(internal), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
+
+const fall = stepBodies([{ x: 0, y: 0, width: 1, height: 1, vx: 0, vy: 0 }], {
+  gravity: snap(0.5),
+  solids: [{ x: 0, y: 1.25, width: 1, height: 1 }],
+});
+assert.deepEqual(fall.bodies[0], { x: 0, y: 0.25, width: 1, height: 1, vx: 0, vy: 0 });
+assert.equal(fall.touching[0]?.bottom, true);
+assert.equal(physicsUnit, 1 / 1024);

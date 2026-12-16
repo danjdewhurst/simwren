@@ -45,6 +45,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     "docs/rooms.md",
     "docs/capture.md",
     "docs/deploy.md",
+    "docs/physics.md",
   ];
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {

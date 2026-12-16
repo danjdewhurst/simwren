@@ -1,0 +1,901 @@
+{
+  "version": 1,
+  "gameId": "crate-drop",
+  "rulesRevision": "1",
+  "initialState": {
+    "tick": 0,
+    "crates": [
+      { "x": 30, "y": 20, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+      { "x": 150, "y": 46, "width": 10, "height": 10, "vx": 0, "vy": 0 }
+    ],
+    "grounded": [false, false],
+    "pushed": [false, false],
+    "hits": 0
+  },
+  "steps": [
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 1,
+        "crates": [
+          { "x": 30, "y": 20.5, "width": 10, "height": 10, "vx": 0, "vy": 0.5 },
+          { "x": 150, "y": 46.5, "width": 10, "height": 10, "vx": 0, "vy": 0.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 2,
+        "crates": [
+          { "x": 30, "y": 21.5, "width": 10, "height": 10, "vx": 0, "vy": 1 },
+          { "x": 150, "y": 47.5, "width": 10, "height": 10, "vx": 0, "vy": 1 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 3,
+        "crates": [
+          { "x": 30, "y": 23, "width": 10, "height": 10, "vx": 0, "vy": 1.5 },
+          { "x": 150, "y": 49, "width": 10, "height": 10, "vx": 0, "vy": 1.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 4,
+        "crates": [
+          { "x": 30, "y": 25, "width": 10, "height": 10, "vx": 0, "vy": 2 },
+          { "x": 150, "y": 51, "width": 10, "height": 10, "vx": 0, "vy": 2 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 5,
+        "crates": [
+          { "x": 30, "y": 27.5, "width": 10, "height": 10, "vx": 0, "vy": 2.5 },
+          { "x": 150, "y": 53.5, "width": 10, "height": 10, "vx": 0, "vy": 2.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 6,
+        "crates": [
+          { "x": 30, "y": 30.5, "width": 10, "height": 10, "vx": 0, "vy": 3 },
+          { "x": 150, "y": 56.5, "width": 10, "height": 10, "vx": 0, "vy": 3 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 7,
+        "crates": [
+          { "x": 30, "y": 34, "width": 10, "height": 10, "vx": 0, "vy": 3.5 },
+          { "x": 150, "y": 60, "width": 10, "height": 10, "vx": 0, "vy": 3.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 8,
+        "crates": [
+          { "x": 30, "y": 38, "width": 10, "height": 10, "vx": 0, "vy": 4 },
+          { "x": 150, "y": 64, "width": 10, "height": 10, "vx": 0, "vy": 4 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 9,
+        "crates": [
+          { "x": 30, "y": 42.5, "width": 10, "height": 10, "vx": 0, "vy": 4.5 },
+          { "x": 150, "y": 68.5, "width": 10, "height": 10, "vx": 0, "vy": 4.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 10,
+        "crates": [
+          { "x": 30, "y": 47.5, "width": 10, "height": 10, "vx": 0, "vy": 5 },
+          { "x": 150, "y": 73.5, "width": 10, "height": 10, "vx": 0, "vy": 5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 11,
+        "crates": [
+          { "x": 30, "y": 53, "width": 10, "height": 10, "vx": 0, "vy": 5.5 },
+          { "x": 150, "y": 79, "width": 10, "height": 10, "vx": 0, "vy": 5.5 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 12,
+        "crates": [
+          { "x": 30, "y": 59, "width": 10, "height": 10, "vx": 0, "vy": 6 },
+          { "x": 150, "y": 85, "width": 10, "height": 10, "vx": 0, "vy": 6 }
+        ],
+        "grounded": [false, false],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 13,
+        "crates": [
+          { "x": 30, "y": 65.5, "width": 10, "height": 10, "vx": 0, "vy": 6.5 },
+          { "x": 150, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 }
+        ],
+        "grounded": [false, true],
+        "pushed": [false, false],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, { "push": -1 }],
+      "expectedState": {
+        "tick": 14,
+        "crates": [
+          { "x": 30, "y": 72.5, "width": 10, "height": 10, "vx": 0, "vy": 7 },
+          { "x": 147, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [false, true],
+        "pushed": [false, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 15,
+        "crates": [
+          { "x": 30, "y": 80, "width": 10, "height": 10, "vx": 0, "vy": 7.5 },
+          { "x": 144, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [false, true],
+        "pushed": [false, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 16,
+        "crates": [
+          { "x": 30, "y": 88, "width": 10, "height": 10, "vx": 0, "vy": 8 },
+          { "x": 141, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [false, true],
+        "pushed": [false, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 17,
+        "crates": [
+          { "x": 30, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 138, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [false, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [{ "push": 1 }, null],
+      "expectedState": {
+        "tick": 18,
+        "crates": [
+          { "x": 33, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 135, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 19,
+        "crates": [
+          { "x": 36, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 132, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 20,
+        "crates": [
+          { "x": 39, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 129, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 21,
+        "crates": [
+          { "x": 42, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 126, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 22,
+        "crates": [
+          { "x": 45, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 123, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 23,
+        "crates": [
+          { "x": 48, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 120, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 24,
+        "crates": [
+          { "x": 51, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 117, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 25,
+        "crates": [
+          { "x": 54, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 114, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 26,
+        "crates": [
+          { "x": 57, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 111, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 27,
+        "crates": [
+          { "x": 60, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 108, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 28,
+        "crates": [
+          { "x": 63, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 105, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 29,
+        "crates": [
+          { "x": 66, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 102, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 30,
+        "crates": [
+          { "x": 69, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 99, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 31,
+        "crates": [
+          { "x": 72, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 96, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 32,
+        "crates": [
+          { "x": 75, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 93, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 33,
+        "crates": [
+          { "x": 78, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 },
+          { "x": 90, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 0
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 34,
+        "crates": [
+          { "x": 79, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 89, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 35,
+        "crates": [
+          { "x": 76, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 92, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 36,
+        "crates": [
+          { "x": 73, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 95, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 37,
+        "crates": [
+          { "x": 70, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 98, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 38,
+        "crates": [
+          { "x": 67, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 101, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 39,
+        "crates": [
+          { "x": 64, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 104, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 40,
+        "crates": [
+          { "x": 61, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 107, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 41,
+        "crates": [
+          { "x": 58, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 110, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 42,
+        "crates": [
+          { "x": 55, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 113, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 43,
+        "crates": [
+          { "x": 52, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 116, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 44,
+        "crates": [
+          { "x": 49, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 119, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 45,
+        "crates": [
+          { "x": 46, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 122, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 46,
+        "crates": [
+          { "x": 43, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 125, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 47,
+        "crates": [
+          { "x": 40, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 128, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 48,
+        "crates": [
+          { "x": 37, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 131, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 49,
+        "crates": [
+          { "x": 34, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 134, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 50,
+        "crates": [
+          { "x": 31, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 137, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 51,
+        "crates": [
+          { "x": 28, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 140, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 52,
+        "crates": [
+          { "x": 25, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 143, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 53,
+        "crates": [
+          { "x": 22, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 146, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 54,
+        "crates": [
+          { "x": 19, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 149, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 55,
+        "crates": [
+          { "x": 16, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 152, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 56,
+        "crates": [
+          { "x": 13, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 155, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 57,
+        "crates": [
+          { "x": 10, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 158, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 58,
+        "crates": [
+          { "x": 7, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 161, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 59,
+        "crates": [
+          { "x": 4, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 164, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 60,
+        "crates": [
+          { "x": 1, "y": 90, "width": 10, "height": 10, "vx": -3, "vy": 0 },
+          { "x": 167, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 61,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 170, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 62,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 173, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 63,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 176, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 64,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 179, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 65,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 182, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 66,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 185, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 67,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 188, "y": 90, "width": 10, "height": 10, "vx": 3, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    },
+    {
+      "inputs": [null, null],
+      "expectedState": {
+        "tick": 68,
+        "crates": [
+          { "x": 0, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 },
+          { "x": 190, "y": 90, "width": 10, "height": 10, "vx": 0, "vy": 0 }
+        ],
+        "grounded": [true, true],
+        "pushed": [true, true],
+        "hits": 1
+      }
+    }
+  ]
+}
