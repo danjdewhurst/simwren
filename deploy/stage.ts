@@ -52,27 +52,32 @@ export class StageImportError extends Error {
 }
 
 const sdkModule = /^dist\/(?:src|deploy)\/[\w/-]+\.js$/;
-// An import or re-export statement at the start of a line, or a side-effect import. Comments and strings do not match.
+// An import or re-export statement at the start of a line, or a side-effect import.
 const staticImport =
   /^[ \t]*(?:import|export)\b[\w$*{},\s]*?\bfrom\s*(["'])([^"'\n]*)\1|^[ \t]*import\s*(["'])([^"'\n]*)\3/gm;
-// Relative module references that the walk does not follow.
+// Module references outside import statements: import(), import.meta.resolve() and new URL().
 const dynamicReference =
-  /\bimport\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\1|\bnew\s+URL\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\3\s*,\s*import\.meta\.url\b|\bimport\.meta\.resolve\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\5/g;
+  /\b(import|import\.meta\.resolve)\s*\(\s*(["'])([^"'\n]*)\2|\bnew\s+URL\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\4\s*,\s*([\w$.]+)/g;
+// Block comments and whole-line comments. A string that holds a comment marker can lose text, which can only hide a
+// reference from the walk that a closure check in the package test still loads.
+const comments = /\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
 
 /**
  * List the compiled SDK modules that the image can load: each public entry in package.json exports, the image
  * entry points, the lobby script that the host serves by URL, and every module they import by a relative path.
- * A staged module can import only these modules, Node built-ins and ws. A dynamic import, import.meta.resolve or
- * new URL(..., import.meta.url) to a relative module must name a staged file.
+ * A staged module can import only these modules, Node built-ins and ws. A dynamic import or import.meta.resolve
+ * can also name a public entry by its package name. A relative module in import(), import.meta.resolve() or
+ * new URL(..., import.meta.url) must be staged. A new URL() with another base must name a staged file name.
  */
 export async function runtimeFiles(sdk: string) {
-  const { exports } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
+  const { name: pkg, exports } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
   if (!exports || typeof exports !== "object" || Array.isArray(exports))
     throw new StageImportError("package.json exports must map each public entry to an object.");
   const files = ["dist/deploy/project.js", "dist/deploy/control.js", "dist/src/client/lobby.js"];
-  for (const [name, entry] of Object.entries(exports as Record<string, { import?: unknown }>)) {
-    if (name === "./package.json") continue;
-    const target = entry && typeof entry === "object" ? entry.import : undefined;
+  for (const [name, entry] of Object.entries(exports as Record<string, { import?: unknown } | null>)) {
+    // package.json is staged whole, and a null entry blocks a subpath.
+    if (name === "./package.json" || entry === null) continue;
+    const target = typeof entry === "object" ? entry.import : undefined;
     const file = typeof target === "string" ? posix.normalize(target) : "";
     if (!sdkModule.test(file))
       throw new StageImportError(
@@ -80,14 +85,20 @@ export async function runtimeFiles(sdk: string) {
       );
     if (!files.includes(file)) files.push(file);
   }
-  const references: [string, string][] = [];
+  const entries = new Set(
+    Object.entries(exports as Record<string, unknown>)
+      .filter(([, entry]) => entry !== null)
+      .map(([name]) => posix.join(pkg ?? "simwren", name)),
+  );
+  const external = (specifier: string) => specifier === "ws" || specifier.startsWith("node:");
+  const references: [string, string, boolean][] = [];
   // The loop also visits the imports that it appends.
   for (const file of files) {
-    const source = await readFile(join(sdk, file), "utf8");
+    const source = (await readFile(join(sdk, file), "utf8")).replace(comments, "");
     for (const [, , from, , bare] of source.matchAll(staticImport)) {
       const specifier = from ?? bare ?? "";
       if (!/^\.\.?\//.test(specifier)) {
-        if (specifier === "ws" || specifier.startsWith("node:")) continue;
+        if (external(specifier)) continue;
         throw new StageImportError(
           `${file} imports ${specifier}. The image has only the SDK, ws and Node built-ins.`,
         );
@@ -97,12 +108,24 @@ export async function runtimeFiles(sdk: string) {
         throw new StageImportError(`${file} imports ${target} outside the SDK modules.`);
       if (!files.includes(target)) files.push(target);
     }
-    for (const match of source.matchAll(dynamicReference)) {
-      references.push([file, posix.join(posix.dirname(file), match[2] ?? match[4] ?? match[6] ?? "")]);
+    for (const [, , , specifier = "", , url, base] of source.matchAll(dynamicReference)) {
+      if (url !== undefined) {
+        references.push([file, posix.join(posix.dirname(file), url), base === "import.meta.url"]);
+      } else if (/^\.\.?\//.test(specifier)) {
+        if (specifier.endsWith(".js"))
+          references.push([file, posix.join(posix.dirname(file), specifier), true]);
+      } else if (!external(specifier) && !entries.has(specifier)) {
+        throw new StageImportError(
+          `${file} refers to ${specifier}. The image has only the SDK entries, ws and Node built-ins.`,
+        );
+      }
     }
   }
-  for (const [file, target] of references) {
-    if (!files.includes(target))
+  for (const [file, target, exact] of references) {
+    const staged = exact
+      ? files.includes(target)
+      : files.some(name => posix.basename(name) === posix.basename(target));
+    if (!staged)
       throw new StageImportError(
         `${file} refers to ${target} outside an import statement, and the image does not stage it. Import it statically.`,
       );

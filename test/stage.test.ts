@@ -76,6 +76,7 @@ test("deploy staging rejects a relative module reference that the import walk ca
     "const extra = await import('./extra.js');",
     'const worker = new URL("./extra.js", import.meta.url);',
     'const worker = import.meta.resolve("./extra.js");',
+    'const worker = new URL("./extra.js", base);',
   ]) {
     const sdk = fakeSdk(t, { "dist/src/game.js": reference, "dist/src/extra.js": "" });
     await assert.rejects(
@@ -84,10 +85,17 @@ test("deploy staging rejects a relative module reference that the import walk ca
       reference,
     );
   }
-  // A reference to a module that the walk stages anyway, or to a file that is not a module, passes.
+  // A reference to a module that the walk stages anyway, to a file that is not a module, to a public entry by
+  // package name, or inside a comment passes. A URL with another base must name a staged file name.
   const sdk = fakeSdk(t, {
-    "dist/src/game.js": 'import "./level.js";\nconst lobby = new URL("./client/lobby.js", import.meta.url);',
-    "dist/src/level.js": 'const self = await import("./level.js");',
+    "dist/src/game.js": [
+      'import "./level.js";',
+      'const lobby = new URL("./client/lobby.js", import.meta.url);',
+      'const served = new URL("./lobby.js", import.meta.resolve("simwren"));',
+      '/** Load extras with `await import("./extra.js")`. */',
+      '// const old = await import("./extra.js");',
+    ].join("\n"),
+    "dist/src/level.js": 'const self = await import("./level.js");\nconst game = await import("simwren");',
     "dist/src/client/lobby.js": 'const icon = new URL("./simwren.svg", import.meta.url);',
   });
   assert.deepEqual(await runtimeFiles(sdk), [
@@ -138,6 +146,14 @@ test("deploy staging rejects a package import that the image does not contain", 
     const sdk = fakeSdk(t, { "dist/deploy/control.js": statement });
     await assert.rejects(runtimeFiles(sdk), stageError(/dist\/deploy\/control\.js imports /), statement);
   }
+  for (const reference of [
+    'const { encodeQR } = await import("qr");',
+    "const qr = import.meta.resolve('qr');",
+    'const hidden = await import("simwren/physics");',
+  ]) {
+    const sdk = fakeSdk(t, { "dist/deploy/control.js": reference });
+    await assert.rejects(runtimeFiles(sdk), stageError(/dist\/deploy\/control\.js refers to /), reference);
+  }
 });
 
 test("deploy staging rejects a public entry that is not a compiled SDK module", async t => {
@@ -153,6 +169,6 @@ test("deploy staging rejects a public entry that is not a compiled SDK module", 
     const sdk = fakeSdk(t, { "lib/physics.js": "", "dist/live/game.js": "" }, exports);
     await assert.rejects(runtimeFiles(sdk), stageError(/package\.json exports/), JSON.stringify(exports));
   }
-  const sdk = fakeSdk(t, {}, { ...defaultExports, "./package.json": "./package.json" });
+  const sdk = fakeSdk(t, {}, { ...defaultExports, "./package.json": "./package.json", "./internal/*": null });
   assert((await runtimeFiles(sdk)).includes("dist/src/game.js"));
 });
