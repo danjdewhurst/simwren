@@ -30,7 +30,7 @@ The SDK, CLI, wire messages and saved traces each have consumers. Treat their do
 | How to handle failure | Give callers a structured result or typed error they can distinguish without parsing prose. With `--json`, keep stdout parseable on success and failure. Send human diagnostics to stderr. |
 | How to evolve a contract | Prefer compatible additions. Document breaking changes and migration steps. Version saved formats, validate on read and test unsupported versions. Never silently reinterpret old data. |
 
-The [roadmap](ROADMAP.md#cli-first) describes the planned CLI. The current entry points are the [npm scripts](README.md#agent-workflow).
+The [roadmap](ROADMAP.md#cli-first) describes the planned CLI. The current entry points are the [npm scripts](docs/reference.md#agent-workflow).
 
 ## Definition of done
 

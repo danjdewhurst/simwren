@@ -31,7 +31,7 @@ Run a single file with `node --test test/game.test.ts`. Put new test files direc
 
 ## Browser smoke test
 
-This check is manual today. Use `npm start` and the [example instructions](../README.md#try-seed-dash). Restart after edits.
+This check is manual today. Use `npm start` and the [example instructions](reference.md#try-seed-dash). Restart after edits.
 
 1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command.
 2. Join with a second client. Verify distinct slots and a fresh round. Move one player to a seed. Both clients must show the same score.

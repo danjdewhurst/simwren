@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 16 16" width="64" height="64" shape-rendering="crispEdges">
+  <title>Simwren</title>
+  <path fill="#21193f" d="M6 2h6v1h1v2h1v1h2v2h-2v3h-1v1h-2v2h-1v-1H8v1H7v-1H5v-1H3v-2H2V9H1V7H0V4h2v1h2v1h1V3h1z"/>
+  <path fill="#ff8962" d="M7 3h5v2h1v5h-2v2H6v-1H4v-1H3V8H2V6h1v1h3V4h1z"/>
+  <path fill="#fff5d9" d="M11 7h2v4h-2v1H7v-2h2V9h2zM7 3h4v1H7z"/>
+  <path fill="#17182f" d="M10 5h2v2h-2z"/>
+  <path fill="#ffbe4f" d="M13 6h2v1h-2z"/>
+  <path fill="#b14d49" d="M4 8h5v1H8v1H5V9H4z"/>
+</svg>

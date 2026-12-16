@@ -1,6 +1,6 @@
 # Check and run a local game
 
-Use Node.js 24 or 26 and npm. Run these commands from the root of a [standalone game project](../README.md#run-a-trusted-game-project) with Simwren installed locally.
+Use Node.js 24 or 26 and npm. Run these commands from the root of a [standalone game project](reference.md#run-a-trusted-game-project) with Simwren installed locally.
 
 ```sh
 ./node_modules/.bin/simwren check --json

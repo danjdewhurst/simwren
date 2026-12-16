@@ -14,7 +14,7 @@ The Simwren CLI is the primary interface for agents, developers and CI. Keep the
 
 Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
 
-Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. For local project creation, checks, browser play and screenshots, see the [agent guide](docs/agent-guide.md).
+Use the [local CLI](docs/reference.md#local-cli) for playtest, replay and inspection. For local project creation, checks, browser play and screenshots, see the [agent guide](docs/agent-guide.md).
 
 ## Build order
 

@@ -1,202 +1,68 @@
-# Simwren
+<p align="center">
+  <img src="docs/assets/simwren.svg" width="100%" alt="Simwren">
+</p>
 
-Simwren is a TypeScript prototype for multiplayer browser games. An agent can edit the rules, run two bots, replay their inputs and check the result without a browser. The server uses the same rules.
+<p align="center">
+  <strong>A TypeScript engine for multiplayer browser games.</strong><br>
+  Write the rules once for live play, bot matches and deterministic replay.
+</p>
 
-Read the [architecture guide](ARCHITECTURE.md) for the simulation, server and CLI boundaries. See the [roadmap](ROADMAP.md) for milestones and acceptance tests.
+<p align="center">
+  <a href="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml"><img src="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
+  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-24%2B-37795d?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24+"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-6454a4" alt="MIT licence"></a>
+</p>
 
-See [Contributing](CONTRIBUTING.md) for engineering standards, API principles and the definition of done. The [test strategy](docs/testing.md) covers automated checks and browser verification.
+<p align="center">
+  <a href="docs/reference.md#create-a-standalone-game"><strong>Build a game</strong></a> ·
+  <a href="docs/agent-guide.md">Agent guide</a> ·
+  <a href="docs/reference.md">SDK &amp; CLI</a>
+</p>
 
-To create your own game, use the [agent guide](docs/agent-guide.md). The [Beacon Link pilot](docs/pilot/README.md) includes the brief, implementation and independent checks. See the [paired benchmark](docs/benchmark/README.md) for the comparison with plain TypeScript.
+## Run your first match
 
-## Try Seed Dash
-
-Use Node.js 24 or later and npm. From the repository root, run:
+Use **Node.js 24+** and **npm** to run two [Seed Dash](examples/seed-dash/game.ts) bots without a browser.
 
 ```sh
+git clone https://github.com/danjdewhurst/simwren.git
+cd simwren
 npm ci
-npm run check
-npm start
+npm run --silent playtest
 ```
-
-The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field.
-
-## Try Tide Call
-
-After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](examples/tide-call/README.md).
-
-## Use the local SDK
-
-Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
-
-```sh
-npm ci
-npm run check
-npm pack
-```
-
-The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The source is public. The package keeps `"private": true` to prevent an accidental npm release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below.
-
-| Entry point | Use |
-| --- | --- |
-| `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
-| `simwren/project` | Define a local project with `defineProject(game, settings)`. |
-| `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
-| `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
-| `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
-
-```ts
-import { createHost } from "simwren/server";
-import { game } from "./game.ts";
-
-const { server } = createHost(game, {
-  "/": ["text/html", "index.html"],
-  "/client.js": ["text/javascript", "dist/client.js"],
-});
-server.listen(3177, "127.0.0.1");
-```
-
-Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](test/consumer/main.ts) for bot, replay and private view examples.
-
-### Create a standalone game
-
-Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Choose a new directory outside the checkout.
-
-```sh
-(
-  set -e
-  npm ci
-  npm run build
-  npm run --silent simwren -- create ../last-light --json
-  cd ../last-light
-  npm install
-  npm run --silent check
-  npm run --silent playtest -- --record match.json
-  ./node_modules/.bin/simwren replay match.json --json
-  ./node_modules/.bin/simwren inspect match.json --tick 1 --json
-)
-```
-
-With the local archive already installed, use `./node_modules/.bin/simwren create ../last-light --json` instead of the checkout command. Both write an absolute `file:` dependency on the local SDK directory. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again. npm also installs TypeScript 7 and Node types. No global CLI or Simwren registry release is required.
-
-`create DIRECTORY [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
-
-In [Last Light](templates/starter/README.md), take one or two lights per turn. The player who takes the last light wins. The two bots finish in seven ticks. Edit `game.ts` for rules, `simwren.ts` for bots and replay identity, and `client.ts` and `index.html` for controls and appearance.
-
-From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Stop with Ctrl+C and restart after edits. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](docs/dev.md) for asset paths, compiler requirements and exit codes.
-
-For [a private screenshot](docs/dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](docs/testing.md#optional-browser-checks) with `npm run test:browser`.
-
-### Run a trusted game project
-
-In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](test/consumer/simwren.ts) for a different bot view type.
-
-```ts
-import { defineProject } from "simwren/project";
-import { game } from "./game.ts";
-
-export default defineProject(game, {
-  gameId: "counter",
-  rulesRevision: "1",
-  bots: [() => 1, () => 1],
-  maxTicks: 20,
-  done: score => score >= 10,
-  report: score => ({ score }),
-});
-```
-
-Use the locally installed executable from the game directory. These commands take the game from the project. The checkout's separate example CLI still accepts `--game` and `--seed`.
-
-```sh
-./node_modules/.bin/simwren --help
-./node_modules/.bin/simwren playtest --record match.json --json
-./node_modules/.bin/simwren replay match.json --json
-./node_modules/.bin/simwren inspect match.json --tick 1 --json
-```
-
-Use only trusted projects. Playtest and replay import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
-
-The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
-
-## Agent workflow
-
-1. Edit [the rules](examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
-2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the final state differs on replay.
-3. Run `npm run check` to check lint and formatting, compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
-
-The default bots produce this result. Slots start at zero.
 
 ```json
-{"ok":true,"repeatable":true,"ticks":51,"winner":0,"scores":[5,1]}
+{
+  "ok": true,
+  "repeatable": true,
+  "ticks": 51,
+  "winner": 0,
+  "scores": [5, 1]
+}
 ```
 
-## Local CLI
+Coral wins 5–1. The playtest verifies the final state on replay and returns JSON for agents and CI.
 
-After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary.
+## Catch a one-tick bug
 
-Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `COMMAND --help` for its syntax.
+In [this regression test](test/cli.test.ts), Coral gets an extra point at tick 12 and loses it at tick 13. The final score hides the bug. The [replay command](docs/reference.md#local-cli) checks every tick and flags the first difference.
 
-```sh
-npm run --silent simwren -- playtest --record match.json --json
-npm run --silent simwren -- replay match.json --json
-npm run --silent simwren -- inspect match.json --tick 12 --json
+```diff
+  tick 12 · $.birds[0].score
+- expected 1
++ actual   2
 ```
 
-Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` compares the final state.
+## Play in two tabs
 
-For [Tide Call](examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
+Start either game, then open its local page in two browser tabs. The WebSocket server checks moves and keeps score.
 
-```sh
-(umask 077 && mkdir -p .simwren/traces)
-npm run --silent simwren -- playtest --game tide-call --seed port --record .simwren/traces/port.json --json
-npm run --silent simwren -- replay .simwren/traces/port.json --json
-npm run --silent simwren -- inspect .simwren/traces/port.json --tick 2 --json
-```
+- **[Seed Dash](docs/reference.md#try-seed-dash)** · `npm start` · port 3177<br>
+  Tap a tile to move your wren. Race your rival to five seeds.
+- **[Tide Call](examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
+  Choose a card in secret. High wins on the flood tide, low on the ebb.
 
-Tide Call bots play five rounds in five ticks. The optional `--seed` takes 1–64 case-sensitive ASCII letters, digits, underscores or hyphens. Use `--seed=-port` for a seed that starts with a dash. The default is `harbour`. The same seed reproduces the deal. The summary includes the seed, and `repeatable` checks every tick. The seed `port` gives this result.
+---
 
-```json
-{"ok":true,"repeatable":true,"seed":"port","ticks":5,"scores":[3,2],"winner":0}
-```
+Simwren is a **local prototype** with one in-memory room. Use the [SDK](docs/reference.md#use-the-local-sdk) from this checkout. It has no npm release.
 
-Keep traces and command output private. Tide Call traces include both hands, pending choices and the seed.
-
-- `playtest --record FILE` saves a successful match as a version 1 trace. Choose a new path in an existing directory. The command creates the file with Unix mode `0600` and refuses to overwrite it. Publication requires hard link support. Git ignores the example path `/match.json`.
-- `replay` selects the rules by `gameId` (`seed-dash` or `tide-call`) and checks the initial state and every step. For Tide Call, it reconstructs the deal from `initialState.seed`. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
-- `inspect` reads `tick`, `inputs` and `expectedState` from the trace without loading the game. Use a decimal integer from 0 through the number of steps. Tick 0 has the initial state and `inputs: null`. Tick `n` from 1 has the frame and resulting state at `steps[n - 1]`. Inputs follow slot order. A `null` slot means no new command. Trace ticks continue across round resets.
-
-Trace files can contain up to 16 MiB, including the final newline. Both trace readers require a regular UTF-8 JSON file. Use the file directly instead of a symbolic link.
-
-| Exit | Meaning | JSON fields |
-| --- | --- | --- |
-| 0 | Success | `ok: true` and the result, such as `help` |
-| 1 | Operation failed | `ok: false`, a stable `code`, `reason` and `nextStep` |
-| 2 | Invalid usage | The same error fields with `code: "usage"` |
-
-Invalid arguments exit 2. These include an unknown `--game`, a seed for Seed Dash, an invalid `--seed` and an invalid or out-of-range tick.
-
-A missing or invalid Tide Call seed in a trace makes replay exit 1 with code `trace` and path `$.initialState.seed`. Inspection still works. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown trace game IDs (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed replay state (`repeatability`) or failed game module (`game`) also exits 1.
-
-Errors produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.
-
-## Structure
-
-| File | Role |
-| --- | --- |
-| [src/game.ts](src/game.ts) | Defines the game contract and replays input frames. |
-| [examples/cli.ts](examples/cli.ts) | Connects the [CLI commands](src/cli/commands.ts) to Seed Dash, Tide Call and the [replay SDK](src/testing/replay.ts). |
-| [src/server.ts](src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
-| [examples/seed-dash/game.ts](examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
-| [examples/seed-dash/playtest.ts](examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
-| [examples/seed-dash/client.ts](examples/seed-dash/client.ts) | Draws server snapshots and maps taps to tiles. |
-| [examples/seed-dash/serve.ts](examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
-| [test](test) | Checks game rules, replay and real WebSocket clients. |
-
-A [public or private game](ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins by default. Set `inputPolicy: "first"` to keep the first valid command per slot in that tick. A null command leaves the prior destination in effect in Seed Dash.
-
-## Scope
-
-This local prototype has a single in-memory room. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
-
-## Licence
-
-Simwren uses the [MIT licence](LICENSE). See [reference projects](docs/references.md) for upstream designs, exact revisions and their licences.
+[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Brand kit](docs/assets/README.md) · [MIT licence](LICENSE)
