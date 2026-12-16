@@ -201,6 +201,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
     const ui = readFileSync(file("node_modules/simwren/dist/src/client/ui.js"), "utf8");
     const level = readFileSync(file("node_modules/simwren/dist/src/level.js"), "utf8");
     assert.doesNotMatch(level, /node:|^import /m);
+    const predict = readFileSync(file("node_modules/simwren/dist/src/predict.js"), "utf8");
+    assert.doesNotMatch(predict, /node:|^import /m);
     assert.doesNotMatch(ui, /node:|^import /m);
     assert.doesNotMatch(connection, /node:|^import /m);
     for (const [path, type, body] of [
@@ -209,6 +211,7 @@ test("dev serves four assets and a private room and releases its port on shutdow
       ["/simwren-client.js", "text/javascript", connection],
       ["/simwren-ui.js", "text/javascript", ui],
       ["/simwren-level.js", "text/javascript", level],
+      ["/simwren-predict.js", "text/javascript", predict],
     ] as const) {
       const response = await fetch("http://" + host + path, options);
       assert.equal(response.status, 200);
@@ -225,6 +228,7 @@ test("dev serves four assets and a private room and releases its port on shutdow
       "/simwren-ui.js?x",
       "/simwren-level.js?x",
       "/src/level.js",
+      "/src/predict.js",
       "/src/client/ui.js",
       "/package.json",
       "/.simwren/traces/match.json",
@@ -241,6 +245,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
         slot,
         connected: [true, slot === 1],
         state: slot + ":0",
+        tick: 0,
+        ack: 0,
       });
     }
     const updates = clients.map(async (peer, slot) => {
@@ -302,6 +308,12 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
       const audio = readFileSync(file("node_modules/simwren/dist/src/client/audio.js"), "utf8");
       assert.equal(await player.text(), audio);
       assert.doesNotMatch(audio, /node:|^import /m);
+      const predictor = await fetch(base + "/simwren-predict.js");
+      assert.equal(predictor.headers.get("content-type"), "text/javascript; charset=utf-8");
+      assert.equal(
+        await predictor.text(),
+        readFileSync(file("node_modules/simwren/dist/src/predict.js"), "utf8"),
+      );
       const manifest = await (await fetch(base + "/simwren-assets.json")).json();
       assert.deepEqual(
         manifest.assets.map((asset: { name: string; url: string }) => asset.name + " " + asset.url),

@@ -31,6 +31,10 @@ export interface Snapshot<View> {
   slot: number;
   connected: boolean[];
   state: View;
+  /** Steps in the current match. Hosts from this SDK version always send it. */
+  tick?: number;
+  /** Sequence of this connection's latest command that the room handled: applied, replaced or rejected. 0 before the first. */
+  ack?: number;
 }
 
 /** Choose by presence of the projection. Even null is a valid private view. */

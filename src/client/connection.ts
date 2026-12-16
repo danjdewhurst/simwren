@@ -7,6 +7,7 @@ export function connect<View, Input>(
 ) {
   const socket = new WebSocket(new URL("/play", location.href));
   let first = true;
+  let sequence = 0;
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
@@ -25,10 +26,11 @@ export function connect<View, Input>(
   };
   socket.onclose = event => closed(event.code === 4001 ? "full" : "disconnected");
   return {
-    send(command: Input) {
+    /** Return the command's sequence on this connection, from 1, or false if the socket is closed. */
+    send(command: Input): number | false {
       if (socket.readyState !== WebSocket.OPEN) return false;
       socket.send(JSON.stringify(command));
-      return true;
+      return ++sequence;
     },
     close: () => socket.close(),
   };
@@ -44,7 +46,11 @@ function isSnapshot(frame: unknown): frame is Snapshot<unknown> {
   )
     return false;
   const { slot, connected } = frame;
+  const counter = (value: unknown) =>
+    value === undefined || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
   return (
+    counter("tick" in frame ? frame.tick : undefined) &&
+    counter("ack" in frame ? frame.ack : undefined) &&
     typeof slot === "number" &&
     Number.isInteger(slot) &&
     slot >= 0 &&

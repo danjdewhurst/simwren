@@ -14,7 +14,7 @@ npm run check
 npm start
 ```
 
-The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field.
+The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field. Your wren moves at once because the client [predicts](prediction.md) its path. Add `#motion=off` to the address to show only the room's snapshots. Run `npm run --silent latency` to compare both displays under a simulated network delay.
 
 ## Try Tide Call
 
@@ -51,6 +51,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
+| `simwren/predict` | Smooth real-time movement in the browser with interpolation and local prediction. The room stays authoritative. See [prediction and smoothing](prediction.md). |
 
 ```ts
 import { createHost } from "simwren/server";
@@ -520,4 +521,5 @@ The default local host serves one in-memory room. The optional `rooms` command s
 - The [agent guide](agent-guide.md) covers rules, bots, player views and verification.
 - The [Beacon Link pilot](pilot/README.md) includes the brief, implementation and independent checks. The [paired benchmark](benchmark/README.md) compares Simwren with plain TypeScript.
 - The [test strategy](testing.md) covers automated checks and browser verification.
+- [Prediction and smoothing](prediction.md) reports response and position error under network delay.
 - [Reference projects](references.md) lists upstream designs, exact revisions and licences.

@@ -19,6 +19,7 @@
 !dist/examples/seed-dash/revision.js
 !dist/examples/seed-dash/client.js
 !dist/examples/seed-dash/game.js
+!dist/examples/seed-dash/motion.js
 !dist/examples/seed-dash/serve.js
 !dist/examples/tide-call/client.js
 !dist/examples/tide-call/game.js
@@ -27,6 +28,7 @@
 !dist/src/client/rooms.js
 !dist/src/client/ui.js
 !dist/src/game.js
+!dist/src/predict.js
 !dist/src/server.js
 !dist/src/server/client-files.js
 !dist/src/server/host.js

@@ -1,7 +1,9 @@
 import { connect } from "../../src/client/connection.ts";
 import { canvas2d } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
+import { createPredictor } from "../../src/predict.ts";
 import { columns, rows, type Field, type Point } from "./game.ts";
+import { motion } from "./motion.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Seed Dash requires ${name}`);
@@ -11,10 +13,26 @@ function required<T>(value: T | null, name: string): T {
 const board = required(document.querySelector("canvas"), "a canvas");
 const { ctx, rect, grid } = canvas2d(board);
 const status = required(document.querySelector("#status"), "#status");
+const network = required(document.querySelector("#network"), "#network");
 const names = ["Coral", "Sky"];
 const tile = board.width / columns;
 
-function draw({ slot, connected, state }: Snapshot<Field>) {
+// #motion=off shows each snapshot as it arrives. #motion=smooth interpolates between snapshots.
+// The default also predicts this player's moves. Scores and the seed always come from the room.
+// The fragment stays in the browser, so the host still serves the exact root path.
+const mode = new URLSearchParams(location.hash.slice(1)).get("motion");
+const display = createPredictor<Field, Point>({
+  tickMs: motion.tickMs,
+  distance: motion.distance,
+  ...(mode === "off" ? {} : { blend: motion.blend }),
+  ...(mode === "off" || mode === "smooth" ? {} : { predict: motion.predict }),
+});
+const label = mode === "off" ? "Prediction off" : mode === "smooth" ? "Smoothing only" : "Prediction on";
+let room: Snapshot<Field> | undefined;
+let frame = 0;
+let shownDelay = "";
+
+function draw({ slot, connected, state }: Snapshot<Field>, birds: Field["birds"]) {
   grid(columns, rows, ({ column, row, x, y, width, height }) => {
     rect(x, y, width, height, (column + row) % 2 ? "#2b5946" : "#305f4b");
     if ((column * 5 + row * 3) % 7 === 0) {
@@ -29,16 +47,15 @@ function draw({ slot, connected, state }: Snapshot<Field>) {
   rect(sx + 10, sy + 8, 3, 4, "#fff9c0");
   rect(sx + 12, sy + 4, 6, 3, "#c5f27f");
 
-  state.birds.forEach((b, i) => {
+  state.birds.forEach((score, i) => {
     const label = required(document.querySelector(i ? "#sky" : "#coral"), "a score label");
-    label.textContent = names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? b.score : "—");
-    if (!connected[i]) return;
+    label.textContent = names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? score.score : "—");
+    const b = birds[i];
+    if (!connected[i] || !b) return;
     const color = i ? "#82d5ff" : "#ff946c";
     ctx.save();
     ctx.translate(b.x * tile + 12, b.y * tile + 12);
-    const shared = state.birds.some(
-      (other, j) => j !== i && connected[j] && b.x === other.x && b.y === other.y,
-    );
+    const shared = birds.some((other, j) => j !== i && connected[j] && b.x === other.x && b.y === other.y);
     if (shared) {
       ctx.translate(i ? 6 : -6, 0);
       ctx.scale(0.55, 0.55);
@@ -64,14 +81,40 @@ function draw({ slot, connected, state }: Snapshot<Field>) {
   if (status.textContent !== message) status.textContent = message;
 }
 
-const room = connect<Field, Point>(draw, reason => {
-  status.textContent =
-    reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
-});
+// Draw the room's snapshot with the birds where this player's display shows them.
+function paint() {
+  const now = performance.now();
+  const shown = display.view(now);
+  if (room && shown) draw(room, shown.birds);
+  const { responseMs } = display.stats();
+  const delay = responseMs === undefined ? label : `${label} · Delay ${Math.round(responseMs)} ms`;
+  if (delay !== shownDelay) network.textContent = shownDelay = delay;
+}
+function loop() {
+  paint();
+  frame = requestAnimationFrame(loop);
+}
+
+const connection = connect<Field, Point>(
+  snapshot => {
+    room = snapshot;
+    display.receive(snapshot, performance.now());
+    paint();
+    if (!frame) frame = requestAnimationFrame(loop);
+  },
+  reason => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    display.reset();
+    status.textContent =
+      reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
+  },
+);
 board.onpointerdown = event => {
   const box = board.getBoundingClientRect();
-  room.send({
+  const target = {
     x: Math.floor(((event.clientX - box.left) * columns) / box.width),
     y: Math.floor(((event.clientY - box.top) * rows) / box.height),
-  });
+  };
+  display.input(connection.send(target), target, performance.now());
 };

@@ -102,7 +102,13 @@ test("each roster saves only the frames and results seen by the game", { timeout
   const { connect, tick, leaveLast, directory } = await setup(t);
   const step = t.mock.method(game, "step");
   const a = connect();
-  assert.deepEqual(await snapshot(a), { slot: 0, connected: [true, false], state: game.initial() });
+  assert.deepEqual(await snapshot(a), {
+    slot: 0,
+    connected: [true, false],
+    state: game.initial(),
+    tick: 0,
+    ack: 0,
+  });
   a.send('{"x":3,"y":4}');
   await flush(a);
   await tick(a);
@@ -132,13 +138,26 @@ test("each roster saves only the frames and results seen by the game", { timeout
   b.send('{"x":-1,"y":2}');
   await Promise.all([flush(a), flush(b)]);
   const [left, right] = await tick(a, b);
-  assert.deepEqual(left, { slot: 0, connected: [true, true], state: step.mock.calls[2]?.result });
-  assert.deepEqual(right, { ...left, slot: 1 });
+  // Every message counts toward the acknowledgement, including invalid and binary frames.
+  assert.deepEqual(left, {
+    slot: 0,
+    connected: [true, true],
+    state: step.mock.calls[2]?.result,
+    tick: 2,
+    ack: 7,
+  });
+  assert.deepEqual(right, { ...left, slot: 1, ack: 2 });
   await tick(a, b);
   b.send('{"x":0,"y":1}');
   await flush(b);
   a.close();
-  assert.deepEqual(await snapshot(b), { slot: 1, connected: [false, true], state: game.initial() });
+  assert.deepEqual(await snapshot(b), {
+    slot: 1,
+    connected: [false, true],
+    state: game.initial(),
+    tick: 0,
+    ack: 3,
+  });
   const match = captures(directory).find(steps => steps.length === 3);
   assert.deepEqual(
     match?.map(s => s.inputs),
@@ -366,7 +385,8 @@ test("a room can wait for all assigned players without accepting commands or rec
   a.send('{"x":6,"y":4}');
   await flush(a);
   assert.equal(accepts.mock.callCount(), 0);
-  assert.deepEqual(await tick(a), [waiting]);
+  // The room handled the command by ignoring it, so the next snapshot acknowledges it.
+  assert.deepEqual(await tick(a), [{ ...waiting, ack: 1 }]);
   const b = connect();
   await Promise.all([snapshot(a), snapshot(b)]);
   assert.deepEqual(captures(directory), [[]]);
@@ -393,12 +413,12 @@ test("a room can wait for all assigned players without accepting commands or rec
   assert.deepEqual(paused?.state, left?.state);
   assert.deepEqual(paused?.connected, [true, false]);
   b.resume();
-  assert.deepEqual(await snapshot(a), waiting);
-  assert.deepEqual(await tick(a), [waiting]);
+  assert.deepEqual(await snapshot(a), { ...waiting, ack: 3 });
+  assert.deepEqual(await tick(a), [{ ...waiting, ack: 3 }]);
   const replacement = connect();
   await Promise.all([snapshot(a), snapshot(replacement)]);
   const [next] = await tick(a, replacement);
-  assert.deepEqual(next, first);
+  assert.deepEqual(next, { ...first, ack: 3 });
   const traces = captures(directory);
   assert.deepEqual(traces.map(trace => trace.length).sort(), [0, 0, 2]);
   assert.deepEqual(

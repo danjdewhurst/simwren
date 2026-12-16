@@ -28,6 +28,7 @@ import {
 } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
+import { createPredictor } from "simwren/predict";
 
 import { game } from "./game.ts";
 
@@ -152,3 +153,12 @@ const fall = stepBodies([{ x: 0, y: 0, width: 1, height: 1, vx: 0, vy: 0 }], {
 assert.deepEqual(fall.bodies[0], { x: 0, y: 0.25, width: 1, height: 1, vx: 0, vy: 0 });
 assert.equal(fall.touching[0]?.bottom, true);
 assert.equal(physicsUnit, 1 / 1024);
+
+const predictor = createPredictor<number, number>({
+  tickMs: 50,
+  predict: (view, _slot, input) => view + (input ?? 0),
+});
+predictor.receive({ slot: 0, connected: [true], state: 1, tick: 1, ack: 0 }, 0);
+predictor.input(1, 2, 0);
+assert.equal(predictor.view(0), 3);
+assert.equal(predictor.stats().pending, 1);

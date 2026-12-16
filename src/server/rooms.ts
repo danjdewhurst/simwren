@@ -482,6 +482,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           ...(Number.isFinite(ms) ? { expiresInMs: Math.max(0, Math.ceil(ms)) } : {}),
           epoch,
           ...match.snapshot(slot, status.connected),
+          ack: players[slot]?.sequence ?? 0,
         };
         socket.send(JSON.stringify(frame));
       });

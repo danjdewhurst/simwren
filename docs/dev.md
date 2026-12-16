@@ -26,7 +26,8 @@ Use a private directory and trusted code. Both commands run the project's local 
       "simwren/ui": "/simwren-ui.js",
       "simwren/level": "/simwren-level.js",
       "simwren/assets": "/simwren-assets.js",
-      "simwren/audio": "/simwren-audio.js"
+      "simwren/audio": "/simwren-audio.js",
+      "simwren/predict": "/simwren-predict.js"
     }
   }
 </script>
@@ -78,6 +79,7 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/simwren-level.js` | The optional [level](reference.md#levels-and-scenes) module from `simwren/level` |
 | `/simwren-assets.js` | The optional [asset loader](reference.md#game-assets) from `simwren/assets` |
 | `/simwren-audio.js` | The optional [audio player](reference.md#music-and-sound-effects) from `simwren/audio` |
+| `/simwren-predict.js` | The optional [prediction and smoothing](prediction.md) module from `simwren/predict` |
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |
 

@@ -150,12 +150,12 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   assert(address && typeof address === "object");
   const connect = () => new WebSocket(`ws://127.0.0.1:${address.port}/play`);
   const a = connect();
-  const solo = { slot: 0, connected: [true, false], state: { mine: 17, turn: 1 } };
+  const solo = { slot: 0, connected: [true, false], state: { mine: 17, turn: 1 }, tick: 0, ack: 0 };
   assert.deepEqual(await receive(a), solo);
   const b = connect();
   assert.deepEqual(await Promise.all([receive(a), receive(b)]), [
     { ...solo, connected: [true, true] },
-    { slot: 1, connected: [true, true], state: { mine: 23, turn: 1 } },
+    { slot: 1, connected: [true, true], state: { mine: 23, turn: 1 }, tick: 0, ack: 0 },
   ]);
 
   for (let i = 0; i < 2; i++) {
@@ -170,9 +170,16 @@ test("private room projects every snapshot and ignores illegal replacements", { 
     await Promise.all(flushed);
     const messages = Promise.all([receive(a), receive(b)]);
     t.mock.timers.tick(game.tickMs);
+    // Each acknowledgement counts every handled message, including rejected and replaced commands.
     assert.deepEqual(
       await messages,
-      [0, 1].map(slot => ({ slot, connected: [true, true], state: null })),
+      [0, 1].map(slot => ({
+        slot,
+        connected: [true, true],
+        state: null,
+        tick: i + 1,
+        ack: (i + 1) * (slot ? 1 : 4),
+      })),
     );
   }
   assert.deepEqual(
@@ -185,7 +192,8 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   assert.equal(captures[0]?.secret, "server only");
   const reset = receive(a);
   b.close();
-  assert.deepEqual(await reset, solo);
+  // A new match starts at tick 0. The connection keeps its command count.
+  assert.deepEqual(await reset, { ...solo, ack: 8 });
 });
 
 for (const inputPolicy of ["first", "last", undefined] as const) {

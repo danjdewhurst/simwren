@@ -17,6 +17,7 @@
   canvas { width: 100%; display: block; image-rendering: pixelated; cursor: crosshair;
     border-radius: 12px; box-shadow: 0 6px #081f1c; touch-action: manipulation }
   #status { margin-top: 22px; color: #ffde89; min-height: 3em }
+  #network { color: #9fc2ad; font: .8rem monospace }
 </style>
 <main>
   <small>SIMWREN</small>
@@ -25,6 +26,7 @@
   <header><span id="coral">Coral</span><span id="sky">Sky</span></header>
   <canvas width="312" height="216" aria-label="Seed Dash field"></canvas>
   <p id="status" role="status">Connecting…</p>
+  <p id="network"></p>
 </main>
 <script type="module" src="/client.js"></script>
 </html>

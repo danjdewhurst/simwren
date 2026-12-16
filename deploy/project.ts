@@ -25,6 +25,7 @@ if (import.meta.main) {
         "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
         "/simwren-assets.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/assets"))],
         "/simwren-audio.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/audio"))],
+        "/simwren-predict.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/predict"))],
         ...sharedAssets(),
         ...health,
         ...roomClientFiles(),
