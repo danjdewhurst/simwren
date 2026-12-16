@@ -5,13 +5,15 @@ export interface PredictionOptions<View, Input> {
   readonly tickMs: number;
   /**
    * Advance this slot's view by one tick with its own new command, or null for none. Return a fresh view.
+   * The command comes straight from the client: the room's accepts, normalizeInput and legal checks have not run.
    * Omit to turn prediction off.
    */
   readonly predict?: (view: View, slot: number, input: Input | null) => View;
-  /** Return a view between two consecutive views, for t from 0 to 1. Omit to turn interpolation off. */
+  /**
+   * Return a view between two views, for t from 0 to 1. They are usually one tick apart, but can be further
+   * apart after a missed snapshot. Omit to turn interpolation off.
+   */
   readonly blend?: (from: View, to: View, t: number) => View;
-  /** Measure how far two views of this slot differ, for example in tiles. Corrections report 0 without it. */
-  readonly distance?: (a: View, b: View, slot: number) => number;
   /** Match the game's input policy. Defaults to "last". */
   readonly inputPolicy?: "first" | "last";
   /** The longest look ahead of the latest snapshot. Defaults to 1000 ms. */
@@ -27,10 +29,6 @@ export interface PredictionStats {
   aheadTicks: number;
   /** Commands sent but not yet handled by the room. */
   pending: number;
-  /** Snapshots that moved the displayed view by more than 0.01 distance units. */
-  corrections: number;
-  lastCorrection: number;
-  maxCorrection: number;
 }
 
 interface Pending<Input> {
@@ -42,11 +40,13 @@ interface Pending<Input> {
 }
 
 const samples = 16;
-const epsilon = 0.01;
+// The slope of the clock needs a long window. The offset uses only the latest arrivals,
+// so it follows a longer network delay within about eight ticks.
+const slopeSamples = 32;
+const offsetSamples = 8;
 
-function median(values: readonly number[]) {
-  const sorted = values.toSorted((a, b) => a - b);
-  return sorted[(sorted.length - 1) >> 1];
+function sorted(values: readonly number[]) {
+  return [...values].sort((a, b) => a - b);
 }
 
 function push<T>(values: T[], value: T, size = samples) {
@@ -60,7 +60,7 @@ function push<T>(values: T[], value: T, size = samples) {
  * Times come from one monotonic clock, such as performance.now().
  */
 export function createPredictor<View, Input>(options: PredictionOptions<View, Input>) {
-  const { tickMs, predict, blend, distance, inputPolicy = "last", maxAheadMs = 1000 } = options;
+  const { tickMs, predict, blend, inputPolicy = "last", maxAheadMs = 1000 } = options;
   if (!Number.isFinite(tickMs) || tickMs <= 0)
     throw new RangeError("Use a positive tickMs for the predictor.");
   if (!Number.isFinite(maxAheadMs) || maxAheadMs < 0)
@@ -71,6 +71,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let receivedAt = 0;
   let epoch: unknown;
   let sequence = 0;
+  // True while the room does not step: a phase other than "playing", or a repeated tick.
+  let held = false;
   let history: { tick: number; state: View }[] = [];
   let arrivals: { tick: number; at: number }[] = [];
   let leads: number[] = [];
@@ -78,7 +80,6 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let pending: Pending<Input>[] = [];
   let chain: View[] = [];
   let shown = 0;
-  const stats = { corrections: 0, lastCorrection: 0, maxCorrection: 0 };
 
   // The earliest arrivals have the least network delay. A line under them maps server ticks to local time.
   // Its slope follows a host clock that runs slow or fast, as a late interval timer does.
@@ -97,7 +98,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         interval = Math.min(tickMs * 1.25, Math.max(tickMs * 0.8, measured));
       }
     }
-    const offset = Math.min(...arrivals.map(entry => entry.at - entry.tick * interval));
+    const offset = Math.min(...arrivals.slice(-offsetSamples).map(entry => entry.at - entry.tick * interval));
     return { interval, offset };
   }
   function serverTick(now: number) {
@@ -111,19 +112,23 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   // typical bounds. A rare late arrival, such as a resend, moves only the outer samples.
   function lead() {
     if (leads.length < 2) return 0.5;
-    const sorted = leads.toSorted((a, b) => a - b);
-    const low = sorted[Math.floor(sorted.length * 0.1)] ?? 0;
-    const high = sorted[Math.ceil(sorted.length * 0.9) - 1] ?? 0;
+    const order = sorted(leads);
+    const low = order[Math.floor(order.length * 0.1)] ?? 0;
+    const high = order[Math.ceil(order.length * 0.9) - 1] ?? 0;
     return Math.max(0, (low + high - 1) / 2);
   }
   // Interpolation waits one tick plus the usual lateness of a snapshot.
   function delay() {
     if (!arrivals.length) return 1;
     const { interval, offset } = clock();
-    const late = arrivals.map(entry => (entry.at - entry.tick * interval - offset) / interval);
-    return 1 + Math.min(3, late.toSorted((a, b) => a - b)[Math.floor((late.length - 1) * 0.9)] ?? 0);
+    const late = sorted(arrivals.map(entry => (entry.at - entry.tick * interval - offset) / interval));
+    return 1 + Math.min(3, late[Math.floor((late.length - 1) * 0.9)] ?? 0);
   }
 
+  // Prediction needs both counters. Without ack, the predictor cannot tell which commands the room handled.
+  function predicting() {
+    return !!predict && latest?.tick !== undefined && latest.ack !== undefined;
+  }
   function inputAt(tick: number) {
     if (!latest || latest.tick === undefined) return null;
     const first = latest.tick + 1;
@@ -144,7 +149,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   function displayTick(now: number) {
     if (!latest || latest.tick === undefined) return 0;
     const tick = latest.tick;
-    if (predict) return Math.min(tick + maxAhead, Math.max(tick, serverTick(now) + lead()));
+    if (held) return tick;
+    if (predicting()) return Math.min(tick + maxAhead, Math.max(tick, serverTick(now) + lead()));
     if (blend) {
       const oldest = history[0]?.tick ?? tick;
       return Math.min(tick, Math.max(oldest, serverTick(now) - delay()));
@@ -154,28 +160,37 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
 
   function view(now: number): View | undefined {
     if (!latest) return undefined;
-    if (latest.tick === undefined || (!predict && !blend)) return latest.state;
+    const predicts = predicting();
+    if (latest.tick === undefined || (!predicts && !blend)) return latest.state;
     const at = displayTick(now);
     shown = at - latest.tick;
-    if (predict) {
-      const ahead = at - latest.tick;
-      const whole = Math.floor(ahead);
-      const part = ahead - whole;
-      if (!blend) return predicted(Math.ceil(ahead));
+    if (predicts) {
+      const whole = Math.floor(shown);
+      const part = shown - whole;
+      if (!blend) return predicted(Math.ceil(shown));
       const from = predicted(whole) as View;
       return part > 0 ? blend(from, predicted(whole + 1) as View, part) : from;
     }
-    const whole = Math.floor(at);
-    const from = history.find(entry => entry.tick === whole);
-    const to = history.find(entry => entry.tick === whole + 1);
-    if (!from) return latest.state;
-    return to && at > whole && blend ? blend(from.state, to.state, at - whole) : from.state;
+    // Blend the nearest snapshots at or below and above the shown tick. A missed tick leaves a wider gap.
+    let below: (typeof history)[number] | undefined;
+    let above: (typeof history)[number] | undefined;
+    for (const entry of history) {
+      if (entry.tick <= at) below = entry;
+      else {
+        above = entry;
+        break;
+      }
+    }
+    if (!below) return history[0]?.state ?? latest.state;
+    if (!above || !blend || at === below.tick) return below.state;
+    return blend(below.state, above.state, (at - below.tick) / (above.tick - below.tick));
   }
 
   function reset() {
     latest = undefined;
     epoch = undefined;
     sequence = 0;
+    held = false;
     history = [];
     arrivals = [];
     leads = [];
@@ -190,63 +205,60 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   }
 
   return {
-    /** Store an authoritative snapshot. Return false for a stale snapshot that changes nothing. */
-    receive(snapshot: Snapshot<View>, now: number) {
+    /**
+     * Store an authoritative snapshot. Frames arrive in order on one connection, so an earlier tick starts a new
+     * match. A new epoch, slot or roster also clears every prediction.
+     */
+    receive(snapshot: Snapshot<View> & { epoch?: unknown; phase?: unknown }, now: number) {
       const frameEpoch = "epoch" in snapshot ? snapshot.epoch : undefined;
-      if (latest) {
-        const sameMatch =
+      const { tick, ack } = snapshot;
+      if (
+        latest &&
+        !(
           latest.slot === snapshot.slot &&
           frameEpoch === epoch &&
           sameRoster(latest.connected, snapshot.connected) &&
           latest.tick !== undefined &&
-          snapshot.tick !== undefined;
-        if (!sameMatch) reset();
-        // A snapshot from earlier in the same match carries no new information.
-        else if ((snapshot.tick ?? 0) < (latest.tick ?? 0)) return false;
-      }
-      const before = latest && predict ? view(now) : undefined;
+          tick !== undefined &&
+          tick >= latest.tick
+        )
+      )
+        reset();
       const previous = latest?.tick;
       latest = snapshot;
       receivedAt = now;
       epoch = frameEpoch;
       chain = [];
-      const { tick, ack } = snapshot;
       if (tick === undefined) {
+        held = true;
         history = [];
         pending = [];
-        return true;
+        return;
       }
-      const advanced = previous === undefined || tick > previous;
-      if (advanced) {
-        if (previous !== undefined) push(arrivals, { tick, at: now }, samples * 2);
+      const phase = "phase" in snapshot ? snapshot.phase : undefined;
+      held = (phase !== undefined && phase !== "playing") || tick === previous;
+      if (tick !== previous) {
+        if (previous !== undefined) push(arrivals, { tick, at: now }, slopeSamples);
         history = history.filter(entry => entry.tick >= tick - 8);
-        history.push({ tick, state: snapshot.state });
-      } else {
-        history = history.filter(entry => entry.tick < tick);
-        history.push({ tick, state: snapshot.state });
+      } else history = history.filter(entry => entry.tick < tick);
+      history.push({ tick, state: snapshot.state });
+      if (ack === undefined) {
+        pending = [];
+        return;
       }
-      const handled = ack ?? Infinity;
-      if (ack !== undefined) sequence = Math.max(sequence, ack);
+      sequence = Math.max(sequence, ack);
+      // After a missed snapshot, the room may have handled a command in an earlier tick. Learn only from the next tick.
+      const consecutive = previous !== undefined && tick === previous + 1;
       pending = pending.filter(entry => {
-        if (entry.sequence > handled) return entry.applyTick >= tick - maxAhead;
+        if (entry.sequence > ack) return entry.applyTick >= tick - maxAhead;
         push(responses, now - entry.sentAt);
-        if (advanced && previous !== undefined) push(leads, tick - entry.sentTick);
+        if (consecutive) push(leads, tick - entry.sentTick);
         return false;
       });
-      if (before !== undefined) {
-        const after = view(now);
-        const size = after === undefined || !distance ? 0 : Math.abs(distance(before, after, snapshot.slot));
-        stats.lastCorrection = size;
-        if (size > epsilon) {
-          stats.corrections++;
-          stats.maxCorrection = Math.max(stats.maxCorrection, size);
-        }
-      }
-      return true;
     },
     /** Record a command that send() accepted, with the sequence that send() returned. */
     input(sent: number | false, input: Input, now: number) {
-      if (sent === false || !latest || latest.tick === undefined) return;
+      if (sent === false || !latest || latest.tick === undefined || latest.ack === undefined) return;
       if (!Number.isSafeInteger(sent) || sent <= sequence) return;
       sequence = sent;
       const sentTick = serverTick(now);
@@ -261,12 +273,12 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       return latest;
     },
     stats(): PredictionStats {
+      const order = sorted(responses);
       return {
         tick: latest?.tick ?? -1,
-        responseMs: responses.length ? median(responses) : undefined,
+        responseMs: order[(order.length - 1) >> 1],
         aheadTicks: shown,
         pending: pending.length,
-        ...stats,
       };
     },
     /** Forget the match, for example after leaving a room. Snapshots from a new match or epoch also reset. */

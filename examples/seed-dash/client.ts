@@ -3,7 +3,7 @@ import { canvas2d } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { columns, rows, type Field, type Point } from "./game.ts";
-import { motion } from "./motion.ts";
+import { displayOptions, scene } from "./motion.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Seed Dash requires ${name}`);
@@ -14,25 +14,27 @@ const board = required(document.querySelector("canvas"), "a canvas");
 const { ctx, rect, grid } = canvas2d(board);
 const status = required(document.querySelector("#status"), "#status");
 const network = required(document.querySelector("#network"), "#network");
-const names = ["Coral", "Sky"];
+const scores = [
+  required(document.querySelector("#coral"), "#coral"),
+  required(document.querySelector("#sky"), "#sky"),
+];
 const tile = board.width / columns;
 
 // #motion=off shows each snapshot as it arrives. #motion=smooth interpolates between snapshots.
 // The default also predicts this player's moves. Scores and the seed always come from the room.
 // The fragment stays in the browser, so the host still serves the exact root path.
-const mode = new URLSearchParams(location.hash.slice(1)).get("motion");
-const display = createPredictor<Field, Point>({
-  tickMs: motion.tickMs,
-  distance: motion.distance,
-  ...(mode === "off" ? {} : { blend: motion.blend }),
-  ...(mode === "off" || mode === "smooth" ? {} : { predict: motion.predict }),
-});
-const label = mode === "off" ? "Prediction off" : mode === "smooth" ? "Smoothing only" : "Prediction on";
+const { options, label } = displayOptions(
+  new URLSearchParams(location.hash.slice(1)).get("motion"),
+  matchMedia("(prefers-reduced-motion: reduce)").matches,
+);
+const display = createPredictor<Field, Point>(options);
 let room: Snapshot<Field> | undefined;
 let frame = 0;
 let shownDelay = "";
 
-function draw({ slot, connected, state }: Snapshot<Field>, birds: Field["birds"]) {
+function draw(room: Snapshot<Field>, shown: Field) {
+  const { slot, connected } = room;
+  const { birds, seed, labels, message } = scene(room, shown);
   grid(columns, rows, ({ column, row, x, y, width, height }) => {
     rect(x, y, width, height, (column + row) % 2 ? "#2b5946" : "#305f4b");
     if ((column * 5 + row * 3) % 7 === 0) {
@@ -40,18 +42,19 @@ function draw({ slot, connected, state }: Snapshot<Field>, birds: Field["birds"]
       rect(x + 7, y + 15, 2, 4, "#518064");
     }
   });
-  const sx = state.seed.x * tile,
-    sy = state.seed.y * tile;
+  const sx = seed.x * tile,
+    sy = seed.y * tile;
   rect(sx + 6, sy + 9, 12, 10, "#d78132");
   rect(sx + 8, sy + 7, 8, 10, "#ffda5e");
   rect(sx + 10, sy + 8, 3, 4, "#fff9c0");
   rect(sx + 12, sy + 4, 6, 3, "#c5f27f");
 
-  state.birds.forEach((score, i) => {
-    const label = required(document.querySelector(i ? "#sky" : "#coral"), "a score label");
-    label.textContent = names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? score.score : "—");
-    const b = birds[i];
-    if (!connected[i] || !b) return;
+  labels.forEach((text, i) => {
+    const score = scores[i];
+    if (score && score.textContent !== text) score.textContent = text;
+  });
+  birds.forEach((b, i) => {
+    if (!connected[i]) return;
     const color = i ? "#82d5ff" : "#ff946c";
     ctx.save();
     ctx.translate(b.x * tile + 12, b.y * tile + 12);
@@ -72,12 +75,6 @@ function draw({ slot, connected, state }: Snapshot<Field>, birds: Field["birds"]
     if (slot === i) rect(-3, -11, 6, 2, "#fff7db");
     ctx.restore();
   });
-  const message =
-    state.winner !== null
-      ? names[state.winner] + " wins! New round soon."
-      : connected.every(Boolean)
-        ? "Two players · Race for the gold seed."
-        : "Solo practice · Open a second tab to start a match.";
   if (status.textContent !== message) status.textContent = message;
 }
 
@@ -85,7 +82,7 @@ function draw({ slot, connected, state }: Snapshot<Field>, birds: Field["birds"]
 function paint() {
   const now = performance.now();
   const shown = display.view(now);
-  if (room && shown) draw(room, shown.birds);
+  if (room && shown) draw(room, shown);
   const { responseMs } = display.stats();
   const delay = responseMs === undefined ? label : `${label} · Delay ${Math.round(responseMs)} ms`;
   if (delay !== shownDelay) network.textContent = shownDelay = delay;
@@ -106,6 +103,8 @@ const connection = connect<Field, Point>(
     cancelAnimationFrame(frame);
     frame = 0;
     display.reset();
+    // The delay belongs to the closed connection.
+    network.textContent = shownDelay = label;
     status.textContent =
       reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
   },

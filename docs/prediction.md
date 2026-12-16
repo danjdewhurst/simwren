@@ -17,10 +17,8 @@ const display = createPredictor<View, Move>({
   tickMs: 100,
   // This slot's view after one tick. Omit to turn prediction off.
   predict: (view, slot, move) => (move ? { ...view, x: view.x + move.dx } : view),
-  // A view between two consecutive views. Omit to turn interpolation off.
+  // A view between two views. Omit to turn interpolation off.
   blend: (from, to, t) => ({ ...to, x: from.x + (to.x - from.x) * t }),
-  // Optional. The size of a correction, for example in tiles.
-  distance: (a, b) => Math.abs(a.x - b.x),
 });
 const room = connect<View, Move>(
   snapshot => display.receive(snapshot, performance.now()),
@@ -38,22 +36,25 @@ requestAnimationFrame(function frame() {
 
 Pass every snapshot to `receive`. Pass each command and the value that `send` returned to `input`. Call `view` once per frame. All times come from one monotonic clock, such as `performance.now()`. Keep `predict` and `blend` pure. Return fresh values and leave the arguments unchanged.
 
+`predict` gets the raw command from this client. The room's `accepts`, `normalizeInput` and `legal` checks have not run on it. Check its shape, or return the view unchanged for a command that the rules would refuse. The predictor calls `predict` and `blend` only from `view`. A throw there, or in `receive`, goes through the draw path when you call them from the snapshot callback: the client logs a render error and closes the socket.
+
 | Option | Default | Rule |
 | --- | --- | --- |
 | `tickMs` | Required | The game's tick length. A positive number. |
 | `predict(view, slot, input)` | Off | Advance this slot's view by one tick. `input` is this player's new command or `null`. Other players keep their last known commands, as the rules define. |
-| `blend(from, to, t)` | Off | Return a view between two consecutive views, for `t` from 0 to 1. Return `to` for a jump such as a new round. |
-| `distance(a, b, slot)` | 0 | The size of a correction, for `stats()`. |
+| `blend(from, to, t)` | Off | Return a view between two views, for `t` from 0 to 1. The views are usually one tick apart. After a missed snapshot, interpolation blends the nearest snapshots, which can be further apart. Return `to` for a jump such as a new round. |
 | `inputPolicy` | `"last"` | Match the game's [input policy](../ARCHITECTURE.md#how-a-match-runs-today). |
 | `maxAheadMs` | 1000 | The longest look ahead of the latest snapshot. Prediction stops there during a stall. |
 
-`stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display, the `pending` command count and `corrections`, `lastCorrection` and `maxCorrection`. A correction counts when a snapshot moves the displayed view by more than 0.01 `distance` units. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction.
+`stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](../examples/seed-dash/latency.ts) does.
+
+The display runs ahead only while the room steps. When a snapshot has a `phase` other than `playing`, or repeats the previous tick, `view` shows that snapshot as it is.
 
 ### Private views and new matches
 
 The predictor works on the player's view, not on the full state. For a `PrivateGame`, write `predict` for the view. The room can still reject a move because of information the view hides. The display then returns to the room's position when the acknowledgement arrives.
 
-The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Call `reset()` after you leave a room. A snapshot for an earlier tick in the same match changes nothing, and `receive` returns false.
+The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Snapshots arrive in order on one connection, and `connectRoom` drops stale frames, so an earlier tick always means a new match. Call `reset()` after you leave a room.
 
 ### In a generated project
 
@@ -68,7 +69,9 @@ Both hosts add two counters to each snapshot.
 | `tick` | Steps in the current match. A new match starts at 0. |
 | `ack` | The sequence of this connection's latest command that the room handled: applied, replaced by a later command or rejected. 0 before the first command. |
 
-`send` in `simwren/client` and `simwren/rooms` returns the command's sequence on the current connection, from 1, or `false`. A truthy check still works. The single room counts every message on the socket, including invalid ones. A private room uses the `sequence` field of each input and ignores an input from an earlier epoch. A new connection starts again at 1. A client from this version accepts snapshots without the counters and then shows the room's state only.
+`send` in `simwren/client` and `simwren/rooms` returns the command's sequence on the current connection, from 1, or `false`. A truthy check still works. The single room counts every message on the socket, including invalid ones. A private room uses the `sequence` field of each input. It ignores a ping, an input from an earlier epoch and an input whose `sequence` is not newer, so these leave `ack` unchanged. A new connection starts again at 1.
+
+A client from this version accepts snapshots without the counters. Without `tick`, the predictor shows the room's state only. Without `ack`, it interpolates but does not predict, because it cannot tell which commands the room handled. The new `ack` field is a wire change for the private room: a `simwren/rooms` client from an earlier version rejects a snapshot with it. Reload tabs that were open before an upgrade.
 
 ## Measure Seed Dash
 
@@ -82,32 +85,35 @@ Each direction is an ordered link, as TCP is. A late message also holds back the
 | `mobile` | 80 ms | ±40 ms | 1%, +200 ms | 125 ms |
 | `skewed` | 80 ms | ±40 ms | 1%, +200 ms | 127.5 ms, a server clock 2% slower than the client |
 
-The targets for the local bird were set before the comparison. A tile is 24 pixels and one tick of movement.
+The first three targets for the local bird were set before the comparison. The step target came later, to show what interpolation buys. A tile is 24 pixels and one tick of movement.
 
-1. **Response.** 95% of taps show on screen within 50 ms, three frames at 60 Hz.
+1. **Response.** For 95% of taps, the displayed bird takes the tap as its destination within 50 ms, three frames at 60 Hz.
 2. **Position error.** On average per frame, the shown bird stays within a quarter tile of the room's bird at the tick on display.
 3. **Settled position.** Three seconds after the last tap, the display matches the room exactly.
+4. **Step.** In 95% of the frames where the shown bird moves, it moves at most half a tile.
 
-The table shows the result for each player, as `slot 0 / slot 1`. Response counts taps that showed before a later tap replaced them. The rules ignore taps while a round ends. Command delay is the time from a tap to the snapshot that handled it.
+The table shows the result for each player, as `slot 0 / slot 1`. Response counts taps that showed before a later tap replaced them. The rules ignore taps while a round ends. Command delay is the time from a tap to the snapshot that handled it. Shown age is how far the displayed tick runs behind the room's current tick, on average. A negative age runs ahead.
 
-| Profile | Mode | Response p95 | Command delay | Position error mean | Position error p95 | Targets |
-| --- | --- | --- | --- | --- | --- | --- |
-| `lan` | off | 133 / 139 ms | 54 / 53 ms | 0 / 0 | 0 / 0 | Missed |
-| `lan` | smooth | 133 / 139 ms | 54 / 53 ms | 0 / 0 | 0 / 0 | Missed |
-| `lan` | predict | 15 / 16 ms | 54 / 53 ms | 0.05 / 0.05 tile | 0.36 / 0.39 tile | Met |
-| `mobile` | off | 294 / 324 ms | 246 / 223 ms | 0 / 0 | 0 / 0 | Missed |
-| `mobile` | smooth | 342 / 329 ms | 246 / 223 ms | 0 / 0 | 0 / 0 | Missed |
-| `mobile` | predict | 15 / 16 ms | 246 / 223 ms | 0.12 / 0.12 tile | 1 / 1 tile | Met |
-| `skewed` | off | 315 / 320 ms | 225 / 257 ms | 0 / 0 | 0 / 0 | Missed |
-| `skewed` | smooth | 343 / 343 ms | 225 / 257 ms | 0 / 0 | 0 / 0 | Missed |
-| `skewed` | predict | 15 / 16 ms | 225 / 257 ms | 0.14 / 0.11 tile | 1.06 / 0.92 tile | Met |
+Position error compares each frame with the room's state at the tick on display. `off` and `smooth` show only room states, so their error is 0 by construction. They pay with shown age instead. Opponent error measures the other player's bird in the same way.
 
-Under each profile, all three modes end with the same server state, and `simulate` reproduces it from the recorded frames. The `mobile` match ends at tick 495 with scores 4 and 4 after one win for slot 0. The report also lists the largest error, the displayed jump at each snapshot, the number of corrections and how far the display runs ahead of the room.
+| Profile | Mode | Response p95 | Command delay | Shown age | Error mean | Error p95 | Opponent error mean | Step p95 | Targets |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `lan` | off | 133 / 139 ms | 54 / 53 ms | 67 / 67 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
+| `lan` | smooth | 133 / 139 ms | 54 / 53 ms | 131 / 131 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.13 / 0.13 tile | Missed |
+| `lan` | predict | 15 / 16 ms | 54 / 53 ms | -6 / -8 ms | 0.05 / 0.05 tile | 0.36 / 0.39 tile | 0.15 / 0.15 tile | 0.13 / 0.13 tile | Met |
+| `mobile` | off | 294 / 324 ms | 246 / 223 ms | 144 / 144 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
+| `mobile` | smooth | 342 / 329 ms | 246 / 223 ms | 234 / 233 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.14 / 0.14 tile | Missed |
+| `mobile` | predict | 15 / 16 ms | 246 / 223 ms | -78 / -82 ms | 0.14 / 0.11 tile | 1.02 / 0.95 tile | 0.71 / 0.74 tile | 0.15 / 0.16 tile | Met |
+| `skewed` | off | 315 / 320 ms | 225 / 257 ms | 145 / 145 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
+| `skewed` | smooth | 343 / 343 ms | 225 / 257 ms | 237 / 237 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.13 / 0.14 tile | Missed |
+| `skewed` | predict | 15 / 16 ms | 225 / 257 ms | -83 / -81 ms | 0.13 / 0.09 tile | 1.02 / 0.68 tile | 0.64 / 0.66 tile | 0.16 / 0.16 tile | Met |
 
-Prediction keeps the room's command delay. It hides that delay for the local bird. A misprediction lasts about one round trip. Most come from jitter that moves a command into a neighbouring tick, or from the other player's new destination. Errors of 2 to 3 tiles occur near a turn or when the other player wins a round first. Interpolation adds about one tick of delay in exchange for smooth steps.
+The report also lists the largest errors, the jumps when a snapshot arrives and the settled error. Two harness checks sit under `sanity`. Under each profile, all three modes end with the same server state (`sameServerState`), and `simulate` reproduces it from the recorded frames (`replayed`). These checks test the harness, not the display. The `mobile` match ends at tick 495 with scores 4 and 4 after one win for slot 0.
 
-The [prediction tests](../test/predict.test.ts) check the report, a rejected move behind a hidden wall, stale and repeated snapshots, new epochs and matches, interpolation gaps, the look-ahead limit and resend stalls. They also check the acknowledgements from both hosts with real sockets.
+Prediction keeps the room's command delay. It hides that delay for the local bird. A misprediction lasts about one round trip. Most come from jitter that moves a command into a neighbouring tick, or from the other player's new destination. Errors of 2 to 3 tiles occur near a turn or when the other player wins a round first. The other bird runs ahead on its last known destination, so its error is larger: about 0.7 tile on average under `mobile`, and up to 5 tiles when that player turns or a round ends. Interpolation adds about one tick of delay in exchange for smooth steps.
+
+The [prediction tests](../test/predict.test.ts) check the report, a rejected move behind a hidden wall, repeated snapshots, new epochs and matches, paused rooms, interpolation gaps, clock changes, the look-ahead limit and resend stalls. They also check the acknowledgements from both hosts with real sockets.
 
 ## Try it in a browser
 
-Run `npm start` and open the root page on port 3177 in two tabs. Seed Dash predicts by default. The line under the status shows the mode and the measured command delay. Add `#motion=smooth` to the address for interpolation only, or `#motion=off` for the original display. Reload the tab after a change. Scores and the seed always come from the room.
+Run `npm start` and open the root page on port 3177 in two tabs. Seed Dash predicts by default. The line under the status shows the mode and the measured command delay. Add `#motion=smooth` to the address for interpolation only, or `#motion=off` for the original display. Reload the tab after a change. With the system setting for reduced motion, the default keeps prediction but moves birds in whole tiles. Add `#motion=predict` to blend them anyway. Scores and the seed always come from the room.
