@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 240 50" width="1440" height="300" shape-rendering="crispEdges">
+  <title>Simwren</title>
+  <defs>
+    <path id="type" fill-rule="evenodd" d="
+      M1 0h6v2H2v1h4v1h1v4H6v1H0V7h5V5H1V4H0V1h1z
+      M9 0h2v2H9zm0 3h2v6H9z
+      M13 3h8v1h1v5h-2V5h-2v4h-2V5h-1v4h-2z
+      M24 3h2v4h1V5h2v2h1V3h2v5h-1v1h-3V8h-1v1h-2V8h-1z
+      M34 3h2v1h1V3h2v2h-2v1h-1v3h-2z
+      M42 3h5v1h1v3h-5v1h5v1h-6V8h-1V4h1zm1 1v2h3V4z
+      M50 3h6v1h1v5h-2V5h-3v4h-2z"/>
+  </defs>
+  <g transform="translate(6 5) scale(4)" stroke-linejoin="miter">
+    <use xlink:href="#type" y="1" stroke="#21193f" stroke-width="1.5" fill="#21193f"/>
+    <use xlink:href="#type" stroke="#21193f" stroke-width="1.5" fill="#21193f"/>
+    <use xlink:href="#type" y=".75" fill="#bd89be"/>
+    <use xlink:href="#type" fill="#fff5d9"/>
+    <path fill="#ffd26d" d="M9 0h2v2H9z"/>
+  </g>
+</svg>

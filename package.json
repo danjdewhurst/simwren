@@ -55,6 +55,9 @@
     }
   },
   "files": [
+    "docs/agent-guide.md",
+    "docs/assets/simwren.svg",
+    "docs/reference.md",
     "dist/src/game.js",
     "dist/src/game.d.ts",
     "dist/src/server.js",

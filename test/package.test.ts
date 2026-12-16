@@ -27,7 +27,10 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     archive.files.map((file: { path: string }) => file.path).sort(),
     ["LICENSE", "README.md", "package.json", ...manifest.files].sort(),
   );
+  const docs = ["docs/agent-guide.md", "docs/assets/simwren.svg", "docs/reference.md"];
+  for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
+    if (docs.includes(file)) continue;
     if (file.startsWith("templates/starter/")) {
       assert.match(
         file,

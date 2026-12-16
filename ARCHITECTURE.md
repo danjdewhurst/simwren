@@ -69,4 +69,4 @@ Keep one package while the components share a release cycle. Create a directory 
 | Multiple rooms | Separate the wire protocol in `src/network/` from room lifecycle in `src/rooms/` when those concerns need separate tests. |
 | Deployment | Add `deploy/` and `docker/` with the first self-hosted release. |
 
-Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](README.md#agent-workflow) to verify the current build, rules, WebSocket room and bot replay.
+Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](docs/reference.md#agent-workflow) to verify the current build, rules, WebSocket room and bot replay.
