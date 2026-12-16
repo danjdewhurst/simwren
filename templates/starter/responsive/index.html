@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Last Light</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      --night: #101027;
+      --text: #fffbe6;
+      --muted: #cab6eb;
+      --gold: #ffda76;
+      --gap: clamp(.75rem, 3svh, 1.5rem);
+    }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      display: grid;
+      place-items: center;
+      background: var(--night);
+      color: var(--text);
+      font: 600 clamp(1rem, 2.6vw, 1.35rem)/1.35 system-ui, sans-serif;
+    }
+    main { width: min(42rem, 92vw); padding: var(--gap) 0; text-align: center; }
+    h1 { margin: 0; font: bold italic clamp(3rem, min(12vw, 12svh), 5rem)/1.15 Georgia, serif; }
+    p { margin: 0; }
+    #rules, #count { color: var(--muted); }
+    #scores, #controls { display: flex; align-items: center; gap: var(--gap); }
+    #scores { margin: var(--gap) 5%; gap: 2em; font-size: clamp(.81rem, 3vw, 1.25rem); }
+    .player { display: flex; align-items: center; gap: .5em; flex: 1; }
+    .player:last-child { flex-direction: row-reverse; }
+    .player::before { content: ""; width: .85em; height: .85em; border-radius: 50%; background: #ff8785; }
+    .player:last-child::before { background: #93f8be; }
+    .player strong { margin-left: auto; font-size: 1.3em; }
+    .player:last-child strong { margin: 0 auto 0 0; }
+    #scores > span { color: var(--muted); }
+    #board {
+      background: #201d43;
+      border: 2px solid #aa88ff;
+      border-radius: 1.4rem;
+      box-shadow: 0 0 1rem #9270ff40;
+      padding: .5rem 0 1rem;
+    }
+    canvas { display: block; width: 100%; height: auto; }
+    #status { margin: var(--gap) 0; font-size: clamp(1.15rem, 4vw, 2rem); font-weight: 800; }
+    button {
+      flex: 1;
+      min-height: 48px;
+      padding: .65em .25em;
+      background: var(--gold);
+      color: var(--night);
+      border: none;
+      border-radius: 1rem;
+      font: inherit;
+      font-size: clamp(1.25rem, 4vw, 1.85rem);
+      font-weight: 800;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:enabled:hover { background: #ffe69e; }
+    button:enabled:active { transform: translateY(2px); }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    button:disabled { background: #393756; color: #cecbe1; cursor: default; }
+    @media (max-height: 530px), (min-width: 540px) and (max-height: 620px) {
+      :root { --gap: .5rem; }
+      h1 { font-size: 1.75rem; }
+      body, #status { font-size: 1rem; }
+      #board { padding: 0 0 .25rem; }
+      canvas { width: min(100%, 110svh); margin: auto; }
+      button { padding: .25rem; font-size: 1.25rem; }
+    }
+    @media (max-width: 710px) {
+      #scores { margin-inline: 0; gap: 2vw; font-size: clamp(.75rem, 3.65vw, 1rem); }
+      .player { gap: 1vw; }
+    }
+    @media (max-width: 380px) {
+      .player::before { display: none; }
+    }
+  </style>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Last Light</h1>
+    <p id="rules">Take 1 or 2 lights. Take the last to win.</p>
+    <div id="scores" role="group" aria-label="Match score">
+      <div class="player"><span id="first">Player 1</span> <strong id="score1">0</strong></div>
+      <span>Score</span>
+      <div class="player"><span id="second">Player 2</span> <strong id="score2">0</strong></div>
+    </div>
+    <div id="board">
+      <canvas width="1440" height="360" aria-hidden="true"></canvas>
+      <p id="count"></p>
+    </div>
+    <p id="status" role="status">Joining…</p>
+    <div id="controls">
+      <button id="one" aria-keyshortcuts="1" disabled>Take 1</button>
+      <button id="two" aria-keyshortcuts="2" disabled>Take 2</button>
+      <button id="restart" hidden>Play again</button>
+    </div>
+  </main>
+</body>
+</html>

@@ -101,6 +101,8 @@
     "templates/starter/game.ts",
     "templates/starter/index.html",
     "templates/starter/package.json",
+    "templates/starter/responsive/client.ts",
+    "templates/starter/responsive/index.html",
     "templates/starter/simwren.ts",
     "templates/starter/tsconfig.json"
   ],

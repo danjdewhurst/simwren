@@ -29,7 +29,7 @@ function workspace(t: TestContext) {
 test("create needs one new directory and never follows or replaces an existing entry", t => {
   const root = workspace(t);
   const help = command(["create", "--help"]).help;
-  assert.match(help, /^create DIRECTORY/);
+  assert.match(help, /^create DIRECTORY .*--layout responsive/);
   assert(command(["--help"]).help.includes(help));
   command(["create"], 2);
   command(["create", root, "extra"], 2);
@@ -73,19 +73,7 @@ test("create cleans up a partial write and permits a retry", t => {
   assert.equal(command(args).directory, realpathSync(directory));
 });
 
-test("a fresh starter builds, runs, records, replays and creates another game offline", async t => {
-  const root = workspace(t);
-  const cwd = join(root, "first game");
-  command(["create", cwd]);
-  const read = (file: string) => readFileSync(join(cwd, file), "utf8");
-  const ignores = read(".gitignore").split("\n");
-  assert(ignores.includes("/.screenshots/"));
-  assert(ignores.includes("/first.[pP][nN][gG]"));
-  assert(!ignores.includes("*.png"));
-  const manifest = JSON.parse(read("package.json"));
-  assert.equal(manifest.type, "module");
-  assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));
-  assert.equal(realpathSync(manifest.dependencies.simwren.slice("file:".length)), realpathSync("."));
+function buildStarter(cwd: string) {
   const options = { cwd, encoding: "utf8", timeout: 30000 } as const;
   // Use npm ci's local tools even when the registry cache is empty.
   const cli = process.env.npm_execpath;
@@ -105,6 +93,54 @@ test("a fresh starter builds, runs, records, replays and creates another game of
     options,
   );
   execFileSync(join(cwd, "node_modules/.bin/tsc"), [], options);
+  return options;
+}
+
+test("create validates the layout before it writes and changes only the browser files", t => {
+  const root = workspace(t);
+  const cwd = join(root, "responsive");
+  for (const flags of [
+    ["--layout"],
+    ["--layout", "../starter"],
+    ["--layout=responsive", "--layout=responsive"],
+  ]) {
+    command(["create", cwd, ...flags], 2);
+    assert(!existsSync(cwd));
+  }
+
+  const minimal = join(root, "minimal");
+  command(["create", minimal]);
+  command(["create", cwd, "--layout", "responsive"]);
+  assert.deepEqual(readdirSync(cwd).sort(), readdirSync(minimal).sort());
+  for (const name of readdirSync(cwd)) {
+    const source =
+      name === "index.html" || name === "client.ts"
+        ? join("templates/starter/responsive", name)
+        : join(minimal, name);
+    assert.deepEqual(readFileSync(join(cwd, name)), readFileSync(source), name);
+  }
+  assert.doesNotMatch(readFileSync(join(minimal, "index.html"), "utf8"), /<canvas/);
+  const options = buildStarter(cwd);
+  const cli = join(cwd, "node_modules/.bin/simwren");
+  const run = (...args: string[]) => JSON.parse(execFileSync(cli, [...args, "--json"], options));
+  assert.deepEqual(run("playtest", "--record", "match.json").report, { winner: 0 });
+  assert.equal(run("replay", "match.json").ticks, 7);
+});
+
+test("a fresh starter builds, runs, records, replays and creates another game offline", async t => {
+  const root = workspace(t);
+  const cwd = join(root, "first game");
+  command(["create", cwd]);
+  const read = (file: string) => readFileSync(join(cwd, file), "utf8");
+  const ignores = read(".gitignore").split("\n");
+  assert(ignores.includes("/.screenshots/"));
+  assert(ignores.includes("/first.[pP][nN][gG]"));
+  assert(!ignores.includes("*.png"));
+  const manifest = JSON.parse(read("package.json"));
+  assert.equal(manifest.type, "module");
+  assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));
+  assert.equal(realpathSync(manifest.dependencies.simwren.slice("file:".length)), realpathSync("."));
+  const options = buildStarter(cwd);
   assert.match(read("dist/client.js"), /from "simwren\/client"/);
   assert.doesNotMatch(read("dist/client.js"), /game\.js/);
   assert.match(read("index.html"), /"simwren\/client":\s*"\/simwren-client\.js"/);

@@ -112,9 +112,51 @@ async function tideCall(a: Page, b: Page) {
   await a.waitForSelector("#hand button:disabled");
 }
 
-async function lastLight(a: Page, b: Page) {
-  await a.getByText(/Player 1 · Your turn/).waitFor();
-  await b.getByText(/Player 2 · Rival/).waitFor();
+async function checkBoard(page: Page, finished: boolean) {
+  assert.deepEqual(await page.locator("#scores strong").allTextContents(), [finished ? "1" : "0", "0"]);
+  const lit = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext("2d");
+    return context?.getImageData(0, 0, canvas.width, canvas.height).data.some(value => value > 0);
+  });
+  assert.equal(lit, !finished);
+}
+
+async function lastLight(a: Page, b: Page, responsive: boolean) {
+  await a.locator("#status").filter({ hasText: "Your turn" }).waitFor();
+  await b.locator("#status").filter({ hasText: "Rival" }).waitFor();
+  if (responsive) {
+    await a.getByText("Player 1 (you)").waitFor();
+    await b.getByText("Player 2 (you)").waitFor();
+    assert(await b.locator("#one").isDisabled());
+    for (const page of [a, b]) await checkBoard(page, false);
+    for (const [width, height] of [
+      [320, 568],
+      [568, 320],
+      [390, 844],
+    ] as const) {
+      await b.setViewportSize({ width, height });
+      assert(
+        await b.evaluate(
+          () =>
+            document.documentElement.scrollWidth <= innerWidth &&
+            document.documentElement.scrollHeight <= innerHeight,
+        ),
+      );
+      const labels = await b
+        .locator(".player span")
+        .evaluateAll(nodes => nodes.map(node => node.clientHeight));
+      assert.equal(labels[0], labels[1], "Both player labels should fit on one line");
+      const controls = await b.locator("#controls button:visible").all();
+      assert.equal(controls.length, 2);
+      for (const control of controls) {
+        const box = await control.boundingBox();
+        assert(box && box.width >= 44 && box.height >= 44);
+      }
+    }
+  } else {
+    await a.getByText(/Player 1 · Your turn/).waitFor();
+    await b.getByText(/Player 2 · Rival/).waitFor();
+  }
   for (let remaining = 11; remaining > 0; ) {
     if (remaining % 3 === 2) {
       await a.keyboard.press("2");
@@ -131,19 +173,24 @@ async function lastLight(a: Page, b: Page) {
   }
   await a.getByText(/You won/).waitFor();
   await b.getByText(/Your rival won/).waitFor();
+  if (responsive) for (const page of [a, b]) await checkBoard(page, true);
   await b.locator("#restart").tap();
-  for (const page of [a, b]) await page.getByText("11 lights left").waitFor();
+  for (const page of [a, b]) {
+    await page.getByText("11 lights left").waitFor();
+    if (responsive) await checkBoard(page, false);
+  }
   await b.close();
   await a.getByText(/Open a second tab/).waitFor();
   assert(await a.locator("#one").isDisabled());
 }
 
-async function starter(browser: Browser) {
+async function starter(browser: Browser, layout: "minimal" | "responsive") {
   const root = mkdtempSync(join(tmpdir(), "simwren browser "));
   const cwd = join(root, "new game");
   const flags = { encoding: "utf8", timeout: 45000 } as const;
   try {
-    execFileSync(process.execPath, ["dist/src/cli/bin.js", "create", cwd, "--json"], flags);
+    const args = layout === "responsive" ? ["--layout", "responsive"] : [];
+    execFileSync(process.execPath, ["dist/src/cli/bin.js", "create", cwd, ...args, "--json"], flags);
     const npm = process.env.npm_execpath;
     execFileSync(
       npm ? process.execPath : "npm",
@@ -192,7 +239,9 @@ async function starter(browser: Browser) {
       "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
       "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
-    await smoke(browser, host, lastLight);
+    await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
+    if (layout === "responsive") return;
+
     // A slow first draw must win over the blank page and subsequent fast ticks.
     const html = join(cwd, "index.html");
     const bare =
@@ -286,7 +335,8 @@ async function starter(browser: Browser) {
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 try {
-  await starter(browser);
+  await starter(browser, "minimal");
+  await starter(browser, "responsive");
   console.log("Last Light and private screenshot checks passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
