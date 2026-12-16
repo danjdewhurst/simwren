@@ -47,12 +47,18 @@ try {
   await both("choice0", "Set: east");
   await both("choice1", "Set: north");
   await both("score", "0");
-  await a.getByTestId("north").focus();
+  const north = a.getByTestId("north");
+  await north.evaluate(button => {
+    let clicks = 0;
+    button.addEventListener("click", () => { button.dataset.clicks = String(++clicks); });
+  });
+  await north.focus();
   await a.keyboard.down("Enter");
   await b.getByTestId("east").tap();
   await both("score", "1");
   await a.keyboard.down("Enter");
   await a.keyboard.up("Enter");
+  assert.equal(await north.getAttribute("data-clicks"), "1");
   await b.getByTestId("west").tap();
   await both("choice1", "Set: west ✓");
   await both("choice0", "Set: —");
