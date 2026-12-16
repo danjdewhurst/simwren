@@ -105,7 +105,7 @@ export async function devTools(browser: Browser, screenshots?: string) {
       assert.equal(await pill.getAttribute("aria-expanded"), "true");
       const panel = a.locator("[data-simwren-dev] .panel");
       await panel.getByText("Simulation · server").waitFor();
-      await panel.getByText("Browser frames · this tab").waitFor();
+      await panel.getByText("Browser frames · last 240").waitFor();
       await panel
         .locator("dd")
         .filter({ hasText: /^\d+\.\d+ ms at tick \d+$/ })
@@ -113,7 +113,39 @@ export async function devTools(browser: Browser, screenshots?: string) {
       const frames = await panel.locator("dt:text('Frames timed') + dd").innerText();
       assert(Number(frames) > 0, frames);
       assert.equal(await a.locator("#one").isEnabled(), true);
+      // The panel follows the pill, has a stable name and closes on Escape with focus on the pill.
+      assert.equal(await pill.getAttribute("aria-controls"), "simwren-dev-panel");
+      assert.equal(await pill.getAttribute("aria-label"), "Sim and frame times");
+      assert.match((await a.locator("#simwren-dev-pill-description").textContent()) ?? "", /^Simulation /);
       await shoot(a, "after-overlay.png");
+      const focused = () =>
+        a.evaluate(
+          () => document.querySelector("[data-simwren-dev]")?.shadowRoot?.activeElement?.className ?? "",
+        );
+      await pill.focus();
+      await a.keyboard.press("Tab");
+      assert.equal(await focused(), "hide");
+      await a.keyboard.press("Tab");
+      assert.equal(await focused(), "reset");
+      await a.keyboard.press("Escape");
+      assert.equal(await panel.isHidden(), true);
+      assert.equal(await focused(), "pill");
+      // Hide the overlay. The choice lasts for this tab across reloads.
+      await a.locator("[data-simwren-dev] button.hide").click();
+      const show = a.locator("[data-simwren-dev] button.show");
+      await show.waitFor();
+      assert.equal(await pill.isHidden(), true);
+      await a.reload();
+      await show.waitFor();
+      assert.equal(await pill.isHidden(), true);
+      if (screenshots) {
+        await a.setViewportSize({ width: 390, height: 844 });
+        await shoot(a, "after-overlay-phone.png");
+        await a.setViewportSize({ width: 1280, height: 720 });
+      }
+      await show.click();
+      await pill.waitFor();
+      assert.equal(await b.locator("[data-simwren-dev] button.pill").isVisible(), true);
 
       // A compile error names the file and keeps the page. A fix reloads it.
       const client = read("client.ts");
@@ -127,7 +159,13 @@ export async function devTools(browser: Browser, screenshots?: string) {
         /Build failed[\s\S]*TS2322[\s\S]*last successful build keeps running/,
       );
       assert.equal(await a.locator("h1").innerText(), "Last Light");
+      const height = await banner.evaluate(node => node.getBoundingClientRect().height);
+      assert(height <= 720 * 0.4 + 1, String(height));
       await shoot(a, "after-build-error.png");
+      // The details collapse, so the banner does not cover the game controls.
+      await banner.getByRole("button", { name: "Hide details" }).click();
+      await banner.getByRole("button", { name: "Show details" }).waitFor();
+      assert.equal(await banner.getByText("last successful build keeps running").isHidden(), true);
       const reloaded = a.waitForEvent("load");
       write("index.html", index.replace("<h1>Last Light</h1>", "<h1>Last Light, edited</h1>"));
       write("client.ts", client);
@@ -156,6 +194,7 @@ export async function devTools(browser: Browser, screenshots?: string) {
 
       const debug = await open();
       await debug.goto(url + "simwren-dev/debugger");
+      await debug.getByText(/^Build \d+ runs\.$/).waitFor();
       await debug.locator("input[type=file]").setInputFiles(fixture);
       await debug.getByText("seed-dash · rules 1 · 51 ticks").waitFor();
       await debug.getByText("Tick 0 is the initial state").waitFor();
@@ -178,10 +217,34 @@ export async function devTools(browser: Browser, screenshots?: string) {
         ),
       );
       assert(await debug.locator(".line.changed").count());
+      assert.match(await field.innerText(), /^≠/);
+      assert.match(await debug.locator(".changes").innerText(), /^Changed: .*\$\.tick/);
       await shoot(debug, "after-debugger.png");
       await debug.getByRole("button", { name: "Next tick" }).click();
       await debug.getByText(`Recorded state after tick ${cli.tick + 1}`).waitFor();
       assert.equal(await debug.locator(".line.diverged").count(), 0);
+
+      // A button with nothing to do keeps focus instead of dropping it to the page.
+      const last = debug.getByRole("button", { name: "Next tick" });
+      await debug.getByLabel("Tick number").fill("51");
+      await debug.getByLabel("Tick number").press("Enter");
+      await debug.getByText("Tick 51 of 51").waitFor();
+      await last.focus();
+      await last.press("Enter");
+      assert.equal(await last.getAttribute("aria-disabled"), "true");
+      assert.equal(
+        await debug.evaluate(() => document.activeElement?.getAttribute("aria-label")),
+        "Next tick",
+      );
+      await debug.getByText("Tick 51 of 51").waitFor();
+
+      // A new build marks the replay result stale.
+      const generation = Number(/Build (\d+) runs/.exec(await debug.locator(".build").innerText())?.[1]);
+      write("game.ts", `${regression}\n// edited\n`);
+      await debug.getByText(`Build ${generation + 1} runs.`).waitFor();
+      await debug
+        .getByText(`Stale: build ${generation + 1} replaced the rules after this replay. Replay again.`)
+        .waitFor();
     } finally {
       child.kill("SIGTERM");
       await exited;

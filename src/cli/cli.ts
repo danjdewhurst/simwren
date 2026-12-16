@@ -10,6 +10,8 @@ export interface Command {
   argument?: string;
   /** Each option takes one non-empty value. */
   options?: readonly string[];
+  /** Each flag takes no value. A given flag appears in `options` with the value "true". */
+  flags?: readonly string[];
   run: (args: {
     argument: string;
     options: ReadonlyMap<string, string>;
@@ -50,6 +52,11 @@ function dispatch(
     if (token.startsWith("-")) {
       const separator = token.indexOf("=");
       const key = token.slice(2, separator < 0 ? undefined : separator);
+      if (token.startsWith("--") && separator < 0 && command.flags?.includes(key)) {
+        if (options.has(key)) return usage(`Specify --${key} only once.`);
+        options.set(key, "true");
+        continue;
+      }
       if (!token.startsWith("--") || !command.options?.includes(key)) {
         return usage(`Unknown option for ${name}.`);
       }

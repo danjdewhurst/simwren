@@ -3,82 +3,20 @@ import { writeMedia } from "../examples/assets/media.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, cpSync, mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { createServer, get } from "node:http";
-import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { acceptsHost } from "../src/server.ts";
 import { startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
-import type { createDevTools } from "../src/devtools/server.ts";
+import type { DevStatus } from "../src/devtools/model.ts";
 
-const config = {
-  compilerOptions: {
-    target: "ES2023",
-    module: "NodeNext",
-    types: ["node"],
-    strict: true,
-    rewriteRelativeImportExtensions: true,
-    outDir: "dist",
-  },
-};
-const html = `<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
-<script type="module" src="/client.js"></script>`;
-const client = `import { connect } from "simwren/client";
-connect<string, number>(snapshot => document.body.textContent = snapshot.state, () => {});`;
-const game = readFileSync("test/consumer/game.ts", "utf8");
-const entry = 'console.log("project loaded");\n' + readFileSync("test/consumer/simwren.ts", "utf8");
-
-function fixture(t: TestContext) {
-  const cwd = mkdtempSync(join(tmpdir(), "simwren dev "));
-  t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const file = (name: string) => join(cwd, name);
-  const write = (name: string, text: string) => writeFileSync(file(name), text);
-
-  // Install only files from the package allowlist, with offline links to npm ci dependencies.
-  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-  const sdk = file("node_modules/simwren");
-  for (const path of ["package.json", ...manifest.files]) cpSync(path, join(sdk, path), { recursive: true });
-  mkdirSync(file("node_modules/@types"));
-  for (const name of ["typescript", ...Object.keys(manifest.dependencies)]) {
-    symlinkSync(resolve("node_modules", name), file("node_modules/" + name), "junction");
-  }
-  const bin = join(sdk, manifest.bin.simwren);
-  write("package.json", '{"type":"module","private":true}');
-  write("tsconfig.json", JSON.stringify(config));
-  write("simwren.ts", entry);
-  write("game.ts", game);
-  write("client.ts", client);
-  write("index.html", html);
-
-  function run(args: string[], status = 0) {
-    const child = spawnSync(process.execPath, [bin, ...args, "--json"], {
-      cwd,
-      encoding: "utf8",
-      timeout: 15000,
-    });
-    assert.ifError(child.error);
-    assert.equal(child.status, status, child.stderr);
-    const result = JSON.parse(child.stdout);
-    assert.equal(result.ok, status === 0);
-    if (status) assert(result.nextStep && child.stderr.includes(result.nextStep));
-    return { result, stderr: child.stderr };
-  }
-  return { cwd, file, write, bin, run };
-}
+import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
+import { assertNoDevRoutes, overlayTag } from "./dev-routes.ts";
+import { devEvents } from "./dev-events.ts";
 
 test("check uses strict TypeScript, bounded bots and replay before it reports success", t => {
   const { run, write } = fixture(t);
@@ -206,8 +144,12 @@ test("dev serves four assets and a private room and releases its port on shutdow
     assert.doesNotMatch(predict, /node:|^import /m);
     assert.doesNotMatch(ui, /node:|^import /m);
     assert.doesNotMatch(connection, /node:|^import /m);
+    const page = await fetch("http://" + host + "/", options);
+    assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
+    const text = await page.text();
+    assert(text.startsWith(html));
+    assert.match(text.slice(html.length), overlayTag(1));
     for (const [path, type, body] of [
-      ["/", "text/html", html + '<script type="module" src="/simwren-dev/overlay.js"></script>'],
       ["/client.js", "text/javascript", scripts],
       ["/simwren-client.js", "text/javascript", connection],
       ["/simwren-ui.js", "text/javascript", ui],
@@ -299,14 +241,21 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
         stderr,
       );
       const base = "http://127.0.0.1:" + port;
-      // Only dev serves developer routes. Private rooms match the deployed host.
-      const page = await (await fetch(base + "/")).text();
-      assert.equal(page.includes("/simwren-dev/"), command === "dev");
-      for (const path of ["status", "events", "overlay.js", "debugger", "debugger.js"]) {
-        const response = await fetch(base + "/simwren-dev/" + path);
-        assert.equal(response.status, command === "dev" ? 200 : 404, path);
-        await response.body?.cancel();
-      }
+      // Only dev serves developer routes. Private rooms answer them like any unknown path.
+      if (command === "dev") {
+        assert.match(await (await fetch(base + "/")).text(), overlayTag(1));
+        for (const path of [
+          "status",
+          "debugger",
+          "devtools/overlay.js",
+          "devtools/model.js",
+          "testing/trace.js",
+        ]) {
+          const response = await fetch(base + "/simwren-dev/" + path);
+          assert.equal(response.status, 200, path);
+          await response.body?.cancel();
+        }
+      } else await assertNoDevRoutes(base);
       const loader = await fetch(base + "/simwren-assets.js");
       assert.equal(loader.headers.get("content-type"), "text/javascript; charset=utf-8");
       const source = readFileSync(file("node_modules/simwren/dist/src/client/assets.js"), "utf8");
@@ -535,52 +484,56 @@ game.step = (state, inputs) => {
 };
 `;
 
-type Status = ReturnType<ReturnType<typeof createDevTools>["status"]>;
-type Events = { status: Status; simulation: Status["simulation"] };
+type Status = DevStatus;
 
-/** Read server-sent events from a dev host until one of a kind matches. */
-function eventStream(url: string, signal: AbortSignal) {
-  const events: { event: string; data: unknown }[] = [];
-  const waiting = new Set<() => void>();
-  const ready = fetch(url, { signal }).then(async response => {
-    assert.equal(response.headers.get("content-type"), "text/event-stream; charset=utf-8");
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for await (const chunk of response.body as AsyncIterable<Uint8Array>) {
-      buffer += decoder.decode(chunk, { stream: true });
-      for (let end = buffer.indexOf("\n\n"); end >= 0; end = buffer.indexOf("\n\n")) {
-        const block = buffer.slice(0, end);
-        buffer = buffer.slice(end + 2);
-        const event = /^event: (.*)$/m.exec(block)?.[1] ?? "message";
-        const data: unknown = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "null");
-        events.push({ event, data });
-        for (const wake of waiting) wake();
-      }
-    }
+/** Start `simwren dev` in a fixture. Wait for readiness and connect to its events. */
+async function startDev(t: TestContext, cwd: string, bin: string, flags: string[] = []) {
+  const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json", ...flags], { cwd });
+  const exited = once(child, "close");
+  t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+  let stderr = "";
+  const listeners = new Set<() => void>();
+  child.stderr.on("data", chunk => {
+    stderr += chunk;
+    for (const listener of listeners) listener();
   });
-  ready.catch(() => {});
-  return async function until<K extends keyof Events>(
-    kind: K,
-    match: (data: Events[K]) => boolean = () => true,
-  ): Promise<Events[K]> {
-    for (let seen = 0; ; ) {
-      const found = events.slice(seen).find(e => e.event === kind && match(e.data as Events[K]));
-      if (found) return found.data as Events[K];
-      seen = events.length;
+  const lines = createInterface({ input: child.stdout });
+  const [line] = await Promise.race([
+    once(lines, "line", { signal: t.signal }),
+    exited.then(() => assert.fail(stderr)),
+  ]);
+  const { port, ...ready } = JSON.parse(line);
+  assert.deepEqual(ready, { ok: true, ready: true });
+  const events = devEvents(`ws://127.0.0.1:${port}/simwren-dev/events`);
+  t.after(() => events.socket.terminate());
+  /** Wait until stderr matches. Pipe data can arrive a little after the event that caused it. */
+  async function waitForStderr(pattern: RegExp) {
+    while (!pattern.test(stderr)) {
       await new Promise<void>((resolve, reject) => {
         const wake = () => {
-          waiting.delete(wake);
+          listeners.delete(wake);
           resolve();
         };
-        waiting.add(wake);
-        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+        listeners.add(wake);
+        exited.then(() => reject(new Error(`dev exited before ${pattern}: ${stderr}`)));
       });
     }
+    return stderr;
+  }
+  return {
+    child,
+    exited,
+    port: port as number,
+    until: (match: (status: Status) => boolean = () => true) => events.until<Status>("status", match),
+    simulation: (match: (data: Status["simulation"]) => boolean) =>
+      events.until<Status["simulation"]>("simulation", match),
+    waitForStderr,
+    stderr: () => stderr,
   };
 }
 
 test("dev reloads saved edits, reports a compile error by file and debugs the tick 12 regression", {
-  timeout: 30000,
+  timeout: 60000,
 }, async t => {
   const { cwd, file, bin, run, write } = fixture(t);
   const baseline = readFileSync("test/fixtures/seed-dash.json", "utf8");
@@ -596,58 +549,59 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
   assert.equal(run(["playtest", "--record", trace]).result.ticks, 51);
   assert.deepEqual(JSON.parse(readFileSync(trace, "utf8")), JSON.parse(baseline));
 
-  const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json"], { cwd });
-  const exited = once(child, "close");
-  t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+  const { child, exited, port, until, simulation, waitForStderr } = await startDev(t, cwd, bin);
   const clients: WebSocket[] = [];
   const options = { signal: t.signal };
-  let stderr = "";
-  child.stderr.on("data", chunk => {
-    stderr += chunk;
-  });
   try {
-    const lines = createInterface({ input: child.stdout });
-    const [line] = await Promise.race([once(lines, "line", options), exited.then(() => assert.fail(stderr))]);
-    const { port, ...ready } = JSON.parse(line);
-    assert.deepEqual(ready, { ok: true, ready: true });
-    const base = "http://127.0.0.1:" + port;
-    const dev = base + "/simwren-dev/";
-    const until = eventStream(dev + "events", t.signal);
-    assert.deepEqual((await until("status")).build, { ok: true });
+    const base = `http://127.0.0.1:${port}`;
+    const dev = `${base}/simwren-dev/`;
+    const first = await until();
+    assert.deepEqual(first.build, { ok: true });
+    assert.equal(first.attempt, 1);
+    assert.equal(first.building, false);
 
     // The page loads the overlay after the game. Other routes keep their bytes.
-    const page = await (await fetch(base + "/")).text();
-    assert.equal(page, html + '<script type="module" src="/simwren-dev/overlay.js"></script>');
-    for (const [path, name, type] of [
-      ["overlay.js", "overlay.js", "text/javascript"],
-      ["debugger.js", "debugger.js", "text/javascript"],
+    const page = await (await fetch(`${base}/`)).text();
+    assert.equal(
+      page,
+      `${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${first.boot}" data-simwren-generation="1"></script>`,
+    );
+    for (const path of [
+      "devtools/overlay.js",
+      "devtools/debugger.js",
+      "devtools/model.js",
+      "testing/trace.js",
     ]) {
       const response = await fetch(dev + path);
-      assert.equal(response.headers.get("content-type"), type + "; charset=utf-8");
+      assert.equal(response.headers.get("content-type"), "text/javascript; charset=utf-8");
       assert.equal(
         await response.text(),
-        readFileSync(file("node_modules/simwren/dist/src/devtools/" + name), "utf8"),
+        readFileSync(file(`node_modules/simwren/dist/src/${path}`), "utf8"),
       );
     }
-    const shell = await fetch(dev + "debugger");
+    const shell = await fetch(`${dev}debugger`);
     assert.match(shell.headers.get("content-security-policy") ?? "", /default-src 'none'/);
-    assert.match(await shell.text(), /src="\/simwren-dev\/debugger\.js"/);
+    assert.match(await shell.text(), /src="\/simwren-dev\/devtools\/debugger\.js"/);
 
     // Simulation timing comes from the room on the server.
-    const first = new WebSocket("ws://127.0.0.1:" + port + "/play");
-    clients.push(first);
-    await once(first, "message", options);
-    const timed = await until("simulation", data => data.steps >= 3);
+    const player = new WebSocket(`ws://127.0.0.1:${port}/play`);
+    clients.push(player);
+    await once(player, "message", options);
+    const timed = await simulation(data => data.steps >= 3);
     assert(timed.meanMs >= 0 && timed.maxMs >= timed.meanMs);
     assert(timed.slowest.length > 0 && timed.slowest.length <= 5);
     assert(timed.intervalMs > 50, JSON.stringify(timed));
 
     // A compile error names the file and position. The previous room keeps running.
-    const closed = once(first, "close", options);
+    const closed = once(player, "close", options);
     write("game.ts", `${seedDash}\nexport const broken: number = "seed";\n`);
     const errorLine = seedDash.split("\n").length + 1;
-    const failed = await until("status", data => !data.build.ok);
+    const building = await until(data => data.building);
+    assert.equal(building.attempt, 2);
+    assert.deepEqual(building.changed, ["game.ts"]);
+    const failed = await until(data => !data.building);
     assert.equal(failed.generation, 1);
+    assert.equal(failed.attempt, 2);
     assert(!failed.build.ok);
     assert.deepEqual(
       { ...failed.build, message: failed.build.message?.slice(0, 7) },
@@ -662,31 +616,44 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
         message: "TS2322:",
       },
     );
-    assert.match(stderr, new RegExp(`game\\.ts\\(${errorLine},14\\): error TS2322`));
+    const stderr = await waitForStderr(new RegExp(`game\\.ts\\(${errorLine},14\\): error TS2322`));
     assert.doesNotMatch(stderr, /TSFILE|simwren\/dist\/src\/game\.d\.ts/);
-    const status = await (await fetch(dev + "status")).json();
+    const status = await (await fetch(`${dev}status`)).json();
     assert.equal(status.generation, 1);
     assert.equal(status.build.file, "game.ts");
-    assert.equal(first.readyState, WebSocket.OPEN);
+    assert.equal(player.readyState, WebSocket.OPEN);
 
     // The next successful build recovers without a restart and closes the old room for reload.
     write("game.ts", regression);
-    const reloaded = await until("status", data => data.generation === 2);
+    const reloaded = await until(data => data.generation === 2);
     assert.deepEqual(reloaded.build, { ok: true });
+    assert.equal(reloaded.building, false);
+    assert.equal(reloaded.boot, first.boot);
     assert.equal((await closed)[0], 1012);
-    assert.match(stderr, /Reloaded build 2\./);
-    const second = new WebSocket("ws://127.0.0.1:" + port + "/play");
+    await waitForStderr(/Reloaded build 2\./);
+    assert.match(await (await fetch(`${base}/`)).text(), /data-simwren-generation="2"/);
+    const second = new WebSocket(`ws://127.0.0.1:${port}/play`);
     clients.push(second);
     const [raw] = await once(second, "message", options);
     assert.equal(JSON.parse(raw.toString()).slot, 0);
 
     // The debugger reports the same divergence and tick as the CLI in the same directory.
     const json = { "Content-Type": "application/json" };
-    const opened = await fetch(dev + "trace", { method: "POST", headers: json, body: baseline });
-    assert.deepEqual(await opened.json(), { ok: true, gameId: "seed-dash", rulesRevision: "1", ticks: 51 });
-    const replayed = await (
-      await fetch(dev + "replay", { method: "POST", headers: json, body: "{}" })
+    const opened = await (
+      await fetch(`${dev}trace`, { method: "POST", headers: json, body: baseline })
     ).json();
+    assert.deepEqual(opened, {
+      ok: true,
+      trace: opened.trace,
+      gameId: "seed-dash",
+      rulesRevision: "1",
+      ticks: 51,
+    });
+    const body = JSON.stringify({ trace: opened.trace });
+    const { ran, ...replayed } = await (
+      await fetch(`${dev}replay`, { method: "POST", headers: json, body })
+    ).json();
+    assert.deepEqual(ran, { generation: 2, buildOk: true });
     const cli = run(["replay", trace], 1).result;
     assert.deepEqual(replayed, cli);
     assert.equal(replayed.code, "divergence");
@@ -694,21 +661,27 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.equal(replayed.path, "$.birds[0].score");
     assert.equal(replayed.expected, 1);
     assert.equal(replayed.actual, 2);
-    const { changes, ...inspected } = await (await fetch(dev + "tick?n=12")).json();
+    const { changes, ...inspected } = await (await fetch(`${dev}tick?trace=${opened.trace}&n=12`)).json();
     assert.deepEqual(inspected, run(["inspect", trace, "--tick", "12"]).result);
     assert.deepEqual(changes, ["$.birds[0].y", "$.birds[1].y", "$.tick"]);
-    const start = await (await fetch(dev + "tick?n=0")).json();
+    const start = await (await fetch(`${dev}tick?trace=${opened.trace}&n=0`)).json();
     assert.deepEqual(start.changes, []);
     assert.equal(start.inputs, null);
 
-    // A project that fails to import keeps the last room and reports a game failure.
+    // A project that fails to import keeps the last room. stderr names the error, the page does not.
     write("simwren.ts", `throw new Error("private detail");\n${seedDashProject}`);
-    const broken = await until("status", data => !data.build.ok && data.build.code === "game");
+    const broken = await until(data => !data.building && !data.build.ok);
+    assert.equal(broken.build.code, "game");
     assert.equal(broken.generation, 2);
     assert.doesNotMatch(JSON.stringify(broken), /private detail/);
+    assert.match(broken.build.nextStep ?? "", /last successful build keeps running/);
+    await waitForStderr(/Error: private detail\nat \.\/simwren\.ts:1:7/);
+    // The replay uses the last successful build and says so.
+    const during = await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
+    assert.deepEqual(during.ran, { generation: 2, buildOk: false });
     write("simwren.ts", seedDashProject.replace('rulesRevision: "1"', 'rulesRevision: "2"'));
-    await until("status", data => data.generation === 3);
-    const fixed = await (await fetch(dev + "replay", { method: "POST", headers: json, body: "{}" })).json();
+    await until(data => data.generation === 3);
+    const fixed = await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
     assert.equal(fixed.rulesRevision, "2");
     assert.equal(fixed.tick, 12);
 
@@ -725,16 +698,83 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
   }
 });
 
+test("dev rebuilds for build inputs only, including nested helpers, renames and new directories", {
+  timeout: 60000,
+}, async t => {
+  const { cwd, bin, write, file, run } = fixture(t);
+  // The rules revision reads a nested helper and a level module in their own directories.
+  mkdirSync(file("rules"));
+  mkdirSync(file("levels"));
+  write("rules/bonus.ts", "export const bonus = 0;\n");
+  write("levels/one.ts", 'export const level = "one";\n');
+  write(
+    "simwren.ts",
+    entry
+      .replace(
+        'import { game } from "./game.ts";',
+        'import { game } from "./game.ts";\nimport { bonus } from "./rules/bonus.ts";\nimport { level } from "./levels/one.ts";',
+      )
+      .replace('rulesRevision: "1"', 'rulesRevision: "1-" + bonus + "-" + level'),
+  );
+  const { child, exited, port, until } = await startDev(t, cwd, bin);
+  try {
+    const dev = `http://127.0.0.1:${port}/simwren-dev/`;
+    const json = { "Content-Type": "application/json" };
+    assert.equal((await until()).generation, 1);
+    // Record a match while dev runs, as the starter README suggests. The recording does not rebuild.
+    run(["playtest", "--record", "match.json"]);
+    const opened = await fetch(`${dev}trace`, {
+      method: "POST",
+      headers: json,
+      body: readFileSync(file("match.json"), "utf8"),
+    });
+    const body = JSON.stringify({ trace: (await opened.json()).trace });
+    const rules = async () =>
+      (await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json()).rulesRevision;
+    assert.equal(await rules(), "1-0-one");
+
+    // Editor files, dependencies, output and docs do not rebuild. A real edit after them is the barrier.
+    mkdirSync(file("node_modules/x"), { recursive: true });
+    write("node_modules/x/x.js", "x");
+    write("game.ts.swp", "x");
+    write("README.md", "# Edited");
+    mkdirSync(file("dist"), { recursive: true });
+    write("dist/x.js", "x");
+    write("rules/bonus.ts", "export const bonus = 1;\n");
+    const nested = await until(data => data.generation === 2);
+    assert.deepEqual(nested.changed, ["rules/bonus.ts"]);
+    assert.equal(nested.attempt, 2);
+    assert.equal(await rules(), "1-1-one");
+
+    // A rename save replaces the file in one step.
+    write("rules/bonus.ts.tmp", "export const bonus = 2;\n");
+    renameSync(file("rules/bonus.ts.tmp"), file("rules/bonus.ts"));
+    const renamed = await until(data => data.generation === 3);
+    assert(renamed.changed.includes("rules/bonus.ts"), renamed.changed.join());
+    assert.equal(await rules(), "1-2-one");
+
+    // rm -rf levels && mkdir levels: later edits in the new directory still reload.
+    rmSync(file("levels"), { recursive: true });
+    mkdirSync(file("levels"));
+    write("levels/one.ts", 'export const level = "two";\n');
+    await until(data => !data.building && data.build.ok && data.generation > 3);
+    assert.equal(await rules(), "1-2-two");
+    const generation = (await (await fetch(`${dev}status`)).json()).generation;
+    write("levels/one.ts", 'export const level = "three";\n');
+    const edited = await until(data => !data.building && data.generation > generation);
+    assert(edited.changed.includes("levels/one.ts"), edited.changed.join());
+    assert.equal(await rules(), "1-2-three");
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
+});
+
 test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 }, async t => {
   const { cwd, bin } = fixture(t);
-  const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json"], { cwd });
-  const exited = once(child, "close");
-  t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+  const { child, exited, port } = await startDev(t, cwd, bin);
   try {
-    const lines = createInterface({ input: child.stdout });
-    const [line] = await Promise.race([once(lines, "line", { signal: t.signal }), exited]);
-    const { port } = JSON.parse(line);
-    const dev = "http://127.0.0.1:" + port + "/simwren-dev/";
+    const dev = `http://127.0.0.1:${port}/simwren-dev/`;
     const post = (path: string, body: string, headers: Record<string, string>) =>
       fetch(dev + path, { method: "POST", body, headers });
     const trace = readFileSync("test/fixtures/seed-dash.json", "utf8");
@@ -742,17 +782,20 @@ test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 
     for (const headers of [
       { "Content-Type": "text/plain" },
       { ...json, Origin: "https://example.invalid" },
+      { ...json, Origin: "null" },
+      { ...json, "Sec-Fetch-Site": "cross-site" },
     ]) {
       const response = await post("trace", trace, headers);
       assert.equal(response.status, 403);
       assert.equal((await response.json()).code, "request");
     }
-    const other = get(dev + "status", { headers: { Host: "other.invalid:" + port } });
+    const other = get(`${dev}status`, { headers: { Host: `other.invalid:${port}` } });
     const [refused] = await once(other, "response");
     refused.resume();
     assert.equal(refused.statusCode, 403);
-    assert.equal((await fetch(dev + "tick?n=0")).status, 409);
-    assert.equal((await post("replay", "{}", json)).status, 409);
+    assert.equal((await fetch(`${dev}tick?n=0`)).status, 400);
+    assert.equal((await fetch(`${dev}tick?trace=0&n=0`)).status, 409);
+    assert.equal((await post("replay", '{"trace":"0"}', json)).status, 409);
     const invalid = await post("trace", JSON.stringify({ version: 2 }), json);
     assert.equal(invalid.status, 400);
     assert.deepEqual(await invalid.json(), {
@@ -763,17 +806,36 @@ test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 
       path: "$.version",
     });
     assert.equal((await post("trace", "{", json)).status, 400);
-    assert.equal((await post("trace", trace, json)).status, 200);
+    const opened = await post("trace", trace, json);
+    assert.equal(opened.status, 200);
+    const { trace: id } = await opened.json();
     for (const tick of ["52", "-1", "1.5", "", "x"]) {
-      const response = await fetch(dev + "tick?n=" + tick);
+      const response = await fetch(`${dev}tick?trace=${id}&n=${tick}`);
       assert.equal(response.status, 400);
       assert.match((await response.json()).nextStep, /from 0 to 51/);
     }
     // A trace from another game cannot run in this project.
-    const replay = await (await post("replay", "{}", json)).json();
+    const replay = await (await post("replay", JSON.stringify({ trace: id }), json)).json();
     assert.equal(replay.code, "unknown-game");
-    assert.equal((await fetch(dev + "unknown")).status, 404);
-    assert.equal((await fetch(dev + "status", { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${dev}unknown`)).status, 404);
+    assert.equal((await fetch(`${dev}status`, { method: "POST" })).status, 404);
+    assert.equal((await fetch(`${dev}events`)).status, 426);
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
+});
+
+test("dev --no-overlay serves the page unchanged and --no-watch keeps the first build", {
+  timeout: 30000,
+}, async t => {
+  const { cwd, bin, run } = fixture(t);
+  assert.equal(run(["dev", "--no-watch=1"], 2).result.code, "usage");
+  const { child, exited, port, until } = await startDev(t, cwd, bin, ["--no-overlay", "--no-watch"]);
+  try {
+    assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), html);
+    const status = await until();
+    assert.equal(status.watching, false);
   } finally {
     child.kill("SIGTERM");
     await exited;

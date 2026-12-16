@@ -14,8 +14,16 @@ export function requireLocalHost(server: Server, listener: Server = server) {
 }
 
 /** @internal Only the dev host times steps. Deployed hosts never set an observer. */
-export function observeSteps(server: Server, observe: (milliseconds: number, tick: number) => void) {
-  Object.defineProperty(server, stepObserver, { value: observe });
+export interface StepObserver {
+  /** One room step: the rules step and the snapshot publish, in milliseconds. */
+  step(stepMs: number, publishMs: number, tick: number): void;
+  /** The tick timer fired, but the room waits for players. */
+  idle(): void;
+}
+
+/** @internal */
+export function observeSteps(server: Server, observer: StepObserver) {
+  Object.defineProperty(server, stepObserver, { value: observer });
 }
 
 export function acceptsHost(server: Server, host: string | undefined) {
@@ -110,15 +118,21 @@ export function attachRoom<State, Input, View = State>(
   });
 
   const timer = setInterval(() => {
-    if (!players.some(Boolean)) return;
-    if (waiting()) return publish();
-    const observe = (server as Server & { [stepObserver]?: (ms: number, tick: number) => void })[
-      stepObserver
-    ];
-    const started = observe ? performance.now() : 0;
+    const observer = (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
+    if (!players.some(Boolean)) return observer?.idle();
+    if (waiting()) {
+      observer?.idle();
+      return publish();
+    }
+    if (!observer) {
+      match.advance();
+      return publish();
+    }
+    const started = performance.now();
     match.advance();
-    observe?.(performance.now() - started, match.tick);
+    const stepped = performance.now();
     publish();
+    observer.step(stepped - started, performance.now() - stepped, match.tick);
   }, game.tickMs);
 
   server.once("close", () => clearInterval(timer));

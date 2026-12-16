@@ -89,6 +89,7 @@
   },
   "files": [
     "docs/agent-guide.md",
+    "docs/dev.md",
     "docs/assets/simwren.svg",
     "docs/reference.md",
     "docs/rooms.md",
@@ -188,6 +189,8 @@
     "dist/src/devtools/overlay.d.ts",
     "dist/src/devtools/debugger.js",
     "dist/src/devtools/debugger.d.ts",
+    "dist/src/devtools/model.js",
+    "dist/src/devtools/model.d.ts",
     "dist/src/physics.js",
     "dist/src/physics.d.ts",
     "dist/src/predict.js",

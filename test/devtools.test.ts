@@ -1,10 +1,37 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { createServer, type Server } from "node:http";
+import { EventEmitter, once } from "node:events";
+import type { FSWatcher } from "node:fs";
+import { createServer, request, type Server } from "node:http";
+import { connect } from "node:net";
+import { join, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
-import { compilerError } from "../src/dev.ts";
+import { WebSocket } from "ws";
+import { devEvents } from "./dev-events.ts";
+import {
+  compilerError,
+  devPage,
+  errorDetail,
+  isBuildInput,
+  localPaths,
+  type WatchDependencies,
+  watchProject,
+} from "../src/dev.ts";
+import {
+  bannerText,
+  changeSummary,
+  frameMeter,
+  pillText,
+  reloadNeeded,
+  replayNote,
+  stateLines,
+  stepSummary,
+  warmupMs,
+} from "../src/devtools/model.ts";
 import { changedPaths, createDevTools } from "../src/devtools/server.ts";
 import { acceptsHost, requireLocalHost } from "../src/server.ts";
+import { replayTrace } from "../src/testing/replay.ts";
+import { fieldPath, type TraceValidationError, validateTrace } from "../src/testing/trace.ts";
 import { maxTraceBytes } from "../src/trace-file.ts";
 
 test("a compiler error names the first located file, line and column", () => {
@@ -50,6 +77,33 @@ test("changed paths use the replay path format and stop at the limit", () => {
   assert.equal(changedPaths(before, after, 3).length, 3);
 });
 
+test("replay, trace validation, changed paths and the debugger share one path format", () => {
+  assert.equal(fieldPath("$", "birds", false), "$.birds");
+  assert.equal(fieldPath("$.birds", "0", true), "$.birds[0]");
+  assert.equal(fieldPath("$", "odd key", false), '$["odd key"]');
+  assert.equal(fieldPath("$", "a]b", false), '$["a]b"]');
+  const expected = { "odd key": [1] };
+  const actual = { "odd key": [2] };
+  assert.deepEqual(changedPaths(expected, actual), ['$["odd key"][0]']);
+  const lines = stateLines(expected, new Map([['$["odd key"][0]', "changed"]]));
+  assert.equal(lines.find(line => line.mark)?.path, '$["odd key"][0]');
+  const rules = { slots: 1, tickMs: 100, initial: () => expected, step: () => actual, accepts: () => true };
+  const trace = {
+    version: 1 as const,
+    gameId: "g",
+    rulesRevision: "1",
+    initialState: expected,
+    steps: [{ inputs: [null], expectedState: expected }],
+  };
+  const replayed = replayTrace(rules as never, trace, "1");
+  assert(!replayed.ok && "path" in replayed);
+  assert.equal(replayed.path, '$["odd key"][0]');
+  assert.throws(
+    () => validateTrace({ ...trace, initialState: { "odd key": [Number.NaN] } }),
+    (error: TraceValidationError) => error.path === '$.initialState["odd key"][0]',
+  );
+});
+
 test("a dev host can check the Host header for a room that does not listen", async t => {
   const front = createServer();
   const room = createServer();
@@ -61,10 +115,243 @@ test("a dev host can check the Host header for a room that does not listen", asy
   const address = front.address();
   assert(address && typeof address === "object");
   assert.equal(room.address(), null);
-  assert(acceptsHost(room, "127.0.0.1:" + address.port));
-  assert(acceptsHost(room, "localhost:" + address.port));
-  assert(!acceptsHost(room, "127.0.0.1:" + (address.port + 1)));
-  assert(!acceptsHost(room, "other.invalid:" + address.port));
+  assert(acceptsHost(room, `127.0.0.1:${address.port}`));
+  assert(acceptsHost(room, `localhost:${address.port}`));
+  assert(!acceptsHost(room, `127.0.0.1:${address.port + 1}`));
+  assert(!acceptsHost(room, `other.invalid:${address.port}`));
+});
+
+test("step timing ignores pauses and skipped ticks in the tick interval", () => {
+  const step = (tick: number, at: number, gap?: boolean) => ({ tick, ms: 1, publishMs: 0.5, at, gap });
+  // Two steps 125 ms apart, a pause of 10 s, then a new match from tick 1.
+  const summary = stepSummary(
+    [step(1, 0), step(2, 125), step(3, 10125, true), step(4, 10250), step(1, 20000), step(2, 20125)],
+    6,
+  );
+  assert.equal(summary.intervalMs, 125);
+  assert.equal(summary.publishMeanMs, 0.5);
+  assert.equal(stepSummary([], 0).intervalMs, 0);
+});
+
+test("frame statistics share one window, skip the first second and attribute long frames", () => {
+  const meter = frameMeter(0);
+  meter.frame(400, 500);
+  assert.equal(meter.summary().count, 0, "warm-up frames do not count");
+  for (let index = 0; index < 300; index++) meter.frame(index === 299 ? 60 : 16, warmupMs + index * 16);
+  let summary = meter.summary();
+  assert.equal(summary.count, 240);
+  assert.equal(summary.slow, 1);
+  assert.equal(summary.longestMs, 60);
+  assert.equal(summary.longestSource, "");
+  meter.longFrame(58, "/client.js draw");
+  assert.equal(meter.summary().longestSource, "/client.js draw");
+  // A longer frame without attribution replaces the source instead of keeping an older one.
+  meter.frame(90, warmupMs + 5000);
+  summary = meter.summary();
+  assert.equal(summary.longestMs, 90);
+  assert.equal(summary.longestSource, "");
+  // A background pause is not a frame.
+  meter.frame(1500, warmupMs + 7000);
+  assert.equal(meter.summary().longestMs, 90);
+  // The old slow frames leave the window with their samples.
+  for (let index = 0; index < 240; index++) meter.frame(16, warmupMs + 8000 + index * 16);
+  summary = meter.summary();
+  assert.equal(summary.slow, 0);
+  assert.equal(summary.longestMs, 16);
+  meter.reset(20000);
+  meter.frame(16, 20500);
+  assert.equal(meter.summary().count, 0);
+});
+
+test("a page reloads only when another room or process replaced the one that served it", () => {
+  const status = { boot: "b", generation: 2 };
+  assert.equal(reloadNeeded({ boot: "b", generation: 2 }, status), false);
+  // The page arrived just before a swap.
+  assert.equal(reloadNeeded({ boot: "b", generation: 1 }, status), true);
+  // A restarted dev process counts from 1 again.
+  assert.equal(reloadNeeded({ boot: "a", generation: 2 }, status), true);
+  assert.equal(reloadNeeded({}, status), false);
+});
+
+test("the banner, pill and debugger text explain the build state", () => {
+  assert.equal(bannerText({ ok: true }), undefined);
+  assert.deepEqual(
+    bannerText({
+      ok: false,
+      code: "build",
+      reason: "TypeScript compilation failed in game.ts:3:7.",
+      nextStep: "Fix it.",
+      file: "game.ts",
+      line: 3,
+      column: 7,
+      message: "TS2322: no.",
+    }),
+    { title: "Build failed", where: "game.ts:3:7", message: "TS2322: no.", next: "Fix it." },
+  );
+  assert.deepEqual(bannerText({ ok: false, code: "game", reason: "Cannot load.", nextStep: "Check." }), {
+    title: "Reload failed",
+    where: "Cannot load.",
+    message: "",
+    next: "Check.",
+  });
+  const simulation = { sampled: 3, meanMs: 0.04 } as Parameters<typeof pillText>[0] extends infer S
+    ? S extends { simulation: infer M }
+      ? M
+      : never
+    : never;
+  const frames = { count: 10, meanMs: 16.7 };
+  assert.deepEqual(pillText({ building: false, simulation }, true, frames), {
+    sim: "Sim 0.04 ms",
+    frame: "Frame 16.7 ms",
+    description: "Simulation 0.04 ms per tick. Browser frame 16.7 ms.",
+  });
+  assert.equal(pillText({ building: true, simulation }, true, frames).sim, "Sim Building…");
+  assert.equal(
+    pillText(undefined, false, { count: 0, meanMs: 0 }).description,
+    "Simulation offline. Browser frame not measured.",
+  );
+  assert.equal(changeSummary([]), "No fields changed since the previous tick.");
+  assert.equal(changeSummary(["$.a", "$.b"]), "Changed: $.a, $.b.");
+  assert.equal(changeSummary(["$.a", "$.b", "$.c"], false, 2), "Changed: $.a, $.b and 1 more.");
+  assert.equal(changeSummary(["$.a"], true), "Changed: $.a and more.");
+  assert.equal(replayNote({ generation: 2, buildOk: true }, { generation: 2 }), "");
+  assert.match(replayNote({ generation: 2, buildOk: true }, { generation: 3 }), /^Stale: build 3/);
+  assert.match(replayNote({ generation: 2, buildOk: false }, { generation: 2 }), /last successful build, 2/);
+});
+
+test("debugger lines mark changed and divergent fields with text, not colour alone", () => {
+  const lines = stateLines(
+    { tick: 2, birds: [{ score: 1 }] },
+    new Map([
+      ["$.tick", "changed"],
+      ["$.birds[0].score", "diverged"],
+    ]),
+    { path: "$.birds[0].score", value: "2" },
+  );
+  assert.deepEqual(lines, [
+    { text: "{" },
+    { text: '  "tick": 2,', path: "$.tick", mark: "changed" },
+    { text: '  "birds": [' },
+    { text: "    {" },
+    { text: '      "score": 1', path: "$.birds[0].score", mark: "diverged", actual: "2" },
+    { text: "    }" },
+    { text: "  ]" },
+    { text: "}" },
+  ]);
+});
+
+test("the overlay goes before the last closing body tag in any case", () => {
+  const tag = "<script></script>";
+  assert.equal(devPage("<p></p></BODY></html>", tag), "<p></p><script></script></BODY></html>");
+  assert.equal(
+    devPage("<pre></body></pre><body></Body>", tag),
+    "<pre></body></pre><body><script></script></Body>",
+  );
+  assert.equal(devPage("<p>no body</p>", tag), "<p>no body</p><script></script>");
+});
+
+test("only build inputs start a rebuild", () => {
+  const inputs = new Set([resolve("game.ts"), resolve("rules/bonus.ts"), resolve("levels/one.json")]);
+  for (const path of [
+    "game.ts",
+    "rules/bonus.ts",
+    "levels/one.json",
+    "levels",
+    "index.html",
+    "assets.json",
+  ]) {
+    assert(isBuildInput(path, inputs), path);
+  }
+  // New TypeScript sources count before tsc lists them.
+  assert(isBuildInput("rules/new.ts", inputs));
+  for (const path of [
+    "match.json",
+    "README.md",
+    "node_modules/x.js",
+    ".git/x",
+    "game.ts.swp",
+    "game.ts~",
+    "dist/x.js",
+    "4913",
+    "screens/first.png",
+  ]) {
+    assert(!isBuildInput(path, inputs), path);
+  }
+});
+
+test("messages for the page and stderr use project-relative paths", () => {
+  const root = resolve("/work/game");
+  const url = pathToFileURL(root).href;
+  assert.equal(
+    localPaths(`${root}${sep}game.ts and ${url}/simwren.ts?simwren-import=3`, root),
+    `.${sep}game.ts and ./simwren.ts`,
+  );
+  const error = new Error("private detail");
+  error.stack = `Error: private detail\n    at other (node:internal/x:1:1)\n    at ${url}/simwren.ts?simwren-import=4:2:7`;
+  assert.equal(errorDetail(error, root), "Error: private detail\nat ./simwren.ts:2:7");
+});
+
+class FakeWatcher extends EventEmitter {
+  closed = false;
+  close() {
+    this.closed = true;
+  }
+}
+
+test("watcher failures reach the report and a recreated directory gets a new watcher", t => {
+  // The real directory listing of the checkout has no "levels" or "full". The fake stat knows them.
+  const errors: unknown[] = [];
+  const changes: string[] = [];
+  const listeners = new Map<string, (event: string, name: string | null) => void>();
+  const watchers = new Map<string, FakeWatcher>();
+  const directories = new Set([".", "levels", "full"]);
+  let statError: Error | undefined;
+  const dependencies: WatchDependencies = {
+    watch(directory, _options, listener) {
+      if (directory === "full") throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });
+      const watcher = new FakeWatcher();
+      listeners.set(directory, listener);
+      watchers.set(directory, watcher);
+      return watcher as unknown as FSWatcher;
+    },
+    stat(path) {
+      if (statError) throw statError;
+      return directories.has(path) ? { isDirectory: () => true } : undefined;
+    },
+  };
+  const watch = watchProject(
+    path => changes.push(path),
+    error => errors.push(error),
+    dependencies,
+  );
+  t.after(() => watch.close());
+  // The real directory listing has no "levels" or "full". Add them through the root watcher.
+  const root = listeners.get(".");
+  assert(root);
+  root("rename", "levels");
+  assert.deepEqual(watch.directories(), [".", "levels"]);
+  root("rename", "full");
+  assert.equal((errors[0] as { code?: string }).code, "ENOSPC");
+
+  // rm -rf levels && mkdir levels: the root reports the name twice. Each report replaces the watcher.
+  const first = watchers.get("levels");
+  directories.delete("levels");
+  root("rename", "levels");
+  assert.equal(first?.closed, true);
+  assert.deepEqual(watch.directories(), ["."]);
+  directories.add("levels");
+  root("rename", "levels");
+  const second = watchers.get("levels");
+  assert.notEqual(second, first);
+  listeners.get("levels")?.("change", "one.json");
+  assert.deepEqual(changes.slice(-1), [join("levels", "one.json")]);
+
+  // A watcher error on a live directory is reported. EACCES from stat does not escape the callback.
+  second?.emit("error", Object.assign(new Error("too many open files"), { code: "EMFILE" }));
+  assert.equal((errors[1] as { code?: string }).code, "EMFILE");
+  statError = Object.assign(new Error("permission denied"), { code: "EACCES" });
+  assert.doesNotThrow(() => root("rename", "locked"));
+  assert.equal((errors[2] as { code?: string }).code, "EACCES");
 });
 
 const trace = {
@@ -76,12 +363,12 @@ const trace = {
 };
 
 async function serve(t: TestContext, replay = async () => ({ ok: true, ticks: 3 })) {
-  const devtools = createDevTools({
-    replay,
-    scripts: { overlay: "dist/src/devtools/overlay.js", debugger: "dist/src/devtools/debugger.js" },
-  });
+  const devtools = createDevTools({ replay, modules: "dist/src" });
   const server: Server = createServer((req, res) => {
     if (!devtools.handle(req, res)) res.writeHead(418).end();
+  });
+  server.on("upgrade", (req, socket, head) => {
+    if (!devtools.upgrade(req, socket, head)) socket.destroy();
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -92,20 +379,34 @@ async function serve(t: TestContext, replay = async () => ({ ok: true, ticks: 3 
   });
   const address = server.address();
   assert(address && typeof address === "object");
-  return { devtools, base: `http://127.0.0.1:${address.port}/simwren-dev/` };
+  return { devtools, port: address.port, base: `http://127.0.0.1:${address.port}/simwren-dev/` };
 }
 
 const json = { "Content-Type": "application/json; charset=utf-8" };
 
+async function open(base: string, body: unknown = trace) {
+  const response = await fetch(`${base}trace`, { method: "POST", headers: json, body: JSON.stringify(body) });
+  assert.equal(response.status, 200);
+  return (await response.json()).trace as string;
+}
+
 test("developer routes inspect an opened trace and leave other paths to the game", async t => {
   const { base } = await serve(t);
   const root = base.replace("/simwren-dev/", "");
-  assert.equal((await fetch(root + "/")).status, 418);
-  assert.equal((await fetch(root + "/simwren-dev")).status, 418);
-  const opened = await fetch(base + "trace", { method: "POST", headers: json, body: JSON.stringify(trace) });
-  assert.deepEqual(await opened.json(), { ok: true, gameId: "counter", rulesRevision: "1", ticks: 3 });
+  assert.equal((await fetch(`${root}/`)).status, 418);
+  assert.equal((await fetch(`${root}/simwren-dev`)).status, 418);
+  const opened = await fetch(`${base}trace`, { method: "POST", headers: json, body: JSON.stringify(trace) });
+  const summary = await opened.json();
+  assert.match(summary.trace, /^[0-9a-f]{32}$/);
+  assert.deepEqual(summary, {
+    ok: true,
+    trace: summary.trace,
+    gameId: "counter",
+    rulesRevision: "1",
+    ticks: 3,
+  });
   for (const tick of [0, 2, 3]) {
-    const response = await fetch(base + "tick?n=" + tick);
+    const response: Response = await fetch(`${base}tick?trace=${summary.trace}&n=${tick}`);
     assert.equal(response.headers.get("cache-control"), "no-store");
     const body = await response.json();
     assert.deepEqual(body, {
@@ -116,59 +417,187 @@ test("developer routes inspect an opened trace and leave other paths to the game
       changes: tick ? ["$.count"] : [],
     });
   }
-  const replayed = await fetch(base + "replay", { method: "POST", headers: json, body: "{}" });
-  assert.deepEqual(await replayed.json(), { ok: true, ticks: 3 });
-  const restored = { ...trace, restored: true };
-  const again = await fetch(base + "trace", {
+  const replayed = await fetch(`${base}replay`, {
     method: "POST",
     headers: json,
-    body: JSON.stringify(restored),
+    body: JSON.stringify({ trace: summary.trace }),
   });
-  assert.equal((await again.json()).restored, true);
+  assert.deepEqual(await replayed.json(), { ok: true, ticks: 3, ran: { generation: 1, buildOk: true } });
+  const restored = await open(base, { ...trace, restored: true });
+  assert.notEqual(restored, summary.trace);
+  // Both traces stay open, so two debugger tabs do not replace each other's trace.
+  assert.equal((await fetch(`${base}tick?trace=${summary.trace}&n=1`)).status, 200);
+  assert.equal((await fetch(`${base}tick?trace=${restored}&n=1`)).status, 200);
 });
 
+test("the tick route flags a truncated list of changed paths", async t => {
+  const { base } = await serve(t);
+  const before = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`k${i}`, i]));
+  const after = Object.fromEntries(Array.from({ length: 250 }, (_, i) => [`k${i}`, i + 1]));
+  const id = await open(base, {
+    ...trace,
+    initialState: before,
+    steps: [{ inputs: [], expectedState: after }],
+  });
+  const body = await (await fetch(`${base}tick?trace=${id}&n=1`)).json();
+  assert.equal(body.changes.length, 200);
+  assert.equal(body.changesTruncated, true);
+});
+
+test("a stale or missing trace id is refused and the oldest of five traces closes", async t => {
+  const { base } = await serve(t);
+  assert.equal((await fetch(`${base}tick?n=0`)).status, 400);
+  const stale = await fetch(`${base}tick?trace=0123&n=0`);
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).code, "trace");
+  const replay = await fetch(`${base}replay`, { method: "POST", headers: json, body: '{"trace":"0123"}' });
+  assert.equal(replay.status, 409);
+  const ids = [];
+  for (const revision of ["1", "2", "3", "4", "5"])
+    ids.push(await open(base, { ...trace, rulesRevision: revision }));
+  assert.equal((await fetch(`${base}tick?trace=${ids[0]}&n=0`)).status, 409);
+  for (const id of ids.slice(1)) assert.equal((await fetch(`${base}tick?trace=${id}&n=0`)).status, 200);
+});
+
+/** Stream a body of `size` bytes and resolve with the response, without waiting for the upload to end. */
+function stream(port: number, size: number) {
+  return new Promise<{ status: number | undefined; body: string }>((resolve, reject) => {
+    const req = request({
+      host: "127.0.0.1",
+      port,
+      path: "/simwren-dev/trace",
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Content-Length": size },
+    });
+    req.on("response", response => {
+      let body = "";
+      response.on("data", chunk => {
+        body += chunk;
+      });
+      response.on("end", () => resolve({ status: response.statusCode, body }));
+      response.on("error", () => resolve({ status: response.statusCode, body }));
+    });
+    // The host closes the connection after its answer. A write after that fails with a reset.
+    req.on("error", error => {
+      if (!["EPIPE", "ECONNRESET"].includes((error as { code?: string }).code ?? "")) reject(error);
+    });
+    const chunk = Buffer.alloc(1024 * 1024, " ");
+    let sent = 0;
+    const write = () => {
+      while (sent < size) {
+        const next = chunk.subarray(0, Math.min(chunk.length, size - sent));
+        sent += next.length;
+        if (!req.write(next)) return void req.once("drain", write);
+      }
+      req.end();
+    };
+    write();
+  });
+}
+
 test("developer routes refuse oversized traces and report a failed replay", async t => {
-  const { base } = await serve(t, async () => {
+  const { base, port } = await serve(t, async () => {
     throw new Error("private detail");
   });
-  const large = await fetch(base + "trace", {
+  const id = await open(base);
+  const large = await stream(port, maxTraceBytes + 1);
+  assert.equal(large.status, 413);
+  assert.equal(JSON.parse(large.body).code, "read");
+  const invalid = await fetch(`${base}trace`, { method: "POST", headers: json, body: "\xff" });
+  assert.equal((await invalid.json()).code, "json");
+  const wrong = await fetch(`${base}trace`, { method: "POST", headers: json, body: '{"version":2}' });
+  assert.equal(wrong.status, 400);
+  // Failed uploads keep the earlier trace open.
+  assert.equal((await fetch(`${base}tick?trace=${id}&n=1`)).status, 200);
+  const failed = await fetch(`${base}replay`, {
     method: "POST",
     headers: json,
-    body: " ".repeat(maxTraceBytes + 1),
-  }).catch(() => undefined);
-  // The host answers 413, then closes the request. Either outcome refuses the upload.
-  if (large) assert.equal(large.status, 413);
-  const invalid = await fetch(base + "trace", { method: "POST", headers: json, body: "\xff" });
-  assert.equal((await invalid.json()).code, "json");
-  await fetch(base + "trace", { method: "POST", headers: json, body: JSON.stringify(trace) });
-  const failed = await fetch(base + "replay", { method: "POST", headers: json, body: "{}" });
+    body: JSON.stringify({ trace: id }),
+  });
   assert.equal(failed.status, 500);
   const body = await failed.text();
   assert.equal(JSON.parse(body).code, "game");
   assert.doesNotMatch(body, /private detail/);
 });
 
-test("step timing separates the slowest ticks and streams build status", async t => {
-  const { devtools, base } = await serve(t);
-  const stream = await fetch(base + "events");
-  const reader = (stream.body as ReadableStream<Uint8Array>).getReader();
-  const decoder = new TextDecoder();
-  let text = "";
-  async function next(name: string) {
-    for (;;) {
-      const match = new RegExp(`event: ${name}\\ndata: (.*)\\n\\n`).exec(text);
-      if (match) {
-        text = text.slice((match.index ?? 0) + match[0].length);
-        return JSON.parse(match[1] ?? "null");
-      }
-      const { value, done } = await reader.read();
-      assert(!done, "stream ended");
-      text += decoder.decode(value, { stream: true });
+test("developer routes refuse other sites and answer no CORS preflight", async t => {
+  const { base } = await serve(t);
+  const id = await open(base);
+  const host = new URL(base).host;
+  const refusedHeaders: Record<string, string>[] = [
+    { Origin: "null" },
+    { Origin: "https://example.invalid" },
+    { "Sec-Fetch-Site": "cross-site" },
+    { "Sec-Fetch-Site": "same-site" },
+  ];
+  for (const headers of refusedHeaders) {
+    for (const path of ["status", `tick?trace=${id}&n=1`, "debugger", "devtools/overlay.js"]) {
+      const response = await fetch(base + path, { headers });
+      assert.equal(response.status, 403, `${JSON.stringify(headers)} ${path}`);
+      assert.equal(response.headers.get("access-control-allow-origin"), null);
+      await response.body?.cancel();
     }
+    const replay = await fetch(`${base}replay`, {
+      method: "POST",
+      headers: { ...json, ...headers },
+      body: JSON.stringify({ trace: id }),
+    });
+    assert.equal(replay.status, 403);
   }
-  const first = await next("status");
+  const acceptedHeaders: Record<string, string>[] = [
+    {},
+    { "Sec-Fetch-Site": "same-origin" },
+    { "Sec-Fetch-Site": "none" },
+    { Origin: `http://${host}` },
+  ];
+  for (const headers of acceptedHeaders) {
+    const response = await fetch(`${base}status`, { headers });
+    assert.equal(response.status, 200, JSON.stringify(headers));
+    assert.equal(response.headers.get("access-control-allow-origin"), null);
+  }
+  const preflight = await fetch(`${base}replay`, {
+    method: "OPTIONS",
+    headers: {
+      Origin: "https://example.invalid",
+      "Access-Control-Request-Method": "POST",
+      "Access-Control-Request-Headers": "content-type",
+    },
+  });
+  assert(preflight.status >= 400);
+  assert.equal(preflight.headers.get("access-control-allow-origin"), null);
+  assert.equal(preflight.headers.get("access-control-allow-methods"), null);
+});
+
+/** Send one raw request line, so the client cannot normalise the path. */
+async function raw(port: number, path: string) {
+  const socket = connect(port, "127.0.0.1");
+  await once(socket, "connect");
+  socket.end(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n\r\n`);
+  let text = "";
+  for await (const chunk of socket) text += chunk;
+  return text.split("\r\n")[0];
+}
+
+test("a path that is not a relative URL cannot stop the dev host", async t => {
+  const { port, base } = await serve(t);
+  assert.equal(await raw(port, "//"), "HTTP/1.1 418 I'm a Teapot");
+  assert.equal(await raw(port, "//["), "HTTP/1.1 418 I'm a Teapot");
+  assert.equal(await raw(port, "/simwren-dev//["), "HTTP/1.1 404 Not Found");
+  assert.equal((await fetch(`${base}status`)).status, 200);
+});
+
+test("step timing separates the slowest ticks and sends build status over a WebSocket", async t => {
+  const { devtools, base, port } = await serve(t);
+  const plain = await fetch(`${base}events`);
+  assert.equal(plain.status, 426);
+  const { socket, until } = devEvents(`ws://127.0.0.1:${port}/simwren-dev/events`);
+  type Status = ReturnType<typeof devtools.status>;
+  const first = await until<Status>("status");
   assert.deepEqual(first.build, { ok: true });
   assert.equal(first.simulation.steps, 0);
+  assert.equal(first.attempt, 1);
+  assert.equal(first.building, false);
+  assert.match(first.boot, /^[0-9a-f-]{36}$/);
   for (const [tick, ms] of [
     [1, 0.5],
     [2, 4],
@@ -178,8 +607,8 @@ test("step timing separates the slowest ticks and streams build status", async t
     [6, 1],
     [7, 2],
   ] as const)
-    devtools.recordStep(ms, tick);
-  const timed = await next("simulation");
+    devtools.recordStep(ms, 0.1, tick);
+  const timed = await until<Status["simulation"]>("simulation");
   assert.equal(timed.steps, 7);
   assert.equal(timed.sampled, 7);
   assert.equal(timed.lastMs, 2);
@@ -192,17 +621,47 @@ test("step timing separates the slowest ticks and streams build status", async t
     { tick: 7, ms: 2 },
     { tick: 6, ms: 1 },
   ]);
-  for (let tick = 8; tick <= 300; tick++) devtools.recordStep(0.1, tick);
+  for (let tick = 8; tick <= 300; tick++) devtools.recordStep(0.1, 0, tick);
   assert.equal(devtools.status().simulation.sampled, 240);
   assert.equal(devtools.status().simulation.steps, 300);
 
+  devtools.building(2, ["game.ts"]);
+  const building = await until<Status>("status", data => data.building);
+  assert.equal(building.attempt, 2);
+  assert.deepEqual(building.changed, ["game.ts"]);
   devtools.failed({ ok: false, code: "build", reason: "Failed.", nextStep: "Fix it.", file: "game.ts" });
-  assert.equal((await next("status")).build.file, "game.ts");
+  const failed = await until<Status>("status", data => !data.building && !data.build.ok);
+  assert.equal(failed.build.file, "game.ts");
+  assert.equal(failed.attempt, 2);
+  // The same failure again is a new attempt, so an agent can tell it apart.
+  devtools.building(3, ["game.ts"]);
+  devtools.failed({ ok: false, code: "build", reason: "Failed.", nextStep: "Fix it.", file: "game.ts" });
+  assert.equal((await until<Status>("status", data => data.attempt === 3 && !data.building)).build.ok, false);
   devtools.reloaded(2);
-  const reloaded = await next("status");
-  assert.equal(reloaded.generation, 2);
+  const reloaded = await until<Status>("status", data => data.generation === 2);
   assert.deepEqual(reloaded.build, { ok: true });
   assert.equal(reloaded.simulation.steps, 0);
+  devtools.watchFailed({ ok: false, code: "watch", reason: "Cannot watch.", nextStep: "Restart." });
+  assert.equal((await until<Status>("status", data => !data.watch.ok)).watch.code, "watch");
+  const closed = once(socket, "close");
   devtools.close();
-  for (;;) if ((await reader.read()).done) break;
+  assert.equal((await closed)[0], 1001);
+});
+
+test("event sockets from another site or with a wrong path are refused", async t => {
+  const { port } = await serve(t);
+  for (const [path, headers, code] of [
+    ["/simwren-dev/events", { Origin: "https://example.invalid" }, 403],
+    ["/simwren-dev/events", { Origin: "null" }, 403],
+    ["/simwren-dev/other", {}, 404],
+  ] as const) {
+    const socket = new WebSocket(`ws://127.0.0.1:${port}${path}`, { headers });
+    const [req, response] = await once(socket, "unexpected-response");
+    assert.equal(response.statusCode, code, path);
+    req.destroy();
+  }
+  const { until } = devEvents(`ws://127.0.0.1:${port}/simwren-dev/events`, {
+    Origin: `http://127.0.0.1:${port}`,
+  });
+  assert.equal((await until<{ ok: boolean }>("status")).ok, true);
 });

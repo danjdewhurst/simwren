@@ -18,6 +18,12 @@ import { createAlphaHost } from "../deploy/serve.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { peer } from "./room-peer.ts";
+import { assertNoDevRoutes } from "./dev-routes.ts";
+import { readFileSync } from "node:fs";
+import { dirname, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
+import { defineProject } from "../src/project.ts";
+import { roomClientFiles } from "../src/server/client-files.ts";
 
 function cli(args: string[], exit: number, command = "deploy") {
   // A test must never start Docker even if validation regresses.
@@ -177,30 +183,76 @@ test("a loopback deployment accepts a mapped port and refuses unrelated hosts", 
   assert(creator.seat.invite);
 });
 
-test("deployed hosts serve no developer routes, overlay or diagnostics", { timeout: 6000 }, async t => {
-  for (const game of ["seed-dash", "tide-call"]) {
-    const alpha = createAlphaHost(settings(game), () => {});
-    const { port, close } = await listenHost(alpha, 0, "127.0.0.1");
+test("deployed hosts serve no developer routes, overlay or diagnostics", { timeout: 10000 }, async t => {
+  const settingsFor = (game: string) => settings(game);
+  // The image serves the examples or one game project. Probe both kinds of host.
+  const project = defineProject(game, {
+    gameId: "seed-dash",
+    rulesRevision: "1",
+    bots: [state => state.seed, () => null],
+    maxTicks: 500,
+    done: state => state.winner !== null,
+  });
+  assert(project.createRoomHost);
+  const projectHost = project.createRoomHost(
+    {
+      "/": ["text/html", "examples/seed-dash/index.html"],
+      "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
+      ...health,
+      ...roomClientFiles(),
+    },
+    hostOptions(settingsFor("seed-dash"), () => {}),
+  );
+  for (const host of [
+    createAlphaHost(settingsFor("seed-dash"), () => {}),
+    createAlphaHost(settingsFor("tide-call"), () => {}),
+    projectHost,
+  ]) {
+    const { port, close } = await listenHost(host, 0, "127.0.0.1");
     t.after(close);
     const base = "http://127.0.0.1:" + port;
-    assert.doesNotMatch(await (await fetch(base + "/")).text(), /simwren-dev/);
-    for (const path of ["status", "events", "overlay.js", "debugger", "debugger.js", "tick?n=0", "replay"]) {
-      for (const method of ["GET", "POST"]) {
-        const response = await fetch(base + "/simwren-dev/" + path, {
-          method,
-          headers: { "Content-Type": "application/json" },
-          ...(method === "POST" ? { body: "{}" } : {}),
-        });
-        assert.equal(response.status, method === "GET" ? 404 : 403, `${method} ${path}`);
-        assert.equal(await response.text(), "");
-      }
-    }
+    await assertNoDevRoutes(base);
     // Player snapshots carry the room state only, never step timing.
     const creator = peer("ws://127.0.0.1:" + port + "/play", { type: "create" }, { origin: base });
     const frame = await creator.until(f => f.phase === "waiting");
     assert.doesNotMatch(JSON.stringify(frame), /simulation|meanMs|generation/);
     creator.socket.terminate();
   }
+});
+
+/** Follow the static imports of a built module, including SDK self-references. */
+function staticImports(entry: string) {
+  const seen = new Set<string>();
+  const pending = [resolve(entry)];
+  for (let file = pending.pop(); file; file = pending.pop()) {
+    if (seen.has(file)) continue;
+    seen.add(file);
+    const source = readFileSync(file, "utf8");
+    for (const [, specifier = ""] of source.matchAll(
+      /^\s*(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm,
+    )) {
+      if (specifier.startsWith(".")) pending.push(resolve(dirname(file), specifier));
+      else if (specifier.startsWith("simwren")) pending.push(fileURLToPath(import.meta.resolve(specifier)));
+    }
+  }
+  return [...seen].map(file => relative(".", file).split(sep).join("/"));
+}
+
+test("the image entry points import no developer modules", async () => {
+  for (const entry of ["dist/deploy/serve.js", "dist/deploy/project.js"]) {
+    const files = staticImports(entry);
+    assert(
+      files.includes("dist/src/server.js") || files.some(file => file.startsWith("dist/src/server/")),
+      entry,
+    );
+    assert.deepEqual(
+      files.filter(file => /devtools\/|dist\/src\/dev\.js$/.test(file)),
+      [],
+      entry,
+    );
+  }
+  const ignore = await readFile("docker/Dockerfile.dockerignore", "utf8");
+  assert.doesNotMatch(ignore, /devtools|dist\/src\/dev\.js/);
 });
 
 test("startup checks each seat on a disposable host with the selected access policy", {

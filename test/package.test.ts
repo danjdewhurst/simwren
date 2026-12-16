@@ -41,6 +41,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
   );
   const docs = [
     "docs/agent-guide.md",
+    "docs/dev.md",
     "docs/assets/simwren.svg",
     "docs/reference.md",
     "docs/rooms.md",

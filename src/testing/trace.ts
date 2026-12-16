@@ -37,6 +37,12 @@ export class TraceValidationError extends Error {
   }
 }
 
+/** @internal Extend a state path in the replay format, for example `$.birds[0].score` or `$["odd key"]`. */
+export function fieldPath(path: string, key: string, array: boolean) {
+  if (array) return `${path}[${key}]`;
+  return /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
+}
+
 function isObject(value: unknown): value is Record<string, unknown> {
   if (value === null || typeof value !== "object") return false;
   const prototype = Object.getPrototypeOf(value);
@@ -70,8 +76,7 @@ export function validateJson(value: unknown, path: string, ancestors = new Set<o
     if (array && key !== String(index)) {
       throw new TraceValidationError(path, "use a dense array without extra fields");
     }
-    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
-    const child = array ? `${path}[${index}]` : path + field;
+    const child = fieldPath(path, key, array);
     const property = Object.getOwnPropertyDescriptor(value, key);
     if (!property || !("value" in property)) {
       throw new TraceValidationError(child, "use a data property instead of an accessor");
@@ -156,7 +161,7 @@ export function createTraceRecorder<State, Input = unknown>(
     rulesRevision,
     ...(options.restored ? { restored: true as const } : {}),
     initialState,
-    steps: Array<TraceStep<State, Input>>(),
+    steps: [] as TraceStep<State, Input>[],
   };
   validateTrace(start);
   const trace = structuredClone(start);

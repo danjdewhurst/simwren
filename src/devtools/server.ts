@@ -1,8 +1,12 @@
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { inspectTick } from "../testing/replay.ts";
-import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
+import type { Duplex } from "node:stream";
+import { join } from "node:path";
+import { type WebSocket, WebSocketServer } from "ws";
+import { fieldPath, type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes } from "../trace-file.ts";
+import { type Build, type DevStatus, type Step, stepSummary } from "./model.ts";
 
 /** Every developer route starts with this prefix. Only `simwren dev` serves it. */
 export const devPrefix = "/simwren-dev/";
@@ -25,10 +29,20 @@ type Failure = { ok: false; code: string; reason: string; nextStep: string; [fie
 
 /** Keep about 30 seconds of steps at an 8 Hz tick. */
 const window = 240;
+/** Keep a few open traces, so each debugger tab and agent keeps its own. */
+const maxTraces = 4;
+/** One socket per tab. More than this is a leak, not a developer. */
+const maxSockets = 32;
+/** Drop a socket that stops reading instead of buffering status for it. */
+const maxBuffered = 64 * 1024;
 
-function round(value: number) {
-  return Math.round(value * 1000) / 1000;
-}
+/** Browser modules under `dist/src` that the dev host serves at the same relative path. */
+export const browserModules = [
+  "devtools/overlay.js",
+  "devtools/debugger.js",
+  "devtools/model.js",
+  "testing/trace.js",
+];
 
 function failure(code: string, reason: string, nextStep: string): Failure {
   return { ok: false, code, reason, nextStep };
@@ -45,19 +59,11 @@ export function changedPaths(before: unknown, after: unknown, limit = 200, path 
     out.push(path);
     return out;
   }
-  const keys = Array.isArray(after)
+  const array = Array.isArray(after);
+  const keys = array
     ? Object.keys(Array.isArray(before) && before.length >= after.length ? before : after)
     : [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-  for (const key of keys) {
-    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
-    changedPaths(
-      before[key],
-      after[key],
-      limit,
-      Array.isArray(after) ? `${path}[${key}]` : path + field,
-      out,
-    );
-  }
+  for (const key of keys) changedPaths(before[key], after[key], limit, fieldPath(path, key, array), out);
   return out;
 }
 
@@ -68,7 +74,7 @@ const page = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Simwren replay debugger</title>
 <link rel="icon" href="data:,">
-<script type="module" src="${devPrefix}debugger.js"></script>
+<script type="module" src="${devPrefix}devtools/debugger.js"></script>
 </head>
 <body>
 <noscript>Enable JavaScript to use the replay debugger.</noscript>
@@ -83,48 +89,64 @@ const securityHeaders = {
 };
 
 /**
+ * Accept a developer request only from the dev page itself or a tool without a browser.
+ * The caller checks the Host header first.
+ */
+export function sameOrigin(req: IncomingMessage) {
+  const site = req.headers["sec-fetch-site"];
+  if (site !== undefined && site !== "same-origin" && site !== "none") return false;
+  const { origin, host } = req.headers;
+  return origin === undefined || origin === `http://${host}`;
+}
+
+/**
  * Serve developer diagnostics and the replay debugger on a loopback dev host.
  * The caller checks the Host header first. Traces stay in this process and never reach players.
  */
 export function createDevTools(options: {
   /** Replay with the current rules. Return the same JSON as `simwren replay --json`. */
   replay(trace: Trace): Promise<Record<string, unknown>>;
-  /** Browser scripts for the game overlay and the debugger page. */
-  scripts: { overlay: string; debugger: string };
+  /** The `dist/src` directory of the SDK, which holds the browser modules. */
+  modules: string;
+  /** False when `simwren dev --no-watch` started the host. */
+  watching?: boolean;
 }) {
+  const boot = randomUUID();
   let generation = 1;
+  let attempt = 1;
+  let building = false;
+  let changed: string[] = [];
+  let watch: Build = { ok: true };
   let build: BuildStatus = { ok: true };
-  let trace: Trace | undefined;
-  let steps: { tick: number; ms: number; at: number }[] = [];
+  const traces = new Map<string, Trace>();
+  let steps: Step[] = [];
+  let gap = false;
   let total = 0;
   let published = 0;
-  const streams = new Set<ServerResponse>();
+  const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 
-  function simulation() {
-    const times = steps.map(step => step.ms);
-    const gaps = steps.slice(1).map((step, index) => step.at - (steps[index]?.at ?? step.at));
-    const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
-    const slowest = [...steps]
-      .sort((a, b) => b.ms - a.ms || a.tick - b.tick)
-      .slice(0, 5)
-      .map(({ tick, ms }) => ({ tick, ms: round(ms) }));
-    return {
-      steps: total,
-      sampled: steps.length,
-      lastMs: round(steps.at(-1)?.ms ?? 0),
-      meanMs: round(times.length ? sum(times) / times.length : 0),
-      maxMs: round(Math.max(0, ...times)),
-      intervalMs: round(gaps.length ? sum(gaps) / gaps.length : 0),
-      slowest,
-    };
+  const simulation = () => stepSummary(steps, total);
+  const status = (): DevStatus => ({
+    ok: true,
+    boot,
+    generation,
+    attempt,
+    building,
+    changed,
+    watching: options.watching ?? true,
+    watch,
+    build,
+    simulation: simulation(),
+  });
+
+  function send(type: string, data: object) {
+    const message = JSON.stringify({ type, ...data });
+    for (const socket of sockets.clients) {
+      if (socket.bufferedAmount > maxBuffered) socket.terminate();
+      else socket.send(message);
+    }
   }
-
-  function send(event: string, data: unknown) {
-    const message = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const stream of streams) stream.write(message);
-  }
-
-  const status = () => ({ ok: true, generation, build, simulation: simulation() });
+  const publish = () => send("status", status());
 
   // Push step timing at most once per second, and only after new steps.
   const timer = setInterval(() => {
@@ -134,8 +156,12 @@ export function createDevTools(options: {
   }, 1000);
   timer.unref();
 
-  function json(res: ServerResponse, status: number, body: unknown) {
-    res.writeHead(status, { ...securityHeaders, "Content-Type": "application/json; charset=utf-8" });
+  function json(res: ServerResponse, code: number, body: unknown, headers: Record<string, string> = {}) {
+    res.writeHead(code, {
+      ...securityHeaders,
+      ...headers,
+      "Content-Type": "application/json; charset=utf-8",
+    });
     res.end(JSON.stringify(body));
   }
 
@@ -148,45 +174,76 @@ export function createDevTools(options: {
     res.end(body);
   }
 
-  async function readJson(req: IncomingMessage, res: ServerResponse): Promise<unknown> {
+  /** Read a JSON body. On failure the response is sent and the result is undefined. */
+  function readJson(req: IncomingMessage, res: ServerResponse) {
     // A JSON content type forces a CORS preflight, which this host never approves.
     const type = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
-    const { origin, host } = req.headers;
-    if (type !== "application/json" || (origin && origin !== `http://${host}`)) {
+    if (type !== "application/json") {
       json(
         res,
         403,
-        failure("request", "Rejected a cross-origin request.", "Open the debugger page itself."),
+        failure("request", "Rejected a request without a JSON body.", "Open the debugger page itself."),
+      );
+      return Promise.resolve(undefined);
+    }
+    return new Promise<{ value: unknown; bytes: Buffer } | undefined>(resolve => {
+      const chunks: Buffer[] = [];
+      let size = 0;
+      const data = (chunk: Buffer) => {
+        size += chunk.length;
+        if (size <= maxTraceBytes) return void chunks.push(chunk);
+        // Answer first, then close, so the client reads the 413 before the reset.
+        req.off("data", data).off("end", end);
+        req.pause();
+        res.on("finish", () => req.destroy());
+        json(res, 413, failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace."), {
+          Connection: "close",
+        });
+        resolve(undefined);
+      };
+      const end = () => {
+        const bytes = Buffer.concat(chunks);
+        try {
+          resolve({ value: JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)), bytes });
+        } catch {
+          json(
+            res,
+            400,
+            failure("json", "Invalid JSON in the request.", "Choose a complete UTF-8 JSON trace."),
+          );
+          resolve(undefined);
+        }
+      };
+      req.on("data", data).on("end", end);
+      req.on("error", () => resolve(undefined));
+    });
+  }
+
+  function openTrace(res: ServerResponse, id: unknown) {
+    if (typeof id !== "string" || !id) {
+      json(res, 400, failure("usage", "Missing trace id.", "Send the id that POST trace returned."));
+      return undefined;
+    }
+    const trace = traces.get(id);
+    if (!trace) {
+      json(
+        res,
+        409,
+        failure("trace", "That trace is not open.", "Open the trace file again. The host keeps four traces."),
       );
       return undefined;
     }
-    const chunks: Buffer[] = [];
-    let size = 0;
-    for await (const chunk of req as AsyncIterable<Buffer>) {
-      size += chunk.length;
-      if (size > maxTraceBytes) {
-        json(res, 413, failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace."));
-        req.destroy();
-        return undefined;
-      }
-      chunks.push(chunk);
-    }
-    try {
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks)));
-    } catch {
-      json(res, 400, failure("json", "Invalid JSON in the trace.", "Choose a complete UTF-8 JSON trace."));
-      return undefined;
-    }
+    // Most recently used last, so the oldest trace closes first.
+    traces.delete(id);
+    traces.set(id, trace);
+    return trace;
   }
 
   async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
     const path = url.pathname.slice(devPrefix.length);
     const method = req.method ?? "GET";
-    if (method === "GET" && path === "overlay.js") {
-      return file(res, "text/javascript", readFileSync(options.scripts.overlay));
-    }
-    if (method === "GET" && path === "debugger.js") {
-      return file(res, "text/javascript", readFileSync(options.scripts.debugger));
+    if (method === "GET" && browserModules.includes(path)) {
+      return file(res, "text/javascript", readFileSync(join(options.modules, path)));
     }
     if (method === "GET" && path === "debugger") {
       const policy =
@@ -195,15 +252,17 @@ export function createDevTools(options: {
     }
     if (method === "GET" && path === "status") return json(res, 200, status());
     if (method === "GET" && path === "events") {
-      res.writeHead(200, { ...securityHeaders, "Content-Type": "text/event-stream; charset=utf-8" });
-      res.write(`event: status\ndata: ${JSON.stringify(status())}\n\n`);
-      streams.add(res);
-      res.on("close", () => streams.delete(res));
-      return;
+      return json(
+        res,
+        426,
+        failure("request", "Events use a WebSocket.", `Connect a WebSocket to ${devPrefix}events.`),
+        { Upgrade: "websocket" },
+      );
     }
     if (method === "POST" && path === "trace") {
-      const value = await readJson(req, res);
-      if (value === undefined) return;
+      const body = await readJson(req, res);
+      if (body === undefined) return;
+      const { value, bytes } = body;
       try {
         validateTrace(value);
       } catch (error) {
@@ -213,10 +272,14 @@ export function createDevTools(options: {
           path: error.path,
         });
       }
-      trace = value;
+      const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
+      traces.delete(id);
+      traces.set(id, value);
+      for (const old of traces.keys()) if (traces.size > maxTraces) traces.delete(old);
       const { gameId, rulesRevision } = value;
       return json(res, 200, {
         ok: true,
+        trace: id,
         gameId,
         rulesRevision,
         ticks: value.steps.length,
@@ -224,7 +287,8 @@ export function createDevTools(options: {
       });
     }
     if (path === "tick" && method === "GET") {
-      if (!trace) return json(res, 409, failure("trace", "No trace is open.", "Open a trace file first."));
+      const trace = openTrace(res, url.searchParams.get("trace"));
+      if (!trace) return;
       const value = url.searchParams.get("n") ?? "";
       const tick = Number(value);
       if (!/^\d+$/.test(value) || tick > trace.steps.length) {
@@ -234,18 +298,27 @@ export function createDevTools(options: {
           failure("usage", `Cannot inspect tick ${value}.`, `Choose a tick from 0 to ${trace.steps.length}.`),
         );
       }
-      const inspected = inspectTick(trace, tick);
-      const before = tick ? inspectTick(trace, tick - 1).expectedState : inspected.expectedState;
+      // POST trace validated the whole trace once. Index it directly.
+      const step = trace.steps[tick - 1];
+      const before = tick > 1 ? trace.steps[tick - 2]?.expectedState : trace.initialState;
+      const state = step ? step.expectedState : trace.initialState;
+      const changes = tick ? changedPaths(before, state, 201) : [];
       return json(res, 200, {
         ok: true,
-        ...inspected,
-        changes: changedPaths(before, inspected.expectedState),
+        tick,
+        inputs: step ? step.inputs : null,
+        expectedState: state,
+        changes: changes.slice(0, 200),
+        ...(changes.length > 200 ? { changesTruncated: true } : {}),
       });
     }
     if (path === "replay" && method === "POST") {
-      if ((await readJson(req, res)) === undefined) return;
-      if (!trace) return json(res, 409, failure("trace", "No trace is open.", "Open a trace file first."));
-      return json(res, 200, await options.replay(trace));
+      const body = await readJson(req, res);
+      if (body === undefined) return;
+      const trace = openTrace(res, isContainer(body.value) ? body.value.trace : undefined);
+      if (!trace) return;
+      const ran = { generation, buildOk: build.ok };
+      return json(res, 200, { ...(await options.replay(trace)), ran });
     }
     json(res, 404, failure("route", "Unknown developer route.", `Open ${devPrefix}debugger.`));
   }
@@ -253,8 +326,19 @@ export function createDevTools(options: {
   return {
     /** Return true when the request belongs to the developer routes. */
     handle(req: IncomingMessage, res: ServerResponse) {
-      const url = new URL(req.url ?? "/", "http://localhost");
-      if (!url.pathname.startsWith(devPrefix)) return false;
+      // Check the raw prefix first. A path like "//" is not a valid relative URL.
+      if (!req.url?.startsWith(devPrefix)) return false;
+      if (!sameOrigin(req)) {
+        json(res, 403, failure("request", "Rejected a cross-origin request.", "Open the dev page itself."));
+        return true;
+      }
+      let url: URL;
+      try {
+        url = new URL(req.url, "http://localhost");
+      } catch {
+        json(res, 400, failure("request", "Invalid request path.", `Open ${devPrefix}debugger.`));
+        return true;
+      }
       route(req, res, url).catch(() => {
         if (!res.headersSent) {
           json(
@@ -266,28 +350,68 @@ export function createDevTools(options: {
       });
       return true;
     },
+    /** Return true when the upgrade belongs to the developer routes. The caller checks the Host header. */
+    upgrade(req: IncomingMessage, socket: Duplex, head: Buffer) {
+      if (!req.url?.startsWith(devPrefix)) return false;
+      const refuse = (code: string) => {
+        socket.end(`HTTP/1.1 ${code}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+        socket.destroy();
+      };
+      if (req.url !== `${devPrefix}events`) refuse("404 Not Found");
+      else if (!sameOrigin(req)) refuse("403 Forbidden");
+      else if (sockets.clients.size >= maxSockets) refuse("503 Service Unavailable");
+      else {
+        sockets.handleUpgrade(req, socket, head, (client: WebSocket) => {
+          client.on("message", () => client.close(1003, "Send nothing"));
+          client.send(JSON.stringify({ type: "status", ...status() }));
+        });
+      }
+      return true;
+    },
+    /** A build started. `changed` lists the files that started it. */
+    building(next: number, files: string[]) {
+      attempt = next;
+      building = true;
+      changed = files;
+      publish();
+    },
     /** A new build replaces the room. Step timing restarts with it. */
     reloaded(next: number) {
       generation = next;
+      building = false;
       build = { ok: true };
       steps = [];
       total = published = 0;
-      send("status", status());
+      publish();
     },
     failed(next: BuildStatus) {
+      building = false;
       build = next;
-      send("status", status());
+      publish();
     },
-    recordStep(ms: number, tick: number) {
-      steps.push({ tick, ms, at: performance.now() });
+    /** The watcher stopped. Saved edits no longer rebuild. */
+    watchFailed(next: Build) {
+      watch = next;
+      publish();
+    },
+    recordStep(ms: number, publishMs: number, tick: number) {
+      steps.push({ tick, ms, publishMs, at: performance.now(), ...(gap ? { gap: true } : {}) });
+      gap = false;
       if (steps.length > window) steps.shift();
       total++;
+    },
+    /** The room skipped a tick because it waits for players. */
+    idle() {
+      gap = true;
     },
     status,
     close() {
       clearInterval(timer);
-      for (const stream of streams) stream.end();
-      streams.clear();
+      for (const socket of sockets.clients) socket.close(1001, "Server stopped");
+      sockets.close();
+      setTimeout(() => {
+        for (const socket of sockets.clients) socket.terminate();
+      }, 1000).unref();
     },
   };
 }
