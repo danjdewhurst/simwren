@@ -6,6 +6,8 @@ Use the smallest test that can reproduce the problem. Add a boundary test when d
 
 Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the same commands on Node.js 24 and 26 for pull requests and pushes to main.
 
+CI also runs the [author time regressions](benchmark/effort/protocol.md#record-format) and verifies the recorded study data. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
+
 Each matrix job runs on a fresh standard GitHub-hosted `ubuntu-latest` runner. The workflow accepts pull requests from forks, uses read-only repository permissions and does not persist checkout credentials. Review changes to workflows and scripts before you approve a fork run. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass.
 
 | Command | What it verifies |

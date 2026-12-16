@@ -46,3 +46,9 @@ The [measurements](results.json) cover three repetitions per game. Pair IDs star
 Two launches failed before the author could read a brief. Fresh contexts replaced them. The original plain author in pair 11 recovered after a tool outage. The full 97.79 seconds before its first labelled command count as unassigned. The replacement SDK session started after the plain session in that pair. The host process limit rose temporarily during the Orbit Post trials. All game commands retained the same resource limits. Excluding pair 11 gives medians of 148.09 and 176.60 seconds. The conclusion holds. Do not pool this series with the [previous comparison](../README.md). The briefs, required wire format, labels and environment differ.
 
 The SDK archive from `67043a1` had SHA-256 `cf89dade7f9af4333c2ecf40b472a1d33288a274a41aab2cbf3f74a56212a810`. The [guide](../../agent-guide.md) had SHA-256 `7941d39f8d8bfa34aec74eed22b4b872eb637cb4f957311a885a73ba71ba9f13`. The dataset excludes game source, player payloads, transcripts, credentials and host paths.
+
+## Verification after review
+
+The original times and classifications remain unchanged. We reran the original submissions with stricter checks after the timed study. All 18 passed the direct tests. The private probe now examines entire packets, tries another replacement after acknowledgement and requires a valid next round after a stale input. The cooperative probe requires a legal finish after a premature win attempt. Unexpected disconnects fail the probe.
+
+One extra browser run of the plain build in pair 12 failed during concurrent reruns and passed in isolation. The exact cause is unknown. The race test now records the brief first station with a DOM observer and issues Stop on the local point before it waits for the other screen. All six race builds passed that revision. The other 12 passed their browser reruns. Neither the original authors nor their games received these changes.

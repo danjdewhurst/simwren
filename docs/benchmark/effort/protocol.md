@@ -30,7 +30,7 @@ The wrapper appends rows to `events` in the assigned directory. Subtract the ses
 | chord | Low/mid, high/low, mid/high. Verify first choice privacy, last reveal and a 2–1 result. | Send low alone. With two players try to replace low with mid, inspect the rival's frames, resolve against mid for a point and retry round one. |
 | lift | Alternate two, two, one, one for a shared win at six. | Send two alone. With both players try the wrong player and an invalid amount. Repeat the valid move, advance to four and reject a premature six. |
 
-The independent checks supplement source review. The private probe detects a literal low note in the other view. Inspect the projection for alternate encodings. For the real-time game the browser must issue stop before a courier crosses the next prize. Scheduling delays can cause a missed stop. Record any retries.
+The independent checks supplement source review. The private probe checks complete packets for a new literal low note relative to the prior public frame. It retries a replacement after acknowledgement. A legal follow-up must succeed after a stale choice or a premature win attempt. Inspect the projection for alternate encodings. For the real-time game the browser must issue stop before a courier crosses the next prize. Scheduling delays can cause a missed stop. Record any retries.
 
 ## Calibration on Relay Garden
 
@@ -44,4 +44,4 @@ Each result has a two-digit pair ID (brief number, then repetition), arm, ISO UT
 
 For each build, hash sorted relative paths and contents as UTF-8 path, NUL, file bytes, NUL, repeated, with SHA-256. Include .ts, .js, .mjs, .css, .html, package.json and tsconfig.json. Exclude node_modules, dist, build, out and .git. Local SDK paths affect these fingerprints. The public evidence cannot reconstruct an author's game.
 
-Run `node docs/benchmark/effort/analyze.mjs` to validate the pairs and reproduce the report. Run `node --test docs/benchmark/effort/*.test.mjs` for synthetic interval, sample, threshold and socket regressions. These are separate from the SDK tests. A disposable server that permits solo points must fail the probe. One that ignores every valid command must also fail.
+Run `node docs/benchmark/effort/analyze.mjs` to validate the pairs and reproduce the report. Run `node --test docs/benchmark/effort/*.test.mjs` for synthetic interval, sample, threshold and socket regressions. Both CI jobs also run these tests and validate the recorded data separately from the SDK tests. A disposable server that permits solo points must fail the probe. One that ignores every valid command must also fail.
