@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Last Light</title>
+  <style>
+    body { margin: 0; background: #15152e; color: #fcf6e8; font: 1rem/1.5 system-ui; }
+    main { text-align: center; padding: 10vh 1rem 1rem; }
+    h1 { margin: 0; font: italic clamp(3rem, 11vw, 6rem) Georgia, serif; }
+    #lights { color: #ffda76; font-size: min(6.5vw, 3rem); line-height: 1; min-height: 1em;
+      margin: 1.5em 0 .5em; text-shadow: 0 0 .5em #ffb83880; }
+    #count { color: #c9bfea; }
+    #status { margin: 2rem 0 1rem; font-weight: bold; }
+    button { background: #ffda76; border: none; border-radius: .5rem; padding: .8rem 1.4rem;
+      font: inherit; font-weight: bold; color: #181528; cursor: pointer; touch-action: manipulation; }
+    button:disabled { background: #393756; color: #cecbe1; cursor: default; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+  </style>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Last Light</h1>
+    <p>Tap a button or press 1 or 2.<br>Take the last light to win.</p>
+    <div id="lights" aria-hidden="true"></div>
+    <div id="count"></div>
+    <p id="status" role="status">Joining…</p>
+    <button id="one" disabled>Take 1</button>
+    <button id="two" disabled>Take 2</button>
+    <button id="restart" hidden>Play again</button>
+  </main>
+</body>
+</html>

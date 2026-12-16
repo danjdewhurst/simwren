@@ -1,5 +1,6 @@
 import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
+import { createCommand } from "../src/cli/create.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 
 const seedFormat = "1–64 ASCII letters, digits, underscores or hyphens";
@@ -46,4 +47,4 @@ const commands = matchCommands(
   },
 );
 
-await runCli(process.argv.slice(2), commands);
+await runCli(process.argv.slice(2), [createCommand, ...commands]);
