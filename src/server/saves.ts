@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, rename, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { validateJson } from "../testing/trace.ts";
 
@@ -12,7 +12,9 @@ export const maxSaveBytes = 1024 * 1024;
  * lowercase hex profile ID. `read` returns undefined when no save exists. `write` must
  * replace the text atomically and keep the previous text after a failure. Reject on any
  * storage error. Reject with a SaveError to refuse a save for good, for example above a
- * size or profile limit. `rooms.stop()` calls the optional `close` after the final writes.
+ * size or profile limit. `rooms.stop()` calls the optional `close` after the final writes
+ * finish or time out. `close` must wait for writes that still run, and a write must not
+ * replace the text after `close` starts.
  */
 export interface SaveStore {
   read(gameId: string, key: string): Promise<string | undefined>;
@@ -180,7 +182,8 @@ async function privateDirectory(path: string, create: boolean) {
  * (Unix mode 0700) and private files (0600). Write a temporary file, flush it and rename it
  * over the previous save, so a failed or interrupted write keeps the last complete save.
  * The first read or write takes `<directory>/.lock`, so a second host process cannot share
- * the directory. `close()` releases the lock.
+ * the directory. `close()` stops writes before their rename, waits for them to end and
+ * then releases the lock.
  */
 export function createLocalSaveStore(
   directory: string,
@@ -195,9 +198,39 @@ export function createLocalSaveStore(
   let prepared: Promise<void> | undefined;
   let locked = false;
   let closed = false;
+  let closing: Promise<void> | undefined;
   let profiles = 0;
+  /** Writes that still run. close() waits for them before it releases the lock. */
+  const running = new Set<Promise<void>>();
+  /**
+   * Check the lock that another store holds. Returns its file identity when its process
+   * has ended, undefined when the lock is gone and false when a host may still use it.
+   */
+  async function stale() {
+    let handle: Awaited<ReturnType<typeof open>>;
+    try {
+      handle = await open(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      return code(error) === "ENOENT" ? undefined : false;
+    }
+    try {
+      // Read the identity and the text from one descriptor, so both describe the same lock.
+      const info = await handle.stat();
+      if (!info.isFile()) return false;
+      const buffer = Buffer.alloc(32);
+      const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
+      const owner = Number.parseInt(buffer.toString("utf8", 0, bytesRead), 10);
+      if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) return false;
+      return { dev: info.dev, ino: info.ino };
+    } catch {
+      // A lock that this process cannot read may still be in use.
+      return false;
+    } finally {
+      await handle.close().catch(() => {});
+    }
+  }
   async function take() {
-    for (let attempt = 0; attempt < 2; attempt++) {
+    for (let attempt = 0; attempt < 3; attempt++) {
       // Publish the complete lock with a hard link, so a reader never sees an empty lock.
       const temporary = join(root, `.lock.${randomUUID()}.tmp`);
       try {
@@ -210,10 +243,27 @@ export function createLocalSaveStore(
       } finally {
         await unlink(temporary).catch(() => {});
       }
-      const owner = Number.parseInt(await readFile(lock, "utf8").catch(() => ""), 10);
-      if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) break;
-      // The process that held the lock has ended. Take over its lock.
-      await unlink(lock).catch(() => {});
+      const ended = await stale();
+      if (ended === false) break;
+      if (ended === undefined) continue;
+      // The process that held the lock has ended. Move the lock aside first, then compare it
+      // with the lock that was read, so a second host never removes a lock that a third took.
+      const aside = join(root, `.lock.${randomUUID()}.tmp`);
+      try {
+        await rename(lock, aside);
+      } catch (error) {
+        if (code(error) === "ENOENT") continue;
+        throw error;
+      }
+      const moved = await lstat(aside).catch(() => undefined);
+      if (moved && moved.dev === ended.dev && moved.ino === ended.ino) {
+        await unlink(aside).catch(() => {});
+        continue;
+      }
+      // Another host took over the lock after the read. Put its lock back.
+      await link(aside, lock).catch(() => {});
+      await unlink(aside).catch(() => {});
+      break;
     }
     throw new Error("Another host process uses this save directory. Stop it or choose another directory.");
   }
@@ -287,56 +337,71 @@ export function createLocalSaveStore(
         await handle.close();
       }
     },
-    async write(gameId, key, text) {
-      const { folder, file } = path(gameId, key);
-      if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");
-      await ready();
-      await privateDirectory(folder, true);
-      const added = await lstat(file).then(
-        () => false,
-        error => {
-          if (code(error) === "ENOENT") return true;
-          throw error;
-        },
+    write(gameId, key, text) {
+      const task = save(gameId, key, text);
+      running.add(task);
+      void task.then(
+        () => running.delete(task),
+        () => running.delete(task),
       );
-      if (added) {
-        if (profiles >= maxProfiles) {
-          throw new SaveError(
-            "limit",
-            `The save directory holds ${maxProfiles} profiles. Remove old saves or raise maxProfiles.`,
-          );
-        }
-        // Reserve the place before the write, so parallel new profiles cannot pass the limit.
-        profiles++;
-      }
-      const temporary = join(folder, `.${key}.${randomUUID()}.tmp`);
-      try {
-        const handle = await open(temporary, "wx", 0o600);
-        try {
-          await handle.writeFile(text, "utf8");
-          await handle.sync();
-        } finally {
-          await handle.close();
-        }
-        await rename(temporary, file);
-      } catch (error) {
-        if (added) profiles--;
-        await unlink(temporary).catch(() => {});
-        throw error;
-      }
-      // Persist the rename where the platform allows directory sync.
-      try {
-        const handle = await open(folder, constants.O_RDONLY);
-        await handle.sync().finally(() => handle.close());
-      } catch {
-        // Some filesystems refuse fsync on a directory. The rename is already complete.
-      }
+      return task;
     },
-    async close() {
-      if (closed) return;
+    close() {
       closed = true;
-      await prepared?.catch(() => {});
-      await release();
+      closing ??= (async () => {
+        await prepared?.catch(() => {});
+        // Keep the lock until every write ends, so no other store can write first.
+        while (running.size) await Promise.allSettled(running);
+        await release();
+      })();
+      return closing;
     },
   };
+  async function save(gameId: string, key: string, text: string) {
+    const { folder, file } = path(gameId, key);
+    if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");
+    await ready();
+    await privateDirectory(folder, true);
+    const added = await lstat(file).then(
+      () => false,
+      error => {
+        if (code(error) === "ENOENT") return true;
+        throw error;
+      },
+    );
+    if (added) {
+      if (profiles >= maxProfiles) {
+        throw new SaveError(
+          "limit",
+          `The save directory holds ${maxProfiles} profiles. Remove old saves or raise maxProfiles.`,
+        );
+      }
+      // Reserve the place before the write, so parallel new profiles cannot pass the limit.
+      profiles++;
+    }
+    const temporary = join(folder, `.${key}.${randomUUID()}.tmp`);
+    try {
+      const handle = await open(temporary, "wx", 0o600);
+      try {
+        await handle.writeFile(text, "utf8");
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      // Never replace a save after close() starts. The next host may write newer progress.
+      if (closed) throw new Error("The save store closed before the write finished.");
+      await rename(temporary, file);
+    } catch (error) {
+      if (added) profiles--;
+      await unlink(temporary).catch(() => {});
+      throw error;
+    }
+    // Persist the rename where the platform allows directory sync.
+    try {
+      const handle = await open(folder, constants.O_RDONLY);
+      await handle.sync().finally(() => handle.close());
+    } catch {
+      // Some filesystems refuse fsync on a directory. The rename is already complete.
+    }
+  }
 }

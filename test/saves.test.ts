@@ -14,6 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { type FileHandle, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -277,6 +278,109 @@ test("a lock keeps a second store out of a save directory until the first closes
   assert.match((await third.read("tally", id)) ?? "", /points/);
   assert.equal(readFileSync(join(path, ".lock"), "utf8"), `${process.pid}\n`);
 });
+
+test("a lock that cannot be read stays, and only one of two stores takes over an ended lock", async t => {
+  const id = profileId(createProfileKey());
+  if (process.getuid?.() !== 0 && process.platform !== "win32") {
+    // A read failure means that a host may still use the lock.
+    const path = directory(t);
+    mkdirSync(path, { mode: 0o700 });
+    writeFileSync(join(path, ".lock"), `${process.pid}\n`, { mode: 0o000 });
+    await assert.rejects(createLocalSaveStore(path).read("tally", id), /Another host process/);
+    assert(existsSync(join(path, ".lock")));
+  }
+  // A FIFO in place of the lock is in use too, and the check does not wait for a writer.
+  if (process.platform !== "win32") {
+    const path = directory(t);
+    mkdirSync(path, { mode: 0o700 });
+    execFileSync("mkfifo", [join(path, ".lock")]);
+    await assert.rejects(createLocalSaveStore(path).read("tally", id), /Another host process/);
+  }
+
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await once(ended, "exit");
+  for (let round = 0; round < 20; round++) {
+    const path = directory(t);
+    mkdirSync(path, { mode: 0o700 });
+    writeFileSync(join(path, ".lock"), `${ended.pid}\n`, { mode: 0o600 });
+    const stores = [createLocalSaveStore(path), createLocalSaveStore(path)];
+    const results = await Promise.allSettled(stores.map(store => store.read("tally", id)));
+    assert.deepEqual(results.map(result => result.status).sort(), ["fulfilled", "rejected"]);
+    assert.equal(readFileSync(join(path, ".lock"), "utf8"), `${process.pid}\n`);
+    assert.deepEqual(readdirSync(path), [".lock"]);
+    await Promise.all(stores.map(store => store.close()));
+    assert(!existsSync(join(path, ".lock")));
+  }
+});
+
+/** Hold the next file sync, as a slow disk would. */
+async function holdSync(t: TestContext) {
+  const probe = await open(fileURLToPath(import.meta.url), "r");
+  const prototype = Object.getPrototypeOf(probe) as FileHandle;
+  await probe.close();
+  const sync = prototype.sync;
+  let release: () => void = () => {};
+  let enter: () => void = () => {};
+  const entered = new Promise<void>(resolve => {
+    enter = resolve;
+  });
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  let held = false;
+  t.mock.method(prototype, "sync", async function (this: FileHandle) {
+    if (!held) {
+      held = true;
+      enter();
+      await gate;
+    }
+    return sync.call(this);
+  });
+  return { entered, release };
+}
+
+test(
+  "a store that stops during a slow write keeps its lock and never replaces newer progress",
+  bounded,
+  async t => {
+    storage.ms = 200;
+    t.after(() => {
+      storage.ms = 5000;
+    });
+    t.mock.method(console, "error", () => {});
+    const path = directory(t);
+    const local = createLocalSaveStore(path);
+    const host = createRoomHost(tally, {}, { saves: tallySaves(local) });
+    const url = await serve(t, host);
+    const { a } = await pair(url);
+    const key = a.seat.profile;
+    assert(key);
+    const id = profileId(key);
+    const slow = await holdSync(t);
+    await score(a, 1);
+    await slow.entered;
+    // stop() returns after the storage limit while the write still runs.
+    const started = performance.now();
+    await host.rooms.stop();
+    assert(performance.now() - started < 2000);
+    // The next host cannot write before the old write ends.
+    const next = createLocalSaveStore(path);
+    t.after(() => next.close());
+    const newer = encodeSave("tally", id, { points: 5 });
+    await assert.rejects(next.write("tally", id, newer), /Another host process/);
+    slow.release();
+    await local.close();
+    assert(!existsSync(join(path, ".lock")));
+    // The old write stopped before its rename, so the newer save remains.
+    await next.write("tally", id, newer);
+    await new Promise(resolve => setTimeout(resolve, 50));
+    assert.equal(await next.read("tally", id), newer);
+    assert.deepEqual(
+      readdirSync(join(path, "tally")).filter(name => name.endsWith(".tmp")),
+      [],
+    );
+  },
+);
 
 test("the local store refuses new profiles above its limit and keeps existing ones", async t => {
   const path = directory(t);
@@ -590,6 +694,111 @@ test("a profile whose seat lost its connection can start again and ends the old 
   await again.until(frame => frame.phase === "waiting");
   assert.deepEqual(again.frame.state.points, [2, 0]);
   assert.equal(host.rooms.list().length, 1);
+});
+
+/** Wait for a host state that has no event. */
+async function poll(check: () => boolean) {
+  const deadline = performance.now() + 4000;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error("The host did not reach the expected state.");
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+test("an absent seat's key cannot join its own room and keeps that room", bounded, async t => {
+  const reads: string[] = [];
+  const local = createLocalSaveStore(directory(t));
+  const store: SaveStore = {
+    read: (game, key) => {
+      reads.push(key);
+      return local.read(game, key);
+    },
+    write: (game, key, text) => local.write(game, key, text),
+    close: () => local.close(),
+  };
+  const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+  const url = await serve(t, host);
+  const key = createProfileKey();
+  const a = peer<Tally>(url, { type: "create", profile: key });
+  await a.until(frame => frame.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  a.socket.terminate();
+  await poll(() => host.rooms.list()[0]?.phase === "paused");
+  // That player must resume the seat. The host neither reads the save nor ends the room.
+  assert.equal(await peer(url, { type: "join", invite, profile: key }).closed, 4009);
+  assert.equal(reads.length, 1);
+  assert.equal(host.rooms.list().length, 1);
+  const b = peer<Tally>(url, { type: "join", invite });
+  await b.until(frame => frame.phase === "paused");
+});
+
+test("a failed load keeps the absent seat's match, and a later load ends it", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const local = createLocalSaveStore(directory(t));
+  const host = createRoomHost(tally, {}, { saves: tallySaves(local) });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const key = a.seat.profile;
+  assert(key);
+  await score(a, 2);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const broken = t.mock.method(local, "read", async () => {
+    throw new Error("Disk offline");
+  });
+  assert.equal(await peer(url, { type: "create", profile: key }).closed, 4013);
+  // The other player keeps the match.
+  assert.equal(b.socket.readyState, WebSocket.OPEN);
+  assert.equal(host.rooms.list().length, 1);
+  broken.mock.restore();
+  const again = peer<Tally>(url, { type: "create", profile: key });
+  assert.equal(await b.closed, 4004);
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [2, 0]);
+});
+
+test("a final write that fails after its time limit drops the unsaved progress", bounded, async t => {
+  storage.ms = 200;
+  t.after(() => {
+    storage.ms = 5000;
+  });
+  t.mock.method(console, "error", () => {});
+  const local = createLocalSaveStore(directory(t));
+  let attempts = 0;
+  let fail: () => void = () => {};
+  const failed = new Promise<void>(resolve => {
+    fail = resolve;
+  });
+  const store: SaveStore = {
+    read: (game, key) => local.read(game, key),
+    async write(game, key, text) {
+      // The first write hangs past every wait and then fails.
+      if (attempts++ === 0) {
+        await failed;
+        throw new Error("Disk full");
+      }
+      await local.write(game, key, text);
+    },
+    close: () => local.close(),
+  };
+  const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const key = a.seat.profile;
+  assert(key);
+  await score(a, 2);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await b.closed;
+  // Let the final wait time out while the write still runs, then fail that write.
+  await new Promise(resolve => setTimeout(resolve, 400));
+  fail();
+  await new Promise(resolve => setTimeout(resolve, 50));
+  // The host dropped the text, so the next load neither writes it nor restores it.
+  const again = peer<Tally>(url, { type: "create", profile: key });
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [0, 0]);
+  assert.equal(attempts, 1);
 });
 
 test("the same key creates a room and then cannot join it", bounded, async t => {
