@@ -513,6 +513,83 @@ export function bindControls(actions: readonly Control[]) {
 
 type Box = { x: number; y: number; width: number; height: number };
 
+/** A sprite sheet, such as `SpriteSheet` from simwren/assets. `frame` returns a source box in image pixels. */
+export interface Sheet {
+  readonly image: CanvasImageSource;
+  readonly count: number;
+  frame(index: number): Box;
+}
+
+/** A browser-side animation: zero-based sheet frame indices shown at `fps`. `loop` defaults to true. */
+export interface Clip {
+  readonly frames: readonly number[];
+  readonly fps: number;
+  readonly loop?: boolean;
+}
+
+/** A 2D view: the world point at the canvas top left and the canvas pixels per world unit. */
+export interface Camera {
+  x: number;
+  y: number;
+  /** Canvas pixels per world unit. Defaults to 1. */
+  zoom?: number;
+}
+
+/** One draw call in `layers`. Lower layers draw first, then lower depths, then earlier items. */
+export interface Layered {
+  layer: number;
+  /** Order within a layer, for example the world y coordinate. Defaults to 0. */
+  depth?: number;
+  draw: () => void;
+}
+
+const finite = (...values: number[]) => values.every(Number.isFinite);
+
+function checkClip({ frames, fps }: Clip, count = Number.POSITIVE_INFINITY) {
+  if (!Array.isArray(frames) || frames.length === 0) throw new RangeError("Give a clip at least one frame.");
+  const bad = frames.find(index => !Number.isSafeInteger(index) || index < 0 || index >= count);
+  if (bad !== undefined) {
+    const range = Number.isFinite(count) ? `from 0 to ${count - 1}` : "that are non-negative integers";
+    throw new RangeError(`Clip frame ${String(bad)} is invalid. Use sheet frame indices ${range}.`);
+  }
+  if (!(Number.isFinite(fps) && fps > 0)) throw new RangeError("Use a positive, finite clip fps.");
+}
+
+/**
+ * Return the sheet frame index that `clip` shows `ms` milliseconds after it starts. Frame k of the clip starts
+ * at k × 1000 / fps ms. A looping clip repeats. Otherwise the last frame stays. A negative time shows the first
+ * frame, because an animation frame timestamp can come slightly before the start time. Pass the elapsed time
+ * from the browser clock: animation is display state and never enters game state.
+ */
+export function frameAt(clip: Clip, ms: number): number {
+  checkClip(clip);
+  if (!Number.isFinite(ms)) throw new RangeError("Use a finite animation time in milliseconds.");
+  const { frames, fps, loop = true } = clip;
+  const step = Math.floor((Math.max(0, ms) * fps) / 1000);
+  return frames[loop ? step % frames.length : Math.min(step, frames.length - 1)] as number;
+}
+
+/**
+ * Center a camera on a world point and keep the view inside the world from (0, 0) to its width and height.
+ * `view` is the canvas size in canvas pixels. A world smaller than the view stays centered on that axis.
+ */
+export function follow(
+  point: { x: number; y: number },
+  view: { width: number; height: number; zoom?: number },
+  world: { width: number; height: number },
+): Required<Camera> {
+  const zoom = view.zoom ?? 1;
+  if (!finite(point.x, point.y, view.width, view.height, world.width, world.height, zoom) || !(zoom > 0)) {
+    throw new RangeError("Use finite camera inputs and a positive, finite zoom.");
+  }
+  const axis = (at: number, size: number, extent: number) => {
+    const visible = size / zoom;
+    if (extent <= visible) return (extent - visible) / 2;
+    return Math.min(Math.max(at - visible / 2, 0), extent - visible);
+  };
+  return { x: axis(point.x, view.width, world.width), y: axis(point.y, view.height, world.height), zoom };
+}
+
 /** Draw in canvas coordinates. Each operation preserves the caller's styles and current path. */
 export function canvas2d(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext("2d");
@@ -529,6 +606,11 @@ export function canvas2d(canvas: HTMLCanvasElement) {
   function rect(x: number, y: number, width: number, height: number, color: string) {
     paint(color, c => c.fillRect(x, y, width, height));
   }
+  const sprite = (image: CanvasImageSource, box: Box, source?: Box) => {
+    const { x, y, width, height } = box;
+    if (source) ctx.drawImage(image, source.x, source.y, source.width, source.height, x, y, width, height);
+    else ctx.drawImage(image, x, y, width, height);
+  };
   return {
     ctx,
     clear() {
@@ -566,10 +648,43 @@ export function canvas2d(canvas: HTMLCanvasElement) {
       rect(x, y, width, height, track);
       rect(x, y, width * Math.min(1, Math.max(0, fraction)), height, color);
     },
-    sprite(image: CanvasImageSource, box: Box, source?: Box) {
-      const { x, y, width, height } = box;
-      if (source) ctx.drawImage(image, source.x, source.y, source.width, source.height, x, y, width, height);
-      else ctx.drawImage(image, x, y, width, height);
+    sprite,
+    /** Draw the frame of `clip` at `ms` from `sheet` into `box`. Every clip frame must exist in the sheet. */
+    animate(sheet: Sheet, clip: Clip, ms: number, box: Box) {
+      checkClip(clip, sheet.count);
+      sprite(sheet.image, box, sheet.frame(frameAt(clip, ms)));
+    },
+    /** Draw in world coordinates. The camera offset rounds to whole canvas pixels to keep pixel art sharp. */
+    camera(view: Camera, draw: () => void) {
+      const zoom = view.zoom ?? 1;
+      if (!finite(view.x, view.y) || !(Number.isFinite(zoom) && zoom > 0)) {
+        throw new RangeError("Use a finite camera position and a positive, finite zoom.");
+      }
+      ctx.save();
+      try {
+        ctx.translate(-Math.round(view.x * zoom), -Math.round(view.y * zoom));
+        ctx.scale(zoom, zoom);
+        draw();
+      } finally {
+        ctx.restore();
+      }
+    },
+    /** Draw items by layer, then depth, then list order. Each draw starts and ends with the same canvas state. */
+    layers(items: readonly Layered[]) {
+      const order = items.map((item, index) => {
+        const depth = item.depth ?? 0;
+        if (!finite(item.layer, depth)) throw new RangeError("Use a finite layer and depth for each item.");
+        return { item, index, depth };
+      });
+      order.sort((a, b) => a.item.layer - b.item.layer || a.depth - b.depth || a.index - b.index);
+      for (const { item } of order) {
+        ctx.save();
+        try {
+          item.draw();
+        } finally {
+          ctx.restore();
+        }
+      }
     },
   };
 }

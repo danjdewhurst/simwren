@@ -11,6 +11,7 @@ import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examp
 import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
+import { burrowSprites } from "./sprite-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -641,6 +642,8 @@ try {
   console.log("Declared assets passed through dev and private rooms.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
+  await burrowSprites(browser);
+  console.log("Burrow Run sprites, layers, camera and scoreboard passed.");
   await privateExamples(browser);
   await smoke(browser, createTideCallHost(), tideCall);
   console.log("Tide Call passed.");

@@ -12,7 +12,7 @@ npm run --silent check
 
 For a responsive canvas, player scores, match status and touch controls, add `--layout responsive` to the create command. Replace `draw` in `client.ts` for your game. The canvas scales with CSS. Keep the text equivalent in `#count` up to date and use the server snapshot for both scores. Omit the option for minimal HTML.
 
-Both layouts support `import { scoreboard, bindControls, canvas2d } from "simwren/ui"`. Create the helpers once. Call the scoreboard on each snapshot with `{ scores, turn, winner }`. Use native buttons with one callback per action, an optional shortcut and an optional gamepad button. Mouse, touch, keyboard and gamepad presses then send the same command. The canvas helper supports text, shapes, grids, progress bars and sprite crops. See the [browser UI example](reference.md#browser-ui).
+Both layouts support `import { scoreboard, bindControls, canvas2d } from "simwren/ui"`. Create the helpers once. Call the scoreboard on each snapshot with `{ scores, turn, winner }`. Use native buttons with one callback per action, an optional shortcut and an optional gamepad button. Mouse, touch, keyboard and gamepad presses then send the same command. The canvas helper supports text, shapes, grids, progress bars, sprite crops, animated sprite clips, layers and a 2D camera. Keep animation time and the camera in the browser. See the [browser UI example](reference.md#browser-ui).
 
 ## Change the game
 

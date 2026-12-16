@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { bindControls, canvas2d, type Control, scoreboard } from "../src/client/ui.ts";
+import { bindControls, canvas2d, type Control, follow, frameAt, scoreboard } from "../src/client/ui.ts";
 
 class Label {
   ownerDocument = { createElement: () => new Label() };
@@ -494,4 +494,150 @@ test("canvas grid covers non-square boards and bars clamp finite fractions", () 
   );
   assert.throws(() => art.bar(box, Number.NaN, "red", "blue"), RangeError);
   assert.throws(() => canvas2d({ getContext: () => null } as unknown as HTMLCanvasElement), /2D canvas/);
+});
+
+test("clips select frames at exact time boundaries and hold or loop at the end", () => {
+  const clip = { frames: [4, 5, 6], fps: 10 };
+  const at = (ms: number, loop?: boolean) => frameAt({ ...clip, loop }, ms);
+  assert.deepEqual(
+    [0, 99.999, 100, 199.999, 200, 299.999, 300, 1450].map(ms => at(ms)),
+    [4, 4, 5, 5, 6, 6, 4, 6],
+  );
+  assert.deepEqual(
+    [299.999, 300, 1e9].map(ms => at(ms, false)),
+    [6, 6, 6],
+  );
+  // An animation frame timestamp can come before the start time.
+  assert.equal(at(-16), 4);
+  assert.equal(frameAt({ frames: [7], fps: 0.5 }, 1e12), 7);
+  for (const frames of [[], [-1], [1.5], [Number.NaN], ["1"], [Number.MAX_SAFE_INTEGER + 1]]) {
+    assert.throws(() => frameAt({ frames: frames as number[], fps: 8 }, 0), RangeError);
+  }
+  for (const fps of [0, -1, Number.POSITIVE_INFINITY, Number.NaN]) {
+    assert.throws(() => frameAt({ frames: [0], fps }, 0), /positive, finite clip fps/);
+  }
+  for (const ms of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+    assert.throws(() => frameAt(clip, ms), /finite animation time/);
+  }
+});
+
+function recorder() {
+  const calls: unknown[][] = [];
+  let depth = 0;
+  const context = {
+    canvas: { width: 100, height: 50 },
+    save() {
+      depth++;
+      calls.push(["save"]);
+    },
+    restore() {
+      depth--;
+      calls.push(["restore"]);
+    },
+    translate: (...args: number[]) => calls.push(["translate", ...args]),
+    scale: (...args: number[]) => calls.push(["scale", ...args]),
+    fillRect: (...args: number[]) => calls.push(["fillRect", ...args]),
+    drawImage: (_image: unknown, ...args: number[]) => calls.push(["drawImage", ...args]),
+  };
+  const art = canvas2d({ width: 100, height: 50, getContext: () => context } as unknown as HTMLCanvasElement);
+  return { art, calls, depth: () => depth };
+}
+
+test("animate draws the selected sheet frame and rejects frames outside the sheet before it draws", () => {
+  const { art, calls } = recorder();
+  const sheet = {
+    image: {} as CanvasImageSource,
+    count: 4,
+    frame: (index: number) => ({ x: index * 16, y: 0, width: 16, height: 16 }),
+  };
+  const box = { x: 3, y: 4, width: 32, height: 32 };
+  art.animate(sheet, { frames: [0, 3], fps: 4 }, 250, box);
+  assert.deepEqual(calls, [["drawImage", 48, 0, 16, 16, 3, 4, 32, 32]]);
+  // Frame 4 fails at once, even while the clip still shows frame 0.
+  assert.throws(() => art.animate(sheet, { frames: [0, 4], fps: 4 }, 0, box), /Clip frame 4 .* from 0 to 3/);
+  assert.throws(() => art.animate(sheet, { frames: [-1], fps: 4 }, 0, box), /Clip frame -1/);
+  assert.throws(() => art.animate(sheet, { frames: [0.5], fps: 4 }, 0, box), RangeError);
+  assert.equal(calls.length, 1);
+});
+
+test("the camera and layers restore the canvas after each draw, even after a failure", () => {
+  const { art, calls, depth } = recorder();
+  const draw = (name: string) => () => art.rect(0, 0, 1, 1, name);
+  art.camera({ x: 10.4, y: -2.6, zoom: 2 }, () => {
+    art.layers([
+      { layer: 2, draw: draw("top") },
+      { layer: 1, depth: 5, draw: draw("low") },
+      { layer: 1, depth: -1, draw: draw("first") },
+      { layer: 1, depth: 5, draw: draw("later") },
+      { layer: 2, depth: -9, draw: draw("above") },
+    ]);
+  });
+  assert.equal(depth(), 0);
+  const fills = calls.filter(call => call[0] === "fillRect").length;
+  assert.equal(fills, 5);
+  assert.deepEqual(calls.slice(0, 3), [["save"], ["translate", -21, 5], ["scale", 2, 2]]);
+  assert.equal(calls.at(-1)?.[0], "restore");
+
+  const names: string[] = [];
+  const named = (name: string) => () => names.push(name);
+  art.layers([
+    { layer: 2, draw: named("top") },
+    { layer: 1, depth: 5, draw: named("low") },
+    { layer: 1, depth: -1, draw: named("first") },
+    { layer: 1, depth: 5, draw: named("later") },
+    { layer: 2, depth: -9, draw: named("above") },
+  ]);
+  assert.deepEqual(names, ["first", "low", "later", "above", "top"]);
+
+  const failure = new Error("draw failed");
+  assert.throws(
+    () =>
+      art.camera({ x: 0, y: 0 }, () =>
+        art.layers([
+          {
+            layer: 0,
+            draw() {
+              throw failure;
+            },
+          },
+        ]),
+      ),
+    failure,
+  );
+  assert.equal(depth(), 0);
+  calls.length = 0;
+  for (const bad of [{ layer: Number.NaN }, { layer: 0, depth: Number.POSITIVE_INFINITY }]) {
+    assert.throws(
+      () =>
+        art.layers([
+          { layer: 0, draw: named("valid") },
+          { ...bad, draw() {} },
+        ]),
+      RangeError,
+    );
+  }
+  for (const view of [
+    { x: Number.NaN, y: 0 },
+    { x: 0, y: 0, zoom: 0 },
+    { x: 0, y: 0, zoom: Infinity },
+  ]) {
+    assert.throws(() => art.camera(view, () => names.push("camera")), RangeError);
+  }
+  assert.deepEqual(calls, []);
+  assert.equal(names.length, 5);
+});
+
+test("follow centers a point and keeps the view inside the world", () => {
+  const view = { width: 100, height: 50 };
+  const world = { width: 300, height: 200 };
+  assert.deepEqual(follow({ x: 150, y: 100 }, view, world), { x: 100, y: 75, zoom: 1 });
+  assert.deepEqual(follow({ x: 10, y: 10 }, view, world), { x: 0, y: 0, zoom: 1 });
+  assert.deepEqual(follow({ x: 290, y: 199 }, view, world), { x: 200, y: 150, zoom: 1 });
+  assert.deepEqual(follow({ x: 150, y: 100 }, { ...view, zoom: 2 }, world), { x: 125, y: 87.5, zoom: 2 });
+  // A narrow world stays centered.
+  assert.deepEqual(follow({ x: 0, y: 0 }, view, { width: 60, height: 20 }), { x: -20, y: -15, zoom: 1 });
+  assert.throws(() => follow({ x: Number.NaN, y: 0 }, view, world), RangeError);
+  for (const zoom of [0, -1, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => follow({ x: 0, y: 0 }, { ...view, zoom }, world), /positive, finite zoom/);
+  }
 });

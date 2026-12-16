@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "assets": [
+    { "name": "sprites", "type": "sheet", "file": "assets/sprites.png", "frameWidth": 16, "frameHeight": 16 }
+  ]
+}
