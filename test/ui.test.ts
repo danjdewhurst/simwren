@@ -70,6 +70,15 @@ test("bindings reject conflicting controls before any listeners attach", () => {
   for (const key of ["", "Enter", " ", "Tab"]) {
     assert.throws(() => bindControls([{ ...action, key }]), /unique shortcuts/);
   }
+  const pad = { button: {} as HTMLButtonElement, gamepad: 0, run() {} };
+  assert.throws(
+    () => bindControls([pad, { ...pad, button: {} as HTMLButtonElement }]),
+    /unique non-negative integer gamepad/,
+  );
+  for (const gamepad of [-1, 1.5, Number.NaN]) {
+    assert.throws(() => bindControls([{ ...pad, gamepad }]), /gamepad button/);
+  }
+  assert.throws(() => bindControls([{ button: {} as HTMLButtonElement }]), /run or hold/);
 });
 
 test("canvas grid covers non-square boards and bars clamp finite fractions", () => {
