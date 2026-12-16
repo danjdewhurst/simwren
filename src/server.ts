@@ -23,6 +23,10 @@ export function attachRoom<State, Input, View = State>(
   let state = game.initial();
   let capture: RoomCapture<State, Input> | undefined;
 
+  function waiting() {
+    return game.requireFullRoom && players.some(player => player?.readyState !== WebSocket.OPEN);
+  }
+
   function publish() {
     const connected = players.map(Boolean);
     players.forEach((player, slot) => {
@@ -67,7 +71,7 @@ export function attachRoom<State, Input, View = State>(
     reset();
 
     socket.on("message", (data, binary) => {
-      if (binary) return;
+      if (binary || waiting()) return;
       let input: unknown;
       try {
         input = JSON.parse(data.toString());
@@ -89,6 +93,7 @@ export function attachRoom<State, Input, View = State>(
 
   const timer = setInterval(() => {
     if (!players.some(Boolean)) return;
+    if (waiting()) return publish();
     const inputs = pending.slice();
     state = game.step(state, inputs);
     pending.fill(null);

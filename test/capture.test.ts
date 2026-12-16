@@ -35,12 +35,12 @@ async function flush(socket: WebSocket) {
   await once(socket, "pong");
 }
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, rules = game) {
   t.mock.timers.enable({ apis: ["setInterval"] });
   const root = mkdtempSync(join(tmpdir(), "simwren-"));
   const directory = join(root, "traces");
   const server = createServer();
-  const sockets = attachRoom(server, game, createCapture(directory));
+  const sockets = attachRoom(server, rules, createCapture(directory));
   async function stop() {
     const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
     for (const socket of sockets.clients) socket.terminate();
@@ -64,7 +64,7 @@ async function setup(t: TestContext) {
   return {
     directory,
     stop,
-    connect: () => new WebSocket(`ws://127.0.0.1:${address.port}/play`),
+    connect: (origin?: string) => new WebSocket(`ws://127.0.0.1:${address.port}/play`, { origin }),
     tick(...clients: WebSocket[]) {
       const views = clients.map(snapshot);
       t.mock.timers.tick(game.tickMs);
@@ -346,4 +346,49 @@ test("the CLI replays both players' accepted moves after the host stops", { time
     inputs,
     expectedState: live[0],
   });
+});
+
+test("a room can wait for all assigned players without accepting commands or recording idle steps", {
+  timeout: 5000,
+}, async t => {
+  const rules = { ...game, requireFullRoom: true };
+  const accepts = t.mock.method(rules, "accepts");
+  const { connect, tick, directory } = await setup(t, rules);
+  const a = connect();
+  const waiting = await snapshot(a);
+  assert.deepEqual(waiting.connected, [true, false]);
+  const rejected = connect("https://other.invalid");
+  assert.equal((await once(rejected, "close"))[0], 1008);
+  a.send('{"x":6,"y":4}');
+  await flush(a);
+  assert.equal(accepts.mock.callCount(), 0);
+  assert.deepEqual(await tick(a), [waiting]);
+  const b = connect();
+  await Promise.all([snapshot(a), snapshot(b)]);
+  assert.deepEqual(captures(directory), [[]]);
+  assert.equal((await once(connect(), "close"))[0], 4001);
+  const [first] = await tick(a, b);
+  assert.equal(first?.state.tick, 1);
+  assert.deepEqual(first?.state.birds, game.initial().birds);
+  a.send('{"x":6,"y":4}');
+  await flush(a);
+  const [left, right] = await tick(a, b);
+  assert.deepEqual(left?.state, right?.state);
+  assert.equal(left?.state.birds[0]?.x, 2);
+  b.close();
+  assert.deepEqual(await snapshot(a), waiting);
+  assert.deepEqual(await tick(a), [waiting]);
+  const replacement = connect();
+  await Promise.all([snapshot(a), snapshot(replacement)]);
+  const [next] = await tick(a, replacement);
+  assert.deepEqual(next, first);
+  const traces = captures(directory);
+  assert.deepEqual(traces.map(trace => trace.length).sort(), [0, 0, 2]);
+  assert.deepEqual(
+    traces.find(trace => trace.length)?.map(step => step.inputs),
+    [
+      [null, null],
+      [{ x: 6, y: 4 }, null],
+    ],
+  );
 });
