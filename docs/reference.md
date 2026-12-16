@@ -346,8 +346,8 @@ if (state.score > previous.score) void audio.effect("chime");
 
 | Member | Behaviour |
 | --- | --- |
-| `status` | `locked` until the browser allows sound, then `running`. A device can lock it again. `unavailable` means no Web Audio, or the browser or other code closed the context. `closed` follows `close()`. |
-| `unlock()` | Asks the browser to play sound. Call it from an input event handler. Resolves `true` when audio runs. Otherwise it reports `blocked` and resolves `false` after at most 250 ms. The browser can still start audio after that. Then `status` changes, `onchange` runs and the requested track starts. `unlock()` also loads a failed track again. It never resumes a closed context. |
+| `status` | `locked` until the browser allows sound, then `running`. A device can lock it again. `unavailable` means no Web Audio, or the browser or other code closed the context. A closed context stops all music, and `playing` becomes null. `closed` follows `close()`. |
+| `unlock()` | Asks the browser to play sound. Call it from an input event handler. Resolves `true` when audio runs. Otherwise it reports `blocked` and resolves `false` after at most 250 ms. The browser can still start audio after that. Then `status` changes, `onchange` runs and the requested track starts. `unlock()` also loads a failed track again, so call it from game controls only while `status` is not `running`. It never resumes a closed context. |
 | `music(name)` | Loops one track and stops the previous one with a short fade. A call with the requested name never restarts the track, so you can call it on every snapshot. It also never loads a failed track again. A different name or the next `unlock()` loads it again. `null` stops the music. While audio is locked, the request waits until audio runs. `music()` never resumes the context itself. A load that finishes after a newer request never starts. Resolves `true` when the track plays. |
 | `effect(name)` | Plays a clip once. Clips can overlap. Resolves `false` without sound while audio is locked or the clip fails. Effects never queue for later. |
 | `setVolume(channel, value)`, `volume(channel)` | `channel` is `"music"` or `"effects"`. Values run from 0 to 1. A value below 0 becomes 0 and a value above 1 becomes 1. `NaN` or a non-number throws `RangeError`. The default for each channel is 1. Changes ramp over a few milliseconds, so they do not click. |
@@ -356,7 +356,7 @@ if (state.score > previous.score) void audio.effect("chime");
 | `stopEffects()` | Stops the effects that play now. An effect whose clip still loads never starts. Call it when a scene ends. |
 | `close()` | Stops all sound, disconnects its nodes, removes listeners and closes the context that the module created. A context from `options.context` stays open. Later calls, `setVolume()` and `mute()` change nothing. Release the assets separately. |
 
-Options are `music`, `effects`, `muted`, `context`, `onproblem` and `onchange`. `onchange` runs after a change to the status, the playing track, the mute state or a volume. Problems never throw and never stop the game. An error from `onproblem` or `onchange` goes to `reportError()` and playback continues. A problem from a request that a newer request replaced, or from a closed player, is never reported. `onproblem` receives `{ code, asset, message, cause }`:
+Options are `music`, `effects`, `muted`, `context`, `onproblem` and `onchange`. `onchange` runs after a change to the status, the playing track, the mute state or a volume. Problems never throw and never stop the game. An error from `onproblem` or `onchange` goes to `reportError()` and playback continues. `onchange` can call `music()`. The latest request wins and only one track plays. A problem from a request that a newer request replaced, or from a closed player, is never reported. `onproblem` receives `{ code, asset, message, cause }`:
 
 | Code | Cause |
 | --- | --- |

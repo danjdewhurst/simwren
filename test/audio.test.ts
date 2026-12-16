@@ -711,3 +711,63 @@ test("volume and mute change nothing after close", async () => {
   );
   assert.throws(() => audio.setVolume("music", Number.NaN), RangeError);
 });
+
+test("a music request from onchange during a scene change leaves one track that close can stop", async () => {
+  let armed = false;
+  let audio: ReturnType<typeof setup>["audio"] | undefined;
+  const seen: (string | null)[] = [];
+  const player = setup({
+    onchange: () => {
+      seen.push(audio?.track ?? null);
+      // A handler that picks the next track as soon as the old one stops.
+      if (armed && audio?.playing === null) {
+        armed = false;
+        void audio.music("night");
+      }
+    },
+  });
+  audio = player.audio;
+  const { context } = player;
+  context.change("running");
+  await audio.music("theme");
+  armed = true;
+  seen.length = 0;
+  await audio.music("finale");
+  await settle();
+  // The handler only sees the new request, and the latest request wins.
+  assert.equal(seen.includes("theme"), false);
+  assert.equal(audio.track, "night");
+  assert.equal(audio.playing, "night");
+  assert.deepEqual(
+    context.sounding().map(sound => sound.name),
+    ["night"],
+  );
+  await audio.close();
+  assert.deepEqual(context.sounding(), []);
+});
+
+test("a context that another script closes releases the playing and fading tracks", async () => {
+  let reported: string | null | undefined;
+  let audio: ReturnType<typeof setup>["audio"] | undefined;
+  const player = setup({ onchange: () => (reported = audio?.playing) });
+  audio = player.audio;
+  const { context } = player;
+  context.change("running");
+  await audio.music("theme");
+  // The theme fades out while the finale plays.
+  await audio.music("finale");
+  const [theme, finale] = context.sources;
+  context.change("closed");
+  assert.equal(audio.status, "unavailable");
+  assert.equal(audio.playing, null);
+  assert.equal(reported, null);
+  assert.equal(audio.track, "finale");
+  assert.deepEqual(context.sounding(), []);
+  for (const source of [theme, finale]) assert.equal(source?.links.size, 0);
+  // Only the three channel gains stay connected until close.
+  assert.equal(context.gains.filter(gain => gain.links.size > 0).length, 3);
+  // A late ended event from the faded track changes nothing.
+  theme?.end();
+  await audio.close();
+  assert.equal(context.gains.filter(gain => gain.links.size > 0).length, 0);
+});

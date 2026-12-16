@@ -186,10 +186,13 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
     return context.state === "running" ? "running" : "locked";
   };
 
-  // Report once when the browser or other code closes the context. It never runs again.
+  // Report once when the browser or other code closes the context. It never runs again, so release
+  // every track. The caller reports the change.
   function closedOutside() {
     if (lost || closed || !gone()) return false;
     lost = true;
+    stopMusic(false);
+    for (const sound of [...fading]) release(sound);
     report({
       code: "unavailable",
       asset: null,
@@ -221,6 +224,7 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
     sound.gain.disconnect();
   }
 
+  // Stop the playing track. It does not call onchange, so a callback never sees a half-changed state.
   function stopMusic(fade: boolean) {
     request++;
     pending = null;
@@ -237,10 +241,7 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
         release(sound);
       }
     } else if (sound) release(sound);
-    if (playing !== null) {
-      playing = null;
-      changed();
-    }
+    playing = null;
   }
 
   // Start the requested track unless it plays, loads or failed.
@@ -277,6 +278,8 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
         node.loop = true;
         node.connect(gain);
         node.start();
+        // Never leave a track playing that close() cannot reach.
+        if (current) release(current);
         current = { node, gain };
         playing = name;
         changed();
@@ -315,7 +318,7 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
       // A gesture is a request to try again, also for a track that failed.
       failed = null;
       if (gone()) {
-        closedOutside();
+        if (closedOutside()) changed();
         return false;
       }
       if (context.state !== "running") {
@@ -326,7 +329,7 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
       }
       if (closed) return false;
       if (gone()) {
-        closedOutside();
+        if (closedOutside()) changed();
         return false;
       }
       if (context.state !== "running") {
@@ -346,9 +349,10 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
       }
       if (closed) return Promise.resolve(false);
       if (name !== track) {
-        stopMusic(true);
+        // Change the request first and report it once, so an onchange callback can ask for music again.
         track = name;
         failed = null;
+        stopMusic(true);
         changed();
       }
       return startTrack();
