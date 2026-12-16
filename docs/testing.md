@@ -48,7 +48,8 @@ This check is manual today. Use `npm start` and the [example instructions](refer
 1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command.
 2. Join with a second client. Verify distinct slots and a fresh round. Move one player to a seed. Both clients must show the same score.
 3. Try a third client. Verify the full-room message. Close one active client, then rejoin and verify the reset.
-4. Check desktop and phone layouts for clipped controls and console errors. Stop the server. Record anything you could not verify.
+4. Reload one client with `#motion=off` and then `#motion=smooth`. The line under the status must name the mode, and after a tap it must show the measured delay. Move a bird in each mode. With `off` it steps one tile per snapshot. With `smooth` and the default it glides.
+5. Check desktop and phone layouts for clipped controls and console errors. Stop the server. The delay must disappear from the line under the status. Record anything you could not verify.
 
 ## Keep failures reproducible
 
