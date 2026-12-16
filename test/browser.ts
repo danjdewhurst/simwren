@@ -473,7 +473,14 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
     assert.equal(restarts, 1, "Only the deliberate rematch tap should send a restart");
     const privateHost = project.createRoomHost({ ...files, ...roomClientFiles() });
-    await smoke(browser, privateHost, (a, b) => lastLight(a, b, layout === "responsive"));
+    await smoke(browser, privateHost, async (a, b) => {
+      await a.getByRole("button", { name: "Room options" }).click();
+      await a.getByRole("button", { name: "End match" }).click();
+      await a.getByRole("button", { name: "End for everyone" }).click();
+      for (const page of [a, b]) await page.getByText("A player ended the match.").waitFor();
+      await invite(a, b);
+      await lastLight(a, b, layout === "responsive");
+    });
     if (layout === "responsive") return;
 
     // A slow first draw must win over the blank page and subsequent fast ticks.

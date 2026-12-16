@@ -226,6 +226,21 @@ export async function roomTabs(a: Page, b: Page, host: Host) {
     await lobby(b).getByText("Offline").waitFor();
     await b.getByRole("button", { name: "Return to lobby" }).tap();
     await b.getByRole("button", { name: "Create room" }).waitFor();
+    // A game may dispose a lobby and mount another in this document.
+    const count = await lobby(b).count();
+    await b.evaluate(async () => {
+      const entry = "/src/client/connection.js";
+      const { connect }: typeof import("../src/client/lobby.ts") = await import(entry);
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const client = connect(
+          () => {},
+          () => {},
+        );
+        client.close();
+      }
+    });
+    assert.equal(await lobby(b).count(), count);
+    await b.getByRole("button", { name: "Create room" }).waitFor();
     assert.deepEqual(await hand(b), []);
   } finally {
     await b.context().setOffline(false);

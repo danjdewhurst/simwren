@@ -49,6 +49,7 @@ const room = connect<State, Move>(
     one.disabled = !canTake;
     two.disabled = !canTake || state.lights < 2;
     restart.hidden = playing;
+    restart.disabled = !ready || playing;
   },
   reason => {
     status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";

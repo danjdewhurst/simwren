@@ -180,3 +180,126 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
   }
   assert.deepEqual(diagnostics, []);
 });
+
+function gate() {
+  let resolve: () => void = () => {};
+  const promise = new Promise<void>(done => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+
+async function fakeHost(t: TestContext) {
+  const server = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
+  t.after(() => {
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  locationAt(t, address.port);
+  const seat: Seat = { type: "seat", slot: 0, roomId: "test", token: "a".repeat(43), reconnectMs: 60000 };
+  const frame: RoomSnapshot<number> = {
+    type: "snapshot",
+    roomId: "test",
+    slot: 0,
+    connected: [true, false],
+    phase: "waiting",
+    epoch: 1,
+    tick: 0,
+    state: 0,
+  };
+  return { server, seat, frame };
+}
+
+test("an idle lobby checks the link and reports a silent drop without a close event", {
+  timeout: 5000,
+}, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const connection = once(server, "connection");
+  const joined = gate();
+  const reasons: RoomClose[] = [];
+  const client = connectRoom<number, number>(
+    { type: "create" },
+    {
+      seat() {},
+      draw() {
+        joined.resolve();
+      },
+      closed(reason) {
+        reasons.push(reason);
+      },
+    },
+  );
+  const [socket] = await connection;
+  await once(socket, "message");
+  const ready = once(socket, "message");
+  socket.send(JSON.stringify(seat));
+  assert.deepEqual(JSON.parse(String((await ready)[0])), { type: "ready" });
+  socket.send(JSON.stringify(frame));
+  await joined.promise;
+  const check = once(socket, "message");
+  t.mock.timers.tick(15000);
+  assert.deepEqual(JSON.parse(String((await check)[0])), { type: "ping" });
+  socket.send(JSON.stringify({ type: "pong" }));
+  const arrived = once(socket, "pong");
+  socket.ping();
+  await arrived;
+  t.mock.timers.tick(10000);
+  assert.deepEqual(reasons, []);
+  socket.pause();
+  t.mock.timers.tick(5000);
+  t.mock.timers.tick(10000);
+  assert.deepEqual(reasons, ["disconnected"]);
+  assert(!client.send(1));
+  socket.terminate();
+});
+
+test("a slow draw cannot overwrite a pause or finish after the close callback", {
+  timeout: 5000,
+}, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const connection = once(server, "connection");
+  const first = gate();
+  const second = gate();
+  const paused = gate();
+  const done = gate();
+  const seen: string[] = [];
+  const client = connectRoom<number, number>(
+    { type: "create" },
+    {
+      seat() {},
+      async draw(f) {
+        if (f.phase === "paused") {
+          paused.resolve();
+          await second.promise;
+        } else await first.promise;
+        seen.push(f.phase);
+      },
+      closed() {
+        seen.push("closed");
+        done.resolve();
+      },
+    },
+  );
+  const [socket] = await connection;
+  await once(socket, "message");
+  socket.send(JSON.stringify(seat));
+  for (const tick of [0, 1, 2])
+    socket.send(JSON.stringify({ ...frame, connected: [true, true], phase: "playing", tick }));
+  socket.send(JSON.stringify({ ...frame, phase: "paused", epoch: 2, tick: 2 }));
+  const received = once(socket, "pong");
+  socket.ping();
+  await received;
+  assert(!client.send(1));
+  first.resolve();
+  await paused.promise;
+  assert.deepEqual(seen, ["playing"]);
+  client.close();
+  assert.deepEqual(seen, ["playing"]);
+  second.resolve();
+  await done.promise;
+  assert.deepEqual(seen, ["playing", "paused", "closed"]);
+});

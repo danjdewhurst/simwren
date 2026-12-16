@@ -28,4 +28,7 @@ export interface RoomSnapshot<View> extends Snapshot<View> {
 }
 
 export type RoomCommand<Input> =
-  { type: "input"; epoch: number; sequence: number; input: Input } | { type: "leave" } | { type: "ready" };
+  | { type: "input"; epoch: number; sequence: number; input: Input }
+  | { type: "leave" }
+  | { type: "ready" }
+  | { type: "ping" };

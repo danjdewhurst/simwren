@@ -210,7 +210,7 @@ export function attachRooms<State, Input, View = State>(
         slot,
         token,
         reconnectMs,
-        ...(slot === 0 && waitingForGuests() ? { invite } : {}),
+        ...(slot === 0 && slots > 1 && waitingForGuests() ? { invite } : {}),
       };
       socket.send(JSON.stringify(seat));
     }
@@ -218,21 +218,27 @@ export function attachRooms<State, Input, View = State>(
     // A dropped response must not strand the only copy of a rotated credential.
     // Keep at most the presented and offered keys, both on the original deadline.
     // Until the client confirms, the slot remains paused with no game access.
-    function resume(socket: WebSocket, slot: number, presented: string) {
+    function reserve(socket: WebSocket, slot: number, presented?: string) {
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
-      if (!player || player.socket || player.confirming) return socket.close(4009, "Seat in use");
-      tokens.delete(player.token);
-      if (player.replacement) tokens.delete(player.replacement);
-      player.token = presented;
-      player.replacement = randomBytes(32).toString("base64url");
-      tokens.set(presented, { room, slot });
-      tokens.set(player.replacement, { room, slot });
+      if (!player) return socket.close(4001, "Room unavailable");
+      if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
+      const offered = randomBytes(32).toString("base64url");
+      if (presented) {
+        tokens.delete(player.token);
+        if (player.replacement) tokens.delete(player.replacement);
+        player.token = presented;
+        player.replacement = offered;
+        tokens.set(presented, { room, slot });
+        tokens.set(offered, { room, slot });
+      }
       player.confirming = socket;
       const timeout = setTimeout(() => socket.close(4000, "Confirmation timed out"), 5000);
       socket.once("close", () => {
         clearTimeout(timeout);
-        if (player.confirming === socket) player.confirming = undefined;
+        if (player.confirming !== socket) return;
+        player.confirming = undefined;
+        if (!presented && slot === 0) close(4003, "Room expired");
       });
       socket.once("message", (data, binary) => {
         if (socket.readyState !== WebSocket.OPEN || player.confirming !== socket || expired()) return;
@@ -242,12 +248,12 @@ export function attachRooms<State, Input, View = State>(
         }
         clearTimeout(timeout);
         player.confirming = undefined;
-        accept(socket, slot);
+        accept(socket, slot, offered);
       });
-      offer(socket, slot, player.replacement);
+      offer(socket, slot, offered);
     }
 
-    function accept(socket: WebSocket, slot: number) {
+    function accept(socket: WebSocket, slot: number, offered: string) {
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");
@@ -258,7 +264,7 @@ export function attachRooms<State, Input, View = State>(
       player.socket = socket;
       player.deadline = Infinity;
       player.sequence = 0;
-      player.token = player.replacement ?? randomBytes(32).toString("base64url");
+      player.token = offered;
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
       if (waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
@@ -277,6 +283,10 @@ export function attachRooms<State, Input, View = State>(
           const message = read(data.toString());
           if (!message) return;
           const fields = Object.keys(message).length;
+          if (message.type === "ping" && fields === 1) {
+            if (socket.bufferedAmount <= 65536) socket.send('{"type":"pong"}');
+            return;
+          }
           if (message.type === "leave" && fields === 1) return close();
           if (
             message.type !== "input" ||
@@ -294,7 +304,6 @@ export function attachRooms<State, Input, View = State>(
         }),
       );
       run(() => {
-        if (admission === "joined") offer(socket, slot, player.token);
         report({ ...info(), type: admission, slot });
         rosterChanged();
       });
@@ -303,13 +312,9 @@ export function attachRooms<State, Input, View = State>(
     const room = {
       info,
       close,
-      accept,
-      resume,
+      reserve,
       join: (socket: WebSocket) =>
-        accept(
-          socket,
-          players.findIndex(p => !p.token),
-        ),
+        reserve(socket, players[0]?.token ? players.findIndex(p => !p.token && !p.confirming) : -1),
     };
     rooms.set(roomId, room);
     invites.set(invite, room);
@@ -327,13 +332,18 @@ export function attachRooms<State, Input, View = State>(
     }
   }, heartbeatMs);
   heartbeat.unref();
+  let authorized = 0;
   sockets.on("connection", (socket, request) => {
     if (!admitSocket(server, socket, request)) return;
     if (!allowed(request, options.allowRequest)) return socket.close(1008, "Access denied");
     if (request.url !== "/play") return socket.close(1008, "Use /play without a query");
-    if (stopped || sockets.clients.size > maxRooms * slots + 16) return socket.close(4010, "Host busy");
+    if (stopped || authorized >= maxRooms * slots + 16) return socket.close(4010, "Host busy");
+    authorized++;
+    socket.once("close", () => {
+      authorized--;
+    });
     socket.on("pong", () => pendingPong.delete(socket));
-    const timeout = setTimeout(() => socket.close(4008, "Admission timed out"), 5000);
+    const timeout = setTimeout(() => socket.close(4000, "Admission timed out"), 5000);
     socket.once("close", () => clearTimeout(timeout));
     socket.once("message", (data, binary) => {
       clearTimeout(timeout);
@@ -344,7 +354,7 @@ export function attachRooms<State, Input, View = State>(
         if (draining) return socket.close(4011, "New rooms paused");
         if (rooms.size >= maxRooms) return socket.close(4010, "Host busy");
         try {
-          openRoom().accept(socket, 0);
+          openRoom().reserve(socket, 0);
         } catch {
           socket.close(1011, "Game failed");
         }
@@ -355,7 +365,7 @@ export function attachRooms<State, Input, View = State>(
       } else if (message?.type === "resume" && fields === 2 && typeof message.token === "string") {
         const seat = tokens.get(message.token);
         if (!seat) return socket.close(4003, "Seat unavailable");
-        seat.room.resume(socket, seat.slot, message.token);
+        seat.room.reserve(socket, seat.slot, message.token);
       } else socket.close(4008, "Invalid admission");
     });
   });
