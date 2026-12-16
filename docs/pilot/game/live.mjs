@@ -60,6 +60,6 @@ try {
   assert.deepEqual(errors, []);
   console.log("Two sessions passed. Wrong guess, correction, win, disconnect, rejoin.");
 } finally {
-  await browser?.close();
   dev.kill("SIGINT");
+  await browser?.close();
 }

@@ -65,7 +65,7 @@ Package the TypeScript SDK and a minimal starter. Extend the CLI with `simwren c
 
 **Pass when** a fresh agent can build a third game from a held-out brief without edits to the engine or help from a human. Require a bot match, a repeatable replay and a playable two-client browser session. Run the comparison below before committing to more infrastructure.
 
-The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a private package. It demonstrated creation, playtest, replay, inspection, capture and a cooperative match in two browsers. This single pilot does not establish a speed benefit. Keep the comparison below separate.
+The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a private package. It demonstrated creation, playtest, replay, inspection, capture and a cooperative match in two independent Chromium contexts. This single pilot does not establish a speed benefit. Keep the comparison below separate.
 
 #### Measure the benefit
 

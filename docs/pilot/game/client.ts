@@ -63,6 +63,10 @@ const room = connect<State, Move>(
 );
 
 for (const { button, direction } of controls) {
+  // Native Enter repeats can otherwise submit a fresh command for the next stage.
+  button.addEventListener("keydown", event => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault();
+  });
   button.onclick = () => {
     if (latest) room.send({ match: latest.match, stage: latest.score, direction });
   };

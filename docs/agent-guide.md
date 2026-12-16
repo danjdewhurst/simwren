@@ -21,12 +21,13 @@ npm run --silent check
 
 ```sh
 npm run --silent check
-./node_modules/.bin/simwren playtest --record proof.json --json
-./node_modules/.bin/simwren replay proof.json --json
-./node_modules/.bin/simwren inspect proof.json --tick 1 --json
+trace_dir=$(mktemp -d)
+./node_modules/.bin/simwren playtest --record "$trace_dir/proof.json" --json
+./node_modules/.bin/simwren replay "$trace_dir/proof.json" --json
+./node_modules/.bin/simwren inspect "$trace_dir/proof.json" --tick 1 --json
 npm run --silent dev -- --port 0 --json
 ```
 
-Use a new file for each recording. Inspect tick 0 for the initial state. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. Stop with Ctrl+C and restart after edits.
+Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. Stop with Ctrl+C and restart after edits.
 
 For an initial player image, install `playwright-core` in the game, set `CHROME_PATH` to a local Chromium executable and run `./node_modules/.bin/simwren screenshot first.png --json`. Keep private traces and screenshots out of commits. The commands execute trusted project code with your permissions.

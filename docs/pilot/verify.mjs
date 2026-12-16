@@ -44,12 +44,19 @@ try {
   await both("phase", "playing");
   await b.getByTestId("north").tap();
   await a.getByTestId("east").click();
+  await both("choice0", "Set: east");
+  await both("choice1", "Set: north");
   await both("score", "0");
-  await a.getByTestId("north").click();
+  await a.getByTestId("north").focus();
+  await a.keyboard.down("Enter");
   await b.getByTestId("east").tap();
   await both("score", "1");
-  await a.getByTestId("south").click();
+  await a.keyboard.down("Enter");
+  await a.keyboard.up("Enter");
   await b.getByTestId("west").tap();
+  await both("choice1", "Set: west ✓");
+  await both("choice0", "Set: —");
+  await a.getByTestId("south").click();
   await both("score", "2");
   await b.getByTestId("south").tap();
   await a.getByTestId("east").click();
@@ -67,5 +74,6 @@ try {
 }
 
 function expectText(page, id, value) {
-  return page.getByTestId(id).filter({ hasText: new RegExp("^\\s*" + value + "\\s*$") }).waitFor();
+  const field = id.startsWith("choice") ? page.locator("#" + id) : page.getByTestId(id);
+  return field.filter({ hasText: new RegExp("^\\s*" + value + "\\s*$") }).waitFor();
 }
