@@ -4,7 +4,7 @@ The starter includes Simwren’s MIT licence in `SIMWREN-NOTICE`. Keep that noti
 
 Two players take turns. Press 1 or 2 or tap a button to take that many lights. Take the last light to win. Either player can start a new match.
 
-Use Node.js 24 or later and npm. Keep the built Simwren package at the local `file:` path in `package.json`. If it moves, update that path and reinstall.
+Use Node.js 24 or 26 and npm. The `simwren` dependency in `package.json` is an npm version range. If you created the game from a Simwren checkout or a local archive, it is a `file:` path instead. Keep that path valid. If the SDK moves, update the path and reinstall. The installed SDK's `docs/release.md` describes upgrades.
 
 ```sh
 npm install

@@ -93,6 +93,12 @@ The following checks used Linux and real sockets on one machine. The browser exe
 
 The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The [stage test](../test/stage.test.ts) checks that the image receives every public entry and the modules it imports. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
 
+A second package test checks the release metadata. The package is public, the version matches the newest [changelog](../CHANGELOG.md) heading and the lockfile, `bin` names a shipped file, and `files` lists no tests, examples, sources, traces, local configuration or archives. `npm publish` runs `npm run check` first.
+
+## Release check
+
+Run `npm run --silent test:release` before each release on Node.js 24 and 26. The [release script](../test/release.ts) packs the checkout and installs the tarball in a new project outside the repository. It imports every public entry point, confirms that a deep import fails and runs `create`, `npm install`, `check`, `playtest`, `replay` and `inspect` in a new game. Add `--registry-version VERSION` after publication to repeat the check with that exact version from npm. The script reads packages from the registry or the npm cache, so it is not part of `npm run check`. The [release guide](release.md#publish-a-release) gives the full procedure.
+
 ## Optional browser checks
 
 Use Node 24 or later and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.

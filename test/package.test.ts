@@ -17,12 +17,50 @@ import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 
-test("a separate game compiles and runs against only the private SDK tarball", t => {
+test("the manifest describes a public release that matches the changelog", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  assert.equal(manifest.name, "simwren");
+  assert.equal(manifest.private, undefined);
+  assert.equal(manifest.license, "MIT");
+  assert.equal(manifest.author, "Daniel Dewhurst");
+  assert.match(manifest.version, /^\d+\.\d+\.\d+(-[\w.]+)?$/);
+  assert.equal(manifest.engines.node, ">=24");
+  assert.deepEqual(manifest.publishConfig, { access: "public", provenance: false });
+  assert.equal(manifest.repository.url, "git+https://github.com/danjdewhurst/simwren.git");
+  assert.equal(manifest.bugs.url, "https://github.com/danjdewhurst/simwren/issues");
+  assert.equal(manifest.scripts.prepublishOnly, "npm run check");
+  assert.equal(manifest.scripts.prepack, "npm run build");
+
+  // The newest release heading in the changelog names the version that npm will publish.
+  const changelog = readFileSync("CHANGELOG.md", "utf8");
+  const [, latest] = changelog.match(/^## \[?(\d+\.\d+\.\d+[^\]\s]*)\]? - \d{4}-\d{2}-\d{2}$/m) ?? [];
+  assert.equal(latest, manifest.version);
+  const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
+  assert.equal(lock.version, manifest.version);
+  assert.equal(lock.packages[""].version, manifest.version);
+
+  // The bin entry is a shipped, compiled file with a Node shebang in its source.
+  assert.deepEqual(Object.keys(manifest.bin), ["simwren"]);
+  assert.equal(manifest.bin.simwren, "dist/src/cli/bin.js");
+  assert(manifest.files.includes(manifest.bin.simwren));
+  assert.match(readFileSync("src/cli/bin.ts", "utf8"), /^#!\/usr\/bin\/env node\n/);
+
+  const forbidden =
+    /^(test|examples|scratch|coverage|node_modules|src|deploy\/(?!health\.json$))\/|(^|\/)\.(simwren|env|git)|traces?\/|\.tgz$|\.log$/;
+  for (const file of manifest.files) assert.doesNotMatch(file, forbidden, `Private file in package: ${file}`);
+  for (const file of ["CHANGELOG.md", "docs/release.md", "docs/dev.md"])
+    assert(manifest.files.includes(file), file);
+  const readme = readFileSync("README.md", "utf8");
+  assert.match(readme, /npm install simwren/);
+  assert.match(readme, /npx simwren create/);
+  assert.match(readme, /\]\(CHANGELOG\.md\)/);
+  assert.match(readme, /\]\(docs\/release\.md\)/);
+});
+
+test("a separate game compiles and runs against only the SDK tarball", t => {
   const directory = mkdtempSync(join(tmpdir(), "simwren consumer "));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-  assert.equal(manifest.private, true);
-  assert.equal(manifest.license, "MIT");
   const options = { encoding: "utf8", timeout: 30000 } as const;
   const npm = (cwd: string, ...args: string[]) => {
     const cli = process.env.npm_execpath;
@@ -49,6 +87,9 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     "docs/deploy.md",
     "docs/physics.md",
     "docs/prediction.md",
+    "docs/dev.md",
+    "docs/release.md",
+    "CHANGELOG.md",
   ];
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
@@ -128,6 +169,9 @@ function verifyCommands(directory: string) {
   const starter = join(directory, "new game");
   assert.equal(run(["create", starter, "--layout", "responsive"]).directory, realpathSync(starter));
   assert.match(readFileSync(join(starter, "index.html"), "utf8"), /<canvas/);
+  // A tarball install links the new game to the installed copy, so npm install works before a release.
+  const { dependencies } = JSON.parse(readFileSync(join(starter, "package.json"), "utf8"));
+  assert.equal(dependencies.simwren, `file:${realpathSync(join(directory, "node_modules/simwren"))}`);
   const entry = join(directory, "simwren.ts");
   writeFileSync(
     entry,

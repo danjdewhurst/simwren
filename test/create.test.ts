@@ -21,6 +21,7 @@ import { pathToFileURL } from "node:url";
 import { addAssetExample } from "./asset-browser.ts";
 import { addAudioExample } from "./audio-browser.ts";
 import { command } from "./cli-process.ts";
+import { sdkDependency } from "../src/cli/create.ts";
 
 function workspace(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), "simwren starter "));
@@ -323,4 +324,28 @@ test("a delayed close failure reports a partial project and closes every descrip
   assert.equal(result.code, "create");
   assert.match(result.nextStep, /partial/);
   assert.equal(readFileSync(log, "utf8"), "0");
+});
+
+test("create depends on the npm range only for an SDK that npm installed from a registry", t => {
+  const root = realpathSync(workspace(t));
+  const checkout = join(root, "simwren");
+  assert.equal(sdkDependency(checkout, "0.1.0"), `file:${checkout}`);
+  const project = join(root, "game");
+  const sdk = join(project, "node_modules", "simwren");
+  mkdirSync(sdk, { recursive: true });
+  // Without npm's install record, for example after another package manager, assume a registry install.
+  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
+  assert.equal(sdkDependency(sdk, ""), `file:${sdk}`);
+  const record = (resolved: string) =>
+    writeFileSync(
+      join(project, "node_modules", ".package-lock.json"),
+      JSON.stringify({ packages: { "node_modules/simwren": { version: "0.1.0", resolved } } }),
+    );
+  record("https://registry.npmjs.org/simwren/-/simwren-0.1.0.tgz");
+  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
+  assert.equal(sdkDependency(sdk, "0.2.0-rc.1"), "^0.2.0-rc.1");
+  record("file:../simwren-0.1.0.tgz");
+  assert.equal(sdkDependency(sdk, "0.1.0"), `file:${sdk}`);
+  writeFileSync(join(project, "node_modules", ".package-lock.json"), "not json");
+  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
 });

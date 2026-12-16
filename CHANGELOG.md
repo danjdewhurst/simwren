@@ -1,0 +1,37 @@
+# Changelog
+
+This file records each npm release of `simwren`. The [release guide](docs/release.md) defines the version policy, the compatibility rules for traces and saves, and the release procedure. Each version has the sections **Added**, **Changed**, **Fixed**, **Removed** and **Upgrade** as necessary. Dates use the UTC publication day.
+
+## [Unreleased]
+
+### Not yet in a release
+
+- Live reload, a visual replay debugger and a timing overlay for `simwren dev` ([#71](https://github.com/danjdewhurst/simwren/issues/71)). This work is not in 0.1.0.
+
+## [0.1.0] - 2026-12-16
+
+The first public release. Install it with `npm install simwren` or start a game with `npx simwren create my-game`. Node.js 24 and 26 are supported.
+
+### Added
+
+- **Game contract.** `simwren` defines public and private games, command checks, player views and `simulate`. `simwren/project` defines a local project with bots, a tick budget and a report.
+- **Rooms and hosts.** `simwren/server` attaches an authoritative WebSocket room to an HTTP server, creates a host with an explicit file list and runs independent private rooms with invitations, seat recovery and limits. `simwren/client` and `simwren/rooms` connect browser clients.
+- **Traces.** `simwren/testing` runs bot matches, records a version 1 trace, validates it, replays every tick and reports the first difference.
+- **CLI.** The `simwren` command has `create`, `check`, `dev`, `playtest`, `replay`, `inspect`, `rooms`, `screenshot`, `deploy`, `host` and `verify`. Each command accepts `--json` for one JSON result on stdout.
+- **Starter.** `simwren create` writes the Last Light starter with a minimal or a responsive layout.
+- **Assets** ([#63](https://github.com/danjdewhurst/simwren/issues/63)). Declare images, sprite sheets, fonts and audio in `assets.json`. `simwren/assets` loads them by name in local and deployed games.
+- **2D graphics** ([#64](https://github.com/danjdewhurst/simwren/issues/64)). `simwren/ui` draws animated sprites in layers with a 2D camera.
+- **Input** ([#65](https://github.com/danjdewhurst/simwren/issues/65)). `simwren/ui` maps keyboard, mouse, touch and gamepad input to the same game actions.
+- **Physics** ([#66](https://github.com/danjdewhurst/simwren/issues/66)). `simwren/physics` moves boxes under gravity and resolves collisions with identical results in live play and replay.
+- **Levels** ([#67](https://github.com/danjdewhurst/simwren/issues/67)). `simwren/level` validates tilemaps, creates entities with stable IDs and changes scenes inside game rules.
+- **Audio** ([#68](https://github.com/danjdewhurst/simwren/issues/68)). `simwren/audio` plays music and sound effects with separate volumes and mute.
+- **Prediction** ([#69](https://github.com/danjdewhurst/simwren/issues/69)). `simwren/predict` interpolates snapshots and predicts local movement. Room snapshots carry an input acknowledgement. The room stays authoritative.
+- **Saves** ([#70](https://github.com/danjdewhurst/simwren/issues/70)). Hosts save player profiles and game progress in version 1 save files across sessions and restarts.
+- **Self-hosting.** `simwren deploy` builds a private Docker image of a generated game. `simwren host` pauses room creation. `simwren verify` checks a live match with two players.
+
+### Upgrade
+
+- Projects that `simwren create` wrote before this release depend on a local `file:` path. Replace that dependency with `npm install simwren@^0.1.0`. Existing version 1 traces and saves stay valid.
+
+[Unreleased]: https://github.com/danjdewhurst/simwren/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/danjdewhurst/simwren/releases/tag/v0.1.0
