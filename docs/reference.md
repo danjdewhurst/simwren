@@ -50,6 +50,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/ui` | Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas with animated sprites, layers and a 2D camera. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
+| `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
 
 ```ts
 import { createHost } from "simwren/server";
@@ -312,6 +313,53 @@ import { assetFiles, createRoomHost } from "simwren/server";
 
 createRoomHost(game, { ...files, ...assetFiles(".") }, options);
 ```
+
+### Music and sound effects
+
+`createAudio(assets, options)` from `simwren/audio` plays declared `audio` assets in the browser. It uses the loader from `openAssets()`. Playback stays outside the rules, state and inputs. Keep one player per page. New starters include `"simwren/audio": "/simwren-audio.js"` in the import map. Add it to an older game. `dev`, `rooms`, `screenshot` and `deploy` serve the module. A custom host must also serve `/simwren-audio.js` from `simwren/audio`. The [audio example](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) in the full repository adds music, a chime and volume controls to the starter.
+
+```ts
+import { openAssets } from "simwren/assets";
+import { createAudio } from "simwren/audio";
+import { sceneTracker } from "simwren/level";
+
+const audio = createAudio(await openAssets(), {
+  music: 0.5,
+  effects: 0.8,
+  onproblem: problem => showHint(problem.message),
+});
+// Browsers play sound only after a tap, click or key press. Ask again from each input handler.
+button.addEventListener("click", () => void audio.unlock());
+
+const scene = sceneTracker({
+  enter: level => void audio.music(level === "cave" ? "drips" : "meadow"),
+  leave: () => audio.stopEffects(),
+});
+// In the snapshot handler:
+scene.show(state.world.level);
+if (state.score > previous.score) void audio.effect("chime");
+```
+
+| Member | Behaviour |
+| --- | --- |
+| `status` | `locked` until the browser allows sound, then `running`. A device can lock it again. `unavailable` means no Web Audio. `closed` follows `close()`. |
+| `unlock()` | Asks the browser to play sound. Call it from a tap, click or key press. Resolves `true` when audio runs. Otherwise it reports `blocked` after at most 250 ms. It also starts the requested track and retries a track that failed. |
+| `music(name)` | Loops one track and stops the previous one. The same name again does nothing, so a track never plays twice. `null` stops the music. While audio is locked, the request waits and starts at the next unlock. A load that finishes after a newer request never starts. Resolves `true` when the track plays. |
+| `effect(name)` | Plays a clip once. Clips can overlap. Resolves `false` without sound while audio is locked or the clip fails. Effects never queue for later. |
+| `setVolume(channel, value)`, `volume(channel)` | `channel` is `"music"` or `"effects"`. Values run from 0 to 1. A value below 0 becomes 0 and a value above 1 becomes 1. `NaN` or a non-number throws `RangeError`. The default for each channel is 1. |
+| `mute(muted)`, `muted` | Silences both channels and keeps the volumes. The music keeps its position, so unmute continues it. |
+| `track`, `playing` | The requested track and the track that plays now. Both are null when no music plays. |
+| `stopEffects()` | Stops the effects that play now. Call it when a scene ends. |
+| `close()` | Stops all sound, removes listeners and closes the context that the module created. A context from `options.context` stays open. Later calls do nothing. Release the assets separately. |
+
+Options are `music`, `effects`, `muted`, `context`, `onproblem` and `onchange`. `onchange` runs after a change to the status, the playing track, the mute state or a volume. Problems never throw and never stop the game. `onproblem` receives `{ code, asset, message, cause }`:
+
+| Code | Cause |
+| --- | --- |
+| `blocked` | The browser did not allow sound. Call `unlock()` from the next input. `asset` is null. |
+| `unavailable` | A clip failed to load or decode, or the browser has no Web Audio. `asset` names the clip or is null. `cause` holds the `AssetError` or other error. The next `music()` call with that name, or the next `unlock()`, loads it again. |
+
+Close the player on `pagehide` only when `event.persisted` is false, as for assets. A page in the back-forward cache can return with its sound intact.
 
 ### Create a standalone game
 

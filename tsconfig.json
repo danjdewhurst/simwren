@@ -14,5 +14,5 @@
     "declaration": true
   },
   "include": ["src", "examples", "test", "deploy"],
-  "exclude": ["test/consumer", "examples/assets/client.ts"]
+  "exclude": ["test/consumer", "examples/assets/client.ts", "examples/audio/client.ts"]
 }

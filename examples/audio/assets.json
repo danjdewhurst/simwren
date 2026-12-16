@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "assets": [
+    { "name": "chime", "type": "audio", "file": "assets/chime.wav" },
+    { "name": "theme", "type": "audio", "file": "assets/theme.wav" },
+    { "name": "finale", "type": "audio", "file": "assets/finale.wav" }
+  ]
+}

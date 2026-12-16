@@ -297,6 +297,11 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
       const source = readFileSync(file("node_modules/simwren/dist/src/client/assets.js"), "utf8");
       assert.equal(await loader.text(), source);
       assert.doesNotMatch(source, /node:|^import /m);
+      const player = await fetch(base + "/simwren-audio.js");
+      assert.equal(player.headers.get("content-type"), "text/javascript; charset=utf-8");
+      const audio = readFileSync(file("node_modules/simwren/dist/src/client/audio.js"), "utf8");
+      assert.equal(await player.text(), audio);
+      assert.doesNotMatch(audio, /node:|^import /m);
       const manifest = await (await fetch(base + "/simwren-assets.json")).json();
       assert.deepEqual(
         manifest.assets.map((asset: { name: string; url: string }) => asset.name + " " + asset.url),

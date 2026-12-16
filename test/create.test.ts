@@ -19,6 +19,7 @@ import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { addAssetExample } from "./asset-browser.ts";
+import { addAudioExample } from "./audio-browser.ts";
 import { command } from "./cli-process.ts";
 
 function workspace(t: TestContext) {
@@ -136,6 +137,20 @@ test("the asset example type-checks in strict mode on a generated starter and pa
   const options = buildStarter(cwd);
   const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
   assert.match(client, /from "simwren\/assets"/);
+  const check = JSON.parse(
+    execFileSync(join(cwd, "node_modules/.bin/simwren"), ["check", "--json"], options),
+  );
+  assert.equal(check.ok, true);
+});
+
+test("the audio example type-checks in strict mode on a generated starter and passes check", t => {
+  // The repository build excludes examples/audio/client.ts because it needs the starter's game.ts.
+  const cwd = join(workspace(t), "loud-light");
+  command(["create", cwd]);
+  addAudioExample(cwd);
+  const options = buildStarter(cwd);
+  const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
+  assert.match(client, /from "simwren\/audio"/);
   const check = JSON.parse(
     execFileSync(join(cwd, "node_modules/.bin/simwren"), ["check", "--json"], options),
   );

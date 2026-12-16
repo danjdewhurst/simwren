@@ -210,6 +210,7 @@ function verifyStaging(directory: string) {
     ].map(file => "app/dist/live/" + file),
   );
   assert(entries.includes("app/dist/src/client/assets.js"));
+  assert(entries.includes("app/dist/src/client/audio.js"));
   assert(entries.includes("app/dist/src/server/assets.js"));
   assert(!entries.some(path => /\.env|private\.js|match\.json|\.ts$|examples|src\/cli\b/.test(path)));
   rmSync(join(directory, "assets/star.ttf"));
