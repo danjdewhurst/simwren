@@ -22,7 +22,7 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](examples/tide-call/README.md).
 
-## Use the private SDK
+## Use the local SDK
 
 Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
 
@@ -32,7 +32,7 @@ npm run check
 npm pack
 ```
 
-The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The package stays private. There is no registry release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below.
+The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The source is public. The package keeps `"private": true` to prevent an accidental npm release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below.
 
 | Entry point | Use |
 | --- | --- |
@@ -74,7 +74,7 @@ Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Ch
 )
 ```
 
-With the private archive already installed, use `./node_modules/.bin/simwren create ../last-light --json` instead of the checkout command. Both write an absolute `file:` dependency on the local SDK directory. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again. npm also installs TypeScript 7 and Node types. No global CLI or Simwren registry release is required.
+With the local archive already installed, use `./node_modules/.bin/simwren create ../last-light --json` instead of the checkout command. Both write an absolute `file:` dependency on the local SDK directory. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again. npm also installs TypeScript 7 and Node types. No global CLI or Simwren registry release is required.
 
 `create DIRECTORY [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
@@ -193,4 +193,6 @@ A [public or private game](ARCHITECTURE.md#player-views-and-command-legality) su
 
 This local prototype has a single in-memory room. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](docs/capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
-See [reference projects](docs/references.md) for upstream designs, exact revisions and licence links. Simwren has no release licence yet.
+## Licence
+
+Simwren uses the [MIT licence](LICENSE). See [reference projects](docs/references.md) for upstream designs, exact revisions and their licences.

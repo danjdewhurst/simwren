@@ -3,6 +3,7 @@
   "version": "0.0.0",
   "description": "A browser multiplayer engine with a shared, headless simulation for agents.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "engines": {
     "node": ">=24"

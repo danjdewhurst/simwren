@@ -6,9 +6,7 @@ Use the smallest test that can reproduce the problem. Add a boundary test when d
 
 Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the same commands on Node.js 24 and 26 for pull requests and pushes to main.
 
-CI uses a repository-scoped Linux x64 runner with the `simwren` label. It processes one job at a time. The two matrix jobs share the host, but each starts with a clean checkout and a fresh `npm ci`. The workflow accepts only private repository events and skips pull requests from forks. Keep fork PR workflows disabled in the repository settings. A fork can change the workflow file in its own PR. For a contribution from a fork, review all changes first and transfer approved work to a trusted branch. Review the runner policy before a visibility change or before you give new contributors write access.
-
-If checks stay queued, check the repository runner status and labels under Settings → Actions → Runners. The service runs under a dedicated account without Docker or sudo access. Before each merge, verify that both Node jobs passed on the latest commit. A skipped job does not count as a pass.
+Each matrix job runs on a fresh standard GitHub-hosted `ubuntu-latest` runner. The workflow accepts pull requests from forks, uses read-only repository permissions and does not persist checkout credentials. Review changes to workflows and scripts before you approve a fork run. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass.
 
 | Command | What it verifies |
 | --- | --- |
