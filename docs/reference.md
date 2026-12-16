@@ -47,7 +47,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
-| `simwren/ui` | Display scores, bind buttons and shortcuts, and draw a canvas. Each helper works independently. |
+| `simwren/ui` | Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 
@@ -109,7 +109,20 @@ const unbind = bindControls([{ button: boost, key: "b", run: () => room.send({ b
 
 The live status shows a wait if a slot is vacant. Otherwise it shows the result, turn or active play, in that order. `winner` accepts a zero-based slot, `"all"` for a shared win or `"draw"`. Omit `winner` or use `null` during play. Omit `turn` or use `null` for simultaneous play. An optional `message` overrides automatic status text. Invalid slots and mismatched list lengths throw `RangeError`.
 
-**Controls.** Each `Control` supplies a native `button`, a `run` callback and an optional exact `KeyboardEvent.key`. Use distinct buttons from one document and unique shortcuts per call. Release a button before you bind it again. Invalid bindings throw before registration. Keep Enter, Space and Tab for native keyboard use. Shortcuts ignore repeats, composition, editable fields, unavailable buttons and keys with Ctrl, Alt or Meta. Shift can produce a matching printable character. A shortcut inside a modal dialog can only activate a button in that dialog. The helper sets `aria-keyshortcuts`. Call `unbind()` when you remove the controls to detach the listeners and restore prior shortcut labels.
+**Controls.** Each `Control` supplies a native `button`, a `run` or `hold` callback, an optional exact `KeyboardEvent.key` and an optional `gamepad` button index. Use distinct buttons from one document, and unique shortcuts and gamepad buttons per call. Release a button before you bind it again. Invalid bindings throw before registration. Keep Enter, Space and Tab for native keyboard use. Shortcuts ignore repeats, composition, editable fields, unavailable buttons and keys with Ctrl, Alt or Meta. Shift can produce a matching printable character. A shortcut inside a modal dialog can only activate a button in that dialog. The helper sets `aria-keyshortcuts`. Call `unbind()` when you remove the controls to detach the listeners and restore prior shortcut labels.
+
+All devices share one action. `run` executes once per activation. A mouse click, a tap, Enter or Space on the focused button and assistive technology use the native click. A shortcut runs on its first keydown. A gamepad button runs when it changes to pressed. A tap and its compatibility click count as one activation. A pointer that leaves the button before release does not run the action. Keep validation in the game rules, because the server still checks each command.
+
+`gamepad` uses the [standard layout](https://w3c.github.io/gamepad/#remapping) index, for example 0 for the bottom face button, 9 for Start and 14 or 15 for left or right on the directional pad. Any connected gamepad can press the control. A gamepad press counts only while the document has focus and is visible. A button inside an open modal dialog is the only target while that dialog is open. The helper polls gamepads on each animation frame while one is connected. A button already down at binding, during focus loss or while the page is hidden must rise before it counts.
+
+`hold(true)` reports the start of a hold from a pointer, a shortcut or a gamepad button. `hold(false)` reports the end after the last of these devices releases the control. Focus loss, a hidden page, removal of the gamepad and `unbind()` also end every hold. Native Enter and Space activation runs the action without a hold. Give a held control a shortcut for keyboard players, and add `touch-action: none` to stop a touch scroll from cancelling the hold.
+
+```ts
+const thrust = document.querySelector<HTMLButtonElement>("#thrust")!;
+const unbindThrust = bindControls([
+  { button: thrust, key: "ArrowUp", gamepad: 7, hold: held => room.send({ thrust: held }) },
+]);
+```
 
 **Canvas.** `canvas2d(canvas)` requires a 2D context. Coordinates use the canvas bitmap size before CSS scaling. Use `art.ctx` for custom work. The helpers preserve drawing styles and the current path. Supply a text equivalent alongside visual information.
 

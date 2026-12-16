@@ -60,8 +60,9 @@ const room = connect<State, Move>(
 function send(take: Move["take"]) {
   if (latest) room.send({ match: latest.match, step: latest.step, take });
 }
+// A click, a tap, a shortcut or a standard gamepad button sends the same move once.
 bindControls([
-  { button: one, key: "1", run: () => send(1) },
-  { button: two, key: "2", run: () => send(2) },
-  { button: restart, run: () => send("restart") },
+  { button: one, key: "1", gamepad: 14, run: () => send(1) },
+  { button: two, key: "2", gamepad: 15, run: () => send(2) },
+  { button: restart, gamepad: 0, run: () => send("restart") },
 ]);

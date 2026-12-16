@@ -10,6 +10,7 @@ import { type Browser, type Page, chromium, firefox, webkit } from "playwright-c
 import { createSeedDashHost, createSeedDashRooms } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
+import { activate, checkInput, type Device, fakeGamepad } from "./input-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -358,6 +359,9 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     .waitFor();
   if (responsive) {
     await checkUi(a);
+    // checkUi removes a focused frame. Return focus as a player would before a gamepad move.
+    await a.evaluate(() => window.focus());
+    await checkInput(b);
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
     assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");
@@ -369,12 +373,16 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     await b.getByText(/Player 2 · Rival/).waitFor();
   }
   const take = responsive ? await b.locator("#two").boundingBox() : null;
-  for (let remaining = 11; remaining > 0; ) {
+  // The responsive sample binds each move to a key, a click, a tap and a gamepad button.
+  const devices: Device[] = ["keyboard", "touch", "gamepad", "keyboard", "mouse", "gamepad", "keyboard"];
+  if (responsive) for (const page of [a, b]) await fakeGamepad(page);
+  for (let remaining = 11, turn = 0; remaining > 0; turn++) {
+    const device = responsive ? (devices[turn] ?? "keyboard") : remaining % 3 === 2 ? "keyboard" : "touch";
     if (remaining % 3 === 2) {
-      await a.keyboard.press("2");
+      await activate(a, device, { selector: "#two", key: "2", gamepad: 15 });
       remaining -= 2;
     } else {
-      await b.locator("#one").tap();
+      await activate(b, device, { selector: "#one", key: "1", gamepad: 14 });
       remaining--;
     }
     for (const page of [a, b])
@@ -466,13 +474,17 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     });
     // Count commands before the room can combine two restarts in a single tick.
     let restarts = 0;
+    let moves = 0;
     host.sockets.on("connection", socket => {
       socket.on("message", data => {
-        if (JSON.parse(data.toString()).take === "restart") restarts++;
+        const { take } = JSON.parse(data.toString());
+        if (take === "restart") restarts++;
+        if (typeof take === "number") moves++;
       });
     });
     await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
     assert.equal(restarts, 1, "Only the deliberate rematch tap should send a restart");
+    assert.equal(moves, 7, "Each press of any device should send one move");
     const privateHost = project.createRoomHost({ ...files, ...roomClientFiles() });
     await smoke(browser, privateHost, async (a, b) => {
       await a.getByRole("button", { name: "Room options" }).click();
