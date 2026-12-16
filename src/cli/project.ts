@@ -88,7 +88,7 @@ function replayProject(project: Project, trace: Trace) {
 export async function compileProject() {
   const build = await buildProject();
   if (!build.ok) {
-    const { diagnostics, ...failure } = build;
+    const { diagnostics, inputs: _inputs, ...failure } = build;
     if (diagnostics) console.error(diagnostics);
     return failure;
   }
@@ -158,8 +158,9 @@ export function roomsCommand(examples?: Examples): Command {
 
 const dev: Command = {
   name: "dev",
-  help: "dev [--port N] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. Use 0 for a free port (default 3177).",
+  help: "dev [--port N] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. Use 0 for a free port (default 3177).",
   options: ["port"],
+  flags: ["no-watch", "no-overlay"],
   run({ options }) {
     return serve(options, "dev");
   },
@@ -194,7 +195,9 @@ async function serve(
         };
       host = await listenLocal(await create(), port);
     } else {
-      const build = await prepareProject();
+      const compiled = await compileProject();
+      if (!compiled.ok) return compiled;
+      const build = await importProject();
       if (!build.ok) return build;
       if (mode === "private" && typeof build.project.createRoomHost !== "function") {
         return {
@@ -209,6 +212,9 @@ async function serve(
           ? await listenLocal(privateHost(build.project), port)
           : await startWatchHost(build.project, port, {
               load: loadProject,
+              inputs: compiled.inputs,
+              watch: !options.has("no-watch"),
+              overlay: !options.has("no-overlay"),
               async replay(project, trace) {
                 try {
                   return describeReplay(await replayProject(project, trace));

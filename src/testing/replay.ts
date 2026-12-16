@@ -1,5 +1,5 @@
 import { acceptsCommand, type Rules } from "../game.ts";
-import { TraceValidationError, validateJson, validateTrace } from "./trace.ts";
+import { fieldPath, TraceValidationError, validateJson, validateTrace } from "./trace.ts";
 
 function validateResult(state: unknown, tick: number) {
   try {
@@ -54,8 +54,7 @@ function firstDifference(expected: unknown, actual: unknown, path = "$"): Differ
       ? Object.keys(expected.length >= actual.length ? expected : actual)
       : [...new Set([...Object.keys(expected), ...Object.keys(actual)])].sort();
   for (const key of keys) {
-    const field = /^[A-Za-z_$][\w$]*$/.test(key) ? `.${key}` : `[${JSON.stringify(key)}]`;
-    const child = Array.isArray(expected) ? `${path}[${key}]` : path + field;
+    const child = fieldPath(path, key, Array.isArray(expected));
     if (!Object.prototype.propertyIsEnumerable.call(expected, key)) {
       return { path: child, expected: null, actual: actual[key], missing: "expected" };
     }

@@ -4,17 +4,18 @@ import { once } from "node:events";
 import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Duplex } from "node:stream";
 import { listenHost } from "./server/listen.ts";
-import { assetFiles } from "./server/assets.ts";
+import { assetFiles, readAssetList } from "./server/assets.ts";
 import { roomClientFiles } from "./server/client-files.ts";
 import { acceptsHost, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 import type { Trace } from "./testing/trace.ts";
 import { type BuildStatus, createDevTools, devPrefix } from "./devtools/server.ts";
 
-function failure(reason: string, nextStep: string, diagnostics = "") {
-  return { ok: false as const, code: "build", reason, nextStep, diagnostics };
+function failure(reason: string, nextStep: string, diagnostics = "", inputs: string[] = []) {
+  return { ok: false as const, code: "build", reason, nextStep, diagnostics, inputs };
 }
 
 /** Compile the trusted game directory before importing rules or serving any assets. */
@@ -92,6 +93,7 @@ export async function buildProject() {
       cancelled ? "Build stopped." : "TypeScript compilation failed.",
       "Check the compiler diagnostics and local dependencies, then retry.",
       [output.stdout, output.stderr].filter(Boolean).join("\n"),
+      sourceInputs(output.stdout ?? ""),
     );
   } finally {
     process.off("SIGINT", stop);
@@ -100,11 +102,14 @@ export async function buildProject() {
 
   // A successful tsc can still skip inputs or emit nothing. Never fall back to a previous build.
   const files = new Set(result.stdout.split(/\r?\n/).map(line => resolve(line)));
+  const inputs = sourceInputs(result.stdout);
   for (const source of ["client.ts", "game.ts", "simwren.ts"]) {
     if (!files.has(resolve(source)))
       return failure(
         "TypeScript did not check " + source + ".",
         "Include the root game, project and client files in tsconfig.json.",
+        "",
+        inputs,
       );
   }
   const prefix = "TSFILE: ";
@@ -119,10 +124,23 @@ export async function buildProject() {
       return failure(
         `TypeScript did not emit ${file}.`,
         "Include all project sources and emit to dist in tsconfig.json.",
+        "",
+        inputs,
       );
     }
   }
-  return { ok: true as const };
+  return { ok: true as const, inputs };
+}
+
+/** The project files that tsc read, from `--listFiles`. Dependencies and emitted files stay out. */
+function sourceInputs(stdout: string) {
+  const root = resolve(".") + sep;
+  return stdout
+    .split(/\r?\n/)
+    .map(line => line.trim())
+    .filter(line => isAbsolute(line))
+    .map(line => resolve(line))
+    .filter(file => file.startsWith(root) && !file.slice(root.length).split(sep).includes("node_modules"));
 }
 
 function browserFiles(): Parameters<Project["createHost"]>[0] {
@@ -192,35 +210,113 @@ function ignored(path: string) {
     );
 }
 
-/** Watch the project root and its subdirectories, except dependencies, output and hidden files. */
-function watchProject(changed: (path: string) => void) {
+/** Root files that every build reads, besides the sources that tsc lists. */
+const projectFiles = ["package.json", "tsconfig.json", "index.html", "assets.json"];
+
+/**
+ * Decide whether a saved path can change the build. `inputs` holds absolute paths: the files tsc read
+ * in the last build and the declared assets. A new TypeScript file counts too, because tsc has not
+ * listed it yet. Tool output, such as a recorded trace or a README edit, does not rebuild.
+ */
+export function isBuildInput(path: string, inputs: ReadonlySet<string>) {
+  if (ignored(path)) return false;
+  const file = resolve(path);
+  if (inputs.has(file)) return true;
+  const name = relative(".", file).split(sep).join("/");
+  if (projectFiles.includes(name) || /\.(?:[cm]?ts|tsx)$/.test(name)) return true;
+  // A directory that holds inputs can disappear or come back as a whole.
+  const prefix = file + sep;
+  for (const input of inputs) if (input.startsWith(prefix)) return true;
+  return false;
+}
+
+const errorCode = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
+
+export interface WatchDependencies {
+  watch: (
+    directory: string,
+    options: { recursive: boolean },
+    listener: (event: string, name: string | Buffer | null) => void,
+  ) => FSWatcher;
+  stat: (path: string) => { isDirectory(): boolean } | undefined;
+}
+
+const fileSystem: WatchDependencies = {
+  watch: (directory, options, listener) => watch(directory, options, listener),
+  stat: path => statSync(path, { throwIfNoEntry: false }),
+};
+
+/**
+ * Watch the project root and its subdirectories, except dependencies, output and hidden files.
+ * `failed` receives each watcher error. A removed directory ends its watcher without an error.
+ */
+export function watchProject(
+  changed: (path: string) => void,
+  failed: (error: unknown) => void,
+  dependencies = fileSystem,
+) {
   const watchers = new Map<string, FSWatcher>();
-  function add(directory: string) {
-    if (watchers.has(directory)) return;
+  let closed = false;
+  function remove(directory: string, watcher?: FSWatcher) {
+    const current = watchers.get(directory);
+    if (!current || (watcher && current !== watcher)) return;
+    current.close();
+    watchers.delete(directory);
+  }
+  function exists(directory: string) {
     try {
-      const root = directory === ".";
-      const watcher = watch(directory, { recursive: !root }, (_event, name) => {
-        const path = name ? join(directory, name.toString()) : directory;
-        if (ignored(path)) return;
-        if (root && statSync(path, { throwIfNoEntry: false })?.isDirectory()) add(path);
-        changed(path);
-      });
-      watcher.on("error", () => {
-        watcher.close();
-        watchers.delete(directory);
-      });
-      watchers.set(directory, watcher);
+      return Boolean(dependencies.stat(directory));
     } catch {
-      // A directory can disappear between the listing and the watch.
+      return true;
     }
   }
-  add(".");
-  for (const entry of readdirSync(".", { withFileTypes: true })) {
-    if (entry.isDirectory() && !ignored(entry.name)) add(entry.name);
+  /** Watch a directory. `replace` starts a new watcher, for a directory that may be new. */
+  function add(directory: string, replace = false) {
+    if (!dependencies.stat(directory)?.isDirectory()) return remove(directory);
+    if (watchers.has(directory) && !replace) return;
+    remove(directory);
+    const root = directory === ".";
+    let watcher: FSWatcher;
+    try {
+      watcher = dependencies.watch(directory, { recursive: !root }, (_event, name) => {
+        if (closed) return;
+        try {
+          const path = name ? join(directory, name.toString()) : directory;
+          if (ignored(path)) return;
+          // The root reports each top-level directory that appears, disappears or comes back.
+          if (root && name) add(path, true);
+          changed(path);
+        } catch (error) {
+          failed(error);
+        }
+      });
+    } catch (error) {
+      // A directory can disappear between the listing and the watch.
+      if (errorCode(error) !== "ENOENT") failed(error);
+      return;
+    }
+    watcher.on("error", error => {
+      remove(directory, watcher);
+      if (!closed && exists(directory) && errorCode(error) !== "ENOENT") failed(error);
+    });
+    watchers.set(directory, watcher);
   }
-  return () => {
-    for (const watcher of watchers.values()) watcher.close();
-    watchers.clear();
+  try {
+    add(".");
+    for (const entry of readdirSync(".", { withFileTypes: true })) {
+      if (entry.isDirectory() && !ignored(entry.name)) add(entry.name);
+    }
+  } catch (error) {
+    failed(error);
+  }
+  return {
+    /** The directories with a watcher, for tests. */
+    directories: () => [...watchers.keys()].sort(),
+    close() {
+      closed = true;
+      for (const watcher of watchers.values()) watcher.close();
+      watchers.clear();
+    },
   };
 }
 
@@ -228,11 +324,30 @@ function watchProject(changed: (path: string) => void) {
  * Add the overlay at the end of the body. A module script before the import map would
  * stop the browser from applying the map. Other routes keep their bytes.
  */
-function devPage() {
-  const html = readFileSync("index.html", "utf8");
-  const tag = `<script type="module" src="${devPrefix}overlay.js"></script>`;
-  const at = html.search(/<\/body>/i);
-  return new TextEncoder().encode(at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at));
+export function devPage(html: string, tag: string) {
+  const at = html.toLowerCase().lastIndexOf("</body>");
+  return at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at);
+}
+
+/** Replace the project root in a message with ".", so pages and logs show relative paths. */
+export function localPaths(text: string, root = resolve(".")) {
+  const url = pathToFileURL(root).href;
+  return text
+    .replaceAll(/\?simwren-import=\d+/g, "")
+    .replaceAll(url, ".")
+    .replaceAll(root, ".");
+}
+
+/** The message and first project stack frame of an import error, for stderr only. */
+export function errorDetail(error: unknown, root = resolve(".")) {
+  if (!(error instanceof Error)) return localPaths(String(error), root);
+  const lines = [`${error.name}: ${error.message.split("\n").slice(0, 6).join("\n")}`];
+  const url = pathToFileURL(root).href;
+  const frame = error.stack
+    ?.split("\n")
+    .find(line => /^\s+at /.test(line) && (line.includes(url) || line.includes(root)));
+  if (frame) lines.push(frame.trim());
+  return localPaths(lines.join("\n"), root);
 }
 
 type Failure = Exclude<BuildStatus, { ok: true }>;
@@ -244,8 +359,63 @@ export interface WatchOptions {
   replay(project: Project, trace: Trace): Promise<Record<string, unknown>>;
   /** Describe an error from project import or host creation. */
   describe(error: unknown): Failure;
-  /** Report each reload and failure. Compiler messages arrive without the lists of read files. */
+  /** Report each reload and failure. `diagnostics` holds compiler or import details for stderr. */
   report(event: { ok: true; generation: number } | (Failure & { diagnostics?: string })): void;
+  /** The files that the first build read. Later builds replace them. */
+  inputs?: readonly string[];
+  /** Add the overlay to the page. Default true. */
+  overlay?: boolean;
+  /** Rebuild after saved edits. Default true. */
+  watch?: boolean;
+  /** Give up on an import that does not settle. Default 10 seconds. */
+  loadTimeoutMs?: number;
+  /** @internal Test hook. Runs after a successful compile, before the import. */
+  compiled?(): void | Promise<void>;
+}
+
+class LoadTimeout extends Error {}
+
+/** A stat signature of each file, so a build can tell whether its sources changed under it. */
+function signatures(files: Iterable<string>) {
+  const result = new Map<string, string>();
+  for (const file of files) {
+    try {
+      const stats = statSync(file, { throwIfNoEntry: false });
+      result.set(file, stats ? `${stats.ino}:${stats.size}:${stats.mtimeMs}` : "none");
+    } catch {
+      result.set(file, "unreadable");
+    }
+  }
+  return result;
+}
+
+function declaredAssets() {
+  try {
+    return readAssetList().map(asset => resolve(asset.file));
+  } catch {
+    return [];
+  }
+}
+
+function keepsRunning(status: Failure): Failure {
+  return { ...status, nextStep: `${status.nextStep} The last successful build keeps running.` };
+}
+
+/** Clear advice for the watcher errors that a developer can fix. */
+function watchFailure(error: unknown): Failure {
+  const code = errorCode(error);
+  const nextStep =
+    code === "ENOSPC"
+      ? "Raise fs.inotify.max_user_watches or stop other file watchers, then restart dev."
+      : code === "EMFILE"
+        ? "Raise the open file limit or stop other file watchers, then restart dev."
+        : "Check the project directory permissions, then restart dev.";
+  return {
+    ok: false,
+    code: "watch",
+    reason: "Cannot watch the project for changes. Saved edits do not rebuild.",
+    nextStep,
+  };
 }
 
 /**
@@ -253,36 +423,50 @@ export interface WatchOptions {
  * successful build. A failed build keeps the previous room. The caller owns shutdown.
  */
 export async function startWatchHost(initial: Project, port: number, options: WatchOptions) {
-  const scripts = new URL("./devtools/", import.meta.resolve("simwren/project"));
+  const modules = fileURLToPath(new URL("./", import.meta.resolve("simwren/project")));
+  const watching = options.watch ?? true;
+  const loadTimeoutMs = options.loadTimeoutMs ?? 10000;
   let project = initial;
   let generation = 1;
+  let attempt = 1;
   let imports = 1;
   let closed = false;
+  let inputs = new Set(options.inputs ?? []);
   const devtools = createDevTools({
     replay: trace => options.replay(project, trace),
-    scripts: {
-      overlay: fileURLToPath(new URL("overlay.js", scripts)),
-      debugger: fileURLToPath(new URL("debugger.js", scripts)),
-    },
+    modules,
+    watching,
   });
+  const { boot } = devtools.status();
+  const refuse = (socket: Duplex) => {
+    socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
+    socket.destroy();
+  };
   const front = createServer((req, res) => {
     if (!acceptsHost(front, req.headers.host)) return res.writeHead(403).end();
     if (!devtools.handle(req, res)) host.server.emit("request", req, res);
   });
   requireLocalHost(front);
-  // The current room checks the Host and Origin headers of each WebSocket upgrade.
+  // Developer events and the current room both check the Host and Origin headers of each upgrade.
   front.on("upgrade", (req, socket, head) => {
+    if (req.url?.startsWith(devPrefix) && !acceptsHost(front, req.headers.host)) return refuse(socket);
+    if (devtools.upgrade(req, socket, head)) return;
     if (!host.server.emit("upgrade", req, socket, head)) socket.destroy();
   });
 
-  function room(next: Project) {
+  function room(next: Project, stamp: number) {
+    const html = readFileSync("index.html", "utf8");
+    const tag = `<script type="module" src="${devPrefix}devtools/overlay.js" data-simwren-boot="${boot}" data-simwren-generation="${stamp}"></script>`;
     const created = next.createHost({
       ...browserFiles(),
-      "/": ["text/html", devPage()],
+      "/": ["text/html", new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag))],
       "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
     requireLocalHost(created.server, front);
-    observeSteps(created.server, (ms, tick) => devtools.recordStep(ms, tick));
+    observeSteps(created.server, {
+      step: (ms, publishMs, tick) => devtools.recordStep(ms, publishMs, tick),
+      idle: () => devtools.idle(),
+    });
     return created;
   }
 
@@ -296,45 +480,107 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     }, 1000).unref();
   }
 
-  let host = room(project);
+  function fail(status: Failure, diagnostics?: string) {
+    const local = {
+      ...status,
+      reason: localPaths(status.reason),
+      nextStep: localPaths(status.nextStep),
+      ...(status.message ? { message: localPaths(status.message) } : {}),
+    };
+    devtools.failed(local);
+    options.report(diagnostics ? { ...local, diagnostics } : local);
+  }
+
+  let host = room(project, generation);
   let timer: NodeJS.Timeout | undefined;
   let building = false;
   let dirty = false;
+  /** Build inputs changed since start. The watcher counts each change as it arrives. */
+  let changes = 0;
+  const pending = new Set<string>();
 
   async function rebuild() {
+    const seen = changes;
+    const files = [...pending].sort();
+    pending.clear();
+    devtools.building(++attempt, files);
+    const watched = new Set([...inputs, ...projectFiles.map(file => resolve(file)), ...declaredAssets()]);
+    const before = signatures(watched);
+    // A save during the build or import makes this attempt stale. Build again instead of running
+    // sources that the compiler did not check.
+    const stale = () => {
+      if (
+        changes === seen &&
+        [...signatures(before.keys())].every(([file, sign]) => before.get(file) === sign)
+      )
+        return false;
+      dirty = true;
+      return true;
+    };
     const build = await buildProject();
     if (closed) return;
+    if (build.inputs.length) inputs = new Set(build.inputs);
+    if (stale()) return;
     if (!build.ok) {
-      const { diagnostics, ...failure } = build;
+      const { diagnostics, inputs: _inputs, ...failure } = build;
       const located = compilerError(diagnostics);
       const where = located.file ? `${located.file}:${located.line}:${located.column}` : undefined;
-      const status: Failure = {
-        ...failure,
-        ...(where ? { reason: `TypeScript compilation failed in ${where}.` } : {}),
-        nextStep: where
-          ? "Fix the error and save. The last successful build keeps running."
-          : `${failure.nextStep} The last successful build keeps running.`,
-        ...located,
-      };
-      devtools.failed(status);
       // Keep compiler messages. Drop the file lists that the build reads.
       const messages = diagnostics
         .split(/\r?\n/)
         .filter(line => line.trim() && !line.startsWith("TSFILE: ") && !isAbsolute(line))
         .join("\n");
-      return options.report({ ...status, diagnostics: messages });
+      return fail(
+        {
+          ...failure,
+          ...(where ? { reason: `TypeScript compilation failed in ${where}.` } : {}),
+          nextStep: where
+            ? "Fix the error and save. The last successful build keeps running."
+            : `${failure.nextStep} The last successful build keeps running.`,
+          ...located,
+        },
+        messages,
+      );
     }
     let next: Project;
     let created: typeof host;
     try {
+      await options.compiled?.();
+      if (stale()) return;
       // Node caches failed imports too, so every attempt needs a new key.
-      next = await options.load(++imports);
-      if (closed) return;
-      created = room(next);
+      let timeout: NodeJS.Timeout | undefined;
+      try {
+        next = await Promise.race([
+          options.load(++imports),
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new LoadTimeout()), loadTimeoutMs);
+          }),
+        ]);
+      } finally {
+        clearTimeout(timeout);
+      }
+      if (closed || stale()) return;
+      if (next === project) {
+        return fail({
+          ok: false,
+          code: "game",
+          reason: "The reload returned the same project as before.",
+          nextStep:
+            "Keep project sources in the game directory, or restart dev after edits outside it. The last successful build keeps running.",
+        });
+      }
+      created = room(next, generation + 1);
     } catch (error) {
-      const status = options.describe(error);
-      devtools.failed(status);
-      return options.report(status);
+      if (error instanceof LoadTimeout) {
+        return fail({
+          ok: false,
+          code: "game",
+          reason: `The project did not finish loading within ${loadTimeoutMs / 1000} s.`,
+          nextStep:
+            "Check top-level await in simwren.ts and its imports. The last successful build keeps running.",
+        });
+      }
+      return fail(keepsRunning(options.describe(error)), errorDetail(error));
     }
     const old = host;
     project = next;
@@ -361,16 +607,28 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     }
   }
 
-  const unwatch = watchProject(() => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      drain().catch(error => {
-        const status = options.describe(error);
-        devtools.failed(status);
-        options.report(status);
-      });
-    }, 100);
-  });
+  let watchBroken = false;
+  const watcher = watching
+    ? watchProject(
+        path => {
+          if (!isBuildInput(path, inputs)) return;
+          changes++;
+          pending.add(relative(".", resolve(path)).split(sep).join("/"));
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            drain().catch(error => fail(keepsRunning(options.describe(error)), errorDetail(error)));
+          }, 100);
+        },
+        error => {
+          // Report the first failure. Later ones usually repeat it for each directory.
+          if (closed || watchBroken) return;
+          watchBroken = true;
+          const status = watchFailure(error);
+          devtools.watchFailed(status);
+          options.report({ ...status, diagnostics: errorDetail(error) });
+        },
+      )
+    : undefined;
 
   try {
     front.listen(port, "127.0.0.1");
@@ -385,7 +643,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   async function close() {
     if (closed) return;
     closed = true;
-    unwatch();
+    watcher?.close();
     clearTimeout(timer);
     devtools.close();
     const done = front.listening ? once(front, "close") : Promise.resolve();

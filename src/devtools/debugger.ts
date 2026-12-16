@@ -1,30 +1,42 @@
 // The replay debugger page of `simwren dev`. It opens a local trace file, reads recorded
 // inputs and states through the dev host and replays the trace with the current rules.
 // Deployed hosts never serve it. Keep traces private: they hold the full game state.
+import { changeSummary, type DevStatus, marks, replayNote, stateLines } from "./model.ts";
 
 type Failure = { ok: false; code: string; reason: string; nextStep: string; path?: string };
-type Summary = { ok: true; gameId: string; rulesRevision: string; ticks: number; restored?: true };
+type Summary = {
+  ok: true;
+  trace: string;
+  gameId: string;
+  rulesRevision: string;
+  ticks: number;
+  restored?: true;
+};
 type Inspected = {
   ok: true;
   tick: number;
   inputs: unknown[] | null;
   expectedState: unknown;
   changes: string[];
+  changesTruncated?: true;
 };
-type Replay =
-  | { ok: true; ticks: number; recordedRulesRevision: string; rulesRevision: string; note?: string }
-  | {
-      ok: false;
-      code: string;
-      reason: string;
-      nextStep: string;
-      tick?: number;
-      path?: string;
-      expected?: unknown;
-      actual?: unknown;
-      missing?: "expected" | "actual";
-      slot?: number | null;
-    };
+type Ran = { ran?: { generation: number; buildOk: boolean } };
+type Replay = Ran &
+  (
+    | { ok: true; ticks: number; recordedRulesRevision: string; rulesRevision: string; note?: string }
+    | {
+        ok: false;
+        code: string;
+        reason: string;
+        nextStep: string;
+        tick?: number;
+        path?: string;
+        expected?: unknown;
+        actual?: unknown;
+        missing?: "expected" | "actual";
+        slot?: number | null;
+      }
+  );
 
 const prefix = "/simwren-dev/";
 
@@ -39,7 +51,7 @@ h1 { margin: 0; font-size: 1.4rem; }
 h2 { margin: 0 0 8px; font-size: 1rem; }
 button, .open { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: #2a2a44; color: var(--text);
   padding: 6px 12px; cursor: pointer; }
-button:disabled { opacity: .5; cursor: default; }
+button[aria-disabled=true] { opacity: .5; cursor: default; }
 .primary, .open { background: var(--accent); color: #1a1626; border-color: var(--accent); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .open input { position: absolute; width: 1px; height: 1px; opacity: 0; }
@@ -51,9 +63,18 @@ button:disabled { opacity: .5; cursor: default; }
 .result .bad { background: var(--bad); border-color: var(--bad-line); }
 .result .good { border-color: var(--good); }
 .result code { font-size: .95em; }
+td, .result, code, .build, .changes { overflow-wrap: anywhere; }
+.build { color: var(--muted); }
+.build.bad { color: #ffb3a8; }
+.stale { display: block; margin-top: 6px; color: var(--accent); }
+.changes { margin: 0 0 8px; color: var(--muted); font-size: .9em; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.line .glyph { display: inline-block; width: 1.5ch; color: var(--muted); }
+.line.changed .glyph { color: var(--changed-line); }
+.line.diverged .glyph { color: var(--bad-line); }
 nav { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
 nav input[type=range] { flex: 1 1 240px; accent-color: var(--accent); }
-nav input[type=number] { width: 6em; font: inherit; background: var(--card); color: var(--text); border: 1px solid var(--line);
+nav input[type=number] { width: 6em; font: inherit; background: var(--card); color: var(--text); border: 1px solid #8a86a3;
   border-radius: 6px; padding: 5px 8px; }
 main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 16px; margin-top: 16px; padding-bottom: 32px; }
 @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } }
@@ -84,46 +105,26 @@ function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-/** Use the same path format as replay results, for example $.birds[0].score. */
-function childPath(path: string, key: string, array: boolean) {
-  if (array) return `${path}[${key}]`;
-  return /^[A-Za-z_$][\w$]*$/.test(key) ? `${path}.${key}` : `${path}[${JSON.stringify(key)}]`;
-}
-
-/** Render pretty JSON with one element per line, so a path can mark its own line. */
-function jsonLines(value: unknown, marks: Map<string, string>, actual?: { path: string; value: string }) {
-  const out: HTMLElement[] = [];
-  function line(indent: number, text: string, path: string | undefined) {
-    const node = element("span", { class: "line" }, "  ".repeat(indent) + text);
-    const mark = path === undefined ? undefined : marks.get(path);
-    if (mark && path !== undefined) {
-      node.classList.add(mark);
-      node.dataset.path = path;
-      if (mark === "diverged" && actual?.path === path) {
-        node.append(element("span", { class: "actual" }, `← current rules: ${actual.value}`));
+/** Render the state lines. Each marked line has a glyph and hidden text, not only a colour. */
+function jsonLines(
+  value: unknown,
+  marked: Map<string, "changed" | "diverged">,
+  actual?: { path: string; value: string },
+) {
+  return stateLines(value, marked, actual).map(entry => {
+    const node = element("span", { class: "line" });
+    const mark = entry.mark ? marks[entry.mark] : undefined;
+    node.append(element("span", { class: "glyph", "aria-hidden": "true" }, mark?.glyph ?? ""), entry.text);
+    if (entry.mark && entry.path !== undefined) {
+      node.classList.add(entry.mark);
+      node.dataset.path = entry.path;
+      if (entry.actual !== undefined) {
+        node.append(element("span", { class: "actual" }, `← current rules: ${entry.actual}`));
       }
+      node.append(element("span", { class: "visually-hidden" }, ` (${mark?.label})`));
     }
-    out.push(node);
-  }
-  function visit(item: unknown, path: string, indent: number, label: string, comma: string) {
-    if (item === null || typeof item !== "object") {
-      line(indent, label + JSON.stringify(item) + comma, path);
-      return;
-    }
-    const array = Array.isArray(item);
-    const keys = Object.keys(item);
-    const [open, close] = array ? ["[", "]"] : ["{", "}"];
-    if (!keys.length) return line(indent, label + open + close + comma, path);
-    line(indent, label + open, path);
-    keys.forEach((key, index) => {
-      const child = (item as Record<string, unknown>)[key];
-      const next = index < keys.length - 1 ? "," : "";
-      visit(child, childPath(path, key, array), indent + 1, array ? "" : `${JSON.stringify(key)}: `, next);
-    });
-    line(indent, close + comma, undefined);
-  }
-  visit(value, "$", 0, "", "");
-  return out;
+    return node;
+  });
 }
 
 async function request<T>(path: string, body?: string): Promise<T | Failure> {
@@ -149,19 +150,17 @@ document.head.append(sheet);
 
 const header = element("header");
 header.append(element("h1", {}, "Replay debugger"));
+// The input sits inside its label, so its name is the visible text.
 const open = element("label", { class: "open" }, "Open trace…");
-const input = element("input", {
-  type: "file",
-  accept: "application/json,.json",
-  "aria-label": "Open a trace file",
-});
+const input = element("input", { type: "file", accept: "application/json,.json" });
 open.append(input);
 const status = element(
   "span",
   { class: "muted", role: "status" },
   "Open a trace saved with playtest --record.",
 );
-header.append(open, status);
+const buildState = element("span", { class: "build", role: "status" }, "Connecting to dev…");
+header.append(open, status, buildState);
 
 const summary = element("div", { class: "summary", hidden: "" });
 const about = element("span");
@@ -191,39 +190,106 @@ const inputsBody = element("div");
 inputsCard.append(inputsBody);
 const stateCard = element("section", { class: "card", "aria-labelledby": "state-title" });
 const stateTitle = element("h2", { id: "state-title" }, "Recorded state");
-const stateBody = element("pre", { tabindex: "0", "aria-label": "Recorded state as JSON" });
+const changes = element("p", { class: "changes" });
+const stateBody = element("pre", { tabindex: "0", role: "region", "aria-labelledby": "state-title" });
 const legend = element("div", { class: "legend" });
 const changedKey = element("span");
-changedKey.append(element("span", { class: "swatch changed" }), "Changed since the previous tick");
+changedKey.append(
+  element("span", { class: "swatch changed", "aria-hidden": "true" }),
+  `${marks.changed.glyph} Changed since the previous tick`,
+);
 const divergedKey = element("span");
-divergedKey.append(element("span", { class: "swatch diverged" }), "First field that differs on replay");
+divergedKey.append(
+  element("span", { class: "swatch diverged", "aria-hidden": "true" }),
+  `${marks.diverged.glyph} First field that differs on replay`,
+);
 legend.append(changedKey, divergedKey);
-stateCard.append(stateTitle, stateBody, legend);
+stateCard.append(stateTitle, changes, stateBody, legend);
 main.append(inputsCard, stateCard);
 
 document.body.append(header, summary, result, nav, main);
 
+let trace = "";
 let ticks = 0;
 let current = 0;
 let divergence: { tick: number; path: string; actual: string } | undefined;
 let pending = 0;
+/** The result box shows a request failure that a later success clears. */
+let failureShown = false;
+let dev: DevStatus | undefined;
+/** The build that ran the last replay, to mark its result stale after a reload. */
+let replayed: { generation: number; buildOk: boolean; note: HTMLElement } | undefined;
+
+/** Keep focus on a button that has nothing to do. A disabled button would drop focus to the page. */
+function enable(button: HTMLButtonElement, enabled: boolean) {
+  button.setAttribute("aria-disabled", String(!enabled));
+}
+const enabled = (button: HTMLButtonElement) => button.getAttribute("aria-disabled") !== "true";
 
 function showFailure(failure: Failure) {
   const box = element("div", { class: "bad" });
   box.append(element("strong", {}, failure.reason), " ", failure.nextStep);
   result.replaceChildren(box);
+  failureShown = true;
 }
+
+function showResult(box: HTMLElement) {
+  result.replaceChildren(box);
+  failureShown = false;
+}
+
+function updateReplayNote() {
+  if (!replayed || !dev) return;
+  const text = replayNote(replayed, dev);
+  if (replayed.note.textContent !== text) replayed.note.textContent = text;
+}
+
+function showBuild(next: DevStatus) {
+  dev = next;
+  const build = next.build;
+  const text = next.building
+    ? `Building attempt ${next.attempt}… Build ${next.generation} runs.`
+    : build.ok
+      ? `Build ${next.generation} runs.`
+      : `Build failed: ${build.reason} Build ${next.generation} keeps running.`;
+  buildState.classList.toggle("bad", !build.ok && !next.building);
+  if (buildState.textContent !== text) buildState.textContent = text;
+  updateReplayNote();
+}
+
+let retry = 250;
+function connect() {
+  const socket = new WebSocket(
+    `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}${prefix}events`,
+  );
+  socket.addEventListener("message", event => {
+    const message = JSON.parse(String(event.data)) as { type: string };
+    retry = 250;
+    if (message.type === "status") showBuild(message as unknown as DevStatus);
+  });
+  socket.addEventListener("close", () => {
+    buildState.textContent = "The dev server did not answer. Retrying…";
+    buildState.classList.add("bad");
+    setTimeout(connect, retry);
+    retry = Math.min(retry * 2, 5000);
+  });
+}
+connect();
 
 async function show(tick: number) {
   current = Math.max(0, Math.min(ticks, tick));
   slider.value = number.value = String(current);
   position.textContent = `Tick ${current} of ${ticks}`;
-  previous.disabled = current === 0;
-  next.disabled = current === ticks;
+  enable(previous, current > 0);
+  enable(next, current < ticks);
   const ticket = ++pending;
-  const data = await request<Inspected>(`tick?n=${current}`);
+  const data = await request<Inspected>(`tick?trace=${encodeURIComponent(trace)}&n=${current}`);
   if (ticket !== pending) return;
   if (!data.ok) return showFailure(data);
+  if (failureShown) {
+    result.replaceChildren();
+    failureShown = false;
+  }
 
   if (data.inputs === null) {
     inputsBody.replaceChildren(
@@ -242,24 +308,31 @@ async function show(tick: number) {
     inputsBody.replaceChildren(table);
   }
 
-  const marks = new Map(data.changes.map(path => [path, "changed"]));
+  const marked = new Map<string, "changed" | "diverged">(data.changes.map(path => [path, "changed"]));
   const here = divergence?.tick === data.tick ? divergence : undefined;
-  if (here) marks.set(here.path, "diverged");
+  if (here) marked.set(here.path, "diverged");
   stateTitle.textContent = data.tick ? `Recorded state after tick ${data.tick}` : "Recorded initial state";
+  changes.textContent = data.tick ? changeSummary(data.changes, data.changesTruncated) : "";
   stateBody.replaceChildren(
-    ...jsonLines(data.expectedState, marks, here && { path: here.path, value: here.actual }),
+    ...jsonLines(data.expectedState, marked, here && { path: here.path, value: here.actual }),
   );
   // Scroll the state panel only, so the result and tick controls stay in view.
-  const marked = stateBody.querySelector<HTMLElement>(".diverged");
-  if (marked) stateBody.scrollTop = Math.max(0, marked.offsetTop - stateBody.clientHeight / 2);
+  const line = stateBody.querySelector<HTMLElement>(".diverged");
+  if (line) stateBody.scrollTop = Math.max(0, line.offsetTop - stateBody.clientHeight / 2);
 }
 
+let replaying = false;
 async function replay() {
-  replayButton.disabled = true;
+  if (replaying || !trace) return;
+  replaying = true;
+  enable(replayButton, false);
   // A failed request has the same fields as a replay failure without a tick.
-  const data = (await request<Replay>("replay", "{}")) as Replay;
-  replayButton.disabled = false;
+  const data = (await request<Replay>("replay", JSON.stringify({ trace }))) as Replay;
+  replaying = false;
+  enable(replayButton, true);
   divergence = undefined;
+  const note = element("span", { class: "stale" });
+  replayed = data.ran ? { ...data.ran, note } : undefined;
   if (data.ok) {
     const box = element("div", { class: "good" });
     box.append(
@@ -267,7 +340,9 @@ async function replay() {
       ` Recorded rules ${data.recordedRulesRevision}, current rules ${data.rulesRevision}.`,
     );
     if (data.note) box.append(" ", data.note);
-    result.replaceChildren(box);
+    box.append(note);
+    showResult(box);
+    updateReplayNote();
     return show(current);
   }
   const box = element("div", { class: "bad" });
@@ -283,12 +358,16 @@ async function replay() {
       element("code", {}, data.path),
       ` · recorded ${expected} · current rules ${actual}. `,
       go,
+      note,
     );
-    result.replaceChildren(box);
+    showResult(box);
+    updateReplayNote();
     return show(data.tick);
   }
-  box.append(element("strong", {}, data.reason), " ", data.nextStep);
-  result.replaceChildren(box);
+  box.append(element("strong", {}, data.reason), " ", data.nextStep, note);
+  showResult(box);
+  if (!data.ran) failureShown = true;
+  updateReplayNote();
   if (data.tick !== undefined) return show(data.tick);
 }
 
@@ -303,22 +382,34 @@ input.addEventListener("change", async () => {
     return showFailure(data);
   }
   status.textContent = `Opened ${file.name}.`;
+  trace = data.trace;
   ticks = data.ticks;
   divergence = undefined;
-  result.replaceChildren();
+  replayed = undefined;
+  showResult(element("div", { hidden: "" }));
   about.textContent = `${data.gameId} · rules ${data.rulesRevision} · ${data.ticks} ticks${data.restored ? " · restored progress" : ""}`;
   slider.max = number.max = String(ticks);
   summary.hidden = nav.hidden = main.hidden = false;
   await show(0);
 });
 
-replayButton.addEventListener("click", () => void replay());
-previous.addEventListener("click", () => void show(current - 1));
-next.addEventListener("click", () => void show(current + 1));
-slider.addEventListener("input", () => void show(Number(slider.value)));
+replayButton.addEventListener("click", () => {
+  if (enabled(replayButton)) void replay();
+});
+previous.addEventListener("click", () => {
+  if (enabled(previous)) void show(current - 1);
+});
+next.addEventListener("click", () => {
+  if (enabled(next)) void show(current + 1);
+});
+// Dragging the slider fires many events. Ask for the tick once the slider rests.
+let sliding: ReturnType<typeof setTimeout> | undefined;
+slider.addEventListener("input", () => {
+  position.textContent = `Tick ${slider.value} of ${ticks}`;
+  clearTimeout(sliding);
+  sliding = setTimeout(() => void show(Number(slider.value)), 60);
+});
 number.addEventListener("change", () => {
   const value = Number(number.value);
   void show(Number.isInteger(value) ? value : current);
 });
-
-export {};

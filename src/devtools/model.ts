@@ -1,0 +1,248 @@
+// Pure logic for the dev overlay, the replay debugger and the dev host. No DOM and no Node APIs,
+// so the browser loads it from the dev host and Node tests import it directly.
+import { fieldPath } from "../testing/trace.ts";
+
+export type Build = {
+  ok: boolean;
+  code?: string;
+  reason?: string;
+  nextStep?: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  message?: string;
+};
+
+export type Simulation = {
+  steps: number;
+  sampled: number;
+  lastMs: number;
+  meanMs: number;
+  maxMs: number;
+  publishMeanMs: number;
+  intervalMs: number;
+  slowest: { tick: number; ms: number }[];
+};
+
+export type DevStatus = {
+  ok: true;
+  /** A new value on each start of `simwren dev`. */
+  boot: string;
+  /** The build that the room runs. It increases after each successful reload. */
+  generation: number;
+  /** The number of builds started, including the first one. */
+  attempt: number;
+  building: boolean;
+  /** Project-relative files that started the current or last attempt. */
+  changed: string[];
+  watching: boolean;
+  watch: Build;
+  build: Build;
+  simulation: Simulation;
+};
+
+function round(value: number) {
+  return Math.round(value * 1000) / 1000;
+}
+
+const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
+
+export interface Step {
+  tick: number;
+  ms: number;
+  publishMs: number;
+  at: number;
+  /** True when the room paused or skipped ticks before this step. */
+  gap?: boolean;
+}
+
+/**
+ * Summarise room steps. The tick interval uses only neighbouring ticks without a pause between them,
+ * so an empty room or a new match does not raise the mean.
+ */
+export function stepSummary(steps: readonly Step[], total: number): Simulation {
+  const times = steps.map(step => step.ms);
+  const intervals: number[] = [];
+  for (let index = 1; index < steps.length; index++) {
+    const step = steps[index] as Step;
+    const previous = steps[index - 1] as Step;
+    if (!step.gap && step.tick === previous.tick + 1) intervals.push(step.at - previous.at);
+  }
+  const slowest = [...steps]
+    .sort((a, b) => b.ms - a.ms || a.tick - b.tick)
+    .slice(0, 5)
+    .map(({ tick, ms }) => ({ tick, ms: round(ms) }));
+  return {
+    steps: total,
+    sampled: steps.length,
+    lastMs: round(steps.at(-1)?.ms ?? 0),
+    meanMs: round(times.length ? sum(times) / times.length : 0),
+    maxMs: round(Math.max(0, ...times)),
+    publishMeanMs: round(steps.length ? sum(steps.map(step => step.publishMs)) / steps.length : 0),
+    intervalMs: round(intervals.length ? sum(intervals) / intervals.length : 0),
+    slowest,
+  };
+}
+
+/** Treat a frame over 50 ms as slow, like the browser's long animation frame threshold. */
+export const slowFrameMs = 50;
+/** All frame numbers use the same window of recent frames. */
+export const frameWindow = 240;
+/** Page load and the first paints are slow in every game. Ignore them. */
+export const warmupMs = 1000;
+
+/** Measure the gaps between animation frames in one tab. */
+export function frameMeter(start: number) {
+  let samples: { ms: number; source: string }[] = [];
+  let since = start;
+  return {
+    /** Add the gap that ends at `at`. A gap of a second or more is a background pause. */
+    frame(gap: number, at: number) {
+      if (at - since < warmupMs || gap >= 1000 || gap < 0) return;
+      samples.push({ ms: gap, source: "" });
+      if (samples.length > frameWindow) samples.shift();
+    },
+    /** Name the script of a recent long frame. The browser reports it after the frame ends. */
+    longFrame(duration: number, source: string) {
+      let best: { ms: number; source: string } | undefined;
+      for (const sample of samples.slice(-8)) if (!best || sample.ms > best.ms) best = sample;
+      if (best && source && best.ms >= duration / 2) best.source = source;
+    },
+    reset(at: number) {
+      samples = [];
+      since = at;
+    },
+    summary() {
+      let longest: { ms: number; source: string } | undefined;
+      for (const sample of samples) if (!longest || sample.ms > longest.ms) longest = sample;
+      return {
+        count: samples.length,
+        meanMs: samples.length ? sum(samples.map(sample => sample.ms)) / samples.length : 0,
+        slow: samples.filter(sample => sample.ms > slowFrameMs).length,
+        longestMs: longest?.ms ?? 0,
+        longestSource: longest?.source ?? "",
+      };
+    },
+  };
+}
+
+export function formatMs(value: number) {
+  return `${value < 10 ? value.toFixed(2) : value.toFixed(1)} ms`;
+}
+
+/**
+ * Reload a page only when the room that served it is gone. The dev host stamps the page with its
+ * boot id and build generation, so a page served just before a swap or by an earlier process reloads.
+ */
+export function reloadNeeded(
+  page: { generation?: number; boot?: string },
+  status: Pick<DevStatus, "generation" | "boot">,
+) {
+  if (page.generation === undefined || !page.boot) return false;
+  return page.boot !== status.boot || page.generation !== status.generation;
+}
+
+/** The text of the failure banner, or undefined when the build works. */
+export function bannerText(build: Build) {
+  if (build.ok) return undefined;
+  const title = build.code === "build" ? "Build failed" : "Reload failed";
+  const where = build.file
+    ? `${build.file}:${build.line ?? 1}:${build.column ?? 1}`
+    : (build.reason ?? "Unknown failure.");
+  const message = build.file ? (build.message ?? build.reason ?? "") : (build.message ?? "");
+  return { title, where, message, next: build.nextStep ?? "" };
+}
+
+/** The pill text and its description. The accessible name stays "Diagnostics". */
+export function pillText(
+  status: Pick<DevStatus, "building" | "simulation"> | undefined,
+  online: boolean,
+  frame: { count: number; meanMs: number },
+) {
+  const sim = !online
+    ? "offline"
+    : status?.building
+      ? "Building…"
+      : status?.simulation.sampled
+        ? formatMs(status.simulation.meanMs)
+        : "idle";
+  const frameText = frame.count ? formatMs(frame.meanMs) : "–";
+  return {
+    sim: `Sim ${sim}`,
+    frame: `Frame ${frameText}`,
+    description: `Simulation ${sim}${sim.endsWith("ms") ? " per tick" : ""}. Browser frame ${frame.count ? frameText : "not measured"}.`,
+  };
+}
+
+export type Mark = "changed" | "diverged";
+
+export const marks: Record<Mark, { glyph: string; label: string }> = {
+  changed: { glyph: "~", label: "changed since the previous tick" },
+  diverged: { glyph: "≠", label: "differs on replay" },
+};
+
+export interface StateLine {
+  text: string;
+  path?: string;
+  mark?: Mark;
+  /** The value from the current rules, on the first field that differs. */
+  actual?: string;
+}
+
+/** Pretty JSON with one element per line, so each path can mark its own line. */
+export function stateLines(
+  value: unknown,
+  marked: ReadonlyMap<string, Mark>,
+  actual?: { path: string; value: string },
+) {
+  const out: StateLine[] = [];
+  function line(indent: number, text: string, path: string | undefined) {
+    const entry: StateLine = { text: "  ".repeat(indent) + text };
+    const mark = path === undefined ? undefined : marked.get(path);
+    if (mark && path !== undefined) {
+      entry.path = path;
+      entry.mark = mark;
+      if (mark === "diverged" && actual?.path === path) entry.actual = actual.value;
+    }
+    out.push(entry);
+  }
+  function visit(item: unknown, path: string, indent: number, label: string, comma: string) {
+    if (item === null || typeof item !== "object") {
+      line(indent, label + JSON.stringify(item) + comma, path);
+      return;
+    }
+    const array = Array.isArray(item);
+    const keys = Object.keys(item);
+    const [open, close] = array ? ["[", "]"] : ["{", "}"];
+    if (!keys.length) return line(indent, label + open + close + comma, path);
+    line(indent, label + open, path);
+    keys.forEach((key, index) => {
+      const child = (item as Record<string, unknown>)[key];
+      const next = index < keys.length - 1 ? "," : "";
+      visit(child, fieldPath(path, key, array), indent + 1, array ? "" : `${JSON.stringify(key)}: `, next);
+    });
+    line(indent, close + comma, undefined);
+  }
+  visit(value, "$", 0, "", "");
+  return out;
+}
+
+/** A short list of changed paths for the state title. */
+export function changeSummary(paths: readonly string[], truncated = false, shown = 8) {
+  if (!paths.length) return "No fields changed since the previous tick.";
+  const more = paths.length - shown;
+  const list = paths.slice(0, shown).join(", ");
+  const rest = more > 0 || truncated ? ` and ${truncated ? "more" : `${more} more`}` : "";
+  return `Changed: ${list}${rest}.`;
+}
+
+/** Tell the reader whether a replay result still matches the rules that run now. */
+export function replayNote(ran: { generation: number; buildOk: boolean }, now: { generation: number }) {
+  if (ran.generation !== now.generation) {
+    return `Stale: build ${now.generation} replaced the rules after this replay. Replay again.`;
+  }
+  if (!ran.buildOk) {
+    return `The latest build failed. This replay used the last successful build, ${ran.generation}.`;
+  }
+  return "";
+}
