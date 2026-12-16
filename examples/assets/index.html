@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Last Light</title>
+  <link rel="icon" href="data:,">
+  <style>
+    body { margin: 0; background: #15152e; color: #fcf6e8; font: 1rem/1.5 system-ui; }
+    main { text-align: center; padding: 8vh 1rem 1rem; }
+    h1 { margin: 0; font: italic clamp(3rem, 11vw, 6rem) Georgia, serif; }
+    canvas { display: block; width: min(100%, 480px); margin: 1.5rem auto .5rem; image-rendering: pixelated; }
+    #count { color: #c9bfea; }
+    #status { margin: 2rem 0 1rem; font-weight: bold; }
+    .star { font-family: "Last Light Icons", system-ui; color: #a8590f; }
+    button { background: #ffda76; border: none; border-radius: .5rem; padding: .8rem 1.4rem;
+      font: inherit; font-weight: bold; color: #181528; cursor: pointer; touch-action: manipulation; }
+    button:disabled { background: #393756; color: #cecbe1; cursor: default; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+  </style>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js","simwren/ui":"/simwren-ui.js","simwren/assets":"/simwren-assets.js"}}</script>
+  <script type="module" src="/client.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Last Light</h1>
+    <p>Take one or two lights per turn.<br>Take the last light to win.</p>
+    <canvas width="480" height="80" aria-hidden="true"></canvas>
+    <div id="count"></div>
+    <p id="status" role="status">Loading assets…</p>
+    <button id="one" disabled>Take 1 <span class="star" aria-hidden="true">✦</span></button>
+    <button id="two" disabled>Take 2 <span class="star" aria-hidden="true">✦✦</span></button>
+    <button id="restart" hidden>Play again</button>
+  </main>
+</body>
+</html>

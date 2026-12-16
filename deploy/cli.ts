@@ -1,5 +1,6 @@
 import { isAction } from "./control.ts";
-import { compileProject } from "../src/cli/project.ts";
+import { assetFailure, compileProject } from "../src/cli/project.ts";
+import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
 import { settings } from "./config.ts";
 import { deploy, manage, imageId, type Deployment } from "./docker.ts";
@@ -35,6 +36,13 @@ export function deployCommand(kind: "examples" | "project"): Command {
       if (project && !config.image) {
         const build = await compileProject();
         if (!build.ok) return build;
+        try {
+          readAssetList();
+        } catch (error) {
+          const failure = assetFailure(error);
+          if (failure) return failure;
+          throw error;
+        }
       }
       const controller = new AbortController();
       const stop = () => controller.abort();

@@ -65,6 +65,10 @@
       "types": "./dist/src/level.d.ts",
       "import": "./dist/src/level.js"
     },
+    "./assets": {
+      "types": "./dist/src/client/assets.d.ts",
+      "import": "./dist/src/client/assets.js"
+    },
     "./project": {
       "types": "./dist/src/project.d.ts",
       "import": "./dist/src/project.js"
@@ -105,6 +109,8 @@
     "dist/src/room.d.ts",
     "dist/src/server/client-files.js",
     "dist/src/server/client-files.d.ts",
+    "dist/src/server/assets.js",
+    "dist/src/server/assets.d.ts",
     "dist/src/server/rooms.js",
     "dist/src/server/rooms.d.ts",
     "dist/src/server/match.js",
@@ -123,6 +129,8 @@
     "dist/src/client/rooms.d.ts",
     "dist/src/client/ui.js",
     "dist/src/client/ui.d.ts",
+    "dist/src/client/assets.js",
+    "dist/src/client/assets.d.ts",
     "dist/src/testing/index.js",
     "dist/src/testing/index.d.ts",
     "dist/src/testing/replay.js",

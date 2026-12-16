@@ -2,7 +2,7 @@
 import { verifyDeployment } from "./verify-deploy.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -10,6 +10,9 @@ import { promisify } from "node:util";
 import type { Field } from "../examples/seed-dash/game.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { peer } from "./room-peer.ts";
+import { addAssetExample, checkAssets } from "./asset-browser.ts";
+import { writeMedia } from "../examples/assets/media.ts";
+import { chromium } from "playwright-core";
 
 const execute = promisify(execFile);
 const proxy = { headers: { Host: "game.invalid:7443" }, origin: "https://game.invalid:7443" };
@@ -134,12 +137,60 @@ async function checkProject() {
     { cwd: project, timeout: 30000 },
   );
   await writeFile(join(project, ".env"), "PRIVATE_VALUE=example");
+  // The generated game declares an image, a sprite sheet, a font and an audio clip.
+  addAssetExample(project);
+  await writeFile(join(project, "assets/undeclared.png"), "do not copy");
+  await unlink(join(project, "assets/chime.wav"));
+  await assert.rejects(
+    deploy("project"),
+    (e: unknown) =>
+      e instanceof Error &&
+      "stdout" in e &&
+      JSON.parse(String(e.stdout)).code === "assets" &&
+      /Missing file assets\/chime\.wav/.test(String(e.stdout)),
+  );
+  writeMedia(project);
   const hosted = await deploy("project", "--max-rooms", "1");
   const files = await docker("exec", hosted.container, "find", "/app/dist/live", "-type", "f");
   assert.deepEqual(
     files.split("\n").sort(),
-    ["client.js", "game.js", "index.html", "simwren.js"].map(name => "/app/dist/live/" + name),
+    [
+      "assets.json",
+      "assets/chime.wav",
+      "assets/lamps.png",
+      "assets/star.ttf",
+      "assets/wren.png",
+      "client.js",
+      "game.js",
+      "index.html",
+      "simwren.js",
+    ].map(name => "/app/dist/live/" + name),
   );
+  const base = "http://127.0.0.1:" + hosted.port;
+  for (const [name, file] of [
+    ["wren", "wren.png"],
+    ["lamps", "lamps.png"],
+    ["star", "star.ttf"],
+    ["chime", "chime.wav"],
+  ] as const) {
+    const response = await fetch(base + "/assets/" + name);
+    assert.equal(response.status, 200);
+    assert.deepEqual(
+      Buffer.from(await response.arrayBuffer()),
+      await readFile(join(project, "assets", file)),
+    );
+  }
+  for (const path of ["/assets/hero", "/assets/undeclared", "/assets/wren.png", "/assets.json"]) {
+    assert.equal((await fetch(base + path)).status, 404, path);
+  }
+  if (process.env.CHROME_PATH) {
+    const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    try {
+      await checkAssets(browser, base + "/", false);
+    } finally {
+      await browser.close();
+    }
+  }
   const { a, b } = await pair<{
     lights: number;
     turn: number;

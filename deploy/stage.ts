@@ -2,6 +2,7 @@ import { copyFile, lstat, mkdir, readdir, readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assetListFile, readAssetList } from "../src/server/assets.ts";
 
 /** Assemble a closed Docker context. No project directory, .env, npm config or traces. */
 export async function stageProject(temp: string) {
@@ -48,5 +49,9 @@ export async function stageProject(temp: string) {
     const source = file === "index.html" ? file : join("dist", file);
     await copy(source, join(app, "dist/live", file));
   }
+  // Copy only the declared asset files. The image host serves them from the same relative paths.
+  const assets = readAssetList();
+  if (assets.length) await copy(assetListFile, join(app, "dist/live", assetListFile));
+  for (const { file } of assets) await copy(file, join(app, "dist/live", file));
   return context;
 }

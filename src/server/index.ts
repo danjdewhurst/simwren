@@ -3,3 +3,4 @@ export { createHost, createRoomHost } from "./host.ts";
 export { attachRooms, type RoomEvent, type RoomInfo, type RoomOptions } from "./rooms.ts";
 export type { RoomCapture } from "./match.ts";
 export { roomClientFiles } from "./client-files.ts";
+export { AssetError, assetFiles, type AssetDeclaration } from "./assets.ts";

@@ -1,10 +1,19 @@
 import assert from "node:assert/strict";
 import { simulate, playerView } from "simwren";
 import { bindControls, canvas2d, scoreboard } from "simwren/ui";
+import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { connect } from "simwren/client";
 import { enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
-import { createRoomHost, roomClientFiles, createHost, attachRoom, attachRooms } from "simwren/server";
+import {
+  assetFiles,
+  AssetError as AssetListError,
+  createRoomHost,
+  roomClientFiles,
+  createHost,
+  attachRoom,
+  attachRooms,
+} from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
 
 import { game } from "./game.ts";
@@ -25,6 +34,14 @@ assert.equal(playerView(game, result.state, 0), "0");
 for (const helper of [connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
   assert.equal(typeof helper, "function");
 assert.equal(typeof attachRoom, "function");
+// A game without assets.json serves an empty asset list. The browser loader types come from simwren/assets.
+assert.deepEqual(Object.keys(assetFiles()), ["/simwren-assets.json"]);
+assert.equal(new AssetError("missing", "hero", "Missing").code, "missing");
+assert.equal(new AssetListError("Invalid", "Fix it.").code, "assets");
+const loaders: (keyof Assets)[] = ["image", "sheet", "font", "audio", "release"];
+const frame: ReturnType<SpriteSheet["frame"]> = { x: 0, y: 0, width: 1, height: 1 };
+assert.equal(typeof openAssets, "function");
+assert.equal(loaders.length + frame.width, 6);
 const privateHost = createRoomHost(game, roomClientFiles());
 assert.deepEqual(privateHost.rooms.list(), []);
 privateHost.rooms.stop();

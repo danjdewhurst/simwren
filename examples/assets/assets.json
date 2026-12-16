@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "assets": [
+    { "name": "wren", "type": "image", "file": "assets/wren.png" },
+    { "name": "lamps", "type": "sheet", "file": "assets/lamps.png", "frameWidth": 16, "frameHeight": 16 },
+    { "name": "star", "type": "font", "file": "assets/star.ttf", "family": "Last Light Icons" },
+    { "name": "chime", "type": "audio", "file": "assets/chime.wav" }
+  ]
+}

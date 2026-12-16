@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildProject, listenLocal, privateHost, startDevHost } from "../dev.ts";
 import type { Project } from "../project.ts";
+import { AssetError, readAssetList } from "../server/assets.ts";
 import type { Command, CommandResult } from "./cli.ts";
 import { gameFailure, matchCommands } from "./commands.ts";
 
@@ -20,6 +21,13 @@ export async function loadProject(): Promise<Project> {
     throw new TypeError("Export a project from simwren.ts.");
   }
   return project;
+}
+
+/** Report an invalid asset list with the field at fault. Other errors return undefined. */
+export function assetFailure(error: unknown) {
+  if (!(error instanceof AssetError)) return undefined;
+  const { code, reason, nextStep, path } = error;
+  return { ok: false as const, code, reason, nextStep, ...(path ? { path } : {}) };
 }
 
 export function projectCommands() {
@@ -74,6 +82,7 @@ const check: Command = {
     const build = await prepareProject();
     if (!build.ok) return build;
     try {
+      readAssetList();
       const { result, summary } = build.project.playtest();
       if (!result.ok) {
         return {
@@ -94,7 +103,7 @@ const check: Command = {
       }
       return { ...summary, ok: true };
     } catch (error) {
-      return gameFailure(error, true);
+      return assetFailure(error) ?? gameFailure(error, true);
     }
   },
 };
@@ -176,6 +185,8 @@ async function serve(
     process.once("SIGTERM", stop);
     return { ok: true, ready: true, port: host.port, ...(mode === "dev" ? {} : { rooms: "private" }) };
   } catch (error) {
+    const assets = assetFailure(error);
+    if (assets) return assets;
     if (error instanceof Error && "syscall" in error && error.syscall === "listen") {
       return {
         ok: false,

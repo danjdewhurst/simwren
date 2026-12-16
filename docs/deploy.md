@@ -37,9 +37,9 @@ npm run --silent check
 ./node_modules/.bin/simwren deploy --port 0 --max-rooms 4 --json
 ```
 
-This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and exactly four game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. Only the page, client and public SDK assets reach the browser. The stage rejects symbolic links in place of those four files. Keep private data out of every image input and out of game logs.
+This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and exactly four game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. If the project has an [`assets.json`](../examples/assets/README.md), the stage also copies that list and each declared file. Only the page, client, declared assets and public SDK assets reach the browser. The stage rejects symbolic links in place of those files. Keep private data out of every image input and out of game logs.
 
-The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules. Use Node built-ins and the SDK. The image has no bundler, extra project modules, arbitrary dependencies, data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
+The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules. Use Node built-ins and the SDK. The image has no bundler, extra project modules, arbitrary dependencies, undeclared data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
 
 Export the result of `defineProject` from `simwren.ts`. If you override its host factory, forward both arguments to preserve the origin policy, limits and event log.
 

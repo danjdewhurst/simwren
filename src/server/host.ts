@@ -4,13 +4,14 @@ import type { Game, PrivateGame } from "../game.ts";
 import { acceptsHost, attachRoom } from "../server.ts";
 import { allowed, attachRooms, type RoomOptions } from "./rooms.ts";
 
-type Assets = Record<string, [mime: string, file: string]>;
+/** Each URL maps to a MIME type and a file path or generated content. */
+type Assets = Record<string, [mime: string, file: string | Uint8Array]>;
 
 function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown>["allowRequest"]) {
   const assets = new Map<string, { type: string; body: Buffer }>();
   for (const [path, [mime, file]] of Object.entries(files)) {
     const type = mime.startsWith("text/") ? mime + "; charset=utf-8" : mime;
-    assets.set(path, { type, body: readFileSync(file) });
+    assets.set(path, { type, body: typeof file === "string" ? readFileSync(file) : Buffer.from(file) });
   }
   const server = createServer((req, res) => {
     if (!acceptsHost(server, req.headers.host) || !allowed(req, policy)) return res.writeHead(403).end();

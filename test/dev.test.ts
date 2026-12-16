@@ -1,4 +1,5 @@
 import { roomCli } from "./room-cli.ts";
+import { writeMedia } from "../examples/assets/media.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -262,6 +263,81 @@ test("dev serves four assets and a private room and releases its port on shutdow
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     await exited;
   }
+});
+
+test("dev and rooms serve declared assets by name and report an invalid asset list", {
+  timeout: 30000,
+}, async t => {
+  const { cwd, file, bin, run, write } = fixture(t);
+  writeMedia(cwd);
+  write("assets.json", readFileSync("examples/assets/assets.json", "utf8"));
+  for (const command of ["dev", "rooms"]) {
+    const child = spawn(process.execPath, [bin, command, "--port", "0", "--json"], { cwd });
+    const exited = once(child, "close");
+    t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+    let stderr = "";
+    child.stderr.on("data", chunk => {
+      stderr += chunk;
+    });
+    try {
+      const lines = createInterface({ input: child.stdout });
+      const [line] = await Promise.race([
+        once(lines, "line", { signal: t.signal }),
+        exited.then(() => assert.fail(stderr)),
+      ]);
+      const { port, ...ready } = JSON.parse(line);
+      assert.deepEqual(
+        ready,
+        { ok: true, ready: true, ...(command === "rooms" ? { rooms: "private" } : {}) },
+        stderr,
+      );
+      const base = "http://127.0.0.1:" + port;
+      const loader = await fetch(base + "/simwren-assets.js");
+      assert.equal(loader.headers.get("content-type"), "text/javascript; charset=utf-8");
+      const source = readFileSync(file("node_modules/simwren/dist/src/client/assets.js"), "utf8");
+      assert.equal(await loader.text(), source);
+      assert.doesNotMatch(source, /node:|^import /m);
+      const manifest = await (await fetch(base + "/simwren-assets.json")).json();
+      assert.deepEqual(
+        manifest.assets.map((asset: { name: string; url: string }) => asset.name + " " + asset.url),
+        ["wren /assets/wren", "lamps /assets/lamps", "star /assets/star", "chime /assets/chime"],
+      );
+      for (const [name, path] of [
+        ["wren", "assets/wren.png"],
+        ["lamps", "assets/lamps.png"],
+        ["star", "assets/star.ttf"],
+        ["chime", "assets/chime.wav"],
+      ] as const) {
+        const response = await fetch(base + "/assets/" + name);
+        assert.equal(response.status, 200);
+        assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file(path)));
+      }
+      for (const path of ["/assets/hero", "/assets/wren.png", "/assets.json", "/assets/../assets.json"]) {
+        assert.equal((await fetch(base + path)).status, 404, path);
+      }
+    } finally {
+      child.kill("SIGTERM");
+      await exited;
+    }
+  }
+
+  // Each command that serves or checks the game reports the field at fault before it starts a host.
+  const list = JSON.parse(readFileSync(file("assets.json"), "utf8"));
+  write("assets.json", JSON.stringify({ ...list, assets: [...list.assets, list.assets[0]] }));
+  const duplicate = run(["dev", "--port", "0"], 1);
+  assert.equal(duplicate.result.code, "assets");
+  assert.equal(duplicate.result.path, "$.assets[4].name");
+  assert.match(duplicate.result.reason, /Duplicate asset name "wren" at \$\.assets\[0\] and \$\.assets\[4\]/);
+  write("assets.json", JSON.stringify(list));
+  rmSync(file("assets/chime.wav"));
+  for (const command of ["check", "rooms", "dev"]) {
+    const missing = run(command === "check" ? [command] : [command, "--port", "0"], 1);
+    assert.equal(missing.result.code, "assets");
+    assert.equal(missing.result.path, "$.assets[3].file");
+    assert.match(missing.result.reason, /Missing file assets\/chime\.wav for asset "chime"/);
+  }
+  rmSync(file("assets.json"));
+  assert.equal(run(["check"]).result.ok, true);
 });
 
 test("the dev helper supports an explicit port and closes on bind failure", { timeout: 5000 }, async t => {
