@@ -63,6 +63,10 @@ A disconnect starts a monotonic deadline. The host keeps committed state and a s
 
 The [room protocol](src/room.ts) separates private admission from game snapshots. The [browser SDK](src/client/rooms.ts) handles one connection. The [lobby](src/client/lobby.ts) owns tab storage, retries and invitations. Only private hosts serve the lobby under the game's existing client import. See [private rooms](docs/rooms.md) for the CLI, wire contract and trust boundary.
 
+## Self-hosted games
+
+The checkout [deployment command](deploy/cli.ts) delegates container creation and health checks to a [local Docker adapter](deploy/docker.ts). The [example entry point](deploy/serve.ts) and [standalone entry point](deploy/project.ts) share the [runtime](deploy/runtime.ts). It supplies the request policy, room limit, health asset and event sink to the private host. A [startup check](deploy/probe.ts) uses a disposable loopback host to verify access, assets and admission for every slot before the runtime opens the service port. The installed command [stages](deploy/stage.ts) an explicit set of runtime dependencies and four game files outside the project. Each target in the [Dockerfile](docker/Dockerfile) has its own label. It shares shutdown code with the local CLI. The Docker launcher binds to loopback and starts each candidate separately. The [operator command](deploy/control.ts) uses a Linux abstract socket in the container network namespace. It can pause new room creation and return aggregate counts. Existing invitations, seats and clocks stay live. The operator selects a verified instance and controls proxy routing. State remains process-local. See [updates and rollback](docs/deploy.md#update-or-roll-back).
+
 ## How the repository grows
 
 Keep one package while the components share a release cycle. Create a directory with its first implementation. Extract shared helpers once a second game demonstrates the need.
@@ -73,6 +77,6 @@ Keep one package while the components share a release cycle. Create a directory 
 | Second game | Keep rules, visuals and bots in [examples/](examples). Move shared browser and room code into `src/client/` and `src/server/`. |
 | Project creation | Add `templates/` for starters and `skills/` for agent workflows. Expose the SDK from the same package. |
 | Multiple rooms | Separate the wire protocol in `src/network/` from room lifecycle in `src/rooms/` when those concerns need separate tests. |
-| Deployment | Add `deploy/` and `docker/` with the first self-hosted release. |
+| Deployment | Keep the CLI adapter and runtime in `deploy/`. Keep the image recipe and its file list in `docker/`. |
 
 Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](docs/reference.md#agent-workflow) to verify the current build, rules, WebSocket room and bot replay.

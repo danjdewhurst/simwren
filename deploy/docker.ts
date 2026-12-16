@@ -1,0 +1,241 @@
+import type { Action } from "./control.ts";
+import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { promisify } from "node:util";
+import { stageProject } from "./stage.ts";
+import type { Settings } from "./config.ts";
+
+const execute = promisify(execFile);
+export const imageId = /^sha256:[a-f0-9]{64}$/;
+const containerId = /^[a-f0-9]{64}$/;
+
+export interface Deployment extends Settings {
+  port: number;
+  image?: string;
+}
+
+export function createArgs(options: Deployment, image: string, name: string, cidFile: string) {
+  return [
+    "create",
+    "--pull=never",
+    "--name",
+    name,
+    "--cidfile",
+    cidFile,
+    "--label",
+    "org.simwren.private-host=1",
+    "--init",
+    "--read-only",
+    "--cap-drop=ALL",
+    "--security-opt=no-new-privileges=true",
+    "--memory=256m",
+    "--memory-swap=256m",
+    "--cpus=1",
+    "--pids-limit=96",
+    "--log-driver=local",
+    "--log-opt=max-size=4m",
+    "--log-opt=max-file=3",
+    "--publish",
+    "127.0.0.1:" + (options.port || "") + ":8080",
+    "--env",
+    "SIMWREN_GAME=" + options.game,
+    "--env",
+    "SIMWREN_MAX_ROOMS=" + options.maxRooms,
+    ...(options.origin ? ["--env", "SIMWREN_ORIGIN=" + options.origin] : []),
+    image,
+  ];
+}
+
+async function localEngine(signal: AbortSignal) {
+  // Resolve once and pin every operation, including failure cleanup, to that socket.
+  const endpoint =
+    !process.env.DOCKER_CONTEXT && process.env.DOCKER_HOST
+      ? process.env.DOCKER_HOST
+      : (
+          await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], {
+            timeout: 15000,
+            signal,
+          })
+        ).stdout.trim();
+  if (!endpoint.startsWith("unix:///") || process.env.BUILDX_BUILDER) throw new Error();
+  const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint };
+  delete env.DOCKER_CONTEXT;
+  return async (args: string[], timeout = 15_000, signal?: AbortSignal) => {
+    const { stdout } = await execute("docker", args, {
+      encoding: "utf8",
+      timeout,
+      maxBuffer: 4 * 1024 * 1024,
+      env,
+      signal,
+    });
+    return stdout.trim();
+  };
+}
+type Docker = Awaited<ReturnType<typeof localEngine>>;
+
+async function build(docker: Docker, temp: string, signal: AbortSignal, project: boolean) {
+  const context = project ? await stageProject(temp) : ".";
+  if (!project)
+    await execute(process.execPath, ["node_modules/typescript/bin/tsc", "--project", "tsconfig.json"], {
+      timeout: 90_000,
+      signal,
+    });
+  const idFile = join(temp, "image");
+  await docker(
+    [
+      "build",
+      "--network=none",
+      ...(project ? ["--target", "project"] : ["-f", "docker/Dockerfile", "--target", "examples"]),
+      "--iidfile",
+      idFile,
+      context,
+    ],
+    300_000,
+    signal,
+  );
+  return (await readFile(idFile, "utf8")).trim();
+}
+
+async function verify(docker: Docker, container: string, signal: AbortSignal) {
+  const deadline = performance.now() + 40_000;
+  while (performance.now() < deadline) {
+    const state = await docker(
+      ["inspect", "--format", "{{.State.Status}} {{.State.Health.Status}}", container],
+      5000,
+      signal,
+    );
+    if (state === "running healthy") {
+      const address = await docker(["port", container, "8080/tcp"], 5000, signal);
+      const port = Number(/^127\.0\.0\.1:(\d+)$/.exec(address)?.[1]);
+      if (!Number.isSafeInteger(port) || port < 1 || port > 65535) break;
+      const response = await fetch("http://127.0.0.1:" + port + "/healthz", {
+        redirect: "error",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      });
+      if (response.ok && (await response.json()).ok === true) return port;
+      break;
+    }
+    if (state !== "running starting") break;
+    await delay(500, undefined, { signal });
+  }
+  throw new Error("Health check failed.");
+}
+
+/** Start a new candidate. No code path stops or replaces an existing deployment. */
+export async function deploy(options: Deployment, signal: AbortSignal) {
+  const name = "simwren-" + randomUUID();
+  const temp = await mkdtemp(join(tmpdir(), "simwren-deploy-"));
+  const cidFile = join(temp, "container");
+  let stage = "docker";
+  let nextStep =
+    "Use a local Docker engine with a Unix socket. Check docker context inspect and docker info.";
+  let docker: Docker | undefined;
+  try {
+    docker = await localEngine(signal);
+    await docker(["info", "--format", "{{.ServerVersion}}"], 15_000, signal);
+
+    stage = "build";
+    nextStep = "Run npm ci and npm run build in a trusted checkout. Check the Dockerfile and base image.";
+    const project = options.game === "project";
+    if (project) nextStep = "Check the SDK installation, Docker access and generated game files.";
+    const image = options.image ?? (await build(docker, temp, signal, project));
+    stage = "image";
+    nextStep = "Choose a verified local Simwren image ID or omit --image to build from source.";
+    if (!imageId.test(image)) throw new Error();
+    const label = await docker([
+      "image",
+      "inspect",
+      "--format",
+      '{{index .Config.Labels "org.simwren.private-host"}}',
+      image,
+    ]);
+    if (label !== (project ? "project-v1" : "examples-v1")) throw new Error();
+
+    stage = "start";
+    nextStep = "Check Docker resource limits and choose an unused port or --port 0.";
+    signal.throwIfAborted();
+    // Let creation finish so the ID of our own candidate is available even on cancellation.
+    const container = await docker(createArgs(options, image, name, cidFile));
+    if (!containerId.test(container)) throw new Error();
+    await docker(["start", container], 30_000, signal);
+    stage = "health";
+    nextStep =
+      "Check the game assets, access policy and image health check. Keep the previous instance live.";
+    if (project)
+      nextStep = "Check game initialization, player views, host options, SDK assets and the port mapping.";
+    const port = await verify(docker, container, signal);
+    if (options.port && port !== options.port) throw new Error();
+    return {
+      ok: true as const,
+      ready: true,
+      game: options.game,
+      port,
+      maxRooms: options.maxRooms,
+      ...(options.origin ? { origin: options.origin } : {}),
+      image,
+      container,
+      name,
+    };
+  } catch {
+    const id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
+    if (docker && containerId.test(id)) {
+      try {
+        await docker(["rm", "--force", id]);
+      } catch {
+        nextStep += " Check the failed candidate with docker inspect " + id + ".";
+      }
+    }
+    return {
+      ok: false as const,
+      code: stage,
+      reason: signal.aborted ? "Deployment cancelled." : "Deployment failed at " + stage + ".",
+      nextStep,
+    };
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
+}
+
+/** Read aggregate counts or change admission only for a specific managed container. */
+export async function manage(container: string, action: Action) {
+  if (!containerId.test(container)) {
+    return {
+      ok: false as const,
+      code: "usage",
+      reason: "Invalid container ID.",
+      nextStep: "Use the full 64-character container ID from deploy.",
+    };
+  }
+  try {
+    const signal = AbortSignal.timeout(20_000);
+    const docker = await localEngine(signal);
+    const label = await docker(
+      ["container", "inspect", "--format", '{{index .Config.Labels "org.simwren.private-host"}}', container],
+      5000,
+      signal,
+    );
+    if (label !== "1") throw new Error();
+    const result = JSON.parse(
+      await docker(["exec", container, "node", "dist/deploy/control.js", action], 10_000, signal),
+    );
+    const { draining, waiting, playing, paused } = result;
+    const counts = [waiting, playing, paused];
+    if (typeof draining !== "boolean" || !counts.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 64)) {
+      throw new Error();
+    }
+    const total = waiting + playing + paused;
+    if (total > 64 || (action !== "status" && draining !== (action === "drain"))) throw new Error();
+    return { ok: true as const, container, draining, waiting, playing, paused, total };
+  } catch {
+    return {
+      ok: false as const,
+      code: "host",
+      reason: "Cannot verify host admission.",
+      nextStep: "Check the local Docker engine and container ID. Confirm status before a traffic change.",
+    };
+  }
+}

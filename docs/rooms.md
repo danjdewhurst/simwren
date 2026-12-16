@@ -33,7 +33,7 @@ For a problem report, open **Room options** and **Match reference**. **Copy refe
 
 To play two matches at once, repeat steps 1–2 in two new tabs with a new code. Use a fresh tab for each seat. A duplicate tab can inherit a copy of the original tab's session storage. If the host reports that the seat is occupied, choose **Return to lobby** in the new tab. The first player keeps the seat.
 
-These commands accept `--help` without a build. Exit 2 means invalid usage. Exit 1 means a build, project, game, listen or host failure. With `--json`, inspect `code`, `reason` and `nextStep`. An older custom project without `createRoomHost` can still run `dev`. Use the current `defineProject` or add that method to enable `rooms`. A project that customizes live initial state should use the same live game in both host methods. Pass both `files` and `options` through a custom `createRoomHost` method. Keep the bot setup deterministic.
+These commands accept `--help` without a build. Exit 2 means invalid usage. Exit 1 means a build, project, game, listen or host failure. With `--json`, inspect `code`, `reason` and `nextStep`. An older custom project without `createRoomHost` can still run `dev`. Use the current `defineProject` or add that method to enable `rooms`. A project that customizes live initial state should use the same live game in both host methods. Pass both `files` and `options` through a custom `createRoomHost` method for [deployment](deploy.md#deploy-a-standalone-game). Keep the bot setup deterministic.
 
 ## What survives a disconnect
 
@@ -79,7 +79,7 @@ Use positive integer millisecond durations up to 2147483647 for the timers and `
 - `rooms.capacity` gives the total player slots across all allowed rooms, including rooms the host has yet to create.
 - `rooms.list()` returns copies of `{ roomId, phase, tick, connected }` for diagnosis. No game state, invites or credentials appear in this list.
 - `rooms.close(roomId)` ends that match and returns whether it existed.
-- `rooms.setDraining(true)` pauses new room creation. Existing guests and returning players can still join. Read `rooms.draining` or pass `false` to accept new rooms again.
+- `rooms.setDraining(true)` pauses new room creation. Existing guests and returning players can still join. Read `rooms.draining` or pass `false` to accept new rooms again. See [host updates](deploy.md#update-or-roll-back).
 - `rooms.stop()` ends all matches, clears timers and refuses new seats. The owner must also close `sockets` and `server`. The CLI handles shutdown automatically.
 
 ### Custom clients

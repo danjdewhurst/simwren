@@ -67,6 +67,8 @@ Run `npm run build`, then `npm run --silent simwren -- rooms --game tide-call --
 
 The [private room guide](docs/rooms.md) covers independent matches, reconnects and the browser SDK. In a generated game, use `npm run rooms`.
 
+For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers both examples, generated games, health checks and rollback.
+
 ---
 
 Simwren keeps matches in memory. Use the [SDK](docs/reference.md#use-the-local-sdk) from this checkout. It has no npm release.

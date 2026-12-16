@@ -1,3 +1,4 @@
+import { deployCommand, hostCommand } from "../deploy/cli.ts";
 import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
 import { createCommand } from "../src/cli/create.ts";
@@ -53,4 +54,10 @@ const rooms = roomsCommand({
   "tide-call": async () => (await import("./tide-call/serve.ts")).createTideCallRooms(),
 });
 
-await runCli(process.argv.slice(2), [createCommand, ...commands, rooms]);
+await runCli(process.argv.slice(2), [
+  createCommand,
+  ...commands,
+  rooms,
+  deployCommand("examples"),
+  hostCommand,
+]);

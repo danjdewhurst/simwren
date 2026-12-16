@@ -26,7 +26,7 @@ npm run --silent simwren -- replay "$FILE" --json
 npm run --silent simwren -- inspect "$FILE" --tick "$TICK" --json
 ```
 
-The file name identifies the match. The trace format stays the same. The ordinary single-room host still assigns each roster a random file name. Without capture, use the room ID and tick to correlate a report with available host events.
+The file name identifies the match. The trace format stays the same. The ordinary single-room host still assigns each roster a random file name. Without capture, use the room ID and tick to correlate a report with available host events. The Docker images do not save replays.
 
 ## Trace contents and errors
 
