@@ -21,7 +21,8 @@ const scores = [
 const tile = board.width / columns;
 
 // #motion=off shows each snapshot as it arrives. #motion=smooth interpolates between snapshots.
-// The default also predicts this player's moves. Scores and the seed always come from the room.
+// The default also predicts this player's moves. Under reduced motion it moves birds in whole tiles unless the
+// fragment names a mode. The page reads both once, at load. Scores and the seed always come from the room.
 // The fragment stays in the browser, so the host still serves the exact root path.
 const { options, label } = displayOptions(
   new URLSearchParams(location.hash.slice(1)).get("motion"),

@@ -71,7 +71,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let receivedAt = 0;
   let epoch: unknown;
   let sequence = 0;
-  // True while the room does not step: a phase other than "playing", or a repeated tick.
+  // True while the room does not step or may not step: a phase other than "playing", a repeated tick, or a
+  // first frame at tick 0.
   let held = false;
   let history: { tick: number; state: View }[] = [];
   let arrivals: { tick: number; at: number }[] = [];
@@ -236,7 +237,11 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         return;
       }
       const phase = "phase" in snapshot ? snapshot.phase : undefined;
-      held = (phase !== undefined && phase !== "playing") || tick === previous;
+      // A match that starts at tick 0 may wait for players: a waiting single room repeats tick 0 with no phase.
+      held =
+        (previous === undefined && tick === 0) ||
+        (phase !== undefined && phase !== "playing") ||
+        tick === previous;
       if (tick !== previous) {
         if (previous !== undefined) push(arrivals, { tick, at: now }, slopeSamples);
         history = history.filter(entry => entry.tick >= tick - 8);

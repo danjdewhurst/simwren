@@ -54,7 +54,7 @@ The display runs ahead only while the room steps. When a snapshot has a `phase` 
 
 The predictor works on the player's view, not on the full state. For a `PrivateGame`, write `predict` for the view. The room can still reject a move because of information the view hides. The display then returns to the room's position when the acknowledgement arrives.
 
-The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Snapshots arrive in order on one connection, and `connectRoom` drops stale frames, so an earlier tick always means a new match. Call `reset()` after you leave a room.
+The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Snapshots arrive in order on one connection. `connectRoom` rejects an earlier private-room frame and closes the socket, and the lobby connects again. So an earlier tick on an open connection always means a new match. A first snapshot at tick 0 shows no look-ahead until the next tick arrives, because a single room that waits for players repeats tick 0. Call `reset()` after you leave a room.
 
 ### In a generated project
 
@@ -69,7 +69,7 @@ Both hosts add two counters to each snapshot.
 | `tick` | Steps in the current match. A new match starts at 0. |
 | `ack` | The sequence of this connection's latest command that the room handled: applied, replaced by a later command or rejected. 0 before the first command. |
 
-`send` in `simwren/client` and `simwren/rooms` returns the command's sequence on the current connection, from 1, or `false`. A truthy check still works. The single room counts every message on the socket, including invalid ones. A private room uses the `sequence` field of each input. It ignores a ping, an input from an earlier epoch and an input whose `sequence` is not newer, so these leave `ack` unchanged. A new connection starts again at 1.
+`send` in `simwren/client` and `simwren/rooms` returns the command's sequence on the current connection, from 1, or `false`. A truthy check still works. The single room counts every message on the socket, including invalid ones. A private room uses the `sequence` field of each input. It ignores a ping, an input while a seat is open, an input without exactly four fields, an input from an earlier epoch and an input whose `sequence` is not newer. These leave `ack` unchanged. A new connection starts again at 1.
 
 A client from this version accepts snapshots without the counters. Without `tick`, the predictor shows the room's state only. Without `ack`, it interpolates but does not predict, because it cannot tell which commands the room handled. The new `ack` field is a wire change for the private room: a `simwren/rooms` client from an earlier version rejects a snapshot with it. Reload tabs that were open before an upgrade.
 
@@ -116,4 +116,4 @@ The [prediction tests](../test/predict.test.ts) check the report, a rejected mov
 
 ## Try it in a browser
 
-Run `npm start` and open the root page on port 3177 in two tabs. Seed Dash predicts by default. The line under the status shows the mode and the measured command delay. Add `#motion=smooth` to the address for interpolation only, or `#motion=off` for the original display. Reload the tab after a change. With the system setting for reduced motion, the default keeps prediction but moves birds in whole tiles. Add `#motion=predict` to blend them anyway. Scores and the seed always come from the room.
+Run `npm start` and open the root page on port 3177 in two tabs. Seed Dash predicts by default. The line under the status shows the mode and the measured command delay. Add `#motion=smooth` to the address for interpolation only, or `#motion=off` for the original display. Reload the tab after a change. With the system setting for reduced motion, the default keeps prediction but moves birds in whole tiles. The page reads this setting when it loads, so reload the tab after a change. Add `#motion=predict` to blend them anyway. Scores and the seed always come from the room.
