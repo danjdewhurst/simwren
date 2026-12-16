@@ -61,7 +61,7 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
 - **[Tide Call](examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
   Choose a card in secret. High wins on the flood tide, low on the ebb.
 - **[Burrow Run](docs/reference.md#try-burrow-run)** · `npm run start:burrow` · port 3179<br>
-  Gather seeds across two tilemaps. One wren on a door takes both to the other level.
+  Gather seeds across two tilemaps. One wren on a door takes both to the other level. Animated sprites and a camera follow your wren.
 
 ## Play by invite
 

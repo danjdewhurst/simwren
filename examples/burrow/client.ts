@@ -1,8 +1,10 @@
+import { openAssets } from "../../src/client/assets.ts";
 import { connect } from "../../src/client/connection.ts";
-import { bindControls, canvas2d } from "../../src/client/ui.ts";
+import { bindControls, type Camera, canvas2d } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { sceneTracker, tileAt } from "../../src/level.ts";
-import { type Burrow, type Direction, doorAt, levels, type Move, player } from "./game.ts";
+import { sceneTracker } from "../../src/level.ts";
+import { type Burrow, type Direction, doorAt, type Move, player } from "./game.ts";
+import { cameraTarget, drawBurrow, names } from "./render.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Burrow Run requires ${name}`);
@@ -10,20 +12,25 @@ function required<T>(value: T | null, name: string): T {
 }
 
 const board = required(document.querySelector("canvas"), "a canvas");
-const { rect, grid, text } = canvas2d(board);
+const art = canvas2d(board);
+// Scale pixel art without blur or bleed from neighboring sheet frames.
+art.ctx.imageSmoothingEnabled = false;
 const status = required(document.querySelector<HTMLElement>("#status"), "#status");
 const scene = required(document.querySelector<HTMLElement>("#scene"), "#scene");
 const scores = required(document.querySelector<HTMLElement>("#scores"), "#scores");
 const door = required(document.querySelector<HTMLButtonElement>("#door"), "#door");
-const names = ["Coral", "Sky"];
-const colors = ["#ff946c", "#82d5ff"];
-const palette: Record<string, [string, string]> = {
-  wall: ["#3b2a20", "#4a3628"],
-  grass: ["#2b5946", "#305f4b"],
-  moss: ["#284636", "#2d4d3b"],
-  water: ["#1d4f6b", "#225a78"],
-};
 const titles: Record<string, string> = { meadow: "The Meadow", hollow: "The Hollow" };
+
+// Load the declared sprite sheet before the first draw. Keep it when the page enters the back-forward cache.
+const assets = await openAssets().catch(failed);
+const sheet = await assets.sheet("sprites").catch(failed);
+function failed(error: unknown): never {
+  status.textContent = "Cannot load the sprites. Reload to try again.";
+  throw error;
+}
+addEventListener("pagehide", event => {
+  if (!event.persisted) assets.release();
+});
 
 // Display state lives here, outside game state. The tracker announces each scene once.
 const scenes = sceneTracker({
@@ -36,40 +43,12 @@ const scenes = sceneTracker({
   },
 });
 
-function draw(snapshot: Snapshot<Burrow>) {
+let latest: Snapshot<Burrow> | undefined;
+function show(snapshot: Snapshot<Burrow>) {
   const { slot, connected, state } = snapshot;
-  const level = required(levels.get(state.world.level) ?? null, `level ${state.world.level}`);
-  scenes.show(level.id);
-  const width = level.tiles[0]?.length ?? 1;
-  const size = board.width / width;
-  grid(width, level.tiles.length, ({ column, row, x, y, width: w, height: h }) => {
-    const shades = palette[tileAt(level, column, row)?.name ?? "wall"] ?? ["#000", "#000"];
-    rect(x, y, w, h, shades[(column + row) % 2] as string);
-  });
-  for (const entity of state.world.entities) {
-    const x = entity.x * size,
-      y = entity.y * size;
-    if (entity.kind === "door") {
-      rect(x + 4, y + 2, size - 8, size - 2, "#1a120c");
-      rect(x + 6, y + 4, size - 12, size - 4, "#7a4d2b");
-    } else if (entity.kind === "seed") {
-      rect(x + 8, y + 9, 8, 8, "#d78132");
-      rect(x + 10, y + 7, 4, 8, "#ffda5e");
-    }
-  }
-  state.world.entities.forEach(entity => {
-    if (entity.kind !== "player") return;
-    const index = Number(entity.id.slice("player-".length));
-    if (!connected[index]) return;
-    const offset = index ? 3 : -3;
-    rect(entity.x * size + 6 + offset, entity.y * size + 6, size - 12, size - 10, colors[index] as string);
-    if (index === slot) rect(entity.x * size + 9 + offset, entity.y * size + 2, size - 18, 2, "#fff7db");
-  });
-  if (state.winner !== null) {
-    rect(0, board.height / 2 - 18, board.width, 36, "#102b2acc");
-    const label = state.winner === "draw" ? "A shared harvest!" : `${names[state.winner]} gathers the most!`;
-    text(label, board.width / 2, board.height / 2, "bold 16px system-ui", "#ffde89");
-  }
+  latest = snapshot;
+  scenes.show(state.world.level);
+  // A text equivalent of the scoreboard that the canvas draws.
   scores.textContent = names
     .map((name, i) => `${name}${i === slot ? " (you)" : ""} · ${connected[i] ? state.scores[i] : "—"}`)
     .join("   ");
@@ -81,7 +60,32 @@ function draw(snapshot: Snapshot<Burrow>) {
   if (status.textContent !== message) status.textContent = message;
 }
 
-const room = connect<Burrow, Move>(draw, reason => {
+// Each animation frame eases the camera toward the local wren and redraws with the browser clock.
+// A level change moves the camera at once. Reduced motion stops the sprite clips and the easing.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+let camera: Required<Camera> | undefined;
+let cameraLevel = "";
+let previous: number | undefined;
+function frame(now: number) {
+  requestAnimationFrame(frame);
+  const elapsed = now - (previous ?? now);
+  previous = now;
+  if (!latest) return;
+  const target = cameraTarget(latest, board);
+  const level = latest.state.world.level;
+  if (!camera || level !== cameraLevel || still.matches) camera = target;
+  else {
+    const k = 1 - Math.exp(-elapsed / 120);
+    camera = { x: camera.x + (target.x - camera.x) * k, y: camera.y + (target.y - camera.y) * k, zoom: 1 };
+  }
+  cameraLevel = level;
+  board.dataset.cameraX = String(Math.round(camera.x));
+  board.dataset.cameraY = String(Math.round(camera.y));
+  drawBurrow(art, sheet, latest, { time: still.matches ? 0 : now, camera });
+}
+requestAnimationFrame(frame);
+
+const room = connect<Burrow, Move>(show, reason => {
   scenes.end();
   status.textContent =
     reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";

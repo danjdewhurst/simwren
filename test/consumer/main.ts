@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { simulate, playerView } from "simwren";
-import { bindControls, canvas2d, scoreboard } from "simwren/ui";
+import { bindControls, canvas2d, follow, frameAt, scoreboard, type Clip, type Sheet } from "simwren/ui";
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { connect } from "simwren/client";
 import { enterLevel, parseLevels, tileAt } from "simwren/level";
@@ -37,6 +37,16 @@ assert.equal(playerView(game, result.state, 0), "0");
 for (const helper of [connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
   assert.equal(typeof helper, "function");
 assert.equal(typeof attachRoom, "function");
+// A loaded sprite sheet works with the animation helpers.
+const drawable = (sheet: SpriteSheet): Sheet => sheet;
+assert.equal(typeof drawable, "function");
+const clip: Clip = { frames: [2, 3], fps: 4 };
+assert.equal(frameAt(clip, 250), 3);
+assert.deepEqual(follow({ x: 5, y: 5 }, { width: 4, height: 4 }, { width: 8, height: 8 }), {
+  x: 3,
+  y: 3,
+  zoom: 1,
+});
 // A game without assets.json serves an empty asset list. The browser loader types come from simwren/assets.
 assert.deepEqual(Object.keys(assetFiles()), ["/simwren-assets.json"]);
 assert.equal(new AssetError("missing", "hero", "Missing").code, "missing");

@@ -83,6 +83,8 @@ The [verification command](src/cli/verify.ts) uses the same private control chan
 
 A standalone game declares images, sprite sheets, fonts and audio once in `assets.json`. The [asset list reader](src/server/assets.ts) checks names, types, paths and sizes before a host starts. It derives one route per name and a public list without file paths. `dev`, `rooms` and the deploy stage use the same reader, so local play and the container serve the same set. The [browser loader](src/client/assets.ts) fetches that list and loads, caches and releases assets by name. Files stay outside the rules, state and inputs. See the [asset example](examples/assets/README.md).
 
+The [browser UI module](src/client/ui.ts) draws sprite sheet clips, layers and a 2D camera. Animation time and camera position are display state in the browser. The rules never see them, so a trace gives the same states with or without graphics. The browser draws the world through the camera and fixed overlays, such as a scoreboard, after it in canvas pixels. See the [Burrow Run renderer](examples/burrow/render.ts).
+
 ## How the repository grows
 
 Keep one package while the components share a release cycle. Create a directory with its first implementation. Extract shared helpers once a second game demonstrates the need.

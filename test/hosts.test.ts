@@ -69,8 +69,11 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         ["/client.js", "text/javascript", "dist/examples/burrow/client.js"],
         ["/game.js", "text/javascript", "dist/examples/burrow/game.js"],
         ["/levels.js", "text/javascript", "dist/examples/burrow/levels.js"],
+        ["/render.js", "text/javascript", "dist/examples/burrow/render.js"],
         ["/src/level.js", "text/javascript", "dist/src/level.js"],
         ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
+        ["/src/client/assets.js", "text/javascript", "dist/src/client/assets.js"],
+        ["/assets/sprites", "image/png", "examples/burrow/assets/sprites.png"],
         connection,
       ],
     ],
@@ -95,7 +98,10 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file));
     }
     const foreign = host === tideCall ? "/game.js" : "/cards.webp";
-    const extra = host === burrow ? ["/match.js", "/revision.js", "/src/game.js"] : [];
+    const extra =
+      host === burrow
+        ? ["/match.js", "/revision.js", "/src/game.js", "/sprites.js", "/assets/sprites.png", "/assets.json"]
+        : [];
     for (const path of [
       foreign,
       "/match.js",
@@ -110,6 +116,16 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       assert.equal(await response.text(), "");
     }
   }
+});
+
+test("Burrow Run lists its sprite sheet for the browser asset loader", { timeout: 5000 }, async t => {
+  const host = await start(t, createBurrowHost());
+  const response = await fetch(`http://${host}/simwren-assets.json`, { signal: t.signal });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    version: 1,
+    assets: [{ name: "sprites", type: "sheet", frameWidth: 16, frameHeight: 16, url: "/assets/sprites" }],
+  });
 });
 
 test("Seed Dash starts through a linked directory and keeps captures private", { timeout: 5000 }, async t => {
