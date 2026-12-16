@@ -252,12 +252,20 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     assert.equal((await screenshot(1, file)).code, "write");
     assert.deepEqual(readFileSync(file), png);
     const { default: project } = await import(pathToFileURL(join(cwd, "simwren.ts")).href);
-    const host = project.createHost({
+    const host: Host = project.createHost({
       "/": ["text/html", join(cwd, "index.html")],
       "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
       "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
+    // Count commands before the room can combine two restarts in a single tick.
+    let restarts = 0;
+    host.sockets.on("connection", socket => {
+      socket.on("message", data => {
+        if (JSON.parse(data.toString()).take === "restart") restarts++;
+      });
+    });
     await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
+    assert.equal(restarts, 1, "Only the deliberate rematch tap should send a restart");
     if (layout === "responsive") return;
 
     // A slow first draw must win over the blank page and subsequent fast ticks.
