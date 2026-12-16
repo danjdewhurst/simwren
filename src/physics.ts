@@ -47,14 +47,15 @@ export interface PhysicsOptions {
 }
 
 export interface PhysicsStep<B extends Body> {
-  /** Fresh copies in input order. Other fields keep their values. */
+  /** Shallow copies in input order. Other fields keep their values, and nested objects stay shared. */
   bodies: B[];
   /** One entry per body, in input order. */
   touching: Sides[];
-  /** Body pairs that pushed apart during this step, by first then second index. A body that rests on
-   *  another body appears each tick, because gravity moves it into its support. */
+  /** Body pairs that pressed against each other during this step, by first then second index. A body
+   *  that rests on another body appears each tick, because gravity moves it into its support. */
   contacts: BodyContact[];
-  /** Body pairs that already overlapped before the step. The step does not separate them. */
+  /** Body pairs that already overlapped before the step. The step does not separate them. No other
+   *  pair overlaps after the step. */
   overlaps: [number, number][];
 }
 
@@ -69,15 +70,17 @@ interface Item {
 const scale = 1024;
 const axes: readonly Axis[] = [0, 1];
 const axisNames = ["x", "y"] as const;
-/** Bounds the passes that separate bodies pushed into other bodies. */
-const maxPasses = 64;
 
 /** Round a finite number to the nearest multiple of `physicsUnit`. Halves round up. */
 export function snap(value: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     throw new RangeError("Cannot snap a value that is not a finite number.");
   }
-  return Math.round(value * scale) / scale + 0;
+  const result = Math.round(value * scale) / scale + 0;
+  if (!(Math.abs(result) <= physicsLimit)) {
+    throw new RangeError(`Cannot snap ${value}. Keep values within ±${physicsLimit}.`);
+  }
+  return result;
 }
 
 /** True when two boxes share interior area. Boxes that only share an edge do not overlap. */
@@ -117,25 +120,7 @@ function overlapOn(a: Item, b: Item, k: Axis) {
   return a.p[k] < b.p[k] + b.s[k] && b.p[k] < a.p[k] + a.s[k];
 }
 
-/** Move along one axis and stop at the first solid ahead. Solids that already overlap do not block. */
-function sweep(item: Item, k: Axis, delta: number, solids: readonly Item[]) {
-  const o: Axis = k === 0 ? 1 : 0;
-  let target = item.p[k] + delta;
-  let blocked = false;
-  for (const solid of solids) {
-    if (!overlapOn(item, solid, o)) continue;
-    if (delta > 0 && solid.p[k] >= item.p[k] + item.s[k]) {
-      const limit = solid.p[k] - item.s[k];
-      if (limit <= target) [target, blocked] = [limit, true];
-    } else if (delta < 0 && solid.p[k] + solid.s[k] <= item.p[k]) {
-      const limit = solid.p[k] + solid.s[k];
-      if (limit >= target) [target, blocked] = [limit, true];
-    }
-  }
-  return { position: target, blocked };
-}
-
-/** Which body sits on the negative side of the other along an axis, if they share an edge there. */
+/** Which box sits on the negative side of the other along an axis, if they share an edge there. */
 function touchOn(a: Item, b: Item, k: Axis): -1 | 0 | 1 {
   if (!overlapOn(a, b, k === 0 ? 1 : 0)) return 0;
   if (a.p[k] + a.s[k] === b.p[k]) return -1;
@@ -143,27 +128,141 @@ function touchOn(a: Item, b: Item, k: Axis): -1 | 0 | 1 {
   return 0;
 }
 
-interface Active {
-  /** The body on the negative side at the start of the step. */
-  near: number;
-  far: number;
-  axis: Axis;
-  depth: number;
+/**
+ * Move every body along one axis, then put back each body that overlaps a body it did not overlap before.
+ *
+ * Bodies that overlap on the other axis form ordered pairs: `near` sits before `far` on this axis. Each pair
+ * requires `far >= near + size`. Solids give each body a lowest and highest position. The current positions
+ * meet every requirement, so a solution always exists. Two passes over the pairs in position order find two
+ * solutions: one pushes bodies forward first, the other pushes them back first. The result is their mean,
+ * rounded up to the grid, which also meets every requirement. The mean splits a pair's overlap in half.
+ */
+function moveAxis(
+  items: Item[],
+  k: Axis,
+  solids: readonly Item[],
+  skip: Set<number>,
+  found: Map<number, Axis>,
+) {
+  const n = items.length;
+  const o: Axis = k === 0 ? 1 : 0;
+  const size = items.map(item => item.s[k]);
+  const low = items.map(() => Number.NEGATIVE_INFINITY);
+  const high = items.map(() => Number.POSITIVE_INFINITY);
+  items.forEach((item, i) => {
+    for (const solid of solids) {
+      if (!overlapOn(item, solid, o)) continue;
+      if (solid.p[k] + solid.s[k] <= item.p[k]) low[i] = Math.max(low[i] as number, solid.p[k] + solid.s[k]);
+      if (solid.p[k] >= item.p[k] + item.s[k]) high[i] = Math.min(high[i] as number, solid.p[k] - item.s[k]);
+    }
+  });
+
+  const before: number[][] = items.map(() => []);
+  const after: number[][] = items.map(() => []);
+  const pairs: Pair2[] = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = i + 1; j < n; j++) {
+      const a = items[i] as Item;
+      const b = items[j] as Item;
+      if (skip.has(i * n + j) || !overlapOn(a, b, o) || overlapOn(a, b, k)) continue;
+      const pair: Pair2 = a.p[k] < b.p[k] ? [i, j] : [j, i];
+      pairs.push(pair);
+      (after[pair[0]] as number[]).push(pair[1]);
+      (before[pair[1]] as number[]).push(pair[0]);
+    }
+  }
+  // Each pair's near body comes first. Bodies at equal positions form no pair, so their order has no effect.
+  const order = items.map((_, i) => i).sort((a, b) => (items[a] as Item).p[k] - (items[b] as Item).p[k]);
+  const forward = (from: readonly number[]) => {
+    const to = from.slice();
+    for (const i of order) {
+      let position = Math.max(to[i] as number, low[i] as number);
+      for (const j of before[i] as number[])
+        position = Math.max(position, (to[j] as number) + (size[j] as number));
+      to[i] = position;
+    }
+    return to;
+  };
+  const backward = (from: readonly number[]) => {
+    const to = from.slice();
+    for (let index = n - 1; index >= 0; index--) {
+      const i = order[index] as number;
+      let position = Math.min(to[i] as number, high[i] as number);
+      for (const j of after[i] as number[])
+        position = Math.min(position, (to[j] as number) - (size[i] as number));
+      to[i] = position;
+    }
+    return to;
+  };
+
+  // The move stops at solids, like a swept check, and a stopped body loses its velocity on this axis.
+  const wanted = items.map((item, i) => {
+    const target = item.p[k] + item.v[k];
+    if (item.v[k] > 0 && target >= (high[i] as number)) {
+      item.v[k] = 0;
+      return high[i] as number;
+    }
+    if (item.v[k] < 0 && target <= (low[i] as number)) {
+      item.v[k] = 0;
+      return low[i] as number;
+    }
+    return target;
+  });
+  const pushed = backward(forward(wanted));
+  const pulled = forward(backward(wanted));
+  const result = pushed.map(
+    (position, i) => Math.ceil((position + (pulled[i] as number)) * (scale / 2)) / scale,
+  );
+  // A body at its lowest or highest possible position touches a solid through a row of touching bodies.
+  const lowest = forward(low);
+  const highest = backward(high);
+
+  const velocity = items.map(item => item.v[k]);
+  items.forEach((_, i) => {
+    if ((velocity[i] as number) > 0 && result[i] === highest[i]) velocity[i] = 0;
+    if ((velocity[i] as number) < 0 && result[i] === lowest[i]) velocity[i] = 0;
+  });
+  const fromNear = items.map(() => Number.NEGATIVE_INFINITY);
+  const fromFar = items.map(() => Number.POSITIVE_INFINITY);
+  for (const [near, far] of pairs) {
+    const touch = (result[near] as number) + (size[near] as number) === result[far];
+    const moved = result[near] !== wanted[near] || result[far] !== wanted[far];
+    if (!touch || !moved) continue;
+    const key = pairKey(near, far, n);
+    if (!found.has(key)) found.set(key, k);
+    const a = velocity[near] as number;
+    const b = velocity[far] as number;
+    if (a <= b) continue;
+    // A held body keeps its velocity, and the free body takes it.
+    const nearHeld = result[near] === lowest[near];
+    const farHeld = result[far] === highest[far];
+    if (!nearHeld || farHeld) fromFar[near] = Math.min(fromFar[near] as number, b);
+    if (!farHeld || nearHeld) fromNear[far] = Math.max(fromNear[far] as number, a);
+  }
+  items.forEach((item, i) => {
+    let speed = velocity[i] as number;
+    const own = speed;
+    if (fromNear[i] !== Number.NEGATIVE_INFINITY) speed += (fromNear[i] as number) - own;
+    if (fromFar[i] !== Number.POSITIVE_INFINITY) speed += (fromFar[i] as number) - own;
+    item.p[k] = result[i] as number;
+    item.v[k] = speed;
+  });
 }
 
 /**
  * Advance bodies by one fixed tick. The function returns fresh bodies and leaves its inputs unchanged.
  *
  * 1. Gravity adds to `vy`.
- * 2. Each body moves along x, then y. It stops at the first solid ahead and loses its velocity on that axis.
- * 3. Bodies that overlap afterwards, but did not overlap before the step, separate along the axis on which they
- *    were apart. If they were apart on both axes, the smaller overlap wins, and y wins a tie.
- * 4. A body that cannot move back, because a solid or a supported body blocks it, holds its place.
- *    The other body moves the full overlap and takes its velocity on that axis. Otherwise both move back
- *    by half and exchange velocities on that axis. Only bodies that approach each other change velocity.
+ * 2. All bodies move along x together, then along y. Solids stop a body at their edge, and it loses its
+ *    velocity on that axis.
+ * 3. After each axis, bodies that overlap, but did not overlap before the step, separate along that axis.
+ *    No such overlap remains. See `moveAxis` for the method.
+ * 4. A body pressed against a solid, directly or through a row of touching bodies, holds its place and
+ *    loses its velocity toward that solid. Other bodies that press together exchange velocities on that
+ *    axis. Each body takes at most one velocity from each side.
  *
- * All contacts in a pass use the same positions, and exact sums combine them, so the order of the bodies
- * in the array does not change any body's result.
+ * Every rule uses the positions before each axis and exact sums, so the order of the bodies and solids
+ * in the arrays does not change any body's result.
  */
 export function stepBodies<B extends Body>(
   bodies: readonly B[],
@@ -175,21 +274,20 @@ export function stepBodies<B extends Body>(
   const solidList = options.solids ?? [];
   if (!Array.isArray(solidList)) throw new RangeError("options.solids must be an array.");
   const solids = solidList.map((solid, index) => box(solid, `options.solids[${index}]`));
-  const start = bodies.map((body, index) => {
+  const items = bodies.map((body, index) => {
     const path = `bodies[${index}]`;
     const item = box(body, path);
     item.v = [value(body, "vx", path), value(body, "vy", path)];
     return item;
   });
-  const n = start.length;
-  const items = start.map(item => ({ p: [...item.p], s: item.s, v: [...item.v] }) as Item);
+  const n = items.length;
 
   const startOverlap = new Set<number>();
   const overlapList: [number, number][] = [];
   for (let i = 0; i < n; i++) {
     for (let j = i + 1; j < n; j++) {
-      const a = start[i] as Item;
-      const b = start[j] as Item;
+      const a = items[i] as Item;
+      const b = items[j] as Item;
       if (overlapOn(a, b, 0) && overlapOn(a, b, 1)) {
         startOverlap.add(i * n + j);
         overlapList.push([i, j]);
@@ -197,98 +295,9 @@ export function stepBodies<B extends Body>(
     }
   }
 
-  for (const item of items) {
-    item.v[1] += gravity;
-    for (const k of axes) {
-      const { position, blocked } = sweep(item, k, item.v[k], solids);
-      item.p[k] = position;
-      if (blocked) item.v[k] = 0;
-    }
-  }
-
+  for (const item of items) item.v[1] += gravity;
   const collisions = new Map<number, Axis>();
-  for (let pass = 0; pass < maxPasses; pass++) {
-    const active: Active[] = [];
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        const a = items[i] as Item;
-        const b = items[j] as Item;
-        if (startOverlap.has(i * n + j) || !overlapOn(a, b, 0) || !overlapOn(a, b, 1)) continue;
-        const was = [start[i], start[j]] as [Item, Item];
-        const apart = axes.map(k => !overlapOn(was[0], was[1], k));
-        const depth = (k: Axis) => Math.min(a.p[k] + a.s[k], b.p[k] + b.s[k]) - Math.max(a.p[k], b.p[k]);
-        const axis: Axis = apart[0] && (!apart[1] || depth(0) < depth(1)) ? 0 : 1;
-        const [near, far] = was[0].p[axis] < was[1].p[axis] ? [i, j] : [j, i];
-        const nearItem = items[near] as Item;
-        const farItem = items[far] as Item;
-        active.push({ near, far, axis, depth: nearItem.p[axis] + nearItem.s[axis] - farItem.p[axis] });
-      }
-    }
-    if (!active.length) break;
-
-    // blocked[i][k][0] stops movement toward lower k. blocked[i][k][1] stops movement toward higher k.
-    const blocked = items.map(item =>
-      axes.map(k => [
-        solids.some(solid => touchOn(solid, item, k) === -1),
-        solids.some(solid => touchOn(item, solid, k) === -1),
-      ]),
-    );
-    const links: { near: number; far: number; axis: Axis }[] = active.map(({ near, far, axis }) => ({
-      near,
-      far,
-      axis,
-    }));
-    for (let i = 0; i < n; i++) {
-      for (let j = i + 1; j < n; j++) {
-        if (startOverlap.has(i * n + j)) continue;
-        for (const k of axes) {
-          const side = touchOn(items[i] as Item, items[j] as Item, k);
-          if (side === -1) links.push({ near: i, far: j, axis: k });
-          if (side === 1) links.push({ near: j, far: i, axis: k });
-        }
-      }
-    }
-    for (let changed = true; changed; ) {
-      changed = false;
-      for (const { near, far, axis } of links) {
-        const low = blocked[near]?.[axis];
-        const high = blocked[far]?.[axis];
-        if (!low || !high) continue;
-        if (high[1] && !low[1]) [low[1], changed] = [true, true];
-        if (low[0] && !high[0]) [high[0], changed] = [true, true];
-      }
-    }
-
-    const shift = items.map((): Pair2 => [0, 0]);
-    const kick = items.map((): Pair2 => [0, 0]);
-    for (const { near, far, axis, depth } of active) {
-      const a = items[near] as Item;
-      const b = items[far] as Item;
-      const nearFree = !blocked[near]?.[axis]?.[0];
-      const farFree = !blocked[far]?.[axis]?.[1];
-      const half = Math.floor((depth * scale) / 2) / scale;
-      const [back, ahead] =
-        nearFree && !farFree ? [depth, 0] : farFree && !nearFree ? [0, depth] : [half, depth - half];
-      (shift[near] as Pair2)[axis] -= back;
-      (shift[far] as Pair2)[axis] += ahead;
-      if (a.v[axis] > b.v[axis]) {
-        if (nearFree || !farFree) (kick[near] as Pair2)[axis] += b.v[axis] - a.v[axis];
-        if (farFree || !nearFree) (kick[far] as Pair2)[axis] += a.v[axis] - b.v[axis];
-      }
-      const key = pairKey(near, far, n);
-      if (!collisions.has(key)) collisions.set(key, axis);
-    }
-    items.forEach((item, index) => {
-      for (const k of axes) {
-        item.v[k] += (kick[index] as Pair2)[k];
-        const delta = (shift[index] as Pair2)[k];
-        if (!delta) continue;
-        const { position, blocked: stopped } = sweep(item, k, delta, solids);
-        item.p[k] = position;
-        if (stopped && Math.sign(item.v[k]) === Math.sign(delta)) item.v[k] = 0;
-      }
-    });
-  }
+  for (const k of axes) moveAxis(items, k, solids, startOverlap, collisions);
 
   const touching = items.map((item, i) => {
     const others = [...solids, ...items.filter((_, j) => j !== i && !startOverlap.has(pairKey(i, j, n)))];

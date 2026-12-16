@@ -100,7 +100,22 @@ test("replay reports the first changed velocity at the contact tick", () => {
   assert.equal(result.ok, false);
   assert(!result.ok && result.code === "divergence");
   assert.equal(result.tick, 34);
+  assert.deepEqual(result.inputs, [null, null]);
   assert.equal(result.path, "$.crates[1].vx");
   assert.equal(result.expected, -3);
   assert.equal(result.actual, 3);
+});
+
+test("each crate accepts one push after it lands", () => {
+  for (const value of [{ push: 1 }, { push: -1 }]) assert.equal(game.accepts(value), true);
+  for (const value of [null, 1, {}, { push: 0 }, { push: 2 }, { push: "1" }, { push: 1, extra: true }]) {
+    assert.equal(game.accepts(value), false, JSON.stringify(value));
+  }
+  const state = game.initial();
+  const push = { push: 1 } as const;
+  assert.equal(game.legal?.(state, 0, push), false);
+  const landed = { ...state, grounded: [true, false] };
+  assert.equal(game.legal?.(landed, 0, push), true);
+  assert.equal(game.legal?.(landed, 1, push), false);
+  assert.equal(game.legal?.({ ...landed, pushed: [true, false] }, 0, push), false);
 });
