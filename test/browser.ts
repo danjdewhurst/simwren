@@ -7,8 +7,8 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
-import { createSeedDashHost, createSeedDashRooms } from "../examples/seed-dash/serve.ts";
-import { invite, recoverTideCall, roomTabs } from "./room-browser.ts";
+import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
+import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
@@ -597,6 +597,29 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
 
 async function privateExamples(browser: Browser) {
   await smoke(browser, createSeedDashRooms(), seedDash);
+  const saves = mkdtempSync(join(tmpdir(), "simwren-browser-saves-"));
+  try {
+    const storage = { fail: false };
+    const base = seedDashSaves(join(saves, "saves"));
+    const store = {
+      read: (game: string, key: string) =>
+        storage.fail ? Promise.reject(new Error("Test outage")) : base.store.read(game, key),
+      write: (game: string, key: string, text: string) => base.store.write(game, key, text),
+      close: () => base.store.close?.() ?? Promise.resolve(),
+    };
+    const saving = createSeedDashRooms({ saves: { ...base, store } });
+    // The host logs the test outage. Keep it out of the test output.
+    const log = console.error;
+    console.error = () => {};
+    try {
+      await smoke(browser, saving, (a, b) => savedProfiles(a, b, saving, storage));
+    } finally {
+      console.error = log;
+      await saving.rooms.stop();
+    }
+  } finally {
+    rmSync(saves, { recursive: true, force: true });
+  }
   const rooms = createTideCallRooms();
   await smoke(browser, rooms, async (a, b) => {
     await recoverTideCall(a, b, rooms);

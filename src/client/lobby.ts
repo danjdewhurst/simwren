@@ -211,6 +211,7 @@ const messages: Record<RoomClose, string> = {
   ended: "A player ended the match.",
   occupied: "Your seat or profile is open in another tab.",
   busy: "The host is full. Try again in a moment.",
+  storage: "The host could not load your saved progress. Try again in a moment.",
   draining: "New rooms are on hold. Use an existing invite or try again later.",
   verification: "The playtest has ended. Check the verification report.",
   invalid: "The host could not run this match. Check the game and SDK versions.",
@@ -304,7 +305,7 @@ export function connect<View, Input>(
   }
   function confirmEnd() {
     if (!phase) return;
-    ui.show("End this match?", "This closes the room for everyone. All progress will be lost.");
+    ui.show("End this match?", "This closes the room for everyone. Any unsaved progress will be lost.");
     ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
     ui.button("End for everyone", end, "danger");
   }
@@ -319,11 +320,14 @@ export function connect<View, Input>(
     if (seat) ui.reference(seat.roomId, tick);
   };
 
-  function recover(reason: RoomClose) {
+  /** `seated` is false when a create or join closed before the host offered a seat. */
+  function recover(reason: RoomClose, seated: boolean) {
     clearTimeout(retry);
     phase = undefined;
     current = undefined;
     if (stopped) return;
+    // A refused create or join must not resume an older seat in this tab.
+    if (!seated) remember();
     if (token && (reason === "disconnected" || reason === "occupied" || reason === "busy")) {
       const value = token;
       const resume = () => start({ type: "resume", token: value });
@@ -348,8 +352,10 @@ export function connect<View, Input>(
       if (saved) request = { ...request, profile: saved };
     }
     ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
+    let seated = request.type === "resume";
     const client = connectRoom<View, Input>(request, {
       seat(value) {
+        seated = true;
         const { profile: issued, ...rest } = value;
         seat = rest;
         remember(value.token);
@@ -382,10 +388,10 @@ export function connect<View, Input>(
         }
       },
       transportClosed(reason) {
-        if (current === client && reason === "disconnected" && token) recover(reason);
+        if (current === client && reason === "disconnected" && token && seated) recover(reason, seated);
       },
       closed(reason) {
-        if (current === client) recover(reason);
+        if (current === client) recover(reason, seated);
       },
     });
     current = client;

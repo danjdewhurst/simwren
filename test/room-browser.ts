@@ -246,3 +246,121 @@ export async function roomTabs(a: Page, b: Page, host: Host) {
     await b.context().setOffline(false);
   }
 }
+
+async function endMatch(a: Page, b: Page) {
+  await roomButton(a).click();
+  await a.getByRole("button", { name: "End match" }).click();
+  await lobby(a).getByText("Any unsaved progress will be lost.").waitFor();
+  await a.getByRole("button", { name: "End for everyone" }).click();
+  for (const page of [a, b]) await lobby(page).getByText("A player ended the match.").waitFor();
+}
+
+/**
+ * Check profile keys in the lobby on a Seed Dash host with saves. Each page has its own
+ * browser context, so each has its own local storage and profile.
+ */
+export async function savedProfiles(a: Page, b: Page, host: Host, storage: { fail: boolean }) {
+  const profile = (page: Page) => page.evaluate(() => localStorage.getItem("simwren.profile:/"));
+  // Record the admission request of each new socket. Never print it: it holds a secret.
+  const sent: { page: Page; request: Record<string, unknown> }[] = [];
+  const watch = (page: Page) =>
+    page.on("websocket", socket => {
+      let first = true;
+      socket.on("framesent", ({ payload }) => {
+        if (first) sent.push({ page, request: JSON.parse(String(payload)) });
+        first = false;
+      });
+    });
+  watch(a);
+  watch(b);
+  const requests = (page: Page) => sent.filter(entry => entry.page === page).map(entry => entry.request);
+
+  const keys = [await profile(a), await profile(b)];
+  for (const [index, page] of [a, b].entries()) {
+    const key = keys[index];
+    assert(key && /^[\w-]{43}$/.test(key));
+    assert(
+      await page.evaluate(
+        value =>
+          sessionStorage.getItem("simwren.seat:/") !== value && !document.body.textContent?.includes(value),
+        key,
+      ),
+    );
+  }
+  assert.notEqual(keys[0], keys[1]);
+
+  // The guest scores one point. A reload resumes with the seat token only.
+  await b.locator("#sky").filter({ hasText: "you" }).waitFor();
+  await b.locator("canvas").tap();
+  for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
+  await b.reload();
+  await roomButton(b).waitFor();
+  const resume = requests(b).at(-1);
+  assert.equal(resume?.type, "resume");
+  assert.equal("profile" in (resume ?? {}), false);
+
+  // A new room sends each stored key on create and join and restores the saved score.
+  await endMatch(a, b);
+  sent.length = 0;
+  await invite(a, b);
+  assert.deepEqual(requests(a), [{ type: "create", profile: keys[0] }]);
+  assert.deepEqual(
+    requests(b).map(request => request.profile),
+    [keys[1]],
+  );
+  for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
+
+  // A second tab with the same profile gets the in-use message and no stale resume.
+  // A popup shares local storage. Clear its copy of the seat token before the lobby loads.
+  await a.context().addInitScript(() => {
+    if (window.opener) sessionStorage.clear();
+  });
+  const popup = a.waitForEvent("popup");
+  await a.evaluate(() => {
+    window.open(location.href);
+  });
+  const copy = await popup;
+  try {
+    copy.setDefaultTimeout(5000);
+    await copy.getByRole("button", { name: "Create room" }).click();
+    await lobby(copy).getByText("Your seat or profile is open in another tab.").waitFor();
+    await copy.getByRole("button", { name: "Create room" }).waitFor();
+    assert.equal(await copy.getByRole("button", { name: "Retry now" }).count(), 0);
+    assert(await copy.evaluate(() => !sessionStorage.getItem("simwren.seat:/")));
+  } finally {
+    await copy.close();
+  }
+
+  // A storage outage has its own message.
+  await endMatch(a, b);
+  storage.fail = true;
+  await b.getByRole("button", { name: "Create room" }).click();
+  await lobby(b).getByText("The host could not load your saved progress. Try again in a moment.").waitFor();
+  storage.fail = false;
+
+  // The lobby ignores an invalid stored value and keeps the new key from the host.
+  await a.evaluate(() => localStorage.setItem("simwren.profile:/", "not a profile key"));
+  sent.length = 0;
+  await invite(a, b);
+  assert.deepEqual(requests(a), [{ type: "create" }]);
+  const replaced = await profile(a);
+  assert(replaced && /^[\w-]{43}$/.test(replaced) && replaced !== keys[0]);
+
+  // Denied storage still admits the player, with a new profile for each room.
+  await endMatch(a, b);
+  await b.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await b.reload();
+  sent.length = 0;
+  await invite(a, b);
+  assert.deepEqual(
+    requests(b).map(request => request.type + ("profile" in request ? "+profile" : "")),
+    ["join"],
+  );
+  assert.equal(host.rooms.list().length, 1);
+}

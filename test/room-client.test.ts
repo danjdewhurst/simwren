@@ -376,3 +376,23 @@ test("browser SDK passes a new profile key to the seat callback and rejects a ma
     }
   }
 });
+
+test("browser SDK reports a save storage outage apart from a full host", { timeout: 5000 }, async t => {
+  const { server } = await fakeHost(t);
+  for (const [code, expected] of [
+    [4013, "storage"],
+    [4010, "busy"],
+  ] as const) {
+    const connected = once(server, "connection");
+    const ended = new Promise<RoomClose>(resolve => {
+      connectRoom<number, number>(
+        { type: "create", profile: "c".repeat(43) },
+        { seat: () => {}, draw: () => {}, closed: resolve },
+      );
+    });
+    const [socket] = await connected;
+    await once(socket, "message");
+    socket.close(code);
+    assert.equal(await ended, expected);
+  }
+});
