@@ -10,6 +10,7 @@ import { type Browser, type Page, chromium, firefox, webkit } from "playwright-c
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
+import { devTools } from "./devtools-browser.ts";
 import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
 import { burrowSprites } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
@@ -669,6 +670,8 @@ try {
   console.log("Declared assets passed through dev and private rooms.");
   await audioGame(process.env.CHROME_PATH);
   console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
+  await devTools(browser);
+  console.log("Live reload, diagnostics and the replay debugger passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await burrowSprites(browser);

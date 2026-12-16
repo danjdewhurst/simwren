@@ -16,7 +16,7 @@ npm run --silent playtest -- --record match.json
 
 Use a new trace name each time. Keep traces private. Change the state, moves and rules in `game.ts`. Change the game ID, rules revision, bots and tick limit in `simwren.ts`. The server assigns slots 0 and 1. Each move carries the current match ID and step. The step advances across rematches. The live host assigns a new ID when the players change. Bots use a fixed ID so traces replay offline.
 
-Edit the controls and display in `client.ts` and the page and styles in `index.html`. Run `npm run dev` from this directory for a local match. Open the root page on port 3177 in two tabs. Each join or departure resets the match. Press Ctrl+C and restart after edits.
+Edit the controls and display in `client.ts` and the page and styles in `index.html`. Run `npm run dev` from this directory for a local match. Open the root page on port 3177 in two tabs. Each join or departure resets the match. Each saved edit rebuilds the game and reloads the tabs. A compile error shows its file and line on the page. Open `/simwren-dev/debugger` on the same port to inspect a trace from `./node_modules/.bin/simwren playtest --record match.json`. Press Ctrl+C to stop.
 
 Use `npm run rooms` for independent private matches on the same port. Create a room and share the code with the other tab. A disconnect pauses play for up to one minute. Reload the original tab to return to your seat. Choose **Room options** to end the match for everyone. This mode serves an invitation dialog, a room client and the Simwren banner. The game keeps its existing `connect` import. Both live host methods in `simwren.ts` use fresh match IDs.
 

@@ -49,6 +49,10 @@ The server and headless runner share a [recorder](src/testing/trace.ts). Each tr
 
 With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. An optional future MCP adapter can call the same SDK if agents need persistent sessions.
 
+## Developer tools
+
+`simwren dev` owns one loopback listener and delegates each request to the current room. It [watches the project](docs/dev.md#reload-after-an-edit) and runs the strict build after a saved change. A successful build imports a fresh copy of the project with a new query on each project module URL. The host then replaces the room and closes the old sockets with code 1012. A failed build leaves the old room in place. The [developer routes](src/devtools/server.ts) report the build status and step times to an overlay on the page and serve the [replay debugger](src/devtools/debugger.ts). The debugger reuses `inspectTick` and the CLI's replay result. The room times `match.advance` only when the dev host marks its server, so the rules and the trace format stay unchanged. Private hosts, `rooms` and the deploy image have no developer routes. The deploy stage copies no file from `src/devtools/`.
+
 ## Player views and command legality
 
 Use `PrivateGame<State, Input, View>` for hidden information. Its required `view(state, slot)` builds an allowlist of fields for one player. The [room](src/server.ts) projects the initial snapshot, each tick and every roster reset. The [bot runner](src/testing/runner.ts) passes the same projection to each bot. A projection can return `null` to reveal nothing. Public games omit the projection and keep their original snapshot format.

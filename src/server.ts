@@ -6,14 +6,23 @@ import { createMatch, type RoomCapture } from "./server/match.ts";
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
 const localOnly = Symbol.for("simwren.dev.localOnly");
+const stepObserver = Symbol.for("simwren.dev.stepObserver");
 
-export function requireLocalHost(server: Server) {
-  Object.defineProperty(server, localOnly, { value: true });
+/** A dev host can route requests to a server that does not listen. `listener` owns the port. */
+export function requireLocalHost(server: Server, listener: Server = server) {
+  Object.defineProperty(server, localOnly, { value: listener });
+}
+
+/** @internal Only the dev host times steps. Deployed hosts never set an observer. */
+export function observeSteps(server: Server, observe: (milliseconds: number, tick: number) => void) {
+  Object.defineProperty(server, stepObserver, { value: observe });
 }
 
 export function acceptsHost(server: Server, host: string | undefined) {
   if (!(localOnly in server)) return true;
-  const address = server.address();
+  // Older SDK copies store true. Newer ones store the listening server.
+  const listener = (server as Server & { [localOnly]: unknown })[localOnly];
+  const address = (typeof listener === "object" && listener ? (listener as Server) : server).address();
   if (!address || typeof address === "string") return false;
   const name = host?.toLowerCase();
   if (address.port === 80 && (name === "127.0.0.1" || name === "localhost")) return true;
@@ -103,7 +112,12 @@ export function attachRoom<State, Input, View = State>(
   const timer = setInterval(() => {
     if (!players.some(Boolean)) return;
     if (waiting()) return publish();
+    const observe = (server as Server & { [stepObserver]?: (ms: number, tick: number) => void })[
+      stepObserver
+    ];
+    const started = observe ? performance.now() : 0;
     match.advance();
+    observe?.(performance.now() - started, match.tick);
     publish();
   }, game.tickMs);
 

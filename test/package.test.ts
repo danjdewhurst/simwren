@@ -242,6 +242,8 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/client/audio.js"));
   assert(entries.includes("app/dist/src/server/assets.js"));
   assert(!entries.some(path => /\.env|private\.js|match\.json|\.ts$|examples|src\/cli\b/.test(path)));
+  // Developer reload, diagnostics and the replay debugger stay out of the image.
+  assert(!entries.some(path => /devtools|dist\/src\/dev\.js/.test(path)));
   rmSync(join(directory, "assets/star.ttf"));
   const missing = stage();
   assert.equal(missing.status, 1);

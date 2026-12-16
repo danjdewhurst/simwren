@@ -52,6 +52,8 @@ In [this regression test](test/cli.test.ts), Coral gets an extra point at tick 1
 + actual   2
 ```
 
+In a standalone game, `simwren dev` rebuilds after each saved edit. Its [replay debugger](docs/reference.md#create-a-standalone-game) marks the same field at tick 12.
+
 ## Play in two tabs
 
 Start any game, then open its local page in two browser tabs. The WebSocket server checks moves and keeps score.
