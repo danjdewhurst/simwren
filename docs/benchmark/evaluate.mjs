@@ -3,6 +3,7 @@ import { chromium } from "playwright-core";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
+import { setTimeout as delay } from "node:timers/promises";
 
 const kind = process.argv[2];
 assert(["real-time", "private", "cooperation"].includes(kind));
@@ -13,21 +14,35 @@ const server = spawn("npm", ["run", "--silent", "start"], {
 });
 server.stderr.on("data", (data) => process.stderr.write(data));
 // npm and the game live in their own process group. A timeout must reach both.
-let stopped = false;
-function stopServer() {
-  if (stopped || !server.pid) return;
-  stopped = true;
+let stopping;
+function signalGroup(signal) {
+  if (!server.pid) return false;
   try {
-    process.kill(-server.pid, "SIGTERM");
+    return process.kill(-server.pid, signal);
   } catch (error) {
     if (error.code !== "ESRCH") throw error;
+    return false;
   }
 }
-process.once("exit", stopServer);
+function killServer() {
+  signalGroup("SIGKILL");
+}
+async function shutdown() {
+  if (signalGroup("SIGTERM")) {
+    // npm can exit first. Check the entire group before the outer timeout expires.
+    for (let i = 0; i < 10 && signalGroup(0); i++) await delay(50);
+    if (signalGroup(0)) killServer();
+  }
+  process.off("exit", killServer);
+}
+function stopServer() {
+  return stopping ??= shutdown();
+}
+process.once("exit", killServer);
 for (const signal of ["SIGTERM", "SIGINT"]) {
   process.once(signal, () => {
-    stopServer();
     process.exitCode = 1;
+    void stopServer();
     void browser?.close();
   });
 }
@@ -50,6 +65,30 @@ try {
     p.on("console", (m) => {
       if (m.type() === "error") errors.push(m.text());
     });
+    const context = p.context();
+    await context.routeWebSocket("**/*", route => {
+      if (new URL(route.url()).origin === "ws://127.0.0.1:" + port) {
+        route.connectToServer();
+        return;
+      }
+      errors.push("Off-origin socket");
+      return route.close();
+    });
+    // Chromium checks each hop, including a redirect from a local URL.
+    const session = await context.newCDPSession(p);
+    session.on("Fetch.requestPaused", async ({ requestId, request }) => {
+      try {
+        if (new URL(request.url).origin === new URL(url).origin) {
+          await session.send("Fetch.continueRequest", { requestId });
+        } else {
+          errors.push("Off-origin request");
+          await session.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
+        }
+      } catch {
+        if (!p.isClosed()) errors.push("Request interception failed");
+      }
+    });
+    await session.send("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
     await p.goto(url);
     assert.equal(p.url(), url);
     await p.getByTestId("slot").waitFor();
@@ -65,12 +104,11 @@ try {
 
   await scores([a], 0, 0);
   await expectText(a, "winner", "-");
-  if (kind === "real-time") {
-    const board = a.getByTestId("board");
-    if (await board.isVisible()) await board.click();
-  } else {
-    const button = a.getByTestId(kind === "cooperation" ? "water" : "pearl");
-    if ((await button.isVisible()) && (await button.isEnabled())) await button.click();
+  const solo = a.getByTestId(kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl");
+  if (await solo.isVisible() && await solo.isEnabled()) {
+    // A waiting overlay may receive the click. The separate socket probe checks server enforcement.
+    const box = await solo.boundingBox();
+    if (box) await a.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
   await a.waitForTimeout(750);
   await scores([a], 0, 0);
@@ -100,7 +138,7 @@ try {
   console.error(JSON.stringify({ ok: false, kind, errors, reason: error.message }));
   process.exitCode = 1;
 } finally {
-  stopServer();
+  await stopServer();
   reader.close();
   if (browser) await browser.close();
 }
@@ -184,8 +222,10 @@ async function race(a, b) {
   }
   await a.evaluate(() => {
     window.path = [];
-    const label = document.querySelector('[data-testid="pos0"]');
-    new MutationObserver(() => window.path.push(label.innerText.trim())).observe(document.body, {
+    new MutationObserver(() => {
+      const label = document.querySelector('[data-testid="pos0"]');
+      if (label) window.path.push(label.innerText.trim());
+    }).observe(document.body, {
       subtree: true,
       childList: true,
       characterData: true,

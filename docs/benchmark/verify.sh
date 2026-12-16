@@ -16,9 +16,9 @@ if timeout -k 5s 40s npm run --silent check > "$logs/check" 2>&1; then
     echo "Browser and check passed"
     exit 0
   fi
-  tail -c 900 "$logs/err" >&2
+  echo "Browser verification failed. Check the assigned scenario and controls." >&2
 else
-  tail -c 1000 "$logs/check" >&2
+  echo "Project check failed. Run the check script locally." >&2
 fi
 date -u +%FT%T.%3NZ > "$logs/fail"
 exit 1
