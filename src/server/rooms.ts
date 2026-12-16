@@ -356,11 +356,15 @@ export function attachRooms<State, Input, View = State>(
 
     const room = {
       invite,
-      progress: () => ({
-        closeCode,
-        players:
-          checks?.map((check, slot) => ({ ...check, connected: !closed && open(players[slot]) })) ?? [],
-      }),
+      progress() {
+        // The control request can arrive before the expiry timer runs.
+        expired();
+        return {
+          closeCode,
+          players:
+            checks?.map((check, slot) => ({ ...check, connected: !closed && open(players[slot]) })) ?? [],
+        };
+      },
       info,
       close,
       reserve,

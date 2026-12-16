@@ -25,7 +25,7 @@ const failures = {
   ],
   expired: [
     "The invitation or a seat expired.",
-    "Join both players within five minutes and reconnect promptly.",
+    "Check the host invite lifetime, start a fresh run and reconnect promptly.",
   ],
   ended: ["The room closed before all checks passed.", "Keep the room open until the CLI reports success."],
   game: [
@@ -210,32 +210,40 @@ export async function verifyPlayers(
     const proof = await host.request("verify-route", signal);
     if (!object(proof)) throw new Error();
     if (proof.code === "route") return fail("network");
+    if (proof.code === "expired" || proof.code === "ended") {
+      checks.network = true;
+      return fail(proof.code);
+    }
     const { invite } = proof;
     if (typeof invite !== "string" || !/^[A-HJ-NP-Z2-9]{12}$/.test(invite)) throw new Error();
     checks.network = true;
     stage = "invite";
     await show(address + "/", invite);
     stage = "control";
-    const deadline = performance.now() + timeoutMs;
+    const polling = AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]);
     let previous = "";
     while (true) {
-      // Sample once at the deadline, even for a timeout shorter than a poll interval.
-      const last = performance.now() >= deadline;
-      const data = await host.request("verify-read", signal);
       signal.throwIfAborted();
-      if (!object(data) || !Array.isArray(data.players) || data.players.length !== 2) throw new Error();
-      checks.players = data.players.map(player);
-      if (data.closeCode !== undefined)
-        return fail(data.closeCode === 4003 ? "expired" : data.closeCode === 1011 ? "game" : "ended");
-      const next = instruction(checks.players);
-      if (!next) return { ok: true as const, route, checks };
-      const message = checks.players.map(describe).join(" · ") + "\n" + next;
-      if (previous !== message) update(message);
-      previous = message;
-      if (last) return fail("timeout");
-      await delay(Math.min(1000, Math.max(0, Math.ceil(deadline - performance.now()))), undefined, {
-        signal,
-      });
+      // Cancel a pending read at the deadline. Only the final sample may run beyond it.
+      const last = polling.aborted;
+      try {
+        const data = await host.request("verify-read", last ? signal : polling);
+        signal.throwIfAborted();
+        if (!last && polling.aborted) continue;
+        if (!object(data) || !Array.isArray(data.players) || data.players.length !== 2) throw new Error();
+        checks.players = data.players.map(player);
+        if (data.closeCode !== undefined)
+          return fail(data.closeCode === 4003 ? "expired" : data.closeCode === 1011 ? "game" : "ended");
+        const next = instruction(checks.players);
+        if (!next) return { ok: true as const, route, checks };
+        const message = checks.players.map(describe).join(" · ") + "\n" + next;
+        if (previous !== message) update(message);
+        previous = message;
+        if (last) return fail("timeout");
+        await delay(1000, undefined, { signal: polling });
+      } catch (error) {
+        if (last || signal.aborted || !polling.aborted) throw error;
+      }
     }
   }
   async function cleanup() {

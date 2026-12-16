@@ -65,7 +65,12 @@ export async function startControl(
       return { stopped: true };
     }
     lease?.refresh();
-    if (action === "verify-route") return active.routed ? { invite: active.room.invite } : { code: "route" };
+    if (action === "verify-route") {
+      if (!active.routed) return { code: "route" };
+      const { closeCode } = active.room.progress();
+      if (closeCode !== undefined) return { code: closeCode === 4003 ? "expired" : "ended" };
+      return { invite: active.room.invite };
+    }
     return active.room.progress();
   }
   const server = createServer((req, res) => {

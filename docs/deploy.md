@@ -87,7 +87,7 @@ In a standalone project use `./node_modules/.bin/simwren verify "$CONTAINER" --j
 3. After both players join, reload each original tab once. Wait for the first seat to return before the second reload. Check the scores, controls and private information on each screen. In Tide Call, try a reload with a locked card.
 4. Leave the room open. Once both seats pass and both players are connected, the CLI closes its room and prints the report. Ctrl+C cancels the check. If the CLI disappears, the host releases its test room after 20 seconds without contact.
 
-The default play time is 600 seconds. Use `--timeout SECONDS` for 1–1800 seconds after the invitation appears. The CLI takes a final sample at the deadline. Allow up to five seconds for that request. The ordinary invitation and seat deadlines still apply. Only one verification can run per container.
+The default play time is 600 seconds. Use `--timeout SECONDS` for 1–1800 seconds after the invitation appears. At the deadline, the CLI cancels any pending read and requests one final sample. Allow up to five seconds for that request. The ordinary invitation and seat deadlines still apply. If the room closes before the host confirms the route, the host withholds the invitation. Only one verification can run per container.
 
 ### Private invitation and report
 
