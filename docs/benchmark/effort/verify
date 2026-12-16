@@ -1,0 +1,17 @@
+#!/bin/bash
+set -euo pipefail
+root=$(cd .. && pwd)
+kind=$(cat "$root/scenario")
+case "$kind" in
+  orbit|chord|lift|cooperation) ;;
+  *) exit 2 ;;
+esac
+if ! timeout -k 5s 40s npm run --silent check >/dev/null 2>&1; then
+  echo 'Project check failed. Run the check locally.' >&2
+  exit 1
+fi
+if ! timeout -k 5s 45s node "$root/../evaluate.mjs" "$kind" >/dev/null 2>&1; then
+  echo 'Browser scenario failed. Check both players and reset.' >&2
+  exit 1
+fi
+echo 'Browser and check passed'

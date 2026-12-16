@@ -1,0 +1,17 @@
+[
+  {
+    "kind": "orbit",
+    "name": "Orbit Post",
+    "brief": "Race two space couriers on a circular track of 10 numbered stations. Start slot 0 at 0 and slot 1 at 5, both stopped. Each has buttons with data-testid forward, back and stop that set persistent velocity +1, -1 or 0 via {dir:1}, {dir:-1} or {dir:0}. Every 180 ms move one station in that direction with wrap. Then award the active letter to a courier on its station (slot 0 wins ties). Letters appear in order at 2, 4 and 9. First to two points wins. Freeze the final scene. Show both couriers, active letter and track. Include positions as visible numbers with data-testid pos0 and pos1. Expose state.positions as a pair of numbers."
+  },
+  {
+    "kind": "chord",
+    "name": "Echo Chord",
+    "brief": "Two musicians secretly choose low, mid or high in each of three rounds. Use buttons with these lowercase data-testid values and commands {round:1,note:'low'} etc. Lock the first note until both choose. Reject stale rounds. Slot 0 earns one point if the notes are adjacent (low-mid or mid-high in either order), otherwise slot 1 scores. Always play all three rounds. Higher score wins. Draw the duet and reveal both notes together. Show visible text with data-testid round for round number 1 to 3, mine for own pending lowercase note or -, last for the last revealed pair in slot order separated by a comma without spaces or -. Expose state.round and state.mine (null if none). No unrevealed note may reach the other client."
+  },
+  {
+    "kind": "lift",
+    "name": "Cloud Lift",
+    "brief": "Cooperate to raise a balloon exactly six levels in four turns. Slot 0 starts. Alternate players after each valid move. Both have buttons with data-testid one and two to add one or two levels via {add:1} or {add:2}. Reject a move if the remaining turns cannot reach exactly six, if it is the wrong player, or if the move would overshoot. Invalid actions do nothing. Both scores always equal altitude. At six both win. Show the balloon at its altitude, next pilot, turns left and goal. Expose state.turn as the current slot during play."
+  }
+]

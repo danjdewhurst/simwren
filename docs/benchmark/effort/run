@@ -1,0 +1,17 @@
+#!/bin/bash
+# Run trusted commands supplied on stdin. Store no command text or output.
+set -eu
+case "${1-}" in
+  setup|rules|ui|check|fix|mixed|other|submit) ;;
+  *) exit 2 ;;
+esac
+umask 077
+start=${EPOCHREALTIME/./}
+status=0
+systemd-run --user --quiet --wait --pipe --collect --same-dir --expand-environment=no \
+  --property=TasksMax=384 --property=MemoryMax=2G --setenv=PATH="$PATH" \
+  --setenv=CHROME_PATH=/usr/bin/google-chrome --setenv=GOMAXPROCS=2 \
+  --setenv=npm_config_audit=false --setenv=npm_config_fund=false /bin/bash -es || status=$?
+end=${EPOCHREALTIME/./}
+printf '%s %s %s %d\n' "$1" "${start:0:13}" "${end:0:13}" "$status" >> events
+exit "$status"

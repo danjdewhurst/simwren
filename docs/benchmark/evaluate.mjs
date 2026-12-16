@@ -5,8 +5,11 @@ import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { setTimeout as delay } from "node:timers/promises";
 
+import { scenario, probe } from "./effort/scenarios.mjs";
+
 const kind = process.argv[2];
-assert(["real-time", "private", "cooperation"].includes(kind));
+const effort = ["orbit", "chord", "lift"].includes(kind);
+assert(effort || ["real-time", "private", "cooperation"].includes(kind));
 const server = spawn("npm", ["run", "--silent", "start"], {
   stdio: ["ignore", "pipe", "pipe"],
   detached: true,
@@ -56,6 +59,21 @@ try {
   const [ready] = await once(reader, "line", { signal: abort });
   const { port } = JSON.parse(ready);
   assert(Number.isInteger(port) && port > 0 && port < 65536);
+  if (process.argv[3] === "--probe") {
+    assert(effort);
+    await probe(kind, port);
+  } else await play(port);
+  console.log(JSON.stringify({ ok: true, kind }));
+} catch (error) {
+  console.error(JSON.stringify({ ok: false, kind, errors, reason: error.message }));
+  process.exitCode = 1;
+} finally {
+  await stopServer();
+  reader.close();
+  if (browser) await browser.close();
+}
+
+async function play(port) {
   const url = "http://127.0.0.1:" + port + "/";
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
   const player = async (width, height, hasTouch) => {
@@ -104,7 +122,7 @@ try {
 
   await scores([a], 0, 0);
   await expectText(a, "winner", "-");
-  const solo = a.getByTestId(kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl");
+  const solo = a.getByTestId(effort ? {orbit:"forward",chord:"low",lift:"two"}[kind] : kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl");
   if (await solo.isVisible() && await solo.isEnabled()) {
     // A waiting overlay may receive the click. The separate socket probe checks server enforcement.
     await solo.scrollIntoViewIfNeeded();
@@ -120,6 +138,7 @@ try {
   await scores(pair, 0, 0);
   await expectPair(pair, "winner", "-");
   for (const p of pair) await p.locator("canvas").first().waitFor();
+  if (effort) await scenario(kind, a, b, scores, expectText, expectPair);
   if (kind === "private") await signals(a, b);
   if (kind === "cooperation") await garden(a, b);
   if (kind === "real-time") await race(a, b);
@@ -127,21 +146,14 @@ try {
   await expectPair(pair, "phase", "won");
   await a.waitForTimeout(300);
   await expectPair(pair, "phase", "won");
-  if (kind === "cooperation") await scores(pair, 4, 4);
+  if (kind === "lift") await scores(pair, 6, 6);
+  else if (kind === "cooperation") await scores(pair, 4, 4);
   else await scores(pair, 2, 1);
 
   await b.close();
   await expectText(a, "phase", "waiting");
   await scores([a], 0, 0);
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ ok: true, kind }));
-} catch (error) {
-  console.error(JSON.stringify({ ok: false, kind, errors, reason: error.message }));
-  process.exitCode = 1;
-} finally {
-  await stopServer();
-  reader.close();
-  if (browser) await browser.close();
 }
 function expectText(p, id, value) {
   return p
