@@ -94,7 +94,7 @@ interface SeatProfile<Progress> {
  */
 interface Writer<Progress> {
   id: string;
-  owner?: { profile: SeatProfile<Progress>; live(): boolean; end(): void };
+  owner?: { profile: SeatProfile<Progress>; roomId: string; live(): boolean; end(): void };
   loading?: { expired: boolean };
   persisted?: string;
   wanted?: string;
@@ -191,6 +191,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   }
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
+    roomId: string;
     invite: string;
     /** A verification room never reads or changes saves. */
     verification: boolean;
@@ -229,6 +230,21 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     if (!writer.owner && !writer.loading && !writer.busy && writer.wanted === writer.persisted) {
       if (writers.get(writer.id) === writer) writers.delete(writer.id);
     }
+  }
+  /** Drop text that no seat will write again once no write runs, so memory stays bounded. */
+  function drop(writer: Writer<Progress>) {
+    if (writer.owner || writer.loading) return;
+    const busy = writer.busy;
+    if (busy) {
+      // A write that outlived its wait still runs. Decide when it ends.
+      void busy.then(
+        () => drop(writer),
+        () => drop(writer),
+      );
+      return;
+    }
+    writer.wanted = writer.persisted;
+    forget(writer);
   }
   function writeFailed(writer: Writer<Progress>, error: unknown) {
     const now = performance.now();
@@ -291,10 +307,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     // Retry a failed write once more when the seat ends. Then drop it, so memory stays bounded.
     const final = within(flush(writer)).catch(error => {
       writeFailed(writer, error);
-      if (!writer.owner && !writer.busy) {
-        writer.wanted = writer.persisted;
-        forget(writer);
-      }
+      drop(writer);
     });
     finals.add(final);
     void final.finally(() => finals.delete(final));
@@ -530,13 +543,17 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       if (claim) {
         const owner = writer(claim.id);
         if (owner.owner || owner.loading) return socket.close(4009, "Profile in use");
-        if (claim.generation !== undefined && claim.generation !== owner.generation) {
-          // A write landed after the read. Refuse rather than restore old progress.
+        if (
+          claim.generation !== undefined &&
+          (claim.generation !== owner.generation || owner.busy || owner.wanted !== owner.persisted)
+        ) {
+          // A write landed or started after the read. Refuse rather than restore old progress.
           forget(owner);
           return socket.close(4013, "Saves unavailable");
         }
         owner.owner = {
           profile: claim,
+          roomId,
           live: () => player.profile === claim && (open(player) || !!player.confirming),
           end: () => close(4004, "Match ended"),
         };
@@ -661,6 +678,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
 
     const room = {
+      roomId,
       invite,
       verification: !!checks,
       vacant: (): boolean =>
@@ -748,17 +766,14 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           ? socket.close(4013, "Saves unavailable")
           : socket.close(4009, "Profile in use");
       }
-      if (profile.owner) {
-        if (profile.owner.live()) return socket.close(4009, "Profile in use");
-        // The player left that seat without a live connection. End that match and save it first.
-        profile.owner.end();
-      }
+      if (occupied(profile, request)) return socket.close(4009, "Profile in use");
       const lease = { expired: false };
       profile.loading = lease;
       const unlock = () => {
         if (profile.loading !== lease) return;
         profile.loading = undefined;
-        forget(profile);
+        // A failed load also drops text that an ended seat could not write.
+        drop(profile);
       };
       const loaded = readProfile(profile);
       // Keep the lease until the storage answers, so one profile never has two reads.
@@ -769,8 +784,18 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       // Storage runs outside the admission deadline, so bound it separately. The limit covers the flush too.
       within(loaded).then(
         seat => {
+          const waiting = socket.readyState === WebSocket.OPEN && !stopped;
+          let refused: [number, string] | undefined;
+          if (waiting && occupied(profile, request)) refused = [4009, "Profile in use"];
+          else if (waiting) {
+            // The player left that seat without a live connection. End that match only after
+            // a successful read. The read flushed its writes. The lease keeps this writer.
+            profile.owner?.end();
+            refused = refuse(request);
+          }
           if (profile.loading === lease) profile.loading = undefined;
-          if (socket.readyState === WebSocket.OPEN && !stopped) admit(socket, request, seat);
+          if (refused) socket.close(...refused);
+          else if (waiting) admit(socket, request, seat);
           forget(profile);
         },
         error => {
@@ -784,7 +809,18 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     });
   });
 
-  /** Check room limits before a save read. admit() checks again after the read. */
+  /**
+   * A profile holds one seat. A live seat keeps it. An absent seat keeps it against a join to
+   * its own room, because that player should resume the seat.
+   */
+  function occupied(profile: Writer<Progress>, request: Exclude<Request, { type: "resume" }>) {
+    const owner = profile.owner;
+    if (!owner) return false;
+    if (owner.live()) return true;
+    return request.type === "join" && invites.get(request.invite)?.roomId === owner.roomId;
+  }
+
+  /** Check room limits before a save read. The admission checks again after the read. */
   function refuse(request: Exclude<Request, { type: "resume" }>): [number, string] | undefined {
     if (request.type === "create") {
       if (draining) return [4011, "New rooms paused"];
