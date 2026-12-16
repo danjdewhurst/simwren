@@ -9,6 +9,7 @@
     "build": "tsc",
     "dev": "simwren dev",
     "rooms": "simwren rooms",
+    "deploy": "simwren deploy",
     "check": "simwren check --json",
     "playtest": "simwren playtest --json"
   },

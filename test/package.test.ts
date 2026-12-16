@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  readdirSync,
+  symlinkSync,
+  copyFileSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -33,11 +43,18 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     "docs/reference.md",
     "docs/rooms.md",
     "docs/capture.md",
+    "docs/deploy.md",
   ];
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
     if (docs.includes(file)) continue;
-    if (file.startsWith("templates/starter/responsive/")) {
+    if (file === "docker/Dockerfile" || file === "deploy/health.json") continue;
+    if (file.startsWith("dist/deploy/")) {
+      assert.match(
+        file,
+        /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project)\.(js|d\.ts)$/,
+      );
+    } else if (file.startsWith("templates/starter/responsive/")) {
       assert.match(file, /^templates\/starter\/responsive\/(index\.html|client\.ts)$/);
     } else if (file.startsWith("templates/starter/")) {
       assert.match(
@@ -82,6 +99,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
   );
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
+  verifyStaging(directory);
 });
 
 function verifyCommands(directory: string) {
@@ -95,6 +113,11 @@ function verifyCommands(directory: string) {
     if (status !== 0) assert(result.nextStep && child.stderr.includes(result.nextStep));
     return result;
   };
+  assert.match(run(["deploy", "--help"]).help, /--image/);
+  assert.match(run(["host", "--help"]).help, /--action/);
+  assert.equal(run(["host", "short"], 2).code, "usage");
+  assert.equal(run(["deploy", "--game", "other"], 2).code, "usage");
+  assert.equal(run(["deploy"], 1).code, "build");
   const starter = join(directory, "new game");
   assert.equal(run(["create", starter, "--layout", "responsive"]).directory, realpathSync(starter));
   assert.match(readFileSync(join(starter, "index.html"), "utf8"), /<canvas/);
@@ -132,4 +155,47 @@ function verifyCommands(directory: string) {
   const missing = run(["playtest"], 1);
   assert.equal(missing.code, "game");
   assert.match(missing.nextStep, /simwren\.ts/);
+}
+
+function verifyStaging(directory: string) {
+  const dist = join(directory, "dist");
+  mkdirSync(dist);
+  for (const name of ["game.js", "simwren.js"]) copyFileSync(join(directory, name), join(dist, name));
+  writeFileSync(join(dist, "client.js"), "// client");
+  writeFileSync(join(directory, "index.html"), "<title>Stage</title>");
+  writeFileSync(join(directory, ".env"), "PRIVATE_VALUE=example");
+  writeFileSync(join(dist, "private.js"), "do not copy");
+  mkdirSync(join(directory, ".simwren", "traces"), { recursive: true });
+  writeFileSync(join(directory, ".simwren", "traces", "match.json"), "{}");
+  const stage = () =>
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'import {stageProject} from "./node_modules/simwren/dist/deploy/stage.js"; await stageProject("scratch");',
+      ],
+      { cwd: directory, encoding: "utf8", timeout: 5000 },
+    );
+  const result = stage();
+  assert.equal(result.status, 0, result.stderr);
+  const root = join(directory, "scratch", "context");
+  const entries = readdirSync(root, { recursive: true, encoding: "utf8" }).map(s => s.replaceAll("\\", "/"));
+  assert(entries.includes("app/dist/deploy/project.js"));
+  assert(entries.includes("app/dist/deploy/control.js"));
+  assert(entries.includes("app/node_modules/ws/LICENSE"));
+  assert(entries.includes("app/docs/assets/simwren.svg"));
+  assert(entries.includes("app/dist/src/client/lobby.js"));
+  assert.deepEqual(
+    entries.filter(name => name.startsWith("app/dist/live/")).sort(),
+    ["client.js", "game.js", "index.html", "simwren.js"].map(file => "app/dist/live/" + file),
+  );
+  assert(!entries.some(path => /\.env|private\.js|match\.json|\.ts$|examples|src\/cli\b/.test(path)));
+  if (process.platform !== "win32") {
+    rmSync(join(directory, "index.html"));
+    symlinkSync(".env", join(directory, "index.html"));
+    const rejected = stage();
+    assert.equal(rejected.status, 1);
+    assert(!rejected.stderr.includes("PRIVATE_VALUE"));
+  }
 }

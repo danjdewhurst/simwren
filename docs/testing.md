@@ -33,6 +33,10 @@ Run a single file with `node --test test/game.test.ts`. Put new test files direc
 
 Enable local [capture](capture.md#find-a-reported-turn) for two simultaneous Seed Dash matches. Open **Room options** during the first game and copy the reference. Reload one player, play a second move and take another reference. The room ID must stay the same. End both games. Check the saved file for each room and inspect both reported ticks in the first file. The [capture regression](../test/capture.test.ts) compares the recorded states with the actual player snapshots. Keep the files and references private.
 
+## Self-hosted alpha checks
+
+The [host and CLI tests](../test/deploy.test.ts) run without Docker. They check the option parser, resource limits, origin policy, health route, startup match and events. On Linux they verify that a private control socket can pause new rooms while a guest joins and a player reconnects. Run `npm run test:deploy` separately with a local Docker engine for both examples, a generated Last Light container, recovery after a dropped socket, port conflicts, a game that cannot initialize, room admission changes, redacted logs, graceful shutdown and restoration from the same image. See the [deployment guide](deploy.md) for prerequisites and the two-device acceptance check.
+
 ## Browser smoke test
 
 This check is manual today. Use `npm start` and the [example instructions](reference.md#try-seed-dash). Restart after edits.
@@ -71,11 +75,12 @@ The following checks used Linux and real sockets on one machine. The browser exe
 
 - A 105-minute Node 26 session completed 21 cycles of the room test. A separate Node 24 session completed 12 cycles with the resume confirmation handshake. The original player recovered the same locked card each time. All invitations and abandoned seats expired as expected. No rooms remained after shutdown.
 - Firefox 162 at 1280×720 and Chromium 156 at 390×844 with emulated touch played Tide Call for an hour through a local HTTPS proxy. The test blocked heartbeat replies, took one browser offline for 49 seconds, reloaded each player and broke both sockets together. It verified all five reveals and both scores after six seat recoveries.
+- A separate 40-minute game repeated those interruptions while the operator paused new rooms. A third client saw the pause notice. After the current room closed, the proxy switched to a second container from the same image. The players scored a turn there and another after the proxy returned to the original container.
 - Two Seed Dash matches used the local capture option. The browser exercise saved seven references across reloads and a disconnect. CLI inspection of the 14,262-step replay matched all seven live states. The other match crossed the 14,400-step limit, discarded its own capture and accepted another scoring move.
 
 ## Local package check
 
-The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
+The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
 
 ## Optional browser checks
 

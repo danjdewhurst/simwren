@@ -1,0 +1,299 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { get } from "node:http";
+import { once } from "node:events";
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import { startControl, control } from "../deploy/control.ts";
+import { settings } from "../deploy/config.ts";
+import { createArgs } from "../deploy/docker.ts";
+import { probe } from "../deploy/probe.ts";
+import { health, hostOptions } from "../deploy/runtime.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { game } from "../examples/seed-dash/game.ts";
+import { createAlphaHost } from "../deploy/serve.ts";
+import type { RoomEvent } from "../src/server/rooms.ts";
+import { listenHost } from "../src/server/listen.ts";
+import { peer } from "./room-peer.ts";
+
+function cli(args: string[], exit: number, command = "deploy") {
+  // A test must never start Docker even if validation regresses.
+  const result = spawnSync(process.execPath, ["examples/cli.ts", command, ...args, "--json"], {
+    env: { ...process.env, DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" },
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(result.status, exit, result.stderr);
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.ok, !exit);
+  if (exit) {
+    assert(result.stderr.includes(body.nextStep));
+    assert(!result.stderr.includes("secret"));
+    assert(!result.stdout.includes("secret"));
+  }
+  return body;
+}
+
+test("deploy checks arguments and fails closed without a local engine", () => {
+  assert.match(cli(["--help"], 0).help, /--image/);
+  for (const args of [
+    ["--game", "other"],
+    ["--port=-1"],
+    ["--port", "65536"],
+    ["--origin", "https://user:secret@example.invalid"],
+    ["--image", "untrusted:latest"],
+    ["--max-rooms", "0"],
+    ["--port", "4", "--port", "5"],
+  ])
+    assert.equal(cli(args, 2).code, "usage");
+  assert.equal(cli(["--game", "seed-dash"], 1).code, "docker");
+});
+
+test("the image and CLI share limits and deploy a read-only host on loopback", () => {
+  const config = settings();
+  assert.equal(config.game, "seed-dash");
+  assert.equal(config.maxRooms, 16);
+  assert.equal(config.origin, undefined);
+  for (const value of ["-1", "0", "65", "1.5", "0x10", "1e1", ""]) {
+    assert.throws(() => settings(undefined, value));
+  }
+  for (const origin of [
+    "http://game.invalid",
+    "https://game.invalid/",
+    "https://game.invalid?x",
+    "https://game.invalid#x",
+    "null",
+    "file:///tmp",
+  ]) {
+    assert.throws(() => settings(undefined, undefined, origin));
+  }
+  const args = createArgs({ ...config, port: 0 }, "image", "candidate", "file");
+  for (const flag of [
+    "--pull=never",
+    "--read-only",
+    "--cpus=1",
+    "--pids-limit=96",
+    "--cap-drop=ALL",
+    "--memory=256m",
+    "--security-opt=no-new-privileges=true",
+    "--log-opt=max-file=3",
+  ]) {
+    assert(args.includes(flag));
+  }
+  assert.equal(args[args.indexOf("--publish") + 1], "127.0.0.1::8080");
+  assert.equal(args.at(-1), "image");
+  assert(!args.some(s => s.includes("ORIGIN")));
+  const proxy = createArgs(
+    { ...settings("tide-call", "64", "https://game.invalid:9443"), port: 3210 },
+    "image",
+    "candidate",
+    "file",
+  );
+  assert(proxy.includes("127.0.0.1:3210:8080"));
+  assert(proxy.includes("SIMWREN_ORIGIN=https://game.invalid:9443"));
+  assert(proxy.includes("SIMWREN_GAME=tide-call"));
+});
+
+test("the alpha host enforces a configured proxy origin for both assets and the socket", {
+  timeout: 8000,
+}, async t => {
+  const host = "game.invalid:9443";
+  const origin = "https://" + host;
+  const events: RoomEvent[] = [];
+  const alpha = createAlphaHost(settings("tide-call", "1", origin), event => events.push(event));
+  const { port, close } = await listenHost(alpha, 0, "127.0.0.1");
+  t.after(close);
+  const base = "http://127.0.0.1:" + port;
+  const endpoint = "ws://127.0.0.1:" + port + "/play";
+  assert.deepEqual(await (await fetch(base + "/healthz")).json(), { ok: true });
+  assert.equal((await fetch(base + "/")).status, 403);
+  async function status(path: string, headers: Record<string, string>) {
+    const req = get(base + path, { headers, signal: t.signal });
+    const [response] = await once(req, "response");
+    response.resume();
+    return response.statusCode;
+  }
+  const headers = { Host: host };
+  assert.equal(await status("/", headers), 200);
+  assert.equal(await status("/client.js", { ...headers, Origin: origin }), 200);
+  assert.equal(await status("/client.js", { ...headers, Origin: "http://" + host }), 403);
+  assert.equal(await status("/", { "X-Forwarded-Host": host }), 403);
+  assert.equal(await status("/deploy/health.json", headers), 404);
+  for (const options of [
+    {},
+    { headers },
+    { headers, origin: "http://" + host },
+    { headers, origin: "https://other.invalid" },
+  ]) {
+    assert.equal(await peer(endpoint, { type: "create" }, options).closed, 1008);
+  }
+  assert.equal(events.length, 0);
+  const options = { headers, origin };
+  const creator = peer(endpoint, { type: "create" }, options);
+  const first = await creator.until(f => f.phase === "waiting");
+  const invite = creator.seat.invite;
+  assert(invite);
+  assert.equal(await peer(endpoint, { type: "create" }, options).closed, 4010);
+  const guest = peer(endpoint, { type: "join", invite }, options);
+  await guest.until(f => f.tick > 0);
+  creator.socket.terminate();
+  await guest.until(f => f.phase === "paused");
+  const back = peer(endpoint, { type: "resume", token: creator.seat.token }, options);
+  await back.until(f => f.phase === "playing");
+  assert(alpha.rooms.close(first.roomId));
+  assert.equal(await guest.closed, 4004);
+  assert.deepEqual(
+    events.map(e => e.type),
+    ["joined", "joined", "disconnected", "resumed", "closed"],
+  );
+  for (const event of events) {
+    assert.equal(event.roomId, first.roomId);
+    assert.deepEqual(
+      Object.keys(event).sort(),
+      [event.type === "closed" ? "code" : "slot", "roomId", "phase", "tick", "connected", "type"].sort(),
+    );
+  }
+  for (const secret of [invite, creator.seat.token, guest.seat.token, back.seat.token])
+    assert(!JSON.stringify(events).includes(secret));
+});
+
+test("a loopback deployment accepts a mapped port and refuses unrelated hosts", {
+  timeout: 6000,
+}, async t => {
+  const alpha = createAlphaHost(settings(), () => {});
+  const { port, close } = await listenHost(alpha, 0, "127.0.0.1");
+  t.after(close);
+  const base = "http://127.0.0.1:" + port;
+  const endpoint = "ws://127.0.0.1:" + port + "/play";
+  assert.match(await (await fetch(base + "/")).text(), /Seed Dash/);
+  assert.equal((await fetch(base + "/", { method: "POST" })).status, 403);
+  assert.equal((await fetch(base + "/", { headers: { Origin: "https://game.invalid" } })).status, 403);
+  assert.equal(await peer(endpoint, { type: "create" }, { headers: { Host: "other.invalid" } }).closed, 1008);
+  const creator = peer(endpoint, { type: "create" }, { origin: base });
+  await creator.until(f => f.phase === "waiting");
+  assert(creator.seat.invite);
+});
+
+test("startup checks each seat on a disposable host with the selected access policy", {
+  timeout: 15000,
+}, async () => {
+  for (const config of [settings(), settings("tide-call", "1", "https://game.invalid:7443")]) {
+    const events: RoomEvent[] = [];
+    const host = createAlphaHost(config, event => events.push(event));
+    await probe(host, config);
+    assert.equal(host.server.listening, false);
+    assert.deepEqual(host.rooms.list(), []);
+    assert.equal(events.filter(event => event.type === "joined").length, 2);
+    assert.equal(events.at(-1)?.type, "closed");
+  }
+});
+
+const probeFiles: Parameters<typeof createRoomHost>[1] = {
+  ...health,
+  "/": ["text/html", "examples/seed-dash/index.html"],
+  "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
+};
+
+test("startup rejects missing policies, assets, incorrect limits and broken game initialization", {
+  timeout: 15000,
+}, async () => {
+  const config = settings("seed-dash", "1");
+  const options = hostOptions(config, () => {});
+  const fail = (): never => {
+    throw new Error("private game detail");
+  };
+  const single = { ...game, slots: 1 };
+  await probe(createRoomHost(single, probeFiles, options), config);
+  for (const host of [
+    createRoomHost(game, probeFiles),
+    createRoomHost(game, health, options),
+    createRoomHost(single, probeFiles, { ...options, maxRooms: 2 }),
+    createRoomHost({ ...game, initial: fail }, probeFiles, options),
+    createRoomHost({ ...game, view: (state, slot) => (slot === 0 ? state : fail()) }, probeFiles, options),
+  ]) {
+    await assert.rejects(probe(host, config), /host policy|game asset|private match|room capacity/);
+    assert.equal(host.server.listening, false);
+    assert.deepEqual(host.rooms.list(), []);
+    assert.equal(host.sockets.clients.size, 0);
+  }
+});
+
+test("host requires a full deployment ID and an explicit action to change admission", () => {
+  assert.match(cli(["--help"], 0, "host").help, /status\|drain\|open/);
+  for (const args of [[], ["name"], ["a".repeat(12)], ["a".repeat(64), "--action", "delete"]]) {
+    assert.equal(cli(args, 2, "host").code, "usage");
+  }
+  assert.equal(cli(["a".repeat(64)], 1, "host").code, "host");
+});
+
+test("private control pauses only new rooms and reports aggregate counts", {
+  timeout: 8000,
+  skip: process.platform !== "linux",
+}, async t => {
+  const host = createAlphaHost(settings(), () => {});
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(close);
+  const endpoint = "ws://127.0.0.1:" + port + "/play";
+  const path = "\0simwren-test-" + randomUUID();
+  const changes: boolean[] = [];
+  const stop = await startControl(host.rooms, value => changes.push(value), path);
+  t.after(() => {
+    stop();
+  });
+  const status = async (action: Parameters<typeof control>[0] = "status") =>
+    JSON.parse(await control(action, path));
+  const empty = { draining: false, waiting: 0, playing: 0, paused: 0 };
+  assert.deepEqual(await status(), empty);
+  assert.equal((await fetch("http://127.0.0.1:" + port + "/drain", { method: "POST" })).status, 403);
+  assert.deepEqual(await status(), empty);
+  const a = peer(endpoint, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  assert.deepEqual(await status("drain"), { ...empty, draining: true, waiting: 1 });
+  assert.deepEqual(await status("drain"), await status());
+  assert.equal(await peer(endpoint, { type: "create" }).closed, 4011);
+  const b = peer(endpoint, { type: "join", invite });
+  await b.until(f => f.phase === "playing");
+  assert.deepEqual(await status(), { ...empty, draining: true, playing: 1 });
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  assert.deepEqual(await status(), { ...empty, draining: true, paused: 1 });
+  const back = peer(endpoint, { type: "resume", token: a.seat.token });
+  await back.until(f => f.phase === "playing");
+  assert(host.rooms.close(back.frame.roomId));
+  assert.deepEqual(await status(), { ...empty, draining: true });
+  assert.equal(await peer(endpoint, { type: "create" }).closed, 4011);
+  assert.deepEqual(await status("open"), empty);
+  assert.deepEqual(changes, [true, false]);
+  await peer(endpoint, { type: "create" }).until(f => f.phase === "waiting");
+});
+
+test("startup verifies all 64 slots and accepts a null private view", { timeout: 15_000 }, async () => {
+  const config = settings("seed-dash", "64", "https://game.invalid:7443");
+  const views = new Set<number>();
+  const joined = new Set<number>();
+  const host = createRoomHost(
+    {
+      slots: 64,
+      tickMs: 3000,
+      initial: () => 0,
+      step: state => state + 1,
+      accepts: (_): _ is never => false,
+      view: (state, slot) => {
+        views.add(slot);
+        return slot === 0 ? null : { state, slot };
+      },
+    },
+    probeFiles,
+    hostOptions(config, event => {
+      if (event.type === "joined") joined.add(event.slot);
+    }),
+  );
+  await probe(host, config);
+  assert.equal(host.rooms.capacity, 4096);
+  assert.equal(joined.size, 64);
+  assert.deepEqual(views, joined);
+  assert.equal(host.server.listening, false);
+  assert.deepEqual(host.rooms.list(), []);
+});

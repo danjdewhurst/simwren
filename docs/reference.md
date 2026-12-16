@@ -22,7 +22,7 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 ## Use the local SDK
 
-The SDK archive includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md) and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
+The SDK archive includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md), the [deployment guide](deploy.md) and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
 
 Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
 
@@ -62,6 +62,12 @@ Use a trusted game and a private project directory. The host reads the files onc
 Use `./node_modules/.bin/simwren rooms --port 0 --json` in a generated game. In this checkout, build first, then use `npm run --silent simwren -- rooms --game seed-dash --port 0 --json` or select `tide-call`. The CLI supplies the invitation screen, retains the current state on a disconnect and stops all rooms on exit. The ordinary `dev` command keeps one room that resets on roster changes.
 
 Use `createRoomHost(game, files, options)` or `attachRooms(server, game, options)` from `simwren/server`. The same entry exports `roomClientFiles()` for existing `connect` clients. See the [room guide](rooms.md) for options, limits, lifecycle, wire messages and a complete host example.
+
+### Self-host a game
+
+Use `./node_modules/.bin/simwren deploy --port 0 --json` in a trusted generated project to start a separate local Docker container. The [deployment guide](deploy.md) lists supported files, limits, verification and rollback. In the checkout, use `npm run --silent simwren -- deploy --game tide-call --json` or select `seed-dash`. The CLI reports a healthy instance and its local image ID. It never replaces an existing instance.
+
+Use `simwren host CONTAINER --json` with the full container ID to see room counts. Add `--action drain` to pause new rooms or `--action open` to accept new ones again. Invitations and seat recovery still work. Check [the update procedure](deploy.md#update-or-roll-back) before a traffic change.
 
 ### Browser UI
 

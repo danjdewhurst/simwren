@@ -1,0 +1,90 @@
+import { on } from "node:events";
+import { get } from "node:http";
+import { WebSocket } from "ws";
+import type { Admission } from "../src/room.ts";
+import type { createRoomHost } from "../src/server/host.ts";
+import { listenHost } from "../src/server/listen.ts";
+import type { Settings } from "./config.ts";
+
+function request(port: number, path: string, host: string, signal: AbortSignal) {
+  return new Promise<number | undefined>((resolve, reject) => {
+    const req = get({ host: "127.0.0.1", port, path, headers: { Host: host }, signal }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    req.on("error", reject);
+  });
+}
+
+/** Use a disposable listener so failed admission cannot expose a broken release. */
+export async function probe(host: ReturnType<typeof createRoomHost>, config: Settings) {
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  const signal = AbortSignal.timeout(10_000);
+  const origin = config.origin ?? "http://127.0.0.1:" + port;
+  const authority = new URL(origin).host;
+  const clients = new Set<WebSocket>();
+  try {
+    const denied = authority === "blocked.invalid" ? "other.invalid" : "blocked.invalid";
+    if ((await request(port, "/", denied, signal)) !== 403) throw new Error("Missing host policy.");
+    for (const path of ["/", "/client.js", "/healthz"]) {
+      if ((await request(port, path, authority, signal)) !== 200) throw new Error("Missing game asset.");
+    }
+
+    const slots = host.rooms.capacity / config.maxRooms;
+    if (!Number.isInteger(slots) || slots < 1 || slots > 64) throw new Error("Invalid room capacity.");
+    const taken = new Set<number>();
+    let roomId: string | undefined;
+    async function join(admission: Admission): Promise<void> {
+      const socket = new WebSocket("ws://127.0.0.1:" + port + "/play", {
+        headers: { Host: authority },
+        origin,
+      });
+      clients.add(socket);
+      socket.on("error", () => socket.terminate());
+      socket.once("open", () => socket.send(JSON.stringify(admission)));
+      let slot: number | undefined;
+      let invite: string | undefined;
+      for await (const [raw] of on(socket, "message", { signal, close: ["close"] })) {
+        const frame = JSON.parse(raw.toString());
+        if (slot === undefined) {
+          if (frame?.type !== "seat" || !Number.isSafeInteger(frame.slot)) break;
+          if (frame.slot < 0 || frame.slot >= slots || taken.has(frame.slot)) break;
+          taken.add(frame.slot);
+          if (admission.type === "create") {
+            roomId = frame.roomId;
+            if (slots > 1) {
+              if (typeof frame.invite !== "string" || !frame.invite) break;
+              invite = frame.invite;
+            }
+          }
+          if (!roomId || frame.roomId !== roomId) break;
+          slot = frame.slot;
+          socket.send(JSON.stringify({ type: "ready" }));
+          continue;
+        }
+        if (
+          frame?.type !== "snapshot" ||
+          frame.roomId !== roomId ||
+          frame.slot !== slot ||
+          !("state" in frame) ||
+          !Array.isArray(frame.connected) ||
+          frame.connected.length !== slots ||
+          frame.connected[frame.slot] !== true
+        )
+          break;
+        if (invite) {
+          const guest = { type: "join", invite } as const;
+          const guests = Array.from({ length: slots - 1 }, () => join(guest));
+          invite = undefined;
+          await Promise.all(guests);
+        }
+        if (frame.phase === "playing" && frame.connected.every(Boolean)) return;
+      }
+      throw new Error("A player could not start a private match.");
+    }
+    await join({ type: "create" });
+  } finally {
+    for (const socket of clients) socket.terminate();
+    await close();
+  }
+}

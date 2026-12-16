@@ -24,7 +24,7 @@ Use the [local CLI](docs/reference.md#local-cli) for playtest, replay and inspec
 | 2 · Complete | Build a second game | A different genre tests which parts of the engine are reusable. |
 | 3 · Speed target open | Create games from a brief | A fresh agent can use the public API and CLI without help. |
 | 4 · Local implementation | Run independent matches | Friends can join a private room and resume after a disconnect. |
-| 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
+| 5 · Local alpha | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
 ### 1. Reproduce a defect with the CLI
 
@@ -104,6 +104,10 @@ Add room creation, invite codes, server-owned player identity, expiring reconnec
 Package the browser assets and server in a container. Provide `simwren deploy`, configuration examples, health checks, bounded resource use, logs and rollback instructions. Start with trusted game code and invite-only sessions. Document what happens to active matches on restart.
 
 **Pass when** a fresh host can serve either example from the same deployment recipe. Two devices join by invite, finish a round and recover from a dropped connection. A failed update can roll back to a verified build.
+
+**Local evidence** from the [container check](test/deploy.ts) and [host tests](test/deploy.test.ts)
+
+The [checkout deploy command](docs/deploy.md) builds one restricted image for both examples. The installed command packages a generated game into its own image. The Docker test plays Last Light to completion from a fresh project. An occupied port or a failure to initialize a new game leaves the first game playable. Operators can pause new rooms while existing guests and returning players join. A fresh host from the saved image accepts new matches and rejects old credentials. Real devices, a production proxy and a separate host remain unverified.
 
 ## What comes later
 

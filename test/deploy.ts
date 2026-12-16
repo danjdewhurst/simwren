@@ -1,0 +1,224 @@
+// Optional Docker acceptance test. Run from a trusted checkout with a local engine.
+import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { promisify } from "node:util";
+import type { Field } from "../examples/seed-dash/game.ts";
+import type { View } from "../examples/tide-call/game.ts";
+import { peer } from "./room-peer.ts";
+
+const execute = promisify(execFile);
+const candidates = new Set<string>();
+async function docker(...args: string[]) {
+  return (await execute("docker", args, { timeout: 30_000 })).stdout.trim();
+}
+
+async function deploy(game: "seed-dash" | "tide-call" | "project", ...options: string[]) {
+  const { stdout } = await execute(
+    process.execPath,
+    game === "project"
+      ? ["node_modules/simwren/dist/src/cli/bin.js", "deploy", "--json", ...options]
+      : ["examples/cli.ts", "deploy", "--game", game, "--json", ...options],
+    { cwd: game === "project" ? project : process.cwd(), timeout: 480_000 },
+  );
+  const result = JSON.parse(stdout);
+  assert.match(result.container, /^[a-f0-9]{64}$/);
+  candidates.add(result.container);
+  assert(result.ok && result.ready);
+  assert.equal(result.game, game);
+  assert.match(result.image, /^sha256:[a-f0-9]{64}$/);
+  const inspect = JSON.parse(await docker("inspect", "--format", "{{json .HostConfig}}", result.container));
+  assert.equal(inspect.ReadonlyRootfs, true);
+  assert.equal(inspect.PortBindings["8080/tcp"][0].HostIp, "127.0.0.1");
+  assert.equal(inspect.Memory, 256 * 1024 * 1024);
+  assert.equal(
+    await docker("inspect", "--format", "{{.Config.User}} {{.State.Health.Status}}", result.container),
+    "node healthy",
+  );
+  const base = "http://127.0.0.1:" + result.port;
+  const signal = AbortSignal.timeout(5000);
+  const page = await fetch(base + "/", { signal });
+  assert.match(
+    await page.text(),
+    game === "project" ? /Last Light/ : game === "seed-dash" ? /Seed Dash/ : /Tide Call/,
+  );
+  for (const path of ["/.env", "/package.json", "/dist/deploy/serve.js", "/.simwren/traces/match.json"]) {
+    assert.equal((await fetch(base + path, { signal })).status, 404);
+  }
+  return {
+    image: String(result.image),
+    container: String(result.container),
+    port: Number(result.port),
+    url: "ws://127.0.0.1:" + result.port + "/play",
+  };
+}
+
+async function host(container: string, action?: string, projectGame = false) {
+  const { stdout } = await execute(
+    process.execPath,
+    [
+      projectGame ? "node_modules/simwren/dist/src/cli/bin.js" : "examples/cli.ts",
+      "host",
+      container,
+      ...(action ? ["--action", action] : []),
+      "--json",
+    ],
+    { cwd: projectGame ? project : process.cwd(), timeout: 30000 },
+  );
+  const result = JSON.parse(stdout);
+  assert.equal(result.container, container);
+  assert.equal(result.ok, true);
+  assert.equal(result.total, result.waiting + result.playing + result.paused);
+  return result;
+}
+
+async function pair<T>(url: string) {
+  const a = peer<T>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  const b = peer<T>(url, { type: "join", invite });
+  await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
+  return { a, b, invite };
+}
+
+const root = await mkdtemp(join(tmpdir(), "simwren deployment "));
+const project = join(root, "standalone");
+
+async function checkProject() {
+  await execute(process.execPath, ["dist/src/cli/bin.js", "create", project, "--json"]);
+  const npm = process.env.npm_execpath;
+  await execute(
+    npm ? process.execPath : "npm",
+    [
+      ...(npm ? [npm] : []),
+      "install",
+      "--offline",
+      "--no-save",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      resolve("node_modules/typescript"),
+      resolve("node_modules/@types/node"),
+    ],
+    { cwd: project, timeout: 30000 },
+  );
+  await writeFile(join(project, ".env"), "PRIVATE_VALUE=example");
+  const hosted = await deploy("project", "--max-rooms", "1");
+  const files = await docker("exec", hosted.container, "find", "/app/dist/live", "-type", "f");
+  assert.deepEqual(
+    files.split("\n").sort(),
+    ["client.js", "game.js", "index.html", "simwren.js"].map(name => "/app/dist/live/" + name),
+  );
+  const { a, b } = await pair<{
+    lights: number;
+    turn: number;
+    step: number;
+    match: string;
+    winner: number | null;
+  }>(hosted.url);
+  assert.equal(await peer(hosted.url, { type: "create" }).closed, 4010);
+  const match = a.frame.state.match;
+  assert.notEqual(match, "offline");
+  // The page compiles and serves, but a new match cannot start in this release.
+  const source = join(project, "game.ts");
+  const game = await readFile(source, "utf8");
+  const broken = game.replace(
+    /initial: .*?,\n/,
+    'initial: () => { throw new Error("private game detail"); },\n',
+  );
+  assert.notEqual(broken, game);
+  await writeFile(source, broken);
+  await assert.rejects(
+    deploy("project"),
+    (e: unknown) =>
+      e instanceof Error &&
+      "stdout" in e &&
+      JSON.parse(String(e.stdout)).code === "health" &&
+      !String(e.stdout).includes("private game detail"),
+  );
+  while (a.frame.state.winner === null) {
+    const { turn, step } = a.frame.state;
+    const player = turn === 0 ? a : b;
+    player.send({ match, step, take: 1 });
+    await Promise.all([a, b].map(p => p.until(f => f.state.step === step + 1)));
+  }
+  assert.equal(b.frame.state.winner, 0);
+  assert.equal(b.frame.state.lights, 0);
+  assert.equal((await host(hosted.container, "drain", true)).playing, 1);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  assert.equal(await b.closed, 4004);
+  assert.equal((await host(hosted.container, undefined, true)).total, 0);
+  assert.equal(await peer(hosted.url, { type: "create" }).closed, 4011);
+  assert.equal((await host(hosted.container, "open", true)).draining, false);
+  await pair(hosted.url);
+}
+
+try {
+  const tide = await deploy("tide-call", "--max-rooms", "2");
+  const { a, b, invite } = await pair<View>(tide.url);
+  assert.equal((await host(tide.container)).draining, false);
+  assert.equal((await host(tide.container, "drain")).draining, true);
+  assert.equal(await peer(tide.url, { type: "create" }).closed, 4011);
+  const left = a.frame.state.actions[0];
+  assert(left);
+  a.send(left);
+  await a.until(f => f.state.pending === left.card);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  assert.equal((await host(tide.container)).paused, 1);
+  const back = peer<View>(tide.url, { type: "resume", token: a.seat.token });
+  const after = await back.until(f => f.phase === "playing");
+  assert.equal(after.state.pending, left.card);
+  assert.equal(after.state.dealId, left.dealId);
+  await b.until(f => f.phase === "playing");
+
+  // A failed update on the occupied port must leave the original game playable.
+  await assert.rejects(
+    deploy("seed-dash", "--image", tide.image, "--port", String(tide.port)),
+    (e: unknown) => e instanceof Error && "stdout" in e && JSON.parse(String(e.stdout)).code === "start",
+  );
+  b.send(b.frame.state.actions[0]);
+  await back.until(f => f.state.last?.round === 1);
+  for (let round = 2; round <= 5; round++) {
+    await b.until(f => f.state.round === round);
+    back.send(back.frame.state.actions[0]);
+    b.send(b.frame.state.actions[0]);
+    await back.until(f => f.state.last?.round === round);
+  }
+  assert.notEqual(back.frame.state.winner, null);
+  assert.equal((await host(tide.container)).playing, 1);
+  const dash = await deploy("seed-dash", "--image", tide.image);
+  const players = await pair<Field>(dash.url);
+  players.a.send({ x: 6, y: 4 });
+  await players.b.until(f => f.state.birds[0]?.score === 1);
+  await docker("stop", "--time", "5", tide.container);
+  assert.equal(await back.closed, 1001);
+  assert.equal(await b.closed, 1001);
+  const logs = await docker("logs", tide.container);
+  for (const secret of [invite, a.seat.token, b.seat.token, back.seat.token, left.dealId])
+    assert(!logs.includes(secret));
+  assert(logs.includes('"type":"resumed"') && logs.includes('"type":"stopped"'));
+  // Restore the known image on the old port. Previous seats must be invalid.
+  const rollback = await deploy("tide-call", "--image", tide.image, "--port", String(tide.port));
+  assert.equal(rollback.image, tide.image);
+  assert.equal((await host(rollback.container)).draining, false);
+  assert.equal(await peer(rollback.url, { type: "resume", token: back.seat.token }).closed, 4003);
+  const fresh = await pair<View>(rollback.url);
+  assert.notEqual(fresh.a.frame.state.dealId, left.dealId);
+  players.b.send({ x: 0, y: 0 });
+  await players.a.until(f => f.state.birds[1]?.target.x === 0);
+  await checkProject();
+  console.log(
+    "Both examples, a standalone game, seat recovery, admission control, failed updates, shutdown and rollback passed.",
+  );
+} finally {
+  const cleaned = await Promise.allSettled(Array.from(candidates, id => docker("rm", "--force", id)));
+  await rm(root, { recursive: true, force: true });
+  assert(
+    cleaned.every(result => result.status === "fulfilled"),
+    "Check test containers for cleanup failures.",
+  );
+}

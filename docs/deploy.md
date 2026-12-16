@@ -1,0 +1,136 @@
+# Self-host a private game
+
+Use `deploy` to start a new local Docker container. The checkout builds one image for Seed Dash and Tide Call. The installed SDK can build a separate image for a [standalone game](#deploy-a-standalone-game). Each container runs one game with independent [private rooms](rooms.md). A new release gets a new container. You control which one receives traffic.
+
+This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. Keep the Docker socket private.
+
+## Start from a clean checkout
+
+Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.
+
+```sh
+npm ci
+npm run check
+npm run --silent simwren -- deploy --game tide-call --json
+```
+
+The CLI runs the local TypeScript compiler. Docker copies an [explicit list](../docker/Dockerfile.dockerignore) of emitted runtime files, assets, notices and the installed `ws` package. The image excludes the compiler, tests, source rules in TypeScript, captures and local configuration. The build executes no registry install inside Docker. It makes no registry push.
+
+Before the image opens its service port, a [startup check](../deploy/probe.ts) runs a temporary host inside the container. It checks the host restriction, page, client script and health route. It creates a match, fills all seats by invite and requires a live view for each player. It then closes this host and starts a fresh one with no test rooms or test events in the operational log. Game initialization and view code must tolerate the extra match. The check sends no game commands.
+
+The command returns after Docker reports a healthy container and the CLI reads `/healthz` through the mapped port. With `--json`, success produces one object with `ok`, `ready`, `game`, `port`, `maxRooms`, `image`, `container`, `name` and the optional `origin`. Save the result in a private release log. Keep the full image ID, configuration and container ID for each verified release. Image IDs identify images in the local engine. A label check cannot establish the provenance of an untrusted image.
+
+| Flag | Default | Purpose |
+| --- | --- | --- |
+| `--game` | `seed-dash` | Select `seed-dash` or `tide-call` |
+| `--port` | 0 | Use an available host port or choose one from 1 to 65535 |
+| `--max-rooms` | 16 | Limit waiting, active and paused matches together to 1–64 |
+| `--origin` | local only | Require one canonical HTTPS origin behind a trusted proxy, for example `https://games.example.org`. Omit the trailing slash. |
+| `--image` | build | Start a previously verified local image by its full `sha256:` ID. This skips compilation and the image build. |
+
+## Deploy a standalone game
+
+Use the locally installed command from a project you created with `simwren create`. Keep the SDK installation at its original path. The project command uses the current game and rejects `--game`. The other flags work as above. The result has `"game":"project"`. A project image and an example image have different labels. The CLI rejects an image from the wrong family.
+
+```sh
+npm run --silent check
+./node_modules/.bin/simwren deploy --port 0 --max-rooms 4 --json
+```
+
+This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and exactly four game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. Only the page, client and public SDK assets reach the browser. The stage rejects symbolic links in place of those four files. Keep private data out of every image input and out of game logs.
+
+The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules. Use Node built-ins and the SDK. The image has no bundler, extra project modules, arbitrary dependencies, data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
+
+Export the result of `defineProject` from `simwren.ts`. If you override its host factory, forward both arguments to preserve the origin policy, limits and event log.
+
+```ts
+createRoomHost: (files, options) => createRoomHost(live, files, options)
+```
+
+To restore the project from a saved local image, run `./node_modules/.bin/simwren deploy --image "$VERIFIED_IMAGE" --port 0 --json`. This reads no new game sources. Verify the game identity from your release log before routing players. The CLI checks the image family only.
+
+## Verify a candidate
+
+Substitute the IDs from the readiness object for the shell variables below. The port binding must show IPv4 loopback. From the same machine, open the root page on that port. With `--origin`, use the configured proxy.
+
+```sh
+docker inspect --format '{{.State.Health.Status}}' "$CONTAINER"
+docker port "$CONTAINER" 8080/tcp
+docker logs --tail 30 "$CONTAINER"
+```
+
+1. Check the selected game in two independent browser sessions. Create a room and use its code in the other session. Check a scored turn on both screens.
+2. In Tide Call, choose a card. Wait until the game marks it locked. Reload that same tab. Check that its hand, choice and score survive. The other player must see the choice only after the reveal.
+3. End the match. Check the `closed` event for that room. Record the image ID and configuration as verified.
+4. To run the other game alongside it, use the same image with another free port.
+
+```sh
+npm run --silent simwren -- deploy --game seed-dash --image "$IMAGE" --port 0 --json
+```
+
+Use `npm run test:deploy` for the [automated Docker check](../test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
+
+## Private proxy configuration
+
+Keep the container's port on loopback. Run a trusted TLS reverse proxy on the same host and restrict access to your players. Choose a separate origin for each live game. Start the container with the exact external origin.
+
+```sh
+npm run --silent simwren -- deploy --game tide-call --origin https://games.example.org --max-rooms 8 --json
+```
+
+Forward the root page and its assets. Forward WebSocket upgrades on `/play`. Preserve the external Host header, including any non-default port, and the browser's Origin. The host ignores forwarded-host headers. Configure an idle timeout longer than the 15-second heartbeat. Disable caching across releases. Avoid access logs that include credentials or request bodies. The game host itself speaks plain HTTP inside the local boundary.
+
+For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 inside the container. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](../deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
+
+## Limits and logs
+
+The image runs as the Node user. The CLI sets a read-only filesystem, drops capabilities, disables privilege escalation and caps the container at one CPU, 256 MiB of memory and 96 processes or threads. It rotates local logs at 4 MiB per file with three files. The server also limits connections, rooms, pending admissions and frame sizes. These limits do not protect a public service against abuse. Provide access control and traffic limits at the proxy.
+
+After startup, the health endpoint returns `{"ok":true}` when the HTTP server can serve its preloaded assets. It does not measure room capacity or simulate a match. Use the two-player check before a release. The server writes one JSON object per lifecycle event. An `admission` event reports a change to the `draining` flag. `ready` reports the game and limit. `joined`, `disconnected`, `resumed` and `closed` include a room ID, phase, tick and connected slots. An admission or disconnect includes the slot. A close includes its code. `stopped` marks orderly shutdown. Logs exclude commands, views, invite codes and reconnect tokens. Treat room IDs and activity times as private operational data.
+
+## Update or roll back
+
+1. Keep the current instance live. Start and verify a candidate on a free port with the same game and origin. A failed start or health check triggers cleanup of the new container only.
+2. Pause new rooms on the old instance. Replace `$CURRENT` with the full container ID from the old release. In a standalone game, replace `npm run --silent simwren --` with `./node_modules/.bin/simwren`.
+
+```sh
+npm run --silent simwren -- host "$CURRENT" --action drain --json
+npm run --silent simwren -- host "$CURRENT" --json
+```
+
+The second command defaults to `--action status`. Both commands return `ok`, `container`, `draining`, `waiting`, `playing`, `paused` and `total`. The counts refer to rooms. No player details or room IDs appear. Repeating `drain` leaves the host in the same mode. A host in this mode stays healthy, serves assets and rejects new rooms. Existing invites and reconnects still work. Players can finish their games. Ask them to use **End match** when they finish. A final score alone leaves a room open for a rematch.
+
+3. Keep the proxy on the old instance until `draining` is true and `total` is zero. A paused room still holds seats. An open match has no forced end time. Once the host is empty, switch the proxy to the verified candidate. There is no automatic traffic switch or migration.
+4. To cancel the change or return to the old host, reopen that host and confirm its status before routing players back. If the candidate already has players, let them finish first. If the old container stopped, restore the saved image on a free port with the same settings.
+
+```sh
+npm run --silent simwren -- host "$CURRENT" --action open --json
+npm run --silent simwren -- deploy --game tide-call --image "$VERIFIED_IMAGE" --port 0 --json
+```
+
+5. After verification, stop and remove only the retired container. Retain the known-good image until the next release passes verification.
+
+```sh
+docker stop --time 5 "$RETIRED_CONTAINER"
+docker rm "$RETIRED_CONTAINER"
+```
+
+The `host` command uses the local Docker engine and a private socket inside the selected Linux container. The game listener has no management route. Keep each container in its own network namespace. The command requires a container from this CLI with support for admission control. A restart resets the mode to open. If a command fails, check status before any traffic change.
+
+All matches, invites and seat tokens live in memory. A restart, replacement or rollback to a new process loses them. A player with an expired seat must join a new room. The supplied container hosts disable game capture. Recovering the same image restores the code and assets only.
+
+## Failures
+
+Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid arguments exit 2. Operational failures exit 1. With `--json`, read `code`, `reason` and `nextStep`. Diagnostics go to stderr.
+
+| Code | Check |
+| --- | --- |
+| `usage` | Game name, port, room limit, HTTPS origin and full image ID |
+| `docker` | Local Unix socket, Docker access and default builder |
+| `build` | Project compiler diagnostics or missing files. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
+| `image` | Local image ID and private host label |
+| `start` | Port conflict, container limits and available resources |
+| `health` | Game initialization, player views, host options, assets, container status, port mapping and health endpoint |
+| `host` | Local Docker engine, full container ID, host status and support for admission control |
+
+A failed cleanup reports the candidate ID in the next step. Inspect that container before removing it. A forced process kill can leave a candidate behind. Review containers with `docker ps -a --filter label=org.simwren.private-host` and match their IDs to your release log.
