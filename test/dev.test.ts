@@ -159,7 +159,7 @@ test("check and dev refuse stale builds and keep compiler output off stdout", t 
   assert.equal(run(["check", "--port=0"], 2).result.code, "usage");
 });
 
-test("dev serves three assets and a private room and releases its port on shutdown", {
+test("dev serves four assets and a private room and releases its port on shutdown", {
   timeout: 30000,
 }, async t => {
   const { cwd, file, bin, run, write } = fixture(t);
@@ -196,11 +196,14 @@ test("dev serves three assets and a private room and releases its port on shutdo
     const scripts = readFileSync(file("dist/client.js"), "utf8");
     assert.match(scripts, /from "simwren\/client"/);
     const connection = readFileSync(file("node_modules/simwren/dist/src/client/connection.js"), "utf8");
+    const ui = readFileSync(file("node_modules/simwren/dist/src/client/ui.js"), "utf8");
+    assert.doesNotMatch(ui, /node:|^import /m);
     assert.doesNotMatch(connection, /node:|^import /m);
     for (const [path, type, body] of [
       ["/", "text/html", html],
       ["/client.js", "text/javascript", scripts],
       ["/simwren-client.js", "text/javascript", connection],
+      ["/simwren-ui.js", "text/javascript", ui],
     ] as const) {
       const response = await fetch("http://" + host + path, options);
       assert.equal(response.status, 200);
@@ -214,6 +217,8 @@ test("dev serves three assets and a private room and releases its port on shutdo
       "/simwren.ts",
       "/client.ts",
       "/client.js?x",
+      "/simwren-ui.js?x",
+      "/src/client/ui.js",
       "/package.json",
       "/.simwren/traces/match.json",
     ]) {

@@ -2,7 +2,7 @@
 
 [Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use Node.js 24 or later and npm.
 
-[Examples](#try-seed-dash) · [SDK](#use-the-local-sdk) · [Starter](#create-a-standalone-game) · [Project setup](#run-a-trusted-game-project) · [Agent workflow](#agent-workflow) · [CLI](#local-cli) · [Source map](#structure) · [Scope](#scope)
+[Examples](#try-seed-dash) · [SDK](#use-the-local-sdk) · [Browser UI](#browser-ui) · [Starter](#create-a-standalone-game) · [Project setup](#run-a-trusted-game-project) · [Agent workflow](#agent-workflow) · [CLI](#local-cli) · [Source map](#structure) · [Scope](#scope)
 
 ## Try Seed Dash
 
@@ -41,6 +41,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
+| `simwren/ui` | Display scores, bind buttons and shortcuts, and draw a canvas. Each helper works independently. |
 
 ```ts
 import { createHost } from "simwren/server";
@@ -54,6 +55,52 @@ server.listen(3177, "127.0.0.1");
 ```
 
 Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](../test/consumer/main.ts) for bot, replay and private view examples.
+
+### Browser UI
+
+Both starter import maps include `simwren/ui`. The responsive layout uses all three helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
+
+This example expects a canvas, a score container, a status paragraph and a button with ID `boost`. The server supplies each player's scores, turn and result. Keep command validation in the game rules.
+
+```ts
+import { connect } from "simwren/client";
+import { bindControls, canvas2d, scoreboard, type MatchDisplay } from "simwren/ui";
+
+const show = scoreboard(document.querySelector<HTMLElement>("#scores")!,
+  document.querySelector<HTMLElement>("#status")!, ["Coral", "Sky"]);
+const boost = document.querySelector<HTMLButtonElement>("#boost")!;
+const art = canvas2d(document.querySelector("canvas")!);
+boost.disabled = true;
+const room = connect<MatchDisplay & { fuel: number }, { boost: true }>(snapshot => {
+  const { state, connected, slot } = snapshot;
+  show(snapshot, state);
+  boost.disabled = !connected.every(Boolean) || state.winner != null || state.turn !== slot;
+  art.clear();
+  art.bar({ x: 8, y: 8, width: 100, height: 12 }, state.fuel / 100, "gold", "navy");
+}, () => {
+  boost.disabled = true;
+});
+const unbind = bindControls([{ button: boost, key: "b", run: () => room.send({ boost: true }) }]);
+```
+
+**Scores.** Create `scoreboard(root, status, names?)` once with two separate elements. Call its return value with a snapshot and a `MatchDisplay`. Supply one numeric score per slot in absolute order. Names default to Player 1, Player 2 and so on. The helper creates a `.player[data-slot]` row with a name span and a score in `strong`. It marks the local name with “(you)” and writes all labels as text. It reuses the rows until the slot count changes.
+
+The live status shows a wait if a slot is vacant. Otherwise it shows the result, turn or active play, in that order. `winner` accepts a zero-based slot, `"all"` for a shared win or `"draw"`. Omit `winner` or use `null` during play. Omit `turn` or use `null` for simultaneous play. An optional `message` overrides automatic status text. Invalid slots and mismatched list lengths throw `RangeError`.
+
+**Controls.** Each `Control` supplies a native `button`, a `run` callback and an optional exact `KeyboardEvent.key`. Use distinct buttons from one document and unique shortcuts per call. Invalid bindings throw before registration. Keep Enter, Space and Tab for native keyboard use. Shortcuts ignore repeats, modifier keys, composition, editable fields and unavailable buttons. The helper sets `aria-keyshortcuts`. Call `unbind()` when you remove the controls to detach the listeners and restore prior shortcut labels.
+
+**Canvas.** `canvas2d(canvas)` requires a 2D context. Coordinates use the canvas bitmap size before CSS scaling. Use `art.ctx` for custom work. The helpers preserve drawing styles and the current path. Supply a text equivalent alongside visual information.
+
+| Method | Effect |
+| --- | --- |
+| `clear()` | Clear the canvas rectangle under the current transform and clip. |
+| `rect(x, y, width, height, color)`, `circle(x, y, radius, color)` | Fill a rectangle from its top left or a circle about its center. |
+| `text(value, x, y, font, color)` | Center a string at the point with a canvas font such as `"24px system-ui"`. |
+| `grid(columns, rows, draw)` | Visit each cell in row order with zero-based `column`, `row` and its box. Both counts must be positive safe integers. |
+| `bar(box, fraction, color, track)` | Fill from left to right. Clamp a finite fraction to 0–1. |
+| `sprite(image, box, source?)` | Scale a loaded image or canvas into the destination. Use an optional source box for a sprite sheet. |
+
+A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite fractions throw `RangeError`. The helpers never fetch assets or send commands on their own.
 
 ### Create a standalone game
 

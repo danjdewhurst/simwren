@@ -34,7 +34,8 @@
     .player:last-child::before { background: #93f8be; }
     .player strong { margin-left: auto; font-size: 1.3em; }
     .player:last-child strong { margin: 0 auto 0 0; }
-    #scores > span { color: var(--muted); }
+    #scores::before { content: "Score"; order: 1; color: var(--muted); }
+    .player:last-child { order: 2; }
     #board {
       background: #201d43;
       border: 2px solid #aa88ff;
@@ -80,18 +81,14 @@
       .player::before { display: none; }
     }
   </style>
-  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js","simwren/ui":"/simwren-ui.js"}}</script>
   <script type="module" src="/client.js"></script>
 </head>
 <body>
   <main>
     <h1>Last Light</h1>
     <p id="rules">Take 1 or 2 lights. Take the last to win.</p>
-    <div id="scores" role="group" aria-label="Match score">
-      <div class="player"><span id="first">Player 1</span> <strong id="score1">0</strong></div>
-      <span>Score</span>
-      <div class="player"><span id="second">Player 2</span> <strong id="score2">0</strong></div>
-    </div>
+    <div id="scores" role="group" aria-label="Match score"></div>
     <div id="board">
       <div id="scene">
         <canvas width="1440" height="360" aria-hidden="true"></canvas>
@@ -101,8 +98,8 @@
     </div>
     <p id="status" role="status">Joining…</p>
     <div id="controls">
-      <button id="one" aria-keyshortcuts="1" disabled>Take 1</button>
-      <button id="two" aria-keyshortcuts="2" disabled>Take 2</button>
+      <button id="one" disabled>Take 1</button>
+      <button id="two" disabled>Take 2</button>
     </div>
   </main>
 </body>

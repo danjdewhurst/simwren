@@ -49,6 +49,10 @@
       "types": "./dist/src/client/connection.d.ts",
       "import": "./dist/src/client/connection.js"
     },
+    "./ui": {
+      "types": "./dist/src/client/ui.d.ts",
+      "import": "./dist/src/client/ui.js"
+    },
     "./project": {
       "types": "./dist/src/project.d.ts",
       "import": "./dist/src/project.js"
@@ -68,6 +72,8 @@
     "dist/src/server/index.d.ts",
     "dist/src/client/connection.js",
     "dist/src/client/connection.d.ts",
+    "dist/src/client/ui.js",
+    "dist/src/client/ui.d.ts",
     "dist/src/testing/index.js",
     "dist/src/testing/index.d.ts",
     "dist/src/testing/replay.js",
