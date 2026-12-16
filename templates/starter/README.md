@@ -4,7 +4,7 @@ The starter includes Simwren’s MIT licence in `SIMWREN-NOTICE`. Keep that noti
 
 Two players take turns. Press 1 or 2 or tap a button to take that many lights. Take the last light to win. Either player can start a new match.
 
-Use Node.js 24 or 26 and npm. `simwren create` links the game to the SDK copy that you ran, except for a copy from the npm registry. A registry copy gives an npm version range for `simwren` in `package.json`. A git install gives its git spec. A checkout, a local archive, a local directory or a global install from one of them gives a `file:` path to that copy. Keep that path valid. If the SDK moves, update the path and reinstall. The installed SDK's `docs/release.md` describes upgrades.
+Use Node.js 24 or 26 and npm. `simwren create` links the game to the SDK copy that you ran, except for a copy from the npm registry. A registry copy gives an npm version range for `simwren` in `package.json`. A global npm install also gives the range, because npm keeps no record of its source. A git install gives its git spec. A checkout, a local directory or a local archive that npm recorded in a project gives a `file:` path to that copy. Keep that path valid. If the SDK moves, update the path and reinstall. The installed SDK's `docs/release.md` describes upgrades.
 
 ```sh
 npm install

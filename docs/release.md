@@ -20,7 +20,7 @@ These changes are breaking:
 
 - **Public exports.** Removing or renaming an entry point in `package.json` `exports`, an exported name, a type parameter or a required option. A narrower parameter type, a wider return type or a changed default also counts. Deep imports such as `simwren/dist/src/game.js` are not public and the package blocks them.
 - **CLI.** Removing or renaming a command or flag, a different exit code, or a changed or removed field in `--json` output. New commands, new optional flags and new JSON fields are compatible.
-- **Wire format.** Any change to a room message, including a new field. Clients reject a `snapshot` or `seat` message with a field that they do not know, and hosts accept only the exact admission shapes. A changed close code is also breaking. See the [room guide](rooms.md#wire-messages).
+- **Wire format.** Any change to a room message, including a new field. The `simwren/rooms` client rejects a `seat` or frame message with a field that it does not know, and hosts accept only the exact admission shapes. A changed close code is also breaking. See the [room guide](rooms.md#wire-messages).
 - **Trace and save formats.** A new `version` of the trace or save file, or a read that rejects a file that the previous version accepted.
 - **Project files.** A change to the shape of `simwren.ts` that the CLI loads, or to the `assets.json` format, that makes a valid project fail or behave differently.
 - **Deterministic results.** A change to `simulate`, `simwren/physics`, `simwren/level` or replay that gives a different state for the same rules and inputs. A recorded trace would then fail to replay.

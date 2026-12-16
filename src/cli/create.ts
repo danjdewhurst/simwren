@@ -18,9 +18,10 @@ import type { Command } from "./cli.ts";
 
 /**
  * Choose the starter's SDK dependency for the SDK copy at the real path `sdk`. A registry install gives the
- * compatible npm range. A git install gives its git spec. Any other copy, such as a checkout, a local directory,
- * a tarball or a global install that npm did not record, gives a file: link to that copy. A copy inside the npx
- * cache that did not come from a registry or git fails, because npm can remove that cache at any time.
+ * compatible npm range. A git install gives its git spec. A NAME folder directly in a node_modules folder without
+ * an npm install record, such as a global npm install or a Yarn install, counts as a registry install. Any other
+ * copy, such as a checkout, a local directory or a recorded tarball install, gives a file: link to that copy. A
+ * copy inside the npx cache that did not come from a registry or git fails, because npm can remove that cache.
  */
 export function sdkDependency(
   sdk: string,
@@ -32,11 +33,12 @@ export function sdkDependency(
   const first = parts.indexOf("node_modules");
   // npm records each installed package's source in the hidden lockfile of the top-level node_modules.
   let resolved: unknown;
+  let recorded = false;
   if (first >= 1) {
     try {
-      const lock = JSON.parse(
-        readFileSync(join(parts.slice(0, first + 1).join(sep), ".package-lock.json"), "utf8"),
-      );
+      const text = readFileSync(join(parts.slice(0, first + 1).join(sep), ".package-lock.json"), "utf8");
+      recorded = true;
+      const lock = JSON.parse(text);
       resolved = lock?.packages?.[parts.slice(first).join("/")]?.resolved;
     } catch {
       // Another package manager, an older npm or a global install wrote this installation.
@@ -55,6 +57,18 @@ export function sdkDependency(
     const store = Math.max(parts.lastIndexOf(".pnpm"), parts.lastIndexOf(".bun"));
     const folder = store >= 0 ? parts[store + 1] : undefined;
     if (folder === `${name}@${version}` || folder?.startsWith(`${name}@${version}_`))
+      return { ok: true, dependency: range };
+    // npm writes no record for a global install, and Yarn Classic writes none at all. Most such copies come from
+    // the registry, and a file: link to a global copy breaks when the Node.js version or the global SDK changes.
+    // npm links a global install of a local directory, so its real path is not in node_modules. npx always
+    // records its copies, so an unrecorded npx copy falls through to the error below.
+    if (
+      !recorded &&
+      store < 0 &&
+      !parts.includes("_npx") &&
+      parts.at(-2) === "node_modules" &&
+      parts.at(-1) === name
+    )
       return { ok: true, dependency: range };
   }
   if (parts.includes("_npx")) {
