@@ -1,0 +1,318 @@
+// Levels are immutable data. Game state refers to a level by ID and holds only entities.
+// Nothing here reads files, clocks or browser APIs, so rules, bots and replay can call it.
+
+export const levelFormat = "simwren-level";
+export const levelVersion = 1;
+
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
+
+/** A legend entry. Solid tiles block movement in games that ask `solid()`. */
+export interface Tile {
+  readonly name: string;
+  readonly solid?: boolean;
+}
+
+/** A spawn point in level coordinates: zero-based column `x` and row `y`. */
+export interface Spawn {
+  readonly id: string;
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly data?: JsonValue;
+}
+
+export interface Level {
+  readonly format: typeof levelFormat;
+  readonly version: typeof levelVersion;
+  readonly id: string;
+  /** Rows from top to bottom. Each character is a legend key. All rows have the same length. */
+  readonly tiles: readonly string[];
+  readonly legend: Readonly<Record<string, Tile>>;
+  readonly spawns: readonly Spawn[];
+}
+
+/** An entity in game state. Its ID never changes while it exists. */
+export interface Entity {
+  readonly id: string;
+  readonly kind: string;
+  readonly x: number;
+  readonly y: number;
+  readonly data?: JsonValue;
+}
+
+/** The part of game state that the level helpers own. Games add their own fields beside it. */
+export interface World<E extends Entity = Entity> {
+  readonly level: string;
+  readonly entities: readonly E[];
+  /** The next number for `addEntity`. It only increases, so IDs never repeat within a match. */
+  readonly serial: number;
+}
+
+export type LevelErrorCode = "format" | "version" | "tile" | "bounds" | "duplicate" | "level";
+
+/** A typed failure with a JSON path into the rejected data. */
+export class LevelError extends Error {
+  readonly code: LevelErrorCode;
+  readonly path: string;
+  /** The message without the path. */
+  readonly detail: string;
+  constructor(code: LevelErrorCode, path: string, detail: string) {
+    super(`${detail} at ${path}`);
+    this.name = "LevelError";
+    this.code = code;
+    this.path = path;
+    this.detail = detail;
+  }
+}
+
+const idPattern = /^[A-Za-z0-9_-]{1,64}$/;
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isJson(value: unknown, depth = 0): value is JsonValue {
+  if (depth > 32) return false;
+  if (value === null || typeof value === "boolean" || typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(item => isJson(item, depth + 1));
+  if (!record(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
+  return Object.values(value).every(item => isJson(item, depth + 1));
+}
+
+function freeze<T>(value: T): T {
+  if (typeof value === "object" && value !== null) {
+    for (const item of Object.values(value)) freeze(item);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function checkId(value: unknown, path: string): string {
+  if (typeof value !== "string" || !idPattern.test(value)) {
+    throw new LevelError("format", path, "Expected 1–64 ASCII letters, digits, underscores or hyphens");
+  }
+  return value;
+}
+
+function inBounds(level: Level, x: unknown, y: unknown): boolean {
+  const width = level.tiles[0]?.length ?? 0;
+  return (
+    Number.isSafeInteger(x) &&
+    Number.isSafeInteger(y) &&
+    (x as number) >= 0 &&
+    (y as number) >= 0 &&
+    (x as number) < width &&
+    (y as number) < level.tiles.length
+  );
+}
+
+/**
+ * Validate level data, usually parsed JSON, and return a frozen copy.
+ * Throws `LevelError` with the path of the first problem. The input stays unchanged.
+ */
+export function parseLevel(value: unknown): Level {
+  if (!record(value)) throw new LevelError("format", "$", "Expected a level object");
+  if (value.format !== levelFormat) {
+    throw new LevelError("format", "$.format", `Expected "${levelFormat}"`);
+  }
+  if (value.version !== levelVersion) {
+    throw new LevelError("version", "$.version", `Unsupported level version; expected ${levelVersion}`);
+  }
+  const id = checkId(value.id, "$.id");
+
+  const legend: Record<string, Tile> = {};
+  if (!record(value.legend)) throw new LevelError("format", "$.legend", "Expected an object");
+  for (const [key, tile] of Object.entries(value.legend)) {
+    const path = `$.legend[${JSON.stringify(key)}]`;
+    if (!/^[ -~]$/.test(key)) throw new LevelError("format", path, "Expected one printable ASCII character");
+    if (!record(tile) || typeof tile.name !== "string" || tile.name === "") {
+      throw new LevelError("format", path, "Expected a tile with a name");
+    }
+    if (tile.solid !== undefined && typeof tile.solid !== "boolean") {
+      throw new LevelError("format", `${path}.solid`, "Expected a boolean");
+    }
+    legend[key] = tile.solid === undefined ? { name: tile.name } : { name: tile.name, solid: tile.solid };
+  }
+
+  const rows = value.tiles;
+  if (!Array.isArray(rows) || rows.length === 0 || rows.length > 1024) {
+    throw new LevelError("format", "$.tiles", "Expected 1–1024 rows");
+  }
+  const tiles: string[] = [];
+  let width = -1;
+  rows.forEach((row, y) => {
+    if (typeof row !== "string") throw new LevelError("format", `$.tiles[${y}]`, "Expected a string");
+    if (width < 0) width = row.length;
+    if (row.length === 0 || row.length > 1024 || row.length !== width) {
+      throw new LevelError("format", `$.tiles[${y}]`, `Expected ${width > 0 ? width : "1–1024"} tiles`);
+    }
+    // Legend keys are single ASCII characters, so any other code unit is an unknown tile.
+    for (let x = 0; x < row.length; x++) {
+      if (!Object.hasOwn(legend, row[x] as string)) {
+        throw new LevelError("tile", `$.tiles[${y}][${x}]`, `Unknown tile ${JSON.stringify(row[x])}`);
+      }
+    }
+    tiles.push(row);
+  });
+
+  if (!Array.isArray(value.spawns)) throw new LevelError("format", "$.spawns", "Expected an array");
+  const seen = new Set<string>();
+  const level: Level = { format: levelFormat, version: levelVersion, id, tiles, legend, spawns: [] };
+  const spawns: Spawn[] = value.spawns.map((spawn: unknown, index) => {
+    const path = `$.spawns[${index}]`;
+    if (!record(spawn)) throw new LevelError("format", path, "Expected a spawn object");
+    const spawnId = checkId(spawn.id, `${path}.id`);
+    if (seen.has(spawnId)) throw new LevelError("duplicate", `${path}.id`, `Duplicate spawn ID ${spawnId}`);
+    seen.add(spawnId);
+    if (typeof spawn.kind !== "string" || spawn.kind === "") {
+      throw new LevelError("format", `${path}.kind`, "Expected a nonempty string");
+    }
+    if (!inBounds(level, spawn.x, spawn.y)) {
+      throw new LevelError("bounds", path, `Spawn ${spawnId} lies outside the tilemap`);
+    }
+    if (spawn.data !== undefined && !isJson(spawn.data)) {
+      throw new LevelError("format", `${path}.data`, "Expected JSON data");
+    }
+    const { kind, x, y } = spawn as { kind: string; x: number; y: number };
+    return spawn.data === undefined
+      ? { id: spawnId, kind, x, y }
+      : { id: spawnId, kind, x, y, data: structuredClone(spawn.data) };
+  });
+  return freeze({ ...level, spawns });
+}
+
+/** Validate several levels and index them by ID. Duplicate level IDs fail. */
+export function parseLevels(values: readonly unknown[]): ReadonlyMap<string, Level> {
+  const levels = new Map<string, Level>();
+  values.forEach((value, index) => {
+    let level: Level;
+    try {
+      level = parseLevel(value);
+    } catch (error) {
+      if (error instanceof LevelError) {
+        throw new LevelError(error.code, `$[${index}]${error.path.slice(1)}`, error.detail);
+      }
+      throw error;
+    }
+    if (levels.has(level.id)) {
+      throw new LevelError("duplicate", `$[${index}].id`, `Duplicate level ID ${level.id}`);
+    }
+    levels.set(level.id, level);
+  });
+  return levels;
+}
+
+/** The tile at a column and row, or null outside the map. */
+export function tileAt(level: Level, x: number, y: number): Tile | null {
+  if (!inBounds(level, x, y)) return null;
+  return level.legend[(level.tiles[y] as string)[x] as string] ?? null;
+}
+
+/** True for solid tiles and for every position outside the map. */
+export function solid(level: Level, x: number, y: number): boolean {
+  const tile = tileAt(level, x, y);
+  return tile === null || tile.solid === true;
+}
+
+/** The stable ID of an entity created from a spawn: `levelId/spawnId`. */
+export function spawnedId(level: Level, spawn: Spawn): string {
+  return `${level.id}/${spawn.id}`;
+}
+
+function sameIds(entities: readonly Entity[], path: string) {
+  const ids = new Set<string>();
+  entities.forEach((entity, index) => {
+    if (ids.has(entity.id)) {
+      throw new LevelError("duplicate", `${path}[${index}].id`, `Duplicate entity ID ${entity.id}`);
+    }
+    ids.add(entity.id);
+  });
+}
+
+export interface EnterOptions<E extends Entity> {
+  /** Entities that survive the transition with their IDs and data. The caller sets their positions. */
+  readonly carry?: readonly E[];
+  /** Spawn kinds to leave out, for example players that `carry` already supplies. */
+  readonly skipKinds?: readonly string[];
+  /** Entity IDs that must not reappear, for example collected items. */
+  readonly removed?: readonly string[];
+}
+
+/**
+ * Build the world for `target`: carried entities first, then the level's spawns in file order.
+ * Returns a fresh world. Throws `LevelError` without a partial result for an unknown level,
+ * a duplicate entity ID or a carried entity outside the map or on a solid tile.
+ */
+export function enterLevel<E extends Entity>(
+  levels: ReadonlyMap<string, Level>,
+  target: string,
+  serial: number,
+  options: EnterOptions<E> = {},
+): World<E | Entity> {
+  const level = levels.get(target);
+  if (!level) throw new LevelError("level", "$.level", `Unknown level ${JSON.stringify(target)}`);
+  const carry = (options.carry ?? []).map(entity => structuredClone(entity));
+  carry.forEach((entity, index) => {
+    if (!inBounds(level, entity.x, entity.y) || solid(level, entity.x, entity.y)) {
+      throw new LevelError(
+        "bounds",
+        `$.carry[${index}]`,
+        `Entity ${entity.id} cannot stand there in ${level.id}`,
+      );
+    }
+  });
+  const skip = new Set(options.skipKinds ?? []);
+  const removed = new Set(options.removed ?? []);
+  const spawned: Entity[] = [];
+  for (const spawn of level.spawns) {
+    const id = spawnedId(level, spawn);
+    if (skip.has(spawn.kind) || removed.has(id)) continue;
+    const entity = { id, kind: spawn.kind, x: spawn.x, y: spawn.y };
+    spawned.push(spawn.data === undefined ? entity : { ...entity, data: structuredClone(spawn.data) });
+  }
+  const entities = [...carry, ...spawned];
+  sameIds(entities, "$.entities");
+  return { level: level.id, entities, serial };
+}
+
+/**
+ * Add an entity at runtime with the ID `kind#serial`. Returns a fresh world with a higher serial.
+ * Identical inputs always produce identical IDs, so replay reproduces them.
+ */
+export function addEntity<W extends World>(world: W, entity: Omit<Entity, "id">): W {
+  if (!Number.isSafeInteger(world.serial) || world.serial < 0) {
+    throw new LevelError("format", "$.serial", "Expected a nonnegative safe integer");
+  }
+  const id = `${entity.kind}#${world.serial}`;
+  const created = { ...structuredClone(entity), id } as Entity;
+  const entities = [...world.entities, created];
+  sameIds(entities, "$.entities");
+  return { ...world, entities, serial: world.serial + 1 };
+}
+
+/**
+ * Track the displayed scene outside game state. Call `show(levelId)` with each snapshot.
+ * `leave` runs for the previous scene before `enter` runs for the next one. `end()` leaves the current scene.
+ * Repeated snapshots of the same level call nothing.
+ */
+export function sceneTracker(handlers: { enter(level: string): void; leave?(level: string): void }) {
+  let current: string | null = null;
+  return {
+    get current() {
+      return current;
+    },
+    show(level: string) {
+      if (level === current) return;
+      const previous = current;
+      current = level;
+      if (previous !== null) handlers.leave?.(previous);
+      handlers.enter(level);
+    },
+    end() {
+      const previous = current;
+      current = null;
+      if (previous !== null) handlers.leave?.(previous);
+    },
+  };
+}

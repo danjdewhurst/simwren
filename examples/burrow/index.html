@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Burrow Run · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #102b2a; color: #fff5da; font: 16px system-ui, sans-serif;
+    min-height: 100svh; display: grid; place-items: center }
+  main { width: min(92vw, 70vh, 640px); margin: 1.5rem auto; text-align: center }
+  small { color: #bfe295; font: bold .8rem monospace; letter-spacing: .22em }
+  h1 { font: italic bold clamp(38px, 7vw, 64px)/1 Georgia, serif; margin: 8px 0 10px; letter-spacing: -.05em }
+  p { margin: 0; color: #d3e2d8 }
+  #scene { margin: 16px 0 6px; font: bold 1.1rem Georgia, serif; color: #ffde89; min-height: 1.4em }
+  #scores { margin-bottom: 10px; font-weight: bold; white-space: pre }
+  canvas { width: 100%; display: block; image-rendering: pixelated; border-radius: 12px; box-shadow: 0 6px #081f1c }
+  nav { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 48px);
+    gap: 6px; justify-content: center; margin-top: 16px }
+  button { font: bold 1.1rem system-ui; border: 0; border-radius: 10px; background: #2f5e4a; color: #fff5da;
+    touch-action: manipulation }
+  button:disabled { opacity: .4 }
+  button:focus-visible { outline: 3px solid #ffde89; outline-offset: 2px }
+  [data-move="up"] { grid-column: 2 } [data-move="left"] { grid-column: 1; grid-row: 2 }
+  [data-move="down"] { grid-column: 2; grid-row: 2 } [data-move="right"] { grid-column: 3; grid-row: 2 }
+  #door { grid-column: 3; grid-row: 1; background: #7a4d2b }
+  #status { margin-top: 14px; color: #ffde89; min-height: 3em }
+</style>
+<main>
+  <small>SIMWREN</small>
+  <h1>Burrow Run</h1>
+  <p>Move with the arrows. Stand on a door and press E to change level.</p>
+  <p id="scene" aria-live="polite"></p>
+  <p id="scores"></p>
+  <canvas width="312" height="216" aria-label="Burrow Run level"></canvas>
+  <nav aria-label="Controls">
+    <button data-move="up" aria-label="Up">↑</button>
+    <button id="door" disabled>Door</button>
+    <button data-move="left" aria-label="Left">←</button>
+    <button data-move="down" aria-label="Down">↓</button>
+    <button data-move="right" aria-label="Right">→</button>
+  </nav>
+  <p id="status" role="status">Connecting…</p>
+</main>
+<script type="module" src="/client.js"></script>
+</html>

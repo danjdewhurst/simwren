@@ -13,6 +13,7 @@
     "build": "tsc",
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
     "start:tide-call": "npm run build && node dist/examples/tide-call/serve.js",
+    "start:burrow": "npm run build && node dist/examples/burrow/serve.js",
     "test:rooms": "node test/room-session.ts",
     "test:deploy": "node test/deploy.ts",
     "test:browser": "npm run build && node test/browser.ts",
@@ -59,6 +60,10 @@
     "./ui": {
       "types": "./dist/src/client/ui.d.ts",
       "import": "./dist/src/client/ui.js"
+    },
+    "./level": {
+      "types": "./dist/src/level.d.ts",
+      "import": "./dist/src/level.js"
     },
     "./project": {
       "types": "./dist/src/project.d.ts",
@@ -126,6 +131,8 @@
     "dist/src/testing/runner.d.ts",
     "dist/src/testing/trace.js",
     "dist/src/testing/trace.d.ts",
+    "dist/src/level.js",
+    "dist/src/level.d.ts",
     "dist/src/project.js",
     "dist/src/project.d.ts",
     "dist/src/trace-file.js",

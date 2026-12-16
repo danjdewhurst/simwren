@@ -65,6 +65,10 @@ For #20, a temporary Playwright script exercised the compiled hosts on Linux. Ch
 
 For the keyboard regression, let the rival choose first. Hold Enter on a focused card across the reveal. The next hand must still offer every remaining card. Repeat on the last round. The final score must stay visible until a new press. At 568×320, 480×400 and 600×500, check the two player labels below the revealed cards. Each must fit without overlap. Tab to **Back to game** in the instructions and check the dark focus outline.
 
+## Burrow Run browser check
+
+Run `npm run start:burrow` and open the root page on port 3179 in two tabs. Move one wren with the arrow keys and the other with the on-screen buttons. The **Door** button stays disabled until a wren stands on a door. Collect a seed, then take the door. Both tabs must show the new level name once, the same scores and both wrens at the arrival point. Return through the other door and confirm that the collected seed stays gone. The [example tests](../test/burrow.test.ts) cover the same transitions, the replay and the CLI without a browser.
+
 ## Private room checks
 
 Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and both checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
