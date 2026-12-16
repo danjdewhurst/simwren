@@ -11,7 +11,7 @@ import {
   type Sheet,
 } from "simwren/ui";
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
-import { createAudio, type AudioChannel, type GameAudio } from "simwren/audio";
+import { createAudio, type AudioChannel, type AudioProblem, type GameAudio } from "simwren/audio";
 import { connect } from "simwren/client";
 import { enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
@@ -68,11 +68,37 @@ const loaders: (keyof Assets)[] = ["image", "sheet", "font", "audio", "release"]
 const frame: ReturnType<SpriteSheet["frame"]> = { x: 0, y: 0, width: 1, height: 1 };
 assert.equal(typeof openAssets, "function");
 assert.equal(loaders.length + frame.width, 6);
-// The audio player plays clips from the asset loader in the browser. It also imports in Node.
+// The audio player imports in Node. Without Web Audio it reports one problem and stays usable.
 const channels: AudioChannel[] = ["music", "effects"];
-const controls: (keyof GameAudio)[] = ["unlock", "music", "effect", "setVolume", "mute", "close"];
-assert.equal(typeof createAudio, "function");
-assert.equal(channels.length + controls.length, 8);
+const members = {
+  status: true,
+  track: true,
+  playing: true,
+  muted: true,
+  unlock: true,
+  music: true,
+  effect: true,
+  volume: true,
+  setVolume: true,
+  mute: true,
+  stopEffects: true,
+  close: true,
+} satisfies Record<keyof GameAudio, true>;
+const problems: AudioProblem[] = [];
+const player = createAudio(
+  { audio: () => Promise.reject(new Error("No clip")) },
+  { onproblem: problem => problems.push(problem) },
+);
+assert.deepEqual(Object.keys(player).sort(), Object.keys(members).sort());
+assert.equal(player.status, "unavailable");
+assert.deepEqual(
+  problems.map(problem => problem.code),
+  ["unavailable"],
+);
+assert.equal(player.setVolume(channels[0] as AudioChannel, 0.5), 0.5);
+assert.equal(await player.music("theme"), false);
+await player.close();
+assert.equal(player.status, "closed");
 const privateHost = createRoomHost(game, roomClientFiles());
 assert.deepEqual(privateHost.rooms.list(), []);
 privateHost.rooms.stop();

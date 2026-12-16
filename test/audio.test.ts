@@ -18,8 +18,19 @@ class Node {
   }
 }
 
+// Gain changes apply at once here. The real module ramps them with setTargetAtTime.
+class Param {
+  value = 1;
+  targets: number[] = [];
+  cancelScheduledValues() {}
+  setTargetAtTime(value: number) {
+    this.targets.push(value);
+    this.value = value;
+  }
+}
+
 class Gain extends Node {
-  gain = { value: 1 };
+  gain = new Param();
   constructor() {
     super("gain");
   }
@@ -37,9 +48,11 @@ class Source extends Node {
   start() {
     this.started = true;
   }
-  stop() {
+  stopAt: number | undefined;
+  stop(when?: number) {
     if (!this.started) throw new DOMException("Not started", "InvalidStateError");
     this.stopped = true;
+    this.stopAt = when;
   }
   addEventListener(_type: "ended", listener: () => void) {
     this.ended.push(listener);
@@ -53,12 +66,19 @@ class Source extends Node {
 class Context {
   state: "suspended" | "running" | "closed" = "suspended";
   destination = new Node("destination");
+  currentTime = 0;
   sources: Source[] = [];
+  gains: Gain[] = [];
+  resumes = 0;
   // A resume succeeds only after a gesture. Without one, Chromium keeps the promise pending.
   gesture = false;
+  // Replace the resume behaviour, for example to reject or to resolve late.
+  onresume: (() => Promise<void>) | null = null;
   private listeners = new Set<() => void>();
   createGain() {
-    return new Gain();
+    const gain = new Gain();
+    this.gains.push(gain);
+    return gain;
   }
   createBufferSource() {
     const source = new Source();
@@ -66,6 +86,8 @@ class Context {
     return source;
   }
   resume() {
+    this.resumes++;
+    if (this.onresume) return this.onresume();
     if (!this.gesture) return new Promise<void>(() => {});
     this.change("running");
     return Promise.resolve();
@@ -102,8 +124,18 @@ class Context {
   }
 }
 
-function setup(options: { muted?: boolean; music?: number; effects?: number } = {}) {
+interface Setup {
+  muted?: boolean;
+  music?: number;
+  effects?: number;
+  onproblem?: (problem: AudioProblem) => void;
+  onchange?: () => void;
+  state?: Context["state"];
+}
+
+function setup(options: Setup = {}) {
   const context = new Context();
+  if (options.state) context.state = options.state;
   const loads: string[] = [];
   const failing = new Set<string>();
   const gates = new Map<string, Promise<void>>();
@@ -121,8 +153,14 @@ function setup(options: { muted?: boolean; music?: number; effects?: number } = 
   const audio = createAudio(assets, {
     ...options,
     context: context as unknown as AudioContext,
-    onproblem: problem => problems.push(problem),
-    onchange: () => changes++,
+    onproblem: problem => {
+      problems.push(problem);
+      options.onproblem?.(problem);
+    },
+    onchange: () => {
+      changes++;
+      options.onchange?.();
+    },
   });
   const hold = (name: string) => {
     let open = () => {};
@@ -155,7 +193,7 @@ test("blocked playback keeps the music request and starts it after a gesture", a
     problems.map(problem => [problem.code, problem.asset]),
     [["blocked", null]],
   );
-  assert.match(problems[0]?.message ?? "", /Tap, click or press a key/);
+  assert.equal(problems[0]?.message, "The browser blocked sound. Use a game control to turn sound on.");
   assert.deepEqual(context.sounding(), []);
   context.gesture = true;
   assert.equal(await audio.unlock(), true);
@@ -394,6 +432,9 @@ test("stopEffects ends a scene's clips and close stops all sound once", async ()
   assert.equal(audio.playing, null);
   assert.deepEqual(context.sounding(), []);
   assert(context.sources.every(source => source.links.size === 0));
+  // The master, channel and track gains all leave the graph.
+  assert.equal(context.gains.length, 4);
+  assert(context.gains.every(gain => gain.links.size === 0));
   assert.equal(context.listening, 0);
   // A context from the caller stays open.
   assert.equal(context.state, "running");
@@ -445,4 +486,228 @@ test("music and effect names must be strings", async () => {
   const { audio } = setup();
   await assert.rejects(audio.music(3 as unknown as string), /asset name or null/);
   await assert.rejects(audio.effect(null as unknown as string), /asset name to effect/);
+});
+
+test("a failed track loads once per request until an unlock or another name", async () => {
+  const { audio, context, failing, problems, loads } = setup();
+  context.change("running");
+  failing.add("theme");
+  // A snapshot handler asks for the scene track many times per second.
+  for (let index = 0; index < 3; index++) assert.equal(await audio.music("theme"), false);
+  assert.deepEqual(loads, ["theme"]);
+  assert.deepEqual(
+    problems.map(problem => [problem.code, problem.asset]),
+    [["unavailable", "theme"]],
+  );
+  // The next gesture tries again.
+  assert.equal(await audio.unlock(), true);
+  await settle();
+  assert.deepEqual(loads, ["theme", "theme"]);
+  assert.equal(problems.length, 2);
+  // Another name and a return to the failed name load it again.
+  await audio.music("finale");
+  failing.clear();
+  assert.equal(await audio.music("theme"), true);
+  assert.deepEqual(loads, ["theme", "theme", "finale", "theme"]);
+});
+
+test("two requests for one name while it loads share one load and one track", async () => {
+  const { audio, context, loads, hold } = setup();
+  context.change("running");
+  const release = hold("theme");
+  const first = audio.music("theme");
+  const second = audio.music("theme");
+  release();
+  assert.deepEqual(await Promise.all([first, second]), [true, true]);
+  assert.deepEqual(loads, ["theme"]);
+  assert.deepEqual(
+    context.sounding().map(sound => sound.name),
+    ["theme"],
+  );
+});
+
+test("a scene change fades the old track out and starts the new one at once", async () => {
+  const { audio, context } = setup();
+  context.change("running");
+  context.currentTime = 4;
+  await audio.music("theme");
+  await audio.music("finale");
+  const [theme, finale] = context.sources;
+  assert.equal(theme?.stopAt, 4.1);
+  // The old track's own gain falls to 0 before it stops.
+  assert.deepEqual(
+    context.gains.map(gain => gain.gain.targets),
+    [[], [], [], [0], []],
+  );
+  assert.equal(finale?.started, true);
+  // When the old source ends, its nodes leave the graph.
+  theme?.end();
+  assert.equal(theme?.links.size, 0);
+  assert.equal(context.gains[3]?.links.size, 0);
+});
+
+test("stopEffects cancels an effect whose clip still loads", async () => {
+  const { audio, context, hold, problems } = setup();
+  context.change("running");
+  const release = hold("chime");
+  const effect = audio.effect("chime");
+  audio.stopEffects();
+  release();
+  assert.equal(await effect, false);
+  assert.deepEqual(context.sources, []);
+  // A new round plays again.
+  assert.equal(await audio.effect("chime"), true);
+  assert.deepEqual(problems, []);
+});
+
+test("a throwing callback goes to reportError and never blocks a retry", async t => {
+  const reported: unknown[] = [];
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "reportError");
+  Object.defineProperty(globalThis, "reportError", {
+    configurable: true,
+    value: (error: unknown) => reported.push(error),
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "reportError", previous);
+    else delete (globalThis as { reportError?: unknown }).reportError;
+  });
+  const { audio, context, failing, loads } = setup({
+    onproblem: () => {
+      throw new Error("problem handler");
+    },
+    onchange: () => {
+      throw new Error("change handler");
+    },
+  });
+  context.change("running");
+  failing.add("theme");
+  assert.equal(await audio.music("theme"), false);
+  failing.clear();
+  // The failed load cleared its pending entry, so the unlock loads the track again.
+  assert.equal(await audio.unlock(), true);
+  await settle();
+  assert.equal(audio.playing, "theme");
+  assert.deepEqual(loads, ["theme", "theme"]);
+  assert.equal(audio.setVolume("music", 0.5), 0.5);
+  audio.mute(true);
+  const messages = reported.map(error => (error as Error).message);
+  assert(messages.includes("problem handler"));
+  assert(messages.includes("change handler"));
+});
+
+test("a failure for a replaced request or a closed player reports nothing", async () => {
+  const { audio, context, failing, hold, problems } = setup();
+  context.change("running");
+  failing.add("theme").add("chime");
+  const release = hold("theme");
+  const stale = audio.music("theme");
+  void audio.music("finale");
+  release();
+  assert.equal(await stale, false);
+  assert.deepEqual(problems, []);
+  const late = hold("chime");
+  const effect = audio.effect("chime");
+  await audio.close();
+  late();
+  assert.equal(await effect, false);
+  assert.deepEqual(problems, []);
+});
+
+test("a context that another script closes is unavailable and unlock never resumes it", async () => {
+  const { audio, context, problems } = setup();
+  void audio.music("theme");
+  context.change("closed");
+  assert.equal(audio.status, "unavailable");
+  assert.equal(await audio.unlock(), false);
+  assert.equal(await audio.unlock(), false);
+  assert.equal(context.resumes, 0);
+  assert.deepEqual(
+    problems.map(problem => [problem.code, problem.asset]),
+    [["unavailable", null]],
+  );
+  // A context that is closed before the player exists reports the same way.
+  const early = setup({ state: "closed" });
+  assert.equal(early.audio.status, "unavailable");
+  assert.equal(await early.audio.unlock(), false);
+  assert.deepEqual(
+    early.problems.map(problem => problem.code),
+    ["unavailable"],
+  );
+});
+
+test("a resume that rejects reports blocked", async () => {
+  const { audio, context, problems } = setup();
+  context.onresume = () => Promise.reject(new DOMException("Not allowed", "NotAllowedError"));
+  assert.equal(await audio.unlock(), false);
+  assert.deepEqual(
+    problems.map(problem => problem.code),
+    ["blocked"],
+  );
+  assert.equal(audio.status, "locked");
+});
+
+test("a resume that finishes after the wait reports blocked, then starts the track once", async () => {
+  const { audio, context, problems } = setup();
+  let finish = () => {};
+  context.onresume = () =>
+    new Promise<void>(resolve => {
+      finish = () => {
+        context.change("running");
+        resolve();
+      };
+    });
+  void audio.music("theme");
+  // The wait ends first. Sound can still start later through the state change.
+  assert.equal(await audio.unlock(), false);
+  assert.deepEqual(
+    problems.map(problem => problem.code),
+    ["blocked"],
+  );
+  finish();
+  await settle();
+  assert.equal(audio.status, "running");
+  assert.equal(audio.playing, "theme");
+  assert.equal(context.sources.length, 1);
+});
+
+test("a context that locks again during a load starts the track when it runs again", async () => {
+  const { audio, context, hold } = setup();
+  context.change("running");
+  const release = hold("theme");
+  const music = audio.music("theme");
+  context.change("suspended");
+  release();
+  assert.equal(await music, false);
+  assert.deepEqual(context.sources, []);
+  assert.equal(audio.track, "theme");
+  context.change("running");
+  await settle();
+  assert.equal(audio.playing, "theme");
+  assert.equal(context.sources.length, 1);
+});
+
+test("close during the unlock wait resolves false without a blocked problem", async () => {
+  const { audio, problems } = setup();
+  const unlock = audio.unlock();
+  await audio.close();
+  assert.equal(await unlock, false);
+  assert.deepEqual(problems, []);
+});
+
+test("volume and mute change nothing after close", async () => {
+  const { audio, context, changes } = setup({ music: 0.5 });
+  context.change("running");
+  await audio.close();
+  const before = changes();
+  const targets = context.gains.map(gain => gain.gain.targets.length);
+  assert.equal(audio.setVolume("music", 0.9), 0.5);
+  assert.equal(audio.volume("music"), 0.5);
+  audio.mute(true);
+  assert.equal(audio.muted, false);
+  assert.equal(changes(), before);
+  assert.deepEqual(
+    context.gains.map(gain => gain.gain.targets.length),
+    targets,
+  );
+  assert.throws(() => audio.setVolume("music", Number.NaN), RangeError);
 });
