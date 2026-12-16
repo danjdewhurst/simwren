@@ -321,21 +321,32 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
     }
   }
 
-  // Each command that serves or checks the game reports the field at fault before it starts a host.
+  // Each command that serves, checks or captures the game reports the field at fault before it starts a host.
+  // Screenshot needs no browser for this: Playwright fails to load if the command reaches it.
+  write("node_modules/playwright-core.js", "throw Error('unavailable');");
+  const commands = [["check"], ["rooms", "--port", "0"], ["dev", "--port", "0"], ["screenshot", "view.png"]];
   const list = JSON.parse(readFileSync(file("assets.json"), "utf8"));
   write("assets.json", JSON.stringify({ ...list, assets: [...list.assets, list.assets[0]] }));
-  const duplicate = run(["dev", "--port", "0"], 1);
-  assert.equal(duplicate.result.code, "assets");
-  assert.equal(duplicate.result.path, "$.assets[4].name");
-  assert.match(duplicate.result.reason, /Duplicate asset name "wren" at \$\.assets\[0\] and \$\.assets\[4\]/);
+  for (const args of commands) {
+    const duplicate = run(args, 1);
+    assert.equal(duplicate.result.code, "assets", args[0]);
+    assert.equal(duplicate.result.path, "$.assets[4].name");
+    assert.match(
+      duplicate.result.reason,
+      /Duplicate asset name "wren" at \$\.assets\[0\] and \$\.assets\[4\]/,
+    );
+    assert.equal(duplicate.result.nextStep, "Give each asset a unique name.");
+  }
   write("assets.json", JSON.stringify(list));
   rmSync(file("assets/chime.wav"));
-  for (const command of ["check", "rooms", "dev"]) {
-    const missing = run(command === "check" ? [command] : [command, "--port", "0"], 1);
-    assert.equal(missing.result.code, "assets");
+  for (const args of commands) {
+    const missing = run(args, 1);
+    assert.equal(missing.result.code, "assets", args[0]);
     assert.equal(missing.result.path, "$.assets[3].file");
     assert.match(missing.result.reason, /Missing file assets\/chime\.wav for asset "chime"/);
+    assert.match(missing.result.nextStep, /Add the file or correct its path in assets\.json/);
   }
+  assert(!existsSync(file("view.png")));
   rmSync(file("assets.json"));
   assert.equal(run(["check"]).result.ok, true);
 });

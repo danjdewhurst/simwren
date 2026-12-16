@@ -6,6 +6,12 @@ import { roomClientFiles } from "../src/server/client-files.ts";
 import { health, hostOptions, runImage } from "./runtime.ts";
 
 if (import.meta.main) {
+  // runImage creates a probe host and then the live host. Both share one read of the asset bytes.
+  let assets: ReturnType<typeof assetFiles> | undefined;
+  const sharedAssets = () => {
+    assets ??= assetFiles("dist/live");
+    return assets;
+  };
   await runImage("project", async (config, report) => {
     const { default: project }: { default: Project } = await import(
       pathToFileURL(resolve("dist/live/simwren.js")).href
@@ -18,7 +24,7 @@ if (import.meta.main) {
         "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
         "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
         "/simwren-assets.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/assets"))],
-        ...assetFiles("dist/live"),
+        ...sharedAssets(),
         ...health,
         ...roomClientFiles(),
       },

@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildProject, listenLocal, privateHost, startDevHost } from "../dev.ts";
 import type { Project } from "../project.ts";
-import { AssetError, readAssetList } from "../server/assets.ts";
+import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Command, CommandResult } from "./cli.ts";
 import { gameFailure, matchCommands } from "./commands.ts";
 
@@ -25,7 +25,7 @@ export async function loadProject(): Promise<Project> {
 
 /** Report an invalid asset list with the field at fault. Other errors return undefined. */
 export function assetFailure(error: unknown) {
-  if (!(error instanceof AssetError)) return undefined;
+  if (!(error instanceof AssetListError)) return undefined;
   const { code, reason, nextStep, path } = error;
   return { ok: false as const, code, reason, nextStep, ...(path ? { path } : {}) };
 }

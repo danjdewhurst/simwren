@@ -20,7 +20,14 @@ Use a private directory and trusted code. Both commands run the project's local 
 
 ```html
 <script type="importmap">
-  { "imports": { "simwren/client": "/simwren-client.js", "simwren/ui": "/simwren-ui.js", "simwren/level": "/simwren-level.js" } }
+  {
+    "imports": {
+      "simwren/client": "/simwren-client.js",
+      "simwren/ui": "/simwren-ui.js",
+      "simwren/level": "/simwren-level.js",
+      "simwren/assets": "/simwren-assets.js"
+    }
+  }
 </script>
 <script type="module" src="/client.js"></script>
 ```
@@ -90,7 +97,7 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. |
-| 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` also reports this code. |
+| 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](reference.md#game-assets). |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |
 
 ## Capture a player's view
@@ -107,7 +114,7 @@ export CHROME_PATH=/path/to/chrome
 
 The default viewport is 1280 × 720 CSS pixels. Both dimensions must be whole numbers from 240 through 2560. A successful command exits 0 with `ok`, `file`, `width` and `height`. Choose a new path with a `.png` extension in an existing private directory on a file system that supports hard links. Output uses mode 0600 on Unix.
 
-Usage errors exit 2. Build, project, browser, render and file errors exit 1. See `reason` and `nextStep` in the JSON result. Allow 10 seconds for Chromium startup and 12 seconds for the page, its first WebSocket snapshot, fonts and capture. These limits do not sandbox or limit execution time for trusted project code. The browser blocks off-origin page requests and other WebSockets. Use local assets. A screenshot does not test a second player or prove that your controls work.
+Usage errors exit 2. Build, project, asset list, browser, render and file errors exit 1. An invalid `assets.json` returns code `assets` before the host or Chromium starts. See `reason` and `nextStep` in the JSON result. Allow 10 seconds for Chromium startup and 12 seconds for the page, its first WebSocket snapshot, fonts and capture. These limits do not sandbox or limit execution time for trusted project code. The browser blocks off-origin page requests and other WebSockets. Use local assets. A screenshot does not test a second player or prove that your controls work.
 
 Capture uses a separate Node worker for the host. The browser permits one room connection and delivers just the first snapshot. Other local processes can still reach the host. The SDK connection emits a `simwren:draw` event on the window when your first draw callback completes. Return a promise if you need to decode assets or defer the draw. For a custom connection, dispatch `window.dispatchEvent(new Event("simwren:draw"))` after the first complete draw. Do not wait for a second player or another tick. The CLI waits for the event, fonts and a paint. Client-side clocks and animations can still change the image.
 

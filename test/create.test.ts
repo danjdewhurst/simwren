@@ -18,6 +18,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { addAssetExample } from "./asset-browser.ts";
 import { command } from "./cli-process.ts";
 
 function workspace(t: TestContext) {
@@ -125,6 +126,20 @@ test("create validates the layout before it writes and changes only the browser 
   const run = (...args: string[]) => JSON.parse(execFileSync(cli, [...args, "--json"], options));
   assert.deepEqual(run("playtest", "--record", "match.json").report, { winner: 0 });
   assert.equal(run("replay", "match.json").ticks, 7);
+});
+
+test("the asset example type-checks in strict mode on a generated starter and passes check", t => {
+  // The repository build excludes examples/assets/client.ts because it needs the starter's game.ts.
+  const cwd = join(workspace(t), "lamp-light");
+  command(["create", cwd]);
+  addAssetExample(cwd);
+  const options = buildStarter(cwd);
+  const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
+  assert.match(client, /from "simwren\/assets"/);
+  const check = JSON.parse(
+    execFileSync(join(cwd, "node_modules/.bin/simwren"), ["check", "--json"], options),
+  );
+  assert.equal(check.ok, true);
 });
 
 test("a fresh starter builds, runs, records, replays and creates another game offline", async t => {

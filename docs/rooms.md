@@ -33,7 +33,7 @@ For a problem report, open **Room options** and **Match reference**. **Copy refe
 
 To play two matches at once, repeat steps 1–2 in two new tabs with a new code. Use a fresh tab for each seat. A duplicate tab can inherit a copy of the original tab's session storage. If the host reports that the seat is occupied, choose **Return to lobby** in the new tab. The first player keeps the seat.
 
-These commands accept `--help` without a build. Exit 2 means invalid usage. Exit 1 means a build, project, game, listen or host failure. With `--json`, inspect `code`, `reason` and `nextStep`. An older custom project without `createRoomHost` can still run `dev`. Use the current `defineProject` or add that method to enable `rooms`. A project that customizes live initial state should use the same live game in both host methods. Pass both `files` and `options` through a custom `createRoomHost` method for [deployment](deploy.md#deploy-a-standalone-game). Keep the bot setup deterministic.
+These commands accept `--help` without a build. Exit 2 means invalid usage. Exit 1 means a build, project, game, asset list, listen or host failure. An invalid `assets.json` or asset file returns code `assets` with the JSON `path` of the field at fault. With `--json`, inspect `code`, `reason` and `nextStep`. An older custom project without `createRoomHost` can still run `dev`. Use the current `defineProject` or add that method to enable `rooms`. A project that customizes live initial state should use the same live game in both host methods. Pass both `files` and `options` through a custom `createRoomHost` method for [deployment](deploy.md#deploy-a-standalone-game). Keep the bot setup deterministic.
 
 ## What survives a disconnect
 

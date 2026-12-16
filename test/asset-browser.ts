@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -66,6 +66,13 @@ export async function checkAssets(browser: Browser, url: string, solo: boolean) 
       } catch (error) {
         missing = (error as { code: string }).code;
       }
+      // A family that is not a CSS identifier, such as one that starts with a digit, still loads.
+      let digits: unknown[] = [];
+      if (assets.names.includes("digits")) {
+        const digitFace = await assets.font("digits");
+        ctx.font = '100px "8bit Icons", monospace';
+        digits = [digitFace.status, Math.round(ctx.measureText("✦").width)];
+      }
       const statuses = await Promise.all(paths.map(path => fetch(path).then(response => response.status)));
       assets.release();
       return {
@@ -77,12 +84,14 @@ export async function checkAssets(browser: Browser, url: string, solo: boolean) 
         font: [face.family, face.status, starWidth, document.fonts.has(face)],
         audio: [Math.round(clip.duration * 1000), clip.numberOfChannels],
         missing,
+        digits,
         statuses,
         released: [image.width, sheet.image.width],
       };
     }, undeclared);
+    const extra = result.names.includes("digits");
     assert.deepEqual(result, {
-      names: ["wren", "lamps", "star", "chime"],
+      names: ["wren", "lamps", "star", "chime", ...(extra ? ["digits"] : [])],
       size: [32, 32],
       frames: [4, 1, 4],
       wren: [150, 98, 60, 255],
@@ -90,9 +99,22 @@ export async function checkAssets(browser: Browser, url: string, solo: boolean) 
       font: ["Last Light Icons", "loaded", 70, false],
       audio: [250, 1],
       missing: "missing",
+      digits: extra ? ["loaded", 70] : [],
       statuses: undeclared.map(() => 404),
       released: [0, 0],
     });
+    if (solo) {
+      // The example keeps its assets for the back-forward cache and releases them on a real unload.
+      const fonts = await page.evaluate(() => {
+        const has = () => [...document.fonts].some(face => face.family.includes("Last Light Icons"));
+        const before = has();
+        dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+        const cached = has();
+        dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false }));
+        return [before, cached, has()];
+      });
+      assert.deepEqual(fonts, [true, true, false]);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
@@ -122,6 +144,10 @@ export async function assetGame(browser: Browser) {
       { ...flags, cwd },
     );
     addAssetExample(cwd);
+    // Add a font whose family starts with a digit. FontFace parses an unquoted family as CSS.
+    const list = JSON.parse(readFileSync(join(cwd, "assets.json"), "utf8"));
+    list.assets.push({ name: "digits", type: "font", file: "assets/star.ttf", family: "8bit Icons" });
+    writeFileSync(join(cwd, "assets.json"), JSON.stringify(list));
     for (const command of ["dev", "rooms"]) {
       const child = spawn(join(cwd, "node_modules/.bin/simwren"), [command, "--port", "0", "--json"], {
         cwd,

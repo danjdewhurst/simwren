@@ -175,10 +175,14 @@ async function checkProject() {
   ] as const) {
     const response = await fetch(base + "/assets/" + name);
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get("x-content-type-options"), "nosniff");
     assert.deepEqual(
       Buffer.from(await response.arrayBuffer()),
       await readFile(join(project, "assets", file)),
     );
+    const etag = response.headers.get("etag") ?? "";
+    const cached = await fetch(base + "/assets/" + name, { headers: { "If-None-Match": etag } });
+    assert.equal(cached.status, 304);
   }
   for (const path of ["/assets/hero", "/assets/undeclared", "/assets/wren.png", "/assets.json"]) {
     assert.equal((await fetch(base + path)).status, 404, path);
@@ -190,6 +194,8 @@ async function checkProject() {
     } finally {
       await browser.close();
     }
+  } else {
+    console.error("CHROME_PATH is unset: skipped the browser decode check for the container assets.");
   }
   const { a, b } = await pair<{
     lights: number;

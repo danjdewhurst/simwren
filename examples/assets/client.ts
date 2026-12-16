@@ -26,8 +26,10 @@ const [wren, lamps, chime] = await Promise.all([
   assets.audio("chime", sound),
   assets.font("star"),
 ]);
-// Release images, the font and decoded audio when the page closes.
-addEventListener("pagehide", () => {
+// Release images, the font and decoded audio when the page closes. Keep them when the browser
+// stores the page in its back-forward cache, because the same page can return without a reload.
+addEventListener("pagehide", event => {
+  if (event.persisted) return;
   assets.release();
   void sound.close();
 });
@@ -60,7 +62,8 @@ const room = connect<State, Move>(
     const result = state.winner === slot ? "You won!" : "Your rival won.";
     const turn = canTake ? "Your turn" : "Rival’s turn";
     const message = ready ? (playing ? turn : result) : "Open a second tab to play.";
-    status.textContent = `Player ${slot + 1} · ${message}`;
+    const label = `Player ${slot + 1} · ${message}`;
+    if (status.textContent !== label) status.textContent = label;
     draw(state, state.step);
     one.disabled = !canTake;
     two.disabled = !canTake || state.lights < 2;
@@ -80,3 +83,8 @@ function send(take: Move["take"]) {
 one.onclick = () => send(1);
 two.onclick = () => send(2);
 restart.onclick = () => send("restart");
+document.addEventListener("keydown", event => {
+  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
+  if (event.key === "1") one.click();
+  if (event.key === "2") two.click();
+});

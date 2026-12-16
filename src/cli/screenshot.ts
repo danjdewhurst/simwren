@@ -1,4 +1,5 @@
-import { compileProject } from "./project.ts";
+import { assetFailure, compileProject } from "./project.ts";
+import { readAssetList } from "../server/assets.ts";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
@@ -32,6 +33,14 @@ export const screenshot: Command = {
     }
     const build = await compileProject();
     if (!build.ok) return build;
+    // Report an invalid asset list like check, dev and rooms, before the host or Chromium starts.
+    try {
+      readAssetList();
+    } catch (error) {
+      const failure = assetFailure(error);
+      if (failure) return failure;
+      throw error;
+    }
     // Run the ephemeral host in a worker. Errors from a room timer or a player view
     // must fail this command without taking down its JSON output.
     const worker = new Worker(new URL("./screenshot-host.js", import.meta.url), { stdout: true });
