@@ -212,6 +212,52 @@ test("a body held by a wall on its near side keeps its place and stops the other
   assert.deepEqual(away.bodies, [crate(0.5, 90, -5), crate(10.5, 90, 1)]);
 });
 
+test("a free body between a mover and a wall stops the mover before the wall does", () => {
+  // The mover's move reaches the wall, but the crate stops it first. Neither touches the wall, so the
+  // crate takes the mover's velocity, the same as with a distant wall.
+  for (const at of [60, 200]) {
+    const result = assertOrderFree([crate(0, 0, 100), crate(30, 0)], { solids: [wall(at)] });
+    assert.deepEqual(
+      result.bodies.map(({ x, vx }) => [x, vx]),
+      at === 60
+        ? [
+            [30, 0],
+            [40, 100],
+          ]
+        : [
+            [60, 0],
+            [70, 100],
+          ],
+    );
+    assert.deepEqual(result.contacts, [{ first: 0, second: 1, axis: "x" }]);
+  }
+  // On the next tick the crate reaches the wall and stops there.
+  const next = run([crate(30, 0), crate(40, 0, 100)], { solids: [wall(60)] }, 1);
+  assert.deepEqual(next, [crate(30, 0), crate(50, 0)]);
+});
+
+test("a body with free space ahead finishes its move", () => {
+  // A tall crate meets a slow body and a fast body in two rows. The mean of the two layouts would leave
+  // the slow body 1.5 short with a gap of 7.5. The last passes move it the rest of the way.
+  const tall: Body = { x: 12, y: 0, width: 10, height: 30, vx: 0, vy: 0 };
+  const result = assertOrderFree([crate(0, 0, 5), crate(0, 20, 20), tall]);
+  assert.deepEqual(
+    result.bodies.map(({ x, vx }) => [x, vx]),
+    [
+      [5, 5],
+      [11, 0],
+      [21, 20],
+    ],
+  );
+  assert.deepEqual(result.contacts, [{ first: 1, second: 2, axis: "x" }]);
+  // The mirror image moves the slow body back by its full move.
+  const mirror = assertOrderFree([crate(0, 0, -5), crate(0, 20, -20), { ...tall, x: -12 }]);
+  assert.deepEqual(
+    mirror.bodies.map(({ x }) => x),
+    [-5, -11, -21],
+  );
+});
+
 test("contacts on one side never add up", () => {
   const options = { gravity: 0.5, solids: [floor] };
   // A crate that bridges two supports rests on both and loses its fall once.
