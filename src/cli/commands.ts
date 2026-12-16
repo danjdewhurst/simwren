@@ -188,7 +188,15 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         } catch (error) {
           return gameFailure(error, local);
         }
-        if (result.ok || "nextStep" in result) return result;
+        if ("nextStep" in result) return result;
+        if (result.ok) {
+          return result.restored
+            ? {
+                ...result,
+                note: "The trace comes from a room with restored saved progress. Replay started from its recorded initial state.",
+              }
+            : result;
+        }
         const reason =
           result.code === "input" ? result.reason : `Replay differs at tick ${result.tick}, ${result.path}.`;
         return { ...result, reason, nextStep: `Run inspect on the same trace with --tick ${result.tick}.` };

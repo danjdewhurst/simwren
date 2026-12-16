@@ -22,6 +22,8 @@ interface Difference {
 type ReplayResult = {
   recordedRulesRevision: string;
   rulesRevision: string;
+  /** Present when the trace started from restored saved progress. Tick 0 then comes from the trace. */
+  restored?: true;
 } & (
   | { ok: true; ticks: number }
   | ({ ok: false; code: "initial"; tick: 0; inputs: null } & Difference)
@@ -71,8 +73,10 @@ function firstDifference(expected: unknown, actual: unknown, path = "$"): Differ
  * Within a state, compare object keys in lexical order and array indices in numeric order.
  * An input error identifies the zero-based slot, or null for a width error.
  * Invalid traces and non-JSON rule results throw TraceValidationError. Treat inputs and
- * returned values as read-only references. For a match that restored saved progress,
- * pass the restored state as initialState. It must equal the recorded initial state.
+ * returned values as read-only references. A trace with `restored: true` comes from a
+ * match that restored saved progress. Replay then starts from its recorded initial state,
+ * reports `restored: true` and does not compare tick 0 with game.initial(). To check
+ * tick 0 too, pass the expected restored state as initialState.
  *
  * @example
  * const result = replayTrace(game, trace, "r2");
@@ -82,11 +86,16 @@ export function replayTrace<State, Input>(
   game: Rules<State, Input>,
   trace: unknown,
   rulesRevision: string,
-  initialState: State = game.initial(),
+  initialState?: State,
 ): ReplayResult {
   validateTrace(trace);
-  const revisions = { recordedRulesRevision: trace.rulesRevision, rulesRevision };
-  let state = initialState;
+  const restored = trace.restored === true;
+  const revisions = {
+    recordedRulesRevision: trace.rulesRevision,
+    rulesRevision,
+    ...(restored ? { restored: true as const } : {}),
+  };
+  let state = initialState ?? (restored ? (structuredClone(trace.initialState) as State) : game.initial());
   validateResult(state, 0);
   const initial = firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };

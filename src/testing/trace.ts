@@ -6,11 +6,14 @@
  * States and input frames support up to 128 nested JSON containers. Use plain data
  * properties, dense arrays and finite numbers. Use 0 for zero because JSON loses
  * the sign of -0. Keep full traces private to the developer.
+ * `restored: true` marks a match that started from restored saved progress. Replay then
+ * starts from the recorded initial state instead of game.initial(). Older readers ignore it.
  */
 export interface Trace<State = unknown, Input = unknown> {
   readonly version: 1;
   readonly gameId: string;
   readonly rulesRevision: string;
+  readonly restored?: true;
   readonly initialState: State;
   readonly steps: readonly TraceStep<State, Input>[];
 }
@@ -118,6 +121,10 @@ export function validateTrace(value: unknown): asserts value is Trace {
       throw new TraceValidationError(`$.${key}`, "expected a nonblank string");
     }
   }
+  const restored = dataField(value, "restored", "$.restored");
+  if (restored !== undefined && restored !== true) {
+    throw new TraceValidationError("$.restored", "use true or omit the field");
+  }
   validateJson(dataField(value, "initialState", "$.initialState"), "$.initialState");
   const steps = dataField(value, "steps", "$.steps");
   if (!Array.isArray(steps)) throw new TraceValidationError("$.steps", "expected an array");
@@ -129,7 +136,8 @@ export function validateTrace(value: unknown): asserts value is Trace {
 /**
  * Capture the initial state now and each accepted frame and result at record().
  * Invalid data throws TraceValidationError without appending a step. Each
- * snapshot() returns an independent copy of the trace so far.
+ * snapshot() returns an independent copy of the trace so far. Pass
+ * `{ restored: true }` when the initial state holds restored saved progress.
  *
  * @example
  * const recorder = createTraceRecorder("counter", "v1", 0);
@@ -140,11 +148,13 @@ export function createTraceRecorder<State, Input = unknown>(
   gameId: string,
   rulesRevision: string,
   initialState: State,
+  options: { restored?: boolean } = {},
 ) {
   const start = {
     version: 1 as const,
     gameId,
     rulesRevision,
+    ...(options.restored ? { restored: true as const } : {}),
     initialState,
     steps: Array<TraceStep<State, Input>>(),
   };

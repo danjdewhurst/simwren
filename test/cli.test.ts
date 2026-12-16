@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
 import { publishTrace } from "../src/trace-file.ts";
 
 test("root and command help work in fresh processes without invoking a handler", () => {
@@ -339,6 +340,32 @@ test("replay selects by gameId and preserves revision, initial and input diagnos
   assert.equal(initial.path, "$.tick");
   assert.equal(initial.expected, 7);
   assert.equal(initial.actual, 0);
+});
+
+test("replay of a trace from a restored room starts from its recorded state and says so", t => {
+  const file = temporaryTrace(t);
+  // Restored progress gives the first bird two points before the first step.
+  let state: Field = {
+    ...game.initial(),
+    birds: game.initial().birds.map((b, i) => (i ? b : { ...b, score: 2 })),
+  };
+  const initialState = state;
+  const steps = baseline.steps.slice(0, 20).map((step: { inputs: (Point | null)[] }) => {
+    state = game.step(state, step.inputs);
+    return { inputs: step.inputs, expectedState: state };
+  });
+  const trace = { ...baseline, restored: true, initialState, steps };
+  writeFileSync(file, JSON.stringify(trace));
+  const result = command(["replay", file]);
+  assert.equal(result.ok, true);
+  assert.equal(result.restored, true);
+  assert.equal(result.ticks, 20);
+  assert.match(result.note, /restored saved progress/);
+  // Without the mark, replay checks tick 0 against the game's initial state.
+  writeFileSync(file, JSON.stringify({ ...trace, restored: undefined }));
+  assert.equal(command(["replay", file], 1).code, "initial");
+  writeFileSync(file, JSON.stringify({ ...trace, restored: "yes" }));
+  assert.equal(command(["replay", file], 1).code, "trace");
 });
 
 test("playtest keeps failed matches out of the reference file", t => {
