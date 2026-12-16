@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import { control, startControl, type VerifyAction } from "../deploy/control.ts";
 import { health } from "../deploy/runtime.ts";
@@ -361,6 +362,73 @@ test("the verifier refuses a healthy route to another host before it shows the i
   }
 });
 
+test("verification observes invite expiry before the timer callback runs", bounded, async t => {
+  const { rooms } = await serve(t, createSeedDashRooms({ inviteMs: 1000 }));
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const run = rooms.verify();
+  assert(run.ok);
+  now = 999;
+  assert.equal(run.progress().closeCode, undefined);
+  now = 1000;
+  assert.equal(run.progress().closeCode, 4003);
+  assert.deepEqual(rooms.list(), []);
+});
+
+test("a room that closes during the route check never releases its invite", {
+  ...bounded,
+  skip: process.platform !== "linux",
+}, async t => {
+  for (const code of ["expired", "ended"]) {
+    const events = new EventTarget();
+    const closed = once(events, "closed", { signal: t.signal });
+    const { host, rooms, port } = await serve(
+      t,
+      createSeedDashRooms(
+        {
+          inviteMs: code === "expired" ? 20 : 300_000,
+          onEvent(event) {
+            if (event.type === "closed") events.dispatchEvent(new Event("closed"));
+          },
+        },
+        health,
+      ),
+    );
+    const path = "\0verify-" + randomUUID();
+    t.after(await startControl(host, () => {}, path));
+    const id = randomUUID().replaceAll("-", "");
+    let displayed = false;
+    let proof: unknown;
+    const result = await verifyPlayers(
+      async () => ({
+        port,
+        async request(action) {
+          if (action === "verify-route") {
+            const room = rooms.list()[0];
+            if (code === "ended" && room) rooms.close(room.roomId);
+            await closed;
+          }
+          const reply = JSON.parse(await control(action, path, id));
+          if (action === "verify-route") proof = reply;
+          return reply;
+        },
+      }),
+      500,
+      t.signal,
+      async () => {
+        displayed = true;
+      },
+      () => {},
+    );
+    assert.equal(displayed, false);
+    assert.deepEqual(proof, { code });
+    assert.equal(result.checks.network, true);
+    assert(!result.ok);
+    assert.equal(result.code, code);
+    assert.deepEqual(rooms.list(), []);
+  }
+});
+
 test("empty, oversized and truncated assets fail on the affected path", bounded, async t => {
   for (const mode of ["empty", "oversized", "truncated"]) {
     const server = createServer((req, res) => {
@@ -442,6 +510,38 @@ test("verification samples both seats at the end of the last poll interval", bou
   );
   assert(result.ok);
   assert.equal(reads, 2);
+});
+
+test("the deadline cancels a slow read before one final sample", bounded, async t => {
+  const { port } = await serve(t);
+  const player = { joined: true, moved: true, scored: true, resumed: true, connected: true };
+  let reads = 0;
+  let late = false;
+  const result = await verifyPlayers(
+    async () => ({
+      port,
+      async request(action, signal) {
+        if (action === "verify-start") return { probe: "f".repeat(32) };
+        if (action === "verify-route") return { invite: "ABCD2345EFGH" };
+        if (action === "verify-stop") return { stopped: true };
+        if (++reads === 1) {
+          await delay(500, undefined, { signal });
+          late = true;
+          return { players: [player, { ...player, resumed: false }] };
+        }
+        signal?.throwIfAborted();
+        return { players: [player, { ...player, resumed: late }] };
+      },
+    }),
+    50,
+    t.signal,
+    async () => {},
+    () => {},
+  );
+  assert(!result.ok && result.code === "timeout");
+  assert.equal(late, false);
+  assert.equal(reads, 2);
+  assert.equal(result.checks.players[1]?.resumed, false);
 });
 
 test("local verification uses the same default port as the browser Origin", () => {
