@@ -2,53 +2,61 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 
 interface TestPad {
-  connect(): void;
-  disconnect(): void;
-  set(button: number, pressed: boolean): void;
+  connect(index?: number): void;
+  disconnect(index?: number): void;
+  set(button: number, pressed: boolean, index?: number): void;
 }
 
 declare global {
   interface Window {
     simwrenPad?: TestPad;
-    simwrenInput?: { log: string[]; release: () => void };
+    simwrenInput?: { log: string[]; errors: string[]; release: () => void; remove: () => void };
   }
 }
 
-/** Replace the Gamepad API with one standard-layout gamepad that the test controls. */
+/** Replace the Gamepad API with two standard-layout gamepads that the test controls. Connect the first. */
 export async function fakeGamepad(page: Page) {
   await page.evaluate(() => {
     if (window.simwrenPad) return;
-    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
-    const pad = {
-      id: "Simwren test gamepad",
-      index: 0,
+    const pads = [0, 1].map(index => ({
+      id: "Simwren test gamepad " + index,
+      index,
       connected: false,
       mapping: "standard",
       timestamp: 0,
       axes: [0, 0, 0, 0],
-      buttons,
-    };
-    let list: (typeof pad | null)[] = [null, null, null, null];
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 })),
+    }));
+    let list: ((typeof pads)[number] | null)[] = [null, null, null, null];
     Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => list });
+    const pad = (index = 0) => {
+      const found = pads[index];
+      if (!found) throw new RangeError("Unknown gamepad " + index);
+      return found;
+    };
     // GamepadEvent rejects a plain object, so attach the gamepad to an ordinary event.
-    const announce = (type: string) => dispatchEvent(Object.assign(new Event(type), { gamepad: pad }));
+    const announce = (type: string, gamepad: object) =>
+      dispatchEvent(Object.assign(new Event(type), { gamepad }));
     window.simwrenPad = {
-      connect() {
-        pad.connected = true;
-        list = [pad, null, null, null];
-        announce("gamepadconnected");
+      connect(index) {
+        const device = pad(index);
+        device.connected = true;
+        list = list.with(device.index, device);
+        announce("gamepadconnected", device);
       },
-      disconnect() {
-        pad.connected = false;
-        list = [null, null, null, null];
-        announce("gamepaddisconnected");
+      disconnect(index) {
+        const device = pad(index);
+        device.connected = false;
+        list = list.with(device.index, null);
+        announce("gamepaddisconnected", device);
       },
-      set(index, pressed) {
-        const button = buttons[index];
+      set(index, pressed, device) {
+        const target = pad(device);
+        const button = target.buttons[index];
         if (!button) throw new RangeError("Unknown gamepad button " + index);
         button.pressed = button.touched = pressed;
         button.value = pressed ? 1 : 0;
-        pad.timestamp++;
+        target.timestamp++;
       },
     };
     window.simwrenPad.connect();
@@ -59,8 +67,12 @@ export async function fakeGamepad(page: Page) {
 const frames = (page: Page) =>
   page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 
-export async function gamepad(page: Page, button: number, pressed: boolean) {
-  await page.evaluate(([index, down]) => window.simwrenPad?.set(index, down), [button, pressed] as const);
+export async function gamepad(page: Page, button: number, pressed: boolean, pad = 0) {
+  await page.evaluate(([index, down, device]) => window.simwrenPad?.set(index, down, device), [
+    button,
+    pressed,
+    pad,
+  ] as const);
   await frames(page);
 }
 
@@ -81,27 +93,46 @@ export async function activate(
   }
 }
 
-/** Check held input, device removal, focus loss and the native behaviour of one bound control. */
+/** Check held input, device removal, focus loss and the native behaviour of bound controls. */
 export async function checkInput(page: Page) {
   await fakeGamepad(page);
   await page.evaluate(async () => {
     const entry = "simwren/ui";
     const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
     const log: string[] = [];
-    const hold = document.createElement("button");
-    hold.id = "input-hold";
-    hold.textContent = "Hold";
-    hold.style.cssText =
-      "position:fixed;right:8px;bottom:8px;width:64px;height:64px;z-index:9;touch-action:none";
+    const errors: string[] = [];
+    // A failing callback is reported. Keep the expected failure out of the page error check.
+    addEventListener("error", event => {
+      if (event.error?.message !== "test hold failure") return;
+      event.preventDefault();
+      errors.push(event.error.message);
+    });
+    const button = (id: string, label: string, right: number) => {
+      const node = document.createElement("button");
+      node.id = id;
+      node.textContent = label;
+      node.style.cssText = `position:fixed;right:${right}px;bottom:8px;width:64px;height:64px;z-index:9;touch-action:none`;
+      return node;
+    };
+    const hold = button("input-hold", "Hold", 8);
+    const only = button("input-only", "Only", 80);
+    const dup = button("input-dup", "Dup", 152);
+    const fail = button("input-fail", "Fail", 224);
+    const quit = button("input-quit", "Quit", 296);
     const text = document.createElement("input");
     text.id = "input-text";
     text.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9";
-    const dialog = document.createElement("dialog");
-    dialog.id = "input-modal";
-    const inner = document.createElement("button");
-    inner.textContent = "Inside";
-    dialog.append(inner);
-    document.body.append(hold, text, dialog);
+    const dialog = (id: string, label: string) => {
+      const node = document.createElement("dialog");
+      node.id = id;
+      const inside = document.createElement("button");
+      inside.textContent = label;
+      node.append(inside);
+      return [node, inside] as const;
+    };
+    const [lower, inner] = dialog("input-modal", "Inside");
+    const [upper, top] = dialog("input-top", "Top");
+    document.body.append(hold, only, dup, fail, quit, text, lower, upper);
     const unbind = bindControls([
       {
         button: hold,
@@ -110,28 +141,63 @@ export async function checkInput(page: Page) {
         run: () => log.push("run"),
         hold: on => log.push(on ? "down" : "up"),
       },
-      { button: inner, gamepad: 1, run: () => log.push("inner") },
+      { button: only, key: "o", gamepad: 4, hold: on => log.push(on ? "only down" : "only up") },
+      { button: inner, key: "i", gamepad: 1, run: () => log.push("inner") },
+      { button: top, gamepad: 5, run: () => log.push("top") },
+    ]);
+    // A later binding of the same gamepad button gets a press only when the first control is unavailable.
+    const unbindDup = bindControls([{ button: dup, gamepad: 3, run: () => log.push("dup") }]);
+    const unbindFail = bindControls([
+      {
+        button: fail,
+        gamepad: 6,
+        run: () => log.push("fail"),
+        hold() {
+          throw new Error("test hold failure");
+        },
+      },
+    ]);
+    const unbindQuit = bindControls([
+      {
+        button: quit,
+        gamepad: 7,
+        run: () => {
+          log.push("quit");
+          unbindQuit();
+        },
+        hold: on => log.push(on ? "quit down" : "quit up"),
+      },
     ]);
     window.simwrenInput = {
       log,
+      errors,
       release() {
-        unbind();
+        for (const end of [unbind, unbindDup, unbindFail, unbindQuit]) end();
         log.push(hold.getAttribute("aria-keyshortcuts") ?? "unlabelled");
-        hold.remove();
-        text.remove();
-        dialog.remove();
+      },
+      remove() {
+        for (const node of [hold, only, dup, fail, quit, text, lower, upper]) node.remove();
       },
     };
   });
   const hold = page.locator("#input-hold");
+  const only = page.locator("#input-only");
   const step = async (label: string, expected: string[], act: () => Promise<unknown>) => {
     await act();
     await frames(page);
     const log = await page.evaluate(() => window.simwrenInput?.log.splice(0) ?? []);
     assert.deepEqual(log, expected, label);
   };
-  const pad = (button: number, pressed: boolean) => () => gamepad(page, button, pressed);
+  const pad =
+    (button: number, pressed: boolean, index = 0) =>
+    () =>
+      gamepad(page, button, pressed, index);
   const evaluate = (code: () => unknown) => () => page.evaluate(code);
+  const center = async (locator: typeof hold) => {
+    const box = await locator.boundingBox();
+    assert(box);
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
 
   // One press from each device runs the action once. A tap's compatibility click adds nothing.
   await step("touch", ["down", "up", "run"], () => hold.tap());
@@ -139,17 +205,51 @@ export async function checkInput(page: Page) {
   await step("keyboard press", ["down", "run"], () => page.keyboard.down("h"));
   await step("keyboard repeat", [], () => page.keyboard.down("h"));
   await step("keyboard release", ["up"], () => page.keyboard.up("h"));
+  // Each gamepad press reaches only the first binding of that button.
   await step("gamepad press", ["down", "run"], pad(3, true));
   await step("gamepad hold", [], () => frames(page));
   await step("gamepad release", ["up"], pad(3, false));
+  await step("second binding", ["dup"], async () => {
+    await hold.evaluate((node: HTMLButtonElement) => {
+      node.disabled = true;
+    });
+    await gamepad(page, 3, true);
+    await gamepad(page, 3, false);
+    await hold.evaluate((node: HTMLButtonElement) => {
+      node.disabled = false;
+    });
+  });
   // Native pointer cancellation still applies: leave the button before release.
   await step("mouse drag away", ["down", "up"], async () => {
-    const box = await hold.boundingBox();
-    assert(box);
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const { x, y } = await center(hold);
+    await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(10, 10);
     await page.mouse.up();
+  });
+  // A touch that the browser cancels ends the hold without an action.
+  const touch = await page.context().newCDPSession(page);
+  await step("touch start", ["down"], async () =>
+    touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await center(hold)] }),
+  );
+  await step("touch cancel", ["up"], () =>
+    touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] }),
+  );
+  await touch.detach();
+  // A control disabled during a pointer hold still ends the hold and runs nothing.
+  await step("pointer before disable", ["down"], async () => {
+    const { x, y } = await center(hold);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+  });
+  await step("release while disabled", ["up"], async () => {
+    await hold.evaluate((node: HTMLButtonElement) => {
+      node.disabled = true;
+    });
+    await page.mouse.up();
+    await hold.evaluate((node: HTMLButtonElement) => {
+      node.disabled = false;
+    });
   });
   // Two devices hold one control until the last one lets go.
   await step("shared hold", ["down", "run", "run"], async () => {
@@ -158,8 +258,15 @@ export async function checkInput(page: Page) {
   });
   await step("first release", [], () => page.keyboard.up("h"));
   await step("last release", ["up"], pad(3, false));
+  // macOS sends no keyup for a held key after Command, so Command ends key holds.
+  await step("key before Command", ["down", "run"], () => page.keyboard.down("h"));
+  await step("Command", ["up"], () => page.keyboard.down("Meta"));
+  await step("keys up after Command", [], async () => {
+    await page.keyboard.up("Meta");
+    await page.keyboard.up("h");
+  });
 
-  // Removing the gamepad ends its hold. Its stale release and reconnection add nothing.
+  // Removing a gamepad ends its holds. Its stale release and reconnection add nothing.
   await step("held before removal", ["down", "run"], pad(3, true));
   await step(
     "removal",
@@ -174,6 +281,59 @@ export async function checkInput(page: Page) {
   );
   await step("press after reconnection", ["down", "run"], pad(3, true));
   await step("release after reconnection", ["up"], pad(3, false));
+  // Two gamepads press separately. Removal of one leaves the hold of the other.
+  await step(
+    "second gamepad",
+    [],
+    evaluate(() => window.simwrenPad?.connect(1)),
+  );
+  await step("first pad press", ["down", "run"], pad(3, true));
+  await step("second pad press", ["run"], pad(3, true, 1));
+  await step(
+    "first pad removal",
+    [],
+    evaluate(() => window.simwrenPad?.disconnect(0)),
+  );
+  await step("first pad release while removed", [], pad(3, false));
+  await step("second pad release", ["up"], pad(3, false, 1));
+  await step(
+    "gamepads restored",
+    [],
+    evaluate(() => {
+      window.simwrenPad?.disconnect(1);
+      window.simwrenPad?.connect(0);
+    }),
+  );
+
+  // A failing callback cannot stop the poll or later presses in the same frame.
+  await step("throw in hold", ["down", "run", "fail"], async () => {
+    await page.evaluate(() => {
+      window.simwrenPad?.set(3, true);
+      window.simwrenPad?.set(6, true);
+    });
+    await frames(page);
+  });
+  await step("release after throw", ["up"], async () => {
+    await page.evaluate(() => {
+      window.simwrenPad?.set(3, false);
+      window.simwrenPad?.set(6, false);
+    });
+    await frames(page);
+  });
+  await step("press after throw", ["down", "run"], pad(3, true));
+  await step("release after press", ["up"], pad(3, false));
+  assert.deepEqual(await page.evaluate(() => window.simwrenInput?.errors), [
+    "test hold failure",
+    "test hold failure",
+  ]);
+  // A callback that unbinds its own controls stops them at once.
+  await step("unbind inside run", ["quit down", "quit", "quit up"], pad(7, true));
+  await step("press after unbind", [], async () => {
+    await gamepad(page, 7, false);
+    await gamepad(page, 7, true);
+    await gamepad(page, 7, false);
+    await page.locator("#input-quit").click();
+  });
 
   // Focus loss ends every hold. A button still down must rise before it counts again.
   const blur = evaluate(() => dispatchEvent(new Event("blur")));
@@ -186,6 +346,16 @@ export async function checkInput(page: Page) {
   await step("gamepad release after blur", [], pad(3, false));
   await step("gamepad press after blur", ["down", "run"], pad(3, true));
   await step("gamepad release after press", ["up"], pad(3, false));
+  // A private room leaves its match on pagehide, so check it only without the lobby.
+  if (!(await page.locator("#options").count())) {
+    await step("gamepad before pagehide", ["down", "run"], pad(3, true));
+    await step(
+      "pagehide",
+      ["up"],
+      evaluate(() => dispatchEvent(new Event("pagehide"))),
+    );
+    await step("gamepad release after pagehide", [], pad(3, false));
+  }
 
   // Removing a focused frame leaves the document without focus. A player must return first.
   await step("unfocused press", [], async () => {
@@ -242,25 +412,64 @@ export async function checkInput(page: Page) {
   });
   await step("Space", ["run"], () => page.keyboard.press("Space"));
 
-  // A modal dialog accepts only its own controls, from a key or a gamepad.
-  await step("modal", ["inner"], async () => {
-    await page.evaluate(() => document.querySelector<HTMLDialogElement>("#input-modal")?.showModal());
+  // A focused hold-only control holds while Enter or Space is down. Native activation adds nothing.
+  await step("Enter hold", ["only down"], async () => {
+    await only.focus();
+    await page.keyboard.down("Enter");
+  });
+  await step("Enter release", ["only up"], () => page.keyboard.up("Enter"));
+  await step("Space hold", ["only down"], () => page.keyboard.down("Space"));
+  await step("Space release", ["only up"], () => page.keyboard.up("Space"));
+  await step("Enter before blur", ["only down"], () => page.keyboard.down("Enter"));
+  await step("blur ends Enter", ["only up"], () => page.locator("#input-text").focus());
+  await step("Enter after blur", [], () => page.keyboard.up("Enter"));
+  // A click without a pointer, as from assistive technology, toggles the hold.
+  const assist = () => only.evaluate((node: HTMLButtonElement) => node.click());
+  await step("assistive click", ["only down"], assist);
+  await step("second assistive click", ["only up"], assist);
+  await step("mouse on hold-only", ["only down", "only up"], () => only.click());
+  await step("shortcut on hold-only", ["only down", "only up"], () => page.keyboard.press("o"));
+  await step("gamepad on hold-only", ["only down", "only up"], async () => {
+    await gamepad(page, 4, true);
+    await gamepad(page, 4, false);
+  });
+
+  // Only the top modal dialog accepts its own controls, from a key or a gamepad.
+  const show = (id: string) =>
+    page.evaluate(selector => document.querySelector<HTMLDialogElement>(selector)?.showModal(), id);
+  const close = (id: string) =>
+    page.evaluate(selector => document.querySelector<HTMLDialogElement>(selector)?.close(), id);
+  await step("modal", ["inner", "inner"], async () => {
+    await show("#input-modal");
     await gamepad(page, 3, true);
     await gamepad(page, 1, true);
     await page.keyboard.press("h");
+    await page.keyboard.press("i");
+  });
+  await step("stacked modal", ["top"], async () => {
+    await gamepad(page, 1, false);
+    await show("#input-top");
+    await gamepad(page, 1, true);
+    await page.keyboard.press("i");
+    await gamepad(page, 5, true);
+  });
+  await step("top modal closed", ["inner"], async () => {
+    await gamepad(page, 5, false);
+    await close("#input-top");
+    await gamepad(page, 1, false);
+    await gamepad(page, 1, true);
   });
   await step("modal closed while held", [], async () => {
-    await page.evaluate(() => document.querySelector<HTMLDialogElement>("#input-modal")?.close());
+    await close("#input-modal");
     await gamepad(page, 1, false);
     await gamepad(page, 3, false);
   });
 
-  // Cleanup ends a hold once and leaves no listeners behind.
+  // Cleanup ends a hold once. The controls stay in the page but no longer respond.
   await step("held before cleanup", ["down", "run"], async () => {
     await gamepad(page, 3, true);
-    const box = await hold.boundingBox();
-    assert(box);
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    const { x, y } = await center(hold);
+    await page.mouse.move(x, y);
     await page.mouse.down();
   });
   await step(
@@ -268,11 +477,38 @@ export async function checkInput(page: Page) {
     ["up", "unlabelled"],
     evaluate(() => window.simwrenInput?.release()),
   );
-  await step("release after cleanup", [], async () => {
+  await step("input after cleanup", [], async () => {
     await page.mouse.up();
     await gamepad(page, 3, false);
     await gamepad(page, 3, true);
     await gamepad(page, 3, false);
     await page.keyboard.press("h");
+    await hold.click();
+    await only.focus();
+    await page.keyboard.press("Enter");
+    await assist();
+    await gamepad(page, 4, true);
+    await gamepad(page, 4, false);
   });
+  await page.evaluate(() => window.simwrenInput?.remove());
+}
+
+/** With the open modal in a shadow root, such as Room options, gamepad presses must send no move. */
+export async function checkShadowModal(page: Page, buttons: readonly number[]) {
+  await fakeGamepad(page);
+  await page.evaluate(() => {
+    const send = WebSocket.prototype.send;
+    const sent: string[] = [];
+    Object.assign(window, { simwrenSent: sent });
+    WebSocket.prototype.send = function (data) {
+      if (typeof data === "string" && data.includes('"take"')) sent.push(data);
+      return send.call(this, data);
+    };
+  });
+  for (const button of buttons) {
+    await gamepad(page, button, true);
+    await gamepad(page, button, false);
+  }
+  const sent = await page.evaluate(() => (window as unknown as { simwrenSent: string[] }).simwrenSent);
+  assert.deepEqual(sent, [], "A modal in a shadow root must block gamepad moves");
 }
