@@ -68,13 +68,13 @@ addEventListener("pagehide", event => {
 });
 ```
 
-`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. The next button press or shortcut tries again. The [reference](../../docs/reference.md#music-and-sound-effects) lists every method and problem code.
+`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. While sound does not run, the next button press or shortcut tries again. Only **Sound on** and **Retry sound** load a failed clip again, so a missing clip does not load on every move. The [reference](../../docs/reference.md#music-and-sound-effects) lists every method and problem code.
 
 ## Accessibility
 
-- Sound starts only after the player selects **Sound on**. The page saves the choice in `localStorage`. A blocked storage leaves sound off at the next visit.
+- Sound starts only after the player selects **Sound on**. The page saves the choice in `localStorage`. A blocked storage leaves sound off at the next visit. If the browser locks sound at the next visit, the note asks the player to select **Sound on** again.
 - **Mute** keeps its name and reports its state with `aria-pressed`. <kbd>M</kbd> toggles it, also with Shift. The page ignores the shortcut with Ctrl, Alt or Meta.
 - The sliders are named Music and Effects. The percentage beside each slider is hidden from screen readers, because the slider announces its own value.
-- The sound note is a polite live region. A repeated problem is announced again. When **Sound on** or **Retry sound** hides itself, focus moves to **Mute**.
+- The sound note is a polite live region. A repeated problem is announced again. When **Sound on** or **Retry sound** hides itself, focus moves to **Mute**. When Web Audio stops and the sound controls become disabled, focus moves to the first enabled game button.
 - Without Web Audio the sound controls are disabled and the note says that sound is unavailable.
 - The game state is always visible as text, so a player who cannot hear the chime loses nothing.
