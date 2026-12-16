@@ -2,7 +2,8 @@ import type { Snapshot } from "./game.ts";
 
 /**
  * Send one request as the first text frame. Never put credentials in a URL.
- * `profile` is an optional secret profile key for hosts that save progress. Other hosts ignore it.
+ * `profile` is an optional secret profile key for hosts that save progress. A host of this
+ * version without saves ignores it. Older hosts close a request that carries it with 4008.
  */
 export type Admission =
   | { type: "create"; profile?: string }
