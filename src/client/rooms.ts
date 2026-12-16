@@ -9,6 +9,8 @@ export interface RoomEvents<View> {
   /** Save the token synchronously. The SDK confirms receipt after this callback returns. */
   seat: (seat: Seat) => void;
   draw: (frame: RoomSnapshot<View>) => void | Promise<void>;
+  /** Start recovery immediately, even if an outstanding draw delays closed. */
+  transportClosed?: (reason: RoomClose) => void;
   closed: (reason: RoomClose) => void;
 }
 
@@ -103,6 +105,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   let seat: Seat | undefined;
   let playing = false;
   let epoch = 1;
+  let renderedEpoch = 0;
   let tick = -1;
   let slots: number | undefined;
   let sequence = 0;
@@ -118,6 +121,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     clearTimeout(timeout);
     playing = false;
     next = undefined;
+    events.transportClosed?.(why);
     if (!drawing) events.closed(why);
   }
   function disconnect() {
@@ -145,7 +149,9 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       while (next && !ended) {
         const frame = next;
         next = undefined;
-        await events.draw(frame);
+        const drawn = events.draw(frame);
+        if (drawn) await drawn;
+        renderedEpoch = frame.epoch;
       }
     } catch {
       invalid();
@@ -190,7 +196,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   }
   return {
     send(input: Input) {
-      if (!playing || leaving || socket.readyState !== WebSocket.OPEN) return false;
+      if (!playing || renderedEpoch !== epoch || leaving || socket.readyState !== WebSocket.OPEN)
+        return false;
       return send({ type: "input", epoch, sequence: ++sequence, input });
     },
     /** Reserve the seat for a later resume. */
