@@ -54,6 +54,8 @@ function show(snapshot: Snapshot<Burrow>) {
   for (const [i, line] of lines.entries()) setText(scores.children[i] as HTMLElement, line);
   const { x, y } = player(state, slot);
   door.disabled = state.winner !== null || !doorAt(state.world, x, y);
+  // After a draw failure, keep its message: later snapshots must not hide why the picture stopped.
+  if (failed) return;
   const outcome = result(state, slot);
   message = outcome
     ? `${outcome} A new round starts soon.`
@@ -66,6 +68,7 @@ function show(snapshot: Snapshot<Burrow>) {
 // Connect first, so the game stays playable while the sprites load or if they fail. Simple shapes stand in
 // until the sheet is ready. Keep the assets when the page enters the back-forward cache.
 let running = true;
+let failed = false;
 const room = connect<Burrow, Move>(show, reason => {
   running = false;
   scenes.end();
@@ -125,7 +128,17 @@ function frame(now: number) {
       if (board.dataset.cameraY !== cameraY) board.dataset.cameraY = cameraY;
       drawBurrow(art, sheet, latest, { time: still.matches ? 0 : now, camera });
     } catch (error) {
+      // A sheet that does not fit the clips throws RangeError before it draws. Circles can still show the game.
+      if (sheet && error instanceof RangeError) {
+        console.warn("Burrow Run sprites do not match the game.", error);
+        sheet = null;
+        notice = "The sprites do not match the game, so circles show the wrens and seeds.";
+        showStatus();
+        requestAnimationFrame(frame);
+        return;
+      }
       running = false;
+      failed = true;
       message = "Cannot draw the game. Reload to try again.";
       notice = "";
       showStatus();

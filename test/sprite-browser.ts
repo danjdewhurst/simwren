@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { Server } from "node:http";
 import type { Browser, Page, WebSocket } from "playwright-core";
+import { png } from "../examples/assets/media.ts";
 import { type Burrow, game } from "../examples/burrow/game.ts";
 import { createBurrowHost } from "../examples/burrow/serve.ts";
 
@@ -417,6 +418,12 @@ export async function burrowSprites(browser: Browser) {
       };
     });
     await second.page.getByText("Cannot draw the game. Reload to try again.").waitFor();
+    // Later snapshots keep the message.
+    for (let i = 0; i < 2; i++) await second.socket.waitForEvent("framereceived");
+    assert.match(
+      (await second.page.locator("#status").textContent()) ?? "",
+      /Cannot draw the game\. Reload to try again\./,
+    );
     assert.equal(await frameRequests(second.page), 0);
     assert(second.errors.some(error => error.includes("draw failed")));
 
@@ -428,7 +435,8 @@ export async function burrowSprites(browser: Browser) {
     assert.deepEqual(first.errors, []);
 
     // The result goes to the #status live region once.
-    const final = await open(browser, await listen(ending.server));
+    const endingUrl = await listen(ending.server);
+    const final = await open(browser, endingUrl);
     pages.push(final.page);
     await final.page.getByText(/Solo practice/).waitFor();
     await final.page.evaluate(() => {
@@ -454,6 +462,19 @@ export async function burrowSprites(browser: Browser) {
       "Seeds left: 0, 0 in The Meadow",
     ]);
     assert.deepEqual(final.errors, []);
+
+    // A sheet with too few frames for the clips falls back to circles and keeps the game running.
+    const small = png(16, 16, () => [255, 0, 255, 255]);
+    const mismatch = await open(browser, endingUrl, page =>
+      page.route("**/assets/sprites", route =>
+        route.fulfill({ status: 200, contentType: "image/png", body: small }),
+      ),
+    );
+    pages.push(mismatch.page);
+    await mismatch.page.getByText(/The sprites do not match the game/).waitFor();
+    await mismatch.page.evaluate(() => window.nextFrames());
+    assert(await frameRequests(mismatch.page));
+    assert.deepEqual(mismatch.errors, []);
   } finally {
     for (const page of pages) await page.close();
     for (const host of [{ server, sockets }, ending]) {

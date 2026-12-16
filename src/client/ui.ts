@@ -569,7 +569,8 @@ function checkClip({ frames, fps, loop }: Clip, count = Number.POSITIVE_INFINITY
  */
 export function frameAt(clip: Clip, ms: number): number {
   checkClip(clip);
-  if (!Number.isFinite(ms)) throw new RangeError("Use a finite animation time in milliseconds.");
+  if (!Number.isFinite(ms) || ms > Number.MAX_SAFE_INTEGER)
+    throw new RangeError("Use a finite animation time in milliseconds, at most Number.MAX_SAFE_INTEGER.");
   const { frames, fps, loop = true } = clip;
   const time = Math.max(0, ms);
   const start = (k: number) => (k * 1000) / fps;

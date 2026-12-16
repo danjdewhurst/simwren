@@ -516,9 +516,10 @@ test("clips select frames at exact time boundaries and hold or loop at the end",
   for (const fps of [0, -1, Number.POSITIVE_INFINITY, Number.NaN]) {
     assert.throws(() => frameAt({ frames: [0], fps }, 0), /positive, finite clip fps/);
   }
-  for (const ms of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
+  for (const ms of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 1e306]) {
     assert.throws(() => frameAt(clip, ms), /finite animation time/);
   }
+  assert.equal(typeof frameAt(clip, Number.MAX_SAFE_INTEGER), "number");
   for (const loop of [1, "true", null]) {
     assert.throws(() => frameAt({ ...clip, loop: loop as unknown as boolean }, 0), /clip loop/);
   }
