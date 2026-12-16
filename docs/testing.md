@@ -88,7 +88,7 @@ The following checks used Linux and real sockets on one machine. The browser exe
 
 ## Local package check
 
-The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
+The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The [stage test](../test/stage.test.ts) checks that the image receives every public entry and the modules it imports. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
 
 ## Optional browser checks
 
