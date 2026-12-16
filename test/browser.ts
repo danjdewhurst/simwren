@@ -6,9 +6,11 @@ import { tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { type Browser, type Page, chromium } from "playwright-core";
-import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
-import { createTideCallHost } from "../examples/tide-call/serve.ts";
+import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { createSeedDashHost, createSeedDashRooms } from "../examples/seed-dash/serve.ts";
+import { invite, recoverTideCall, roomTabs } from "./room-browser.ts";
+import { roomClientFiles } from "../src/server/client-files.ts";
+import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
 type Host = ReturnType<typeof createTideCallHost>;
 
@@ -30,15 +32,19 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
       page.on("console", msg => {
         if (msg.type() === "error") errors.push(msg.location().url + " " + msg.text());
       });
-      const solo = page
-        .waitForEvent("websocket")
-        .then(peer => peer.waitForEvent("framereceived", { timeout: 5000 }));
+      const solo =
+        "rooms" in host
+          ? page.locator("#invite").waitFor()
+          : page
+              .waitForEvent("websocket")
+              .then(peer => peer.waitForEvent("framereceived", { timeout: 5000 }));
       await Promise.all([page.goto(url), solo]);
       assert.equal(page.url(), url);
       return page;
     }
     const a = await player(1280, 720, false);
     const b = await player(390, 844, true);
+    if ("rooms" in host) await invite(a, b);
     await check(a, b);
     assert.deepEqual(errors, []);
   } finally {
@@ -55,7 +61,8 @@ async function seedDash(a: Page, b: Page) {
   await b.locator("canvas").tap();
   for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
   await b.close();
-  await a.getByText(/Solo practice/).waitFor();
+  if (await a.locator("#options").count()) await a.getByText("Match paused").waitFor();
+  else await a.getByText(/Solo practice/).waitFor();
 }
 
 async function tideCall(a: Page, b: Page) {
@@ -290,6 +297,7 @@ async function checkUi(page: Page) {
     blank: true,
   });
 }
+
 async function checkBoard(page: Page, finished: boolean) {
   assert.deepEqual(await page.locator("#scores strong").allTextContents(), [finished ? "1" : "0", "0"]);
   const lit = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
@@ -323,9 +331,20 @@ async function checkPhone(page: Page, finished: boolean) {
     assert.deepEqual(lines, [1, 1], "Each player label should fit on one line");
     const controls = await page.locator(finished ? "#restart:visible" : "#controls button:visible").all();
     assert.equal(controls.length, finished ? 1 : 2);
+    const options = page.getByRole("button", { name: "Room options" });
+    const room = (await options.isVisible()) ? await options.boundingBox() : null;
+    if (room) assert(room.width >= 44 && room.height >= 44);
     for (const control of controls) {
       const box = await control.boundingBox();
       assert(box && box.width >= 44 && box.height >= 44);
+      if (room)
+        assert(
+          room.x + room.width <= box.x ||
+            room.y + room.height <= box.y ||
+            room.x >= box.x + box.width ||
+            room.y >= box.y + box.height,
+          "Room controls must not cover game controls",
+        );
     }
   }
 }
@@ -380,7 +399,8 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     if (responsive) await checkBoard(page, false);
   }
   await b.close();
-  await a.getByText(/Open a second tab/).waitFor();
+  if (await a.locator("#options").count()) await a.getByText("Match paused").waitFor();
+  else await a.getByText(/Open a second tab/).waitFor();
   assert(await a.locator("#one").isDisabled());
 }
 
@@ -452,6 +472,8 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     });
     await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
     assert.equal(restarts, 1, "Only the deliberate rematch tap should send a restart");
+    const privateHost = project.createRoomHost({ ...files, ...roomClientFiles() });
+    await smoke(browser, privateHost, (a, b) => lastLight(a, b, layout === "responsive"));
     if (layout === "responsive") return;
 
     // A slow first draw must win over the blank page and subsequent fast ticks.
@@ -545,6 +567,20 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
   }
 }
 
+async function privateExamples(browser: Browser) {
+  await smoke(browser, createSeedDashRooms(), seedDash);
+  const rooms = createTideCallRooms();
+  await smoke(browser, rooms, async (a, b) => {
+    await recoverTideCall(a, b, rooms);
+    await roomTabs(a, b, rooms);
+  });
+  console.log(
+    browser.browserType().name(),
+    browser.version(),
+    "passed private rooms, recovery and a new match.",
+  );
+}
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 try {
   await starter(browser, "minimal");
@@ -552,8 +588,22 @@ try {
   console.log("Last Light and private screenshot checks passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
+  await privateExamples(browser);
   await smoke(browser, createTideCallHost(), tideCall);
   console.log("Tide Call passed.");
 } finally {
   await browser.close();
+}
+
+for (const [engine, executablePath] of [
+  [firefox, process.env.FIREFOX_PATH],
+  [webkit, process.env.WEBKIT_PATH],
+] as const) {
+  if (!executablePath) continue;
+  const other = await engine.launch({ executablePath });
+  try {
+    await privateExamples(other);
+  } finally {
+    await other.close();
+  }
 }

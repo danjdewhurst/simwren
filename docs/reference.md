@@ -22,7 +22,7 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 ## Use the local SDK
 
-The SDK archive includes this reference, the agent guide and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
+The SDK archive includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md) and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
 
 Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
 
@@ -41,6 +41,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
+| `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
 | `simwren/ui` | Display scores, bind buttons and shortcuts, and draw a canvas. Each helper works independently. |
 
 ```ts
@@ -55,6 +56,12 @@ server.listen(3177, "127.0.0.1");
 ```
 
 Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](../test/consumer/main.ts) for bot, replay and private view examples.
+
+### Private rooms
+
+Use `./node_modules/.bin/simwren rooms --port 0 --json` in a generated game. In this checkout, build first, then use `npm run --silent simwren -- rooms --game seed-dash --port 0 --json` or select `tide-call`. The CLI supplies the invitation screen, retains the current state on a disconnect and stops all rooms on exit. The ordinary `dev` command keeps one room that resets on roster changes.
+
+Use `createRoomHost(game, files, options)` or `attachRooms(server, game, options)` from `simwren/server`. The same entry exports `roomClientFiles()` for existing `connect` clients. See the [room guide](rooms.md) for options, limits, lifecycle, wire messages and a complete host example.
 
 ### Browser UI
 
@@ -232,6 +239,7 @@ Errors produce a human diagnostic on stderr. Without `--json`, failures leave st
 | [src/game.ts](../src/game.ts) | Defines the game contract and replays input frames. |
 | [examples/cli.ts](../examples/cli.ts) | Connects the [CLI commands](../src/cli/commands.ts) to Seed Dash, Tide Call and the [replay SDK](../src/testing/replay.ts). |
 | [src/server.ts](../src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
+| [src/server/rooms.ts](../src/server/rooms.ts) | Owns the invites and reserved seats for independent matches. |
 | [examples/seed-dash/game.ts](../examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
 | [examples/seed-dash/playtest.ts](../examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
 | [examples/seed-dash/client.ts](../examples/seed-dash/client.ts) | Draws server snapshots and maps taps to tiles. |
@@ -242,7 +250,7 @@ A [public or private game](../ARCHITECTURE.md#player-views-and-command-legality)
 
 ## Scope
 
-This local prototype has a single in-memory room. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage, reconnect tokens and matchmaking remain outside this prototype. For [local live capture](capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
+The default local host serves one in-memory room. The optional `rooms` command serves independent private rooms. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage and matchmaking remain outside this prototype. For [local live capture](capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
 ## Further reading
 

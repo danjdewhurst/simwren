@@ -1,0 +1,389 @@
+import type { Snapshot } from "../game.ts";
+import { type Admission, connectRoom, type RoomClose, type Seat } from "./rooms.ts";
+
+// This module replaces simwren/client only on a private host. Styles and controls
+// stay inside the shadow tree so a game's layout and keyboard shortcuts still work.
+function mount() {
+  const root = document.createElement("div");
+  root.style.position = "fixed";
+  root.style.zIndex = "2147483647";
+  const ui = root.attachShadow({ mode: "open" });
+  ui.innerHTML = `
+    <style>
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
+      dialog, button, input {
+        color-scheme: dark; text-shadow: none; color: #fff7e6;
+        font: 500 16px/1.4 system-ui, sans-serif;
+      }
+      dialog {
+        width: min(410px, 94vw); max-height: 94dvh; max-width: none; margin: auto;
+        padding: 0; background: #191a37; border: 1px solid #62638b; border-radius: 21px;
+        box-shadow: 0 15px 80px #03071abb; text-align: center; overflow: auto; overscroll-behavior: contain;
+      }
+      dialog::backdrop { background: #05091dcc; backdrop-filter: blur(6px); }
+      img { width: 100%; display: block; aspect-ratio: 480 / 128; }
+      section { padding: clamp(18px, 4svh, 28px) clamp(18px, 6vw, 32px); }
+      h2 { outline: none; margin: 0; font: 700 30px/1.1 Georgia, serif; overflow-wrap: anywhere; }
+      p { font-size: 15px; line-height: 1.5; color: #d6d6f7; margin: 10px 0 20px; }
+      button, input { border: 1px solid #888aba; border-radius: 10px; min-height: 46px; padding: 9px; width: 100%; }
+      button { background: #303158; font-weight: 700; cursor: pointer; touch-action: manipulation; }
+      button:hover { filter: brightness(1.15); }
+      button:active { transform: translateY(1px); }
+      .primary { background: #ffcf76; color: #1f1b34; border-color: transparent; }
+      .danger { color: #ffb8ad; background: transparent; border-color: #ae6a78; }
+      button + button, input + button { margin-top: 12px; }
+      input { background: #10122c; font: bold clamp(16px, 4.9vw, 20px)/1.2 monospace;
+        letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+      input::placeholder { color: #9ea0c8; }
+      details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
+      summary { cursor: pointer; padding: 10px; }
+      code { display: block; overflow-wrap: anywhere; padding: 6px 0 14px; user-select: all; }
+      #expiry { display: block; margin: -8px 0 16px; color: #ffdc9c; font-size: 14px; font-variant-numeric: tabular-nums; }
+      label { display: flex; align-items: center; gap: 12px; margin: 22px 0 14px;
+        color: #d6d6f7; font-size: 14px; }
+      label::before, label::after { content: ""; flex: 1; background: #53557b; height: 1px; }
+      :is(button, input):focus-visible { outline: 3px solid #94e1ff; outline-offset: 3px; }
+      #options {
+        position: fixed; width: auto;
+        inset: var(--simwren-room-inset, auto auto max(6px,env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left)));
+        min-height: 44px; min-width: 44px; font-size: 14px; background: #171938e8;
+        display: flex; align-items: center; gap: 8px; justify-content: center;
+      }
+      @media (max-width: 620px), (max-height: 510px) { #options span { display: none; } }
+      @media (max-height: 540px) {
+        img { display: none; }
+        section { padding: 14px 20px; }
+        h2 { font-size: 24px; }
+        p, label { margin: 6px 0 10px; font-size: 14px; }
+        input + button, button + button { margin-top: 8px; }
+        details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
+      summary { cursor: pointer; padding: 10px; }
+      code { display: block; overflow-wrap: anywhere; padding: 6px 0 14px; user-select: all; }
+      #expiry { margin: 0 0 8px; }
+      }
+    </style>
+    <button id="options" aria-haspopup="dialog" aria-label="Room options" hidden>
+      <svg width="22" height="22" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2c0-5 14-5 14 0v2M16 5a3 3 0 0 1 0 6m2 3q4 1 4 5"/>
+      </svg><span>Room</span>
+    </button>
+    <dialog aria-labelledby="title" aria-describedby="detail">
+      <img alt="Simwren">
+      <section>
+        <h2 id="title" tabindex="-1"></h2>
+        <p id="detail" role="status"></p>
+        <small id="expiry" role="timer" hidden></small>
+        <div id="actions"></div>
+        <form hidden>
+          <label for="invite">Or enter an invite code</label>
+          <input id="invite" autocomplete="off" autocapitalize="characters" spellcheck="false"
+            placeholder="XXXX XXXX XXXX" maxlength="32" required>
+          <button>Join room</button>
+        </form>
+      </section>
+    </dialog>`;
+  document.body.append(root);
+  function element<T extends HTMLElement>(selector: string) {
+    const node = ui.querySelector<T>(selector);
+    if (!node) throw new Error("Missing lobby control.");
+    return node;
+  }
+  element<HTMLImageElement>("img").src = new URL("./simwren.svg", import.meta.url).href;
+  const dialog = element<HTMLDialogElement>("dialog");
+  const title = element("#title");
+  const detail = element("#detail");
+  const actions = element("#actions");
+  const options = element<HTMLButtonElement>("#options");
+  const form = element<HTMLFormElement>("form");
+  const invite = element<HTMLInputElement>("#invite");
+  for (const type of ["keydown", "keyup", "keypress"])
+    ui.addEventListener(type, event => event.stopPropagation());
+  const expiry = element("#expiry");
+  let ticker: ReturnType<typeof setTimeout> | undefined;
+  function stopClock() {
+    clearTimeout(ticker);
+    expiry.hidden = true;
+  }
+  function countdown(deadline: number) {
+    stopClock();
+    expiry.hidden = false;
+    function update() {
+      const seconds = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+      const time = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+      expiry.textContent = "Room expires in " + time;
+      if (seconds) ticker = setTimeout(update, 1000);
+    }
+    update();
+  }
+  function dismiss() {
+    stopClock();
+    dialog.close();
+    actions.replaceChildren();
+    options.hidden = false;
+  }
+  function show(heading: string, text: string) {
+    stopClock();
+    title.textContent = heading;
+    detail.textContent = text;
+    actions.replaceChildren();
+    form.hidden = true;
+    options.hidden = true;
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    title.focus({ preventScroll: true });
+  }
+  function button(label: string, click: () => void, style = "") {
+    const node = document.createElement("button");
+    node.textContent = label;
+    node.className = style;
+    node.onclick = click;
+    actions.append(node);
+    return node;
+  }
+  function reference(roomId: string, tick: number) {
+    const details = document.createElement("details");
+    const summary = document.createElement("summary");
+    summary.textContent = "Match reference";
+    const code = document.createElement("code");
+    const text = JSON.stringify({ roomId, tick });
+    code.textContent = text;
+    const copy = button("Copy reference", async () => {
+      try {
+        await navigator.clipboard.writeText(text);
+        copy.textContent = "Copied";
+      } catch {
+        const range = document.createRange();
+        range.selectNodeContents(code);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        copy.textContent = "Select and copy the reference";
+      }
+    });
+    details.append(summary, code, copy);
+    actions.append(details);
+  }
+  function share(code: string) {
+    const field = document.createElement("input");
+    field.readOnly = true;
+    field.setAttribute("aria-label", "Invite code");
+    field.value = code.match(/.{4}/g)?.join(" ") ?? code;
+    field.onclick = () => field.select();
+    actions.append(field);
+    const copy = button(
+      "Copy code",
+      async () => {
+        try {
+          await navigator.clipboard.writeText(code);
+          copy.textContent = "Copied";
+        } catch {
+          field.select();
+          copy.textContent = "Select and copy the code";
+        }
+      },
+      "primary",
+    );
+  }
+  return {
+    show,
+    button,
+    share,
+    reference,
+    dismiss,
+    options,
+    dialog,
+    form,
+    invite,
+    detail,
+    countdown,
+    stopClock,
+  };
+}
+
+const messages: Record<RoomClose, string> = {
+  unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
+  expired: "The room or your reserved seat has expired.",
+  ended: "A player ended the match.",
+  occupied: "Your seat is open in another tab.",
+  busy: "The host is full. Try again in a moment.",
+  draining: "New rooms are on hold. Use an existing invite or try again later.",
+  invalid: "The host could not run this match. Check the game and SDK versions.",
+  disconnected: "Could not reach the host. Try again.",
+};
+
+/** Keep the game's connect(draw, closed) contract across temporary outages. */
+export function connect<View, Input>(
+  draw: (snapshot: Snapshot<View>) => void,
+  closed: (reason: "full" | "disconnected") => void,
+) {
+  const ui = mount();
+  const key = "simwren.seat:" + location.pathname;
+  let token: string | undefined;
+  let seat: Seat | undefined;
+  let current: ReturnType<typeof connectRoom<View, Input>> | undefined;
+  let retry: ReturnType<typeof setTimeout> | undefined;
+  let failures = 0;
+  let tick = 0;
+  let phase: "waiting" | "paused" | "playing" | undefined;
+  let deadline: number | undefined;
+  let first = true;
+  let stopped = false;
+
+  function remember(value?: string) {
+    token = value;
+    try {
+      if (value) sessionStorage.setItem(key, value);
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Live recovery still works without storage. Reload will lose this seat.
+    }
+  }
+  function home(
+    text = "Create a private room and share the code with friends.",
+    reason: "full" | "disconnected" = "disconnected",
+  ) {
+    clearTimeout(retry);
+    remember();
+    // Returning manually after a drop must also clear the game's private controls.
+    if (seat) closed(reason);
+    seat = undefined;
+    failures = 0;
+    ui.show(document.title.replace(/ · Simwren$/, "") || "Private room", text);
+    ui.button("Create room", () => start({ type: "create" }), "primary");
+    ui.form.hidden = false;
+  }
+  ui.form.onsubmit = event => {
+    event.preventDefault();
+    const invite = ui.invite.value.replace(/[\s-]+/g, "").toUpperCase();
+    if (!/^[A-HJ-NP-Z2-9]{12}$/.test(invite)) {
+      ui.detail.textContent = "Enter all 12 characters of the invite code.";
+      ui.invite.select();
+    } else start({ type: "join", invite });
+  };
+
+  function end() {
+    if (!current?.leave()) return;
+    remember();
+    phase = undefined;
+    ui.show("Match over", "Closing the room…");
+  }
+  function status() {
+    if (phase === "playing") return ui.dismiss();
+    if (!phase) return;
+    if (phase === "paused") {
+      ui.show("Match paused", "A player lost connection. Play resumes when they return.");
+    } else {
+      ui.show(
+        "Waiting for players",
+        seat?.invite
+          ? "Share this code with friends who have the game open."
+          : "Play starts when everyone joins.",
+      );
+      if (seat?.invite) ui.share(seat.invite);
+    }
+    if (deadline !== undefined) ui.countdown(deadline);
+    ui.button("Close room", confirmEnd);
+  }
+  function confirmEnd() {
+    if (!phase) return;
+    ui.show("End this match?", "This closes the room for everyone. All progress will be lost.");
+    ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
+    ui.button("End for everyone", end, "danger");
+  }
+  ui.dialog.oncancel = event => {
+    event.preventDefault();
+    if (phase) status();
+  };
+  ui.options.onclick = () => {
+    ui.show("Private room", "You are player " + ((seat?.slot ?? 0) + 1) + ".");
+    ui.button("Back to game", status, "primary");
+    ui.button("End match", confirmEnd);
+    if (seat) ui.reference(seat.roomId, tick);
+  };
+
+  function recover(reason: RoomClose) {
+    clearTimeout(retry);
+    phase = undefined;
+    current = undefined;
+    if (stopped) return;
+    if (token && (reason === "disconnected" || reason === "occupied" || reason === "busy")) {
+      const value = token;
+      const resume = () => start({ type: "resume", token: value });
+      const offline = !navigator.onLine;
+      const automatic = !offline && failures < (reason === "occupied" && !seat ? 3 : 16);
+      const message =
+        automatic && reason === "disconnected" ? "Trying to restore your seat…" : messages[reason];
+      if (offline) ui.show("Offline", "We’ll try to restore your seat when the connection returns.");
+      else ui.show(automatic ? "Reconnecting" : "Connection lost", message);
+      ui.button("Retry now", resume, "primary");
+      ui.button("Return to lobby", () => home());
+      if (automatic) retry = setTimeout(resume, Math.min(5000, 300 * 2 ** failures++));
+      return;
+    }
+    home(messages[reason], reason === "unavailable" ? "full" : "disconnected");
+  }
+  function start(request: Admission) {
+    clearTimeout(retry);
+    if (current || stopped) return;
+    ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
+    const client = connectRoom<View, Input>(request, {
+      seat(value) {
+        seat = value;
+        remember(value.token);
+        ui.invite.value = "";
+      },
+      async draw(frame) {
+        failures = 0;
+        tick = frame.tick;
+        if (phase !== "playing" || frame.phase !== phase) {
+          phase = frame.phase;
+          deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
+          if (seat && phase === "playing") delete seat.invite;
+          status();
+        }
+        await draw(frame);
+        if (first && current === client) {
+          first = false;
+          globalThis.dispatchEvent(new Event("simwren:draw"));
+        }
+      },
+      closed(reason) {
+        if (current === client) recover(reason);
+      },
+    });
+    current = client;
+  }
+  function close() {
+    stopped = true;
+    ui.stopClock();
+    clearTimeout(retry);
+    current?.close();
+  }
+  // An offline OS can leave the old socket looking open. Stop local input
+  // immediately and ignore a late close from that socket after recovery.
+  addEventListener("offline", () => {
+    if (stopped || !token) return;
+    current?.close();
+    recover("disconnected");
+  });
+  addEventListener("online", () => {
+    if (!stopped && token && !current) start({ type: "resume", token });
+  });
+  addEventListener("pagehide", close);
+  addEventListener("pageshow", event => {
+    if (event.persisted) location.reload();
+  });
+  try {
+    token = sessionStorage.getItem(key) ?? undefined;
+  } catch {
+    // Some browsers block storage in private windows.
+  }
+  if (token) start({ type: "resume", token });
+  else home();
+  return {
+    send: (input: Input) => current?.send(input) ?? false,
+    close,
+    leave: confirmEnd,
+  };
+}

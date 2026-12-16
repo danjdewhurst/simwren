@@ -61,8 +61,14 @@ Start either game, then open its local page in two browser tabs. The WebSocket s
 - **[Tide Call](examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
   Choose a card in secret. High wins on the flood tide, low on the ebb.
 
+## Play by invite
+
+Run `npm run build`, then `npm run --silent simwren -- rooms --game tide-call --port 0 --json`. Open the root page on the reported port in separate tabs. Create a room in one and enter the invite code in the other. Reload a tab to recover the same hand. Use `--game seed-dash` to play Seed Dash instead.
+
+The [private room guide](docs/rooms.md) covers independent matches, reconnects and the browser SDK. In a generated game, use `npm run rooms`.
+
 ---
 
-Simwren is a **local prototype** with one in-memory room. Use the [SDK](docs/reference.md#use-the-local-sdk) from this checkout. It has no npm release.
+Simwren keeps matches in memory. Use the [SDK](docs/reference.md#use-the-local-sdk) from this checkout. It has no npm release.
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Brand kit](docs/assets/README.md) · [MIT licence](LICENSE)

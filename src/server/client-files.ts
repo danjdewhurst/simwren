@@ -1,0 +1,18 @@
+import { fileURLToPath } from "node:url";
+
+/** Serve the invitation dialog at the URL the game already imports for connect(). */
+export function roomClientFiles(path = "/simwren-client.js"): Record<string, [string, string]> {
+  if (!/^\/(?:[\w-]+\/)*[\w.-]+\.js$/.test(path) || path.endsWith("/rooms.js")) {
+    throw new Error("Use an absolute client script path distinct from rooms.js.");
+  }
+  const rooms = import.meta.resolve("simwren/rooms");
+  const directory = path.slice(0, path.lastIndexOf("/") + 1);
+  return {
+    [path]: ["text/javascript", fileURLToPath(new URL("./lobby.js", rooms))],
+    [directory + "rooms.js"]: ["text/javascript", fileURLToPath(rooms)],
+    [directory + "simwren.svg"]: [
+      "image/svg+xml",
+      fileURLToPath(new URL("../../../docs/assets/simwren.svg", rooms)),
+    ],
+  };
+}

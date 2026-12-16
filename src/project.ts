@@ -1,5 +1,6 @@
 import type { Game, PrivateGame } from "./game.ts";
-import { createHost } from "./server/host.ts";
+import type { RoomOptions } from "./server/rooms.ts";
+import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace } from "./testing/replay.ts";
 import { type BotMatch, runFromState, type RunResult } from "./testing/runner.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
@@ -27,6 +28,11 @@ export interface Project<State = unknown, Input = unknown> {
   };
   replay(trace: unknown): ReturnType<typeof replayTrace>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
+  /** Older projects can continue to use dev without supporting private rooms. */
+  createRoomHost?(
+    files: Parameters<typeof createRoomHost>[1],
+    options?: Pick<RoomOptions<unknown, unknown>, "allowRequest" | "maxRooms" | "onEvent">,
+  ): ReturnType<typeof createRoomHost>;
 }
 
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
@@ -83,5 +89,6 @@ export function defineProject<State, Input, View>(
       return replayTrace(game, trace, rulesRevision);
     },
     createHost: files => createHost(game, files),
+    createRoomHost: (files, options) => createRoomHost(game, files, options),
   });
 }

@@ -18,6 +18,8 @@ Use a new trace name each time. Keep traces private. Change the state, moves and
 
 Edit the controls and display in `client.ts` and the page and styles in `index.html`. Run `npm run dev` from this directory for a local match. Open the root page on port 3177 in two tabs. Each join or departure resets the match. Press Ctrl+C and restart after edits.
 
+Use `npm run rooms` for independent private matches on the same port. Create a room and share the code with the other tab. A disconnect pauses play for up to one minute. Reload the original tab to return to your seat. Choose **Room options** to end the match for everyone. This mode serves an invitation dialog, a room client and the Simwren banner. The game keeps its existing `connect` import. Both live host methods in `simwren.ts` use fresh match IDs.
+
 If you chose `--layout responsive`, the scoreboard shows one point for the winner of the current match. A rematch resets both scores. Replace `draw` in `client.ts` to change the canvas and its text equivalent. The canvas uses a 1440 × 360 coordinate space. CSS scales it to fit. The score, status and controls are ordinary HTML, so you can also replace the canvas with a different renderer.
 
 Use `npm run --silent dev -- --port 0 --json` to choose a free port and print one JSON readiness line. Both `dev` and `check` compile the project and load its code with your permissions. Use trusted code only. Keep all browser code in `client.ts` and inline styles in `index.html`. The `dev` host serves only the page, the compiled client and the two SDK modules in the import map. Use `simwren/client` for the room connection. Import `scoreboard`, `bindControls` and `canvas2d` from `simwren/ui` as needed. The responsive layout demonstrates all three helpers.

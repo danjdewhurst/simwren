@@ -8,6 +8,7 @@
   "scripts": {
     "build": "tsc",
     "dev": "simwren dev",
+    "rooms": "simwren rooms",
     "check": "simwren check --json",
     "playtest": "simwren playtest --json"
   },

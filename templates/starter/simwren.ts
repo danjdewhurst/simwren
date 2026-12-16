@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { defineProject, type Project } from "simwren/project";
-import { createHost } from "simwren/server";
+import { createHost, createRoomHost } from "simwren/server";
 import { game, type State, type Move } from "./game.ts";
 
 const project = defineProject(game, {
@@ -17,10 +17,9 @@ const project = defineProject(game, {
 });
 
 // Keep roster identifiers outside the deterministic bot match.
+const live = { ...game, initial: () => ({ ...game.initial(), match: randomUUID() }) };
 export default {
   ...project,
-  createHost(files) {
-    const live = { ...game, initial: () => ({ ...game.initial(), match: randomUUID() }) };
-    return createHost(live, files);
-  },
+  createHost: files => createHost(live, files),
+  createRoomHost: (files, options) => createRoomHost(live, files, options),
 } satisfies Project<State, Move>;

@@ -6,10 +6,13 @@ import { publishTrace } from "../../src/trace-file.ts";
 import type { Field, Point } from "./game.ts";
 import { gameId, rulesRevision } from "./revision.ts";
 
-/** Pass the result to attachRoom. Only completed rosters produce a file. */
+/** The private host supplies its room ID. Single-room rosters get a fresh file ID. */
 export function createCapture(path = ".simwren/traces") {
   const directory = resolve(path);
-  return (initialState: Field) => {
+  return (initialState: Field, roomId: string = randomUUID()) => {
+    if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(roomId)) {
+      throw new Error("Use the server-assigned UUID for a private capture.");
+    }
     const recorder = createTraceRecorder<Field, Point>(gameId, rulesRevision, initialState);
     let ticks = 0;
     return {
@@ -32,7 +35,7 @@ export function createCapture(path = ".simwren/traces") {
         ) {
           throw new Error("Capture directory reached the 100-file limit");
         }
-        publishTrace(join(directory, `${gameId}-${randomUUID()}.json`), recorder.snapshot());
+        publishTrace(join(directory, `${gameId}-${roomId}.json`), recorder.snapshot());
       },
     };
   };

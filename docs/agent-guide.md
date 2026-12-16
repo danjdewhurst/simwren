@@ -18,7 +18,7 @@ Both layouts support `import { scoreboard, bindControls, canvas2d } from "simwre
 
 - In `game.ts`, declare JSON-compatible state and inputs. Use `Game<State, Move>` for shared state or `PrivateGame<State, Move, View>` for a per-slot view. Only the view reaches that player and their bot. Never put private choices in another player's view.
 - Define a repeatable `initial()`. Check each input's shape with `accepts`. Check the slot, turn and stale moves with `legal`. Each server step receives one input per slot or `null`. By default only the latest accepted command per slot enters the next tick. Return fresh state. Keep clocks, I/O and unseeded randomness outside the rules.
-- In `simwren.ts`, set a new game ID, rules revision, one bot per slot, `done` and a tick budget. Return a small public result from `report`. Keep a deterministic setup for bots and replay. The live room assigns slots and starts fresh after a join or departure. The starter uses a separate live match ID.
+- In `simwren.ts`, set a new game ID, rules revision, one bot per slot, `done` and a tick budget. Return a small public result from `report`. Keep a deterministic setup for bots and replay. The default live room assigns slots and starts fresh after a join or departure. The starter uses a separate live match ID.
 - In `client.ts`, render snapshots from `connect`. Each snapshot has `slot`, `connected` and `state`. Send choices to the server. Treat every client as untrusted. Keep the runtime browser code in this file. Use type-only imports from the rules. Edit `index.html` for markup and styles. You can use Canvas, HTML or both.
 
 ## Choose the live room rules
@@ -27,6 +27,8 @@ Check the installed `Rules` declaration for these optional fields. Older private
 
 - Set `requireFullRoom: true` beside `slots` to ignore commands and pause steps until all players connect. Test with one real socket before the second joins. A disabled button cannot enforce the rule on the server.
 - Set `inputPolicy: "first"` to keep each player's first valid command for that tick. To lock a choice for longer, store it in state and reject later attempts in `legal` until the round ends. Keep the default for movement that allows a new destination.
+
+For several independent matches, use `./node_modules/.bin/simwren rooms --port 0 --json`. The [private host](rooms.md) always waits for every slot. If a player disconnects, it drops uncommitted moves and pauses the clock. Test a reload after a committed move. Draw the full state for that slot even if the player has no legal moves. Keep the two live host methods in sync if you customize the initial state. Forward the supplied options to `createRoomHost`.
 
 ## Prove the result
 
