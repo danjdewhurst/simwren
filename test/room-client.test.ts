@@ -147,6 +147,9 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
     { ...frame, tick: 13, token },
     { ...frame, tick: 13, invite: "ABCDE" },
     { ...frame, tick: 13, epoch: 3, connected: [true, true, true] },
+    { ...frame, tick: 13, ack: -1 },
+    { ...frame, tick: 13, ack: "1" },
+    { ...frame, tick: 13, ack: 1.5 },
     frame,
   ]) {
     let draws = 0;

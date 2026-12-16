@@ -47,6 +47,8 @@ export function attachRoom<State, Input, View = State>(
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
+  // Each connection numbers its commands from 1. The room handles them in order.
+  const handled = Array<number>(game.slots).fill(0);
   let match = createMatch(game);
 
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
@@ -58,7 +60,8 @@ export function attachRoom<State, Input, View = State>(
     const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
-      player.send(JSON.stringify(match.snapshot(slot, connected)));
+      const frame = { ...match.snapshot(slot, connected), tick: match.tick, ack: handled[slot] };
+      player.send(JSON.stringify(frame));
     });
   }
 
@@ -77,9 +80,11 @@ export function attachRoom<State, Input, View = State>(
     const slot = players.indexOf(null);
     if (slot === -1) return socket.close(4001, "Room full");
     players[slot] = socket;
+    handled[slot] = 0;
     reset();
 
     socket.on("message", (data, binary) => {
+      if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
       if (binary || waiting()) return;
       let input: unknown;
       try {

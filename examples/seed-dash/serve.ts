@@ -37,7 +37,9 @@ const files: Parameters<typeof createHost>[1] = {
   "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
+  "/src/predict.js": ["text/javascript", "dist/src/predict.js"],
   "/game.js": ["text/javascript", "dist/examples/seed-dash/game.js"],
+  "/motion.js": ["text/javascript", "dist/examples/seed-dash/motion.js"],
 };
 
 export function createSeedDashHost() {

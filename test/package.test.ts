@@ -47,6 +47,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     "docs/capture.md",
     "docs/deploy.md",
     "docs/physics.md",
+    "docs/prediction.md",
   ];
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
@@ -196,6 +197,7 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/client/lobby.js"));
   assert(entries.includes("app/dist/src/level.js"));
   assert(entries.includes("app/dist/src/physics.js"));
+  assert(entries.includes("app/dist/src/predict.js"));
   // Each public entry and both image entry points must load from the staged files alone. A copy outside the
   // project keeps Node from finding the installed packages in a parent node_modules. The entry points start
   // nothing unless they are the main module.

@@ -199,6 +199,10 @@ async function checkProject() {
   const player = await fetch(base + "/simwren-audio.js");
   assert.equal(player.status, 200);
   assert.equal(await player.text(), await readFile("dist/src/client/audio.js", "utf8"));
+  // The starter import map names the prediction module. The image serves the staged copy.
+  const predictor = await fetch(base + "/simwren-predict.js");
+  assert.equal(predictor.status, 200);
+  assert.equal(await predictor.text(), await readFile("dist/src/predict.js", "utf8"));
   if (process.env.CHROME_PATH) {
     const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
     try {

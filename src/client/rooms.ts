@@ -86,10 +86,11 @@ function isFrame(
   tick: number,
   slots?: number,
 ): frame is RoomSnapshot<unknown> & Record<string, unknown> {
-  const { connected, phase, expiresInMs } = frame;
+  const { connected, phase, expiresInMs, ack } = frame;
   return (
     frame.type === "snapshot" &&
-    Object.keys(frame).length === (expiresInMs === undefined ? 8 : 9) &&
+    Object.keys(frame).length === 8 + (expiresInMs === undefined ? 0 : 1) + (ack === undefined ? 0 : 1) &&
+    (ack === undefined || (typeof ack === "number" && Number.isSafeInteger(ack) && ack >= 0)) &&
     (expiresInMs === undefined ||
       (phase !== "playing" &&
         typeof expiresInMs === "number" &&
@@ -211,10 +212,12 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     return true;
   }
   return {
-    send(input: Input) {
+    /** Return the command's sequence on this connection, from 1, or false while play is unavailable. */
+    send(input: Input): number | false {
       if (!playing || renderedEpoch !== epoch || leaving || socket.readyState !== WebSocket.OPEN)
         return false;
-      return send({ type: "input", epoch, sequence: ++sequence, input });
+      send({ type: "input", epoch, sequence: ++sequence, input });
+      return sequence;
     },
     /** Reserve the seat for a later resume. */
     close: disconnect,

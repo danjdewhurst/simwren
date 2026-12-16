@@ -61,6 +61,10 @@ Game code is trusted. A projection must return only permitted JSON data and must
 
 The optional [physics module](src/physics.ts) moves axis-aligned boxes by one fixed tick inside `game.step`. Bodies live in game state as JSON data. Every value sits on a 1/1024 grid, so each sum is exact and the order of bodies cannot change a result. All bodies move along x, then along y, and stop at static solids. After each axis, bodies that overlap but did not overlap before the step separate in a fixed number of ordered passes over the bodies, so no new overlap remains. The module uses no clock or browser API, so a client can run the same step for prediction. See [movement and collisions](docs/physics.md) and the [Crate Drop fixture](test/fixtures/crate-drop/game.ts).
 
+## Prediction and smoothing
+
+The optional [predictor](src/predict.ts) runs in the browser after the transport. Both hosts add `tick` and `ack` to each snapshot. `ack` names the latest command from this connection that the room handled. The predictor keeps the commands that the room has not handled yet. It applies them to the player's view with a game-supplied step, ahead of the latest snapshot by the measured delay. Each snapshot replaces the base, so a rejected command disappears and the display converges on the room's state. Interpolation instead shows a tick slightly in the past. A new epoch, slot, roster or match clears all predictions. The room, scores, captures and replay never see a prediction. See [prediction and smoothing](docs/prediction.md) and the [Seed Dash measurement](examples/seed-dash/latency.ts).
+
 ## Independent private rooms
 
 The [single room](src/server.ts) and the [private room host](src/server/rooms.ts) use the same [match](src/server/match.ts). It owns the current state, input queue, step count, projection and optional recorder. The transport decides when to reset, pause, resume or end a match. Neither the rules nor the replay format depends on network identity. See the [transport decision](docs/references.md#decision).

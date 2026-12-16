@@ -64,6 +64,11 @@ async function seedDash(a: Page, b: Page) {
   await b.locator("#sky").filter({ hasText: "you" }).waitFor();
   await b.locator("canvas").tap();
   for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
+  // The room acknowledged the tap, so the predicting client reports its measured delay.
+  await b
+    .locator("#network")
+    .filter({ hasText: /^Prediction on · Delay \d+ ms$/ })
+    .waitFor();
   await b.close();
   if (await a.locator("#options").count()) await a.getByText("Match paused").waitFor();
   else await a.getByText(/Solo practice/).waitFor();

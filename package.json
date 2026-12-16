@@ -20,6 +20,7 @@
     "test": "npm run build && node --test test/*.test.ts",
     "check": "npm run lint && npm run format:check && npm test && npm run --silent playtest",
     "playtest": "node examples/seed-dash/playtest.ts",
+    "latency": "node examples/seed-dash/latency.ts",
     "lint": "biome lint --diagnostic-level=warn --error-on-warnings .",
     "format": "biome format --write .",
     "format:check": "biome format .",
@@ -80,6 +81,10 @@
     "./physics": {
       "types": "./dist/src/physics.d.ts",
       "import": "./dist/src/physics.js"
+    },
+    "./predict": {
+      "types": "./dist/src/predict.d.ts",
+      "import": "./dist/src/predict.js"
     }
   },
   "files": [
@@ -90,6 +95,7 @@
     "docs/capture.md",
     "docs/deploy.md",
     "docs/physics.md",
+    "docs/prediction.md",
     "docker/Dockerfile",
     "deploy/health.json",
     "dist/deploy/verify.js",
@@ -178,6 +184,8 @@
     "dist/src/dev.d.ts",
     "dist/src/physics.js",
     "dist/src/physics.d.ts",
+    "dist/src/predict.js",
+    "dist/src/predict.d.ts",
     "templates/starter/README.md",
     "templates/starter/client.ts",
     "templates/starter/game.ts",

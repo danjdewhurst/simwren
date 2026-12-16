@@ -46,7 +46,9 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         ["/", "text/html", "examples/seed-dash/index.html"],
         ["/client.js", "text/javascript", "dist/examples/seed-dash/client.js"],
         ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
+        ["/src/predict.js", "text/javascript", "dist/src/predict.js"],
         ["/game.js", "text/javascript", "dist/examples/seed-dash/game.js"],
+        ["/motion.js", "text/javascript", "dist/examples/seed-dash/motion.js"],
         connection,
       ],
     ],
@@ -152,6 +154,8 @@ test("Seed Dash starts through a linked directory and keeps captures private", {
         slot,
         connected: [true, slot === 1],
         state: game.initial(),
+        tick: 0,
+        ack: 0,
       });
     }
     const directory = join(cwd, ".simwren/traces");
@@ -174,7 +178,16 @@ test("Seed Dash starts through a linked directory and keeps captures private", {
 async function connect(host: string, signal: AbortSignal) {
   const socket = new WebSocket("ws://" + host + "/play");
   const messages: Snapshot<View>[] = [];
-  socket.on("message", raw => messages.push(JSON.parse(raw.toString())));
+  let sent = 0;
+  let tick = 0;
+  // Check the transport counters here. The tests compare the rest of each snapshot exactly.
+  socket.on("message", raw => {
+    const { tick: next, ack, ...message } = JSON.parse(raw.toString());
+    assert(Number.isSafeInteger(next) && (next >= tick || next === 0));
+    assert.equal(ack, sent);
+    tick = next;
+    messages.push(message);
+  });
   await once(socket, "open", { signal });
 
   // The pong follows all earlier commands and snapshots on this connection.
@@ -187,6 +200,7 @@ async function connect(host: string, signal: AbortSignal) {
     socket,
     async send(...commands: unknown[]) {
       for (const command of commands) socket.send(JSON.stringify(command));
+      sent += commands.length;
       await flush();
     },
     async read() {
