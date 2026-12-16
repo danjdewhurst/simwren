@@ -5,6 +5,7 @@ import {
   readdirSync,
   symlinkSync,
   copyFileSync,
+  cpSync,
   mkdtempSync,
   readFileSync,
   realpathSync,
@@ -12,7 +13,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, posix, resolve } from "node:path";
+import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 
@@ -195,21 +196,30 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/client/lobby.js"));
   assert(entries.includes("app/dist/src/level.js"));
   assert(entries.includes("app/dist/src/physics.js"));
-  // Each public entry and the operator command must load from the staged files alone. The project entry point
-  // starts a host on import, so the deploy test covers it.
-  const app = join(root, "app");
+  // Each public entry and both image entry points must load from the staged files alone. A copy outside the
+  // project keeps Node from finding the installed packages in a parent node_modules. The entry points start
+  // nothing unless they are the main module.
+  const app = join(mkdtempSync(join(tmpdir(), "simwren closure ")), "app");
+  cpSync(join(root, "app"), app, { recursive: true });
   const { exports } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
   const closure = spawnSync(
     process.execPath,
     [
       "--input-type=module",
       "-e",
-      [...Object.keys(exports).map(name => posix.join("simwren", name)), "./dist/deploy/control.js"]
+      [
+        ...Object.entries(exports)
+          .filter(([name, entry]) => name !== "./package.json" && entry !== null)
+          .map(([name]) => posix.join("simwren", name)),
+        "./dist/deploy/control.js",
+        "./dist/deploy/project.js",
+      ]
         .map(specifier => `await import(${JSON.stringify(specifier)});`)
         .join("\n"),
     ],
     { cwd: app, encoding: "utf8", timeout: 5000 },
   );
+  rmSync(dirname(app), { recursive: true, force: true });
   assert.equal(closure.status, 0, closure.stderr);
   assert.deepEqual(
     entries.filter(name => name.startsWith("app/dist/live/")).sort(),
