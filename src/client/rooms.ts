@@ -3,7 +3,15 @@ import type { Admission, RoomCommand, RoomSnapshot, Seat } from "../room.ts";
 export type { Admission, RoomSnapshot, Seat } from "../room.ts";
 
 export type RoomClose =
-  "unavailable" | "expired" | "ended" | "occupied" | "busy" | "draining" | "invalid" | "disconnected";
+  | "unavailable"
+  | "expired"
+  | "ended"
+  | "occupied"
+  | "busy"
+  | "draining"
+  | "verification"
+  | "invalid"
+  | "disconnected";
 
 export interface RoomEvents<View> {
   /** Save the token synchronously. The SDK confirms receipt after this callback returns. */
@@ -28,6 +36,8 @@ function reason(code: number): RoomClose {
       return "busy";
     case 4011:
       return "draining";
+    case 4012:
+      return "verification";
     case 1008:
     case 1009:
     case 1011:

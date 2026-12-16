@@ -67,7 +67,7 @@ Run `npm run build`, then `npm run --silent simwren -- rooms --game tide-call --
 
 The [private room guide](docs/rooms.md) covers independent matches, reconnects and the browser SDK. In a generated game, use `npm run rooms`.
 
-For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers both examples, generated games, health checks and rollback.
+For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers both examples, generated games, health checks and rollback. Use [`simwren verify`](docs/deploy.md#verify-a-game-on-two-devices) to check a live match with two players.
 
 ---
 

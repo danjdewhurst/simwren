@@ -11,11 +11,21 @@ export interface RoomOptions<State, Input> {
   inviteMs?: number;
   reconnectMs?: number;
   heartbeatMs?: number;
+  /** A point or a win in a dedicated verification match. Never sent to players. */
+  verifyScore?: (before: State, after: State, slot: number) => boolean;
   capture?: (initial: State, roomId: string) => RoomCapture<State, Input>;
   /** Optional host policy for upgrades and, with createRoomHost, public assets. */
   allowRequest?: (request: IncomingMessage) => boolean;
   /** Observe roster changes and cleanup without access to game state or credentials. */
   onEvent?: (event: RoomEvent) => void;
+}
+
+export interface VerificationPlayer {
+  joined: boolean;
+  moved: boolean;
+  scored: boolean;
+  resumed: boolean;
+  connected: boolean;
 }
 
 export interface RoomInfo {
@@ -79,7 +89,17 @@ export function attachRooms<State, Input, View = State>(
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
-  type Room = ReturnType<typeof openRoom>;
+  interface Room {
+    invite: string;
+    info(): RoomInfo;
+    progress(): {
+      closeCode?: number;
+      players: VerificationPlayer[];
+    };
+    close(code?: number, reason?: string): void;
+    reserve(socket: WebSocket, slot: number, presented?: string): void;
+    join(socket: WebSocket): void;
+  }
   const rooms = new Map<string, Room>();
   const invites = new Map<string, Room>();
   const tokens = new Map<string, { room: Room; slot: number }>();
@@ -94,12 +114,12 @@ export function attachRooms<State, Input, View = State>(
     }
   }
 
-  function openRoom() {
+  function openRoom(score?: RoomOptions<State, Input>["verifyScore"]): Room {
     const roomId = randomUUID();
     let invite = invitation();
     while (invites.has(invite)) invite = invitation();
     const deadline = performance.now() + inviteMs;
-    const capture = options.capture;
+    const capture = score ? undefined : options.capture;
     const match = createMatch(game, capture && (initial => capture(initial, roomId)));
     const players = Array.from(
       { length: slots },
@@ -109,7 +129,20 @@ export function attachRooms<State, Input, View = State>(
     let timer: NodeJS.Timeout | undefined;
     let expiry: NodeJS.Timeout | undefined;
     let closed = false;
-    const open = (player: Player) => player.socket?.readyState === WebSocket.OPEN;
+    let closeCode: number | undefined;
+    const checks = score
+      ? players.map(() => ({ joined: false, moved: false, scored: false, resumed: false }))
+      : undefined;
+    const observe =
+      score && checks
+        ? (before: State, after: State, inputs: readonly (Input | null)[]) => {
+            checks.forEach((check, slot) => {
+              if (inputs[slot] != null) check.moved = true;
+              if (score(before, after, slot) === true) check.scored = true;
+            });
+          }
+        : undefined;
+    const open = (player: Player | undefined) => player?.socket?.readyState === WebSocket.OPEN;
     function info(): RoomInfo {
       const connected = players.map(open);
       const phase = connected.every(Boolean)
@@ -123,6 +156,7 @@ export function attachRooms<State, Input, View = State>(
     function close(code = 4004, reason = "Match ended") {
       if (closed) return;
       closed = true;
+      closeCode = code;
       clearInterval(timer);
       clearTimeout(expiry);
       rooms.delete(roomId);
@@ -194,7 +228,7 @@ export function attachRooms<State, Input, View = State>(
           () =>
             run(() => {
               if (!players.every(open)) return;
-              match.advance();
+              match.advance(observe);
               publish();
             }),
           tickMs,
@@ -238,7 +272,7 @@ export function attachRooms<State, Input, View = State>(
         clearTimeout(timeout);
         if (player.confirming !== socket) return;
         player.confirming = undefined;
-        if (!presented && slot === 0) close(4003, "Room expired");
+        if (!presented && slot === 0 && !checks) close(4003, "Room expired");
       };
       const timeout = setTimeout(() => {
         socket.close(4000, "Confirmation timed out");
@@ -266,6 +300,11 @@ export function attachRooms<State, Input, View = State>(
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
 
       const admission = player.replacement ? "resumed" : "joined";
+      const check = checks?.[slot];
+      if (check) {
+        check.joined = true;
+        if (admission === "resumed" && !waitingForGuests()) check.resumed = true;
+      }
       tokens.delete(player.token);
       player.socket = socket;
       player.deadline = Infinity;
@@ -316,11 +355,17 @@ export function attachRooms<State, Input, View = State>(
     }
 
     const room = {
+      invite,
+      progress: () => ({
+        closeCode,
+        players:
+          checks?.map((check, slot) => ({ ...check, connected: !closed && open(players[slot]) })) ?? [],
+      }),
       info,
       close,
       reserve,
       join: (socket: WebSocket) =>
-        reserve(socket, players[0]?.token ? players.findIndex(p => !p.token && !p.confirming) : -1),
+        reserve(socket, checks || players[0]?.token ? players.findIndex(p => !p.token && !p.confirming) : -1),
     };
     rooms.set(roomId, room);
     invites.set(invite, room);
@@ -390,6 +435,19 @@ export function attachRooms<State, Input, View = State>(
     sockets,
     rooms: {
       capacity: maxRooms * slots,
+      /** Reserve a dedicated match for two invite holders. The caller owns cleanup. */
+      verify() {
+        if (!options.verifyScore || slots !== 2) return { ok: false, code: "unsupported" } as const;
+        if (stopped || draining) return { ok: false, code: "draining" } as const;
+        if (rooms.size >= maxRooms) return { ok: false, code: "full" } as const;
+        const room = openRoom(options.verifyScore);
+        return {
+          ok: true,
+          invite: room.invite,
+          progress: room.progress,
+          close: () => room.close(4012, "Verification ended"),
+        } as const;
+      },
       get draining() {
         return draining;
       },

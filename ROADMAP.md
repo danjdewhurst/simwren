@@ -109,6 +109,8 @@ Package the browser assets and server in a container. Provide `simwren deploy`, 
 
 The [checkout deploy command](docs/deploy.md) builds one restricted image for both examples. The installed command packages a generated game into its own image. The Docker test plays Last Light to completion from a fresh project. An occupied port or a failure to initialize a new game leaves the first game playable. Operators can pause new rooms while existing guests and returning players join. A fresh host from the saved image accepts new matches and rejects old credentials. Real devices, a production proxy and a separate host remain unverified.
 
+The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) checks the deployed route and records joins, legal moves, points and seat recovery in one temporary room. The [Docker exercise](test/verify-deploy.ts) covers two browser contexts on one machine. Physical device acceptance remains open.
+
 ## What comes later
 
 Use the benchmark and playtest reports to choose the next investment.

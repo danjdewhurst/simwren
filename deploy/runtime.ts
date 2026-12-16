@@ -40,7 +40,12 @@ export async function runImage(
     host.server.headersTimeout = 10_000;
     host.server.requestTimeout = 15_000;
     host.server.keepAliveTimeout = 5000;
-    const closeControl = await startControl(host.rooms, draining => log({ type: "admission", draining }));
+    const closeControl = await startControl(
+      host.rooms,
+      draining => log({ type: "admission", draining }),
+      undefined,
+      config.origin,
+    );
     host.server.once("close", closeControl);
     const { close } = await listenHost(host, 8080, "0.0.0.0");
     const stop = async () => {

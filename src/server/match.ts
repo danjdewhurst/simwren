@@ -38,11 +38,13 @@ export function createMatch<State, Input, View>(
     clear() {
       pending.fill(null);
     },
-    advance() {
+    advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
       const inputs = pending.slice();
+      const before = state;
       state = game.step(state, inputs);
       pending.fill(null);
       tick++;
+      observe?.(before, state, inputs);
       try {
         capture?.record(inputs, state);
       } catch {

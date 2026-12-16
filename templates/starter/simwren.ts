@@ -21,5 +21,9 @@ const live = { ...game, initial: () => ({ ...game.initial(), match: randomUUID()
 export default {
   ...project,
   createHost: files => createHost(live, files),
-  createRoomHost: (files, options) => createRoomHost(live, files, options),
+  createRoomHost: (files, options) =>
+    createRoomHost(live, files, {
+      ...options,
+      verifyScore: (before, after, slot) => before.winner === null && after.winner === slot,
+    }),
 } satisfies Project<State, Move>;

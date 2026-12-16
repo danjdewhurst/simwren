@@ -67,6 +67,8 @@ Use `createRoomHost(game, files, options)` or `attachRooms(server, game, options
 
 Use `./node_modules/.bin/simwren deploy --port 0 --json` in a trusted generated project to start a separate local Docker container. The [deployment guide](deploy.md) lists supported files, limits, verification and rollback. In the checkout, use `npm run --silent simwren -- deploy --game tide-call --json` or select `seed-dash`. The CLI reports a healthy instance and its local image ID. It never replaces an existing instance.
 
+Use [`simwren verify CONTAINER --json`](deploy.md#verify-a-game-on-two-devices) for a guided two-player test on that deployment. Supply the full container ID. Use a private HTTPS origin for separate devices or rehearse on the same host. The command returns one report after both players join, move, score and reconnect.
+
 Use `simwren host CONTAINER --json` with the full container ID to see room counts. Add `--action drain` to pause new rooms or `--action open` to accept new ones again. Invitations and seat recovery still work. Check [the update procedure](deploy.md#update-or-roll-back) before a traffic change.
 
 ### Browser UI

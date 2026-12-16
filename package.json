@@ -27,6 +27,7 @@
   "dependencies": {
     "@types/node": "^24.19.5",
     "@types/ws": "^8.18.2",
+    "qr": "0.7.2",
     "ws": "^8.23.2"
   },
   "devDependencies": {
@@ -73,6 +74,8 @@
     "docs/deploy.md",
     "docker/Dockerfile",
     "deploy/health.json",
+    "dist/deploy/verify.js",
+    "dist/deploy/verify.d.ts",
     "dist/deploy/cli.js",
     "dist/deploy/cli.d.ts",
     "dist/deploy/control.js",
@@ -127,6 +130,8 @@
     "dist/src/project.d.ts",
     "dist/src/trace-file.js",
     "dist/src/trace-file.d.ts",
+    "dist/src/cli/verify.js",
+    "dist/src/cli/verify.d.ts",
     "dist/src/cli/bin.js",
     "dist/src/cli/bin.d.ts",
     "dist/src/cli/cli.js",

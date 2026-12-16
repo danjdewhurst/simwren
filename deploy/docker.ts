@@ -1,4 +1,4 @@
-import type { Action } from "./control.ts";
+import type { Action, VerifyAction } from "./control.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -11,7 +11,7 @@ import type { Settings } from "./config.ts";
 
 const execute = promisify(execFile);
 export const imageId = /^sha256:[a-f0-9]{64}$/;
-const containerId = /^[a-f0-9]{64}$/;
+export const containerId = /^[a-f0-9]{64}$/;
 
 export interface Deployment extends Settings {
   port: number;
@@ -229,6 +229,36 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
   }
 }
 
+async function managedEngine(container: string, signal: AbortSignal) {
+  if (!containerId.test(container)) throw new Error("Invalid container ID.");
+  const docker = await localEngine(signal);
+  const label = await docker(
+    ["container", "inspect", "--format", '{{index .Config.Labels "org.simwren.private-host"}}', container],
+    5000,
+    signal,
+  );
+  if (label !== "1") throw new Error();
+  return docker;
+}
+
+/** Pin the engine, container and run for the entire check, including cancellation. */
+export async function verificationHost(container: string, signal: AbortSignal) {
+  const docker = await managedEngine(container, signal);
+  const port = await verify(docker, container, signal);
+  const id = randomUUID().replaceAll("-", "");
+  return {
+    port,
+    async request(action: VerifyAction, signal?: AbortSignal): Promise<unknown> {
+      const reply = await docker(
+        ["exec", container, "node", "dist/deploy/control.js", action, id],
+        5000,
+        signal,
+      );
+      return JSON.parse(reply);
+    },
+  };
+}
+
 /** Read aggregate counts or change admission only for a specific managed container. */
 export async function manage(container: string, action: Action) {
   if (!containerId.test(container)) {
@@ -241,13 +271,7 @@ export async function manage(container: string, action: Action) {
   }
   try {
     const signal = AbortSignal.timeout(20_000);
-    const docker = await localEngine(signal);
-    const label = await docker(
-      ["container", "inspect", "--format", '{{index .Config.Labels "org.simwren.private-host"}}', container],
-      5000,
-      signal,
-    );
-    if (label !== "1") throw new Error();
+    const docker = await managedEngine(container, signal);
     const result = JSON.parse(
       await docker(["exec", container, "node", "dist/deploy/control.js", action], 10_000, signal),
     );
