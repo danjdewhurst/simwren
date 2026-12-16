@@ -104,7 +104,7 @@ const client = connectRoom<View, Move>({ type: "create" }, {
 });
 ```
 
-Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms every seat after the callback returns. It serializes asynchronous draws, keeps only the latest pending snapshot and waits for an active draw before it calls `closed`. Send a move with `client.send(move)`. A true result means the client sent the frame. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone and returns false before the first snapshot, without a live connection or after a prior leave.
+Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms every seat after the callback returns. It serializes asynchronous draws, keeps only the latest pending snapshot and waits for an active draw before it calls `closed`. Use the optional `transportClosed(reason)` callback for immediate recovery while a draw is still in progress. The lobby orders draws across reconnects. The client rejects input until a draw completes for the current roster. Send a move with `client.send(move)`. A true result means the client sent the frame. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone and returns false before the first snapshot, without a live connection or after a prior leave.
 
 ### Wire messages
 
@@ -119,7 +119,7 @@ type Admission =
 
 The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only while slots remain unclaimed. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
-For every admission, store the token from `seat` and send the exact text JSON message `{"type":"ready"}` within five seconds. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. If the creator never confirms, the host removes the room. The host waits for this confirmation before it sends any game state or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
+For every admission, store the token from `seat` and send the exact text JSON message `{"type":"ready"}` within five seconds. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. The invite deadline starts at creation. If the creator never confirms, the host removes the room at the earlier of the two deadlines. The host waits for this confirmation before it sends any game state or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
 
 If a resume breaks before confirmation, retry with the latest token you received. The host keeps at most the presented token and its replacement. The next attempt retires any unpresented alternative. Neither an incomplete exchange nor a failed attempt extends the original deadline. If a new seat never reached confirmation, repeat the original create or join request.
 

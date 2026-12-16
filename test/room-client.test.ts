@@ -278,6 +278,9 @@ test("a slow draw cannot overwrite a pause or finish after the close callback", 
         } else await first.promise;
         seen.push(f.phase);
       },
+      transportClosed(reason) {
+        seen.push(reason);
+      },
       closed() {
         seen.push("closed");
         done.resolve();
@@ -298,8 +301,41 @@ test("a slow draw cannot overwrite a pause or finish after the close callback", 
   await paused.promise;
   assert.deepEqual(seen, ["playing"]);
   client.close();
-  assert.deepEqual(seen, ["playing"]);
+  assert.deepEqual(seen, ["playing", "disconnected"]);
   second.resolve();
   await done.promise;
-  assert.deepEqual(seen, ["playing", "paused", "closed"]);
+  assert.deepEqual(seen, ["playing", "disconnected", "paused", "closed"]);
+});
+
+test("a fast pause and resume cannot send old controls in a new epoch", { timeout: 5000 }, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const connection = once(server, "connection");
+  const first = gate();
+  const resumed = gate();
+  const client = connectRoom<number, number>(
+    { type: "create" },
+    {
+      seat() {},
+      draw(f) {
+        if (f.epoch === 1) return first.promise;
+        resumed.resolve();
+      },
+      closed() {},
+    },
+  );
+  const [socket] = await connection;
+  await once(socket, "message");
+  const active = { ...frame, phase: "playing", connected: [true, true] };
+  socket.send(JSON.stringify(seat));
+  socket.send(JSON.stringify(active));
+  socket.send(JSON.stringify({ ...frame, phase: "paused", epoch: 2 }));
+  socket.send(JSON.stringify({ ...active, epoch: 3 }));
+  const received = once(socket, "pong");
+  socket.ping();
+  await received;
+  assert(!client.send(1));
+  first.resolve();
+  await resumed.promise;
+  assert(client.send(2));
+  client.close();
 });

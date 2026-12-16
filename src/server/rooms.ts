@@ -233,18 +233,24 @@ export function attachRooms<State, Input, View = State>(
         tokens.set(offered, { room, slot });
       }
       player.confirming = socket;
-      const timeout = setTimeout(() => socket.close(4000, "Confirmation timed out"), 5000);
-      socket.once("close", () => {
+      // Do not wait for the peer to acknowledge a close before freeing the slot.
+      const abandon = () => {
         clearTimeout(timeout);
         if (player.confirming !== socket) return;
         player.confirming = undefined;
         if (!presented && slot === 0) close(4003, "Room expired");
-      });
+      };
+      const timeout = setTimeout(() => {
+        socket.close(4000, "Confirmation timed out");
+        abandon();
+      }, 5000);
+      socket.once("close", abandon);
       socket.once("message", (data, binary) => {
         if (socket.readyState !== WebSocket.OPEN || player.confirming !== socket || expired()) return;
         const message = binary ? undefined : read(data.toString());
         if (message?.type !== "ready" || Object.keys(message).length !== 1) {
-          return socket.close(4008, "Expected confirmation");
+          socket.close(4008, "Expected confirmation");
+          return abandon();
         }
         clearTimeout(timeout);
         player.confirming = undefined;
@@ -318,6 +324,7 @@ export function attachRooms<State, Input, View = State>(
     };
     rooms.set(roomId, room);
     invites.set(invite, room);
+    scheduleExpiry();
     return room;
   }
 

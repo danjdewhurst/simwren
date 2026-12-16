@@ -547,3 +547,30 @@ test("denied sockets cannot occupy the admission budget", bounded, async t => {
   await Promise.all(denied.map(socket => once(socket, "open")));
   await pair(url);
 });
+
+test("the invite deadline starts before creator confirmation", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 1, inviteMs: 150 });
+  const url = await serve(t, host);
+  const socket = new WebSocket(url);
+  await once(socket, "open");
+  const closed = once(socket, "close");
+  socket.send(JSON.stringify({ type: "create" }));
+  assert.equal((await closed)[0], 4003);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("a silent peer cannot hold a provisional seat past confirmation timeout", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  const pending = await unconfirmed(url, a.seat.token);
+  pending.socket.pause();
+  t.after(() => pending.socket.terminate());
+  t.mock.timers.tick(5000);
+  const resumed = peer(url, { type: "resume", token: a.seat.token });
+  await resumed.until(f => f.phase === "playing");
+  assert.equal(resumed.frame.slot, 0);
+});

@@ -233,6 +233,8 @@ export function connect<View, Input>(
   let deadline: number | undefined;
   let first = true;
   let stopped = false;
+  // A resumed connection can arrive before the previous renderer has settled.
+  let rendered = Promise.resolve();
 
   function remember(value?: string) {
     token = value;
@@ -250,7 +252,7 @@ export function connect<View, Input>(
     clearTimeout(retry);
     remember();
     // Returning manually after a drop must also clear the game's private controls.
-    if (seat) closed(reason);
+    if (seat) rendered = rendered.then(() => closed(reason));
     seat = undefined;
     failures = 0;
     ui.show(document.title.replace(/ · Simwren$/, "") || "Private room", text);
@@ -346,11 +348,18 @@ export function connect<View, Input>(
           if (seat && phase === "playing") delete seat.invite;
           status();
         }
-        await draw(frame);
+        const paint = rendered.then(() => {
+          if (current === client && !stopped) return draw(frame);
+        });
+        rendered = paint.catch(() => {});
+        await paint;
         if (first && current === client) {
           first = false;
           globalThis.dispatchEvent(new Event("simwren:draw"));
         }
+      },
+      transportClosed(reason) {
+        if (current === client && reason === "disconnected" && token) recover(reason);
       },
       closed(reason) {
         if (current === client) recover(reason);
