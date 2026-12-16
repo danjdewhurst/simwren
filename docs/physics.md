@@ -7,16 +7,19 @@ import type { Game } from "simwren";
 import { type Body, stepBodies } from "simwren/physics";
 
 const solids = [{ x: 0, y: 100, width: 200, height: 10 }];
+const spawn = (): Body => ({ x: 30, y: 20, width: 10, height: 10, vx: 0, vy: 0 });
 
 export const game: Game<{ crates: Body[] }, { push: -1 | 1 }> = {
   slots: 1,
   tickMs: 50,
-  initial: () => ({ crates: [{ x: 30, y: 20, width: 10, height: 10, vx: 0, vy: 0 }] }),
+  initial: () => ({ crates: [spawn()] }),
   accepts: (value): value is { push: -1 | 1 } =>
     typeof value === "object" && value !== null && "push" in value && (value.push === -1 || value.push === 1),
   step(state, [input]) {
     const crates = state.crates.map(crate => (input ? { ...crate, vx: input.push * 3 } : crate));
-    return { crates: stepBodies(crates, { gravity: 0.5, solids }).bodies };
+    const moved = stepBodies(crates, { gravity: 0.5, solids }).bodies;
+    // A crate that falls off the floor returns to its start before it can leave the value range.
+    return { crates: moved.map(crate => (crate.y > 1000 ? spawn() : crate)) };
   },
 };
 ```
@@ -30,9 +33,15 @@ export const game: Game<{ crates: Body[] }, { push: -1 | 1 }> = {
 | `vx`, `vy` | World units per tick | The step adds each velocity to the position once. |
 | `gravity` | World units per tick, per tick | The step adds it to `vy` before the move. Default 0. |
 
-Choose the size of a world unit, for example one canvas pixel or one tile. Every value must be a multiple of `physicsUnit` (1/1024) within ±`physicsLimit` (2^30). Then every sum is exact, and the order of additions cannot change a result. Values such as 0.5, 0.25 and 3 meet this rule. Use `snap(value)` to round a computed value to the grid. The step rejects other values with a `RangeError` that names the field, for example `bodies[1].x`. It also throws if a result leaves the range. Reset or remove a body before that happens, for example a body that falls forever.
+Choose the size of a world unit, for example one canvas pixel or one tile. Every value must be a multiple of `physicsUnit` (1/1024) within ±`physicsLimit` (2^30). Then every sum is exact, and the order of additions cannot change a result. Values such as 0.5, 0.25 and 3 meet this rule. Use `snap(value)` to round a computed value to the grid. `snap` throws a `RangeError` for a value that is not finite or that rounds to a value outside ±2^30. The step rejects other values with a `RangeError` that names the field, for example `bodies[1].x`.
 
-Bodies and solids are JSON data. Store bodies in game state. Extra fields such as `id` stay on each returned body. The step returns fresh bodies and never changes its arguments.
+The step also throws if a result leaves the range. Under gravity 0.5, a body in free fall passes 2^30 after about 65,536 ticks, or 55 minutes at 20 ticks per second. Reset or remove such a body in game rules, as the example above does. A throw from `game.step` stops the match:
+
+- A [private room host](rooms.md) closes that room with WebSocket code 1011 "Game failed". Its players see the `invalid` status. Other rooms on the host continue.
+- The single-room host from `createHost` or `attachRoom` does not catch the error. The error ends the Node process.
+- `playtest` and `replay` report a game failure.
+
+Bodies and solids are JSON data. Store bodies in game state. The step never changes its arguments. Each returned body is a shallow copy of its input body with new `x`, `y`, `vx` and `vy`. Extra fields such as `id` keep their values. Nested values such as a `tags` array stay shared with the input, so copy them before you change them.
 
 ## Contact rules
 
@@ -41,33 +50,44 @@ Each body and each solid is a rectangle aligned to the axes. Two boxes **overlap
 `stepBodies(bodies, { gravity, solids })` runs these stages in order.
 
 1. Gravity adds to each `vy`.
-2. Each body moves along x, then along y. A solid ahead stops the body at its edge, and the body loses its velocity on that axis. Speed has no effect on this check, so a fast body cannot pass through a solid.
-3. Two bodies that overlap after the move collide if they did not overlap before the step. They separate along the axis on which they were apart before the step. If they were apart on both axes, the axis with the smaller overlap wins. A tie selects y.
-4. A body that touches a solid on the far side cannot move back. A body that touches such a body on the same side is also held. A held body keeps its place, and the other body moves back the full overlap and takes the held body's velocity on that axis.
-5. Otherwise both bodies move back by half the overlap and exchange their velocities on that axis. If the overlap has an odd number of grid steps, the body on the far side moves the extra step. Only bodies that approach each other change velocity.
-6. A move back can push a body into another body. The step repeats stages 3 to 5, up to 64 passes, until no new overlap remains. A move back never pushes a body into a solid.
+2. All bodies move along x. A solid ahead stops a body at its edge, and the body loses its velocity on that axis. Speed has no effect on this check, so a fast body cannot pass through a solid.
+3. Bodies that now overlap, but did not overlap before the step, separate along x. Only bodies that overlap on y can meet in this stage.
+4. All bodies move along y, and the step repeats stages 2 and 3 for y. So a body that meets another body diagonally collides along y, as it would with a solid.
+
+Bodies separate by these rules on the current axis.
+
+- A body that touches a solid on the far side, directly or through a row of touching bodies, is **held**. A held body keeps its place, and the other body moves back the full overlap.
+- Otherwise both bodies move back by half the overlap. If the overlap has an odd number of grid steps, the body on the far side moves the extra step.
+- A row or stack of touching bodies moves together, whatever its length. The step finds one layout that pushes bodies forward along the axis and one that pushes them back. Each body takes the mean of its two positions, rounded up to the grid. Both layouts and their mean meet every contact, so no new overlap remains after the step.
+
+Bodies **press** together when they share an edge after the step and either of them did not reach the end of its move on that axis. Their velocities change on that axis by these rules.
+
+- A held body that moves toward its solid loses that velocity, as if the solid had stopped it.
+- Two pressed bodies that approach each other exchange velocities. If one of them is held, it keeps its velocity and the other body takes it.
+- A body takes at most one velocity from each side: the fastest body that approaches from behind and the slowest body that approaches from ahead. Changes from both sides add. So a new velocity always lies between the old velocities in the contact, and a contact never makes a body faster.
 
 The result has four fields.
 
 | Field | Meaning |
 | --- | --- |
 | `bodies` | New bodies in input order. |
-| `touching` | For each body, the `left`, `right`, `top` and `bottom` sides that touch a solid or another body. `bottom` shows a landing. |
-| `contacts` | Each body pair that separated in this step, as `{ first, second, axis }` with `first < second`. A body that rests on another body appears each tick, because gravity moves it into its support. |
-| `overlaps` | Body pairs that already overlapped before the step, as `[first, second]`. These bodies pass through each other. Separate them in game rules if necessary. |
+| `touching` | For each body, the `left`, `right`, `top` and `bottom` sides that touch a solid or another body. `bottom` shows a landing. Pairs in `overlaps` do not touch each other. |
+| `contacts` | Each body pair that pressed together in this step, as `{ first, second, axis }` with `first < second`. A body that rests on another body appears each tick, because gravity moves it into its support. |
+| `overlaps` | Body pairs that already overlapped before the step, as `[first, second]`. These bodies pass through each other. Separate them in game rules if necessary. No other pair overlaps after the step. |
 
 A body that starts inside a solid can leave it. That solid does not stop it, but other solids do.
 
 ## Order of simultaneous contacts
 
-All contacts in a pass use the same positions. The step adds the effects of every contact on a body with exact sums. The side of each body comes from the positions before the step, never from the array index. So the order of `bodies` and `solids` does not change any body's result. A body hit from both sides in one tick receives both effects. Lists in the result follow index order, so they show the same contacts under the new indices.
+Each axis resolves all contacts at once from the same positions and velocities. The two layouts follow the contacts from one body to the next, and the velocity rules take a minimum or a maximum per side. These results do not depend on the order of `bodies` or `solids`, and exact sums combine them. Lists in the result follow index order, so they show the same contacts under the new indices.
+
+A body that two bodies strike from both sides in one tick takes one velocity from each side, and the changes can cancel. Three bodies in a symmetric squeeze all stop. Five crates between two walls, with the end crates moving inward at the same speed, also stop. Motion passes along a struck row one body per tick: the struck body takes the velocity and presses into the next body on the following tick.
 
 ## Limits
 
-- Two bodies can pass through each other within one tick. Keep each speed below half the smallest body size per tick.
-- A row of bodies pressed together from both sides can need many passes. After 64 passes, a small overlap can remain. The next step reports such a pair in `overlaps`.
+- Body-to-body checks are not swept. Two bodies can pass through each other within one tick. Keep each speed below half the smallest body size per tick.
 - Bodies have equal mass. The step has no friction, rotation, slopes or moving solids. Apply friction and other forces to the velocities in game rules before the step.
-- The cost grows with the square of the number of bodies. The module suits tens of bodies per room.
+- Each axis needs one pass over the contacts, whatever the length of a row or stack. The pair checks grow with the square of the number of bodies. The tests step stacks of 80 bodies. The module suits tens of bodies per room.
 
 ## Test a game
 
@@ -81,4 +101,4 @@ node ../../../src/cli/bin.ts inspect trace.json --tick 33 --json
 node ../../../src/cli/bin.ts inspect trace.json --tick 34 --json
 ```
 
-Tick 33 shows the crates 2 units apart and moving together at 3 units per tick. Tick 34 shows them touching, with exchanged velocities. The [fixture test](../test/crate-drop.test.ts) runs these commands and compares the new trace with the reviewed file. The [physics tests](../test/physics.test.ts) cover edge contact, overlap, stacking, simultaneous collisions in reversed order and invalid values.
+Tick 33 shows the crates 2 units apart and moving together at 3 units per tick. Tick 34 shows them touching, with exchanged velocities. The [fixture test](../test/crate-drop.test.ts) runs these commands and compares the new trace with the reviewed file. The [physics tests](../test/physics.test.ts) cover edge contact, overlap, stacking, rows, simultaneous collisions in shuffled order and invalid values. Every step in the tests checks that no pair overlaps unless the step reports it in `overlaps`.
