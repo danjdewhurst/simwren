@@ -41,7 +41,7 @@ export async function runImage(
     host.server.requestTimeout = 15_000;
     host.server.keepAliveTimeout = 5000;
     const closeControl = await startControl(
-      host.rooms,
+      host,
       draining => log({ type: "admission", draining }),
       undefined,
       config.origin,

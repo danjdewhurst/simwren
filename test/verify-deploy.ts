@@ -79,11 +79,12 @@ async function browsers(file: string, link: string) {
     assert(box);
     await b.touchscreen.tap(box.x + (box.width * 1.5) / 13, box.y + (box.height * 8.5) / 9);
     await a.locator("#sky").filter({ hasText: "· 1" }).waitFor();
+    await a.reload();
+    await a.getByText(/Two players/).waitFor();
+    await b.reload();
     for (const page of [a, b]) {
-      await page.reload();
-      await page.getByText(/Two players/).waitFor();
+      await page.getByText("The playtest has ended. Check the verification report.").waitFor();
     }
-    await a.getByText("The playtest has ended. Check the verification report.").waitFor();
   } finally {
     await browser.close();
   }

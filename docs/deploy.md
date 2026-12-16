@@ -80,14 +80,14 @@ Run the check on the Docker host. Use the full container ID from the deployment 
 npm run --silent simwren -- verify "$CONTAINER" --json
 ```
 
-In a standalone project use `./node_modules/.bin/simwren verify "$CONTAINER" --json`. The command checks the local Docker label, health and port, then reserves one room. It checks the configured route for the health response, page, client script and a WebSocket ping on `/play`. Other matches continue. A full host or a host that has paused new rooms cannot start a check.
+In a standalone project use `./node_modules/.bin/simwren verify "$CONTAINER" --json`. The command checks the local Docker label, health and port, then reserves one room. It reads the full health response (up to 4 KiB), page and client script (up to 8 MiB each). The CLI sends a random value in a WebSocket ping on `/play`. The selected container must confirm receipt through its private control socket before it releases the invite. The proxy must forward WebSocket control frames. Other matches continue. A full host or a host that has paused new rooms cannot start a check.
 
 1. Scan the QR code or open the game address in a fresh tab on each device. The QR code contains only the game address. Use **Join room** on both devices with the separate 12-character code. The default invitation lasts five minutes.
 2. Make a legal move and score on each device. In Seed Dash collect a seed with each bird. In Tide Call win a round with each hand. If a player wins all five rounds, start another check. In Last Light use a rematch in the same room so each player wins once.
 3. After both players join, reload each original tab once. Wait for the first seat to return before the second reload. Check the scores, controls and private information on each screen. In Tide Call, try a reload with a locked card.
 4. Leave the room open. Once both seats pass and both players are connected, the CLI closes its room and prints the report. Ctrl+C cancels the check. If the CLI disappears, the host releases its test room after 20 seconds without contact.
 
-The default play time is 600 seconds. Use `--timeout SECONDS` for 1–1800 seconds after the invitation appears. The ordinary invitation and seat deadlines still apply. Only one verification can run per container.
+The default play time is 600 seconds. Use `--timeout SECONDS` for 1–1800 seconds after the invitation appears. The CLI takes a final sample at the deadline. Allow up to five seconds for that request. The ordinary invitation and seat deadlines still apply. Only one verification can run per container.
 
 ### Private invitation and report
 
@@ -147,7 +147,7 @@ After startup, the health endpoint returns `{"ok":true}` when the HTTP server ca
 
 ## Update or roll back
 
-1. Keep the current instance live. Start and verify a candidate on a free port with the same game and origin. A failed start or health check triggers cleanup of the new container only.
+1. Keep the current instance live. Start a candidate on a free port with the same game and origin. For verification, route the CLI and both test devices to the candidate through a private proxy rule. Preserve Host and Origin, bypass caches and leave other players on the old instance. Verify the candidate before you drain the old instance. A failed start or health check triggers cleanup of the new container only.
 2. Pause new rooms on the old instance. Replace `$CURRENT` with the full container ID from the old release. In a standalone game, replace `npm run --silent simwren --` with `./node_modules/.bin/simwren`.
 
 ```sh
@@ -157,7 +157,7 @@ npm run --silent simwren -- host "$CURRENT" --json
 
 The second command defaults to `--action status`. Both commands return `ok`, `container`, `draining`, `waiting`, `playing`, `paused` and `total`. The counts refer to rooms. No player details or room IDs appear. Repeating `drain` leaves the host in the same mode. A host in this mode stays healthy, serves assets and rejects new rooms. Existing invites and reconnects still work. Players can finish their games. Ask them to use **End match** when they finish. A final score alone leaves a room open for a rematch.
 
-3. Keep the proxy on the old instance until `draining` is true and `total` is zero. A paused room still holds seats. An open match has no forced end time. Once the host is empty, switch the proxy to the verified candidate. There is no automatic traffic switch or migration.
+3. Keep normal player traffic on the old instance until `draining` is true and `total` is zero. A paused room still holds seats. An open match has no forced end time. Once the host is empty, switch the proxy to the verified candidate. There is no automatic traffic switch or migration.
 4. To cancel before the switch, reopen the old instance. To roll back after the switch, repeat steps 2 and 3 with the candidate as `$CURRENT`. Wait for the candidate to report `draining: true` and `total: 0`. Keep it drained until the proxy points back to the verified release.
 
 If the old instance still runs, reopen it and check its status before the switch.

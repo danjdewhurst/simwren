@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+import type { WebSocket } from "ws";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { createRoomHost } from "../src/server/host.ts";
@@ -7,10 +9,12 @@ import type { createRoomHost } from "../src/server/host.ts";
 const address = "\0simwren-control-v1";
 type Rooms = ReturnType<typeof createRoomHost>["rooms"];
 export type Action = "status" | "drain" | "open";
-export type VerifyAction = "verify-start" | "verify-read" | "verify-stop";
+export type VerifyAction = "verify-start" | "verify-route" | "verify-read" | "verify-stop";
 
 function isVerification(value: unknown): value is VerifyAction {
-  return value === "verify-start" || value === "verify-read" || value === "verify-stop";
+  return (
+    value === "verify-start" || value === "verify-route" || value === "verify-read" || value === "verify-stop"
+  );
 }
 
 export function isAction(value: unknown): value is Action {
@@ -24,14 +28,23 @@ function status(rooms: Rooms) {
 }
 
 export async function startControl(
-  rooms: Rooms,
+  { rooms, sockets }: ReturnType<typeof createRoomHost>,
   report: (draining: boolean) => void,
   path = address,
   origin?: string,
 ) {
   // Only the local control socket can issue an invitation. A lost CLI cannot hold a room indefinitely.
-  let active: { id: string; room: Extract<ReturnType<Rooms["verify"]>, { ok: true }> } | undefined;
+  let active:
+    | { id: string; probe: string; routed: boolean; room: Extract<ReturnType<Rooms["verify"]>, { ok: true }> }
+    | undefined;
   let lease: NodeJS.Timeout | undefined;
+  // A proxy may still point at an older deployment. Never send the room code over the probe.
+  function connected(socket: WebSocket) {
+    if (!active || active.routed || socket.readyState !== socket.OPEN) return;
+    socket.once("ping", data => {
+      if (active && data.toString() === active.probe) active.routed = true;
+    });
+  }
   function release() {
     clearTimeout(lease);
     active?.room.close();
@@ -42,9 +55,9 @@ export async function startControl(
       if (active) return { code: "busy" };
       const room = rooms.verify();
       if (!room.ok) return { code: room.code };
-      active = { id, room };
+      active = { id, room, probe: randomBytes(16).toString("hex"), routed: false };
       lease = setTimeout(release, 20_000).unref();
-      return { invite: room.invite, origin };
+      return { probe: active.probe, origin };
     }
     if (!active || active.id !== id) return { code: "missing" };
     if (action === "verify-stop") {
@@ -52,6 +65,7 @@ export async function startControl(
       return { stopped: true };
     }
     lease?.refresh();
+    if (action === "verify-route") return active.routed ? { invite: active.room.invite } : { code: "route" };
     return active.room.progress();
   }
   const server = createServer((req, res) => {
@@ -77,7 +91,9 @@ export async function startControl(
   server.listen(path);
   await once(server, "listening");
   server.unref();
+  sockets.on("connection", connected);
   return () => {
+    sockets.off("connection", connected);
     release();
     server.close();
   };

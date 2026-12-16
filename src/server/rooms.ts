@@ -244,7 +244,7 @@ export function attachRooms<State, Input, View = State>(
         slot,
         token,
         reconnectMs,
-        ...(slot === 0 && slots > 1 && waitingForGuests() ? { invite } : {}),
+        ...(!checks && slot === 0 && slots > 1 && waitingForGuests() ? { invite } : {}),
       };
       socket.send(JSON.stringify(seat));
     }
