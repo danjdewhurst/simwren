@@ -69,6 +69,8 @@ Each private host owns a map of rooms, a lookup for unused invites and a separat
 
 A disconnect starts a monotonic deadline. The host keeps committed state and a single trace until the player returns or the deadline ends the match. A resume issues a provisional replacement credential. The browser stores it and confirms receipt before the server retires the prior credential and resumes play. An interrupted exchange leaves the original deadline intact. Invite and reconnect deadlines run independently of the simulation. Heartbeats detect broken connections even while the clock is paused. Ending a room cancels timers, removes its credentials and releases the capture. A game exception closes the affected room.
 
+A game can opt in to [saved progress](docs/rooms.md#save-player-progress). The [save module](src/server/saves.ts) validates a versioned format and stores it through an adapter outside the simulation. A secret profile key selects a save. It stays separate from seat credentials. The host restores progress before the first step and writes a change after a step.
+
 The [room protocol](src/room.ts) separates private admission from game snapshots. The [browser SDK](src/client/rooms.ts) handles one connection. The [lobby](src/client/lobby.ts) owns tab storage, retries and invitations. Only private hosts serve the lobby under the game's existing client import. See [private rooms](docs/rooms.md) for the CLI, wire contract and trust boundary.
 
 ## Self-hosted games

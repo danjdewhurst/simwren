@@ -4,3 +4,4 @@ export { attachRooms, type RoomEvent, type RoomInfo, type RoomOptions } from "./
 export type { RoomCapture } from "./match.ts";
 export { roomClientFiles } from "./client-files.ts";
 export { AssetListError, assetFiles, type AssetDeclaration } from "./assets.ts";
+export { createLocalSaveStore, type SaveOptions, type SaveStore } from "./saves.ts";

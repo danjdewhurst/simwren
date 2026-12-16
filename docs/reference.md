@@ -68,7 +68,7 @@ Use a trusted game and a private project directory. The host reads the files onc
 
 Use `./node_modules/.bin/simwren rooms --port 0 --json` in a generated game. In this checkout, build first, then use `npm run --silent simwren -- rooms --game seed-dash --port 0 --json` or select `tide-call`. The CLI supplies the invitation screen, retains the current state on a disconnect and stops all rooms on exit. The ordinary `dev` command keeps one room that resets on roster changes.
 
-Use `createRoomHost(game, files, options)` or `attachRooms(server, game, options)` from `simwren/server`. The same entry exports `roomClientFiles()` for existing `connect` clients. See the [room guide](rooms.md) for options, limits, lifecycle, wire messages and a complete host example.
+Use `createRoomHost(game, files, options)` or `attachRooms(server, game, options)` from `simwren/server`. The same entry exports `roomClientFiles()` for existing `connect` clients and `createLocalSaveStore(directory)` for [saved player progress](rooms.md#save-player-progress). See the [room guide](rooms.md) for options, limits, lifecycle, wire messages and a complete host example.
 
 ### Self-host a game
 

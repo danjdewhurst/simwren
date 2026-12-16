@@ -13,6 +13,8 @@ import {
   createHost,
   attachRoom,
   attachRooms,
+  createLocalSaveStore,
+  type SaveStore,
 } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
@@ -49,6 +51,25 @@ assert.deepEqual(privateHost.rooms.list(), []);
 privateHost.rooms.stop();
 privateHost.sockets.close();
 privateHost.server.close();
+// Saves are opt-in. The store is never read before a player arrives.
+const store: SaveStore = createLocalSaveStore("never-created");
+const savingHost = createRoomHost(
+  game,
+  {},
+  {
+    saves: {
+      store,
+      gameId: "test",
+      progress: state => ({ hidden: state.hidden }),
+      accepts: (value): value is { hidden: number } =>
+        !!value && typeof value === "object" && typeof (value as { hidden?: unknown }).hidden === "number",
+      restore: (state, _slot, progress) => ({ ...state, hidden: progress.hidden }),
+    },
+  },
+);
+savingHost.rooms.stop();
+savingHost.sockets.close();
+savingHost.server.close();
 const { server, sockets } = createHost(game, {});
 sockets.close();
 server.close();

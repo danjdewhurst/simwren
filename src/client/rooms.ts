@@ -56,7 +56,8 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function isSeat(frame: Record<string, unknown>): frame is Seat & Record<string, unknown> {
   return (
     frame.type === "seat" &&
-    Object.keys(frame).length === (frame.invite === undefined ? 5 : 6) &&
+    Object.keys(frame).length ===
+      5 + (frame.invite === undefined ? 0 : 1) + (frame.profile === undefined ? 0 : 1) &&
     typeof frame.roomId === "string" &&
     frame.roomId.length > 0 &&
     typeof frame.slot === "number" &&
@@ -69,7 +70,9 @@ function isSeat(frame: Record<string, unknown>): frame is Seat & Record<string, 
     Number.isInteger(frame.reconnectMs) &&
     frame.reconnectMs > 0 &&
     (frame.invite === undefined ||
-      (frame.slot === 0 && typeof frame.invite === "string" && /^[A-HJ-NP-Z2-9]{12}$/.test(frame.invite)))
+      (frame.slot === 0 && typeof frame.invite === "string" && /^[A-HJ-NP-Z2-9]{12}$/.test(frame.invite))) &&
+    (frame.profile === undefined ||
+      (typeof frame.profile === "string" && /^[A-Za-z0-9_-]{43}$/.test(frame.profile)))
   );
 }
 

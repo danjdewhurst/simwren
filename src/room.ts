@@ -1,8 +1,13 @@
 import type { Snapshot } from "./game.ts";
 
-/** Send one request as the first text frame. Never put credentials in a URL. */
+/**
+ * Send one request as the first text frame. Never put credentials in a URL.
+ * `profile` is an optional secret profile key for hosts that save progress. Other hosts ignore it.
+ */
 export type Admission =
-  { type: "create" } | { type: "join"; invite: string } | { type: "resume"; token: string };
+  | { type: "create"; profile?: string }
+  | { type: "join"; invite: string; profile?: string }
+  | { type: "resume"; token: string };
 
 /** Private to the receiving player. A confirmed resume replaces the previous token. */
 export interface Seat {
@@ -13,6 +18,8 @@ export interface Seat {
   reconnectMs: number;
   /** Only the creator sees this, and only while there are unclaimed slots. */
   invite?: string;
+  /** A new secret profile key from a host that saves progress. Store it apart from the seat token. */
+  profile?: string;
 }
 
 export interface RoomSnapshot<View> extends Snapshot<View> {

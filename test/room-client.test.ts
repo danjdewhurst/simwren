@@ -339,3 +339,40 @@ test("a fast pause and resume cannot send old controls in a new epoch", { timeou
   assert(client.send(2));
   client.close();
 });
+
+test("browser SDK passes a new profile key to the seat callback and rejects a malformed key", {
+  timeout: 5000,
+}, async t => {
+  const { server, seat } = await fakeHost(t);
+  const profile = "b".repeat(43);
+  for (const [offer, valid] of [
+    [{ ...seat, profile }, true],
+    [{ ...seat, profile: "short" }, false],
+    [{ ...seat, profile: null }, false],
+  ] as const) {
+    const received: Seat[] = [];
+    const connected = once(server, "connection");
+    const ended = new Promise<RoomClose>(resolve => {
+      connectRoom<number, number>(
+        { type: "create", profile: "c".repeat(43) },
+        { seat: value => received.push(value), draw: () => {}, closed: resolve },
+      );
+    });
+    const [socket] = await connected;
+    const [raw] = await once(socket, "message");
+    // The client sends its stored key only in a create or join request.
+    assert.deepEqual(JSON.parse(raw.toString()), { type: "create", profile: "c".repeat(43) });
+    socket.send(JSON.stringify(offer));
+    if (valid) {
+      const [ready] = await once(socket, "message");
+      assert.deepEqual(JSON.parse(ready.toString()), { type: "ready" });
+      assert.deepEqual(received, [{ ...seat, profile }]);
+      socket.close(4004);
+      assert.equal(await ended, "ended");
+    } else {
+      assert.equal((await once(socket, "close"))[0], 4002);
+      assert.equal(await ended, "invalid");
+      assert.deepEqual(received, []);
+    }
+  }
+});

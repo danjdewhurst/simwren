@@ -71,7 +71,8 @@ function firstDifference(expected: unknown, actual: unknown, path = "$"): Differ
  * Within a state, compare object keys in lexical order and array indices in numeric order.
  * An input error identifies the zero-based slot, or null for a width error.
  * Invalid traces and non-JSON rule results throw TraceValidationError. Treat inputs and
- * returned values as read-only references.
+ * returned values as read-only references. For a match that restored saved progress,
+ * pass the restored state as initialState. It must equal the recorded initial state.
  *
  * @example
  * const result = replayTrace(game, trace, "r2");
@@ -81,10 +82,11 @@ export function replayTrace<State, Input>(
   game: Rules<State, Input>,
   trace: unknown,
   rulesRevision: string,
+  initialState: State = game.initial(),
 ): ReplayResult {
   validateTrace(trace);
   const revisions = { recordedRulesRevision: trace.rulesRevision, rulesRevision };
-  let state = game.initial();
+  let state = initialState;
   validateResult(state, 0);
   const initial = firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };
