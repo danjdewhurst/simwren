@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { simulate, playerView } from "simwren";
 import { bindControls, canvas2d, scoreboard } from "simwren/ui";
 import { connect } from "simwren/client";
+import { enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
 import { createRoomHost, roomClientFiles, createHost, attachRoom, attachRooms } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
@@ -32,6 +33,20 @@ privateHost.server.close();
 const { server, sockets } = createHost(game, {});
 sockets.close();
 server.close();
+
+const levels = parseLevels([
+  {
+    format: "simwren-level",
+    version: 1,
+    id: "a",
+    legend: { ".": { name: "floor" } },
+    tiles: [".."],
+    spawns: [],
+  },
+]);
+const level = levels.get("a");
+assert(level && tileAt(level, 1, 0)?.name === "floor");
+assert.deepEqual(enterLevel(levels, "a", 0).entities, []);
 
 // The public API does not promise the location or signature of the internal validator.
 const internal = "simwren/dist/src/testing/trace.js";

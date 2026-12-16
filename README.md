@@ -54,12 +54,14 @@ In [this regression test](test/cli.test.ts), Coral gets an extra point at tick 1
 
 ## Play in two tabs
 
-Start either game, then open its local page in two browser tabs. The WebSocket server checks moves and keeps score.
+Start any game, then open its local page in two browser tabs. The WebSocket server checks moves and keeps score.
 
 - **[Seed Dash](docs/reference.md#try-seed-dash)** · `npm start` · port 3177<br>
   Tap a tile to move your wren. Race your rival to five seeds.
 - **[Tide Call](examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
   Choose a card in secret. High wins on the flood tide, low on the ebb.
+- **[Burrow Run](docs/reference.md#try-burrow-run)** · `npm run start:burrow` · port 3179<br>
+  Gather seeds across two tilemaps. Take a door together to change level.
 
 ## Play by invite
 

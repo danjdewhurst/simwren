@@ -48,6 +48,18 @@ const commands = matchCommands(
       return replayTrace(createTideCall(state.seed), trace, rulesRevision);
     },
   },
+  {
+    gameId: "burrow",
+    async playtest() {
+      const { runBurrowMatch } = await import("./burrow/match.ts");
+      return runBurrowMatch();
+    },
+    async replay(trace) {
+      const { rulesRevision } = await import("./burrow/revision.ts");
+      const { game } = await import("./burrow/game.ts");
+      return replayTrace(game, trace, rulesRevision);
+    },
+  },
 );
 
 const rooms = roomsCommand({

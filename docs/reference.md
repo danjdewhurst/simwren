@@ -20,6 +20,10 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](../examples/tide-call/README.md).
 
+## Try Burrow Run
+
+After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press E or **Door** to take both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](../examples/burrow/game.ts) and [levels](../examples/burrow/levels.ts) show the [level format](#levels-and-scenes). Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary twice.
+
 ## Use the local SDK
 
 The SDK archive includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md), the [deployment guide](deploy.md) and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
@@ -37,6 +41,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | Entry point | Use |
 | --- | --- |
 | `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
+| `simwren/level` | Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
@@ -116,6 +121,36 @@ The live status shows a wait if a slot is vacant. Otherwise it shows the result,
 | `sprite(image, box, source?)` | Scale a loaded image or canvas into the destination. Use an optional source box for a sprite sheet. |
 
 A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite fractions throw `RangeError`. The helpers never fetch assets or send commands on their own.
+
+### Levels and scenes
+
+`simwren/level` describes a world as JSON data. It has no Node or browser imports, so rules, bots, replay and clients can share it. Game state refers to a level by ID. The level data stays outside state and never changes.
+
+```json
+{
+  "format": "simwren-level",
+  "version": 1,
+  "id": "meadow",
+  "legend": { "#": { "name": "wall", "solid": true }, ".": { "name": "grass" } },
+  "tiles": ["#####", "#...#", "#####"],
+  "spawns": [{ "id": "door", "kind": "door", "x": 3, "y": 1, "data": { "to": "hollow" } }]
+}
+```
+
+Each legend key is one printable ASCII character. `tiles` lists rows from top to bottom. All rows have the same length. Coordinates are zero-based tile columns `x` and rows `y`. A spawn ID uses 1–64 ASCII letters, digits, underscores or hyphens and must be unique in its level. Optional `data` must be JSON.
+
+| Function | Effect |
+| --- | --- |
+| `parseLevel(value)` | Validate one level, usually from `JSON.parse`, and return a frozen copy. The input stays unchanged. |
+| `parseLevels(values)` | Validate several levels and return a `Map` by level ID. Duplicate level IDs fail. |
+| `tileAt(level, x, y)`, `solid(level, x, y)` | Read a legend entry, or `null` outside the map. `solid` is true for solid tiles and every position outside the map. |
+| `enterLevel(levels, id, serial, { carry, skipKinds, removed })` | Return a fresh `World` with `level`, `entities` and `serial`. Carried entities come first, with their IDs and data. Spawns follow in file order with the ID `levelId/spawnId`. `skipKinds` leaves out kinds such as start points. `removed` leaves out IDs that must not return, such as collected items. |
+| `addEntity(world, { kind, x, y, data })` | Add a runtime entity with the ID `kind#serial` and increase the serial. |
+| `sceneTracker({ enter, leave })` | Browser display only. Call `show(levelId)` with each snapshot and `end()` on shutdown. `leave` runs for the old scene before `enter` runs for the new one. Repeated snapshots of the same level call nothing. |
+
+Invalid data throws `LevelError` with a `code` (`format`, `version`, `tile`, `bounds`, `duplicate` or `level`), a JSON `path` such as `$.tiles[1][2]` and a `detail` message. `enterLevel` and `addEntity` check every entity before they return, so a failed transition leaves the caller's state as it was. A carried entity outside the target map or on a solid tile fails with `bounds`.
+
+**What survives a transition.** The game decides. Pass the entities that survive in `carry` and set their positions. Keep scores, collected IDs and other progress in your own state fields beside the world. Every other entity comes again from the target level's spawns. Keep the serial so runtime IDs never repeat. In the browser, keep animation, music and other display state outside game state and reset it in the scene tracker's `leave` handler.
 
 ### Create a standalone game
 
@@ -245,7 +280,8 @@ Errors produce a human diagnostic on stderr. Without `--json`, failures leave st
 | File | Role |
 | --- | --- |
 | [src/game.ts](../src/game.ts) | Defines the game contract and replays input frames. |
-| [examples/cli.ts](../examples/cli.ts) | Connects the [CLI commands](../src/cli/commands.ts) to Seed Dash, Tide Call and the [replay SDK](../src/testing/replay.ts). |
+| [examples/cli.ts](../examples/cli.ts) | Connects the [CLI commands](../src/cli/commands.ts) to Seed Dash, Tide Call, Burrow Run and the [replay SDK](../src/testing/replay.ts). |
+| [src/level.ts](../src/level.ts) | Validates tilemaps, creates entities with stable IDs and builds the world for a new level. |
 | [src/server.ts](../src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
 | [src/server/rooms.ts](../src/server/rooms.ts) | Owns the invites and reserved seats for independent matches. |
 | [examples/seed-dash/game.ts](../examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |

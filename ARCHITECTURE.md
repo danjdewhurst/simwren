@@ -31,6 +31,10 @@ A game can set `requireFullRoom: true` beside `slots` and `tickMs`. The room the
 
 The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `simulate()` to validate and replay them from `game.initial()`, then compares final states. A temporary error can disappear before that comparison. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
 
+## Levels and scenes
+
+The optional [level module](src/level.ts) keeps tilemaps as frozen, versioned JSON data outside game state. State holds the level ID, the entities and a serial for new IDs. Spawned entities get the ID `levelId/spawnId`, so a replay reproduces the same IDs. A transition is an ordinary step: the rules validate the player's action, then call `enterLevel` with the entities that survive. The function builds the complete new world or throws, so a failed transition never leaves a partial state. The browser derives the displayed scene from each snapshot and keeps its own display state. See [Burrow Run](examples/burrow/game.ts).
+
 ## Replay and CLI
 
 Record the frame that enters `game.step`. Two taps can arrive from one player within a tick, and the room policy selects one valid tap. Recording the accepted frame makes replay independent of network timing.
