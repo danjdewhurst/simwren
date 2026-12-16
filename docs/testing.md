@@ -101,7 +101,7 @@ Run `npm run --silent test:release` before each release on Node.js 24 and 26. Th
 
 ## Optional browser checks
 
-Use Node 24 or later and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.
+Use Node.js 24 or 26 and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.
 
 ```sh
 CHROME_PATH=/path/to/chrome npm run test:browser

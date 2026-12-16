@@ -16,6 +16,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
+import { publishProblems } from "./prepublish.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -25,10 +26,21 @@ test("the manifest describes a public release that matches the changelog", () =>
   assert.equal(manifest.author, "Daniel Dewhurst");
   assert.match(manifest.version, /^\d+\.\d+\.\d+(-[\w.]+)?$/);
   assert.equal(manifest.engines.node, ">=24");
-  assert.deepEqual(manifest.publishConfig, { access: "public", provenance: false });
+  assert.deepEqual(manifest.publishConfig, { access: "public" });
   assert.equal(manifest.repository.url, "git+https://github.com/danjdewhurst/simwren.git");
   assert.equal(manifest.bugs.url, "https://github.com/danjdewhurst/simwren/issues");
-  assert.equal(manifest.scripts.prepublishOnly, "npm run check");
+  // The publish guard runs no tests and no nested npm while the publish credentials are in the environment.
+  assert.equal(manifest.scripts.prepublishOnly, "node test/prepublish.ts");
+  assert.deepEqual(manifest.dependencies["@types/node"], ">=24");
+  assert.equal(manifest.dependencies.qr, "~0.7.2");
+  // Each entry point resolves for import and require-style resolvers, and tools can read package.json.
+  assert.equal(manifest.exports["./package.json"], "./package.json");
+  for (const [name, entry] of Object.entries(manifest.exports)) {
+    if (name === "./package.json") continue;
+    assert.deepEqual(Object.keys(entry as object), ["types", "import", "default"], name);
+    const { import: file, default: fallback } = entry as { import: string; default: string };
+    assert.equal(fallback, file, name);
+  }
   assert.equal(manifest.scripts.prepack, "npm run build");
 
   // The newest release heading in the changelog names the version that npm will publish.
@@ -48,13 +60,89 @@ test("the manifest describes a public release that matches the changelog", () =>
   const forbidden =
     /^(test|examples|scratch|coverage|node_modules|src|deploy\/(?!health\.json$))\/|(^|\/)\.(simwren|env|git)|traces?\/|\.tgz$|\.log$/;
   for (const file of manifest.files) assert.doesNotMatch(file, forbidden, `Private file in package: ${file}`);
-  for (const file of ["CHANGELOG.md", "docs/release.md", "docs/dev.md"])
+  for (const file of ["CHANGELOG.md", "SECURITY.md", "docs/release.md", "docs/dev.md"])
     assert(manifest.files.includes(file), file);
   const readme = readFileSync("README.md", "utf8");
   assert.match(readme, /npm install simwren/);
   assert.match(readme, /npx simwren create/);
   assert.match(readme, /\]\(CHANGELOG\.md\)/);
   assert.match(readme, /\]\(docs\/release\.md\)/);
+});
+
+test("the publish guard needs a dated changelog entry for the version and a build", t => {
+  const root = mkdtempSync(join(tmpdir(), "simwren publish "));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const now = new Date("2026-12-16T23:59:00Z");
+  writeFileSync(join(root, "package.json"), JSON.stringify({ name: "simwren", version: "0.2.0" }));
+  const changelog = (text: string) => writeFileSync(join(root, "CHANGELOG.md"), `# Changelog\n\n${text}\n`);
+  assert.deepEqual(publishProblems(root, now), [
+    'The newest CHANGELOG.md release heading must be "## [0.2.0] - 2026-12-16".',
+    "dist/src/game.js is missing. Run npm run check first.",
+    "dist/src/cli/bin.js is missing. Run npm run check first.",
+  ]);
+  mkdirSync(join(root, "dist/src/cli"), { recursive: true });
+  writeFileSync(join(root, "dist/src/game.js"), "");
+  writeFileSync(join(root, "dist/src/cli/bin.js"), "");
+  changelog("## [0.1.0] - 2026-12-01");
+  assert.match(publishProblems(root, now)[0] ?? "", /heading must be/);
+  changelog("## [0.2.0] - YYYY-MM-DD\n\n## [0.1.0] - 2026-12-01");
+  assert.deepEqual(publishProblems(root, now), [
+    "Set the date of 0.2.0 in CHANGELOG.md to today in UTC, 2026-12-16, then commit it.",
+  ]);
+  changelog("## [Unreleased]\n\n## [0.2.0] - 2026-12-16");
+  assert.deepEqual(publishProblems(root, now), []);
+  assert.equal(publishProblems(root, new Date("2026-12-17T00:00:00Z")).length, 1);
+  // The guard finishes quickly and starts no npm process.
+  const started = performance.now();
+  const child = spawnSync(process.execPath, [resolve("test/prepublish.ts")], {
+    cwd: root,
+    encoding: "utf8",
+    env: { ...process.env, PATH: "" },
+    timeout: 5000,
+  });
+  assert(performance.now() - started < 5000);
+  // The real clock decides the result here, so check only that the guard ran and reports by exit status.
+  assert(child.status === 0 || /prepublishOnly: Set the date/.test(child.stderr), child.stderr);
+});
+
+test("each relative link in a shipped markdown file names a shipped file and heading", () => {
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  const shipped = new Set(["LICENSE", "README.md", "package.json", ...manifest.files]);
+  const markdown = [...shipped].filter(file => file.endsWith(".md"));
+  const anchors = (file: string) =>
+    new Set(
+      [
+        ...readFileSync(file, "utf8")
+          .replace(/```[\s\S]*?```/g, "")
+          .matchAll(/^#{1,6} (.+)$/gm),
+      ].map(([, title = ""]) =>
+        title
+          .trim()
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N} _-]/gu, "")
+          .replaceAll(" ", "-"),
+      ),
+    );
+  const failures: string[] = [];
+  for (const file of markdown) {
+    const text = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
+    const links = [
+      ...[...text.matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)].map(match => match[1] ?? ""),
+      ...[...text.matchAll(/(?:href|src)="([^"]+)"/g)].map(match => match[1] ?? ""),
+    ];
+    for (const link of links) {
+      if (/^[a-z][a-z+.-]*:/i.test(link)) continue;
+      const [path = "", anchor] = link.split("#");
+      const target = path === "" ? file : posix.normalize(posix.join(posix.dirname(file), path));
+      if (!shipped.has(target)) {
+        failures.push(`${file}: ${link} names an unshipped file`);
+        continue;
+      }
+      if (anchor && target.endsWith(".md") && !anchors(target).has(anchor))
+        failures.push(`${file}: ${link} names a missing heading`);
+    }
+  }
+  assert.deepEqual(failures, []);
 });
 
 test("a separate game compiles and runs against only the SDK tarball", t => {
@@ -64,7 +152,15 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   const options = { encoding: "utf8", timeout: 30000 } as const;
   const npm = (cwd: string, ...args: string[]) => {
     const cli = process.env.npm_execpath;
-    const flags = ["--offline", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier"];
+    // --dry-run=false keeps pack working when an outer npm command sets npm_config_dry_run.
+    const flags = [
+      "--offline",
+      "--ignore-scripts",
+      "--no-audit",
+      "--no-fund",
+      "--no-update-notifier",
+      "--dry-run=false",
+    ];
     return execFileSync(cli ? process.execPath : "npm", [...(cli ? [cli] : []), ...args, ...flags], {
       ...options,
       cwd,
@@ -90,6 +186,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "docs/dev.md",
     "docs/release.md",
     "CHANGELOG.md",
+    "SECURITY.md",
   ];
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {

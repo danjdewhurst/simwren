@@ -92,7 +92,7 @@ A body that two bodies strike from both sides in one tick takes one velocity fro
 
 ## Test a game
 
-The [Crate Drop fixture](../test/fixtures/crate-drop/game.ts) drops two crates, lands them and slides them into each other. Its [trace](../test/fixtures/crate-drop/trace.json) records every position and velocity. Record and check it from the fixture directory.
+The [Crate Drop fixture](https://github.com/danjdewhurst/simwren/blob/main/test/fixtures/crate-drop/game.ts) drops two crates, lands them and slides them into each other. Its [trace](https://github.com/danjdewhurst/simwren/blob/main/test/fixtures/crate-drop/trace.json) records every position and velocity. Record and check it from the fixture directory.
 
 ```sh
 cd test/fixtures/crate-drop
@@ -102,4 +102,4 @@ node ../../../src/cli/bin.ts inspect trace.json --tick 33 --json
 node ../../../src/cli/bin.ts inspect trace.json --tick 34 --json
 ```
 
-Tick 33 shows the crates 2 units apart and moving together at 3 units per tick. Tick 34 shows them touching, with exchanged velocities. The [fixture test](../test/crate-drop.test.ts) runs these commands and compares the new trace with the reviewed file. The [physics tests](../test/physics.test.ts) cover edge contact, overlap, stacking, rows, simultaneous collisions in shuffled order and invalid values. Every step in the tests checks that no pair overlaps unless the step reports it in `overlaps`.
+Tick 33 shows the crates 2 units apart and moving together at 3 units per tick. Tick 34 shows them touching, with exchanged velocities. The [fixture test](https://github.com/danjdewhurst/simwren/blob/main/test/crate-drop.test.ts) runs these commands and compares the new trace with the reviewed file. The [physics tests](https://github.com/danjdewhurst/simwren/blob/main/test/physics.test.ts) cover edge contact, overlap, stacking, rows, simultaneous collisions in shuffled order and invalid values. Every step in the tests checks that no pair overlaps unless the step reports it in `overlaps`.

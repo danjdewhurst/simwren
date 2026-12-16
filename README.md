@@ -36,7 +36,7 @@ The starter is a two-player game with bots, a replayable trace and a browser cli
 
 ## Run your first match
 
-Clone the repository to run two [Seed Dash](examples/seed-dash/game.ts) bots without a browser.
+Clone the repository to run two [Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts) bots without a browser.
 
 ```sh
 git clone https://github.com/danjdewhurst/simwren.git
@@ -59,7 +59,7 @@ Coral wins 5–1. The playtest verifies the final state on replay and returns JS
 
 ## Catch a one-tick bug
 
-In [this regression test](test/cli.test.ts), Coral gets an extra point at tick 12 and loses it at tick 13. The final score hides the bug. The [replay command](docs/reference.md#local-cli) checks every tick and flags the first difference.
+In [this regression test](https://github.com/danjdewhurst/simwren/blob/main/test/cli.test.ts), Coral gets an extra point at tick 12 and loses it at tick 13. The final score hides the bug. The [replay command](docs/reference.md#local-cli) checks every tick and flags the first difference.
 
 ```diff
   tick 12 · $.birds[0].score
@@ -75,7 +75,7 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
 
 - **[Seed Dash](docs/reference.md#try-seed-dash)** · `npm start` · port 3177<br>
   Tap a tile to move your wren. Race your rival to five seeds.
-- **[Tide Call](examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
+- **[Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
   Choose a card in secret. High wins on the flood tide, low on the ebb.
 - **[Burrow Run](docs/reference.md#try-burrow-run)** · `npm run start:burrow` · port 3179<br>
   Gather seeds across two tilemaps. One wren on a door takes both to the other level. Animated sprites, and a camera follows your wren.
@@ -92,4 +92,4 @@ For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers 
 
 Simwren keeps matches in memory. Install the [SDK](docs/reference.md#use-the-sdk) from npm with `npm install simwren`.
 
-[Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Brand kit](docs/assets/README.md) · [MIT licence](LICENSE)
+[Architecture](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md) · [Roadmap](https://github.com/danjdewhurst/simwren/blob/main/ROADMAP.md) · [Contributing](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md) · [Brand kit](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/README.md) · [MIT licence](LICENSE)

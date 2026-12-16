@@ -14,16 +14,21 @@ Simwren uses [semantic versioning](https://semver.org/). Before 1.0.0, the minor
 | Minor | 0.1.1 → 0.2.0 | Any breaking change, with upgrade steps in the changelog. It can also contain new features. |
 | Major | 0.x → 1.0.0 | The first stable contract. After 1.0.0, only a major release can break it. |
 
+Only the latest 0.x minor line gets fixes. For example, after 0.2.0 a fix goes into 0.2.1, not 0.1.x. Report security problems as the [security policy](../SECURITY.md) describes.
+
 These changes are breaking:
 
 - **Public exports.** Removing or renaming an entry point in `package.json` `exports`, an exported name, a type parameter or a required option. A narrower parameter type, a wider return type or a changed default also counts. Deep imports such as `simwren/dist/src/game.js` are not public and the package blocks them.
 - **CLI.** Removing or renaming a command or flag, a different exit code, or a changed or removed field in `--json` output. New commands, new optional flags and new JSON fields are compatible.
-- **Wire format.** A room message, field or close code that a client or host from the previous version rejects or reads differently. See the [room guide](rooms.md#wire-messages).
+- **Wire format.** Any change to a room message, including a new field. Clients reject a `snapshot` or `seat` message with a field that they do not know, and hosts accept only the exact admission shapes. A changed close code is also breaking. See the [room guide](rooms.md#wire-messages).
 - **Trace and save formats.** A new `version` of the trace or save file, or a read that rejects a file that the previous version accepted.
+- **Project files.** A change to the shape of `simwren.ts` that the CLI loads, or to the `assets.json` format, that makes a valid project fail or behave differently.
 - **Deterministic results.** A change to `simulate`, `simwren/physics`, `simwren/level` or replay that gives a different state for the same rules and inputs. A recorded trace would then fail to replay.
 - **Runtime support.** Dropping a supported Node.js version.
 
-The starter that `simwren create` writes depends on `^VERSION` of the installed SDK. For 0.x, npm then installs patch releases only.
+Self-hosting is an alpha. `simwren deploy`, `simwren host` and `simwren verify`, the Docker image, the control protocol between the CLI and the container, and the health and HTTP routes other than the room messages on `/play` have no 0.x compatibility promise. Any minor release can change them, and the changelog then says how. Use the CLI and the container from the same package version.
+
+The starter that `simwren create` writes depends on `^VERSION` of the installed SDK when the SDK came from the npm registry. For 0.x, npm then installs patch releases only.
 
 ## Supported Node.js versions
 
@@ -43,34 +48,51 @@ A browser client and its host must come from the same package version. Restart t
 
 A trace has a format `version`, a `gameId`, a `rulesRevision`, the initial state and every input frame with its expected state.
 
-- **Format.** Every release reads trace format version 1. A new format comes only in a minor release. The changelog then says which versions read it. A reader rejects a version it does not know with `TraceValidationError`. It never guesses. Older readers ignore the optional `restored` field.
+- **Trace format.** Every 0.x and 1.x release reads trace format version 1. A new format comes only in a minor or major release. The changelog then says which versions read it. A reader rejects a version it does not know with `TraceValidationError`. It never guesses. A trace reader ignores top-level fields that it does not know.
 - **Rules.** `rulesRevision` is the game author's label for the rules. Simwren does not interpret it. `replay` reports the recorded and the current revision. A different revision alone is not an error. Replay compares each state and reports the first difference.
 - **Across SDK versions.** A trace from any 0.1.x release replays on every later 0.1.x release with the same game rules. A minor release can change deterministic results only with a note in **Upgrade**.
-- **Saves.** Save files use format `simwren-save` version 1. The [room guide](rooms.md#save-format-and-storage) lists the checks on load. The same rules apply as for traces.
+- **Saves.** Save files use format `simwren-save` version 1. A save reader is strict: it rejects a save with any field outside the exact set. The [room guide](rooms.md#save-format-and-storage) lists the checks on load. A new save field therefore needs a new save version and a minor release.
 
 Keep traces and saves private. They contain game state.
 
 ## Release notes
 
-Each release has an entry in [CHANGELOG.md](../CHANGELOG.md) with the heading `## [VERSION] - YYYY-MM-DD`. Use the UTC day of publication. List the changes under **Added**, **Changed**, **Fixed** and **Removed**. Give each breaking change an **Upgrade** step. Link each issue. Move the finished items from **Unreleased** into the new entry. The package test checks that the newest heading matches `package.json`. Use the same text for the GitHub release.
+Each release has an entry in [CHANGELOG.md](../CHANGELOG.md) with the heading `## [VERSION] - YYYY-MM-DD`. Use the UTC day of publication. List the changes under **Added**, **Changed**, **Fixed** and **Removed**. Give each breaking change an **Upgrade** step. Link each issue. Move the finished items from **Unreleased** into the new entry. Each pull request with a user-visible change adds its line under **Unreleased**. The package test checks that the newest heading matches `package.json`. Use the same text for the GitHub release.
 
 ## Publish a release
 
-Publish from an up-to-date `main` after both CI jobs pass. Use an npm account with write access to `simwren` and two-factor authentication. The package sets `publishConfig.access` to `public`. It sets `provenance` to `false` because provenance needs a CI publisher with an identity token.
+Publish from an up-to-date `main` after both CI jobs pass. Use an npm account with write access to `simwren` and two-factor authentication. The package sets `publishConfig.access` to `public`.
 
-### 1. Check the version
+Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
+
+### 1. Prepare the version and the changelog
 
 ```sh
 git switch main && git pull --ff-only
 git status --short            # expect no output
-npm whoami                    # the publishing account
 npm view simwren versions --json   # E404 before the first release
 node -p 'require("./package.json").version'
 ```
 
 Choose the next version from the [policy](#version-policy). It must not exist on npm, because npm never accepts a version number twice. To change it, run `npm version VERSION --no-git-tag-version`. This updates `package.json` and `package-lock.json`. Add the changelog entry in the same pull request.
 
-### 2. Review the package contents
+Compare the changelog with the changes since the last release. For the first release, compare it with the closed issues and merged pull requests instead.
+
+```sh
+git log --oneline vPREVIOUS..HEAD
+gh pr list --state merged --base main --limit 200   # first release only
+gh issue list --state closed --limit 200            # first release only
+```
+
+The last commit before publication sets the release date. Use the UTC day of publication.
+
+```sh
+date -u +%F
+```
+
+Put that date in the `## [VERSION] - YYYY-MM-DD` heading, commit it and merge it into `main`. Then publish on the same UTC day. The `prepublishOnly` guard stops `npm publish` if the newest heading does not name this version and today's UTC date, or if `dist` is missing. The guard runs no tests and starts no npm process, so it adds no delay while a one-time code or a token is in use.
+
+### 2. Check the package
 
 ```sh
 npm ci
@@ -78,27 +100,50 @@ npm run check
 npm pack --dry-run
 ```
 
-The dry run lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files and `templates/starter`. There must be no tests, examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
+`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files and `templates/starter`. There must be no tests, examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
 
 ### 3. Verify the tarball in a clean project
 
-Run the release check once on each supported Node.js version.
+Run the release check on Node.js 24 and on Node.js 26.
 
 ```sh
 npm run --silent test:release
-npx -y node@24 test/release.ts
-npx -y node@26 test/release.ts
 ```
 
-The script packs the checkout and installs the tarball in a new project outside the checkout. It imports each public entry point and confirms that a deep import fails. It then runs `create`, `npm install`, `check`, `playtest`, `replay` and `inspect` in a new game. It prints one JSON result with the package name, version, Node.js and npm versions and archive size. It needs registry read access for the package dependencies. Add `--keep` to keep the temporary projects.
+The script runs on POSIX systems. It packs the checkout and installs the tarball in a new project outside the checkout. It checks that every child npm process runs on the same Node.js binary. It imports each public entry point and confirms that a deep import fails. It then runs `create`, `npm install`, `check`, `playtest`, `replay` and `inspect` in a new game. It prints one JSON result with the package name, version, Node.js and npm versions and archive size. It needs registry read access for the package dependencies. Add `--keep` to keep the temporary projects.
+
+For the second Node.js version, use an official build. Install it with nvm, fnm or Volta, or download the archive from [nodejs.org](https://nodejs.org/en/download) and check it against `SHASUMS256.txt`. Then put its `bin` directory first in `PATH` for one run:
+
+```sh
+PATH="/path/to/node-v26/bin:$PATH" node test/release.ts
+```
+
+If no second official build is available on the publishing machine, rely on the CI result for that version and record that fact in the release issue.
 
 ### 4. Publish
 
+Choose one way to authenticate. Prereleases such as `0.2.0-rc.1` need `--tag next`, so that `latest` stays on the last stable version.
+
+**Interactive.** Log in with `npm login` and run the command below. When npm asks, enter a code from your authenticator or approve the request in the browser.
+
 ```sh
-npm publish --otp CODE
+npm publish
 ```
 
-Use a current one-time code from your authenticator for `CODE`. `prepublishOnly` runs `npm run check` and `prepack` builds again, so a broken build stops the publication. Then tag the published commit and create the GitHub release.
+**Granular access token.** Use this path only when an interactive login is not possible. On npmjs.com, create a granular access token with read and write access to `simwren` only. Select **Bypass two-factor authentication** and the shortest expiry. Never put the token in a repository file or in your normal `~/.npmrc`. The commands below give it to the publish command only, through a temporary user configuration that refers to an environment variable.
+
+```sh
+NPMRC="$(mktemp)"
+printf '%s\n' '//registry.npmjs.org/:_authToken=${SIMWREN_NPM_TOKEN}' > "$NPMRC"
+read -rs SIMWREN_NPM_TOKEN      # paste the token, then press Enter
+SIMWREN_NPM_TOKEN="$SIMWREN_NPM_TOKEN" npm publish --userconfig "$NPMRC"
+unset SIMWREN_NPM_TOKEN
+rm -f "$NPMRC"
+```
+
+`prepublishOnly` runs the fast guard, and `prepack` builds again. Both run with the token in their environment. Revoke the token on npmjs.com right after step 5.
+
+Then tag the published commit and create the GitHub release.
 
 ```sh
 git tag -a vVERSION -m "simwren VERSION"
@@ -113,30 +158,42 @@ Put the changelog entry for that version in `NOTES.md`.
 The registry can take a few minutes to serve a new version.
 
 ```sh
-npm view simwren@VERSION name version dist.tarball dist.integrity
+npm view simwren@VERSION name version dist.tarball dist.integrity gitHead
 npm dist-tag ls simwren
 npm run --silent test:release -- --registry-version VERSION
-npx -y node@24 test/release.ts --registry-version VERSION
-npx -y node@26 test/release.ts --registry-version VERSION
 ```
 
-With `--registry-version`, the script installs that exact version from npm. It creates the game with `npx simwren@VERSION create`, so the game has no link to the checkout. Record the results in the release issue.
+Repeat the last command with the other Node.js version, as in step 3. With `--registry-version`, the script installs that exact version from npm. It creates the game with `npx simwren@VERSION create`, so the game has no link to the checkout. Record the results in the release issue. Revoke a publish token now.
+
+### 6. Protect the package after the first publication
+
+Do this once, after the first version is public. Use an interactive login, because npm asks for a code.
+
+```sh
+npm owner ls simwren                 # expect only the maintainer account
+npm access set mfa=publish simwren
+npm access get mfa simwren           # expect publish
+```
+
+With `mfa=publish`, npm requires two-factor authentication for each publication and refuses tokens, including granular tokens that bypass two-factor authentication. Later releases therefore use an interactive login or GitHub Actions trusted publishing.
 
 ## Roll back a release
 
-You cannot replace a published version. Publish a fix instead.
+You cannot replace a published version. Prefer a fix and a deprecation.
 
 1. Fix the defect on `main`. Publish the next patch version with the procedure above.
 2. Deprecate the bad version, so that npm shows a warning on each install:
 
    ```sh
-   npm deprecate simwren@VERSION "Defect DESCRIPTION. Use FIXED_VERSION." --otp CODE
+   npm deprecate simwren@VERSION "Defect DESCRIPTION. Use FIXED_VERSION."
    ```
 
-3. If the bad version has the `latest` tag and no fix is ready, move the tag to the last good version: `npm dist-tag add simwren@GOOD_VERSION latest --otp CODE`.
+3. If the bad version has the `latest` tag and no fix is ready, move the tag to the last good version: `npm dist-tag add simwren@GOOD_VERSION latest`.
 4. Add the defect and the fixed version to the changelog.
 
-Use `npm unpublish simwren@VERSION --otp CODE` only for a release that must not be available, such as one with a secret. npm permits this within 72 hours of publication if no other public package depends on the version. After 72 hours, npm also requires fewer than 300 downloads in the last week and a single owner. npm never accepts that version number again. If you unpublish every version, nobody can publish `simwren` again for 24 hours. Rotate any exposed secret first. An unpublication does not remove copies in caches and mirrors.
+Unpublish only single versions, and only for a release that must not be available, such as one with a secret: `npm unpublish simwren@VERSION`. Keep at least one version. npm permits this within 72 hours of publication if no other public package depends on the version. After 72 hours, npm also requires fewer than 300 downloads in the last week and a single owner. npm never accepts that version number again. Rotate any exposed secret first. An unpublication does not remove copies in caches and mirrors.
+
+The first release has only one version. Its options are a fast 0.1.1 with a deprecation of 0.1.0, or an unpublication of the whole package within 72 hours: `npm unpublish simwren --force`. After a whole-package unpublication, nobody can publish `simwren` for 24 hours. After that, another account can take the name.
 
 ## Recover from a failed publication
 
@@ -144,9 +201,13 @@ Run `npm view simwren@VERSION version` first. Wait a few minutes before you trus
 
 | Symptom | Cause | Recovery |
 | --- | --- | --- |
-| `prepublishOnly` or `prepack` fails | The build or a check fails | Nothing was published. Fix the cause on `main`, then start again at step 1. |
-| E401, EOTP or E403 | Login, one-time code or permission | Nothing was published. Run `npm login` or use a new code, then run `npm publish` again. |
+| `prepublishOnly` or `prepack` fails | The changelog date, the version heading or the build | Nothing was published. Fix the cause. If it needs a commit, merge it into `main` and start again at step 2. |
+| EOTP | The one-time code is missing or expired | Nothing was published. Run only the publish command again with a new code. Do not run the checks again. |
+| E401 | No login or an expired token | Nothing was published. Log in again, or create a new token, and run only the publish command again. |
+| E403 "You do not have permission" | The account cannot publish `simwren` | Nothing was published. Stop. Run `npm owner ls simwren` and check the account. |
+| E403 "Package name too similar to existing packages" | npm blocks the name | Nothing was published. Stop. The first release needs a different name or a scope, which changes every guide. |
+| E403 about two-factor authentication with a token | The token does not bypass two-factor authentication, or the package has `mfa=publish` | Nothing was published. Revoke the token. Use an interactive login, or create a token with **Bypass two-factor authentication** before step 6. |
 | E403 "cannot publish over" or E409 | The version exists | Do not retry. Use `npm view` to inspect the existing version. Choose the next version. |
-| Network error during upload | The upload may be incomplete | Run `npm view`. If the version exists, go to step 5. If not, run `npm publish` again. |
+| Network error or a timeout during upload | The upload may be partial | Run `npm view`. npm publishes a version completely or not at all. If the version exists, go to step 5. If not, run only the publish command again. |
 | `npm view` shows the version, but step 5 fails | The package is defective | [Roll back](#roll-back-a-release) with a patch release. |
 | The tag or GitHub release is absent | A step after `npm publish` failed | Tag the commit in `gitHead` from `npm view simwren@VERSION gitHead`. Then create the GitHub release. |

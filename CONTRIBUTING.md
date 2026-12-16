@@ -38,4 +38,5 @@ The [roadmap](ROADMAP.md#cli-first) describes the planned CLI. The current entry
 - [ ] Tests cover the changed behaviour, a relevant failure path and any regression. Follow the [test strategy](docs/testing.md).
 - [ ] `npm run check` passes. Review the diff for unrelated edits, generated files, secrets and private traces.
 - [ ] Update affected documentation, examples and contract tests. Explain any dependency or compatibility changes.
+- [ ] Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for each user-visible change. Link the issue. Mark a breaking change and give its upgrade step. The [release guide](docs/release.md#version-policy) defines a breaking change.
 - [ ] Link the issue in the PR. List checks, results, untested cases and remaining risks. Both CI jobs must pass before merge.
