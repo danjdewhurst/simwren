@@ -28,5 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check
-      - run: node --test docs/benchmark/effort/*.test.mjs
+      - run: node --test docs/benchmark/effort/*.test.mjs docs/benchmark/layout/*.test.mjs docs/benchmark/reuse/*.test.mjs
       - run: node docs/benchmark/effort/analyze.mjs
+      - run: node docs/benchmark/layout/analyze.mjs
+      - run: node docs/benchmark/reuse/analyze.mjs
