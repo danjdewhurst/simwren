@@ -1,14 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { median, pairRows, summarize } from "../effort/analyze.mjs";
+import { median, pairRows, summarize, validateFields } from "../effort/analyze.mjs";
 
 // Map the two prompts to the shared timing code. Neither arm is plain TypeScript.
 export function compare(rows) {
   const sample = rows.map(row => {
     assert(["reuse", "control"].includes(row.arm));
-    for (const [value, max] of [[row.sharedStyleBlocks, 31], [row.sharedClientLines, 60]]) {
-      assert(Number.isInteger(value) && value >= 0 && value <= max);
-    }
+    validateFields(row, true);
     return { ...row, arm: row.arm === "reuse" ? "sdk" : "plain" };
   });
   const { sdk: reuse, plain: control, medianRatio } = summarize(sample);

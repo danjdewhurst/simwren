@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
 import { WebSocketServer } from "ws";
-import { probe } from "../effort/scenarios.mjs";
+import { checkTramStops, probe } from "../effort/scenarios.mjs";
+
+test("tram points must come at the specified markets on each screen", () => {
+  checkTramStops(["2", "6"]);
+  assert.throws(() => checkTramStops(["1", "6"]), /active markets/);
+  assert.throws(() => checkTramStops(["2", "7"]), /active markets/);
+});
 
 async function exercise(t, kind, defect) {
   const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
@@ -15,7 +21,8 @@ async function exercise(t, kind, defect) {
   function publish() {
     [...room.clients].forEach((peer, slot) => {
       const state = { scores, round, mine: slot ? null : pending, positions: [0, 8] };
-      const extra = defect === "private" && slot ? pending : null;
+      const leak = defect === "private" || (round === 2 && defect === "second");
+      const extra = leak && slot ? pending : null;
       peer.send(JSON.stringify({ state, extra }));
     });
   }
@@ -29,6 +36,9 @@ async function exercise(t, kind, defect) {
       if (kind === "seal" && command.round === round) {
         if (!slot && !pending) pending = command.seal;
         if (slot && pending) {
+          if (round === 1 && defect === "late") {
+            socket.send(JSON.stringify({ state: { scores, round, mine: null }, extra: pending }));
+          }
           assert.equal([pending, command.seal].join("/"), round === 1 ? "oak/ash" : "elm/oak");
           scores = [round++, 0];
           pending = null;
@@ -49,7 +59,9 @@ test("new socket controls reject solo points, a private seal leak and a missing 
   await Promise.all([
     ...["tram", "seal", "kiln"].map(kind => exercise(t, kind)),
     assert.rejects(exercise(t, "tram", "solo"), {code: "ERR_ASSERTION"}),
-    assert.rejects(exercise(t, "seal", "private"), /unrevealed choice/),
+    ...["private", "late", "second"].map(mode =>
+      assert.rejects(exercise(t, "seal", mode), /unrevealed choice/, mode),
+    ),
     assert.rejects(exercise(t, "kiln", "final"), /expected state not observed/),
   ]);
 });

@@ -45,6 +45,8 @@ Every first submission passed independent browser checks at 1280 × 800 and 390 
 
 The [measurements](results.json) use the [author time record format](../effort/protocol.md#record-format). The standard prompt has the label `control`. Local session counters supplied start times and token counts through the final reply. No reliable price was available. The records exclude game sources, session IDs, transcripts and host paths.
 
+The [post-trial review](../layout/README.md#checks-added-after-the-trials) explains limitations of the original browser, privacy and CSS checks. The original records predate these changes.
+
 Run the analysis and tests from the checkout after `npm ci`.
 
 ```sh
@@ -52,4 +54,4 @@ node docs/benchmark/reuse/analyze.mjs
 node --test docs/benchmark/effort/*.test.mjs docs/benchmark/layout/*.test.mjs docs/benchmark/reuse/*.test.mjs
 ```
 
-To measure overlap on a new submission, run `node docs/benchmark/reuse/overlap.mjs PATH` where PATH contains the submitted `index.html` and `client.ts`.
+To measure overlap on a new submission, run `node docs/benchmark/reuse/overlap.mjs PATH` where PATH contains the submitted `index.html` and `client.ts`. Supply a second directory argument to use a frozen starter in place of the current template. The study limits of 31 blocks and 60 lines apply to the trial starter only.
