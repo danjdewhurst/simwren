@@ -10,7 +10,7 @@ import { type Browser, type Page, chromium, firefox, webkit } from "playwright-c
 import { createSeedDashHost, createSeedDashRooms } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
-import { activate, checkInput, type Device, fakeGamepad } from "./input-browser.ts";
+import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -402,7 +402,9 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     await b.touchscreen.tap(take.x + take.width / 2, take.y + take.height / 2);
     for (const page of [a, b]) await checkBoard(page, true);
   }
-  await b.locator("#restart").tap();
+  // The responsive sample also binds the rematch to the bottom face button.
+  if (responsive) await activate(b, "gamepad", { selector: "#restart", key: "", gamepad: 0 });
+  else await b.locator("#restart").tap();
   for (const page of [a, b]) {
     await page.getByText("11 lights left").waitFor();
     if (responsive) await checkBoard(page, false);
@@ -487,7 +489,13 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     assert.equal(moves, 7, "Each press of any device should send one move");
     const privateHost = project.createRoomHost({ ...files, ...roomClientFiles() });
     await smoke(browser, privateHost, async (a, b) => {
+      if (layout === "responsive") {
+        // The move buttons are available, so only the lobby's modal can stop these presses.
+        await a.locator("#status").filter({ hasText: "Your turn" }).waitFor();
+        await a.locator("#one:enabled").waitFor();
+      }
       await a.getByRole("button", { name: "Room options" }).click();
+      if (layout === "responsive") await checkShadowModal(a, [14, 15, 0]);
       await a.getByRole("button", { name: "End match" }).click();
       await a.getByRole("button", { name: "End for everyone" }).click();
       for (const page of [a, b]) await page.getByText("A player ended the match.").waitFor();

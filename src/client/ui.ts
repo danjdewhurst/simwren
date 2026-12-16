@@ -59,7 +59,7 @@ export function scoreboard(root: HTMLElement, status: HTMLElement, names?: reado
   };
 }
 
-export interface Control {
+interface ControlInput {
   button: HTMLButtonElement;
   /** An optional KeyboardEvent.key shortcut, such as "1" or "ArrowLeft". */
   key?: string;
@@ -68,13 +68,192 @@ export interface Control {
   /** Runs once per activation: a native click, a shortcut press or a gamepad press. */
   run?: () => void;
   /**
-   * Receives true when a pointer, shortcut or gamepad button starts to hold the control and false
-   * when the last one stops. Focus loss, a hidden page, gamepad removal and unbind also report false.
+   * Receives true when a pointer, key or gamepad button starts to hold the control and false when
+   * the last one stops. Focus loss, a hidden page and unbind end every hold. Removal of a gamepad
+   * ends the holds of that gamepad.
    */
   hold?: (held: boolean) => void;
 }
 
+/** A native button with a `run` callback, a `hold` callback or both. */
+export type Control = ControlInput & ({ run: () => void } | { hold: (held: boolean) => void });
+
 const boundButtons = new WeakSet<HTMLButtonElement>();
+
+type View = Window & typeof globalThis;
+
+// Report a callback error and continue, so one failure cannot leave other input stuck.
+function guard(view: View | null, callback: () => void) {
+  try {
+    callback();
+  } catch (error) {
+    const report = view?.reportError ?? globalThis.reportError;
+    if (typeof report === "function") report.call(view ?? globalThis, error);
+    else
+      queueMicrotask(() => {
+        throw error;
+      });
+  }
+}
+
+// Native modal dialogs make outside controls inert without an inert attribute.
+const modalSelector = (view: View) =>
+  view.CSS.supports("selector(dialog:modal)") ? "dialog:modal" : "dialog[open]";
+
+// Find the nearest match, crossing open shadow roots.
+function closestComposed(node: Element | null, selector: string) {
+  for (let element = node; element; ) {
+    const match = element.closest(selector);
+    if (match) return match;
+    const root = element.getRootNode();
+    element = "host" in root ? (root as ShadowRoot).host : null;
+  }
+  return null;
+}
+
+// Follow focus into open shadow roots.
+function deepFocus(doc: Document) {
+  let element = doc.activeElement;
+  while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
+  return element;
+}
+
+function hasMatch(root: Document | ShadowRoot, selector: string): boolean {
+  if (root.querySelector(selector)) return true;
+  for (const element of root.querySelectorAll("*")) {
+    if (element.shadowRoot && hasMatch(element.shadowRoot, selector)) return true;
+  }
+  return false;
+}
+
+/**
+ * While a modal dialog is open, accept only a control in the top modal. The browser keeps focus
+ * inside the top modal, so the focused dialog identifies it. If focus is outside every modal, an
+ * open modal blocks every control. Without `:modal` support, an open dialog limits presses only
+ * while focus is inside it.
+ */
+function modalAllows(view: View, button: HTMLButtonElement, focus: Element | null) {
+  const modal = modalSelector(view);
+  const dialog = closestComposed(focus, modal);
+  if (dialog) return closestComposed(button, modal) === dialog;
+  return modal !== "dialog:modal" || !hasMatch(view.document, modal);
+}
+
+interface PadClient {
+  buttons: ReadonlyMap<number, HTMLButtonElement>;
+  signal: AbortSignal;
+  available(button: HTMLButtonElement): boolean;
+  press(source: string, button: HTMLButtonElement): void;
+  release(source: string): void;
+}
+
+const pollers = new WeakMap<View, (client: PadClient) => void>();
+
+/**
+ * Browsers expose gamepads only by polling. One poller per window tracks every physical button, so
+ * one press reaches one binding: the earliest binding with an available control for that button.
+ * The binding that took a press also receives its release.
+ */
+function padPoller(view: View) {
+  const existing = pollers.get(view);
+  if (existing) return existing;
+  const doc = view.document;
+  const clients = new Set<PadClient>();
+  const down = new Set<string>();
+  const owners = new Map<string, PadClient>();
+  const listeners = new AbortController();
+  let frame = 0;
+  let polling = false;
+  function poll(fire: boolean) {
+    let devices: readonly (Gamepad | null)[] = [];
+    try {
+      devices = view.navigator.getGamepads?.() ?? [];
+    } catch {
+      // A permissions policy can block gamepad access. Keyboard and pointer input still work.
+    }
+    const active = fire && doc.visibilityState === "visible" && doc.hasFocus();
+    const seen = new Set<string>();
+    for (const pad of devices) {
+      if (!pad?.connected) continue;
+      pad.buttons.forEach((state, index) => {
+        if (!state?.pressed) return;
+        const source = `pad:${pad.index}:${index}`;
+        seen.add(source);
+        if (down.has(source)) return;
+        down.add(source);
+        if (!active) return;
+        for (const client of clients) {
+          const button = client.buttons.get(index);
+          if (!button || client.signal.aborted || !client.available(button)) continue;
+          owners.set(source, client);
+          client.press(source, button);
+          break;
+        }
+      });
+    }
+    for (const source of [...down]) if (!seen.has(source)) lift(source);
+    return devices.some(pad => pad?.connected);
+  }
+  function lift(source: string) {
+    down.delete(source);
+    const owner = owners.get(source);
+    owners.delete(source);
+    owner?.release(source);
+  }
+  function resume(fire: boolean) {
+    // A callback can focus the window during a poll. That poll schedules the next frame.
+    if (polling) return;
+    if (frame) view.cancelAnimationFrame(frame);
+    frame = 0;
+    polling = true;
+    let connected = true;
+    try {
+      connected = poll(fire);
+    } finally {
+      polling = false;
+      if (connected && clients.size) frame = view.requestAnimationFrame(() => resume(true));
+    }
+  }
+  const options = { signal: listeners.signal };
+  view.addEventListener("gamepadconnected", () => resume(true), options);
+  view.addEventListener(
+    "gamepaddisconnected",
+    event => {
+      const index = (event as GamepadEvent).gamepad?.index;
+      if (typeof index === "number") {
+        for (const source of [...down]) if (source.startsWith(`pad:${index}:`)) lift(source);
+      }
+      // A stale entry for the removed gamepad must not count as a new press.
+      resume(false);
+    },
+    options,
+  );
+  // A press during focus loss or a hidden page must end before it counts.
+  view.addEventListener("focus", () => resume(false), options);
+  doc.addEventListener(
+    "visibilitychange",
+    () => {
+      if (doc.visibilityState === "visible") resume(false);
+    },
+    options,
+  );
+  function add(client: PadClient) {
+    clients.add(client);
+    client.signal.addEventListener("abort", () => {
+      clients.delete(client);
+      for (const [source, owner] of owners) if (owner === client) owners.delete(source);
+      if (clients.size) return;
+      listeners.abort();
+      if (frame) view.cancelAnimationFrame(frame);
+      frame = 0;
+      pollers.delete(view);
+    });
+    // A button already down when the poll starts must rise before it counts.
+    if (!frame) resume(false);
+  }
+  pollers.set(view, add);
+  return add;
+}
 
 /** Share native button activation across mouse, touch, keyboard, gamepad and assistive input. */
 export function bindControls(actions: readonly Control[]) {
@@ -82,12 +261,13 @@ export function bindControls(actions: readonly Control[]) {
   const padButtons = new Map<number, HTMLButtonElement>();
   const buttons = new Set<HTMLButtonElement>();
   const doc = actions[0]?.button.ownerDocument;
-  for (const { button, key, gamepad, run, hold } of actions) {
+  for (const { button, key, gamepad, run, hold } of actions as readonly ControlInput[]) {
     if (button.ownerDocument !== doc || buttons.has(button)) {
       throw new Error("Use distinct buttons from one document.");
     }
-    if (typeof run !== "function" && typeof hold !== "function") {
-      throw new Error("Give each control a run or hold callback.");
+    const callback = (value: unknown) => value === undefined || typeof value === "function";
+    if (!callback(run) || !callback(hold) || (!run && !hold)) {
+      throw new Error("Give each control a run function, a hold function or both.");
     }
     if (boundButtons.has(button)) throw new Error("Unbind this button before binding it again.");
     buttons.add(button);
@@ -104,67 +284,94 @@ export function bindControls(actions: readonly Control[]) {
     shortcuts.set(key, button);
   }
   const controller = new AbortController();
+  const { signal } = controller;
   for (const button of buttons) boundButtons.add(button);
-  controller.signal.addEventListener("abort", () => {
+  signal.addEventListener("abort", () => {
     for (const button of buttons) boundButtons.delete(button);
   });
   for (const [key, button] of shortcuts) {
     const original = button.getAttribute("aria-keyshortcuts");
     button.setAttribute("aria-keyshortcuts", key);
-    controller.signal.addEventListener("abort", () => {
+    signal.addEventListener("abort", () => {
       if (original === null) button.removeAttribute("aria-keyshortcuts");
       else button.setAttribute("aria-keyshortcuts", original);
     });
   }
-  const options = { signal: controller.signal };
+  const options = { signal };
+  const view = doc?.defaultView ?? null;
+  const call = (callback: () => void) => guard(view, callback);
   // A node can keep its original prototype after another document adopts it.
   const isElement = (node: EventTarget | undefined): node is Element =>
     !!node && "nodeType" in node && node.nodeType === 1;
   const enabled = (button: HTMLButtonElement) =>
     !button.matches(":disabled") && !button.closest("[hidden], [inert]");
-  // Native modal dialogs make outside controls inert without an inert attribute.
-  const modalSelector = (view: typeof globalThis) =>
-    view.CSS.supports("selector(dialog:modal)") ? "dialog:modal" : "dialog[open]";
-  const visible = (view: typeof globalThis, button: HTMLButtonElement) =>
+  const visible = (view: View, button: HTMLButtonElement) =>
     button.checkVisibility
       ? button.checkVisibility({ visibilityProperty: true })
       : button.getClientRects().length > 0 && view.getComputedStyle(button).visibility === "visible";
   const reachable = (button: HTMLButtonElement | undefined): button is HTMLButtonElement =>
     !!button?.isConnected && button.ownerDocument === doc && enabled(button);
+  const available = (button: HTMLButtonElement, focus: Element | null) =>
+    !!view && reachable(button) && modalAllows(view, button, focus) && visible(view, button);
 
   // Each control is held while any source holds it. A source is a key, pointer or gamepad button.
   const holds = new Map<HTMLButtonElement, (held: boolean) => void>();
-  for (const { button, hold } of actions) if (hold) holds.set(button, hold);
+  for (const { button, hold } of actions as readonly ControlInput[]) if (hold) holds.set(button, hold);
   const held = new Map<string, HTMLButtonElement>();
   const holding = (button: HTMLButtonElement) => [...held.values()].includes(button);
   function press(source: string, button: HTMLButtonElement) {
     const hold = holds.get(button);
-    if (!hold || held.has(source)) return;
+    if (signal.aborted || !hold || held.has(source)) return;
     const first = !holding(button);
     held.set(source, button);
-    if (first) hold(true);
+    if (!first) return;
+    button.dataset.held = "";
+    call(() => hold(true));
   }
   function release(source: string) {
     const button = held.get(source);
     if (!button) return;
     held.delete(source);
-    if (!holding(button)) holds.get(button)?.(false);
+    if (holding(button)) return;
+    delete button.dataset.held;
+    const hold = holds.get(button);
+    if (hold) call(() => hold(false));
   }
   const releaseAll = (prefix = "") => {
     for (const source of [...held.keys()]) if (source.startsWith(prefix)) release(source);
   };
-  controller.signal.addEventListener("abort", () => releaseAll());
+  signal.addEventListener("abort", () => releaseAll());
 
-  for (const { button, run } of actions) {
+  // The helper clicks a control for a shortcut or a gamepad press. A hold-only control ignores that click.
+  let clicking = false;
+  function activate(source: string, button: HTMLButtonElement) {
+    press(source, button);
+    if (signal.aborted) return;
+    clicking = true;
+    try {
+      button.click();
+    } finally {
+      clicking = false;
+    }
+  }
+  const pressKey = (event: KeyboardEvent) => "key:" + (event.code || event.key);
+  (actions as readonly ControlInput[]).forEach(({ button, run }, index) => {
     button.addEventListener(
       "click",
       event => {
         event.preventDefault();
-        if (enabled(button)) run?.();
+        if (!enabled(button)) return;
+        if (run) call(run);
+        // A click with no pointer or key behind it, for example from assistive technology, toggles the hold.
+        else if (!clicking && (event as MouseEvent).detail === 0) {
+          const source = "assist:" + index;
+          if (held.has(source)) release(source);
+          else press(source, button);
+        }
       },
       options,
     );
-    if (!holds.has(button)) continue;
+    if (!holds.has(button)) return;
     // Pointers report a hold only. Their click still runs the action once, after release.
     button.addEventListener(
       "pointerdown",
@@ -173,16 +380,57 @@ export function bindControls(actions: readonly Control[]) {
       },
       options,
     );
+    if (run) return;
+    // A hold-only control has no click action, so Enter and Space hold it while it has focus.
+    const activation = (event: KeyboardEvent) =>
+      (event.key === "Enter" || event.key === " ") &&
+      !event.isComposing &&
+      !event.altKey &&
+      !event.ctrlKey &&
+      !event.metaKey;
+    button.addEventListener(
+      "keydown",
+      event => {
+        if (!activation(event)) return;
+        event.preventDefault();
+        if (!event.repeat && enabled(button)) press("key:focus:" + (event.code || event.key), button);
+      },
+      options,
+    );
+    button.addEventListener(
+      "keyup",
+      event => {
+        if (!activation(event)) return;
+        // Space activates a button on release. The hold already ended, so skip that click.
+        event.preventDefault();
+        release("key:focus:" + (event.code || event.key));
+      },
+      options,
+    );
+    button.addEventListener("blur", () => releaseAll("key:focus:"), options);
+  });
+  const releasePointer = (event: Event) => release("pointer:" + (event as PointerEvent).pointerId);
+  const capture = { ...options, capture: true };
+  for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+    doc?.addEventListener(type, releasePointer, capture);
   }
-  for (const type of ["pointerup", "pointercancel"]) {
-    doc?.addEventListener(type, event => release("pointer:" + (event as PointerEvent).pointerId), {
-      ...options,
-      capture: true,
-    });
+  // Some browsers send no pointerup to a disabled button. A later event without buttons ends the hold.
+  for (const type of ["pointermove", "pointerover", "pointerout"]) {
+    doc?.addEventListener(
+      type,
+      event => {
+        if ((event as PointerEvent).buttons === 0) releasePointer(event);
+      },
+      capture,
+    );
   }
+  // A context menu takes the pointer. A long touch can open one without a pointerup.
+  doc?.addEventListener("contextmenu", () => releaseAll("pointer:"), capture);
   doc?.addEventListener(
     "keydown",
     event => {
+      // macOS sends no keyup for a key that is down while Command is pressed or released.
+      if (event.key === "Meta") releaseAll("key:");
       if (
         event.defaultPrevented ||
         event.isComposing ||
@@ -192,10 +440,7 @@ export function bindControls(actions: readonly Control[]) {
         (event.shiftKey && event.key.length !== 1)
       )
         return;
-      const view = doc.defaultView;
-      if (!view) return;
-      const path = event.composedPath();
-      const target = path[0];
+      const target = event.composedPath()[0];
       if (
         isElement(target) &&
         (("isContentEditable" in target && target.isContentEditable) ||
@@ -203,103 +448,43 @@ export function bindControls(actions: readonly Control[]) {
       )
         return;
       const button = shortcuts.get(event.key);
-      if (!reachable(button)) return;
-      const modal = modalSelector(view);
-      const dialog = path.find(node => isElement(node) && node.matches(modal));
-      if (!dialog && modal === "dialog:modal" && doc.querySelector(modal)) return;
-      if (dialog && dialog !== button.closest(modal)) return;
-      if (!visible(view, button)) return;
+      if (!button || !available(button, isElement(target) ? target : deepFocus(doc))) return;
       event.preventDefault();
       if (event.repeat) return;
       // Shift can change the key between press and release, so track the physical key.
-      press("key:" + (event.code || event.key), button);
-      button.click();
+      activate(pressKey(event), button);
     },
     options,
   );
-  doc?.addEventListener("keyup", event => release("key:" + (event.code || event.key)), options);
+  doc?.addEventListener(
+    "keyup",
+    event => {
+      if (event.key === "Meta") releaseAll("key:");
+      release(pressKey(event));
+    },
+    options,
+  );
 
-  const view = doc?.defaultView;
   if (!doc || !view) return () => controller.abort();
   const reset = () => releaseAll();
   view.addEventListener("blur", reset, options);
   view.addEventListener("pagehide", reset, options);
-
-  // Browsers expose gamepads only by polling. Track physical presses to find new ones.
-  const down = new Set<string>();
-  let frame = 0;
-  function poll(fire: boolean) {
-    let devices: readonly (Gamepad | null)[] = [];
-    try {
-      devices = view?.navigator.getGamepads?.() ?? [];
-    } catch {
-      // A permissions policy can block gamepad access. Keyboard and pointer input still work.
-    }
-    const active = fire && doc?.visibilityState === "visible" && doc.hasFocus();
-    const seen = new Set<string>();
-    for (const pad of devices) {
-      if (!pad?.connected) continue;
-      for (const [index, button] of padButtons) {
-        const source = `pad:${pad.index}:${index}`;
-        if (!pad.buttons[index]?.pressed) continue;
-        seen.add(source);
-        if (down.has(source)) continue;
-        down.add(source);
-        if (!active || !reachable(button) || !view || !visible(view, button)) continue;
-        const modal = modalSelector(view);
-        if (doc?.querySelector(modal) && !button.closest(modal)) continue;
-        press(source, button);
-        button.click();
-      }
-    }
-    for (const source of [...down]) {
-      if (seen.has(source)) continue;
-      down.delete(source);
-      release(source);
-    }
-    return devices.some(pad => pad?.connected);
-  }
-  function tick() {
-    frame = 0;
-    if (poll(true) && !controller.signal.aborted) frame = view?.requestAnimationFrame(tick) ?? 0;
-  }
-  function resume(fire: boolean) {
-    if (!padButtons.size || controller.signal.aborted) return;
-    if (frame) view?.cancelAnimationFrame(frame);
-    frame = 0;
-    if (poll(fire)) frame = view?.requestAnimationFrame(tick) ?? 0;
-  }
-  if (padButtons.size) {
-    controller.signal.addEventListener("abort", () => {
-      if (frame) view.cancelAnimationFrame(frame);
-    });
-    // A press before the binding or during a hidden page must end before it counts.
-    resume(false);
-    view.addEventListener("gamepadconnected", () => resume(true), options);
-    view.addEventListener(
-      "gamepaddisconnected",
-      event => {
-        const index = (event as GamepadEvent).gamepad?.index;
-        if (typeof index === "number") {
-          const prefix = `pad:${index}:`;
-          for (const source of [...down]) if (source.startsWith(prefix)) down.delete(source);
-          releaseAll(prefix);
-        }
-        // A stale entry for the removed gamepad must not count as a new press.
-        resume(false);
-      },
-      options,
-    );
-    view.addEventListener("focus", () => resume(false), options);
-  }
   doc.addEventListener(
     "visibilitychange",
     () => {
-      if (doc.visibilityState === "visible") resume(false);
-      else reset();
+      if (doc.visibilityState !== "visible") reset();
     },
     options,
   );
+  if (padButtons.size) {
+    padPoller(view)({
+      buttons: padButtons,
+      signal,
+      available: button => available(button, deepFocus(doc)),
+      press: activate,
+      release,
+    });
+  }
   return () => controller.abort();
 }
 
