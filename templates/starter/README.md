@@ -1,5 +1,7 @@
 # Last Light
 
+The starter includes Simwren’s MIT licence in `SIMWREN-NOTICE`. Keep that notice with copies of the starter.
+
 Two players take turns. Press 1 or 2 or tap a button to take that many lights. Take the last light to win. Either player can start a new match.
 
 Use Node.js 24 or later and npm. Keep the built Simwren package at the local `file:` path in `package.json`. If it moves, update that path and reinstall.

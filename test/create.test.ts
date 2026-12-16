@@ -80,6 +80,7 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   const read = (file: string) => readFileSync(join(cwd, file), "utf8");
   const manifest = JSON.parse(read("package.json"));
   assert.equal(manifest.type, "module");
+  assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));
   assert.equal(realpathSync(manifest.dependencies.simwren.slice("file:".length)), realpathSync("."));
   const options = { cwd, encoding: "utf8", timeout: 30000 } as const;
   // Use npm ci's local tools even when the registry cache is empty.

@@ -86,6 +86,7 @@ export const createCommand: Command = {
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
         write(name, readFileSync(join(template, name), "utf8"));
       }
+      write("SIMWREN-NOTICE", readFileSync(join(sdk, "LICENSE"), "utf8"));
       if (!closeFiles()) return partial;
       return { ok: true, directory, nextStep: "Run npm install in the new directory, then npm run build." };
     } catch {
