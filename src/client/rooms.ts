@@ -8,6 +8,7 @@ export type RoomClose =
   | "ended"
   | "occupied"
   | "busy"
+  | "storage"
   | "draining"
   | "verification"
   | "invalid"
@@ -36,6 +37,8 @@ function reason(code: number): RoomClose {
       return "busy";
     case 4011:
       return "draining";
+    case 4013:
+      return "storage";
     case 4012:
       return "verification";
     case 1008:
