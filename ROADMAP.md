@@ -111,15 +111,33 @@ The [checkout deploy command](docs/deploy.md) builds one restricted image for bo
 
 The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) checks the deployed route and records joins, legal moves, points and seat recovery in one temporary room. The [Docker exercise](test/verify-deploy.ts) covers two browser contexts on one machine. Physical device acceptance remains open.
 
+## Engine roadmap
+
+The first five milestones cover the private alpha. These ten features extend the reusable engine. Each issue defines its scope, acceptance criteria and verification steps.
+
+F1–F6 focus on the 2D toolkit. Start with asset management because sprites and audio share the loader. Keep the browser tools optional so authors can supply their own renderer and run the same rules in headless tests.
+
+| ID | Feature | What game authors can do | Issue |
+| --- | --- | --- | --- |
+| F1 | Asset management | Declare images, sprite sheets, fonts and audio once. Load the same assets in local and deployed games. | [#63](https://github.com/danjdewhurst/simwren/issues/63) |
+| F2 | 2D graphics | Animate sprites, draw layers and move a camera independently of the scoreboard. | [#64](https://github.com/danjdewhurst/simwren/issues/64) |
+| F3 | Input system | Map keyboard, mouse, touch and gamepad input to the same game actions. | [#65](https://github.com/danjdewhurst/simwren/issues/65) |
+| F4 | Physics | Simulate movement, gravity and collisions with identical results in live play and replay. | [#66](https://github.com/danjdewhurst/simwren/issues/66) |
+| F5 | World tools | Build levels from tilemaps, place entities and control which state survives scene transitions. | [#67](https://github.com/danjdewhurst/simwren/issues/67) |
+| F6 | Audio | Play music and sound effects with separate volume controls and mute support. | [#68](https://github.com/danjdewhurst/simwren/issues/68) |
+| F7 | Network performance | Measure latency in a real-time game. Test snapshot interpolation and local prediction against the same baseline. Keep the server authoritative. | [#69](https://github.com/danjdewhurst/simwren/issues/69) |
+| F8 | Persistence | Save player profiles and game progress across sessions and host restarts. | [#70](https://github.com/danjdewhurst/simwren/issues/70) |
+| F9 | Developer tools | Reload local edits, inspect replay ticks in a visual debugger and measure simulation and browser frame times. | [#71](https://github.com/danjdewhurst/simwren/issues/71) |
+| F10 | Distribution | Publish a versioned SDK and CLI on npm so authors can create games without a Simwren checkout. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
+
 ## What comes later
 
-Use the benchmark and playtest reports to choose the next investment.
+Use benchmark and playtest reports to decide whether to extend the engine further.
 
 | Evidence | Candidate work |
 | --- | --- |
-| Agents repeatedly recreate the same presentation code | Sprite and audio tools, asset imports, animation and touch controls |
-| A real-time game misses its responsiveness target | Measure latency, then evaluate interpolation, prediction and smaller snapshots |
-| Players need progress across sessions or opponents outside their group | Persistent saves, accounts, lobbies and matchmaking |
+| Snapshot size limits responsiveness after F7 | Evaluate smaller snapshots |
+| Players need to find opponents outside their group | Accounts, public lobbies and matchmaking |
 | Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate an optional MCP adapter over the same SDK |
 | A new brief needs spatial mechanics the 2D API cannot express | Prototype a 3D renderer and physics adapter against the same replay tests |
 
