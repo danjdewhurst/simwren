@@ -36,6 +36,10 @@ async function exercise(t, kind, defect) {
       if (kind === "seal" && command.round === round) {
         if (!slot && !pending) pending = command.seal;
         if (slot && pending) {
+          if (defect === "split") {
+            const state = { scores, round, mine: null, last: [pending, command.seal] };
+            socket.send(JSON.stringify({ state }));
+          }
           if (round === 1 && defect === "late") {
             socket.send(JSON.stringify({ state: { scores, round, mine: null }, extra: pending }));
           }
@@ -58,6 +62,7 @@ async function exercise(t, kind, defect) {
 test("new socket controls reject solo points, a private seal leak and a missing final point", async t => {
   await Promise.all([
     ...["tram", "seal", "kiln"].map(kind => exercise(t, kind)),
+    exercise(t, "seal", "split"),
     assert.rejects(exercise(t, "tram", "solo"), {code: "ERR_ASSERTION"}),
     ...["private", "late", "second"].map(mode =>
       assert.rejects(exercise(t, "seal", mode), /unrevealed choice/, mode),

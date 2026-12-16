@@ -26,9 +26,15 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
           const observer = new MutationObserver(() => {
             if (trackMarkets) {
               for (const slot of [0, 1]) {
-                if (document.querySelector(`[data-testid="score${slot}"]`)?.innerText.trim() === "1") {
-                  window.firstStops[slot] ??= document.querySelector(`[data-testid="pos${slot}"]`)?.innerText.trim();
-                }
+                if (window.firstStops[slot] !== null) continue;
+                const score = document.querySelector(`[data-testid="score${slot}"]`);
+                if (score?.innerText.trim() !== "1") continue;
+                // Let the client finish its next render before we sample the position.
+                window.firstStops[slot] = "pending";
+                requestAnimationFrame(() => requestAnimationFrame(() => {
+                  const label = document.querySelector(`[data-testid="pos${slot}"]`);
+                  window.firstStops[slot] = label?.innerText.trim();
+                }));
               }
             }
             const label = document.querySelector('[data-testid="pos0"]');
@@ -63,7 +69,10 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
     await stopOnPoint(b, "score1");
     await scores(pair, 1, 1);
     if (tram) {
-      for (const page of pair) checkTramStops(await page.evaluate(() => window.firstStops));
+      for (const page of pair) {
+        await page.waitForFunction(() => window.firstStops.every(stop => stop !== null && stop !== "pending"));
+        checkTramStops(await page.evaluate(() => window.firstStops));
+      }
       const position = Number(await a.getByTestId("pos0").innerText());
       assert(position <= 4, "Evaluator parked the first tram too late. Retry in isolation.");
     }
@@ -119,11 +128,14 @@ function disclosesChoice(value, before, choice) {
   );
 }
 
-// WebSocket order places any queued private frames before the first public score change.
-function checkPrivateFrames(player, start, choice, score) {
+// A reveal can precede scoring. Do not treat a frame as public before the rival commits.
+function checkPrivateFrames(player, start, committed, choice, reply, round) {
   const before = player.frames[start - 1];
-  for (const frame of player.frames.slice(start)) {
-    if (frame.state.scores[0] === score) return;
+  for (let i = start; i < player.frames.length; i++) {
+    const frame = player.frames[i];
+    const { scores, last } = frame.state;
+    const revealed = isDeepStrictEqual(last, [choice, reply]) || last === choice + "," + reply;
+    if (i >= committed && (scores[0] === round || frame.state.round > round || revealed)) return;
     assert(!disclosesChoice(frame, before, choice), "unrevealed choice");
   }
   assert.fail("missing reveal");
@@ -194,6 +206,7 @@ export async function probe(kind, port) {
       }
     }
     const count = b.frames.length;
+    let committed;
     a.send(first);
     if (privateTurn) {
       const replacement = choose(1, mid);
@@ -208,11 +221,12 @@ export async function probe(kind, port) {
         assert.equal(frame.state.mine, null);
         assert.deepEqual(frame.state.scores, [0, 0]);
       }
+      committed = b.frames.length;
       b.send(choose(1, mid));
     }
     await waitFor(() => points(coop ? 2 : 1));
     if (privateTurn) {
-      checkPrivateFrames(b, count, low, 1);
+      checkPrivateFrames(b, count, committed, low, mid, 1);
       a.send(first);
       await delay(650);
       connected();
@@ -222,9 +236,11 @@ export async function probe(kind, port) {
       a.send(choose(2, high));
       await waitFor(() => latest(a).mine === high);
       assert.deepEqual(latest(b).scores, [1, 0]);
-      b.send(choose(2, kind === "seal" ? low : mid));
+      const reply = kind === "seal" ? low : mid;
+      committed = b.frames.length;
+      b.send(choose(2, reply));
       await waitFor(() => points(2));
-      checkPrivateFrames(b, next, high, 2);
+      checkPrivateFrames(b, next, committed, high, reply, 2);
     }
     if (coop) {
       b.send(first);
