@@ -128,7 +128,7 @@ F1–F6 focus on the 2D toolkit. Start with asset management because sprites and
 | F7 | Network performance | Measure latency in a real-time game. Test snapshot interpolation and local prediction against the same baseline. Keep the server authoritative. | [#69](https://github.com/danjdewhurst/simwren/issues/69) |
 | F8 | Persistence | Save player profiles and game progress across sessions and host restarts. | [#70](https://github.com/danjdewhurst/simwren/issues/70) |
 | F9 | Developer tools | Reload local edits, inspect replay ticks in a visual debugger and measure simulation and browser frame times. | [#71](https://github.com/danjdewhurst/simwren/issues/71) |
-| F10 | Distribution | Publish a versioned SDK and CLI on npm so authors can create games without a Simwren checkout. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
+| F10 | Distribution | Install the versioned SDK and CLI from npm and create games without a Simwren checkout. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
 
 ## What comes later
 
