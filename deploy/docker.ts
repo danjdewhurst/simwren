@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { AssetListError } from "../src/server/assets.ts";
 import { stageProject } from "./stage.ts";
 import type { Settings } from "./config.ts";
 
@@ -207,7 +208,7 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
       container,
       name,
     };
-  } catch {
+  } catch (error) {
     if (docker && candidateImage) {
       let id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
       try {
@@ -217,6 +218,10 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
         nextStep +=
           " Check for a failed candidate with docker inspect " + (containerId.test(id) ? id : name) + ".";
       }
+    }
+    if (error instanceof AssetListError && !signal.aborted) {
+      const { code, reason, nextStep: assetStep, path } = error;
+      return { ok: false as const, code, reason, nextStep: assetStep, ...(path ? { path } : {}) };
     }
     return {
       ok: false as const,
