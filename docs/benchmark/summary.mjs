@@ -19,13 +19,21 @@ for (const file of ["results.csv", "repeat.csv"]) {
     assert.equal(fields.length, columns.length);
     const row = Object.fromEntries(columns.map((key, i) => [key, fields[i]]));
     assert.match(row.pair, /^[123][123]$/);
+    assert.equal(row.game, ["Harbour Run", "Lantern Pair", "Relay Garden"][Number(row.pair[0]) - 1]);
     assert(["sdk", "plain"].includes(row.arm));
+    assert(["fail", "pass"].includes(row.independentBrowser));
+    assert.match(row.sourceSHA256, /^[a-f0-9]{64}$/);
+    for (const field of ["failedSubmissions", "inputTokens", "cachedInputTokens", "outputTokens"]) {
+      assert.match(row[field], /^\d+$/);
+    }
+    assert(Number(row.cachedInputTokens) <= Number(row.inputTokens));
     assert(["pass", "fail", "timeout"].includes(row.result));
     const pair = pairs.get(row.pair) ?? {};
     assert(!pair[row.arm], "duplicate arm");
     if (row.passUTC) {
       assert.equal(Number(row.seconds), (Date.parse(row.passUTC) - Date.parse(row.startUTC)) / 1000);
-      assert(Number(row.seconds) > 0);
+      assert(Date.parse(row.submitUTC) >= Date.parse(row.startUTC));
+      assert(Date.parse(row.passUTC) > Date.parse(row.submitUTC));
     }
     if (row.result === "pass") {
       assert(row.passUTC && Number(row.seconds) <= 540);
@@ -45,6 +53,8 @@ for (const file of ["results.csv", "repeat.csv"]) {
       pass: count("pass"), fail: count("fail"), timeout: count("timeout"),
       failedSubmissions: total("failedSubmissions"),
       input: total("inputTokens"), cached: total("cachedInputTokens"), output: total("outputTokens"),
+      medianVerificationSeconds: median(rows.filter(r => r.passUTC).map(r =>
+        (Date.parse(r.passUTC) - Date.parse(r.submitUTC)) / 1000)),
       medianSeconds: median(matched.map(pair => Number(pair[arm].seconds))),
     });
   }

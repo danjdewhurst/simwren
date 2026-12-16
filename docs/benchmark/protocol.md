@@ -6,7 +6,23 @@ The unit of comparison is one pair of independent game builds for the same brief
 
 Each author gets [the same instructions](common.md), one tool description ([SDK](arm-sdk.md) or [plain TypeScript](arm-plain.md)) and one entry from [the briefs](briefs.json). Concatenate them in that order, with the game's name on its own line before its brief. The directory names in these inputs describe the trial layout. Do not give the authors an existing game solution, history from a prior attempt, feedback from the other author or access to the evaluator. Only the SDK arm gets the generated starter and SDK guide.
 
+Use a trial root with a separate subdirectory for each attempt. Put the guide in `GUIDE.md` at the root. Install the packed SDK in a sibling directory named `bench-sdk` at the root with `npm install --ignore-scripts /absolute/path/to/simwren-0.0.0.tgz`. Create a private `package.json` in that directory first so npm does not use a parent project. Each author starts inside their own subdirectory. Keep the repository and evaluator outside the author directories.
+
 Use the same model, effort, npm and Node versions, time limit and browser for both arms. Start two fresh contexts for each pair. Alternate which arm starts first. Use the same local CPU set and resource limits. Give both sides separate empty directories and equal access to local tools. Provide a fresh directory and a new context for each repetition. Run three pairs for each game.
+
+## Recreate the two guides
+
+For the initial series, use `git show 253d4eb:docs/agent-guide.md` in the source repository. Keep the guide separate from the SDK install. To recreate the repeat guide, add this line immediately before the bullet that starts with “Define a repeatable”.
+
+```text
+- Set `requireFullRoom: true` alongside `slots` on games that must wait for all seats before accepting inputs or advancing. The default supports solo practice.
+```
+
+In that next bullet replace “Only the latest accepted command per slot enters the next tick.” with the text below. Compare both hashes with the [run record](README.md#controls).
+
+```text
+By default only the latest accepted command per slot enters the next tick. Set `inputPolicy: "first"` to reserve the first valid command per slot for that tick. Use `legal` to lock a choice across ticks.
+```
 
 ## Verification
 
@@ -20,7 +36,7 @@ The command runs the game's check script and then the [browser evaluator](evalua
 | Lantern Pair | Choose matching, different and matching colours. Check the private choice display, an attempted change where enabled, public reveals, round numbers and the 2–1 win. |
 | Relay Garden | Try the wrong slot and the wrong action where enabled. Water, shine, water and shine from slots 0, 1, 1 and 0 must produce a shared win at four. |
 
-Review each source and independently repeat the browser test after submission. Check server ownership, solo input, private projections and stale commands directly. A disabled button cannot prove server enforcement. For a solo test, start a fresh room, join one client and use that game's command format and current match identifier. Send a legal first scoring action. Wait long enough to reach the prize or advance a stage. The score must remain zero. For a private game, inspect the outgoing view function and the other player's frames before a reveal. Do not publish private payloads.
+Review each source and independently repeat the browser test after submission. Check server ownership, solo input, private projections and stale commands directly. A disabled button cannot prove server enforcement. For a solo test, start a fresh room, join one client and use that game's command format and current match identifier. Send a legal first scoring action. Wait long enough to reach the prize or advance a stage. The score must remain zero. Repeat the command after the second player joins, with the fresh match identifier, to verify that the test command can actually score. For a private game, send the first colour and an immediate replacement. Inspect the outgoing view function and the other player's frames before a reveal. Verify that the first colour wins the reservation. After both players choose, send the first packet again and check that it cannot enter the next round. Do not publish private payloads.
 
 ## Measures
 
