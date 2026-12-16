@@ -40,6 +40,8 @@ async function deploy(game: "seed-dash" | "tide-call" | "project", ...options: s
     await docker("inspect", "--format", "{{.Config.User}} {{.State.Health.Status}}", result.container),
     "node healthy",
   );
+  const pageFile = game === "project" ? "dist/live/index.html" : "examples/" + game + "/index.html";
+  assert.equal(await docker("exec", result.container, "stat", "-c", "%U:%G", pageFile), "node:node");
   const base = "http://127.0.0.1:" + result.port;
   const signal = AbortSignal.timeout(5000);
   const headers = result.origin ? proxy.headers : {};

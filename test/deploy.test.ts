@@ -329,6 +329,7 @@ case "$1" in
   container)
     read -r name < "$PATH/name"
     [ "$5" = "$name" ] || exit 2
+    if [ ! -f "$PATH/checked" ]; then echo first > "$PATH/checked"; exit 1; fi
     if [ "$MATCH" = no ]; then name=unrelated; fi
     echo "${id} ${image} $name" ;;
   rm) echo "$*" >> "$PATH/removed" ;;
