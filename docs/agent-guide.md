@@ -10,6 +10,8 @@ npm install
 npm run --silent check
 ```
 
+For a responsive canvas, player scores, match status and touch controls, add `--layout responsive` to the create command. Replace `draw` in `client.ts` for your game. The canvas scales with CSS. Keep the text equivalent in `#count` up to date and use the server snapshot for both scores. Omit the option for minimal HTML.
+
 ## Change the game
 
 - In `game.ts`, declare JSON-compatible state and inputs. Use `Game<State, Move>` for shared state or `PrivateGame<State, Move, View>` for a per-slot view. Only the view reaches that player and their bot. Never put private choices in another player's view.

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -31,7 +31,9 @@ test("a separate game compiles and runs against only the private SDK tarball", t
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
     if (docs.includes(file)) continue;
-    if (file.startsWith("templates/starter/")) {
+    if (file.startsWith("templates/starter/responsive/")) {
+      assert.match(file, /^templates\/starter\/responsive\/(index\.html|client\.ts)$/);
+    } else if (file.startsWith("templates/starter/")) {
       assert.match(
         file,
         /^templates\/starter\/(README\.md|index\.html|(game|client|simwren)\.ts|(package|tsconfig)\.json)$/,
@@ -87,6 +89,9 @@ function verifyCommands(directory: string) {
     if (status !== 0) assert(result.nextStep && child.stderr.includes(result.nextStep));
     return result;
   };
+  const starter = join(directory, "new game");
+  assert.equal(run(["create", starter, "--layout", "responsive"]).directory, realpathSync(starter));
+  assert.match(readFileSync(join(starter, "index.html"), "utf8"), /<canvas/);
   const entry = join(directory, "simwren.ts");
   writeFileSync(
     entry,

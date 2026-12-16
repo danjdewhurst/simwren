@@ -19,8 +19,18 @@ import type { Command } from "./cli.ts";
 export const createCommand: Command = {
   name: "create",
   argument: "a new project directory",
-  help: "create DIRECTORY [--json]\n    Build the SDK first. Write a starter in a new directory. Run npm install there to link this SDK.",
-  run({ argument }) {
+  help: "create DIRECTORY [--layout responsive] [--json]\n    Build the SDK first. Write the minimal starter or choose a responsive canvas and touch controls. Run npm install in the new directory to link this SDK.",
+  options: ["layout"],
+  run({ argument, options }) {
+    const layout = options.get("layout");
+    if (layout !== undefined && layout !== "responsive") {
+      return {
+        ok: false,
+        code: "usage",
+        reason: "Unknown starter layout.",
+        nextStep: "Use --layout responsive or omit --layout for the minimal starter.",
+      };
+    }
     // The package self-reference resolves to dist/src/game.js in both CLI entry points.
     const sdk = fileURLToPath(new URL("../../", import.meta.resolve("simwren")));
     const template = join(sdk, "templates/starter");
@@ -84,7 +94,9 @@ export const createCommand: Command = {
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
       write(".gitignore", "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n");
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
-        write(name, readFileSync(join(template, name), "utf8"));
+        const browserFile = name === "client.ts" || name === "index.html";
+        const source = layout === "responsive" && browserFile ? join(template, "responsive") : template;
+        write(name, readFileSync(join(source, name), "utf8"));
       }
       write("SIMWREN-NOTICE", readFileSync(join(sdk, "LICENSE"), "utf8"));
       if (!closeFiles()) return partial;
