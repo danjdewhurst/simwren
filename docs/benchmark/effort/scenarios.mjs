@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { isDeepStrictEqual } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
 export async function scenario(kind, a, b, scores, expectText, expectPair) {
@@ -17,7 +18,14 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
         page.evaluate(() => {
           window.sawFirstStation = false;
           const observer = new MutationObserver(() => {
-            if (document.querySelector('[data-testid="pos0"]')?.innerText.trim() === "1") {
+            const label = document.querySelector('[data-testid="pos0"]');
+            const box = label?.getBoundingClientRect();
+            if (
+              box?.width &&
+              box.height &&
+              label.checkVisibility({ visibilityProperty: true }) &&
+              label.innerText.trim() === "1"
+            ) {
               window.sawFirstStation = true;
               observer.disconnect();
             }
@@ -77,7 +85,10 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
 function disclosesLow(value, before) {
   if (value === "low") return before !== value;
   if (!value || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, child]) => disclosesLow(child, before?.[key]));
+  return Object.entries(value).some(
+    ([key, child]) =>
+      (key === "low" && !isDeepStrictEqual(before?.[key], child)) || disclosesLow(child, before?.[key]),
+  );
 }
 
 // Use a separate fresh server from the browser run. Keep every frame in memory only.
@@ -115,7 +126,11 @@ export async function probe(kind, port) {
   }
   const first = { orbit: { dir: 1 }, chord: { round: 1, note: "low" }, lift: { add: 2 } }[kind];
   const latest = player => player.frames.at(-1).state;
-  const points = target => players.every(p => latest(p).scores[0] === target);
+  const points = target =>
+    players.every(player => {
+      const scores = latest(player).scores;
+      return scores.length === 2 && scores[0] === target && scores[1] === (kind === "lift" ? target : 0);
+    });
   try {
     const a = await join();
     a.send(first);

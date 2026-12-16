@@ -43,7 +43,9 @@ async function chord(t, mode) {
     [...room.clients].forEach((peer, slot) => {
       const frame = { state: { mine: slot ? null : mine, round, scores: [round - 1, 0] } };
       if (mode === "public") frame.state.options = ["low", "mid", "high"];
+      if (mode === "public") frame.palette = { low: { color: "blue" } };
       if (slot && mode === "leak" && mine) frame.secret = mine;
+      if (slot && mode === "key" && mine) frame[mine] = true;
       peer.send(JSON.stringify(frame));
     });
   }
@@ -84,8 +86,33 @@ async function chord(t, mode) {
 test("the private probe checks the complete frame and a later valid move", async t => {
   await Promise.all([
     chord(t, "public"),
-    ...["leak", "unlock", "late", "close", "slow"].map(mode =>
+    ...["leak", "key", "unlock", "late", "close", "slow"].map(mode =>
       assert.rejects(chord(t, mode), undefined, mode),
     ),
   ]);
+});
+
+test("a legal move after a rejected climb must update both scores", async t => {
+  const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
+  t.after(() => {
+    for (const socket of room.clients) socket.terminate();
+    room.close();
+  });
+  await once(room, "listening");
+  let altitude = 0;
+  let turn = 0;
+  const frame = () => JSON.stringify({ state: { scores: [altitude, Math.min(4, altitude)] } });
+  room.on("connection", socket => {
+    const slot = room.clients.size - 1;
+    socket.send(frame());
+    socket.on("message", data => {
+      const { add } = JSON.parse(data.toString());
+      if (room.clients.size < 2 || slot !== turn || add !== (altitude < 4 ? 2 : 1)) return;
+      altitude += add;
+      turn = 1 - turn;
+      for (const peer of room.clients) peer.send(frame());
+    });
+  });
+  await assert.rejects(probe("lift", room.address().port), /expected state not observed/);
+  assert.equal(altitude, 5);
 });
