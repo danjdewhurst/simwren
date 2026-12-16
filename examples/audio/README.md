@@ -1,10 +1,10 @@
 # Play music and sound effects
 
-This example adds background music, a chime and sound controls to the Last Light starter. The theme loops during a match. The finale replaces it after a win. Each taken light plays the chime. Two sliders set the music and effect volumes separately, and a button mutes both.
+This example adds background music, a chime and sound controls to the Last Light starter. The theme loops during a match. The finale replaces it after a win. Each move plays the chime once. Two sliders set the music and effect volumes separately, and a button mutes both. Sound stays off until the player turns it on. The page saves that choice, the mute state and both volumes for the next visit.
 
 ## Try the example
 
-From the checkout root, build the SDK and create a starter. Copy the example files into the new game. [media.ts](media.ts) writes three small synthetic WAV clips to the declared paths.
+From the checkout root, build the SDK and create a starter. Copy the example files into the new game. They replace the starter's `client.ts` and `index.html`. The example's import map matches the starter's. [media.ts](media.ts) writes three small synthetic WAV clips to the declared paths.
 
 ```sh
 npm ci
@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open the root page on port 3177 in two tabs. The page shows "Sound is off" until you tap **Sound on**, a move button or a key. Then the theme starts. The game works without sound, so a player can ignore the prompt.
+Open the root page on port 3177 in two tabs. The page shows "Sound is off" until you select **Sound on**. Then the theme starts. Moves never turn sound on. After you turn sound on, a move button or a shortcut asks the browser again if it blocked sound. Press <kbd>M</kbd> to mute or unmute. The game works without sound, so a player can ignore the sound controls.
 
 ## Declare the clips
 
@@ -34,23 +34,32 @@ Open the root page on port 3177 in two tabs. The page shows "Sound is off" until
 
 ## Play them
 
-Add `"simwren/audio": "/simwren-audio.js"` to the import map. New starters include it.
+The starter import map already includes `"simwren/audio": "/simwren-audio.js"`. Add it to an older game.
 
 ```ts
 import { openAssets } from "simwren/assets";
 import { createAudio } from "simwren/audio";
 
+// Connect to the room first. Then wait for the asset list.
 const audio = createAudio(await openAssets(), { music: 0.5, effects: 0.8, onproblem: showProblem });
 
-// Browsers allow sound only after a tap, click or key press.
-button.onclick = () => {
+// Start music only after the player turns sound on. Browsers allow sound only after an input event.
+soundButton.onclick = () => {
+  soundChosen = true;
   void audio.unlock();
+  void audio.music(scene);
+};
+moveButton.onclick = () => {
+  if (soundChosen) void audio.unlock();
   room.send(move);
 };
 
-// In the snapshot handler: one track per scene and a chime for each taken light.
-void audio.music(state.winner === null ? "theme" : "finale");
-if (state.lights < previous.lights) void audio.effect("chime");
+// In the snapshot handler: one track per scene and a chime for each move.
+if (sceneChanged) audio.stopEffects();
+if (soundChosen) {
+  void audio.music(state.winner === null ? "theme" : "finale");
+  if (state.lights < previous.lights) void audio.effect("chime");
+}
 
 musicSlider.oninput = () => audio.setVolume("music", Number(musicSlider.value) / 100);
 muteButton.onclick = () => audio.mute(!audio.muted);
@@ -59,4 +68,13 @@ addEventListener("pagehide", event => {
 });
 ```
 
-`music()` runs on every snapshot. The same name does nothing, so the theme never plays twice. A new name stops the old track first. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows the problem and a **Sound on** or **Retry sound** button. The next tap tries again. The [reference](../../docs/reference.md#music-and-sound-effects) lists every method and problem code.
+`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. The next button press or shortcut tries again. The [reference](../../docs/reference.md#music-and-sound-effects) lists every method and problem code.
+
+## Accessibility
+
+- Sound starts only after the player selects **Sound on**. The page saves the choice in `localStorage`. A blocked storage leaves sound off at the next visit.
+- **Mute** keeps its name and reports its state with `aria-pressed`. <kbd>M</kbd> toggles it, also with Shift. The page ignores the shortcut with Ctrl, Alt or Meta.
+- The sliders are named Music and Effects. The percentage beside each slider is hidden from screen readers, because the slider announces its own value.
+- The sound note is a polite live region. A repeated problem is announced again. When **Sound on** or **Retry sound** hides itself, focus moves to **Mute**.
+- Without Web Audio the sound controls are disabled and the note says that sound is unavailable.
+- The game state is always visible as text, so a player who cannot hear the chime loses nothing.

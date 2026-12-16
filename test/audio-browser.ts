@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { type Browser, type Page, chromium } from "playwright-core";
-import { writeAudio } from "../examples/audio/media.ts";
+import { loop, writeAudio } from "../examples/audio/media.ts";
 
 /** Turn a generated Last Light project into the audio example with synthetic clips. */
 export function addAudioExample(directory: string) {
@@ -26,8 +26,15 @@ interface Started {
 interface Sound {
   started: Started[];
   playing: { duration: number; gain: number; out: boolean }[];
+  /** Effects that still sound. */
+  effects: number;
+  /** Calls to resume() on any context. */
+  resumes: number;
   context: string | null;
 }
+
+/** `gesture` applies the autoplay policy, `allowed` lets sound start at once and `none` has no Web Audio. */
+type Policy = "gesture" | "allowed" | "none";
 
 /**
  * Record each source that starts, the gain between it and the destination, and the sources that still play.
@@ -38,8 +45,17 @@ interface Sound {
  * call during transient user activation from a real click or key press. Playwright's evaluate() grants
  * activation too, so only trusted input events count here. Activation lasts five seconds.
  */
-function instrument() {
+function instrument(policy: Policy) {
+  if (policy === "none") {
+    window.AudioContext = class {
+      constructor() {
+        throw new Error("No audio device");
+      }
+    } as unknown as typeof AudioContext;
+    return;
+  }
   let activated = Number.NEGATIVE_INFINITY;
+  let resumes = 0;
   for (const type of ["keydown", "mousedown", "pointerdown", "pointerup", "touchend", "click"]) {
     addEventListener(
       type,
@@ -50,12 +66,13 @@ function instrument() {
     );
   }
   class GestureContext extends AudioContext {
-    #allowed = false;
+    #allowed = policy === "allowed";
     override get state() {
       const state = super.state;
       return state === "running" && !this.#allowed ? "suspended" : state;
     }
     override resume() {
+      resumes++;
       if (performance.now() - activated > 5000) return new Promise<void>(() => {});
       const resumed = super.resume();
       if (!this.#allowed) {
@@ -103,6 +120,11 @@ function instrument() {
     for (const record of records) if (record.node === this) record.active = false;
     return stop.apply(this, args);
   };
+  // The current value of each connected gain node, so a check can wait for a ramp to settle.
+  (window as unknown as { gains: () => number[] }).gains = () =>
+    [...links.keys()]
+      .filter(node => node instanceof GainNode)
+      .map(node => Math.round((node as GainNode).gain.value * 100) / 100);
   (window as unknown as { sound: () => Sound }).sound = () => ({
     started: records.map(record => record.started),
     playing: records
@@ -111,6 +133,8 @@ function instrument() {
         duration: Math.round((record.node.buffer?.duration ?? 0) * 1000),
         ...route(record.node),
       })),
+    effects: records.filter(record => record.active && !record.node.loop).length,
+    resumes,
     context: contexts[0]?.state ?? null,
   });
 }
@@ -128,12 +152,18 @@ async function until(page: Page, check: (state: Sound) => boolean, what: string)
   assert.fail(`${what}: ${JSON.stringify(last)}`);
 }
 
-async function open(browser: Browser, url: string, errors: string[]) {
+// A three-second chime, so the checks can see effects that still sound.
+const longChime = loop([880, 988], 1.5);
+
+async function open(browser: Browser, url: string, errors: string[], policy: Policy = "gesture") {
   // A new context for each player starts without user activation, like a fresh browser session.
   const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  await context.route("**/assets/chime", route =>
+    route.fulfill({ body: longChime, contentType: "audio/wav" }),
+  );
   const page = await context.newPage();
   page.setDefaultTimeout(10_000);
-  await page.addInitScript(instrument);
+  await page.addInitScript(instrument, policy);
   page.on("pageerror", error => errors.push(error.message));
   page.on("console", message => {
     const source = new URL(message.location().url || url).pathname;
@@ -147,39 +177,145 @@ async function open(browser: Browser, url: string, errors: string[]) {
 const tap = (page: Page, selector: string) =>
   page.evaluate(selector => (document.querySelector(selector) as HTMLElement).click(), selector);
 
+const focused = (page: Page) => page.evaluate(() => document.activeElement?.id ?? null);
+const saved = (page: Page) =>
+  page.evaluate(() => JSON.parse(localStorage.getItem("last-light-sound") ?? "null"));
+const off = "Sound is off. Select Sound on to play music and effects.";
+
 /**
- * Check blocked playback, a failed clip and its retry, independent volumes, mute, one track per scene and
- * cleanup. Chromium runs with the autoplay policy that requires a gesture, as on a phone.
+ * A browser that allows sound at once still plays nothing until the player chooses it. A keyboard user
+ * turns sound on and keeps focus. The saved choice starts the music at the next visit. Without Web Audio
+ * the sound controls are disabled.
+ */
+async function checkChoice(browser: Browser, url: string, errors: string[]) {
+  const page = await open(browser, url, errors, "allowed");
+  try {
+    await page.getByText("Player 1 · Open a second tab to play.").waitFor();
+    await page.locator("#sound-note").getByText(off).waitFor();
+    // Give an eager page time to start music. Nothing may start.
+    await page.waitForTimeout(500);
+    assert.deepEqual(await sound(page), {
+      started: [],
+      playing: [],
+      effects: 0,
+      resumes: 0,
+      context: "running",
+    });
+    // The move buttons are disabled, so the first Tab reaches Sound on.
+    await page.keyboard.press("Tab");
+    assert.equal(await focused(page), "sound-on");
+    await page.keyboard.press("Enter");
+    await page.locator("#sound-note").getByText("Music: theme.").waitFor();
+    assert.equal(await page.locator("#sound-on").isHidden(), true);
+    assert.equal(await focused(page), "mute");
+    await until(page, state => state.playing.length === 1, "theme after Sound on");
+    assert.deepEqual(await saved(page), { on: true, muted: false, music: 0.5, effects: 0.8 });
+    // The saved choice starts the theme after a reload without input.
+    await page.reload();
+    await page.getByText("Player 1 · Open a second tab to play.").waitFor();
+    const state = await until(page, state => state.playing.length === 1, "theme from the saved choice");
+    assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.5, out: true }]);
+    assert.equal(state.resumes, 0);
+    // The sound panel keeps 44 px buttons and fits 320 px at 200% text size.
+    for (const id of ["sound-on", "mute"]) {
+      await page.evaluate(id => {
+        (document.getElementById(id) as HTMLElement).hidden = false;
+      }, id);
+      const box = await page.locator(`#${id}`).boundingBox();
+      assert((box?.height ?? 0) >= 44, `${id} is ${box?.height} px high`);
+    }
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    const fit = await page.evaluate(() => {
+      const panel = document.getElementById("sound") as HTMLElement;
+      const parts = [...panel.querySelectorAll<HTMLElement>("legend, p, button, label, input, output")];
+      return {
+        overflow: panel.scrollWidth - panel.clientWidth,
+        outside: parts
+          .filter(part => {
+            const box = part.getBoundingClientRect();
+            return box.left < 0 || box.right > document.documentElement.clientWidth;
+          })
+          .map(part => part.id || part.textContent),
+      };
+    });
+    assert.deepEqual(fit, { overflow: 0, outside: [] });
+  } finally {
+    await page.context().close();
+  }
+  const none = await open(browser, url, errors, "none");
+  try {
+    await none
+      .locator("#sound-note")
+      .getByText("Sound is unavailable. The game continues without it.")
+      .waitFor();
+    assert.equal(await none.locator("#sound").evaluate(panel => panel.matches(":disabled")), true);
+    assert.equal(await none.locator("#mute").isDisabled(), true);
+    assert.equal(await none.locator("#sound-on").isHidden(), true);
+    await none.keyboard.press("m");
+    assert.equal(await none.locator("#mute").getAttribute("aria-pressed"), "false");
+  } finally {
+    await none.context().close();
+  }
+}
+
+/**
+ * Check the sound choice, blocked playback, a failed clip and its retry, independent volumes, mute, one
+ * track per scene and cleanup. Chromium runs with the autoplay policy that requires a gesture, as on a phone.
  */
 export async function checkAudio(browser: Browser, url: string) {
   const errors: string[] = [];
+  await checkChoice(browser, url, errors);
   const first = await open(browser, url, errors);
   const second = await open(browser, url, errors);
   const note = first.locator("#sound-note");
+  const mute = first.getByRole("button", { name: "Mute" });
   try {
     await first.getByText("Player 1 · Your turn").waitFor();
     await second.getByText("Player 2 · Rival’s turn").waitFor();
-    // Before a gesture the page asks for music but nothing starts.
-    await note.getByText("Sound is off. Tap Sound on or any button.").waitFor();
+    // Before the player chooses sound, nothing starts.
+    await note.getByText(off).waitFor();
     assert.equal(await first.locator("#sound-on").isVisible(), true);
-    assert.deepEqual(await sound(first), { started: [], playing: [], context: "suspended" });
-    // A scripted click is no gesture. The move still counts and the page reports blocked sound.
+    assert.deepEqual(await sound(first), {
+      started: [],
+      playing: [],
+      effects: 0,
+      resumes: 0,
+      context: "suspended",
+    });
+
+    // A scripted click is no gesture. The page reports blocked sound and the game continues.
+    await tap(first, "#sound-on");
+    await note.getByText("The browser blocked sound. Use a game control to turn sound on.").waitFor();
+    assert.deepEqual((await sound(first)).started, []);
     await tap(first, "#one");
     await second.getByText("10 lights left").waitFor();
-    await note.getByText("The browser blocked sound. Tap, click or press a key to enable it.").waitFor();
-    assert.deepEqual((await sound(first)).started, []);
+    // A real click on a move does not ask the browser for sound before the player chooses it.
+    await second.locator("#one").click();
+    await first.getByText("9 lights left").waitFor();
+    assert.deepEqual(await sound(second), {
+      started: [],
+      playing: [],
+      effects: 0,
+      resumes: 0,
+      context: "suspended",
+    });
 
-    // The music clip fails at the first gesture. Sound runs and the game continues without the clip.
+    // A key press is a gesture. The music clip fails, sound runs and the game continues without the clip.
     await first.route("**/assets/theme", route => route.fulfill({ status: 404, body: "" }));
-    await first.locator("#sound-on").click();
-    await note.getByText(/Cannot play audio "theme"\. The game continues without it\./).waitFor();
+    await first.keyboard.press("1");
+    await second.getByText("8 lights left").waitFor();
+    await note.getByText("Cannot play “theme”. The game continues without it.").waitFor();
     await first.getByRole("button", { name: "Retry sound" }).waitFor();
+    assert.equal((await sound(first)).context, "running");
     await tap(second, "#two");
-    await first.getByText("8 lights left").waitFor();
+    await first.getByText("6 lights left").waitFor();
     // The rival's move plays the chime at the default effect volume of 80%.
-    const chime = { loop: false, duration: 250, gain: 0.8, out: true };
-    await until(first, state => state.started.length === 1, "chime after the rival's move");
-    assert.deepEqual((await sound(first)).started, [chime]);
+    const chime = { loop: false, duration: 3000, gain: 0.8, out: true };
+    let state = await until(first, state => state.started.length > 0, "chime after the rival's move");
+    assert.deepEqual(state.started.at(-1), chime);
     assert.deepEqual((await sound(second)).started, []);
 
     // The retry loads the clip again and starts the theme at the default music volume of 50%.
@@ -187,43 +323,59 @@ export async function checkAudio(browser: Browser, url: string) {
     await first.getByRole("button", { name: "Retry sound" }).click();
     await note.getByText("Music: theme.").waitFor();
     assert.equal(await first.locator("#sound-on").isHidden(), true);
-    let state = await until(first, state => state.playing.length === 1, "theme after retry");
+    assert.equal(await focused(first), "mute");
+    state = await until(first, state => state.playing.length === 1, "theme after retry");
     assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.5, out: true }]);
-    assert.equal(state.context, "running");
 
-    // Each slider changes one channel.
+    // Each slider changes one channel. The other channel keeps its value.
+    const level = (channel: string) => first.locator(`#${channel}-level`).textContent();
     await first.locator("#music").fill("20");
+    assert.deepEqual([await level("music"), await level("effects")], ["20%", "80%"]);
+    await until(first, state => state.playing[0]?.gain === 0.2, "music at 20%");
     await first.locator("#effects").fill("40");
-    assert.equal(await first.locator("#music-level").textContent(), "20%");
-    assert.equal(await first.locator("#effects-level").textContent(), "40%");
+    assert.deepEqual([await level("music"), await level("effects")], ["20%", "40%"]);
+    assert.deepEqual(await saved(first), { on: true, muted: false, music: 0.2, effects: 0.4 });
+    // Gain changes ramp over a few milliseconds. Let the effects gain reach 40% before the move.
+    await first.waitForFunction(() => (window as unknown as { gains: () => number[] }).gains().includes(0.4));
     await first.locator("#one").click();
-    state = await until(first, state => state.started.length === 3, "chime at the new volume");
+    await first.getByText("5 lights left").waitFor();
+    state = await until(first, state => state.started.at(-1)?.gain === 0.4, "chime at the new volume");
     assert.deepEqual(state.started.at(-1), { ...chime, gain: 0.4 });
     assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.2, out: true }]);
 
-    // Mute silences the same theme source. Unmute restores the volume without a restart.
-    await first.getByRole("button", { name: "Mute" }).click();
-    assert.equal(await first.locator("#mute").getAttribute("aria-pressed"), "true");
-    assert.deepEqual((await sound(first)).playing, [{ duration: 2000, gain: 0, out: true }]);
-    await first.getByRole("button", { name: "Unmute" }).click();
-    state = await sound(first);
-    assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.2, out: true }]);
+    // Mute keeps its name and reports its state. It silences the same theme source.
+    await mute.click();
+    assert.equal(await mute.getAttribute("aria-pressed"), "true");
+    await until(first, state => state.playing[0]?.gain === 0, "muted theme");
+    // M toggles it, also with Shift. Ctrl+M does nothing.
+    await first.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await first.keyboard.press("m");
+    assert.equal(await mute.getAttribute("aria-pressed"), "false");
+    await first.keyboard.press("Control+m");
+    assert.equal(await mute.getAttribute("aria-pressed"), "false");
+    await first.keyboard.press("Shift+M");
+    assert.equal(await mute.getAttribute("aria-pressed"), "true");
+    assert.equal((await saved(first)).muted, true);
+    await first.keyboard.press("m");
+    state = await until(first, state => state.playing[0]?.gain === 0.2, "unmuted theme");
     assert.equal(state.started.filter(start => start.loop).length, 1);
 
     // Play to the end. The finale replaces the theme, and a new match brings the theme back.
-    for (let lights = 7; lights > 0; lights--) {
-      const page = lights % 2 ? second : first;
-      if (page === first) await first.locator("#one").click();
-      else await tap(second, "#one");
+    for (let lights = 5; lights > 0; lights--) {
+      if (lights % 2) await tap(second, "#one");
+      else await first.locator("#one").click();
       await first.getByText(lights === 2 ? "1 light left" : `${lights - 1} lights left`).waitFor();
     }
     await first.getByText("Player 1 · Your rival won.").waitFor();
     state = await until(first, state => state.playing[0]?.duration === 1500, "finale after the win");
     assert.deepEqual(state.playing, [{ duration: 1500, gain: 0.2, out: true }]);
+    assert(state.effects > 0);
     await first.getByRole("button", { name: "Play again" }).click();
     await first.getByText("11 lights left").waitFor();
     state = await until(first, state => state.playing[0]?.duration === 2000, "theme after a new match");
     assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.2, out: true }]);
+    // The new match stopped the chimes, which would otherwise sound for three seconds.
+    assert.equal(state.effects, 0);
     assert.deepEqual(
       state.started.filter(start => start.loop).map(start => start.duration),
       [2000, 1500, 2000],
@@ -231,12 +383,27 @@ export async function checkAudio(browser: Browser, url: string) {
     assert.deepEqual((await sound(second)).started, []);
 
     // An unload stops all sound and closes the context. The back-forward cache keeps it.
+    if (await first.locator("#one").isEnabled()) await first.locator("#one").click();
+    else await tap(second, "#one");
+    await first.getByText("10 lights left").waitFor();
+    await until(first, state => state.effects === 1, "chime before the unload");
     await first.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })));
-    assert.equal((await sound(first)).playing.length, 1);
+    state = await sound(first);
+    assert.deepEqual([state.playing.length, state.effects], [1, 1]);
     await first.evaluate(() => dispatchEvent(new PageTransitionEvent("pagehide", { persisted: false })));
     state = await until(first, state => state.context === "closed", "closed context after unload");
-    assert.deepEqual(state.playing, []);
-    assert.equal(await note.textContent(), "Sound is off. Tap Sound on or any button.");
+    assert.deepEqual([state.playing, state.effects], [[], 0]);
+    assert.equal(await note.textContent(), "Sound is off.");
+
+    // The next visit keeps the choice and both volumes. Sound waits for a game control.
+    await first.reload();
+    await note.getByText("Sound is on. Use a game control to start it.").waitFor();
+    assert.deepEqual(
+      [await first.locator("#music").inputValue(), await first.locator("#effects").inputValue()],
+      ["20", "40"],
+    );
+    assert.equal(await mute.getAttribute("aria-pressed"), "false");
+    assert.deepEqual((await sound(first)).started, []);
     assert.deepEqual(errors, []);
   } finally {
     await first.context().close();

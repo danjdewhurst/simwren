@@ -147,7 +147,12 @@ test("the audio example type-checks in strict mode on a generated starter and pa
   // The repository build excludes examples/audio/client.ts because it needs the starter's game.ts.
   const cwd = join(workspace(t), "loud-light");
   command(["create", cwd]);
+  // New starters map simwren/audio. The example keeps the starter's map, so a copy loses no entry.
+  const map = (html: string) => html.match(/<script type="importmap">(.*?)<\/script>/)?.[1];
+  const starter = map(readFileSync(join(cwd, "index.html"), "utf8"));
+  assert.equal(JSON.parse(starter ?? "{}").imports["simwren/audio"], "/simwren-audio.js");
   addAudioExample(cwd);
+  assert.equal(map(readFileSync(join(cwd, "index.html"), "utf8")), starter);
   const options = buildStarter(cwd);
   const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
   assert.match(client, /from "simwren\/audio"/);
