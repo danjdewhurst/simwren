@@ -14,7 +14,7 @@ The Simwren CLI is the primary interface for agents, developers and CI. Keep the
 
 Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
 
-Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. Later commands remain proposals.
+Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. For local project creation, checks, browser play and screenshots, see the [agent guide](docs/agent-guide.md).
 
 ## Build order
 
@@ -22,8 +22,8 @@ Use the [local CLI](README.md#local-cli) for playtest, replay and inspection. La
 | --- | --- | --- |
 | 1 · Complete | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
 | 2 · Complete | Build a second game | A different genre tests which parts of the engine are reusable. |
-| 3 · Next | Create games from a brief | A fresh agent can use the public API and CLI without help. |
-| 4 | Run independent matches | Friends can join a private room and resume after a disconnect. |
+| 3 · Speed target open | Create games from a brief | A fresh agent can use the public API and CLI without help. |
+| 4 · On hold | Run independent matches | Friends can join a private room and resume after a disconnect. |
 | 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
 ### 1. Reproduce a defect with the CLI
@@ -73,6 +73,10 @@ The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a pr
 - For each brief, compare Simwren with plain TypeScript, Canvas and WebSockets. Use the same model, tools, assets, time limit and fresh context. Run each pair three times.
 - Record passes out of nine, elapsed time to the first passing two-client build, token cost, human interventions and defects. Report failures and timeouts separately. Check controls and clarity with human players.
 - **Proposed target** — Pass at least eight of nine attempts, match or exceed the baseline pass count and halve median time on paired successes. If too few pairs pass to compare, report the result as inconclusive. If the target fails, fix the most frequent source of delay and repeat before phase 4.
+
+The [paired benchmark](docs/benchmark/README.md) recorded 36 builds in two series. In the first, Simwren passed 8/9 and plain TypeScript passed 9/9. A direct command scored in a solo room despite disabled controls. After the room gained options to wait for both players and lock a command for a tick, both arms passed 9/9. The repeat median was 192.69 seconds with the SDK and 210.51 seconds without it. The target was 105.26 seconds. These small trials do not isolate the effect of either option.
+
+Keep phase 4 on hold. Measure time spent on the interface, rules, integration and tests separately before the next change. Use new briefs for a fresh comparison. Human feedback on controls and clarity remains open.
 
 ### 4. Support private rooms and reconnection
 

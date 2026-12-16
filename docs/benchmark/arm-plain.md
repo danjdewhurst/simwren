@@ -1,0 +1,1 @@
+Use plain TypeScript and WebSockets. Install ws and @types/ws and implement your own server, game rules and browser client. Use Node built-ins and the browser's native APIs. No game framework, Simwren or other game starter. Do not read the SDK or its documentation.
