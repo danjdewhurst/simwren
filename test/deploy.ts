@@ -139,6 +139,14 @@ async function checkProject() {
   await writeFile(join(project, ".env"), "PRIVATE_VALUE=example");
   // The generated game declares an image, a sprite sheet, a font and an audio clip.
   addAssetExample(project);
+  // The image must stage every public SDK module that game rules can import.
+  const rules = join(project, "game.ts");
+  await writeFile(
+    rules,
+    'import { physicsUnit } from "simwren/physics";\n' +
+      (await readFile(rules, "utf8")) +
+      'if (!(physicsUnit > 0)) throw new Error("Missing physics module.");\n',
+  );
   await writeFile(join(project, "assets/undeclared.png"), "do not copy");
   await unlink(join(project, "assets/chime.wav"));
   await assert.rejects(

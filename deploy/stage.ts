@@ -1,6 +1,6 @@
 import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join, sep } from "node:path";
+import { dirname, join, posix, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AssetListError, assetLimits, assetListFile, noFollow, readAssetList } from "../src/server/assets.ts";
 
@@ -16,22 +16,12 @@ export async function stageProject(temp: string) {
     await copyFile(source, target);
   }
   await copy(join(sdk, "docker/Dockerfile"), join(context, "Dockerfile"));
-  const manifest = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
   for (const file of [
     "package.json",
     "LICENSE",
     "docs/assets/simwren.svg",
     "deploy/health.json",
-    "dist/deploy/config.js",
-    "dist/deploy/control.js",
-    "dist/deploy/probe.js",
-    "dist/deploy/runtime.js",
-    "dist/deploy/project.js",
-    ...manifest.files.filter((path: string) =>
-      /^dist\/src\/(?:(?:client|server|testing)\/[\w-]+|game|level|project|room|server|trace-file)\.js$/.test(
-        path,
-      ),
-    ),
+    ...(await runtimeFiles(sdk)),
   ]) {
     await copy(join(sdk, file), join(app, file));
   }
@@ -54,6 +44,33 @@ export async function stageProject(temp: string) {
   if (assets.length) await copyAsset(assetListFile, join(app, "dist/live", assetListFile));
   for (const { file } of assets) await copyAsset(file, join(app, "dist/live", file));
   return context;
+}
+
+/**
+ * List the compiled SDK modules that the image can load: each public entry in package.json exports, the image
+ * entry points, the lobby script that the host serves by URL, and every module they import by a relative path.
+ */
+export async function runtimeFiles(sdk: string) {
+  const { exports } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
+  const files = [
+    "dist/deploy/project.js",
+    "dist/deploy/control.js",
+    "dist/src/client/lobby.js",
+    ...Object.values(exports as Record<string, { import: string }>).map(entry =>
+      posix.normalize(entry.import),
+    ),
+  ];
+  // The loop also visits the imports that it appends.
+  for (const file of files) {
+    const source = await readFile(join(sdk, file), "utf8");
+    for (const [, from, bare] of source.matchAll(/\bfrom\s*"(\.\.?\/[^"]+)"|\bimport\s*"(\.\.?\/[^"]+)"/g)) {
+      const target = posix.join(posix.dirname(file), from ?? bare ?? "");
+      if (!/^dist\/(?:src|deploy)\/[\w/-]+\.js$/.test(target))
+        throw new Error(`Unexpected SDK import ${target}.`);
+      if (!files.includes(target)) files.push(target);
+    }
+  }
+  return files.sort();
 }
 
 /**
