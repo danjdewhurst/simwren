@@ -125,6 +125,7 @@ function browserFiles(): Parameters<Project["createHost"]>[0] {
     "/": ["text/html", "index.html"],
     "/client.js": ["text/javascript", "dist/client.js"],
     "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
+    "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
   };
 }
 

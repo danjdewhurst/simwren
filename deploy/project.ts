@@ -15,6 +15,7 @@ if (import.meta.main) {
         "/": ["text/html", "dist/live/index.html"],
         "/client.js": ["text/javascript", "dist/live/client.js"],
         "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
+        "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
         ...health,
         ...roomClientFiles(),
       },

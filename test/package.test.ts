@@ -188,6 +188,7 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/node_modules/ws/LICENSE"));
   assert(entries.includes("app/docs/assets/simwren.svg"));
   assert(entries.includes("app/dist/src/client/lobby.js"));
+  assert(entries.includes("app/dist/src/level.js"));
   assert.deepEqual(
     entries.filter(name => name.startsWith("app/dist/live/")).sort(),
     ["client.js", "game.js", "index.html", "simwren.js"].map(file => "app/dist/live/" + file),

@@ -198,6 +198,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
     assert.match(scripts, /from "simwren\/client"/);
     const connection = readFileSync(file("node_modules/simwren/dist/src/client/connection.js"), "utf8");
     const ui = readFileSync(file("node_modules/simwren/dist/src/client/ui.js"), "utf8");
+    const level = readFileSync(file("node_modules/simwren/dist/src/level.js"), "utf8");
+    assert.doesNotMatch(level, /node:|^import /m);
     assert.doesNotMatch(ui, /node:|^import /m);
     assert.doesNotMatch(connection, /node:|^import /m);
     for (const [path, type, body] of [
@@ -205,6 +207,7 @@ test("dev serves four assets and a private room and releases its port on shutdow
       ["/client.js", "text/javascript", scripts],
       ["/simwren-client.js", "text/javascript", connection],
       ["/simwren-ui.js", "text/javascript", ui],
+      ["/simwren-level.js", "text/javascript", level],
     ] as const) {
       const response = await fetch("http://" + host + path, options);
       assert.equal(response.status, 200);
@@ -219,6 +222,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
       "/client.ts",
       "/client.js?x",
       "/simwren-ui.js?x",
+      "/simwren-level.js?x",
+      "/src/level.js",
       "/src/client/ui.js",
       "/package.json",
       "/.simwren/traces/match.json",
