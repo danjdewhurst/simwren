@@ -73,6 +73,7 @@ export function attachRoom<State, Input, View = State>(
 
     socket.on("message", (data, binary) => {
       if (binary || waiting()) return;
+      if (game.inputPolicy === "first" && pending[slot] !== null) return;
       let input: unknown;
       try {
         input = JSON.parse(data.toString());

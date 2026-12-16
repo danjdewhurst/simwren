@@ -128,7 +128,7 @@ Errors produce a human diagnostic on stderr. Without `--json`, failures leave st
 | [examples/seed-dash/serve.ts](examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
 | [test](test) | Checks game rules, replay and real WebSocket clients. |
 
-A [public or private game](ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins. A null command leaves the prior destination in effect in Seed Dash.
+A [public or private game](ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins by default. Set `inputPolicy: "first"` to keep the first valid command per slot in that tick. A null command leaves the prior destination in effect in Seed Dash.
 
 ## Scope
 
