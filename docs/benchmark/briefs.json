@@ -1,0 +1,17 @@
+[
+  {
+    "kind": "real-time",
+    "name": "Harbour Run",
+    "brief": "Build an original real-time chase on a 9 by 5 grid in a canvas. Slot 0 starts at (0,2) and slot 1 at (8,2), with (0,0) at top left. Click or tap a cell to set a destination. Each player moves one cell each server tick toward its target, x axis first, then y. Use 120 ms steps. Draw a visible prize at (4,2), then (2,0), then (6,4). Collect a prize for one point by landing on its cell. Ties go to slot 0. Both players can score. First to two wins, with scores and final board fixed until reset. Only the server can move players or award points. Show both positions, points, prize and match status. Use data-testid=\"board\" for the canvas, covering exactly the nine by five cells. Use additional visible position text with data-testid=\"pos0\" and \"pos1\" in format x,y without spaces."
+  },
+  {
+    "kind": "private",
+    "name": "Lantern Pair",
+    "brief": "Build an original simultaneous signal guessing game. Each player chooses one of three colours Azure, Amber, Pearl each round. Keep the other player's choice secret until both have picked. Slot 0 earns one point if the colours match, slot 1 if they differ. Play three rounds even after a player gets two points. The higher total wins. Show round, own selected colour, last public reveal and points. Lock one choice per player until resolution, reject stale commands. Under no circumstances send an unrevealed choice to the other player. Use data-testid=\"azure\", \"amber\", \"pearl\" on the buttons. Give visible round number (1–3) data-testid=\"round\". Provide a visible text element with data-testid=\"mine\" that contains the chosen lowercase colour or \"-\" when no choice is pending. Show both revealed colours in slot order as \"azure,amber\" etc. in data-testid=\"last\" or \"-\" if none."
+  },
+  {
+    "kind": "cooperation",
+    "name": "Relay Garden",
+    "brief": "Build an original cooperative two-player game. Grow a plant through four stages. Two players act in order. The sequence is slot 0 waters, slot 1 shines, slot 1 waters, slot 0 shines. Both players have Water and Shine buttons. An incorrect action or a correct action from the wrong player must not advance or reset the stage. On each correct action grow the visible plant and increment the shared score by one. At four, both players win. Show the current stage, whose turn it is, the next action, a clear plant rendering and the shared result. Use data-testid=\"water\" and \"shine\" for the two controls. Either disable invalid controls or ignore the action on the server. Both score labels show the same shared score."
+  }
+]
