@@ -128,6 +128,27 @@ async function verify(docker: Docker, container: string, signal: AbortSignal) {
   throw new Error("Health check failed.");
 }
 
+// Creation can finish after the CLI loses its response. Retry only failed lookups.
+// Never remove a container on the strength of a name alone.
+async function findCandidate(docker: Docker, name: string, image: string) {
+  const args = [
+    "container",
+    "inspect",
+    "--format",
+    '{{.Id}} {{.Image}} {{index .Config.Labels "org.simwren.candidate"}}',
+    name,
+  ];
+  for (const wait of [0, 250, 750]) {
+    if (wait) await delay(wait);
+    const record = await docker(args, 2000).catch(() => undefined);
+    if (record === undefined) continue;
+    const [id, foundImage, label] = record.split(" ");
+    if (id && containerId.test(id) && foundImage === image && label === name) return id;
+    break;
+  }
+  throw new Error("Cannot verify candidate ownership.");
+}
+
 /** Start a new candidate. No code path stops or replaces an existing deployment. */
 export async function deploy(options: Deployment, signal: AbortSignal) {
   const name = "simwren-" + randomUUID();
@@ -190,20 +211,7 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
     if (docker && candidateImage) {
       let id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
       try {
-        if (!containerId.test(id)) {
-          // The daemon can finish creation after the CLI loses its response.
-          const record = await docker([
-            "container",
-            "inspect",
-            "--format",
-            '{{.Id}} {{.Image}} {{index .Config.Labels "org.simwren.candidate"}}',
-            name,
-          ]);
-          const [found, image, label] = record.split(" ");
-          if (!found || !containerId.test(found) || image !== candidateImage || label !== name)
-            throw new Error();
-          id = found;
-        }
+        if (!containerId.test(id)) id = await findCandidate(docker, name, candidateImage);
         await docker(["rm", "--force", id]);
       } catch {
         nextStep +=
