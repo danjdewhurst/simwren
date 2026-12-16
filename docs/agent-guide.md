@@ -43,7 +43,7 @@ trace_dir=$(mktemp -d)
 npm run --silent dev -- --port 0 --json
 ```
 
-Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. `dev` rebuilds and reloads after each saved edit. Read `/simwren-dev/status` for the current build, the first compiler error and step times. Stop with Ctrl+C. See [reload and debugging](dev.md#reload-after-an-edit).
+Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. `dev` rebuilds and reloads after each saved edit. Read `/simwren-dev/status` for the current build, the first compiler error and step times. Note `attempt` before a save. Wait until `attempt` is higher and `building` is false, then read `build`. Stop with Ctrl+C. See [reload and debugging](dev.md#reload-after-an-edit).
 
 For an initial player image, install `playwright-core` in the game, set `CHROME_PATH` to a local Chromium executable and run `./node_modules/.bin/simwren screenshot first.png --json`. Keep private traces and screenshots out of commits. The commands execute trusted project code with your permissions.
 
