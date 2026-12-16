@@ -66,6 +66,8 @@ export interface Control {
   run: () => void;
 }
 
+const boundButtons = new WeakSet<HTMLButtonElement>();
+
 /** Share native button activation across mouse, touch, keyboard and assistive input. */
 export function bindControls(actions: readonly Control[]) {
   const shortcuts = new Map<string, HTMLButtonElement>();
@@ -75,6 +77,7 @@ export function bindControls(actions: readonly Control[]) {
     if (button.ownerDocument !== doc || buttons.has(button)) {
       throw new Error("Use distinct buttons from one document.");
     }
+    if (boundButtons.has(button)) throw new Error("Unbind this button before binding it again.");
     buttons.add(button);
     if (key === undefined) continue;
     if (!key || /\s/.test(key) || shortcuts.has(key) || ["Enter", "Space", "Tab"].includes(key)) {
@@ -83,6 +86,10 @@ export function bindControls(actions: readonly Control[]) {
     shortcuts.set(key, button);
   }
   const controller = new AbortController();
+  for (const button of buttons) boundButtons.add(button);
+  controller.signal.addEventListener("abort", () => {
+    for (const button of buttons) boundButtons.delete(button);
+  });
   for (const [key, button] of shortcuts) {
     const original = button.getAttribute("aria-keyshortcuts");
     button.setAttribute("aria-keyshortcuts", key);
@@ -113,18 +120,28 @@ export function bindControls(actions: readonly Control[]) {
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        event.shiftKey
+        (event.shiftKey && event.key.length !== 1)
       )
         return;
-      const target = event.composedPath()[0];
+      const view = doc.defaultView;
+      if (!view) return;
+      const path = event.composedPath();
+      const target = path[0];
       if (
-        target instanceof HTMLElement &&
+        target instanceof view.HTMLElement &&
         (target.isContentEditable || target.closest("input, textarea, select"))
       )
         return;
       const button = shortcuts.get(event.key);
-      if (!button?.isConnected || !enabled(button) || !button.checkVisibility({ visibilityProperty: true }))
-        return;
+      if (!button?.isConnected || !enabled(button)) return;
+      // Native modal dialogs make outside controls inert without an inert attribute.
+      const modal = view.CSS.supports("selector(dialog:modal)") ? "dialog:modal" : "dialog[open]";
+      const dialog = path.find(node => node instanceof view.Element && node.matches(modal));
+      if (dialog && dialog !== button.closest(modal)) return;
+      const visible = button.checkVisibility
+        ? button.checkVisibility({ visibilityProperty: true })
+        : button.getClientRects().length > 0 && view.getComputedStyle(button).visibility === "visible";
+      if (!visible) return;
       event.preventDefault();
       if (!event.repeat) button.click();
     },
