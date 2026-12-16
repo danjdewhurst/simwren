@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { setTimeout as delay } from "node:timers/promises";
 
+export function checkTramStops(stops) {
+  assert.deepEqual(stops, ["2", "6"], "trams must score at the active markets");
+}
+
 export async function scenario(kind, a, b, scores, expectText, expectPair) {
   const pair = [a, b];
   const press = async (p, id) => {
@@ -16,9 +20,17 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
     // Station 1 lasts one tick. Remember it even when Playwright polls after station 2.
     await Promise.all(
       pair.map(page =>
-        page.evaluate(() => {
+        page.evaluate(trackMarkets => {
           window.sawFirstStation = false;
+          window.firstStops = [null, null];
           const observer = new MutationObserver(() => {
+            if (trackMarkets) {
+              for (const slot of [0, 1]) {
+                if (document.querySelector(`[data-testid="score${slot}"]`)?.innerText.trim() === "1") {
+                  window.firstStops[slot] ??= document.querySelector(`[data-testid="pos${slot}"]`)?.innerText.trim();
+                }
+              }
+            }
             const label = document.querySelector('[data-testid="pos0"]');
             const box = label?.getBoundingClientRect();
             if (
@@ -28,11 +40,11 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
               label.innerText.trim() === "1"
             ) {
               window.sawFirstStation = true;
-              observer.disconnect();
+              if (!trackMarkets) observer.disconnect();
             }
           });
           observer.observe(document.body, { subtree: true, childList: true, characterData: true });
-        }),
+        }, tram),
       ),
     );
     // Stop as soon as the local score changes, before waiting for the peer to render.
@@ -50,6 +62,11 @@ export async function scenario(kind, a, b, scores, expectText, expectPair) {
     await press(b, tram ? "left" : "back");
     await stopOnPoint(b, "score1");
     await scores(pair, 1, 1);
+    if (tram) {
+      for (const page of pair) checkTramStops(await page.evaluate(() => window.firstStops));
+      const position = Number(await a.getByTestId("pos0").innerText());
+      assert(position <= 4, "Evaluator parked the first tram too late. Retry in isolation.");
+    }
     await press(a, tram ? "right" : "back");
     await scores(pair, 2, 1);
     await expectPair(pair, "pos0", tram ? "4" : "9");
@@ -100,6 +117,16 @@ function disclosesChoice(value, before, choice) {
     ([key, child]) =>
       (key === choice && !isDeepStrictEqual(before?.[key], child)) || disclosesChoice(child, before?.[key], choice),
   );
+}
+
+// WebSocket order places any queued private frames before the first public score change.
+function checkPrivateFrames(player, start, choice, score) {
+  const before = player.frames[start - 1];
+  for (const frame of player.frames.slice(start)) {
+    if (frame.state.scores[0] === score) return;
+    assert(!disclosesChoice(frame, before, choice), "unrevealed choice");
+  }
+  assert.fail("missing reveal");
 }
 
 // Use a separate fresh server from the browser run. Keep every frame in memory only.
@@ -166,7 +193,6 @@ export async function probe(kind, port) {
         if (!coop && !privateTurn) assert.deepEqual(state.positions, [0, kind === "tram" ? 8 : 5]);
       }
     }
-    const before = b.frames.at(-1);
     const count = b.frames.length;
     a.send(first);
     if (privateTurn) {
@@ -180,21 +206,25 @@ export async function probe(kind, port) {
       assert.equal(latest(a).mine, low);
       for (const frame of b.frames.slice(count)) {
         assert.equal(frame.state.mine, null);
-        assert(!disclosesChoice(frame, before, low), "unrevealed choice");
+        assert.deepEqual(frame.state.scores, [0, 0]);
       }
       b.send(choose(1, mid));
     }
     await waitFor(() => points(coop ? 2 : 1));
     if (privateTurn) {
+      checkPrivateFrames(b, count, low, 1);
       a.send(first);
       await delay(650);
       connected();
       assert.equal(latest(a).round, 2);
       assert.equal(latest(a).mine, null);
+      const next = b.frames.length;
       a.send(choose(2, high));
       await waitFor(() => latest(a).mine === high);
+      assert.deepEqual(latest(b).scores, [1, 0]);
       b.send(choose(2, kind === "seal" ? low : mid));
       await waitFor(() => points(2));
+      checkPrivateFrames(b, next, high, 2);
     }
     if (coop) {
       b.send(first);

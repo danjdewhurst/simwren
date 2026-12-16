@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { summarize } from "../effort/analyze.mjs";
+import { summarize, validateFields } from "../effort/analyze.mjs";
 
 export function compare(rows) {
   const arms = ["responsive", "minimal", "plain"];
   assert.equal(rows.length, 27);
   assert(rows.every(row => arms.includes(row.arm)));
+  for (const row of rows) validateFields(row, row.arm === "responsive");
   function paired(candidate, baseline) {
     // Reuse the original eligibility checks and clock for each pair of arms.
     const sample = rows

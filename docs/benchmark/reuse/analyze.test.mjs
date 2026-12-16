@@ -49,7 +49,7 @@ test("a majority of faster pairs cannot override a slower group median", () => {
 
 test("reject unknown arms, invalid overlap counts and duplicate pairs", () => {
   const data = fixture();
-  for (const edit of [{ arm: "plain" }, { sharedStyleBlocks: 32 }, { sharedClientLines: -1 }, { pair: "12" }]) {
+  for (const edit of [{ arm: "plain" }, { sessionId: "unexpected" }, { sharedStyleBlocks: 32 }, { sharedClientLines: -1 }, { pair: "12" }]) {
     assert.throws(() => compare([{ ...data[0], ...edit }, ...data.slice(1)]));
   }
 });
@@ -62,4 +62,12 @@ test("overlap ignores duplicate matches, whitespace and short lines", async () =
     "const result=makeState();\nfoo\nconst result=makeState();",
   );
   assert.deepEqual(overlap(original, submitted), { sharedStyleBlocks: 1, sharedClientLines: 1 });
+});
+
+
+test("overlap counts all inline style elements and ignores markup outside them", async () => {
+  const { signatures } = await import("./overlap.mjs");
+  const page = '<style>a { color:red }</style><STYLE media="screen">b{margin:0}</STYLE><script>f({a:1})</script>';
+  assert.deepEqual(signatures(page, "").blocks, new Set(["color:red", "margin:0"]));
+  assert.equal(signatures("<p>{outside}</p>", "").blocks.size, 0);
 });

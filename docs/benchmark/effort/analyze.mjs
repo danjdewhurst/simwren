@@ -42,6 +42,24 @@ export function attribute(events, elapsed) {
   return { total, execution };
 }
 
+const fields = new Set([
+  "pair", "arm", "startUTC", "elapsed", "input", "cached", "output", "events",
+  "interventions", "sha256", "source", "probe", "browser",
+]);
+
+// These limits describe the frozen trial starter, independent of later template changes.
+export function validateFields(row, overlap = false) {
+  for (const key of Object.keys(row)) {
+    assert(fields.has(key) || (overlap && ["sharedStyleBlocks", "sharedClientLines"].includes(key)),
+      "Unexpected benchmark field");
+  }
+  if (overlap) {
+    for (const [value, max] of [[row.sharedStyleBlocks, 31], [row.sharedClientLines, 60]]) {
+      assert(Number.isInteger(value) && value >= 0 && value <= max);
+    }
+  }
+}
+
 export function pairRows(rows) {
   const pairs = new Map();
   for (const row of rows) {
@@ -118,5 +136,6 @@ export function summarize(rows) {
 
 if (import.meta.main) {
   const rows = JSON.parse(readFileSync(new URL("results.json", import.meta.url), "utf8"));
+  for (const row of rows) validateFields(row);
   console.log(JSON.stringify(summarize(rows), null, 2));
 }

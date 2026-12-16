@@ -58,6 +58,12 @@ Both SDK arms used one private archive from `4211f61` plus the responsive layout
 
 The [measurements](results.json) follow the [record format](../effort/protocol.md#record-format). They exclude game sources, host paths, player packets, session IDs and transcripts. For responsive builds, `sharedStyleBlocks` counts distinct matching innermost brace contents in the inline style after removal of whitespace and trailing semicolons. `sharedClientLines` counts distinct matching lines in `client.ts` with at least 20 non-whitespace characters after removal of whitespace. Both compare the submitted files to the generated starter. Neither affects eligibility.
 
+## Checks added after the trials
+
+The [trial template](https://github.com/danjdewhurst/simwren/tree/caedef18f9a66b4dd361d606978c943889337637/templates/starter/responsive) predates the rematch control change. The [original checks](https://github.com/danjdewhurst/simwren/tree/4072473e7f9b6e748c3494b592ec4ea8912dfe89/docs/benchmark) observed the tram score sequence and final position without capturing both intermediate scoring positions. The private probe checked the rival's packets during a fixed interval in round one. It could miss a delayed disclosure or a second-round disclosure. Future runs check both clients' positions at each tram point and inspect rival packets until each of the first two reveals.
+
+The earlier text comparison could miss CSS in pages with multiple style elements. The current tool collects all inline style elements. We retained only records and fingerprints, so we cannot repeat the stronger checks on the 45 submissions across both studies. The original pass counts, times and overlap measurements remain unchanged.
+
 Run the comparison and regressions from the checkout after `npm ci`.
 
 ```sh
