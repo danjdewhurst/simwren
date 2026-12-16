@@ -60,7 +60,6 @@ const room = connect<State, Move>(
     setText(status, message);
     one.disabled = !canTake;
     two.disabled = !canTake || state.lights < 2;
-    one.hidden = two.hidden = !playing;
     restart.hidden = playing;
   },
   reason => {

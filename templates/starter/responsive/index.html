@@ -42,7 +42,9 @@
       box-shadow: 0 0 1rem #9270ff40;
       padding: .5rem 0 1rem;
     }
-    canvas { display: block; width: 100%; height: auto; }
+    #scene { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; }
+    canvas { grid-area: 1 / 1; width: 100%; height: auto; }
+    #restart { grid-area: 1 / 1; padding-inline: 1em; }
     #status { margin: var(--gap) 0; font-size: clamp(1.15rem, 4vw, 2rem); font-weight: 800; }
     button {
       flex: 1;
@@ -91,14 +93,16 @@
       <div class="player"><span id="second">Player 2</span> <strong id="score2">0</strong></div>
     </div>
     <div id="board">
-      <canvas width="1440" height="360" aria-hidden="true"></canvas>
-      <p id="count"></p>
+      <div id="scene">
+        <canvas width="1440" height="360" aria-hidden="true"></canvas>
+        <button id="restart" hidden>Play again</button>
+      </div>
+      <p id="count" aria-live="polite"></p>
     </div>
     <p id="status" role="status">Joining…</p>
     <div id="controls">
       <button id="one" aria-keyshortcuts="1" disabled>Take 1</button>
       <button id="two" aria-keyshortcuts="2" disabled>Take 2</button>
-      <button id="restart" hidden>Play again</button>
     </div>
   </main>
 </body>

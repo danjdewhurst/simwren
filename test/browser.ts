@@ -121,42 +121,52 @@ async function checkBoard(page: Page, finished: boolean) {
   assert.equal(lit, !finished);
 }
 
+async function checkPhone(page: Page, finished: boolean) {
+  for (const [width, height] of [
+    [320, 568],
+    [568, 320],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    assert(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth <= innerWidth &&
+          document.documentElement.scrollHeight <= innerHeight,
+      ),
+    );
+    const lines = await page.locator(".player span").evaluateAll(nodes =>
+      nodes.map(node => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return range.getClientRects().length;
+      }),
+    );
+    assert.deepEqual(lines, [1, 1], "Each player label should fit on one line");
+    const controls = await page.locator(finished ? "#restart:visible" : "#controls button:visible").all();
+    assert.equal(controls.length, finished ? 1 : 2);
+    for (const control of controls) {
+      const box = await control.boundingBox();
+      assert(box && box.width >= 44 && box.height >= 44);
+    }
+  }
+}
+
 async function lastLight(a: Page, b: Page, responsive: boolean) {
   await a.locator("#status").filter({ hasText: "Your turn" }).waitFor();
   await b.locator("#status").filter({ hasText: "Rival" }).waitFor();
   if (responsive) {
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
+    assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");
     assert(await b.locator("#one").isDisabled());
     for (const page of [a, b]) await checkBoard(page, false);
-    for (const [width, height] of [
-      [320, 568],
-      [568, 320],
-      [390, 844],
-    ] as const) {
-      await b.setViewportSize({ width, height });
-      assert(
-        await b.evaluate(
-          () =>
-            document.documentElement.scrollWidth <= innerWidth &&
-            document.documentElement.scrollHeight <= innerHeight,
-        ),
-      );
-      const labels = await b
-        .locator(".player span")
-        .evaluateAll(nodes => nodes.map(node => node.clientHeight));
-      assert.equal(labels[0], labels[1], "Both player labels should fit on one line");
-      const controls = await b.locator("#controls button:visible").all();
-      assert.equal(controls.length, 2);
-      for (const control of controls) {
-        const box = await control.boundingBox();
-        assert(box && box.width >= 44 && box.height >= 44);
-      }
-    }
+    await checkPhone(b, false);
   } else {
     await a.getByText(/Player 1 · Your turn/).waitFor();
     await b.getByText(/Player 2 · Rival/).waitFor();
   }
+  const take = responsive ? await b.locator("#two").boundingBox() : null;
   for (let remaining = 11; remaining > 0; ) {
     if (remaining % 3 === 2) {
       await a.keyboard.press("2");
@@ -173,7 +183,15 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
   }
   await a.getByText(/You won/).waitFor();
   await b.getByText(/Your rival won/).waitFor();
-  if (responsive) for (const page of [a, b]) await checkBoard(page, true);
+  if (responsive) {
+    await checkPhone(b, true);
+    // A second tap at the original move coordinates must not start another match.
+    assert(take);
+    const restart = await b.locator("#restart").boundingBox();
+    assert(restart && restart.y + restart.height <= take.y, "Separate rematch from the move row");
+    await b.touchscreen.tap(take.x + take.width / 2, take.y + take.height / 2);
+    for (const page of [a, b]) await checkBoard(page, true);
+  }
   await b.locator("#restart").tap();
   for (const page of [a, b]) {
     await page.getByText("11 lights left").waitFor();
