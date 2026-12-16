@@ -17,7 +17,7 @@ const failures = {
   host: ["Cannot reach a healthy private host.", "Check the container ID, Docker access and image health."],
   control: [
     "The private control channel failed.",
-    "Check the host status and deploy an image with verify support.",
+    "Check host status and verify image support. A lost response may hold the room for 20 seconds.",
   ],
   invite: [
     "Cannot display the invitation.",
@@ -79,7 +79,8 @@ const routes = {
   "/healthz": "Check TLS, proxy access and the JSON health response.",
   "/": "Check the proxy Host header and the game page.",
   "/client.js": "Check the client build, JavaScript content type and asset route.",
-  "/play": "Check WebSocket upgrades and the browser Origin header.",
+  "/play":
+    "Check WebSocket upgrades and the Origin header. Route the CLI and both players to the selected container.",
 } as const;
 
 const assets = [
@@ -97,13 +98,32 @@ async function checkAsset(origin: string, [path, mime]: (typeof assets)[number],
       (type !== mime && !(path === "/client.js" && type === "application/javascript"))
     )
       throw new Error();
-    if (path === "/healthz" && (await response.json()).ok !== true) throw new Error();
+    if (!response.body) throw new Error();
+    const reader = response.body.getReader();
+    const limit = path === "/healthz" ? 4096 : 8 * 1024 * 1024;
+    let size = 0;
+    let content = false;
+    const health: Uint8Array[] = [];
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        size += value.byteLength;
+        if (size > limit) throw new Error();
+        content ||= value.some(byte => byte > 32);
+        if (path === "/healthz") health.push(value);
+      }
+    } finally {
+      await reader.cancel();
+    }
+    if (!content || (path === "/healthz" && JSON.parse(Buffer.concat(health).toString()).ok !== true))
+      throw new Error();
   } finally {
     if (!response.bodyUsed) await response.body?.cancel();
   }
 }
 
-async function checkSocket(origin: string, signal: AbortSignal) {
+async function checkSocket(origin: string, probe: string, signal: AbortSignal) {
   // Exercise the proxy's upgrade route without creating a player or consuming an invite.
   const socket = new WebSocket(origin.replace(/^http/, "ws") + "/play", { origin, maxPayload: 2048 });
   const abort = () => socket.terminate();
@@ -111,8 +131,10 @@ async function checkSocket(origin: string, signal: AbortSignal) {
     await new Promise<void>((resolve, reject) => {
       socket.on("error", reject);
       socket.once("close", () => reject(new Error("Upgrade refused.")));
-      socket.once("open", () => socket.ping());
-      socket.once("pong", () => resolve());
+      socket.once("open", () => socket.ping(probe));
+      socket.once("pong", data =>
+        data.toString() === probe ? resolve() : reject(new Error("Unexpected pong.")),
+      );
       signal.addEventListener("abort", abort, { once: true });
       signal.throwIfAborted();
     });
@@ -122,7 +144,11 @@ async function checkSocket(origin: string, signal: AbortSignal) {
   }
 }
 
-/** Run a temporary match through the normal player endpoint. Only the operator sees the invite. */
+export function verificationOrigin(port: number, origin?: string) {
+  return settings(undefined, undefined, origin).origin ?? new URL("http://127.0.0.1:" + port).origin;
+}
+
+/** Run a temporary match through the normal player endpoint. Only the operator issues the invite. */
 export async function verifyPlayers(
   connect: (signal: AbortSignal) => Promise<Host>,
   timeoutMs: number,
@@ -152,22 +178,25 @@ export async function verifyPlayers(
   }
 
   let host: Host | undefined;
-  let started = false;
+  let reservation: "none" | "uncertain" | "active" = "none";
   async function run() {
     host = await connect(AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
     checks.host = true;
     stage = "control";
     // Let start finish on cancellation so cleanup can address the same run.
     signal.throwIfAborted();
+    reservation = "uncertain";
     const result = await host.request("verify-start");
     if (!object(result)) throw new Error();
-    const { code, origin, invite } = result;
-    if (code === "busy" || code === "unsupported" || code === "draining" || code === "full")
+    const { code, origin, probe } = result;
+    if (code === "busy" || code === "unsupported" || code === "draining" || code === "full") {
+      reservation = "none";
       return fail(code);
-    started = true;
-    if (typeof invite !== "string" || !/^[A-HJ-NP-Z2-9]{12}$/.test(invite)) throw new Error();
+    }
+    if (typeof probe !== "string" || !/^[a-f0-9]{32}$/.test(probe)) throw new Error();
+    reservation = "active";
     if (origin !== undefined && typeof origin !== "string") throw new Error();
-    const address = settings(undefined, undefined, origin).origin ?? "http://127.0.0.1:" + host.port;
+    const address = verificationOrigin(host.port, origin);
     route = origin ? "https" : "local";
     stage = "network";
     const network = AbortSignal.any([signal, AbortSignal.timeout(8000)]);
@@ -176,38 +205,45 @@ export async function verifyPlayers(
       await checkAsset(address, asset, network);
     }
     path = "/play";
-    await checkSocket(address, network);
+    await checkSocket(address, probe, network);
+    stage = "control";
+    const proof = await host.request("verify-route", signal);
+    if (!object(proof)) throw new Error();
+    if (proof.code === "route") return fail("network");
+    const { invite } = proof;
+    if (typeof invite !== "string" || !/^[A-HJ-NP-Z2-9]{12}$/.test(invite)) throw new Error();
     checks.network = true;
     stage = "invite";
     await show(address + "/", invite);
     stage = "control";
-    const deadline = AbortSignal.timeout(timeoutMs);
-    const stop = AbortSignal.any([signal, deadline]);
+    const deadline = performance.now() + timeoutMs;
     let previous = "";
-    try {
-      while (true) {
-        const data = await host.request("verify-read", stop);
-        stop.throwIfAborted();
-        if (!object(data) || !Array.isArray(data.players) || data.players.length !== 2) throw new Error();
-        checks.players = data.players.map(player);
-        if (data.closeCode !== undefined)
-          return fail(data.closeCode === 4003 ? "expired" : data.closeCode === 1011 ? "game" : "ended");
-        const next = instruction(checks.players);
-        if (!next) return { ok: true as const, route, checks };
-        const message = checks.players.map(describe).join(" · ") + "\n" + next;
-        if (previous !== message) update(message);
-        previous = message;
-        await delay(1000, undefined, { signal: stop });
-      }
-    } catch (error) {
-      if (deadline.aborted && !signal.aborted) return fail("timeout");
-      throw error;
+    while (true) {
+      // Sample once at the deadline, even for a timeout shorter than a poll interval.
+      const last = performance.now() >= deadline;
+      const data = await host.request("verify-read", signal);
+      signal.throwIfAborted();
+      if (!object(data) || !Array.isArray(data.players) || data.players.length !== 2) throw new Error();
+      checks.players = data.players.map(player);
+      if (data.closeCode !== undefined)
+        return fail(data.closeCode === 4003 ? "expired" : data.closeCode === 1011 ? "game" : "ended");
+      const next = instruction(checks.players);
+      if (!next) return { ok: true as const, route, checks };
+      const message = checks.players.map(describe).join(" · ") + "\n" + next;
+      if (previous !== message) update(message);
+      previous = message;
+      if (last) return fail("timeout");
+      await delay(Math.min(1000, Math.max(0, Math.ceil(deadline - performance.now()))), undefined, {
+        signal,
+      });
     }
   }
-  const result = await run().catch(() => fail(signal.aborted ? "cancelled" : stage));
-  if (host && started) {
+  async function cleanup() {
+    if (!host || reservation === "none") return true;
     const reply = await host.request("verify-stop").catch(() => undefined);
-    if (!object(reply) || reply.stopped !== true) return fail("cleanup");
+    if (reservation === "uncertain") return true;
+    return object(reply) && reply.stopped === true;
   }
-  return result;
+  const result = await run().catch(() => fail(signal.aborted ? "cancelled" : stage));
+  return (await cleanup()) ? result : fail("cleanup");
 }

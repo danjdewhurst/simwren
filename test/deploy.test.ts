@@ -239,7 +239,7 @@ test("private control pauses only new rooms and reports aggregate counts", {
   const endpoint = "ws://127.0.0.1:" + port + "/play";
   const path = "\0simwren-test-" + randomUUID();
   const changes: boolean[] = [];
-  const stop = await startControl(host.rooms, value => changes.push(value), path);
+  const stop = await startControl(host, value => changes.push(value), path);
   t.after(() => {
     stop();
   });

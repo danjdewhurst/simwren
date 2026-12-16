@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { control, startControl, type VerifyAction } from "../deploy/control.ts";
 import { health } from "../deploy/runtime.ts";
-import { verifyPlayers } from "../deploy/verify.ts";
+import { verificationOrigin, verifyPlayers } from "../deploy/verify.ts";
 import { createTideCallRooms } from "../examples/tide-call/serve.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { createSeedDashRooms } from "../examples/seed-dash/serve.ts";
@@ -19,7 +20,7 @@ const bounded = { timeout: 10000 };
 async function serve(t: TestContext, host = createSeedDashRooms({}, health)) {
   const { port, close } = await listenHost(host, 0, "127.0.0.1");
   t.after(close);
-  return { port, url: "ws://127.0.0.1:" + port + "/play", rooms: host.rooms };
+  return { port, url: "ws://127.0.0.1:" + port + "/play", rooms: host.rooms, host };
 }
 
 test(
@@ -76,12 +77,14 @@ test(
     const a = peer<Field>(url, join);
     await a.until(f => f.phase === "waiting");
     assert.equal(a.frame.slot, 0);
+    assert.equal(a.seat.invite, undefined);
     const paused = once(events, "disconnect", { signal: t.signal });
     a.socket.terminate();
     await a.closed;
     await paused;
     const back = peer<Field>(url, { type: "resume", token: a.seat.token });
     await back.until(f => f.phase === "waiting");
+    assert.equal(back.seat.invite, undefined);
     const b = peer<Field>(url, join);
     await b.until(f => f.phase === "playing");
     assert.equal(await peer(url, join).closed, 4001);
@@ -134,25 +137,27 @@ test("the private control channel isolates operators and expires an abandoned ru
   ...bounded,
   skip: process.platform !== "linux",
 }, async t => {
-  const { rooms } = await serve(t);
+  const { rooms, host } = await serve(t);
   const path = "\0verify-" + randomUUID();
-  const stop = await startControl(rooms, () => {}, path, "https://game.invalid");
+  const stop = await startControl(host, () => {}, path, "https://game.invalid");
   t.after(stop);
   const run = (action: VerifyAction, id = "a") => control(action, path, id.repeat(32)).then(JSON.parse);
   await assert.rejects(control("verify-start", path));
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const first = await run("verify-start");
   assert.equal(first.origin, "https://game.invalid");
-  assert.match(first.invite, /^[A-HJ-NP-Z2-9]{12}$/);
+  assert.match(first.probe, /^[a-f0-9]{32}$/);
+  assert.equal(first.invite, undefined);
+  assert.deepEqual(await run("verify-route"), { code: "route" });
   assert.deepEqual(await run("verify-start", "b"), { code: "busy" });
-  for (const action of ["verify-read", "verify-stop"] as const)
+  for (const action of ["verify-route", "verify-read", "verify-stop"] as const)
     assert.deepEqual(await run(action, "b"), { code: "missing" });
-  assert(!JSON.stringify(await run("verify-read")).includes(first.invite));
+  assert(!JSON.stringify(await run("verify-read")).includes(first.probe));
   t.mock.timers.tick(20001);
   assert.equal(rooms.list().length, 0);
   assert.deepEqual(await run("verify-read"), { code: "missing" });
   const second = await run("verify-start", "b");
-  assert.notEqual(first.invite, second.invite);
+  assert.notEqual(first.probe, second.probe);
   assert.deepEqual(await run("verify-stop", "b"), { stopped: true });
   assert.deepEqual(rooms.list(), []);
 });
@@ -190,7 +195,8 @@ test(
           port,
           async request(action) {
             actions.push(action);
-            if (action === "verify-start") return { invite };
+            if (action === "verify-start") return { probe: "f".repeat(32) };
+            if (action === "verify-route") return { invite };
             if (action === "verify-stop") return { stopped: mode !== "cleanup" };
             if (mode === "control") return { players: [completed, { ...completed, moved: "secret" }] };
             const closeCode =
@@ -239,7 +245,7 @@ test("host and network failures cannot publish an invitation", bounded, async t 
         port,
         async request(action) {
           actions.push(action);
-          return action === "verify-start" ? { invite: "ABCD2345EFGH" } : { stopped: true };
+          return action === "verify-start" ? { probe: "f".repeat(32) } : { stopped: true };
         },
       }),
       1000,
@@ -319,3 +325,126 @@ test(
     run.close();
   },
 );
+
+test("the verifier refuses a healthy route to another host before it shows the invite", {
+  ...bounded,
+  skip: process.platform !== "linux",
+}, async t => {
+  const target = await serve(t);
+  const other = await serve(t);
+  const path = "\0verify-" + randomUUID();
+  t.after(await startControl(target.host, () => {}, path));
+  for (const port of [other.port, target.port]) {
+    let displayed = false;
+    const id = randomUUID().replaceAll("-", "");
+    const abort = new AbortController();
+    const result = await verifyPlayers(
+      async () => ({
+        port,
+        async request(action) {
+          return JSON.parse(await control(action, path, id));
+        },
+      }),
+      500,
+      abort.signal,
+      async () => {
+        displayed = true;
+        abort.abort();
+      },
+      () => {},
+    );
+    assert.equal(displayed, port === target.port);
+    assert(!result.ok);
+    assert.equal(result.code, port === target.port ? "cancelled" : "network");
+    assert.equal(target.rooms.list().length, 0);
+    assert.equal(other.rooms.list().length, 0);
+  }
+});
+
+test("empty, oversized and truncated assets fail on the affected path", bounded, async t => {
+  for (const mode of ["empty", "oversized", "truncated"]) {
+    const server = createServer((req, res) => {
+      if (req.url === "/healthz")
+        return res.writeHead(200, { "Content-Type": "application/json" }).end('{"ok":true}');
+      if (req.url === "/" && mode !== "empty")
+        return res.writeHead(200, { "Content-Type": "text/html" }).end("<main>");
+      res.writeHead(200, {
+        "Content-Type": req.url === "/" ? "text/html" : "text/javascript",
+        Connection: "close",
+        ...(mode === "truncated" ? { "Content-Length": 99 } : {}),
+      });
+      res.end(mode === "empty" ? "" : mode === "truncated" ? "partial" : "x".repeat(8 * 1024 * 1024 + 1));
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    t.after(() => {
+      server.close();
+    });
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const result = await verifyPlayers(
+      async () => ({
+        port: address.port,
+        async request(action) {
+          return action === "verify-start" ? { probe: "f".repeat(32) } : { stopped: true };
+        },
+      }),
+      1000,
+      t.signal,
+      async () => assert.fail(),
+      () => {},
+    );
+    assert(!result.ok && result.code === "network");
+    assert.equal(result.path, mode === "empty" ? "/" : "/client.js");
+  }
+});
+
+test("a lost verification start reply triggers a stop for the same run", bounded, async t => {
+  for (const missing of [true, false]) {
+    const actions: VerifyAction[] = [];
+    const result = await verifyPlayers(
+      async () => ({
+        port: 1234,
+        async request(action) {
+          actions.push(action);
+          if (action === "verify-start") throw Error("lost response");
+          return missing ? { code: "missing" } : { stopped: true };
+        },
+      }),
+      500,
+      t.signal,
+      async () => assert.fail(),
+      () => {},
+    );
+    assert(!result.ok && result.code === "control");
+    assert.deepEqual(actions, ["verify-start", "verify-stop"]);
+  }
+});
+
+test("verification samples both seats at the end of the last poll interval", bounded, async t => {
+  const { port } = await serve(t);
+  let reads = 0;
+  const player = { joined: true, moved: true, scored: true, resumed: true, connected: true };
+  const result = await verifyPlayers(
+    async () => ({
+      port,
+      async request(action) {
+        if (action === "verify-start") return { probe: "f".repeat(32) };
+        if (action === "verify-route") return { invite: "ABCD2345EFGH" };
+        if (action === "verify-stop") return { stopped: true };
+        return { players: [player, { ...player, resumed: ++reads >= 2 }] };
+      },
+    }),
+    100,
+    t.signal,
+    async () => {},
+    () => {},
+  );
+  assert(result.ok);
+  assert.equal(reads, 2);
+});
+
+test("local verification uses the same default port as the browser Origin", () => {
+  assert.equal(verificationOrigin(80), "http://127.0.0.1");
+  assert.equal(verificationOrigin(8080), "http://127.0.0.1:8080");
+});
