@@ -138,6 +138,8 @@ class FakeDocument extends EventTarget {
   visibilityState = "visible";
   focused = true;
   activeElement = null;
+  /** Open modal dialogs, as `dialog:modal` finds them. */
+  modals: object[] = [];
   defaultView: FakeWindow;
   constructor(view: FakeWindow) {
     super();
@@ -149,8 +151,8 @@ class FakeDocument extends EventTarget {
   querySelector() {
     return null;
   }
-  querySelectorAll() {
-    return [];
+  querySelectorAll(selector: string) {
+    return selector === "dialog:modal" ? this.modals : [];
   }
   /** Dispatch a key event and report whether the helper prevented its default action. */
   key(type: string, key: string, init: Record<string, unknown> = {}, target: EventTarget = this) {
@@ -169,6 +171,9 @@ class FakeButton extends EventTarget {
   nodeType = 1;
   isConnected = true;
   disabled = false;
+  shown = true;
+  /** The modal dialog that contains this button. */
+  dialog: object | null = null;
   dataset: Record<string, string> = {};
   attributes = new Map<string, string>();
   ownerDocument: FakeDocument;
@@ -179,14 +184,14 @@ class FakeButton extends EventTarget {
   matches(selector: string) {
     return selector === ":disabled" && this.disabled;
   }
-  closest() {
-    return null;
+  closest(selector: string) {
+    return selector === "dialog:modal" ? this.dialog : null;
   }
   getRootNode() {
     return this.ownerDocument;
   }
   checkVisibility() {
-    return true;
+    return this.shown;
   }
   getAttribute(name: string) {
     return this.attributes.get(name) ?? null;
@@ -381,6 +386,24 @@ test("a hold-only control holds with Enter or Space, and an assistive click togg
   node.dispatchEvent(new Event("blur"));
   doc.key("keyup", "Enter", {}, node);
   assert.deepEqual(take(), ["t down", "t up"]);
+  // A modifier pressed during the hold does not keep it.
+  for (const modifier of ["ctrlKey", "altKey", "metaKey"]) {
+    doc.key("keydown", "Enter", { code: "Enter" }, node);
+    assert(doc.key("keyup", "Enter", { code: "Enter", [modifier]: true }, node));
+    assert.deepEqual(take(), ["t down", "t up"], modifier);
+  }
+  // A hold callback can disable the focused control, so its keyup reaches the document.
+  doc.key("keydown", " ", { code: "Space" }, node);
+  doc.key("keyup", " ", { code: "Space" });
+  assert.deepEqual(take(), ["t down", "t up"]);
+  // With a modifier, Enter and Space neither hold nor activate natively, so no click can toggle a hold.
+  for (const modifier of ["ctrlKey", "altKey", "metaKey"]) {
+    for (const key of ["Enter", " "]) {
+      assert(doc.key("keydown", key, { [modifier]: true }, node), modifier);
+      assert(doc.key("keyup", key, { [modifier]: true }, node), modifier);
+    }
+  }
+  assert.deepEqual(take(), []);
   // A pointer click and the helper's own clicks for shortcuts and gamepads only hold.
   node.click(1);
   doc.key("keydown", "t");
@@ -394,6 +417,55 @@ test("a hold-only control holds with Enter or Space, and an assistive click togg
   assert.deepEqual(take(), ["t down", "t up"]);
   node.click();
   assert.deepEqual(take(), []);
+});
+
+test("an assistive hold ends at the next press or poll after its control becomes unavailable", () => {
+  const { view, doc, button, take } = fakePage();
+  const control = button("t", { gamepad: 2, run: undefined });
+  const other = button("x", { key: "x", hold: undefined });
+  const node = control.button as unknown as FakeButton;
+  const unbind = bindControls([control, other]);
+  view.connect(0);
+  const ends: [string, () => void, () => void][] = [
+    ["disabled", () => (node.disabled = true), () => doc.key("keydown", "q")],
+    ["removed", () => (node.isConnected = false), () => doc.pointer("pointerdown", { pointerId: 1 })],
+    ["hidden", () => (node.shown = false), () => view.frame()],
+    ["press", () => (node.disabled = true), () => doc.key("keydown", "x")],
+  ];
+  for (const [label, change, next] of ends) {
+    node.click();
+    view.frame();
+    assert.deepEqual(take(), ["t down"], label);
+    change();
+    next();
+    assert.equal(take()[0], "t up", label);
+    Object.assign(node, { disabled: false, isConnected: true, shown: true });
+  }
+  unbind();
+  assert.deepEqual(take(), []);
+});
+
+test("with focus outside every modal, one open modal accepts only its own controls", () => {
+  const { doc, button, take } = fakePage();
+  const outside = button("out", { key: "o", hold: undefined });
+  const inside = button("in", { key: "i", hold: undefined });
+  const lower = {};
+  (inside.button as unknown as FakeButton).dialog = lower;
+  const unbind = bindControls([outside, inside]);
+  const press = () => {
+    doc.key("keydown", "o");
+    doc.key("keydown", "i");
+  };
+  press();
+  assert.deepEqual(take(), ["out", "in"]);
+  doc.modals = [lower];
+  press();
+  assert.deepEqual(take(), ["in"]);
+  // Focus cannot show which of two stacked modals is on top, so both block every control.
+  doc.modals = [lower, {}];
+  press();
+  assert.deepEqual(take(), []);
+  unbind();
 });
 
 test("canvas grid covers non-square boards and bars clamp finite fractions", () => {

@@ -119,6 +119,7 @@ export async function checkInput(page: Page) {
     const dup = button("input-dup", "Dup", 152);
     const fail = button("input-fail", "Fail", 224);
     const quit = button("input-quit", "Quit", 296);
+    const lock = button("input-lock", "Lock", 368);
     const text = document.createElement("input");
     text.id = "input-text";
     text.style.cssText = "position:fixed;left:8px;bottom:8px;z-index:9";
@@ -132,7 +133,15 @@ export async function checkInput(page: Page) {
     };
     const [lower, inner] = dialog("input-modal", "Inside");
     const [upper, top] = dialog("input-top", "Top");
-    document.body.append(hold, only, dup, fail, quit, text, lower, upper);
+    document.body.append(hold, only, dup, fail, quit, lock, text, lower, upper);
+    // Chrome blurs a disabled button, but focus fixup in other browsers can fire no blur.
+    addEventListener(
+      "blur",
+      event => {
+        if (event.target === lock && lock.disabled) event.stopImmediatePropagation();
+      },
+      { capture: true },
+    );
     const unbind = bindControls([
       {
         button: hold,
@@ -142,6 +151,14 @@ export async function checkInput(page: Page) {
         hold: on => log.push(on ? "down" : "up"),
       },
       { button: only, key: "o", gamepad: 4, hold: on => log.push(on ? "only down" : "only up") },
+      {
+        // A hold that disables its own focused control moves its keyup to the body.
+        button: lock,
+        hold: on => {
+          log.push(on ? "lock down" : "lock up");
+          if (on) lock.disabled = true;
+        },
+      },
       { button: inner, key: "i", gamepad: 1, run: () => log.push("inner") },
       { button: top, gamepad: 5, run: () => log.push("top") },
     ]);
@@ -176,7 +193,7 @@ export async function checkInput(page: Page) {
         log.push(hold.getAttribute("aria-keyshortcuts") ?? "unlabelled");
       },
       remove() {
-        for (const node of [hold, only, dup, fail, quit, text, lower, upper]) node.remove();
+        for (const node of [hold, only, dup, fail, quit, lock, text, lower, upper]) node.remove();
       },
     };
   });
@@ -420,6 +437,27 @@ export async function checkInput(page: Page) {
   await step("Enter release", ["only up"], () => page.keyboard.up("Enter"));
   await step("Space hold", ["only down"], () => page.keyboard.down("Space"));
   await step("Space release", ["only up"], () => page.keyboard.up("Space"));
+  // A modifier pressed during the hold does not keep it. With a modifier, Enter and Space do nothing.
+  await step("Enter before Control", ["only down"], () => page.keyboard.down("Enter"));
+  await step("Control during hold", [], () => page.keyboard.down("Control"));
+  await step("Enter release with Control", ["only up"], () => page.keyboard.up("Enter"));
+  await step("Control+Enter and Alt+Space", [], async () => {
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Space");
+    await page.keyboard.up("Control");
+    await page.keyboard.press("Alt+Enter");
+    await page.keyboard.press("Alt+Space");
+  });
+  const lock = page.locator("#input-lock");
+  await step("hold disables its control", ["lock down"], async () => {
+    await lock.focus();
+    await page.keyboard.down("Enter");
+  });
+  await step("release after disable", ["lock up"], () => page.keyboard.up("Enter"));
+  await lock.evaluate((node: HTMLButtonElement) => {
+    node.disabled = false;
+  });
+  await only.focus();
   await step("Enter before blur", ["only down"], () => page.keyboard.down("Enter"));
   await step("blur ends Enter", ["only up"], () => page.locator("#input-text").focus());
   await step("Enter after blur", [], () => page.keyboard.up("Enter"));
@@ -432,6 +470,28 @@ export async function checkInput(page: Page) {
   await step("gamepad on hold-only", ["only down", "only up"], async () => {
     await gamepad(page, 4, true);
     await gamepad(page, 4, false);
+  });
+  // A toggled hold ends at the next press or gamepad poll after its control becomes unavailable.
+  await step("assistive hold before disable", ["only down"], assist);
+  await step("key press after disable", ["only up"], async () => {
+    await only.evaluate((node: HTMLButtonElement) => {
+      node.disabled = true;
+    });
+    await page.keyboard.press("Shift");
+  });
+  await step("assistive hold before hide", ["only down"], async () => {
+    await only.evaluate((node: HTMLButtonElement) => {
+      node.disabled = false;
+    });
+    await assist();
+  });
+  await step("poll after hide", ["only up"], () =>
+    only.evaluate((node: HTMLButtonElement) => {
+      node.style.visibility = "hidden";
+    }),
+  );
+  await only.evaluate((node: HTMLButtonElement) => {
+    node.style.visibility = "";
   });
 
   // Only the top modal dialog accepts its own controls, from a key or a gamepad.
@@ -463,6 +523,32 @@ export async function checkInput(page: Page) {
     await close("#input-modal");
     await gamepad(page, 1, false);
     await gamepad(page, 3, false);
+  });
+  // With focus outside every modal, one open modal still accepts its own controls. Two block all.
+  const unfocus = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await step("modal without focus", ["inner", "inner"], async () => {
+    await show("#input-modal");
+    await unfocus();
+    assert.equal(await page.evaluate(() => document.activeElement === document.body), true);
+    await gamepad(page, 3, true);
+    await gamepad(page, 3, false);
+    await gamepad(page, 1, true);
+    await gamepad(page, 1, false);
+    await page.keyboard.press("h");
+    await page.keyboard.press("i");
+  });
+  await step("stacked modals without focus", [], async () => {
+    await show("#input-top");
+    await unfocus();
+    await gamepad(page, 1, true);
+    await gamepad(page, 1, false);
+    await gamepad(page, 5, true);
+    await gamepad(page, 5, false);
+    await page.keyboard.press("i");
+  });
+  await step("modals closed", [], async () => {
+    await close("#input-top");
+    await close("#input-modal");
   });
 
   // Cleanup ends a hold once. The controls stay in the page but no longer respond.
