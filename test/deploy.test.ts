@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { get } from "node:http";
 import { once } from "node:events";
 import test from "node:test";
@@ -296,4 +299,61 @@ test("startup verifies all 64 slots and accepts a null private view", { timeout:
   assert.deepEqual(views, joined);
   assert.equal(host.server.listening, false);
   assert.deepEqual(host.rooms.list(), []);
+});
+
+test("a lost create response cleans up only a verified candidate", {
+  skip: process.platform === "win32",
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "simwren-docker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const image = "sha256:" + "a".repeat(64);
+  const id = "b".repeat(64);
+  await writeFile(
+    join(dir, "docker"),
+    `#!/bin/sh
+set -eu
+[ "$DOCKER_BUILDKIT" = 1 ] || exit 2
+if [ "$1" = --config ]; then
+  [ "$2" != "$DOCKER_CONFIG" ] && [ -d "$2" ] || exit 2
+  shift 2
+  isolated=yes
+fi
+case "$1" in
+  info) echo local ;;
+  image) echo examples-v1 ;;
+  create)
+    [ "$isolated" = yes ] || exit 2
+    while [ "$1" != --name ]; do shift; done
+    case "$*" in *"org.simwren.candidate=$2"*) echo "$2" > "$PATH/name";; esac
+    exit 1 ;;
+  container)
+    read -r name < "$PATH/name"
+    [ "$5" = "$name" ] || exit 2
+    if [ "$MATCH" = no ]; then name=unrelated; fi
+    echo "${id} ${image} $name" ;;
+  rm) echo "$*" >> "$PATH/removed" ;;
+  *) exit 2 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  for (const match of ["yes", "no"]) {
+    const result = spawnSync(process.execPath, ["examples/cli.ts", "deploy", "--image", image, "--json"], {
+      env: {
+        PATH: dir,
+        DOCKER_CONFIG: dir,
+        DOCKER_HOST: "unix:///fake.sock",
+        DOCKER_BUILDKIT: "0",
+        MATCH: match,
+      },
+      encoding: "utf8",
+      timeout: 8000,
+    });
+    assert.equal(result.status, 1, result.stderr);
+    const failure = JSON.parse(result.stdout);
+    assert.equal(failure.code, "start");
+    const name = (await readFile(join(dir, "name"), "utf8")).trim();
+    if (match === "no") assert(failure.nextStep.includes(name));
+    assert.equal(await readFile(join(dir, "removed"), "utf8"), "rm --force " + id + "\n");
+  }
 });

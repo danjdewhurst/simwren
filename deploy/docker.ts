@@ -28,6 +28,8 @@ export function createArgs(options: Deployment, image: string, name: string, cid
     cidFile,
     "--label",
     "org.simwren.private-host=1",
+    "--label",
+    "org.simwren.candidate=" + name,
     "--init",
     "--read-only",
     "--cap-drop=ALL",
@@ -62,7 +64,8 @@ async function localEngine(signal: AbortSignal) {
           })
         ).stdout.trim();
   if (!endpoint.startsWith("unix:///") || process.env.BUILDX_BUILDER) throw new Error();
-  const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint };
+  // The example context depends on Dockerfile-specific ignore rules.
+  const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint, DOCKER_BUILDKIT: "1" };
   delete env.DOCKER_CONTEXT;
   return async (args: string[], timeout = 15_000, signal?: AbortSignal) => {
     const { stdout } = await execute("docker", args, {
@@ -134,6 +137,7 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
   let nextStep =
     "Use a local Docker engine with a Unix socket. Check docker context inspect and docker info.";
   let docker: Docker | undefined;
+  let candidateImage: string | undefined;
   try {
     docker = await localEngine(signal);
     await docker(["info", "--format", "{{.ServerVersion}}"], 15_000, signal);
@@ -158,8 +162,10 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
     stage = "start";
     nextStep = "Check Docker resource limits and choose an unused port or --port 0.";
     signal.throwIfAborted();
-    // Let creation finish so the ID of our own candidate is available even on cancellation.
-    const container = await docker(createArgs(options, image, name, cidFile));
+    // Keep the pinned engine but omit the operator's default proxy credentials.
+    // Let creation finish even on cancellation so we can remove our own candidate.
+    candidateImage = image;
+    const container = await docker(["--config", temp, ...createArgs(options, image, name, cidFile)]);
     if (!containerId.test(container)) throw new Error();
     await docker(["start", container], 30_000, signal);
     stage = "health";
@@ -181,12 +187,27 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
       name,
     };
   } catch {
-    const id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
-    if (docker && containerId.test(id)) {
+    if (docker && candidateImage) {
+      let id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
       try {
+        if (!containerId.test(id)) {
+          // The daemon can finish creation after the CLI loses its response.
+          const record = await docker([
+            "container",
+            "inspect",
+            "--format",
+            '{{.Id}} {{.Image}} {{index .Config.Labels "org.simwren.candidate"}}',
+            name,
+          ]);
+          const [found, image, label] = record.split(" ");
+          if (!found || !containerId.test(found) || image !== candidateImage || label !== name)
+            throw new Error();
+          id = found;
+        }
         await docker(["rm", "--force", id]);
       } catch {
-        nextStep += " Check the failed candidate with docker inspect " + id + ".";
+        nextStep +=
+          " Check for a failed candidate with docker inspect " + (containerId.test(id) ? id : name) + ".";
       }
     }
     return {

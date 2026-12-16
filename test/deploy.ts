@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
@@ -10,6 +11,8 @@ import type { View } from "../examples/tide-call/game.ts";
 import { peer } from "./room-peer.ts";
 
 const execute = promisify(execFile);
+const proxy = { headers: { Host: "game.invalid:7443" }, origin: "https://game.invalid:7443" };
+const tideSettings = ["--max-rooms", "2", "--origin", proxy.origin];
 const candidates = new Set<string>();
 async function docker(...args: string[]) {
   return (await execute("docker", args, { timeout: 30_000 })).stdout.trim();
@@ -39,13 +42,33 @@ async function deploy(game: "seed-dash" | "tide-call" | "project", ...options: s
   );
   const base = "http://127.0.0.1:" + result.port;
   const signal = AbortSignal.timeout(5000);
-  const page = await fetch(base + "/", { signal });
+  const headers = result.origin ? proxy.headers : {};
+  async function request(path: string) {
+    return new Promise<{ status?: number; body: string }>((resolve, reject) => {
+      get(base + path, { headers, signal }, response => {
+        let body = "";
+        response.setEncoding("utf8");
+        response.on("data", chunk => {
+          body += chunk;
+        });
+        response.on("error", reject);
+        response.on("end", () => resolve({ status: response.statusCode, body }));
+      }).on("error", reject);
+    });
+  }
+  if (game === "tide-call") {
+    assert.equal(result.origin, proxy.origin);
+    assert.equal(result.maxRooms, 2);
+    assert.equal((await fetch(base + "/", { signal })).status, 403);
+  }
+  const page = await request("/");
+  assert.equal(page.status, 200);
   assert.match(
-    await page.text(),
+    page.body,
     game === "project" ? /Last Light/ : game === "seed-dash" ? /Seed Dash/ : /Tide Call/,
   );
   for (const path of ["/.env", "/package.json", "/dist/deploy/serve.js", "/.simwren/traces/match.json"]) {
-    assert.equal((await fetch(base + path, { signal })).status, 404);
+    assert.equal((await request(path)).status, 404);
   }
   return {
     image: String(result.image),
@@ -74,16 +97,18 @@ async function host(container: string, action?: string, projectGame = false) {
   return result;
 }
 
-async function pair<T>(url: string) {
-  const a = peer<T>(url, { type: "create" });
+async function pair<T>(url: string, options?: typeof proxy) {
+  const a = peer<T>(url, { type: "create" }, options);
   await a.until(f => f.phase === "waiting");
   const invite = a.seat.invite;
   assert(invite);
-  const b = peer<T>(url, { type: "join", invite });
+  const b = peer<T>(url, { type: "join", invite }, options);
   await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
   return { a, b, invite };
 }
 
+// Include owner-only output in both Docker targets.
+process.umask(0o077);
 const root = await mkdtemp(join(tmpdir(), "simwren deployment "));
 const project = join(root, "standalone");
 
@@ -157,11 +182,11 @@ async function checkProject() {
 }
 
 try {
-  const tide = await deploy("tide-call", "--max-rooms", "2");
-  const { a, b, invite } = await pair<View>(tide.url);
+  const tide = await deploy("tide-call", ...tideSettings);
+  const { a, b, invite } = await pair<View>(tide.url, proxy);
   assert.equal((await host(tide.container)).draining, false);
   assert.equal((await host(tide.container, "drain")).draining, true);
-  assert.equal(await peer(tide.url, { type: "create" }).closed, 4011);
+  assert.equal(await peer(tide.url, { type: "create" }, proxy).closed, 4011);
   const left = a.frame.state.actions[0];
   assert(left);
   a.send(left);
@@ -169,7 +194,7 @@ try {
   a.socket.terminate();
   await b.until(f => f.phase === "paused");
   assert.equal((await host(tide.container)).paused, 1);
-  const back = peer<View>(tide.url, { type: "resume", token: a.seat.token });
+  const back = peer<View>(tide.url, { type: "resume", token: a.seat.token }, proxy);
   const after = await back.until(f => f.phase === "playing");
   assert.equal(after.state.pending, left.card);
   assert.equal(after.state.dealId, left.dealId);
@@ -202,11 +227,20 @@ try {
     assert(!logs.includes(secret));
   assert(logs.includes('"type":"resumed"') && logs.includes('"type":"stopped"'));
   // Restore the known image on the old port. Previous seats must be invalid.
-  const rollback = await deploy("tide-call", "--image", tide.image, "--port", String(tide.port));
+  const rollback = await deploy(
+    "tide-call",
+    ...tideSettings,
+    "--image",
+    tide.image,
+    "--port",
+    String(tide.port),
+  );
   assert.equal(rollback.image, tide.image);
   assert.equal((await host(rollback.container)).draining, false);
-  assert.equal(await peer(rollback.url, { type: "resume", token: back.seat.token }).closed, 4003);
-  const fresh = await pair<View>(rollback.url);
+  assert.equal(await peer(rollback.url, { type: "resume", token: back.seat.token }, proxy).closed, 4003);
+  const fresh = await pair<View>(rollback.url, proxy);
+  await pair(rollback.url, proxy);
+  assert.equal(await peer(rollback.url, { type: "create" }, proxy).closed, 4010);
   assert.notEqual(fresh.a.frame.state.dealId, left.dealId);
   players.b.send({ x: 0, y: 0 });
   await players.a.until(f => f.state.birds[1]?.target.x === 0);

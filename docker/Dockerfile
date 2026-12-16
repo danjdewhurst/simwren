@@ -11,16 +11,16 @@ HEALTHCHECK --interval=15s --timeout=4s --start-period=10s --start-interval=1s -
 FROM runtime AS project
 LABEL org.simwren.private-host="project-v1"
 ENV SIMWREN_GAME=project
-COPY app/ ./
+COPY --chown=node:node app/ ./
 CMD ["node", "dist/deploy/project.js"]
 
 # Build the trusted checkout first. Dockerfile.dockerignore selects the runtime files.
 FROM runtime AS examples
 LABEL org.simwren.private-host="examples-v1"
-COPY LICENSE package.json ./
-COPY node_modules/ws/ node_modules/ws/
-COPY dist/ dist/
-COPY examples/ examples/
-COPY docs/assets/simwren.svg docs/assets/simwren.svg
-COPY deploy/health.json deploy/health.json
+COPY --chown=node:node LICENSE package.json ./
+COPY --chown=node:node node_modules/ws/ node_modules/ws/
+COPY --chown=node:node dist/ dist/
+COPY --chown=node:node examples/ examples/
+COPY --chown=node:node docs/assets/simwren.svg docs/assets/simwren.svg
+COPY --chown=node:node deploy/health.json deploy/health.json
 CMD ["node", "dist/deploy/serve.js"]
