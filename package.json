@@ -69,6 +69,10 @@
       "types": "./dist/src/client/assets.d.ts",
       "import": "./dist/src/client/assets.js"
     },
+    "./audio": {
+      "types": "./dist/src/client/audio.d.ts",
+      "import": "./dist/src/client/audio.js"
+    },
     "./project": {
       "types": "./dist/src/project.d.ts",
       "import": "./dist/src/project.js"
@@ -138,6 +142,8 @@
     "dist/src/client/ui.d.ts",
     "dist/src/client/assets.js",
     "dist/src/client/assets.d.ts",
+    "dist/src/client/audio.js",
+    "dist/src/client/audio.d.ts",
     "dist/src/testing/index.js",
     "dist/src/testing/index.d.ts",
     "dist/src/testing/replay.js",

@@ -11,6 +11,7 @@ import {
   type Sheet,
 } from "simwren/ui";
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
+import { createAudio, type AudioChannel, type GameAudio } from "simwren/audio";
 import { connect } from "simwren/client";
 import { enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
@@ -67,6 +68,11 @@ const loaders: (keyof Assets)[] = ["image", "sheet", "font", "audio", "release"]
 const frame: ReturnType<SpriteSheet["frame"]> = { x: 0, y: 0, width: 1, height: 1 };
 assert.equal(typeof openAssets, "function");
 assert.equal(loaders.length + frame.width, 6);
+// The audio player plays clips from the asset loader in the browser. It also imports in Node.
+const channels: AudioChannel[] = ["music", "effects"];
+const controls: (keyof GameAudio)[] = ["unlock", "music", "effect", "setVolume", "mute", "close"];
+assert.equal(typeof createAudio, "function");
+assert.equal(channels.length + controls.length, 8);
 const privateHost = createRoomHost(game, roomClientFiles());
 assert.deepEqual(privateHost.rooms.list(), []);
 privateHost.rooms.stop();

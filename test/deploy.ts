@@ -187,6 +187,10 @@ async function checkProject() {
   for (const path of ["/assets/hero", "/assets/undeclared", "/assets/wren.png", "/assets.json"]) {
     assert.equal((await fetch(base + path)).status, 404, path);
   }
+  // The image serves the optional audio player beside the asset loader.
+  const player = await fetch(base + "/simwren-audio.js");
+  assert.equal(player.status, 200);
+  assert.equal(await player.text(), await readFile("dist/src/client/audio.js", "utf8"));
   if (process.env.CHROME_PATH) {
     const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
     try {

@@ -12,6 +12,7 @@ import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser
 import { assetGame } from "./asset-browser.ts";
 import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
 import { burrowSprites } from "./sprite-browser.ts";
+import { audioGame } from "./audio-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -640,6 +641,8 @@ try {
   console.log("Last Light and private screenshot checks passed.");
   await assetGame(browser);
   console.log("Declared assets passed through dev and private rooms.");
+  await audioGame(process.env.CHROME_PATH);
+  console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await burrowSprites(browser);
