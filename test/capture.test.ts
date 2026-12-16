@@ -63,6 +63,7 @@ async function setup(t: TestContext, rules = game) {
   assert(address && typeof address === "object");
   return {
     directory,
+    sockets,
     stop,
     connect: (origin?: string) => new WebSocket(`ws://127.0.0.1:${address.port}/play`, { origin }),
     tick(...clients: WebSocket[]) {
@@ -353,7 +354,7 @@ test("a room can wait for all assigned players without accepting commands or rec
 }, async t => {
   const rules = { ...game, requireFullRoom: true };
   const accepts = t.mock.method(rules, "accepts");
-  const { connect, tick, directory } = await setup(t, rules);
+  const { connect, tick, directory, sockets } = await setup(t, rules);
   const a = connect();
   const waiting = await snapshot(a);
   assert.deepEqual(waiting.connected, [true, false]);
@@ -375,7 +376,20 @@ test("a room can wait for all assigned players without accepting commands or rec
   const [left, right] = await tick(a, b);
   assert.deepEqual(left?.state, right?.state);
   assert.equal(left?.state.birds[0]?.x, 2);
-  b.close();
+  // Delay the peer's response to the close handshake past a room tick.
+  const [, peer] = sockets.clients;
+  assert(peer);
+  b.pause();
+  peer.close();
+  assert.equal(peer.readyState, WebSocket.CLOSING);
+  const calls = accepts.mock.callCount();
+  a.send('{"x":7,"y":4}');
+  await flush(a);
+  assert.equal(accepts.mock.callCount(), calls);
+  const [paused] = await tick(a);
+  assert.deepEqual(paused?.state, left?.state);
+  assert.deepEqual(paused?.connected, [true, false]);
+  b.resume();
   assert.deepEqual(await snapshot(a), waiting);
   assert.deepEqual(await tick(a), [waiting]);
   const replacement = connect();

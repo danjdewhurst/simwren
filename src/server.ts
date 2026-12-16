@@ -23,12 +23,13 @@ export function attachRoom<State, Input, View = State>(
   let state = game.initial();
   let capture: RoomCapture<State, Input> | undefined;
 
+  const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
   function waiting() {
-    return game.requireFullRoom && players.some(player => player?.readyState !== WebSocket.OPEN);
+    return game.requireFullRoom && !players.every(isOpen);
   }
 
   function publish() {
-    const connected = players.map(Boolean);
+    const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
       const snapshot: Snapshot<State | View> = { slot, connected, state: playerView(game, state, slot) };
