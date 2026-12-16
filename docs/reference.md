@@ -22,6 +22,8 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 ## Use the local SDK
 
+The SDK archive includes this reference, the agent guide and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
+
 Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
 
 ```sh
