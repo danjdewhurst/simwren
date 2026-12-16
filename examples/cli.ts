@@ -1,3 +1,4 @@
+import { verifyCommand } from "../src/cli/verify.ts";
 import { deployCommand, hostCommand } from "../deploy/cli.ts";
 import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
@@ -60,4 +61,5 @@ await runCli(process.argv.slice(2), [
   rooms,
   deployCommand("examples"),
   hostCommand,
+  verifyCommand,
 ]);

@@ -72,14 +72,16 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `heartbeatMs` | 15000 | Ping interval. The host drops a peer that owes a pong at the next check. |
 | `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. Errors deny access. |
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
+| `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |
 | `capture(initial, roomId)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. |
 
-Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The private host supports 1–64 player slots. It always requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
+Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The private host supports 1–64 player slots. It always requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
 
 - `rooms.capacity` gives the total player slots across all allowed rooms, including rooms the host has yet to create.
 - `rooms.list()` returns copies of `{ roomId, phase, tick, connected }` for diagnosis. No game state, invites or credentials appear in this list.
 - `rooms.close(roomId)` ends that match and returns whether it existed.
 - `rooms.setDraining(true)` pauses new room creation. Existing guests and returning players can still join. Read `rooms.draining` or pass `false` to accept new rooms again. See [host updates](deploy.md#update-or-roll-back).
+- `rooms.verify()` reserves one two-seat room for a [guided playtest](deploy.md#verify-a-game-on-two-devices). It needs `verifyScore(before, after, slot)` in the room options. On success it returns `{ ok: true, invite, progress, close }`. Both players join with that invite. Read `progress()` for per-slot flags and the optional close code. The caller must call `close()` after the check. Verification rooms skip capture. On refusal it returns `{ ok: false, code }` with `unsupported`, `draining` or `full`.
 - `rooms.stop()` ends all matches, clears timers and refuses new seats. The owner must also close `sockets` and `server`. The CLI handles shutdown automatically.
 
 ### Custom clients
@@ -138,6 +140,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 | 4009 | `occupied` | The seat still has a socket |
 | 4010 | `busy` | Host at capacity or stopped |
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
+| 4012 | `verification` | The operator ended the verification room. Check the CLI report for the result. |
 | 1008, 1009, 1011, 4002, 4008 | `invalid` | Policy, payload, game, snapshot or admission failure |
 | Other | `disconnected` | Transport loss or server shutdown |
 

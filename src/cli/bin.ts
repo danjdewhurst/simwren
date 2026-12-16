@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { verifyCommand } from "./verify.ts";
 import { deployCommand, hostCommand } from "../../deploy/cli.ts";
 import console, { Console } from "node:console";
 import { syncBuiltinESMExports } from "node:module";
@@ -12,6 +13,6 @@ Object.assign(console, new Console(process.stderr));
 syncBuiltinESMExports();
 await runCli(
   process.argv.slice(2),
-  [createCommand, ...projectCommands(), screenshot, deployCommand("project"), hostCommand],
+  [createCommand, ...projectCommands(), screenshot, deployCommand("project"), hostCommand, verifyCommand],
   "simwren",
 );

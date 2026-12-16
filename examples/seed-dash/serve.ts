@@ -24,7 +24,12 @@ export function createSeedDashRooms(options: RoomOptions<Field, Point> = {}, ext
   return createRoomHost(
     game,
     { ...files, ...extra, ...roomClientFiles("/src/client/connection.js") },
-    { capture: capture(), ...options },
+    {
+      capture: capture(),
+      verifyScore: (before, after, slot) =>
+        (after.birds[slot]?.score ?? 0) > (before.birds[slot]?.score ?? 0),
+      ...options,
+    },
   );
 }
 

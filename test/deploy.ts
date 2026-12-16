@@ -1,4 +1,5 @@
 // Optional Docker acceptance test. Run from a trusted checkout with a local engine.
+import { verifyDeployment } from "./verify-deploy.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -246,6 +247,8 @@ try {
   assert.notEqual(fresh.a.frame.state.dealId, left.dealId);
   players.b.send({ x: 0, y: 0 });
   await players.a.until(f => f.state.birds[1]?.target.x === 0);
+  await verifyDeployment(root, dash);
+  assert.equal((await host(dash.container)).playing, 1);
   await checkProject();
   console.log(
     "Both examples, a standalone game, seat recovery, admission control, failed updates, shutdown and rollback passed.",

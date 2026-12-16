@@ -10,6 +10,7 @@
     "dev": "simwren dev",
     "rooms": "simwren rooms",
     "deploy": "simwren deploy",
+    "verify": "simwren verify",
     "check": "simwren check --json",
     "playtest": "simwren playtest --json"
   },

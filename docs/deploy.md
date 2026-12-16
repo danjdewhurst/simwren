@@ -70,6 +70,63 @@ npm run --silent simwren -- deploy --game seed-dash --image "$IMAGE" --port 0 --
 
 Use `npm run test:deploy` for the [automated Docker check](../test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
 
+## Verify a game on two devices
+
+Use a container from this version of `deploy`. For two devices, set its HTTPS origin and configure the [private proxy](#private-proxy-configuration) first. The CLI and both players need access to that route. Without an origin the command offers a local rehearsal in two browser tabs on the Docker host. It never publishes a new port.
+
+Run the check on the Docker host. Use the full container ID from the deployment result.
+
+```sh
+npm run --silent simwren -- verify "$CONTAINER" --json
+```
+
+In a standalone project use `./node_modules/.bin/simwren verify "$CONTAINER" --json`. The command checks the local Docker label, health and port, then reserves one room. It checks the configured route for the health response, page, client script and a WebSocket ping on `/play`. Other matches continue. A full host or a host that has paused new rooms cannot start a check.
+
+1. Scan the QR code or open the game address in a fresh tab on each device. The QR code contains only the game address. Use **Join room** on both devices with the separate 12-character code. The default invitation lasts five minutes.
+2. Make a legal move and score on each device. In Seed Dash collect a seed with each bird. In Tide Call win a round with each hand. If a player wins all five rounds, start another check. In Last Light use a rematch in the same room so each player wins once.
+3. After both players join, reload each original tab once. Wait for the first seat to return before the second reload. Check the scores, controls and private information on each screen. In Tide Call, try a reload with a locked card.
+4. Leave the room open. Once both seats pass and both players are connected, the CLI closes its room and prints the report. Ctrl+C cancels the check. If the CLI disappears, the host releases its test room after 20 seconds without contact.
+
+The default play time is 600 seconds. Use `--timeout SECONDS` for 1–1800 seconds after the invitation appears. The ordinary invitation and seat deadlines still apply. Only one verification can run per container.
+
+### Private invitation and report
+
+A terminal shows the QR code and room code on standard error. Keep that terminal private. Use `--invite-file /private/directory/test.html` for a new HTML card with owner-only permissions. Open the card locally and remove it after the test. The command refuses to overwrite an existing file. With redirected standard error and no file option, it prints the path of a temporary card and removes the card at exit. Keep the card outside the game assets and source tree.
+
+With `--json`, standard output contains one final object. Progress goes to standard error. A successful report looks like this.
+
+```json
+{
+  "ok": true,
+  "route": "https",
+  "checks": {
+    "host": true,
+    "network": true,
+    "players": [
+      { "joined": true, "moved": true, "scored": true, "resumed": true, "connected": true },
+      { "joined": true, "moved": true, "scored": true, "resumed": true, "connected": true }
+    ]
+  }
+}
+```
+
+The host records a move when a step consumes an accepted command. It records a score from the game rules and a resume from a confirmed seat recovery after the roster filled. The array follows slot order. The report verifies two server seats. It cannot identify physical devices or confirm what players saw. `route` describes the selected address (`local` or `https`). A local pass covers only the rehearsal.
+
+Exit 0 means success. Exit 2 means invalid usage. Exit 1 includes `code`, `reason`, `nextStep` and the checks available so far. For `host`, `network` or `control`, check Docker, the proxy and the image version. A network failure identifies the failed `path` and a specific next step. For `full`, `draining` or `busy`, wait for capacity. For `unsupported` or `game`, check the score predicate. For `invite`, use an unused file path. For `expired`, `ended`, `timeout` or `cancelled`, start a fresh run. For `cleanup`, check host status after the control lease expires.
+
+### Score checks for a custom game
+
+The examples and new starters include a score predicate. To support verification in an existing two-player project, supply `verifyScore` in the live room factory. This example counts a newly declared winner.
+
+```ts
+createRoomHost: (files, options) => createRoomHost(live, files, {
+  ...options,
+  verifyScore: (before, after, slot) => before.winner === null && after.winner === slot,
+})
+```
+
+Use a pure synchronous predicate. It receives the authoritative states before and after each step and the zero-based slot. Return true only for a new point or win. The verifier remembers each player's first score across rematches in that room. Other rooms never call this predicate.
+
 ## Private proxy configuration
 
 Keep the container's port on loopback. Run a trusted TLS reverse proxy on the same host and restrict access to your players. Choose a separate origin for each live game. Start the container with the exact external origin.

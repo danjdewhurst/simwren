@@ -48,3 +48,5 @@ For an initial player image, install `playwright-core` in the game, set `CHROME_
 ## Deploy a verified game
 
 Use `./node_modules/.bin/simwren deploy --port 0 --json` for a trusted standalone game on a local Linux Docker engine. Keep the readiness result and full image ID. Test a two-player turn and a reload, then choose which container should serve players. The [deployment guide](deploy.md#deploy-a-standalone-game) lists the four supported game files, access controls and rollback procedure. A restart loses active matches.
+
+Run `./node_modules/.bin/simwren verify "$CONTAINER" --json` on the deployment host with the full container ID. For two devices, configure a private HTTPS route first. Keep the invitation private. See [the guided test](deploy.md#verify-a-game-on-two-devices) for success criteria and the live `verifyScore` hook.

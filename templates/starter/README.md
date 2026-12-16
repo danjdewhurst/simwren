@@ -26,4 +26,6 @@ Use `npm run --silent dev -- --port 0 --json` to choose a free port and print on
 
 For a local container, use `npm run --silent deploy -- --port 0 --json` with a local Linux Docker engine. The project supplies the page and the compiled client, game and project modules. Additional project files and dependencies stay outside the image. Keep the options parameter in `createRoomHost` so the host can enforce its access policy. Save the printed container and image IDs. See the installed SDK's `docs/deploy.md` for health checks, shutdown and rollback.
 
+Run `npm run --silent verify -- "$CONTAINER" --json` with the full deployed container ID. Both players enter the same private code via **Join room**. Win once each in the same room and reload both tabs in turn. If you change how players score, update `verifyScore` in `simwren.ts`. See the deployment guide for HTTPS access from a second device.
+
 For an optional screenshot, run `npm install --save-dev playwright-core`. Set `CHROME_PATH` to your local Chrome or Chromium executable. Use `./node_modules/.bin/simwren screenshot first.png --width 390 --height 844 --json` to save a new private image from a fresh one-player room. Do not publish private state.

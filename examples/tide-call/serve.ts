@@ -30,7 +30,10 @@ export function createTideCallRooms(options: RoomOptions<Deal, Choice> = {}, ext
   return createRoomHost(
     game,
     { ...files, ...extra, ...roomClientFiles("/src/client/connection.js") },
-    options,
+    {
+      verifyScore: (before, after, slot) => (after.scores[slot] ?? 0) > (before.scores[slot] ?? 0),
+      ...options,
+    },
   );
 }
 

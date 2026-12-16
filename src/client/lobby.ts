@@ -212,6 +212,7 @@ const messages: Record<RoomClose, string> = {
   occupied: "Your seat is open in another tab.",
   busy: "The host is full. Try again in a moment.",
   draining: "New rooms are on hold. Use an existing invite or try again later.",
+  verification: "The playtest has ended. Check the verification report.",
   invalid: "The host could not run this match. Check the game and SDK versions.",
   disconnected: "Could not reach the host. Try again.",
 };

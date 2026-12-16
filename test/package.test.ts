@@ -52,7 +52,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
     if (file.startsWith("dist/deploy/")) {
       assert.match(
         file,
-        /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project)\.(js|d\.ts)$/,
+        /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project|verify)\.(js|d\.ts)$/,
       );
     } else if (file.startsWith("templates/starter/responsive/")) {
       assert.match(file, /^templates\/starter\/responsive\/(index\.html|client\.ts)$/);
@@ -113,6 +113,8 @@ function verifyCommands(directory: string) {
     if (status !== 0) assert(result.nextStep && child.stderr.includes(result.nextStep));
     return result;
   };
+  assert.match(run(["verify", "--help"]).help, /--invite-file/);
+  assert.equal(run(["verify", "short"], 2).code, "usage");
   assert.match(run(["deploy", "--help"]).help, /--image/);
   assert.match(run(["host", "--help"]).help, /--action/);
   assert.equal(run(["host", "short"], 2).code, "usage");

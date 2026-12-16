@@ -1,0 +1,321 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import test, { type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { control, startControl, type VerifyAction } from "../deploy/control.ts";
+import { health } from "../deploy/runtime.ts";
+import { verifyPlayers } from "../deploy/verify.ts";
+import { createTideCallRooms } from "../examples/tide-call/serve.ts";
+import type { View } from "../examples/tide-call/game.ts";
+import { createSeedDashRooms } from "../examples/seed-dash/serve.ts";
+import { game, type Field } from "../examples/seed-dash/game.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { listenHost } from "../src/server/listen.ts";
+import { peer } from "./room-peer.ts";
+
+const bounded = { timeout: 10000 };
+async function serve(t: TestContext, host = createSeedDashRooms({}, health)) {
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(close);
+  return { port, url: "ws://127.0.0.1:" + port + "/play", rooms: host.rooms };
+}
+
+test(
+  "only two-player hosts with a score predicate can start a check within admission limits",
+  bounded,
+  async t => {
+    for (const host of [
+      createRoomHost(game, {}),
+      createRoomHost({ ...game, slots: 1 }, {}, { verifyScore: () => true }),
+    ]) {
+      const { rooms } = await serve(t, host);
+      assert.deepEqual(rooms.verify(), { ok: false, code: "unsupported" });
+      assert.deepEqual(rooms.list(), []);
+    }
+    const { rooms, url } = await serve(t, createSeedDashRooms({ maxRooms: 1 }));
+    rooms.setDraining(true);
+    assert.deepEqual(rooms.verify(), { ok: false, code: "draining" });
+    rooms.setDraining(false);
+    const run = rooms.verify();
+    assert(run.ok);
+    assert.deepEqual(rooms.verify(), { ok: false, code: "full" });
+    assert.equal(await peer(url, { type: "create" }).closed, 4010);
+    run.close();
+    assert.deepEqual(rooms.list(), []);
+  },
+);
+
+test(
+  "the host isolates verification evidence and ignores invalid moves and early reconnects",
+  bounded,
+  async t => {
+    const events = new EventTarget();
+    const { rooms, url } = await serve(
+      t,
+      createSeedDashRooms({
+        onEvent(event) {
+          if (event.type === "disconnected") events.dispatchEvent(new Event("disconnect"));
+        },
+      }),
+    );
+    const regular = peer(url, { type: "create" });
+    await regular.until(f => f.phase === "waiting");
+    const run = rooms.verify();
+    assert(run.ok);
+    const join = { type: "join", invite: run.invite } as const;
+    const dropped = new WebSocket(url);
+    await once(dropped, "open");
+    const offer = once(dropped, "message");
+    dropped.send(JSON.stringify(join));
+    await offer;
+    const lost = once(dropped, "close");
+    dropped.close();
+    await lost;
+    const a = peer<Field>(url, join);
+    await a.until(f => f.phase === "waiting");
+    assert.equal(a.frame.slot, 0);
+    const paused = once(events, "disconnect", { signal: t.signal });
+    a.socket.terminate();
+    await a.closed;
+    await paused;
+    const back = peer<Field>(url, { type: "resume", token: a.seat.token });
+    await back.until(f => f.phase === "waiting");
+    const b = peer<Field>(url, join);
+    await b.until(f => f.phase === "playing");
+    assert.equal(await peer(url, join).closed, 4001);
+    const empty = { joined: true, moved: false, scored: false, resumed: false, connected: true };
+    back.send({ x: -1, y: 0 });
+    b.send({ x: 6, y: 4 }, 0);
+    await b.until(f => f.tick >= 1);
+    assert.deepEqual(run.progress().players, [empty, empty]);
+    back.send({ x: 6, y: 4 });
+    await b.until(f => f.state.birds[0]?.score === 1);
+    assert.deepEqual(run.progress().players, [{ ...empty, moved: true, scored: true }, empty]);
+    b.socket.terminate();
+    await back.until(f => f.phase === "paused");
+    assert.equal(run.progress().players[1]?.connected, false);
+    const resumed = peer<Field>(url, { type: "resume", token: b.seat.token });
+    await resumed.until(f => f.phase === "playing");
+    assert.equal(run.progress().players[1]?.resumed, true);
+    assert.equal(run.progress().players[0]?.resumed, false);
+    assert(!JSON.stringify(rooms.list()).includes(run.invite));
+    run.close();
+    assert.equal(await resumed.closed, 4012);
+    assert.equal(rooms.list().length, 1);
+    assert.equal(rooms.list()[0]?.roomId, regular.seat.roomId);
+  },
+);
+
+test("a score hook failure ends only its verification match", bounded, async t => {
+  const { rooms, url } = await serve(
+    t,
+    createSeedDashRooms({
+      verifyScore() {
+        throw Error("private state");
+      },
+    }),
+  );
+  const run = rooms.verify();
+  assert(run.ok);
+  const join = { type: "join", invite: run.invite } as const;
+  const pair = [peer(url, join), peer(url, join)];
+  assert.deepEqual(await Promise.all(pair.map(p => p.closed)), [1011, 1011]);
+  assert.equal(run.progress().closeCode, 1011);
+  const normal = peer(url, { type: "create" });
+  await normal.until(f => f.phase === "waiting");
+  const invite = normal.seat.invite;
+  assert(invite);
+  await peer(url, { type: "join", invite }).until(f => f.tick > 0);
+});
+
+test("the private control channel isolates operators and expires an abandoned run", {
+  ...bounded,
+  skip: process.platform !== "linux",
+}, async t => {
+  const { rooms } = await serve(t);
+  const path = "\0verify-" + randomUUID();
+  const stop = await startControl(rooms, () => {}, path, "https://game.invalid");
+  t.after(stop);
+  const run = (action: VerifyAction, id = "a") => control(action, path, id.repeat(32)).then(JSON.parse);
+  await assert.rejects(control("verify-start", path));
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const first = await run("verify-start");
+  assert.equal(first.origin, "https://game.invalid");
+  assert.match(first.invite, /^[A-HJ-NP-Z2-9]{12}$/);
+  assert.deepEqual(await run("verify-start", "b"), { code: "busy" });
+  for (const action of ["verify-read", "verify-stop"] as const)
+    assert.deepEqual(await run(action, "b"), { code: "missing" });
+  assert(!JSON.stringify(await run("verify-read")).includes(first.invite));
+  t.mock.timers.tick(20001);
+  assert.equal(rooms.list().length, 0);
+  assert.deepEqual(await run("verify-read"), { code: "missing" });
+  const second = await run("verify-start", "b");
+  assert.notEqual(first.invite, second.invite);
+  assert.deepEqual(await run("verify-stop", "b"), { stopped: true });
+  assert.deepEqual(rooms.list(), []);
+});
+
+test(
+  "the verifier reports missing steps and cleans up on timeout, cancellation or bad control data",
+  bounded,
+  async t => {
+    const { port } = await serve(t);
+    const completed = {
+      joined: true,
+      moved: true,
+      scored: true,
+      resumed: true,
+      connected: true,
+      token: "secret",
+    };
+    const invite = "ABCD2345EFGH";
+    for (const mode of [
+      "ok",
+      "timeout",
+      "cancelled",
+      "expired",
+      "ended",
+      "game",
+      "control",
+      "cleanup",
+      "invite",
+    ]) {
+      const abort = new AbortController();
+      const updates: string[] = [];
+      const actions: VerifyAction[] = [];
+      const result = await verifyPlayers(
+        async () => ({
+          port,
+          async request(action) {
+            actions.push(action);
+            if (action === "verify-start") return { invite };
+            if (action === "verify-stop") return { stopped: mode !== "cleanup" };
+            if (mode === "control") return { players: [completed, { ...completed, moved: "secret" }] };
+            const closeCode =
+              mode === "expired" ? 4003 : mode === "ended" ? 4004 : mode === "game" ? 1011 : undefined;
+            return { closeCode, players: [completed, { ...completed, resumed: mode !== "timeout" }] };
+          },
+        }),
+        150,
+        abort.signal,
+        async (url, code) => {
+          assert.equal(code, invite);
+          assert.equal(url, "http://127.0.0.1:" + port + "/");
+          if (mode === "invite") throw Error("secret");
+          if (mode === "cancelled") abort.abort();
+        },
+        message => updates.push(message),
+      );
+      assert.equal(result.ok ? "ok" : result.code, mode);
+      if (!result.ok) assert(result.reason && result.nextStep);
+      if (mode === "timeout") assert.match(updates.join(" "), /Reload/);
+      assert.equal(actions.at(-1), "verify-stop");
+      assert.doesNotMatch(JSON.stringify([result, updates]), /secret|ABCD2345EFGH/);
+    }
+  },
+);
+
+test("host and network failures cannot publish an invitation", bounded, async t => {
+  const show = async () => assert.fail("unexpected invitation");
+  const signal = t.signal;
+  const error = await verifyPlayers(
+    async () => {
+      throw Error("secret");
+    },
+    1000,
+    signal,
+    show,
+    () => {},
+  );
+  assert(!error.ok && error.code === "host");
+  for (const path of ["/healthz", "/", "/client.js", "/play"]) {
+    const host = createSeedDashRooms({ allowRequest: req => req.url !== path }, health);
+    const { port } = await serve(t, host);
+    const actions: VerifyAction[] = [];
+    const result = await verifyPlayers(
+      async () => ({
+        port,
+        async request(action) {
+          actions.push(action);
+          return action === "verify-start" ? { invite: "ABCD2345EFGH" } : { stopped: true };
+        },
+      }),
+      1000,
+      signal,
+      show,
+      () => {},
+    );
+    assert(!result.ok && result.code === "network");
+    assert.equal(result.path, path);
+    assert.deepEqual(actions, ["verify-start", "verify-stop"]);
+  }
+});
+
+test("verify CLI separates help, usage and engine errors without echoing private arguments", bounded, () => {
+  const id = "a".repeat(64);
+  for (const [args, exit] of [
+    [["--help"], 0],
+    [[], 2],
+    [["secret"], 2],
+    [[id, "--timeout", "1801"], 2],
+    [[id, "--timeout", "0"], 2],
+    [[id, "--timeout", "1.5"], 2],
+    [[id, "--origin", "secret"], 2],
+    [[id], 1],
+  ] as const) {
+    const child = spawnSync(process.execPath, ["examples/cli.ts", "verify", ...args, "--json"], {
+      encoding: "utf8",
+      timeout: 4000,
+      env: { PATH: "", DOCKER_HOST: "tcp://example.invalid:2375" },
+    });
+    assert.equal(child.status, exit, child.stderr);
+    const message = JSON.parse(child.stdout);
+    if (exit === 0) assert.match(message.help, /--invite-file/);
+    else {
+      assert.equal(message.code, exit === 2 ? "usage" : "host");
+      assert(child.stderr.includes(message.nextStep));
+    }
+    assert(![child.stdout, child.stderr].join("").includes("secret"));
+  }
+});
+
+test(
+  "Tide Call counts a locked choice as a move and waits for the reveal to credit the winner",
+  bounded,
+  async t => {
+    const { rooms, url } = await serve(t, createTideCallRooms());
+    const run = rooms.verify();
+    assert(run.ok);
+    const join = { type: "join", invite: run.invite } as const;
+    const a = peer<View>(url, join);
+    await a.until(f => f.phase === "waiting");
+    const b = peer<View>(url, join);
+    await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
+    a.send(a.frame.state.actions[0]);
+    await a.until(f => f.state.pending !== null);
+    const first = run.progress();
+    assert.deepEqual(
+      first.players.map(p => p.moved),
+      [true, false],
+    );
+    assert.deepEqual(
+      first.players.map(p => p.scored),
+      [false, false],
+    );
+    b.send(b.frame.state.actions[0]);
+    const reveal = await b.until(f => f.state.last !== null);
+    const players = run.progress().players;
+    assert.deepEqual(
+      players.map(p => p.moved),
+      [true, true],
+    );
+    assert.deepEqual(
+      players.map(p => p.scored),
+      reveal.state.scores.map(n => n > 0),
+    );
+    assert(!JSON.stringify(players).includes(reveal.state.dealId));
+    run.close();
+  },
+);
