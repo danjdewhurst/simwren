@@ -78,6 +78,10 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   const cwd = join(root, "first game");
   command(["create", cwd]);
   const read = (file: string) => readFileSync(join(cwd, file), "utf8");
+  const ignores = read(".gitignore").split("\n");
+  assert(ignores.includes("/.screenshots/"));
+  assert(ignores.includes("/first.[pP][nN][gG]"));
+  assert(!ignores.includes("*.png"));
   const manifest = JSON.parse(read("package.json"));
   assert.equal(manifest.type, "module");
   assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));

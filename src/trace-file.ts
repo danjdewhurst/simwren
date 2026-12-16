@@ -8,6 +8,10 @@ export const maxTraceBytes = 16 * 1024 * 1024;
 export function publishTrace(destination: string, trace: Trace) {
   const data = JSON.stringify(trace) + "\n";
   if (Buffer.byteLength(data) > maxTraceBytes) throw new RangeError("Trace exceeds 16 MiB.");
+  publishPrivateFile(destination, data);
+}
+
+export function publishPrivateFile(destination: string, data: string | Uint8Array) {
   const directory = realpathSync.native(dirname(destination));
   const temporary = mkdtempSync(join(directory, ".capture-"));
   try {
@@ -18,7 +22,7 @@ export function publishTrace(destination: string, trace: Trace) {
     try {
       rmSync(temporary, { recursive: true, force: true });
     } catch {
-      console.error("Could not remove trace temporary data. Check .capture-* directories.");
+      console.error("Could not remove private temporary data. Check .capture-* directories.");
     }
   }
 }

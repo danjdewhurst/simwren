@@ -19,3 +19,5 @@ Use a new trace name each time. Keep traces private. Change the state, moves and
 Edit the controls and display in `client.ts` and the page and styles in `index.html`. Run `npm run dev` from this directory for a local match. Open the root page on port 3177 in two tabs. Each join or departure resets the match. Press Ctrl+C and restart after edits.
 
 Use `npm run --silent dev -- --port 0 --json` to choose a free port and print one JSON readiness line. Both `dev` and `check` compile the project and load its code with your permissions. Use trusted code only. Keep all browser code in `client.ts` and inline styles in `index.html`. The host serves only the page, the compiled client and the shared connection module.
+
+For an optional screenshot, run `npm install --save-dev playwright-core`. Set `CHROME_PATH` to your local Chrome or Chromium executable. Use `./node_modules/.bin/simwren screenshot first.png --width 390 --height 844 --json` to save a new private image from a fresh one-player room. Do not publish private state.

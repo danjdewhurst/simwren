@@ -275,40 +275,44 @@ test("the dev helper supports an explicit port and closes on bind failure", { ti
   t.after(() => restarted.close());
   assert.equal(restarted.port, host.port);
 });
-test("a stop during compilation also stops the local compiler", {
-  timeout: 10000,
-  skip: process.platform === "win32",
-}, async t => {
-  const { cwd, bin, file, write } = fixture(t);
-  rmSync(file("node_modules/typescript"));
-  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
-  write(
-    "node_modules/typescript/bin/tsc",
-    `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
-  );
-  const child = spawn(process.execPath, [bin, "dev", "--port=0", "--json"], { cwd });
-  const exited = once(child, "close", { signal: t.signal });
-  let pid: number | undefined;
-  try {
-    // Read the compiler PID from a marker written by our own fixture, since the CLI captures stderr.
-    while (!existsSync(file("compiler.pid"))) await setTimeout(20, undefined, { signal: t.signal });
-    pid = Number(readFileSync(file("compiler.pid"), "utf8"));
-    assert(Number.isInteger(pid) && pid > 1);
-    child.kill("SIGTERM");
-    await exited;
-    assert.throws(() => process.kill(pid as number, 0), { code: "ESRCH" });
-    pid = undefined;
-  } finally {
-    child.kill("SIGKILL");
-    if (pid && pid > 1) {
-      try {
-        process.kill(pid, "SIGKILL");
-      } catch {
-        /* already closed */
+for (const args of [
+  ["dev", "--port=0"],
+  ["screenshot", "cancel.png"],
+])
+  test("a stop during compilation also stops the local compiler for " + args[0], {
+    timeout: 10000,
+    skip: process.platform === "win32",
+  }, async t => {
+    const { cwd, bin, file, write } = fixture(t);
+    rmSync(file("node_modules/typescript"));
+    mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+    write(
+      "node_modules/typescript/bin/tsc",
+      `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
+    );
+    const child = spawn(process.execPath, [bin, ...args, "--json"], { cwd });
+    const exited = once(child, "close", { signal: t.signal });
+    let pid: number | undefined;
+    try {
+      // Read the compiler PID from a marker written by our own fixture, since the CLI captures stderr.
+      while (!existsSync(file("compiler.pid"))) await setTimeout(20, undefined, { signal: t.signal });
+      pid = Number(readFileSync(file("compiler.pid"), "utf8"));
+      assert(Number.isInteger(pid) && pid > 1);
+      child.kill("SIGTERM");
+      await exited;
+      assert.throws(() => process.kill(pid as number, 0), { code: "ESRCH" });
+      pid = undefined;
+    } finally {
+      child.kill("SIGKILL");
+      if (pid && pid > 1) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          /* already closed */
+        }
       }
     }
-  }
-});
+  });
 
 test("linked SDK copies share the local Host policy including HTTP default ports", async t => {
   const server = createServer();
@@ -323,4 +327,30 @@ test("linked SDK copies share the local Host policy including HTTP default ports
   assert(!acceptsHost(server, "127.0.0.1"));
   assert(!acceptsHost(server, "localhost"));
   assert(acceptsHost(server, "localhost:8080"));
+});
+
+test("screenshot checks the request before it loads any game and explains missing browser tools", t => {
+  const { run, write } = fixture(t);
+  const help = run(["screenshot", "--help"]).result.help;
+  assert.match(help, /--width/);
+  assert(run(["--help"]).result.help.includes(help));
+  for (const args of [
+    [],
+    ["bad.jpg"],
+    ["ok.png", "--width=239"],
+    ["ok.png", "--height=2561"],
+    ["ok.png", "--width=2e3"],
+    ["ok.png", "--url=http://example.invalid"],
+  ]) {
+    const { result, stderr } = run(["screenshot", ...args], 2);
+    assert.equal(result.code, "usage");
+    assert.doesNotMatch(stderr, /project loaded/);
+  }
+  // Force deterministic missing-browser errors even if the parent has a global Playwright install.
+  write("node_modules/playwright-core.js", "throw Error('unavailable');");
+  const { result } = run(["screenshot", "view.png"], 1);
+  assert.equal(result.code, "browser");
+  assert.match(result.nextStep, /CHROME_PATH/);
+  write("client.ts", "const x:string=1;");
+  assert.equal(run(["screenshot", "view.png"], 1).result.code, "build");
 });

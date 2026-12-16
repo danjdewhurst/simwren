@@ -1,0 +1,297 @@
+import { createServer } from "node:http";
+import { spawn, execFileSync } from "node:child_process";
+import { existsSync, writeFileSync, readFileSync, rmSync, statSync, mkdtempSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { pathToFileURL, fileURLToPath } from "node:url";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { type Browser, type Page, chromium } from "playwright-core";
+import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
+import { createTideCallHost } from "../examples/tide-call/serve.ts";
+
+type Host = ReturnType<typeof createTideCallHost>;
+
+async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => Promise<void>) {
+  const { server, sockets } = host;
+  const errors: string[] = [];
+  const pages: Page[] = [];
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening", { signal: AbortSignal.timeout(5000) });
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const url = `http://127.0.0.1:${address.port}/`;
+    async function player(width: number, height: number, touch: boolean) {
+      const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
+      pages.push(page);
+      page.setDefaultTimeout(5000);
+      page.on("pageerror", e => errors.push(e.message));
+      page.on("console", msg => {
+        if (msg.type() === "error") errors.push(msg.location().url + " " + msg.text());
+      });
+      const solo = page
+        .waitForEvent("websocket")
+        .then(peer => peer.waitForEvent("framereceived", { timeout: 5000 }));
+      await Promise.all([page.goto(url), solo]);
+      assert.equal(page.url(), url);
+      return page;
+    }
+    const a = await player(1280, 720, false);
+    const b = await player(390, 844, true);
+    await check(a, b);
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
+}
+
+async function seedDash(a: Page, b: Page) {
+  await a.getByText(/Two players/).waitFor();
+  await b.locator("#sky").filter({ hasText: "you" }).waitFor();
+  await b.locator("canvas").tap();
+  for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
+  await b.close();
+  await a.getByText(/Solo practice/).waitFor();
+}
+
+async function tideCall(a: Page, b: Page) {
+  await a.waitForSelector("#hand button:enabled");
+  await b.waitForSelector("#hand button:enabled");
+  const scores = [0, 0];
+  for (let round = 1; round <= 5; round++) {
+    const left = a.locator("#hand button").first();
+    const right = b.locator("#hand button").last();
+    const x = Number(await left.textContent()),
+      y = Number(await right.textContent());
+    const before = await a.locator("main").innerText();
+    await right.tap();
+    await b.locator("#prompt").filter({ hasText: "locked" }).waitFor();
+    assert.equal(await a.locator("main").innerText(), before);
+    await left.focus();
+    await a.keyboard.down("Enter");
+    for (const page of [a, b])
+      await page
+        .locator("#result")
+        .filter({ hasText: "Round " + round })
+        .waitFor();
+    // Key repeats must not activate the next focused card or the new-match link.
+    await a.keyboard.down("Enter");
+    await a.keyboard.up("Enter");
+    const winner = (round % 2 ? x > y : x < y) ? 0 : 1;
+    scores[winner] = (scores[winner] ?? 0) + 1;
+    for (const [slot, page] of [a, b].entries()) {
+      assert.equal(await page.locator("#you").textContent(), String(scores[slot]));
+      assert.equal(await page.locator("#rival").textContent(), String(scores[1 - slot]));
+      assert.equal(await page.locator("#mine .card").textContent(), String(slot === 0 ? x : y));
+      assert.equal(await page.locator("#theirs .card").textContent(), String(slot === 0 ? y : x));
+      assert.equal(await page.locator("#hand button").count(), 5 - round);
+      assert.equal(await page.locator("#hand .chosen").count(), 0);
+    }
+    if (round === 1) {
+      for (const [width, height] of [
+        [568, 320],
+        [600, 500],
+        [480, 400],
+        [1280, 720],
+      ] as const) {
+        await a.setViewportSize({ width, height });
+        for (const place of ["#mine", "#theirs"]) {
+          const card = await a.locator(place + " .card").boundingBox();
+          const label = await a.locator(place + " > span").boundingBox();
+          assert(card && label && label.y >= card.y + card.height);
+        }
+      }
+    }
+  }
+  await a.getByText("New match").waitFor();
+  await b.close();
+  await a.waitForSelector("#hand button:disabled");
+}
+
+async function lastLight(a: Page, b: Page) {
+  await a.getByText(/Player 1 · Your turn/).waitFor();
+  await b.getByText(/Player 2 · Rival/).waitFor();
+  for (let remaining = 11; remaining > 0; ) {
+    if (remaining % 3 === 2) {
+      await a.keyboard.press("2");
+      remaining -= 2;
+    } else {
+      await b.locator("#one").tap();
+      remaining--;
+    }
+    for (const page of [a, b])
+      await page
+        .locator("#count")
+        .filter({ hasText: new RegExp("^" + remaining + " lights? left$") })
+        .waitFor();
+  }
+  await a.getByText(/You won/).waitFor();
+  await b.getByText(/Your rival won/).waitFor();
+  await b.locator("#restart").tap();
+  for (const page of [a, b]) await page.getByText("11 lights left").waitFor();
+  await b.close();
+  await a.getByText(/Open a second tab/).waitFor();
+  assert(await a.locator("#one").isDisabled());
+}
+
+async function starter(browser: Browser) {
+  const root = mkdtempSync(join(tmpdir(), "simwren browser "));
+  const cwd = join(root, "new game");
+  const flags = { encoding: "utf8", timeout: 45000 } as const;
+  try {
+    execFileSync(process.execPath, ["dist/src/cli/bin.js", "create", cwd, "--json"], flags);
+    const npm = process.env.npm_execpath;
+    execFileSync(
+      npm ? process.execPath : "npm",
+      [
+        ...(npm ? [npm] : []),
+        "install",
+        "--offline",
+        "--no-save",
+        "--no-audit",
+        "--no-fund",
+        "--ignore-scripts",
+        ...["typescript", "@types/node", "playwright-core"].map(pkg => resolve("node_modules", pkg)),
+      ],
+      { ...flags, cwd },
+    );
+    const screenshot = async (status: number, ...args: string[]) => {
+      const child = spawn(join(cwd, "node_modules/.bin/simwren"), ["screenshot", ...args, "--json"], {
+        cwd,
+        timeout: 45000,
+      });
+      let stdout = "",
+        stderr = "";
+      child.stdout.on("data", chunk => {
+        stdout += chunk;
+      });
+      child.stderr.on("data", chunk => {
+        stderr += chunk;
+      });
+      const [code] = await once(child, "close");
+      assert.equal(code, status, stderr);
+      return JSON.parse(stdout);
+    };
+    const file = join(cwd, "one.png");
+    const result = await screenshot(0, file, "--width", "390", "--height", "844");
+    assert.deepEqual(result, { ok: true, file, width: 390, height: 844 });
+    const png = readFileSync(file);
+    assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+    assert.equal(png.readUInt32BE(16), 390);
+    assert.equal(png.readUInt32BE(20), 844);
+    if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.equal((await screenshot(1, file)).code, "write");
+    assert.deepEqual(readFileSync(file), png);
+    const { default: project } = await import(pathToFileURL(join(cwd, "simwren.ts")).href);
+    const host = project.createHost({
+      "/": ["text/html", join(cwd, "index.html")],
+      "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
+      "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
+    });
+    await smoke(browser, host, lastLight);
+    // A slow first draw must win over the blank page and subsequent fast ticks.
+    const html = join(cwd, "index.html");
+    const bare =
+      '<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script><script type="module" src="/client.js"></script><body></body>';
+    writeFileSync(html, bare);
+    const client = join(cwd, "client.ts");
+    writeFileSync(
+      client,
+      `import {connect} from "simwren/client";
+    let draws=0;
+    connect(async()=>{
+      draws++;
+      await new Promise(resolve=>setTimeout(resolve,300));
+      document.body.style.background=draws===1?"#154a78":"red";
+    },()=>{});`,
+    );
+    const slow = join(cwd, "slow.PNG");
+    await screenshot(0, slow);
+    const viewer = await browser.newPage();
+    try {
+      const pixel = await viewer.evaluate(async src => {
+        const image = new Image();
+        image.src = src;
+        await image.decode();
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx?.drawImage(image, 0, 0);
+        return Array.from(ctx?.getImageData(0, 0, 1, 1).data ?? []);
+      }, "data:image/png;base64," + readFileSync(slow).toString("base64"));
+      assert.deepEqual(pixel, [21, 74, 120, 255]);
+    } finally {
+      await viewer.close();
+    }
+
+    // A failed DNS lookup would also cause a console error. Prove neither
+    // HTTP nor WebSocket traffic reaches another server in the first place.
+    let hits = 0;
+    const other = createServer((_, response) => {
+      hits++;
+      response.writeHead(200, { "Access-Control-Allow-Origin": "*" }).end("ok");
+    });
+    other.on("upgrade", (_, socket) => {
+      hits++;
+      socket.destroy();
+    });
+    other.listen(0, "127.0.0.1");
+    const blocked = join(cwd, "blocked.png");
+    try {
+      await once(other, "listening", { signal: AbortSignal.timeout(5000) });
+      const address = other.address();
+      assert(address && typeof address === "object");
+      const target = "127.0.0.1:" + address.port;
+      writeFileSync(
+        html,
+        bare +
+          '<script>fetch("http://' +
+          target +
+          '/").catch(()=>{});new WebSocket("ws://' +
+          target +
+          '/play");</script>',
+      );
+      assert.equal((await screenshot(1, blocked)).code, "screenshot");
+      assert.equal(hits, 0);
+    } finally {
+      other.closeAllConnections();
+      other.close();
+    }
+    writeFileSync(html, bare);
+    writeFileSync(
+      client,
+      'import {connect} from "simwren/client"; const room=connect(()=>room.close(),()=>{});',
+    );
+    assert.equal((await screenshot(1, blocked)).code, "screenshot");
+    writeFileSync(
+      client,
+      'import {connect} from "simwren/client";connect(async()=>{await new Promise(resolve=>setTimeout(resolve,800));},()=>{});',
+    );
+    const rules = join(cwd, "game.ts");
+    writeFileSync(
+      rules,
+      readFileSync(rules, "utf8").replace(
+        "step(state, inputs) {",
+        'step(state, inputs) { if (state.step===0) throw new Error("bad game");',
+      ),
+    );
+    assert.equal((await screenshot(1, blocked)).code, "screenshot");
+    assert(!existsSync(blocked));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+try {
+  await starter(browser);
+  console.log("Last Light and private screenshot checks passed.");
+  await smoke(browser, createSeedDashHost(), seedDash);
+  console.log("Seed Dash passed.");
+  await smoke(browser, createTideCallHost(), tideCall);
+  console.log("Tide Call passed.");
+} finally {
+  await browser.close();
+}

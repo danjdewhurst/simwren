@@ -56,3 +56,15 @@ For the keyboard regression, let the rival choose first. Hold Enter on a focused
 ## Local package check
 
 The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
+
+## Optional browser checks
+
+Use Node 24 or later and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.
+
+```sh
+CHROME_PATH=/path/to/chrome npm run test:browser
+```
+
+The [browser test](../test/browser.ts) builds the SDK, generates a new Last Light project and checks private PNG output, dimensions and overwrite refusal. It uses two independent Chromium contexts with desktop and touch controls for each of three games. It checks agreement after player input, disconnects and page errors. It finishes Last Light and tests a rematch. In Tide Call it holds Enter across each reveal, verifies the cards and scores and checks label clearance at small viewport sizes.
+
+CI and `npm run check` cover argument validation, missing browser tools and build errors without a browser. Run the optional suite separately after browser or renderer changes. The tests use emulated viewports and touch. They do not assess physical devices, assistive technology, human comprehension or cross-browser behaviour. See [screenshot setup](dev.md#capture-a-players-view) for private output and time limits.

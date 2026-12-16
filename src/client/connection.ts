@@ -6,13 +6,18 @@ export function connect<View, Input>(
   closed: (reason: "full" | "disconnected") => void,
 ) {
   const socket = new WebSocket(new URL("/play", location.href));
-  socket.onmessage = event => {
+  let first = true;
+  socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
       const frame: unknown = JSON.parse(event.data);
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
       // The paired host owns the game-specific view type.
-      draw(frame as Snapshot<View>);
+      const notify = first;
+      first = false;
+      await draw(frame as Snapshot<View>);
+      if (notify && socket.readyState === WebSocket.OPEN)
+        globalThis.dispatchEvent?.(new Event("simwren:draw"));
     } catch {
       console.error("Could not render the room snapshot. Check the host and client versions.");
       socket.close(4002, "Invalid snapshot");

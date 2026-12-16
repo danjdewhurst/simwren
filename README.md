@@ -82,6 +82,8 @@ In [Last Light](templates/starter/README.md), take one or two lights per turn. T
 
 From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Stop with Ctrl+C and restart after edits. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](docs/dev.md) for asset paths, compiler requirements and exit codes.
 
+For [a private screenshot](docs/dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](docs/testing.md#optional-browser-checks) with `npm run test:browser`.
+
 ### Run a trusted game project
 
 In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](test/consumer/simwren.ts) for a different bot view type.
