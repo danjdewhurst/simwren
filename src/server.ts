@@ -1,6 +1,7 @@
-import type { Server } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { acceptsCommand, type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
+import type { Game, PrivateGame } from "./game.ts";
+import { createMatch, type RoomCapture } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
@@ -19,9 +20,19 @@ export function acceptsHost(server: Server, host: string | undefined) {
   return name === "127.0.0.1:" + address.port || name === "localhost:" + address.port;
 }
 
-interface RoomCapture<State, Input> {
-  record(inputs: readonly (Input | null)[], state: State): void;
-  finish(): void;
+/** Apply the same host and origin policy before either transport accepts commands. */
+export function admitSocket(server: Server, socket: WebSocket, request: IncomingMessage) {
+  socket.on("error", () => socket.terminate());
+  const { host, origin } = request.headers;
+  if (!acceptsHost(server, host)) {
+    socket.close(1008, "Host mismatch");
+    return false;
+  }
+  if (origin && origin !== "http://" + host && origin !== "https://" + host) {
+    socket.close(1008, "Origin mismatch");
+    return false;
+  }
+  return true;
 }
 
 /**
@@ -36,9 +47,7 @@ export function attachRoom<State, Input, View = State>(
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
-  const pending = Array<Input | null>(game.slots).fill(null);
-  let state = game.initial();
-  let capture: RoomCapture<State, Input> | undefined;
+  let match = createMatch(game);
 
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
   function waiting() {
@@ -49,41 +58,18 @@ export function attachRoom<State, Input, View = State>(
     const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
-      const snapshot: Snapshot<State | View> = { slot, connected, state: playerView(game, state, slot) };
-      player.send(JSON.stringify(snapshot));
+      player.send(JSON.stringify(match.snapshot(slot, connected)));
     });
   }
 
   function reset() {
-    pending.fill(null);
-    state = game.initial();
-    try {
-      capture?.finish();
-    } catch {
-      console.error("Could not save room capture. Check directory permissions, file limits and free space.");
-    }
-    capture = undefined;
-    if (startCapture && players.some(Boolean)) {
-      try {
-        capture = startCapture(state);
-      } catch {
-        console.error("Could not start room capture. Check the initial state and capture settings.");
-      }
-    }
+    match.finish();
+    match = createMatch(game, players.some(Boolean) ? startCapture : undefined);
     publish();
   }
 
   sockets.on("connection", (socket, request) => {
-    socket.on("error", () => socket.terminate());
-    if (!acceptsHost(server, request.headers.host)) return socket.close(1008, "Host mismatch");
-    const origin = request.headers.origin;
-    if (
-      origin &&
-      origin !== "http://" + request.headers.host &&
-      origin !== "https://" + request.headers.host
-    ) {
-      return socket.close(1008, "Origin mismatch");
-    }
+    if (!admitSocket(server, socket, request)) return;
     const slot = players.indexOf(null);
     if (slot === -1) return socket.close(4001, "Room full");
     players[slot] = socket;
@@ -91,19 +77,13 @@ export function attachRoom<State, Input, View = State>(
 
     socket.on("message", (data, binary) => {
       if (binary || waiting()) return;
-      if (game.inputPolicy === "first" && pending[slot] !== null) return;
       let input: unknown;
       try {
         input = JSON.parse(data.toString());
       } catch {
         return;
       }
-      if (input === null) return;
-      if (game.normalizeInput) {
-        if (!game.accepts(input)) return;
-        input = game.normalizeInput(input);
-      }
-      if (acceptsCommand(game, state, slot, input)) pending[slot] = input;
+      match.queue(slot, input);
     });
     socket.on("close", () => {
       players[slot] = null;
@@ -114,15 +94,7 @@ export function attachRoom<State, Input, View = State>(
   const timer = setInterval(() => {
     if (!players.some(Boolean)) return;
     if (waiting()) return publish();
-    const inputs = pending.slice();
-    state = game.step(state, inputs);
-    pending.fill(null);
-    try {
-      capture?.record(inputs, state);
-    } catch {
-      capture = undefined;
-      console.error("Discarded room capture. Check session limits and JSON compatibility.");
-    }
+    match.advance();
     publish();
   }, game.tickMs);
 

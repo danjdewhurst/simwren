@@ -1,9 +1,10 @@
 import { promisify } from "node:util";
 import { execFile, type ChildProcess } from "node:child_process";
-import { once } from "node:events";
+import { listenHost } from "./server/listen.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { roomClientFiles } from "./server/client-files.ts";
 import { requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 
@@ -119,41 +120,31 @@ export async function buildProject() {
   return { ok: true as const };
 }
 
-/** Start one local room after a successful build. The caller owns shutdown. */
-export async function startDevHost(project: Project, port = 0) {
-  const { server, sockets } = project.createHost({
+function browserFiles(): Parameters<Project["createHost"]>[0] {
+  return {
     "/": ["text/html", "index.html"],
     "/client.js": ["text/javascript", "dist/client.js"],
     "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
-    "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
-  });
+  };
+}
 
-  async function close() {
-    const closed = Promise.all([once(server, "close"), once(sockets, "close")]);
-    server.close();
-    sockets.close();
-    for (const peer of sockets.clients) peer.close(1001, "Server stopped");
-    const timeout = setTimeout(() => {
-      server.closeAllConnections();
-      for (const peer of sockets.clients) peer.terminate();
-    }, 1000);
-    try {
-      await closed;
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
+/** Start one local room after a successful build. The caller owns shutdown. */
+export async function startDevHost(project: Project, port = 0) {
+  return listenLocal(
+    project.createHost({
+      ...browserFiles(),
+      "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
+    }),
+    port,
+  );
+}
 
-  try {
-    requireLocalHost(server);
-    server.listen(port, "127.0.0.1");
-    // The WebSocket server forwards both listening and bind errors from HTTP.
-    await once(sockets, "listening");
-    const address = server.address();
-    if (!address || typeof address === "string") throw new Error("No TCP address.");
-    return { port: address.port, close };
-  } catch (error) {
-    await close();
-    throw error;
-  }
+export function privateHost(project: Project) {
+  if (!project.createRoomHost) throw new Error("Project has no private host.");
+  return project.createRoomHost({ ...browserFiles(), ...roomClientFiles() });
+}
+
+export function listenLocal(host: Parameters<typeof listenHost>[0], port: number) {
+  requireLocalHost(host.server);
+  return listenHost(host, port, "127.0.0.1");
 }

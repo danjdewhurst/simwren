@@ -1,0 +1,233 @@
+import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+import type { createRoomHost } from "../src/server/host.ts";
+
+type Host = ReturnType<typeof createRoomHost>;
+const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
+const roomButton = (page: Page) => page.getByRole("button", { name: "Room options" });
+
+export async function invite(a: Page, b: Page) {
+  await a.keyboard.press("Escape");
+  await a.getByRole("button", { name: "Create room" }).click();
+  await lobby(a)
+    .getByRole("timer")
+    .filter({ hasText: /Room expires in [45]:\d\d/ })
+    .waitFor();
+  const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+  assert.match(code, /^[A-HJ-NP-Z2-9]{4}( [A-HJ-NP-Z2-9]{4}){2}$/);
+  const field = b.locator("#invite");
+  const join = b.getByRole("button", { name: "Join room" });
+  await field.fill("bad");
+  await join.tap();
+  await lobby(b)
+    .getByText(/12 characters/)
+    .waitFor();
+  await field.fill(code.toLowerCase().replaceAll(" ", "-"));
+  await join.tap();
+  for (const page of [a, b]) {
+    await roomButton(page).waitFor();
+    assert.equal(new URL(page.url()).pathname, "/");
+    assert.equal(new URL(page.url()).search, "");
+    assert.equal(new URL(page.url()).hash, "");
+    assert(
+      await page.evaluate(() => {
+        const stored = sessionStorage.getItem("simwren.seat:/");
+        return !!stored && /^[\w-]{43}$/.test(stored) && !document.body.textContent?.includes(stored);
+      }),
+    );
+  }
+  assert.equal(await a.locator("input[readonly]:visible").count(), 0);
+}
+
+export async function recoverTideCall(a: Page, b: Page, host: Host) {
+  const id = host.rooms.list()[0]?.roomId;
+  assert(id);
+  const cards = (page: Page) => page.locator("#hand button");
+  const hand = await cards(a).allTextContents();
+  const rival = await cards(b).allTextContents();
+  assert.equal(hand.length, 5);
+  assert.equal(rival.length, 5);
+  assert(!hand.some(card => rival.includes(card)));
+  await cards(a).first().press("Enter");
+  await a.locator("#prompt").filter({ hasText: "locked" }).waitFor();
+  const before = await b.locator("main").innerText();
+  const old = await a.evaluate(() => sessionStorage.getItem("simwren.seat:/"));
+  // Loading a new document must reconstruct the controls from just the private view.
+  await a.reload();
+  await a.locator("#prompt").filter({ hasText: "locked" }).waitFor();
+  assert(await a.evaluate(token => token !== sessionStorage.getItem("simwren.seat:/"), old));
+  assert.deepEqual(await cards(a).allTextContents(), hand);
+  assert.equal(await a.locator("#hand .chosen").textContent(), hand[0]);
+  assert.equal(await a.locator('#hand [aria-disabled="true"]').count(), hand.length);
+  await roomButton(b).waitFor();
+  assert.equal(await b.locator("main").innerText(), before);
+
+  // Chromium can retain an open loopback socket despite the offline event.
+  // A player must see the pause and must never send a stale command.
+  await a.context().setOffline(true);
+  try {
+    await lobby(a).getByText("Offline").waitFor();
+    await lobby(b).getByText("Match paused").waitFor();
+    assert.equal(host.rooms.list()[0]?.phase, "paused");
+  } finally {
+    await a.context().setOffline(false);
+  }
+  await roomButton(a).waitFor();
+  await roomButton(b).waitFor();
+  assert.equal(await a.locator("#hand .chosen").textContent(), hand[0]);
+  assert.equal(await b.locator("main").innerText(), before);
+
+  // An abrupt network loss also recovers automatically, with no page reload.
+  const [guest] = host.sockets.clients;
+  assert(guest);
+  const disconnected = lobby(a).getByText("Match paused").waitFor();
+  guest.terminate();
+  await disconnected;
+  await roomButton(a).waitFor();
+  await roomButton(b).waitFor();
+  assert.equal(host.rooms.list()[0]?.roomId, id);
+  assert.equal(await a.locator("#hand .chosen").textContent(), hand[0]);
+  assert.deepEqual(await cards(b).allTextContents(), rival);
+  await cards(b).last().tap();
+  for (const page of [a, b]) await page.locator("#result").filter({ hasText: "Round 1" }).waitFor();
+  assert.equal(await b.locator("#theirs .card").textContent(), hand[0]);
+  for (let round = 2; round <= 5; round++) {
+    await cards(a).first().press("Enter");
+    await cards(b).last().tap();
+    for (const page of [a, b])
+      await page
+        .locator("#result")
+        .filter({ hasText: "Round " + round })
+        .waitFor();
+  }
+  await b.locator("#retry").filter({ hasText: "End match" }).tap();
+  await b.getByRole("button", { name: "Keep playing" }).tap();
+  await roomButton(a).click();
+  await a.getByRole("button", { name: "End match" }).click();
+  await a.getByRole("button", { name: "End for everyone" }).click();
+  for (const page of [a, b]) {
+    await lobby(page).getByText("A player ended the match.").waitFor();
+    assert(await page.evaluate(() => !sessionStorage.getItem("simwren.seat:/")));
+  }
+  assert.deepEqual(host.rooms.list(), []);
+  host.rooms.setDraining(true);
+  await a.getByRole("button", { name: "Create room" }).click();
+  await lobby(a)
+    .getByText(/New rooms are on hold/)
+    .waitFor();
+  assert.deepEqual(host.rooms.list(), []);
+  host.rooms.setDraining(false);
+  await invite(a, b);
+  assert.notEqual(host.rooms.list()[0]?.roomId, id);
+  assert.equal(await cards(a).count(), 5);
+  assert.equal(await a.locator("#round").textContent(), "1");
+}
+
+/** Check browser lifecycle transitions that a raw socket test cannot represent. */
+export async function roomTabs(a: Page, b: Page, host: Host) {
+  const hand = (p: Page) => p.locator("#hand button").allTextContents();
+  const player = await hand(a);
+  const other = await hand(b);
+  const room = host.rooms.list()[0]?.roomId;
+  assert(room);
+
+  // The reference captures the last visible tick when the player opens the menu.
+  await roomButton(a).click();
+  await lobby(a).getByText("Match reference").click();
+  const reference = lobby(a).locator("code");
+  const text = await reference.innerText();
+  const report = JSON.parse(text);
+  assert.deepEqual(Object.keys(report).sort(), ["roomId", "tick"]);
+  assert.equal(report.roomId, room);
+  assert(Number.isSafeInteger(report.tick) && report.tick >= 0);
+  const afterMenu = host.rooms.list()[0]?.tick;
+  assert(afterMenu !== undefined && afterMenu >= report.tick);
+  await a.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+  });
+  await a.getByRole("button", { name: "Copy reference" }).click();
+  await lobby(a).getByText("Select and copy the reference").waitFor();
+  assert.equal(await reference.innerText(), text);
+  await a.evaluate(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      value: {
+        writeText: async (value: string) => {
+          document.body.dataset.clipboard = value;
+        },
+      },
+      configurable: true,
+    });
+  });
+  await lobby(a).getByText("Select and copy the reference").click();
+  await lobby(a).getByText("Copied").waitFor();
+  assert.equal(await a.evaluate(() => document.body.dataset.clipboard), text);
+  await a.getByRole("button", { name: "Back to game" }).click();
+
+  // A duplicate tab can inherit session storage. It must never see the live hand.
+  const next = a.waitForEvent("popup");
+  await a.evaluate(() => {
+    window.open(location.href);
+  });
+  const copy = await next;
+  try {
+    copy.setDefaultTimeout(8000);
+    await lobby(copy).getByText("Your seat is open in another tab.").waitFor();
+    assert.deepEqual(await hand(copy), []);
+    await copy.getByRole("button", { name: "Return to lobby" }).click();
+    await copy.getByRole("button", { name: "Create room" }).waitFor();
+    assert(await copy.evaluate(() => !sessionStorage.getItem("simwren.seat:/")));
+    assert(await a.evaluate(() => !!sessionStorage.getItem("simwren.seat:/")));
+  } finally {
+    await copy.close();
+  }
+
+  await b.goto("about:blank");
+  await lobby(a).getByText("Match paused").waitFor();
+  await b.goBack();
+  for (const page of [a, b]) await roomButton(page).waitFor();
+  assert.deepEqual(await hand(a), player);
+  assert.deepEqual(await hand(b), other);
+  assert.equal(host.rooms.list()[0]?.roomId, room);
+  assert(host.rooms.close(room));
+  for (const page of [a, b]) await lobby(page).getByText("A player ended the match.").waitFor();
+
+  // Start a new game with browser storage unavailable in the guest tab.
+  await b.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Storage blocked", "SecurityError");
+      },
+    });
+  });
+  await b.reload();
+  await a.getByRole("button", { name: "Create room" }).click();
+  const field = a.getByRole("textbox", { name: "Invite code" });
+  const code = await field.inputValue();
+  await a.reload();
+  assert((await field.inputValue()) === code);
+  await b.locator("#invite").fill(code);
+  await b.getByRole("button", { name: "Join room" }).tap();
+  for (const page of [a, b]) await roomButton(page).waitFor();
+  const before = await hand(b);
+  await b.locator("#hand button").first().tap();
+  await b.locator("#prompt").filter({ hasText: "locked" }).waitFor();
+  await b.context().setOffline(true);
+  try {
+    await lobby(a).getByText("Match paused").waitFor();
+    await lobby(b).getByText("Offline").waitFor();
+  } finally {
+    await b.context().setOffline(false);
+  }
+  for (const page of [a, b]) await roomButton(page).waitFor();
+  assert.deepEqual(await hand(b), before);
+  assert.equal(await b.locator("#hand .chosen").textContent(), before[0]);
+  await b.context().setOffline(true);
+  try {
+    await lobby(b).getByText("Offline").waitFor();
+    await b.getByRole("button", { name: "Return to lobby" }).tap();
+    await b.getByRole("button", { name: "Create room" }).waitFor();
+    assert.deepEqual(await hand(b), []);
+  } finally {
+    await b.context().setOffline(false);
+  }
+}

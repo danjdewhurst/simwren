@@ -1,0 +1,31 @@
+import type { Snapshot } from "./game.ts";
+
+/** Send one request as the first text frame. Never put credentials in a URL. */
+export type Admission =
+  { type: "create" } | { type: "join"; invite: string } | { type: "resume"; token: string };
+
+/** Private to the receiving player. A confirmed resume replaces the previous token. */
+export interface Seat {
+  type: "seat";
+  roomId: string;
+  slot: number;
+  token: string;
+  reconnectMs: number;
+  /** Only the creator sees this, and only while there are unclaimed slots. */
+  invite?: string;
+}
+
+export interface RoomSnapshot<View> extends Snapshot<View> {
+  type: "snapshot";
+  roomId: string;
+  phase: "waiting" | "playing" | "paused";
+  /** Time to the earliest outstanding deadline when the host sent this snapshot. */
+  expiresInMs?: number;
+  /** Number of game steps, including steps that accepted no commands. */
+  tick: number;
+  /** Changes whenever a socket joins, leaves or resumes. */
+  epoch: number;
+}
+
+export type RoomCommand<Input> =
+  { type: "input"; epoch: number; sequence: number; input: Input } | { type: "leave" } | { type: "ready" };

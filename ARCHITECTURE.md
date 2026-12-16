@@ -53,9 +53,15 @@ Use `PrivateGame<State, Input, View>` for hidden information. Its required `view
 
 Game code is trusted. A projection must return only permitted JSON data and must not mutate the state. Bot callbacks must treat their views as read-only. This API controls the arguments sent to bots. It does not sandbox code in the same process. Assertions, completion checks, capture hooks and developer traces retain full state. Keep these off the player connection. See the [private game tests](test/private.test.ts) for exact payloads, slot ownership and reset behavior.
 
-## Future rooms
+## Independent private rooms
 
-The room owns identity, admission and reconnection. The game decides whether a command is legal for the player and turn. Evaluate [Colyseus](docs/references.md) against the same room tests before adding multiple rooms. A transport change must preserve replay results.
+The [single room](src/server.ts) and the [private room host](src/server/rooms.ts) use the same [match](src/server/match.ts). It owns the current state, input queue, step count, projection and optional recorder. The transport decides when to reset, pause, resume or end a match. Neither the rules nor the replay format depends on network identity. See the [transport decision](docs/references.md#decision).
+
+Each private host owns a map of rooms, a lookup for unused invites and a separate lookup for seat credentials. It checks admission before sending a projection. It assigns each socket one slot. A room advances only with a full roster. Any roster change clears pending commands and advances the epoch. Sequence numbers reject delayed duplicates within each connection. The game still checks the turn and the match identifier.
+
+A disconnect starts a monotonic deadline. The host keeps committed state and a single trace until the player returns or the deadline ends the match. A resume issues a provisional replacement credential. The browser stores it and confirms receipt before the server retires the prior credential and resumes play. An interrupted exchange leaves the original deadline intact. Invite and reconnect deadlines run independently of the simulation. Heartbeats detect broken connections even while the clock is paused. Ending a room cancels timers, removes its credentials and releases the capture. A game exception closes the affected room.
+
+The [room protocol](src/room.ts) separates private admission from game snapshots. The [browser SDK](src/client/rooms.ts) handles one connection. The [lobby](src/client/lobby.ts) owns tab storage, retries and invitations. Only private hosts serve the lobby under the game's existing client import. See [private rooms](docs/rooms.md) for the CLI, wire contract and trust boundary.
 
 ## How the repository grows
 

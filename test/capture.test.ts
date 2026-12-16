@@ -20,6 +20,9 @@ import { createCapture } from "../examples/seed-dash/capture.ts";
 import { type Field, game } from "../examples/seed-dash/game.ts";
 import { gameId, rulesRevision } from "../examples/seed-dash/revision.ts";
 import type { Snapshot } from "../src/game.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { listenHost } from "../src/server/listen.ts";
+import { peer } from "./room-peer.ts";
 import { attachRoom } from "../src/server.ts";
 import { validateTrace } from "../src/testing/trace.ts";
 import { command } from "./cli-process.ts";
@@ -405,4 +408,60 @@ test("a room can wait for all assigned players without accepting commands or rec
       [{ x: 6, y: 4 }, null],
     ],
   );
+});
+
+test("capture refuses unsafe room IDs before a file operation", () => {
+  const start = createCapture();
+  for (const value of ["", "../other", "any/path", "A".repeat(36)]) {
+    assert.throws(() => start(game.initial(), value), /server-assigned UUID/);
+  }
+});
+
+test("a private room reference selects its exact replay and tick across a reconnect", {
+  timeout: 10_000,
+}, async t => {
+  const directory = mkdtempSync(join(tmpdir(), "simwren capture "));
+  const host = createRoomHost(game, {}, { capture: createCapture(directory) });
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(async () => {
+    await close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const endpoint = "ws://127.0.0.1:" + port + "/play";
+  async function start() {
+    const a = peer<Field>(endpoint, { type: "create" });
+    await a.until(f => f.phase === "waiting");
+    const invite = a.seat.invite;
+    assert(invite);
+    const b = peer<Field>(endpoint, { type: "join", invite });
+    await Promise.all([a, b].map(player => player.until(f => f.phase === "playing")));
+    return { a, b, invite };
+  }
+  const { a, b, invite } = await start();
+  const other = await start();
+  a.send({ x: 6, y: 4 });
+  const first = await b.until(f => f.state.birds[0]?.score === 1);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  const back = peer<Field>(endpoint, { type: "resume", token: a.seat.token });
+  const resumed = await back.until(f => f.phase === "playing");
+  assert.equal(resumed.roomId, first.roomId);
+  assert.equal(resumed.state.birds[0]?.score, 1);
+  back.send({ x: 0, y: 0 });
+  const after = await b.until(f => f.state.birds[0]?.target.x === 0);
+  assert.deepEqual(readdirSync(directory), []);
+  assert(host.rooms.close(first.roomId));
+  const name = (id: string) => "seed-dash-" + id + ".json";
+  assert.deepEqual(readdirSync(directory), [name(first.roomId)]);
+  assert(host.rooms.close(other.a.frame.roomId));
+  assert.deepEqual(readdirSync(directory).sort(), [name(first.roomId), name(other.a.frame.roomId)].sort());
+  const file = join(directory, name(first.roomId));
+  const contents = readFileSync(file, "utf8");
+  for (const secret of [first.roomId, invite, a.seat.token, b.seat.token, back.seat.token])
+    assert(!contents.includes(secret));
+  assert(command(["replay", file]).ok);
+  for (const frame of [first, after]) {
+    assert.deepEqual(command(["inspect", file, "--tick", String(frame.tick)]).expectedState, frame.state);
+  }
+  assert.equal(captures(directory).length, 2);
 });

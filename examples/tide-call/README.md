@@ -21,7 +21,9 @@ The original WebP illustrations use a maritime poster style. The scene and six c
 
 ## WebSocket host
 
-Each client connects to `/play` and receives JSON snapshots with `{ slot, connected, state }`. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed for each deal. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, disconnect one client. Wait for its slot to clear in the other player’s `connected` array before you reconnect. An early attempt can receive code 4001.
+For [private matches](../../docs/rooms.md), run `npm run build` and then `npm run --silent simwren -- rooms --game tide-call`. A disconnect pauses the match and reserves the seat. A reload in the same tab restores the deal, scores and locked choices. After round five, **End match** opens a confirmation. Both players return to the lobby after confirmation.
+
+On the default host, each client connects to `/play` and receives JSON snapshots with `{ slot, connected, state }`. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed for each deal. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, disconnect one client. Wait for its slot to clear in the other player’s `connected` array before you reconnect. An early attempt can receive code 4001.
 
 Send one object from `state.actions` as a JSON text message. Each snapshot contains only that slot's view. Tide Call ignores `SIMWREN_CAPTURE`. The host never serves a trace or the full deal.
 

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { simulate, playerView } from "simwren";
 import { bindControls, canvas2d, scoreboard } from "simwren/ui";
 import { connect } from "simwren/client";
-import { createHost, attachRoom } from "simwren/server";
+import { connectRoom } from "simwren/rooms";
+import { createRoomHost, roomClientFiles, createHost, attachRoom, attachRooms } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
 
 import { game } from "./game.ts";
@@ -20,8 +21,14 @@ assert(replayTrace(game, trace, "1").ok);
 assert.deepEqual(inspectTick(trace, 1).expectedState, result.state);
 assert.deepEqual(simulate(game, [[1, null]]), result.state);
 assert.equal(playerView(game, result.state, 0), "0");
-for (const helper of [connect, bindControls, canvas2d, scoreboard]) assert.equal(typeof helper, "function");
+for (const helper of [connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
+  assert.equal(typeof helper, "function");
 assert.equal(typeof attachRoom, "function");
+const privateHost = createRoomHost(game, roomClientFiles());
+assert.deepEqual(privateHost.rooms.list(), []);
+privateHost.rooms.stop();
+privateHost.sockets.close();
+privateHost.server.close();
 const { server, sockets } = createHost(game, {});
 sockets.close();
 server.close();

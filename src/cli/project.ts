@@ -1,8 +1,8 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildProject, startDevHost } from "../dev.ts";
+import { buildProject, listenLocal, privateHost, startDevHost } from "../dev.ts";
 import type { Project } from "../project.ts";
-import type { Command } from "./cli.ts";
+import type { Command, CommandResult } from "./cli.ts";
 import { gameFailure, matchCommands } from "./commands.ts";
 
 /** Only commands that execute trusted game logic may import the project. */
@@ -40,7 +40,7 @@ export function projectCommands() {
       return project.replay(trace);
     },
   });
-  return [...matches, dev, check];
+  return [...matches, dev, roomsCommand(), check];
 }
 
 /** Build first so compiler failures cannot run even the project's top-level code. */
@@ -99,48 +99,96 @@ const check: Command = {
   },
 };
 
+type Examples = Record<string, () => Promise<ReturnType<typeof privateHost>>>;
+
+export function roomsCommand(examples?: Examples): Command {
+  return {
+    name: "rooms",
+    help: examples
+      ? `rooms [--game ${Object.keys(examples).join("|")}] [--port N] [--json]\n    Serve local invite-only matches. Build first. Defaults to ${Object.keys(examples)[0]} on port 3177.`
+      : "rooms [--port N] [--json]\n    Build and serve local invite-only matches. Use 0 for a free port (default 3177).",
+    options: examples ? ["port", "game"] : ["port"],
+    run({ options }) {
+      return serve(options, examples ?? "private");
+    },
+  };
+}
+
 const dev: Command = {
   name: "dev",
   help: "dev [--port N] [--json]\n    Build and serve a trusted project locally. Use 0 for a free port (default 3177). Restart after edits.",
   options: ["port"],
-  async run({ options }) {
-    const value = options.get("port") ?? "3177";
-    const port = Number(value);
-    if (!/^\d+$/.test(value) || port > 65535) {
-      return {
-        ok: false,
-        code: "usage",
-        reason: "Invalid --port.",
-        nextStep: "Choose a decimal port from 0 to 65535.",
-      };
-    }
-    const build = await prepareProject();
-    if (!build.ok) return build;
-    try {
-      const host = await startDevHost(build.project, port);
-      const stop = () => {
-        process.off("SIGINT", stop);
-        process.off("SIGTERM", stop);
-        void host.close();
-      };
-      process.once("SIGINT", stop);
-      process.once("SIGTERM", stop);
-      return { ok: true, ready: true, port: host.port };
-    } catch (error) {
-      if (error instanceof Error && "syscall" in error && error.syscall === "listen") {
-        return {
-          ok: false,
-          code: "listen",
-          reason: `Cannot listen on port ${port}.`,
-          nextStep: "Choose another port or use --port 0.",
-        };
-      }
-      return {
-        ok: false,
-        code: "host",
-        reason: "Cannot start the local game.",
-        nextStep: "Check game initialization, browser assets and local network access.",
-      };
-    }
+  run({ options }) {
+    return serve(options, "dev");
   },
 };
+
+async function serve(
+  options: ReadonlyMap<string, string>,
+  mode: Examples | "private" | "dev",
+): Promise<CommandResult> {
+  const value = options.get("port") ?? "3177";
+  const port = Number(value);
+  if (!/^\d+$/.test(value) || port > 65535) {
+    return {
+      ok: false,
+      code: "usage",
+      reason: "Invalid --port.",
+      nextStep: "Choose a decimal port from 0 to 65535.",
+    };
+  }
+  try {
+    let host: Awaited<ReturnType<typeof listenLocal>>;
+    if (typeof mode === "object") {
+      const names = Object.keys(mode);
+      const game = options.get("game") ?? names[0];
+      const create = game && Object.hasOwn(mode, game) && mode[game];
+      if (!create)
+        return {
+          ok: false,
+          code: "usage",
+          reason: "Unknown game.",
+          nextStep: "Choose " + names.join(" or ") + ".",
+        };
+      host = await listenLocal(await create(), port);
+    } else {
+      const build = await prepareProject();
+      if (!build.ok) return build;
+      if (mode === "private" && typeof build.project.createRoomHost !== "function") {
+        return {
+          ok: false as const,
+          code: "project",
+          reason: "The project does not support private rooms.",
+          nextStep: "Use defineProject from the current SDK or provide createRoomHost in simwren.ts.",
+        };
+      }
+      host =
+        mode === "private"
+          ? await listenLocal(privateHost(build.project), port)
+          : await startDevHost(build.project, port);
+    }
+    const stop = () => {
+      process.off("SIGINT", stop);
+      process.off("SIGTERM", stop);
+      void host.close();
+    };
+    process.once("SIGINT", stop);
+    process.once("SIGTERM", stop);
+    return { ok: true, ready: true, port: host.port, ...(mode === "dev" ? {} : { rooms: "private" }) };
+  } catch (error) {
+    if (error instanceof Error && "syscall" in error && error.syscall === "listen") {
+      return {
+        ok: false,
+        code: "listen",
+        reason: `Cannot listen on port ${port}.`,
+        nextStep: "Choose another port or use --port 0.",
+      };
+    }
+    return {
+      ok: false,
+      code: "host",
+      reason: "Cannot start the local game.",
+      nextStep: "Check game initialization, browser assets and local network access.",
+    };
+  }
+}

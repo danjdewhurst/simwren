@@ -1,6 +1,7 @@
 import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
 import { createCommand } from "../src/cli/create.ts";
+import { roomsCommand } from "../src/cli/project.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 
 const seedFormat = "1–64 ASCII letters, digits, underscores or hyphens";
@@ -47,4 +48,9 @@ const commands = matchCommands(
   },
 );
 
-await runCli(process.argv.slice(2), [createCommand, ...commands]);
+const rooms = roomsCommand({
+  "seed-dash": async () => (await import("./seed-dash/serve.ts")).createSeedDashRooms(),
+  "tide-call": async () => (await import("./tide-call/serve.ts")).createTideCallRooms(),
+});
+
+await runCli(process.argv.slice(2), [createCommand, ...commands, rooms]);

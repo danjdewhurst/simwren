@@ -10,6 +10,24 @@ Open the demo in two tabs and play. Close one tab to save the two-player trace. 
 
 The host keeps each active trace in memory. Use short local sessions. The example limits a roster to 14,400 steps (30 minutes at the default tick rate) and a directory to 100 Seed Dash files. It discards the current capture if it exceeds either limit. Move older files to a private archive before the next session. If you stop the process before a roster change, you lose the active trace. The host writes each file synchronously at the roster change. It creates private directories and files (Unix modes `0700` and `0600`) and uses a hard link to publish the complete file without replacing any prior file. Use a local filesystem with hard link support. Git ignores this directory. The HTTP server only serves the demo assets, and WebSocket snapshots contain no trace data. Keep the full state private and delete files you no longer need.
 
+## Private rooms
+
+Run `npm run build`, then `SIMWREN_CAPTURE=1 npm run --silent simwren -- rooms --game seed-dash`. Each [private room](rooms.md) starts a separate capture at creation. A pause adds no steps. A resume preserves the trace. End the match through the room menu to save it. Expiry and orderly CLI shutdown also finish captures. Only a new room starts a fresh trace. Each active trace uses memory, so keep the number of simultaneous captures small. The same time and file limits apply.
+
+### Find a reported turn
+
+In a private match, open **Room options** and select **Match reference**. **Copy reference** copies a JSON object with just `roomId` and `tick`. It refers to the most recent snapshot when the menu opened. Play can continue while the menu is open. Reopen it for a later tick. The reference grants no access to a room. Send it privately to the host.
+
+After the match ends, find `.simwren/traces/seed-dash-<roomId>.json`. Set `ROOM_ID` and `TICK` to the values in the report. Use the same game revision for the replay.
+
+```sh
+FILE=".simwren/traces/seed-dash-$ROOM_ID.json"
+npm run --silent simwren -- replay "$FILE" --json
+npm run --silent simwren -- inspect "$FILE" --tick "$TICK" --json
+```
+
+The file name identifies the match. The trace format stays the same. The ordinary single-room host still assigns each roster a random file name. Without capture, use the room ID and tick to correlate a report with available host events.
+
 ## Trace contents and errors
 
 The [version 1 recorder](../src/testing/trace.ts) stores the [rules revision](../examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command by default, its first valid command with `inputPolicy: "first"`, or `null` if none was valid. A roster change clears pending commands. The trace excludes raw packets and network timing.

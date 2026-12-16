@@ -2,7 +2,7 @@
 
 **First release goal** — Give an agent a short brief and a clean checkout. It creates a 2D browser game, tests it with bots, fixes a defect from a replay and deploys a private match that two people can finish.
 
-The first question is whether Simwren saves development time. Test that locally before investing in hosting. The milestones below are proposals in dependency order. Advance when the acceptance test passes.
+The speed target remains open. Further author studies are on hold while work continues on private matches. The earlier study reports record the decisions at the time of each trial. The milestones below describe the intended build order and the evidence for each step.
 
 ## Original starting point
 
@@ -23,7 +23,7 @@ Use the [local CLI](docs/reference.md#local-cli) for playtest, replay and inspec
 | 1 · Complete | Reproduce a defect with the CLI | An agent can locate the first wrong tick without a browser. |
 | 2 · Complete | Build a second game | A different genre tests which parts of the engine are reusable. |
 | 3 · Speed target open | Create games from a brief | A fresh agent can use the public API and CLI without help. |
-| 4 · On hold | Run independent matches | Friends can join a private room and resume after a disconnect. |
+| 4 · Local implementation | Run independent matches | Friends can join a private room and resume after a disconnect. |
 | 5 | Ship a self-hosted alpha | An agent can deploy, verify and roll back a playable game. |
 
 ### 1. Reproduce a defect with the CLI
@@ -63,7 +63,7 @@ The [milestone 2 issues](https://github.com/danjdewhurst/simwren/milestone/2) de
 
 Package the TypeScript SDK and a minimal starter. Extend the CLI with `simwren create`, `simwren dev`, `simwren check` and `simwren screenshot`. Include a short agent guide and a two-browser smoke test. Allow custom renderers.
 
-**Pass when** a fresh agent can build a third game from a held-out brief without edits to the engine or help from a human. Require a bot match, a repeatable replay and a playable two-client browser session. Run the comparison below before committing to more infrastructure.
+**Pass when** a fresh agent can build a third game from a held-out brief without edits to the engine or help from a human. Require a bot match, a repeatable replay and a playable two-client browser session. Track the separate speed target below.
 
 The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a private package. It demonstrated creation, playtest, replay, inspection, capture and a cooperative match in two independent Chromium contexts. This single pilot does not establish a speed benefit. Keep the comparison below separate.
 
@@ -72,7 +72,7 @@ The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a pr
 - Prepare three unseen briefs with fixed acceptance tests. Cover real-time play, private turns and cooperation. Keep the solutions out of the starter.
 - For each brief, compare Simwren with plain TypeScript, Canvas and WebSockets. Use the same model, tools, assets, time limit and fresh context. Run each pair three times.
 - Record passes out of nine, elapsed time to the first passing two-client build, token cost, human interventions and defects. Report failures and timeouts separately. Check controls and clarity with human players.
-- **Proposed target** — Pass at least eight of nine attempts, match or exceed the baseline pass count and halve median time on paired successes. If too few pairs pass to compare, report the result as inconclusive. If the target fails, fix the most frequent source of delay and repeat before phase 4.
+- **Proposed target** — Pass at least eight of nine attempts, match or exceed the baseline pass count and halve median time on paired successes. If too few pairs pass to compare, report the result as inconclusive. When the study resumes, address the most frequent source of delay before the next trial.
 
 The [paired benchmark](docs/benchmark/README.md) recorded 36 builds in two series. In the first, Simwren passed 8/9 and plain TypeScript passed 9/9. A direct command scored in a solo room despite disabled controls. After the room gained options to wait for both players and lock a command for a tick, both arms passed 9/9. The repeat median was 192.69 seconds with the SDK and 210.51 seconds without it. The target was 105.26 seconds. These small trials do not isolate the effect of either option.
 
@@ -80,17 +80,24 @@ The [author time study](docs/benchmark/effort/README.md) found that interface wo
 
 The [layout benchmark](docs/benchmark/layout/README.md) tested the [optional responsive starter](docs/reference.md#create-a-standalone-game) against minimal HTML and plain TypeScript. All 27 builds passed. The minimal starter was faster in seven of nine comparisons with the responsive starter. The medians were 157.17 seconds for minimal, 187.49 for responsive and 201.57 for plain TypeScript. Neither starter met the 100.78 second target.
 
-The [prompt comparison](docs/benchmark/reuse/README.md) used the same responsive starter for all 18 builds. All passed. Explicit reuse instructions reduced median interface time from 103.14 to 87.53 seconds. Median total time rose from 164.62 to 169.39 seconds. This trial had no plain TypeScript baseline. Keep the minimal default. Keep phase 4 and deployment on hold. Human feedback on controls and clarity remains open.
+The [prompt comparison](docs/benchmark/reuse/README.md) used the same responsive starter for all 18 builds. All passed. Explicit reuse instructions reduced median interface time from 103.14 to 87.53 seconds. Median total time rose from 164.62 to 169.39 seconds. This trial had no plain TypeScript baseline. Keep the minimal default. Further trials are on hold. Human feedback on controls and clarity remains open.
 
 The [browser UI helpers](docs/reference.md#browser-ui) share controls, a scoreboard and Canvas operations. The responsive starter uses all three. Their effect on author time remains unknown. The earlier layout trials predate these helpers.
 
 ### 4. Support private rooms and reconnection
 
-Compare the [current adapter](src/server.ts) with [Colyseus](docs/references.md) against the same room tests. Choose based on implementation effort, recovery behaviour and replay compatibility. Keep game code independent of that choice.
+The [transport review](docs/references.md#decision) favours the existing WebSocket adapter for now. A live Colyseus comparison remains open. The single room and private host share one match implementation and trace format.
 
 Add room creation, invite codes, server-owned player identity, expiring reconnect credentials and cleanup for empty rooms. Test latency, interrupted connections and stale commands. Record room and tick identifiers for diagnosis.
 
 **Pass when** two simultaneous matches stay isolated. A player can disconnect and reclaim the correct slot without a reset. An expired credential fails, and closing one room leaves the other playable.
+
+**Evidence** from the [room tests](test/rooms.test.ts), [client tests](test/room-client.test.ts) and [browser suite](test/room-browser.ts)
+
+- The [private host](docs/rooms.md) runs both examples and generated games. Two matches keep separate state and clocks. A lost seat pauses only its own match. Stale commands and retired credentials fail.
+- A returning Tide Call player recovers the same hand and choice. One trace spans the pause and replays from the initial deal. The other player sees the choice only after the reveal.
+- An expired seat or an explicit end closes that match without a replacement. A second game continues. A host restart loses all matches.
+- A player can copy a room ID and tick. The [capture check](test/capture.test.ts) uses these values to find the exact Seed Dash state before and after a reconnect.
 
 ### 5. Ship a self-hosted alpha
 

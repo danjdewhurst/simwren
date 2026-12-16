@@ -1,0 +1,493 @@
+import { WebSocket } from "ws";
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import test, { type TestContext } from "node:test";
+import type { Game } from "../src/game.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { requireLocalHost } from "../src/server.ts";
+import { replayTrace } from "../src/testing/replay.ts";
+import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
+import { createTideCall, type View, type Choice, type Deal } from "../examples/tide-call/game.ts";
+import { peer } from "./room-peer.ts";
+
+const counter: Game<number[], number> = {
+  slots: 2,
+  tickMs: 20,
+  initial: () => [0, 0],
+  accepts: (x): x is number => typeof x === "number" && Number.isSafeInteger(x),
+  legal: (_, slot, value) => value > 0 && value <= slot + 1,
+  step: (s, frame) => s.map((score, i) => score + (frame[i] ?? 0)),
+};
+
+async function serve(t: TestContext, host: ReturnType<typeof createRoomHost>) {
+  const { server, sockets, rooms } = host;
+  t.after(async () => {
+    const stopped = Promise.all([once(server, "close"), once(sockets, "close")]);
+    rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+    await stopped;
+    assert.equal(rooms.list().length, 0);
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening", { signal: t.signal });
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return "ws://127.0.0.1:" + address.port + "/play";
+}
+
+async function pair<V = number[]>(url: string) {
+  const a = peer<V>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  const b = peer<V>(url, { type: "join", invite });
+  await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
+  assert.equal(b.seat.invite, undefined);
+  assert.equal(a.frame.roomId, b.frame.roomId);
+  assert.equal(a.frame.slot, 0);
+  assert.equal(b.frame.slot, 1);
+  return { a, b, invite };
+}
+
+const bounded = { timeout: 8000 };
+
+test("two independent games retain seats, reject stale commands and close separately", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 2 });
+  const url = await serve(t, host);
+  const { a, b, invite } = await pair(url);
+  const other = await pair(url);
+  assert.notEqual(a.frame.roomId, other.a.frame.roomId);
+  assert.equal(await peer(url, { type: "create" }).closed, 4010);
+  assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
+  const token = b.seat.token;
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
+  const epoch = a.frame.epoch;
+  a.send(1);
+  b.send(2);
+  await a.until(f => f.state[0] === 1 && f.state[1] === 2);
+  b.socket.terminate();
+  const paused = await a.until(f => f.phase === "paused");
+  assert.deepEqual(paused.connected, [true, false]);
+  assert(paused.expiresInMs && paused.expiresInMs <= 60_000);
+  a.send(1);
+  assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
+  other.a.send(1);
+  const ongoing = await other.b.until(f => f.state[0] === 1);
+  assert.deepEqual(ongoing.state, [1, 0]);
+  assert.equal(host.rooms.list().find(r => r.roomId === paused.roomId)?.tick, paused.tick);
+  const resumed = peer<number[]>(url, { type: "resume", token });
+  const back = await resumed.until(f => f.phase === "playing");
+  assert.equal(back.slot, 1);
+  assert.equal(back.expiresInMs, undefined);
+  assert.equal(back.roomId, paused.roomId);
+  assert.deepEqual(back.state, [1, 2]);
+  assert.notEqual(resumed.seat.token, token);
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
+  await a.until(f => f.epoch === back.epoch);
+  a.send(1, epoch);
+  a.send(2);
+  a.send("1");
+  a.socket.send("bad json");
+  a.socket.send(Buffer.from(JSON.stringify({ type: "leave" })));
+  resumed.send(1, back.epoch, 2);
+  await a.until(f => f.state[1] === 3);
+  resumed.send(2, back.epoch, 2);
+  resumed.send(2, back.epoch, 1);
+  const later = await a.until(f => f.tick > back.tick + 3);
+  assert.deepEqual(later.state, [1, 3]);
+  assert(!JSON.stringify(host.rooms.list()).includes(invite));
+  assert(!JSON.stringify(host.rooms.list()).includes(resumed.seat.token));
+  assert(host.rooms.close(back.roomId));
+  assert(!host.rooms.close(back.roomId));
+  assert.equal(await a.closed, 4004);
+  assert.equal(await resumed.closed, 4004);
+  assert.equal(host.rooms.list().length, 1);
+  other.b.send(2);
+  await other.a.until(f => f.state[1] === 2);
+  other.a.socket.send(JSON.stringify({ type: "leave" }));
+  assert.equal(await other.b.closed, 4004);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("private cards, a committed action and a single replay survive reconnection", bounded, async t => {
+  const game = createTideCall("deck");
+  const traces = new Map<string, Trace<Deal, Choice>>();
+  const host = createRoomHost(
+    game,
+    {},
+    {
+      capture(initial, roomId) {
+        const recorder = createTraceRecorder<Deal, Choice>("tide-call", "1", initial);
+        return { record: recorder.record, finish: () => traces.set(roomId, recorder.snapshot()) };
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair<View>(url);
+  const hand = a.frame.state.hand;
+  const first = a.frame.state.actions[0];
+  assert(first);
+  a.send(first);
+  await a.until(f => f.state.pending === first.card);
+  a.socket.terminate();
+  const waiting = await b.until(f => f.phase === "paused");
+  assert.equal(waiting.state.pending, null);
+  assert(!("hands" in waiting.state));
+  assert(!("token" in waiting));
+  assert(!("seed" in waiting.state));
+  assert.equal(traces.size, 0);
+  const next = peer<View>(url, { type: "resume", token: a.seat.token });
+  const returned = await next.until(f => f.phase === "playing");
+  assert.deepEqual(returned.state.hand, hand);
+  assert.equal(returned.state.pending, first.card);
+  await b.until(f => f.phase === "playing");
+  b.send(b.frame.state.actions[0]);
+  const reveal = await next.until(f => f.state.round === 2);
+  assert.equal(reveal.state.last?.cards[0], first.card);
+  host.rooms.close(reveal.roomId);
+  const trace = traces.get(reveal.roomId);
+  assert(trace);
+  assert.equal(traces.size, 1);
+  assert(trace.steps.length >= reveal.tick);
+  assert.equal(replayTrace(game, trace, "1").ok, true);
+  for (const secret of [a.seat.token, next.seat.token, b.seat.token, a.seat.invite]) {
+    assert(secret && !JSON.stringify(trace).includes(secret));
+  }
+});
+
+test("admission expires and a lost seat never falls back to a new player", bounded, async t => {
+  const host = createRoomHost(counter, {}, { inviteMs: 300, reconnectMs: 200, maxRooms: 1 });
+  const url = await serve(t, host);
+  const waiting = peer<number[]>(url, { type: "create" });
+  await waiting.until(f => f.phase === "waiting");
+  waiting.send(1);
+  assert.equal(await waiting.closed, 4003);
+  assert.equal(waiting.frame.tick, 0);
+  assert.deepEqual(host.rooms.list(), []);
+  assert.equal(await peer(url, { type: "resume", token: waiting.seat.token }).closed, 4003);
+  const { a, b } = await pair(url);
+  a.socket.close();
+  await b.until(f => f.phase === "paused");
+  assert.equal(await b.closed, 4003);
+  assert.equal(await peer(url, { type: "resume", token: a.seat.token }).closed, 4003);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("private admission enforces host, origin, frame shape and bounds", bounded, async t => {
+  for (const invalid of [
+    { maxRooms: 0 },
+    { inviteMs: -1 },
+    { reconnectMs: Infinity },
+    { heartbeatMs: 0.5 },
+  ]) {
+    assert.throws(() => createRoomHost(counter, {}, invalid), RangeError);
+  }
+  const host = createRoomHost(counter, {});
+  requireLocalHost(host.server);
+  const url = await serve(t, host);
+  assert.equal(await peer(url, { type: "create" }, { origin: "https://other.invalid" }).closed, 1008);
+  assert.equal(await peer(url, { type: "create" }, { headers: { Host: "other.invalid" } }).closed, 1008);
+  assert.equal(await peer(url + "?invite=example", { type: "create" }).closed, 1008);
+  assert.equal(await peer(url, { type: "resume", token: "missing" }).closed, 4003);
+  assert.equal(await peer(url, { type: "join", invite: "unknown" }).closed, 4001);
+  assert.equal(await peer(url, { type: "join", invite: 1 } as never).closed, 4008);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test(
+  "queued moves clear on disconnect and only the first normalized legal command survives",
+  bounded,
+  async t => {
+    const received = new EventTarget();
+    const host = createRoomHost(
+      {
+        ...counter,
+        tickMs: 250,
+        inputPolicy: "first",
+        normalizeInput(input) {
+          received.dispatchEvent(new Event("accepted"));
+          return Math.abs(input);
+        },
+      },
+      {},
+    );
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    // Synchronize on the server: the command must really be pending before the disconnect.
+    const queued = once(received, "accepted", { signal: t.signal });
+    a.send(-1);
+    await queued;
+    b.socket.terminate();
+    const paused = await a.until(f => f.phase === "paused");
+    assert.equal(paused.tick, 0);
+    const resumed = peer<number[]>(url, { type: "resume", token: b.seat.token });
+    const frame = await resumed.until(f => f.tick === 1);
+    assert.deepEqual(frame.state, [0, 0]);
+    resumed.send(-3);
+    resumed.send(-2);
+    resumed.send(1);
+    const outcome = await a.until(f => f.tick >= 3);
+    assert.deepEqual(outcome.state, [0, 2]);
+  },
+);
+
+test("a fully disconnected match can resume in reverse order with the same seats", bounded, async t => {
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const before = await a.until(f => f.tick > 0);
+  a.socket.close();
+  await b.until(f => f.phase === "paused");
+  b.socket.close();
+  await b.closed;
+  const right = peer<number[]>(url, { type: "resume", token: b.seat.token });
+  const solo = await right.until(f => f.phase === "paused");
+  assert.deepEqual(solo.connected, [false, true]);
+  assert.equal(solo.slot, 1);
+  assert.equal(solo.roomId, before.roomId);
+  right.send(2);
+  const left = peer<number[]>(url, { type: "resume", token: a.seat.token });
+  const both = await left.until(f => f.phase === "playing" && f.tick > solo.tick);
+  assert.equal(both.slot, 0);
+  assert.deepEqual(both.state, [0, 0]);
+  assert.notEqual(left.seat.token, a.seat.token);
+  assert.notEqual(right.seat.token, b.seat.token);
+  assert.equal(left.seat.invite, undefined);
+  right.send(2);
+  await left.until(f => f.state[1] === 2);
+});
+
+test("a dead connection pauses only its match and heartbeat cleanup frees its place", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 120, reconnectMs: 300 });
+  const url = await serve(t, host);
+  const { a } = await pair(url);
+  const live = peer(url, { type: "create" });
+  await live.until(f => f.phase === "waiting");
+  const invite = live.seat.invite;
+  assert(invite);
+  const silent = peer(url, { type: "join", invite }, { autoPong: false });
+  await live.until(f => f.phase === "playing");
+  await live.until(f => f.phase === "paused");
+  assert.equal(await silent.closed, 1006);
+  assert.equal(await live.closed, 4003);
+  assert.equal(host.rooms.list().length, 1);
+  a.send(1);
+  await a.until(f => f.state[0] === 1);
+});
+
+test("a failing game or capture cannot stop a different room", bounded, async t => {
+  let matches = 0;
+  const host = createRoomHost(
+    {
+      ...counter,
+      initial: () => [++matches, 0],
+      step(state, inputs) {
+        if (state[0] === 1) throw new Error("Hidden state");
+        return counter.step(state, inputs);
+      },
+    },
+    {},
+    {
+      capture() {
+        return {
+          record() {
+            throw new Error("secret");
+          },
+          finish() {
+            throw new Error("secret");
+          },
+        };
+      },
+    },
+  );
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const url = await serve(t, host);
+  const first = await pair(url);
+  const second = await pair(url);
+  assert.equal(await first.a.closed, 1011);
+  assert.equal(await first.b.closed, 1011);
+  second.b.send(2);
+  await second.a.until(f => f.state[1] === 2);
+  assert.equal(host.rooms.list().length, 1);
+  host.rooms.stop();
+  assert.equal(await second.b.closed, 1001);
+  assert.equal(errors.length, 2);
+  assert(!errors.join("").includes("secret"));
+  assert.equal(await peer(url, { type: "create" }).closed, 4010);
+});
+
+test("malformed admissions cannot allocate rooms or act as a leave", bounded, async t => {
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  for (const request of [
+    { type: "create", token: "unknown" },
+    { type: "join", invite: "unknown", slot: 0 },
+    { type: "resume", token: "unknown", roomId: "example" },
+    { type: "leave" },
+    null,
+    [],
+  ])
+    assert.equal(await peer(url, request as never).closed, 4008);
+  assert.deepEqual(host.rooms.list(), []);
+  const { a, b } = await pair(url);
+  a.socket.send(JSON.stringify({ type: "leave", epoch: 0, input: 1 }));
+  a.send(1);
+  await b.until(f => f.state[0] === 1);
+});
+
+test(
+  "a four-seat room retains the creator invite through a pause until all slots have owners",
+  bounded,
+  async t => {
+    const game = { ...counter, slots: 4, initial: () => [0, 0, 0, 0] };
+    const host = createRoomHost(game, {}, { maxRooms: 3 });
+    const url = await serve(t, host);
+    assert.equal(host.rooms.capacity, 12);
+    const a = peer<number[]>(url, { type: "create" });
+    const start = await a.until(f => f.phase === "waiting");
+    const invite = a.seat.invite;
+    assert(invite && start.expiresInMs);
+    const b = peer<number[]>(url, { type: "join", invite });
+    await b.until(f => f.phase === "waiting");
+    a.socket.close();
+    const paused = await b.until(f => f.phase === "paused");
+    assert.deepEqual(paused.connected, [false, true, false, false]);
+    const c = peer<number[]>(url, { type: "join", invite });
+    await c.until(f => f.phase === "paused");
+    assert.equal(c.seat.slot, 2);
+    assert.equal(c.seat.invite, undefined);
+    const back = peer<number[]>(url, { type: "resume", token: a.seat.token });
+    const waiting = await back.until(f => f.phase === "waiting");
+    assert(waiting.expiresInMs && waiting.expiresInMs <= start.expiresInMs);
+    assert.equal(back.seat.invite, invite);
+    const d = peer<number[]>(url, { type: "join", invite });
+    const full = await d.until(f => f.phase === "playing");
+    assert.equal(full.slot, 3);
+    assert.equal(full.expiresInMs, undefined);
+    assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
+    d.send(4);
+    for (const client of [back, b, c, d]) await client.until(f => f.state[3] === 4);
+    const info = host.rooms.list()[0];
+    assert(info);
+    info.connected.fill(false);
+    assert.deepEqual(host.rooms.list()[0]?.connected, [true, true, true, true]);
+  },
+);
+
+test("one slot starts immediately and never issues an invite", bounded, async t => {
+  const host = createRoomHost({ ...counter, slots: 1, initial: () => [0] }, {});
+  const url = await serve(t, host);
+  const only = peer<number[]>(url, { type: "create" });
+  await only.until(f => f.phase === "playing");
+  assert.equal(only.seat.invite, undefined);
+  only.send(1);
+  await only.until(f => f.state[0] === 1);
+});
+
+test("a blocked outbound buffer cannot strand a player across a roster change", bounded, async t => {
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const [serverSide] = host.sockets.clients;
+  assert(serverSide);
+  // Simulate an exhausted socket write buffer without relying on TCP buffer sizes.
+  Object.defineProperty(serverSide, "bufferedAmount", { value: 65537 });
+  await b.until(f => f.phase === "paused");
+  assert.equal(await a.closed, 1006);
+  const back = peer<number[]>(url, { type: "resume", token: a.seat.token });
+  await back.until(f => f.phase === "playing");
+  back.send(1);
+  await b.until(f => f.state[0] === 1);
+});
+
+test("a policy exception denies access and a diagnostic failure cannot close the game", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const host = createRoomHost(
+    counter,
+    {},
+    {
+      allowRequest(req) {
+        if (req.headers["x-deny"]) throw new Error("private");
+        return true;
+      },
+      onEvent() {
+        throw new Error("private");
+      },
+    },
+  );
+  const url = await serve(t, host);
+  assert.equal(await peer(url, { type: "create" }, { headers: { "x-deny": "1" } }).closed, 1008);
+  const response = await fetch(url.replace("ws:", "http:"), { headers: { "x-deny": "1" } });
+  assert.equal(response.status, 403);
+  const { a, b } = await pair(url);
+  a.send(1);
+  await b.until(f => f.state[0] === 1);
+  host.rooms.stop();
+  assert.equal(errors.length, 3);
+  assert(errors.every(message => !message.includes("private")));
+});
+
+// Simulate a link that breaks between the server sending a new credential and
+// the client acknowledging it. Do not expose any frame to the test reporter.
+async function unconfirmed(url: string, token: string) {
+  const socket = new WebSocket(url);
+  await once(socket, "open");
+  const seat = once(socket, "message");
+  socket.send(JSON.stringify({ type: "resume", token }));
+  const [raw] = await seat;
+  const next = JSON.parse(raw.toString());
+  assert.equal(next.type, "seat");
+  const closed = once(socket, "close");
+  return { socket, closed, token: String(next.token) };
+}
+
+test(
+  "an interrupted resume cannot consume the only credential or commit an unconfirmed leave",
+  bounded,
+  async t => {
+    const host = createRoomHost(counter, {});
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    a.send(1);
+    await b.until(f => f.state[0] === 1);
+    const original = a.seat.token;
+    a.socket.terminate();
+    const paused = await b.until(f => f.phase === "paused");
+    const first = await unconfirmed(url, original);
+    assert.equal(host.rooms.list()[0]?.phase, "paused");
+    assert.equal(await peer(url, { type: "resume", token: original }).closed, 4009);
+    first.socket.send(JSON.stringify({ type: "leave" }));
+    assert.equal((await first.closed)[0], 4008);
+    // This client never persisted the first replacement.
+    const second = await unconfirmed(url, original);
+    assert.equal(await peer(url, { type: "resume", token: first.token }).closed, 4003);
+    second.socket.close();
+    await second.closed;
+    assert.equal(host.rooms.list()[0]?.tick, paused.tick);
+    // This client persisted the replacement just before losing the connection.
+    const back = peer<number[]>(url, { type: "resume", token: second.token });
+    const restored = await back.until(f => f.phase === "playing");
+    assert.deepEqual(restored.state, [1, 0]);
+    assert.equal(restored.roomId, paused.roomId);
+    for (const token of [original, first.token, second.token]) {
+      assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
+    }
+  },
+);
+
+test("a pending resume cannot extend the original seat expiry", bounded, async t => {
+  const host = createRoomHost(counter, {}, { reconnectMs: 300 });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  const pending = await unconfirmed(url, a.seat.token);
+  assert.equal((await pending.closed)[0], 4003);
+  assert.equal(await b.closed, 4003);
+  assert.equal(await peer(url, { type: "resume", token: pending.token }).closed, 4003);
+  assert.deepEqual(host.rooms.list(), []);
+});

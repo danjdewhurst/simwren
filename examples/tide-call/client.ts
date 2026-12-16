@@ -46,10 +46,13 @@ function reveal(id: string, card: number, won: boolean) {
 let sent = false;
 let previous: Snapshot<View> | undefined;
 const room = connect<View, Choice>(draw, reason => {
+  previous = undefined;
+  sent = false;
   hand.replaceChildren();
   prompt.textContent = reason === "full" ? "Room full · Two players are here" : "Disconnected";
   announcement.textContent = prompt.textContent;
   retry.textContent = "Rejoin";
+  retry.onclick = null;
   retry.hidden = false;
 });
 
@@ -71,11 +74,13 @@ function draw(snapshot: Snapshot<View>) {
   // Only a new deal, a reveal or our own commitment can change our view.
   const prior = previous?.state;
   const sameDeal =
-    prior?.dealId === dealId && previous?.connected.every(Boolean) === connected.every(Boolean);
+    prior?.dealId === dealId &&
+    previous?.connected.every(Boolean) === connected.every(Boolean) &&
+    (!("epoch" in snapshot) || (previous && "epoch" in previous && previous.epoch === snapshot.epoch));
   if (sameDeal && prior.round === round && prior.pending === pending && prior.winner === winner) return;
   previous = snapshot;
   if (!sameDeal || prior.round !== round || winner !== null) sent = false;
-  if (pending !== null) {
+  if (pending !== null && sameDeal && prior.round === round) {
     lock(pending, true);
     return;
   }
@@ -115,20 +120,27 @@ function draw(snapshot: Snapshot<View>) {
 
   const restoreFocus = hand.contains(document.activeElement);
   hand.replaceChildren();
-  for (const [index, choice] of state.actions.entries()) {
+  // A resumed player can have a full hand but no legal actions until the reveal.
+  for (const [index, card] of state.hand.entries()) {
+    const choice = state.actions.find(action => action.card === card);
     const button = document.createElement("button");
-    markCard(button, choice.card);
-    button.setAttribute("aria-label", `Play card ${choice.card}`);
-    const offset = index - (state.actions.length - 1) / 2;
+    markCard(button, card);
+    button.setAttribute("aria-label", `Play card ${card}`);
+    const offset = index - (state.hand.length - 1) / 2;
     button.style.setProperty("--tilt", `${offset * 3.5}deg`);
     button.style.setProperty("--drop", `${offset ** 2 * 2}%`);
-    button.disabled = !together;
+    button.disabled = !together || !choice;
     button.onclick = () => {
-      if (sent || !room.send(choice)) return;
+      if (!choice || sent || !room.send(choice)) return;
       sent = true;
       lock(choice.card, false);
     };
     hand.append(button);
+  }
+  if (pending !== null) {
+    sent = true;
+    lock(pending, true);
+    return;
   }
   if (restoreFocus && winner === null) hand.querySelector("button")?.focus();
   prompt.textContent = !together
@@ -137,7 +149,14 @@ function draw(snapshot: Snapshot<View>) {
       ? "Choose a card"
       : `Final score · ${scores[slot]} – ${scores[rival]}`;
   if (winner !== null) {
-    retry.textContent = "New match";
+    const leave = "leave" in room && typeof room.leave === "function" ? room.leave : undefined;
+    retry.textContent = leave ? "End match" : "New match";
+    retry.onclick = leave
+      ? event => {
+          event.preventDefault();
+          leave();
+        }
+      : null;
     retry.hidden = false;
     if (restoreFocus) retry.focus();
   } else retry.hidden = true;

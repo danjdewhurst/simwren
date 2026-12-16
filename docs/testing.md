@@ -29,6 +29,10 @@ Run a single file with `node --test test/game.test.ts`. Put new test files direc
 | Multiplayer | Use an ephemeral port and actual clients. Check the messages each receives. Exercise slot ownership, invalid commands, simultaneous inputs, disconnects and room reset. Close sockets, timers and servers on failure too. See [room tests](../test/server.test.ts). |
 | Browser or controls | Run the browser smoke test below. Record viewport, browser, action and observed outcome. Add automated coverage for recurring failures when a browser harness exists. |
 
+## Report a turn in a private match
+
+Enable local [capture](capture.md#find-a-reported-turn) for two simultaneous Seed Dash matches. Open **Room options** during the first game and copy the reference. Reload one player, play a second move and take another reference. The room ID must stay the same. End both games. Check the saved file for each room and inspect both reported ticks in the first file. The [capture regression](../test/capture.test.ts) compares the recorded states with the actual player snapshots. Keep the files and references private.
+
 ## Browser smoke test
 
 This check is manual today. Use `npm start` and the [example instructions](reference.md#try-seed-dash). Restart after edits.
@@ -55,6 +59,20 @@ For #20, a temporary Playwright script exercised the compiled hosts on Linux. Ch
 
 For the keyboard regression, let the rival choose first. Hold Enter on a focused card across the reveal. The next hand must still offer every remaining card. Repeat on the last round. The final score must stay visible until a new press. At 568×320, 480×400 and 600×500, check the two player labels below the revealed cards. Each must fit without overlap. Tab to **Back to game** in the instructions and check the dark focus outline.
 
+## Private room checks
+
+Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and both checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
+
+For real expiry intervals, run `npm run test:rooms` separately. One cycle uses about five minutes. To repeat, pass a count from 1 to 24, for example `npm run test:rooms -- 3`. One Tide Call choice stays locked across cycles. Each cycle plays another five-round match, abandons a third match and lets a fourth invitation expire. The [session test](../test/room-session.ts) asserts that only the original pair remains after each cycle and no rooms remain at the end. It uses actual timeouts and stays outside CI.
+
+### Local acceptance results
+
+The following checks used Linux and real sockets on one machine. The browser exercises used temporary Playwright scripts. No physical devices, separate production host or public route took part.
+
+- A 105-minute Node 26 session completed 21 cycles of the room test. A separate Node 24 session completed 12 cycles with the resume confirmation handshake. The original player recovered the same locked card each time. All invitations and abandoned seats expired as expected. No rooms remained after shutdown.
+- Firefox 162 at 1280×720 and Chromium 156 at 390×844 with emulated touch played Tide Call for an hour through a local HTTPS proxy. The test blocked heartbeat replies, took one browser offline for 49 seconds, reloaded each player and broke both sockets together. It verified all five reveals and both scores after six seat recoveries.
+- Two Seed Dash matches used the local capture option. The browser exercise saved seven references across reloads and a disconnect. CLI inspection of the 14,262-step replay matched all seven live states. The other match crossed the 14,400-step limit, discarded its own capture and accepted another scoring move.
+
 ## Local package check
 
 The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
@@ -69,4 +87,14 @@ CHROME_PATH=/path/to/chrome npm run test:browser
 
 The [browser test](../test/browser.ts) builds the SDK, generates both Last Light layouts and checks private PNG output, dimensions and overwrite refusal. It uses two independent Chromium contexts with desktop and touch controls for each of three games. It checks agreement after player input, disconnects and page errors. It finishes Last Light and tests a rematch in each layout. For the responsive layout it checks both player labels, the canvas and score reset, separate move and rematch targets, viewport fit and touch targets at 320×568, 568×320 and 390×844. It also verifies that shortcut cleanup works, input fields keep their keys and the Canvas helpers preserve paths and colors across sprite crops and other operations. In Tide Call it holds Enter across each reveal, verifies the cards and scores and checks label clearance at small viewport sizes.
 
-CI and `npm run check` cover argument validation, missing browser tools and build errors without a browser. Run the optional suite separately after browser or renderer changes. The tests use emulated viewports and touch. They do not assess physical devices, assistive technology, human comprehension or cross-browser behaviour. See [screenshot setup](dev.md#capture-a-players-view) for private output and time limits.
+The same suite starts private hosts for both games and both starter layouts. It creates and joins by invite, uses keyboard and touch controls, reloads a locked hand, takes one browser offline, forces a socket loss and checks recovery. It finishes Tide Call, tests the confirmation dialog, checks a pause on new rooms and starts another room. It checks the match reference with and without clipboard access, a duplicate tab, browser history, a reload before a guest joins and a reconnect without session storage. The hand must clear when an offline player returns to the lobby. See the [room browser checks](../test/room-browser.ts).
+
+To run the private example checks in other engines, also set `FIREFOX_PATH` or `WEBKIT_PATH` to the corresponding Playwright browser executable. Use builds that match the version of `playwright-core` in the lockfile. These variables add checks after Chromium. They do not change the browser used for screenshot tests.
+
+```sh
+CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/pw_run.sh npm run test:browser
+```
+
+The private example checks passed on Linux with Chromium 156, Firefox 162 and WebKit 27.2. The test uses separate contexts within each engine.
+
+CI and `npm run check` cover argument validation, missing browser tools and build errors without a browser. Run the optional suite separately after browser or renderer changes. The tests use emulated viewports and touch. They do not assess physical devices, assistive technology or human comprehension. See [screenshot setup](dev.md#capture-a-players-view) for private output and time limits.
