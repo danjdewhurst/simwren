@@ -191,3 +191,87 @@ test("the scene tracker leaves the previous scene before it enters the next one"
   assert.equal(scenes.current, null);
   assert.deepEqual(calls, ["enter a", "leave a", "enter b", "leave b"]);
 });
+
+test("other malformed level fields fail with a path and code", () => {
+  const deep: Record<string, unknown> = {};
+  let cursor = deep;
+  for (let i = 0; i < 40; i++) cursor = cursor.next = {} as Record<string, unknown>;
+  rejects(data => ({ ...data, legend: [] }), "format", "$.legend");
+  rejects(data => ({ ...data, legend: { ...data.legend, "~": {} } }), "format", '$.legend["~"]');
+  rejects(data => ({ ...data, tiles: ["#####", 7, "#####"] }), "format", "$.tiles[1]");
+  rejects(data => ({ ...data, tiles: Array.from({ length: 1025 }, () => "#") }), "format", "$.tiles");
+  rejects(data => ({ ...data, tiles: ["#".repeat(1025)] }), "format", "$.tiles[0]");
+  // biome-ignore lint/suspicious/noSparseArray: a hole must not pass as a missing row
+  rejects(data => ({ ...data, tiles: ["#####", , "#####"] }), "format", "$.tiles[1]");
+  rejects(data => ({ ...data, spawns: {} }), "format", "$.spawns");
+  rejects(data => ({ ...data, spawns: ["coin"] }), "format", "$.spawns[0]");
+  // biome-ignore lint/suspicious/noSparseArray: a hole must not pass as a missing spawn
+  rejects(data => ({ ...data, spawns: [, data.spawns[0]] }), "format", "$.spawns[0]");
+  rejects(data => ({ ...data, spawns: [{ ...data.spawns[0], id: "a/b" }] }), "format", "$.spawns[0].id");
+  rejects(data => ({ ...data, spawns: [{ ...data.spawns[0], x: 1.5 }] }), "bounds", "$.spawns[0]");
+  rejects(data => ({ ...data, spawns: [{ ...data.spawns[0], data: deep }] }), "format", "$.spawns[0].data");
+  rejects(
+    data => ({ ...data, spawns: [{ ...data.spawns[0], data: { v: -0 } }] }),
+    "format",
+    "$.spawns[0].data",
+  );
+  assert.throws(() => parseLevels("yard" as unknown as unknown[]), { code: "format", path: "$" });
+});
+
+test("a spawn at -0 becomes 0 so its position survives JSON", () => {
+  const level = parseLevel({ ...source(), spawns: [{ id: "edge", kind: "coin", x: -0, y: 1 }] });
+  assert(Object.is(level.spawns[0]?.x, 0));
+});
+
+test("entering a level checks the serial and copies only JSON-compatible carried entities", () => {
+  const levels = parseLevels([source()]);
+  for (const serial of [-1, 1.5, Number.NaN]) {
+    assert.throws(() => enterLevel(levels, "yard", serial), { code: "format", path: "$.serial" });
+  }
+  const at = (data: unknown) => [{ id: "h", kind: "h", x: 1, y: 1, data } as never];
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: at(new Date(0)) }), {
+    code: "format",
+    path: "$.carry[0].data",
+  });
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: [{ id: "", kind: "h", x: 1, y: 1 }] }), {
+    code: "format",
+    path: "$.carry[0].id",
+  });
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: [{ id: "h", kind: "h", x: 1.5, y: 1 }] }), {
+    code: "format",
+  });
+  const world = enterLevel(levels, "yard", 0, { carry: [{ id: "h", kind: "h", x: 1, y: 1 }] });
+  assert.deepEqual(JSON.parse(JSON.stringify(world)), world);
+  const added = addEntity(world, { kind: "spark", x: 2, y: 1 });
+  assert.throws(() => addEntity(world, { kind: "spark", x: 2, y: 1, data: { at: Number.NaN } }), {
+    code: "format",
+    path: "$.entity.data",
+  });
+  assert.throws(() => addEntity(world, { kind: "", x: 2, y: 1 }), { code: "format" });
+  // A runtime ID survives a transition when the game carries it.
+  const carried = enterLevel(levels, "yard", added.serial, {
+    carry: added.entities.filter(e => e.kind !== "coin" && e.kind !== "door"),
+  });
+  assert.deepEqual(
+    carried.entities.map(entity => entity.id),
+    ["h", "spark#0", "yard/coin", "yard/door"],
+  );
+  assert.equal(carried.serial, 1);
+});
+
+test("a failed scene handler runs again on the next snapshot", () => {
+  const calls: string[] = [];
+  let fail = true;
+  const scenes = sceneTracker({
+    enter(level) {
+      calls.push(`enter ${level}`);
+      if (fail) throw new Error("not ready");
+    },
+  });
+  assert.throws(() => scenes.show("a"), /not ready/);
+  assert.equal(scenes.current, null);
+  fail = false;
+  scenes.show("a");
+  assert.equal(scenes.current, "a");
+  assert.deepEqual(calls, ["enter a", "enter a"]);
+});

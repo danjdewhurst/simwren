@@ -43,19 +43,32 @@ export function doorAt(world: World, x: number, y: number): Entity | undefined {
   return world.entities.find(entity => entity.kind === "door" && entity.x === x && entity.y === y);
 }
 
-function arrival(door: Pick<Entity, "id" | "data">) {
+function arrival(door: Pick<Entity, "id" | "data">, set = levels) {
   const data = door.data as { to?: unknown; arrive?: unknown } | undefined;
-  const to = typeof data?.to === "string" ? levels.get(data.to) : undefined;
+  const to = typeof data?.to === "string" ? set.get(data.to) : undefined;
   const spawn = to?.spawns.find(item => item.id === data?.arrive && item.kind === "arrival");
   if (!to || !spawn)
     throw new Error(`Door ${door.id} needs data.to and data.arrive that name an arrival spawn`);
   return { to: to.id, x: spawn.x, y: spawn.y };
 }
 
-// Check every door once at load, so a broken link fails before any match starts.
-for (const each of levels.values()) {
-  for (const spawn of each.spawns) if (spawn.kind === "door") arrival(spawn);
+/**
+ * Check that every door names an arrival spawn where both players can stand.
+ * A transition inside `step` must not throw, because a live room has no recovery from a failed tick.
+ */
+export function checkDoors(set: ReadonlyMap<string, Level>) {
+  for (const each of set.values()) {
+    for (const spawn of each.spawns) {
+      if (spawn.kind !== "door") continue;
+      const target = arrival(spawn, set);
+      const carry = [0, 1].map(slot => ({ id: `player-${slot}`, kind: "player", x: target.x, y: target.y }));
+      enterLevel(set, target.to, 0, { carry, skipKinds: ["start", "arrival"] });
+    }
+  }
 }
+
+// Check once at load, so a broken link fails before any match starts.
+checkDoors(levels);
 
 function start(): Burrow {
   const first = level("meadow");

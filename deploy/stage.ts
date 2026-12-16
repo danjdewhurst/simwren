@@ -27,7 +27,9 @@ export async function stageProject(temp: string) {
     "dist/deploy/runtime.js",
     "dist/deploy/project.js",
     ...manifest.files.filter((path: string) =>
-      /^dist\/src\/(?:(?:client|server|testing)\/[\w-]+|game|project|room|server|trace-file)\.js$/.test(path),
+      /^dist\/src\/(?:(?:client|server|testing)\/[\w-]+|game|level|project|room|server|trace-file)\.js$/.test(
+        path,
+      ),
     ),
   ]) {
     await copy(join(sdk, file), join(app, file));

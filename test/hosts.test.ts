@@ -11,6 +11,7 @@ import { game } from "../examples/seed-dash/game.ts";
 import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { createTideCallHost } from "../examples/tide-call/serve.ts";
+import { createBurrowHost } from "../examples/burrow/serve.ts";
 import type { Snapshot } from "../src/game.ts";
 import type { createHost } from "../src/server/host.ts";
 
@@ -32,6 +33,7 @@ async function start(t: TestContext, { server, sockets }: ReturnType<typeof crea
 test("hosts serve only their explicit browser assets", { timeout: 5000 }, async t => {
   const seedDash = await start(t, createSeedDashHost());
   const tideCall = await start(t, createTideCallHost());
+  const burrow = await start(t, createBurrowHost());
   const connection = [
     "/src/client/connection.js",
     "text/javascript",
@@ -60,7 +62,30 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         connection,
       ],
     ],
+    [
+      burrow,
+      [
+        ["/", "text/html", "examples/burrow/index.html"],
+        ["/client.js", "text/javascript", "dist/examples/burrow/client.js"],
+        ["/game.js", "text/javascript", "dist/examples/burrow/game.js"],
+        ["/levels.js", "text/javascript", "dist/examples/burrow/levels.js"],
+        ["/src/level.js", "text/javascript", "dist/src/level.js"],
+        ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
+        connection,
+      ],
+    ],
   ] as const;
+  // Every relative import in a served module must resolve to another served path.
+  for (const [host, files] of sites) {
+    const served = new Set(files.map(([path]) => path as string));
+    for (const [path, type, file] of files) {
+      if (type !== "text/javascript") continue;
+      for (const [, target] of readFileSync(file, "utf8").matchAll(/(?:from|import)\s*"(\.{1,2}\/[^"]+)"/g)) {
+        const resolved = new URL(target as string, "http://" + host + path).pathname;
+        assert(served.has(resolved), `${host}${path} imports unserved ${resolved}`);
+      }
+    }
+  }
   for (const [host, files] of sites) {
     for (const [path, type, file] of files) {
       const response = await fetch("http://" + host + path, { signal: t.signal });
@@ -70,6 +95,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file));
     }
     const foreign = host === tideCall ? "/game.js" : "/cards.webp";
+    const extra = host === burrow ? ["/match.js", "/revision.js", "/src/game.js"] : [];
     for (const path of [
       foreign,
       "/match.js",
@@ -77,6 +103,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       "/package.json",
       "/.simwren/traces/match.json",
       "/client.js?x",
+      ...extra,
     ]) {
       const response = await fetch("http://" + host + path, { signal: t.signal });
       assert.equal(response.status, 404);

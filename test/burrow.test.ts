@@ -3,10 +3,11 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { type Burrow, game, levels, type Move, player } from "../examples/burrow/game.ts";
+import { type Burrow, checkDoors, game, levels, type Move, player } from "../examples/burrow/game.ts";
 import { hollow, meadow } from "../examples/burrow/levels.ts";
 import { runBurrowMatch } from "../examples/burrow/match.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
+import { enterLevel, parseLevels } from "../src/level.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { command } from "./cli-process.ts";
 
@@ -72,10 +73,19 @@ test("the door changes scenes only after a validated action and keeps players, s
   assert.equal(below.world.level, "hollow");
   assert.equal(below.transitions, 1);
   assert.deepEqual(below.scores, [1, 0]);
-  assert.deepEqual(ids(below).slice(0, 3), ["player-0", "player-1", "hollow/door"]);
+  assert.deepEqual(ids(below), [
+    "player-0",
+    "player-1",
+    "hollow/door",
+    "hollow/seed-1",
+    "hollow/seed-2",
+    "hollow/seed-3",
+    "hollow/seed-4",
+  ]);
   for (const slot of [0, 1]) assert.deepEqual([player(below, slot).x, player(below, slot).y], [6, 7]);
 
   // Return through the hollow door. The collected meadow seed stays gone.
+  const beforeBack = structuredClone(below);
   const back = walk(below, [
     [{ move: "left" }, null],
     [{ move: "left" }, null],
@@ -87,14 +97,104 @@ test("the door changes scenes only after a validated action and keeps players, s
     [{ move: "right" }, null],
     [{ door: true }, null],
   ]);
+  assert.deepEqual(below, beforeBack, "the hollow state stays unchanged");
   assert.equal(back.world.level, "meadow");
   assert.equal(back.transitions, 2);
+  assert.deepEqual(back.scores, [1, 0]);
+  for (const slot of [0, 1]) assert.deepEqual([player(back, slot).x, player(back, slot).y], [6, 1]);
+  assert.deepEqual(levels.get("hollow"), JSON.parse(JSON.stringify(hollow)));
   assert.deepEqual(ids(back), ["player-0", "player-1", "meadow/door", "meadow/seed-2", "meadow/seed-3"]);
   assert.deepEqual(
     levels.get("meadow"),
     JSON.parse(JSON.stringify(meadow)),
     "the level data stays unchanged",
   );
+});
+
+// Both wrens stand beside the last seed in the meadow. Every other seed is already collected.
+function lastSeed(scores: number[]): Burrow {
+  const all = [...levels.values()].flatMap(level =>
+    level.spawns.filter(spawn => spawn.kind === "seed").map(spawn => `${level.id}/${spawn.id}`),
+  );
+  const collected = all.filter(id => id !== "meadow/seed-3");
+  const carry = [
+    { id: "player-0", kind: "player", x: 6, y: 6 },
+    { id: "player-1", kind: "player", x: 8, y: 6 },
+  ];
+  const world = enterLevel(levels, "meadow", 0, {
+    carry,
+    skipKinds: ["start", "arrival"],
+    removed: collected,
+  });
+  return { ...game.initial(), world, scores, collected, transitions: 2 };
+}
+
+test("simultaneous arrivals share the last seed, and the round ends and resets", () => {
+  const state = lastSeed([3, 3]);
+  const end = game.step(state, [{ move: "right" }, { move: "left" }]);
+  assert.deepEqual(end.scores, [4, 4]);
+  assert.equal(end.winner, "draw");
+  assert.equal(end.resetIn, 24);
+  assert.equal(acceptsCommand(game, end, 0, { move: "up" }), false);
+  const won = game.step(lastSeed([4, 3]), [{ move: "right" }, null]);
+  assert.deepEqual([won.winner, won.scores], [0, [5, 3]]);
+  let reset = end;
+  for (let tick = 0; tick < 23; tick++) reset = game.step(reset, [null, null]);
+  assert.equal(reset.resetIn, 1);
+  reset = game.step(reset, [null, null]);
+  assert.deepEqual(reset, game.initial());
+});
+
+test("a move and a door on the same tick resolve before the arrival", () => {
+  const levelsAtDoor = enterLevel(levels, "meadow", 0, {
+    carry: [
+      { id: "player-0", kind: "player", x: 6, y: 2 },
+      { id: "player-1", kind: "player", x: 3, y: 4 },
+    ],
+    skipKinds: ["start", "arrival"],
+  });
+  const state: Burrow = { ...game.initial(), world: levelsAtDoor };
+  // Player 1 picks up seed-1 in the meadow on the same tick that player 0 opens the door.
+  const moved = game.step(state, [{ door: true }, { move: "right" }]);
+  assert.equal(moved.world.level, "hollow");
+  assert.deepEqual(moved.scores, [0, 1]);
+  assert.deepEqual(moved.collected, ["meadow/seed-1"]);
+  for (const slot of [0, 1]) assert.deepEqual([player(moved, slot).x, player(moved, slot).y], [6, 7]);
+  // Both players on the same door make one transition.
+  const both = {
+    ...state,
+    world: {
+      ...levelsAtDoor,
+      entities: levelsAtDoor.entities.map(e => (e.kind === "player" ? { ...e, x: 6, y: 2 } : e)),
+    },
+  };
+  const once = game.step(both, [{ door: true }, { door: true }]);
+  assert.equal(once.transitions, 1);
+  assert.equal(once.world.level, "hollow");
+});
+
+test("load fails when a door leads to an arrival on a solid tile", () => {
+  const broken = parseLevels([
+    meadow,
+    {
+      ...hollow,
+      spawns: hollow.spawns.map(spawn => (spawn.id === "from-meadow" ? { ...spawn, x: 0, y: 7 } : spawn)),
+    },
+  ]);
+  assert.throws(() => checkDoors(broken), { code: "bounds" });
+  assert.throws(
+    () =>
+      checkDoors(
+        parseLevels([
+          {
+            ...meadow,
+            spawns: meadow.spawns.map(s => (s.kind === "door" ? { ...s, data: { to: "nowhere" } } : s)),
+          },
+        ]),
+      ),
+    /needs data.to and data.arrive/,
+  );
+  checkDoors(levels);
 });
 
 test("the same trace crosses the level boundary twice with identical states and entity IDs", () => {
@@ -117,6 +217,13 @@ test("the same trace crosses the level boundary twice with identical states and 
     assert.deepEqual(state, step.expectedState, `tick ${index + 1}`);
     assert.deepEqual(ids(state), ids(step.expectedState as Burrow));
   });
+  // A door command at a tick where the player stands elsewhere fails replay at that tick.
+  const broken = structuredClone(first.trace);
+  const step = broken.steps[0] as unknown as { inputs: (Move | null)[] };
+  step.inputs = [{ door: true }, null];
+  const failed = replayTrace(game, broken, "1");
+  assert.equal(failed.ok, false);
+  assert.equal(failed.ok === false && failed.tick, 1);
   assert.deepEqual(replayTrace(game, first.trace, "1"), {
     ok: true,
     ticks: first.trace.steps.length,
