@@ -510,7 +510,7 @@ Errors produce a human diagnostic on stderr. Without `--json`, failures leave st
 | [examples/seed-dash/playtest.ts](../examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
 | [src/predict.ts](../src/predict.ts) | Interpolates between snapshots and predicts this player's commands in the browser. |
 | [examples/seed-dash/client.ts](../examples/seed-dash/client.ts) | Draws server snapshots and maps taps to tiles. |
-| [examples/seed-dash/motion.ts](../examples/seed-dash/motion.ts) | Supplies the prediction and blending rules, and reads the `#motion` mode: the default `predict`, `smooth` or `off`. |
+| [examples/seed-dash/motion.ts](../examples/seed-dash/motion.ts) | Supplies the prediction and blending rules. It turns the `#motion` mode that `client.ts` reads (the default `predict`, `smooth` or `off`) and the reduced-motion setting into predictor options. |
 | [examples/seed-dash/latency.ts](../examples/seed-dash/latency.ts) | Compares the three display modes under simulated network profiles for `npm run --silent latency`. |
 | [examples/seed-dash/serve.ts](../examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
 | [test](../test) | Checks game rules, replay and real WebSocket clients. |

@@ -267,6 +267,16 @@ test("a paused room or a repeated tick shows the room's state without look-ahead
   waiting.input(1, { step: 1 }, 610);
   assert.deepEqual(waiting.view(1500), { position: 5 });
   assert.equal(waiting.stats().aheadTicks, 0);
+
+  // After a reset the room publishes tick 0 once before the timer repeats it, so the first tick-0 frame waits too.
+  const reset = createPredictor<View, Move>(walk);
+  reset.receive({ ...solo, tick: 0 }, 500);
+  reset.input(1, { step: 1 }, 510);
+  assert.deepEqual(reset.view(620), { position: 5 });
+  assert.equal(reset.stats().aheadTicks, 0);
+  reset.receive({ ...solo, tick: 1, ack: 1, state: { position: 6 } }, 625);
+  reset.input(2, { step: 1 }, 630);
+  assert.equal(reset.view(700)?.position, 7);
 });
 
 test("a snapshot with a tick but no ack interpolates and never predicts", () => {
