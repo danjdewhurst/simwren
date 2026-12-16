@@ -27,7 +27,7 @@ Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal 
 2. Copy the code. In the other tab, enter it and choose **Join room**. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.
-5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. All rooms live in this process and disappear on restart. A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts.
+5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. All rooms live in this process and disappear on restart. A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
 
 For a problem report, open **Room options** and **Match reference**. **Copy reference** copies only the room ID and tick at menu open. The host can use them to [find a saved Seed Dash turn](capture.md#find-a-reported-turn) if capture is enabled.
 
@@ -39,7 +39,7 @@ These commands accept `--help` without a build. Exit 2 means invalid usage. Exit
 
 The private host starts a simulation only when all slots have a live connection. A disconnect stops the clock and clears queued, uncommitted commands. It preserves the game state, slot ownership and trace. The game decides what a completed step commits. For example, a Tide Call card marked **sent** can still be lost. A card marked **locked** survives. A resumed player gets a complete, current projection, so the client must be able to draw it without earlier frames.
 
-The lobby keeps the latest reconnect token in memory and in session storage for this origin, tab and page path. It retries a lost connection with increasing delays up to five seconds. After 16 automatic retries, use **Retry now**. On a fresh page, an occupied seat gets three automatic retries to allow the prior socket to close. After an outage in the same tab, the browser keeps the longer retry window while the server checks the old socket. An offline event pauses local input immediately. The browser tries again when it comes online. Browsers that deny storage can still recover in the open tab. A reload in that case, a closed tab, cleared storage or another device can lose access. The browser saves a replacement token before it confirms a resume. An interruption during this exchange leaves a retry path on the original deadline. After confirmation, the old token no longer works.
+The lobby keeps the latest reconnect token in memory and in session storage for this origin, tab and page path. It retries a lost connection with increasing delays up to five seconds. After 16 automatic retries, use **Retry now**. On a fresh page, an occupied seat gets three automatic retries to allow the prior socket to close. A `create` or `join` that the host refuses never resumes an older seat. The lobby returns to its start screen with the reason. After an outage in the same tab, the browser keeps the longer retry window while the server checks the old socket. An offline event pauses local input immediately. The browser tries again when it comes online. Browsers that deny storage can still recover in the open tab. A reload in that case, a closed tab, cleared storage or another device can lose access. The browser saves a replacement token before it confirms a resume. An interruption during this exchange leaves a retry path on the original deadline. After confirmation, the old token no longer works.
 
 An expired invite, a missed reconnect deadline or an explicit end closes that whole match. A new player can never take over an old hand. A fully disconnected room keeps its state only until the earliest outstanding deadline. The lobby clears a rejected token and offers a fresh start.
 
@@ -73,7 +73,7 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. Errors deny access. |
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
 | `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |
-| `capture(initial, roomId)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. |
+| `capture(initial, roomId, start)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. `start.restored` is true when `initial` holds restored saved progress. |
 | `saves` | absent | Optional [player progress](#save-player-progress) adapter. Without it, all progress stays in memory. |
 
 Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The private host supports 1–64 player slots. It always requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
@@ -82,8 +82,8 @@ Use positive integer millisecond durations up to 2147483647 for the timers and `
 - `rooms.list()` returns copies of `{ roomId, phase, tick, connected }` for diagnosis. No game state, invites or credentials appear in this list.
 - `rooms.close(roomId)` ends that match and returns whether it existed.
 - `rooms.setDraining(true)` pauses new room creation. Existing guests and returning players can still join. Read `rooms.draining` or pass `false` to accept new rooms again. See [host updates](deploy.md#update-or-roll-back).
-- `rooms.verify()` reserves one two-seat room for a [guided playtest](deploy.md#verify-a-game-on-two-devices). It needs `verifyScore(before, after, slot)` in the room options. On success it returns `{ ok: true, invite, progress, close }`. Both players join with that invite. Read `progress()` for per-slot flags and the optional close code. The caller must call `close()` after the check. Verification rooms skip capture. On refusal it returns `{ ok: false, code }` with `unsupported`, `draining` or `full`.
-- `rooms.stop()` ends all matches, clears timers and refuses new seats. The owner must also close `sockets` and `server`. The CLI handles shutdown automatically.
+- `rooms.verify()` reserves one two-seat room for a [guided playtest](deploy.md#verify-a-game-on-two-devices). It needs `verifyScore(before, after, slot)` in the room options. On success it returns `{ ok: true, invite, progress, close }`. Both players join with that invite. Read `progress()` for per-slot flags and the optional close code. The caller must call `close()` after the check. Verification rooms skip capture and saves. On refusal it returns `{ ok: false, code }` with `unsupported`, `draining` or `full`.
+- `rooms.stop()` ends all matches, clears timers and refuses new seats. It returns a promise that resolves when the final save writes finish or time out and the save store closes. It never rejects. Await it before the process exits. The owner must also close `sockets` and `server`. The CLI handles shutdown automatically.
 
 ### Save player progress
 
@@ -110,9 +110,13 @@ Here `isProgress` belongs to the game. It must check every field of untrusted sa
 - `progress(state, slot)` returns one player's durable JSON data. Return only what the player should keep, such as wins or unlocked levels. Return the same value for the same state.
 - `accepts(value)` checks saved data before restore. Reject anything the current rules cannot use.
 - `restore(state, slot, saved)` returns a fresh state with that player's progress. The host calls it once for each new seat, before the first step. A resume never restores again.
-- `gameId` names the game in each save. A save for another game is unsupported.
+- `gameId` names the game in each save and in the local store's folder. Use 1–64 letters, digits, dots, hyphens or underscores. Start with a letter or digit. A save for another game is unsupported.
 
-After each step, the host compares each player's encoded progress with the previous step. It writes only a change. Writes for one profile stay in order. A write failure leaves the last complete save. The host logs the failure, continues the match and retries with the latest progress at the next change or when the seat ends. Before it reads a profile, the host finishes earlier writes for that profile.
+The host never changes a save that `accepts` rejects. Such a profile keeps its old progress and never saves again, and the host logs each rejection. When you change the progress shape, `accepts` must take every shape that the game wrote before, and `restore` must convert it. For example, accept both `{ wins }` and `{ wins, level }` and supply a default level in `restore`. The next write then stores the new shape.
+
+After each step, the host compares each player's encoded progress with the previous step. It writes only a change. Writes for one profile stay in order and never overlap. A write failure leaves the last complete save. The host logs the failure, continues the match and retries with the latest progress at the next change. When the seat ends, for example when its room closes, the host tries one more time. If that last try fails, the host drops the progress that it could not write. Before it reads a profile, the host finishes earlier writes for that profile.
+
+If `progress` throws or returns data that is not JSON or exceeds 1 MiB, the host stops saves for that seat and logs it. If `restore` throws, the player joins without saved progress, and that seat never writes the save. In both cases the match continues.
 
 #### How the host associates a save with a player
 
@@ -120,7 +124,7 @@ A profile key is a secret: 32 random bytes as unpadded base64url. The host creat
 
 The host never stores the key. It uses the SHA-256 hash of the key as the profile ID. The save and its file name contain only this ID. A different key selects a different save, and the profile ID itself is not a valid key. Possession of the key grants that player's progress, so keep it out of URLs, logs and reports. Storage that the browser denies, cleared site data or another browser starts a new profile.
 
-A profile can hold one seat on a host at a time. A second `create` or `join` with the same key closes with 4009 until the first room ends. To test two players on one machine, use two browser profiles or a private window. Verification rooms ignore profiles and never change saves.
+A profile can hold one seat on a host at a time. While that seat has a live connection, a second `create` or `join` with the same key closes with 4009. This includes a `join` to the player's own room. If the seat has no connection, for example after the player closed the tab, a new `create` or `join` with the key ends the old match for everyone with 4004. The host writes that seat's last progress, reads the save and admits the new request. The other players in the old match see that a player ended it. While the host reads a profile, another request with the same key also closes with 4009. To test two players on one machine, use two browser profiles or a private window. Verification rooms ignore profiles and never read or change saves.
 
 #### Save format and storage
 
@@ -130,13 +134,21 @@ Each save is UTF-8 JSON of at most 1 MiB.
 {"format":"simwren-save","version":1,"gameId":"my-game","profile":"<64 hex characters>","progress":{"wins":3}}
 ```
 
-The host restores a save only if every check passes: valid JSON, exactly these fields, version 1, the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration. A storage error or a read that takes more than five seconds closes the admission with 4010, so the player can retry.
+The host restores a save only if every check passes: valid UTF-8 JSON, exactly these fields, version 1, the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration.
 
-`createLocalSaveStore(directory)` stores `<profile ID>.json` files. It creates the directory with Unix mode `0700` and files with mode `0600`. It refuses a directory that other users can access. Each write goes to a temporary file in the same directory, flushes it and renames it over the previous save. An interrupted write leaves the last complete save and at most a `.*.tmp` file, which reads ignore. Delete old temporary files while the host is stopped. Use a local filesystem and one host process per directory. The directory grows by one file for each profile that changes progress. Delete files you no longer need.
+A storage error closes the admission with 4013, so the player can retry. So does a load that takes more than five seconds. This limit covers both the wait for earlier writes of that profile and the read. A link in place of a save file is a storage error, so that admission also closes with 4013 until you remove the link. The host checks invites, room capacity and paused creation before it reads a save. An invalid request never reads storage.
 
-For other storage, implement `SaveStore`. `read(key)` returns the text or `undefined` when no save exists. `write(key, text)` must replace the text atomically and reject on failure. The key is the profile ID.
+Each diagnostic names the first 12 characters of the profile ID, never the key. It also gives the error message and, for a refused save, the `SaveError` code: `corrupt`, `unsupported`, `owner`, `progress`, `size` or `limit`. The host logs at most one write failure a minute and counts the rest.
 
-A room records its capture after restore, so the trace starts from the restored state. Pass that state to `replayTrace(game, trace, rulesRevision, initialState)`. The rules then replay the match deterministically. The CLI `replay` command starts from `game.initial()` and reports a tick-0 difference for such a trace.
+`createLocalSaveStore(directory, { maxProfiles })` stores `<gameId>/<profile ID>.json` files. It creates the directories with Unix mode `0700` and files with mode `0600`. It refuses a directory that other users can access. Each write goes to a temporary file in the same folder, flushes it and renames it over the previous save. An interrupted write leaves the last complete save and at most a `.*.tmp` file, which reads ignore. Delete old temporary files while the host is stopped. A read opens the file without a wait for a FIFO and reads at most 1 MiB and one byte.
+
+The first read or write takes a lock file, `.lock`, in the directory. A second store, in this process or another one, then refuses the directory until `rooms.stop()` closes the first store. A lock from a process that no longer runs does not block a new host. The lock assumes one machine and a local filesystem.
+
+Any client can present a new profile key, so clients can add files to the directory. Each file holds up to 1 MiB. The store refuses a new profile when the directory already holds `maxProfiles` saves, 10000 by default. The host logs that refusal and stops saves for that seat. Existing profiles still save. Choose a limit that fits your disk, keep the directory on its own volume if you can and delete files you no longer need.
+
+For other storage, implement `SaveStore`. `read(gameId, key)` returns the text or `undefined` when no save exists. `write(gameId, key, text)` must replace the text atomically and reject on failure. The key is the profile ID. Reject with a `SaveError` to refuse a save for good, for example above a limit. The optional `close()` runs once when `rooms.stop()` has finished the final writes.
+
+A room on a host with saves starts its capture at the first step, after restore. If a player's progress was restored, the trace has `restored: true` and starts from the restored state. `replayTrace`, `Project.replay` and the CLI `replay` command then start from the recorded initial state. They report `restored: true`, and the CLI adds a note. They do not check tick 0 against `game.initial()`. To check tick 0 too, pass the expected state to `replayTrace(game, trace, rulesRevision, initialState)`.
 
 A standalone project can return `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method for the `rooms` command. The deployment runtime does not enable saves. A container also loses its files on replacement unless you mount a volume.
 
@@ -175,9 +187,9 @@ type Admission =
   | { type: "resume"; token: string };
 ```
 
-The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host without saves ignores a valid key. A malformed key fails admission with 4008.
+The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host of this version without saves ignores a valid key. A malformed key fails admission with 4008. Hosts before this version close any `create` or `join` that carries `profile` with 4008. Send the key only to a host that saves progress or that runs this version.
 
-The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only while slots remain unclaimed. A host with saves adds `profile` with a new profile key when the request had none. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
+The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only while slots remain unclaimed. A host with saves adds `profile` with a new profile key when the request had none. Client SDKs before this version reject such a seat as invalid and close with 4002. Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
 For every admission, store the token from `seat` and send the exact text JSON message `{"type":"ready"}` within five seconds. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. The invite deadline starts at creation. If the creator never confirms, the host removes the room at the earlier of the two deadlines. The host waits for this confirmation before it sends any game state or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
 
@@ -195,13 +207,14 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 | 4001 | `unavailable` | Invite unknown, retired or full |
 | 4003 | `expired` | Room or reservation expired, or token invalid |
 | 4004 | `ended` | Player or host ended the match |
-| 4009 | `occupied` | The seat still has a socket, or the profile holds another seat |
-| 4010 | `busy` | Host at capacity or stopped, or save storage unavailable |
+| 4009 | `occupied` | The seat still has a socket, or the profile has a seat with a live connection or a load in progress |
+| 4010 | `busy` | Host at capacity or stopped |
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
 | 4012 | `verification` | The operator ended the verification room. Check the CLI report for the result. |
+| 4013 | `storage` | Save storage failed or took more than five seconds. Retry later. Older client SDKs report `disconnected`. |
 | 1008, 1009, 1011, 4002, 4008 | `invalid` | Policy, payload, game, snapshot or admission failure |
 | Other | `disconnected` | Transport loss or server shutdown |
 
 ## Trust boundary
 
-Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. Keep credentials out of URLs, logs, public reports and traces. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
+Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. Keep credentials out of URLs, logs, public reports and traces. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.

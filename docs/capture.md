@@ -12,7 +12,7 @@ The host keeps each active trace in memory. Use short local sessions. The exampl
 
 ## Private rooms
 
-Run `npm run build`, then `SIMWREN_CAPTURE=1 npm run --silent simwren -- rooms --game seed-dash`. Each [private room](rooms.md) starts a separate capture at creation. A pause adds no steps. A resume preserves the trace. End the match through the room menu to save it. Expiry and orderly CLI shutdown also finish captures. Only a new room starts a fresh trace. Each active trace uses memory, so keep the number of simultaneous captures small. The same time and file limits apply.
+Run `npm run build`, then `SIMWREN_CAPTURE=1 npm run --silent simwren -- rooms --game seed-dash`. Each [private room](rooms.md) starts a separate capture at creation. On a host with [saves](rooms.md#save-player-progress), for example with `SIMWREN_SAVES=1`, the capture starts at the first step instead, after the host restores saved progress. A trace from such a room has `restored: true` and starts from the restored state at tick 0. `replay` then starts from that recorded state and says so in its output. A pause adds no steps. A resume preserves the trace. End the match through the room menu to save it. Expiry and orderly CLI shutdown also finish captures. Only a new room starts a fresh trace. Each active trace uses memory, so keep the number of simultaneous captures small. The same time and file limits apply.
 
 ### Find a reported turn
 
