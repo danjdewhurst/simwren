@@ -49,6 +49,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
 | `simwren/ui` | Display scores, bind buttons and shortcuts, and draw a canvas. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
+| `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 
 ```ts
 import { createHost } from "simwren/server";
