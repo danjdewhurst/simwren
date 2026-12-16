@@ -16,11 +16,18 @@ export interface Command {
   }) => CommandResult | Promise<CommandResult>;
 }
 
-function usage(reason: string): CommandResult {
-  return { ok: false, code: "usage", reason, nextStep: "Run npm run --silent simwren -- --help for usage." };
-}
-
-function dispatch(args: string[], commands: readonly Command[]): ReturnType<Command["run"]> {
+function dispatch(
+  args: string[],
+  commands: readonly Command[],
+  invocation: string,
+): ReturnType<Command["run"]> {
+  const usage = (reason: string): CommandResult => ({
+    ok: false,
+    code: "usage",
+    reason,
+    nextStep: `Run ${invocation} --help for usage.`,
+  });
+  if (args.indexOf("--json") !== args.lastIndexOf("--json")) return usage("Specify --json only once.");
   if (args[0] === "--json") args.shift();
   const name = args.shift();
   const rest = args.filter(arg => arg !== "--json");
@@ -28,7 +35,7 @@ function dispatch(args: string[], commands: readonly Command[]): ReturnType<Comm
   if (name === "--help") {
     if (rest.length) return usage("Unexpected arguments after --help.");
     const names = commands.map(command => `  ${command.help}`);
-    return { ok: true, help: ["Usage: npm run --silent simwren -- [--json] --help", ...names].join("\n") };
+    return { ok: true, help: [`Usage: ${invocation} [--json] --help`, ...names].join("\n") };
   }
   const command = commands.find(item => item.name === name);
   if (!command) return usage("Unknown command or option.");
@@ -61,16 +68,17 @@ function dispatch(args: string[], commands: readonly Command[]): ReturnType<Comm
 }
 
 /** Only the process adapter writes streams or sets an exit status. */
-export async function runCli(argv: readonly string[], commands: readonly Command[]) {
+export async function runCli(
+  argv: readonly string[],
+  commands: readonly Command[],
+  invocation = "npm run --silent simwren --",
+) {
   const json = argv.includes("--json");
   let result: CommandResult;
   try {
-    result =
-      argv.indexOf("--json") !== argv.lastIndexOf("--json")
-        ? usage("Specify --json only once.")
-        : await dispatch([...argv], commands);
-    if (json) console.log(JSON.stringify(result));
-    else if (result.ok) console.log(result.help ?? JSON.stringify(result, null, 2));
+    result = await dispatch([...argv], commands, invocation);
+    if (json) process.stdout.write(JSON.stringify(result) + "\n");
+    else if (result.ok) process.stdout.write((result.help ?? JSON.stringify(result, null, 2)) + "\n");
   } catch {
     result = {
       ok: false,
@@ -78,7 +86,7 @@ export async function runCli(argv: readonly string[], commands: readonly Command
       reason: "The command failed unexpectedly.",
       nextStep: "Check the command inputs and retry.",
     };
-    if (json) console.log(JSON.stringify(result));
+    if (json) process.stdout.write(JSON.stringify(result) + "\n");
   }
   if (!result.ok) {
     const diagnostic = `${result.reason} ${result.nextStep}`;

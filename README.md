@@ -37,6 +37,7 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | Entry point | Use |
 | --- | --- |
 | `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
+| `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
@@ -53,6 +54,37 @@ server.listen(3177, "127.0.0.1");
 ```
 
 Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](test/consumer/main.ts) for bot, replay and private view examples.
+
+### Run a trusted game project
+
+In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](test/consumer/simwren.ts) for a different bot view type.
+
+```ts
+import { defineProject } from "simwren/project";
+import { game } from "./game.ts";
+
+export default defineProject(game, {
+  gameId: "counter",
+  rulesRevision: "1",
+  bots: [() => 1, () => 1],
+  maxTicks: 20,
+  done: score => score >= 10,
+  report: score => ({ score }),
+});
+```
+
+Use the locally installed executable from the game directory. These commands take the game from the project. The checkout's separate example CLI still accepts `--game` and `--seed`.
+
+```sh
+./node_modules/.bin/simwren --help
+./node_modules/.bin/simwren playtest --record match.json --json
+./node_modules/.bin/simwren replay match.json --json
+./node_modules/.bin/simwren inspect match.json --tick 1 --json
+```
+
+Use only trusted projects. Playtest and replay import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+
+The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
 
 ## Agent workflow
 

@@ -14,7 +14,8 @@ type Playtest = Match | ReturnType<typeof failure>;
 type Replay = ReturnType<typeof replayTrace> | ReturnType<typeof failure>;
 
 interface MatchOperations {
-  gameId: string;
+  /** Omit for a single local project that checks its own trace identity. */
+  gameId?: string;
   /** Only games that accept --seed supply its format and default. */
   seedHelp?: string;
   playtest(seed?: string): Promise<Playtest>;
@@ -95,25 +96,34 @@ function writeTrace(file: string, trace: Trace) {
   }
 }
 
-function gameFailure(error: unknown) {
+function gameFailure(error: unknown, local: boolean) {
   const reason = error instanceof TraceValidationError ? error.message : "Cannot load or run the game.";
-  return failure("game", reason, "Check the game module and its rule outputs, then retry.");
+  return failure(
+    "game",
+    reason,
+    local
+      ? "Run from a trusted game directory. Check the default export in simwren.ts and its rules."
+      : "Check the game module and its rule outputs, then retry.",
+  );
 }
 
 export function matchCommands(defaultGame: MatchOperations, ...others: MatchOperations[]): Command[] {
+  const local = defaultGame.gameId === undefined;
   const games = [defaultGame, ...others];
   const choices = games.map(game => game.gameId).join(", ");
   return [
     {
       name: "playtest",
-      help: [
-        "playtest [--game ID] [--seed SEED] [--record FILE] [--json]",
-        ...games.map(
-          game =>
-            `    ${game.gameId}${game === defaultGame ? " (default)" : ""} — ${game.seedHelp ?? "no --seed"}`,
-        ),
-      ].join("\n"),
-      options: ["game", "seed", "record"],
+      help: local
+        ? "playtest [--record FILE] [--json]"
+        : [
+            "playtest [--game ID] [--seed SEED] [--record FILE] [--json]",
+            ...games.map(
+              game =>
+                `    ${game.gameId}${game === defaultGame ? " (default)" : ""} — ${game.seedHelp ?? "no --seed"}`,
+            ),
+          ].join("\n"),
+      options: local ? ["record"] : ["game", "seed", "record"],
       async run({ options }) {
         const id = options.get("game") ?? defaultGame.gameId;
         const game = games.find(candidate => candidate.gameId === id);
@@ -126,7 +136,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         try {
           match = await game.playtest(seed);
         } catch (error) {
-          return gameFailure(error);
+          return gameFailure(error, local);
         }
         if ("code" in match) return match;
         const { result, summary, trace } = match;
@@ -157,12 +167,14 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
     },
     {
       name: "replay",
-      help: "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
+      help: local
+        ? "replay FILE [--json]\n    Check the game ID and replay from the project’s initial state."
+        : "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
       argument: "a trace file",
       async run({ argument }) {
         const data = readTrace(argument);
         if (!data.ok) return data;
-        const game = games.find(candidate => candidate.gameId === data.trace.gameId);
+        const game = local ? defaultGame : games.find(candidate => candidate.gameId === data.trace.gameId);
         if (!game) {
           return failure(
             "unknown-game",
@@ -174,7 +186,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         try {
           result = await game.replay(data.trace);
         } catch (error) {
-          return gameFailure(error);
+          return gameFailure(error, local);
         }
         if (result.ok || "nextStep" in result) return result;
         const reason =
