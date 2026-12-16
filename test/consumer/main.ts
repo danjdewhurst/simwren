@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { simulate, playerView } from "simwren";
-import { bindControls, canvas2d, follow, frameAt, scoreboard, type Clip, type Sheet } from "simwren/ui";
+import {
+  bindControls,
+  canvas2d,
+  follow,
+  frameAt,
+  scoreboard,
+  type Box,
+  type Clip,
+  type Sheet,
+} from "simwren/ui";
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { connect } from "simwren/client";
 import { enterLevel, parseLevels, tileAt } from "simwren/level";
@@ -37,9 +46,11 @@ assert.equal(playerView(game, result.state, 0), "0");
 for (const helper of [connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
   assert.equal(typeof helper, "function");
 assert.equal(typeof attachRoom, "function");
-// A loaded sprite sheet works with the animation helpers.
+// A loaded sprite sheet works with the animation helpers, and its frames are boxes.
 const drawable = (sheet: SpriteSheet): Sheet => sheet;
+const source = (sheet: Sheet): Box => sheet.frame(0);
 assert.equal(typeof drawable, "function");
+assert.equal(typeof source, "function");
 const clip: Clip = { frames: [2, 3], fps: 4 };
 assert.equal(frameAt(clip, 250), 3);
 assert.deepEqual(follow({ x: 5, y: 5 }, { width: 4, height: 4 }, { width: 8, height: 8 }), {

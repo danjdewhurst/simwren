@@ -511,11 +511,13 @@ export function bindControls(actions: readonly Control[]) {
   return () => controller.abort();
 }
 
-type Box = { x: number; y: number; width: number; height: number };
+/** A rectangle: the top left corner, then the size. */
+export type Box = { readonly x: number; readonly y: number; readonly width: number; readonly height: number };
 
 /** A sprite sheet, such as `SpriteSheet` from simwren/assets. `frame` returns a source box in image pixels. */
 export interface Sheet {
   readonly image: CanvasImageSource;
+  /** The number of frames: a positive integer. */
   readonly count: number;
   frame(index: number): Box;
 }
@@ -527,25 +529,25 @@ export interface Clip {
   readonly loop?: boolean;
 }
 
-/** A 2D view: the world point at the canvas top left and the canvas pixels per world unit. */
+/** A 2D view: the world point at the canvas top left and the canvas units per world unit. */
 export interface Camera {
-  x: number;
-  y: number;
-  /** Canvas pixels per world unit. Defaults to 1. */
-  zoom?: number;
+  readonly x: number;
+  readonly y: number;
+  /** Canvas units per world unit. Defaults to 1. */
+  readonly zoom?: number;
 }
 
 /** One draw call in `layers`. Lower layers draw first, then lower depths, then earlier items. */
 export interface Layered {
-  layer: number;
+  readonly layer: number;
   /** Order within a layer, for example the world y coordinate. Defaults to 0. */
-  depth?: number;
-  draw: () => void;
+  readonly depth?: number;
+  readonly draw: () => void;
 }
 
 const finite = (...values: number[]) => values.every(Number.isFinite);
 
-function checkClip({ frames, fps }: Clip, count = Number.POSITIVE_INFINITY) {
+function checkClip({ frames, fps, loop }: Clip, count = Number.POSITIVE_INFINITY) {
   if (!Array.isArray(frames) || frames.length === 0) throw new RangeError("Give a clip at least one frame.");
   const bad = frames.find(index => !Number.isSafeInteger(index) || index < 0 || index >= count);
   if (bad !== undefined) {
@@ -553,44 +555,63 @@ function checkClip({ frames, fps }: Clip, count = Number.POSITIVE_INFINITY) {
     throw new RangeError(`Clip frame ${String(bad)} is invalid. Use sheet frame indices ${range}.`);
   }
   if (!(Number.isFinite(fps) && fps > 0)) throw new RangeError("Use a positive, finite clip fps.");
+  if (loop !== undefined && typeof loop !== "boolean") {
+    throw new RangeError("Use true or false for the clip loop, or omit it.");
+  }
 }
 
 /**
  * Return the sheet frame index that `clip` shows `ms` milliseconds after it starts. Frame k of the clip starts
- * at k × 1000 / fps ms. A looping clip repeats. Otherwise the last frame stays. A negative time shows the first
- * frame, because an animation frame timestamp can come slightly before the start time. Pass the elapsed time
- * from the browser clock: animation is display state and never enters game state.
+ * at k × 1000 / fps ms, computed exactly as that expression. A looping clip repeats. Otherwise the last frame
+ * stays. A negative time shows the first frame, because an animation frame timestamp can come slightly before
+ * the start time. Pass the elapsed time from the browser clock: animation is display state and never enters
+ * game state.
  */
 export function frameAt(clip: Clip, ms: number): number {
   checkClip(clip);
   if (!Number.isFinite(ms)) throw new RangeError("Use a finite animation time in milliseconds.");
   const { frames, fps, loop = true } = clip;
-  const step = Math.floor((Math.max(0, ms) * fps) / 1000);
+  const time = Math.max(0, ms);
+  const start = (k: number) => (k * 1000) / fps;
+  // The quotient can round to either side of a whole number, so correct it against the start times.
+  let step = Math.floor((time * fps) / 1000);
+  if (start(step + 1) <= time) step++;
+  else if (step > 0 && start(step) > time) step--;
   return frames[loop ? step % frames.length : Math.min(step, frames.length - 1)] as number;
 }
 
 /**
  * Center a camera on a world point and keep the view inside the world from (0, 0) to its width and height.
- * `view` is the canvas size in canvas pixels. A world smaller than the view stays centered on that axis.
+ * `canvas` is the drawing size in the canvas units that `camera` uses: canvas pixels when no other transform
+ * is active. A world smaller than the view stays centered on that axis.
  */
 export function follow(
-  point: { x: number; y: number },
-  view: { width: number; height: number; zoom?: number },
-  world: { width: number; height: number },
+  point: { readonly x: number; readonly y: number },
+  canvas: { readonly width: number; readonly height: number; readonly zoom?: number },
+  world: { readonly width: number; readonly height: number },
 ): Required<Camera> {
-  const zoom = view.zoom ?? 1;
-  if (!finite(point.x, point.y, view.width, view.height, world.width, world.height, zoom) || !(zoom > 0)) {
+  const zoom = canvas.zoom ?? 1;
+  if (
+    !finite(point.x, point.y, canvas.width, canvas.height, world.width, world.height, zoom) ||
+    !(zoom > 0)
+  ) {
     throw new RangeError("Use finite camera inputs and a positive, finite zoom.");
+  }
+  if (!(canvas.width > 0 && canvas.height > 0 && world.width > 0 && world.height > 0)) {
+    throw new RangeError("Use a positive canvas and world width and height.");
   }
   const axis = (at: number, size: number, extent: number) => {
     const visible = size / zoom;
     if (extent <= visible) return (extent - visible) / 2;
     return Math.min(Math.max(at - visible / 2, 0), extent - visible);
   };
-  return { x: axis(point.x, view.width, world.width), y: axis(point.y, view.height, world.height), zoom };
+  return { x: axis(point.x, canvas.width, world.width), y: axis(point.y, canvas.height, world.height), zoom };
 }
 
-/** Draw in canvas coordinates. Each operation preserves the caller's styles and current path. */
+/**
+ * Draw in the context's current coordinates: canvas pixels unless the caller or `camera` sets a transform.
+ * Each operation preserves the caller's styles and current path.
+ */
 export function canvas2d(canvas: HTMLCanvasElement) {
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("This game needs a 2D canvas.");
@@ -649,12 +670,22 @@ export function canvas2d(canvas: HTMLCanvasElement) {
       rect(x, y, width * Math.min(1, Math.max(0, fraction)), height, color);
     },
     sprite,
-    /** Draw the frame of `clip` at `ms` from `sheet` into `box`. Every clip frame must exist in the sheet. */
-    animate(sheet: Sheet, clip: Clip, ms: number, box: Box) {
+    /**
+     * Draw the frame of `clip` at `ms` from `sheet` into `box`, like `sprite(image, box, source)`. Every clip frame
+     * must exist in the sheet.
+     */
+    animate(sheet: Sheet, box: Box, clip: Clip, ms: number) {
+      if (!(Number.isSafeInteger(sheet.count) && sheet.count > 0)) {
+        throw new RangeError("Use a sprite sheet with a positive integer frame count.");
+      }
       checkClip(clip, sheet.count);
       sprite(sheet.image, box, sheet.frame(frameAt(clip, ms)));
     },
-    /** Draw in world coordinates. The camera offset rounds to whole canvas pixels to keep pixel art sharp. */
+    /**
+     * Draw in world coordinates. The offset rounds to whole units of the current coordinates, which are canvas
+     * pixels when no other transform is active. A callback that calls `ctx.save()` must restore it before it
+     * returns or throws, or its state stays on the stack.
+     */
     camera(view: Camera, draw: () => void) {
       const zoom = view.zoom ?? 1;
       if (!finite(view.x, view.y) || !(Number.isFinite(zoom) && zoom > 0)) {
@@ -669,7 +700,10 @@ export function canvas2d(canvas: HTMLCanvasElement) {
         ctx.restore();
       }
     },
-    /** Draw items by layer, then depth, then list order. Each draw starts and ends with the same canvas state. */
+    /**
+     * Draw items by layer, then depth, then list order. Each draw starts with the canvas state from before the
+     * call. Like `camera`, an item that calls `ctx.save()` must restore it before it returns or throws.
+     */
     layers(items: readonly Layered[]) {
       const order = items.map((item, index) => {
         const depth = item.depth ?? 0;

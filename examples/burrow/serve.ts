@@ -1,7 +1,8 @@
+import type { Game } from "../../src/game.ts";
 import { assetFiles } from "../../src/server/assets.ts";
 import { createHost } from "../../src/server/host.ts";
 import { runHost } from "../host.ts";
-import { game } from "./game.ts";
+import { type Burrow, game, type Move } from "./game.ts";
 
 const files: Parameters<typeof createHost>[1] = {
   "/": ["text/html", "examples/burrow/index.html"],
@@ -15,9 +16,10 @@ const files: Parameters<typeof createHost>[1] = {
   "/src/client/assets.js": ["text/javascript", "dist/src/client/assets.js"],
 };
 
-export function createBurrowHost() {
+/** Host Burrow Run. Tests can pass rules with another start state. */
+export function createBurrowHost(rules: Game<Burrow, Move> = game) {
   // The sprite sheet that examples/burrow/assets.json declares, at /assets/sprites.
-  return createHost(game, { ...files, ...assetFiles("examples/burrow") });
+  return createHost(rules, { ...files, ...assetFiles("examples/burrow") });
 }
 
-runHost(import.meta, createBurrowHost, "Burrow Run", 3179);
+runHost(import.meta, () => createBurrowHost(), "Burrow Run", 3179);

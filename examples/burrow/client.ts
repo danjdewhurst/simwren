@@ -1,10 +1,10 @@
-import { openAssets } from "../../src/client/assets.ts";
+import { type Assets, openAssets } from "../../src/client/assets.ts";
 import { connect } from "../../src/client/connection.ts";
-import { bindControls, type Camera, canvas2d } from "../../src/client/ui.ts";
+import { bindControls, type Camera, canvas2d, type Sheet } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { sceneTracker } from "../../src/level.ts";
 import { type Burrow, type Direction, doorAt, type Move, player } from "./game.ts";
-import { cameraTarget, drawBurrow, names } from "./render.ts";
+import { cameraTarget, describe, drawBurrow, focus, nextCamera, result, titles } from "./render.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Burrow Run requires ${name}`);
@@ -19,18 +19,18 @@ const status = required(document.querySelector<HTMLElement>("#status"), "#status
 const scene = required(document.querySelector<HTMLElement>("#scene"), "#scene");
 const scores = required(document.querySelector<HTMLElement>("#scores"), "#scores");
 const door = required(document.querySelector<HTMLButtonElement>("#door"), "#door");
-const titles: Record<string, string> = { meadow: "The Meadow", hollow: "The Hollow" };
 
-// Load the declared sprite sheet before the first draw. Keep it when the page enters the back-forward cache.
-const assets = await openAssets().catch(failed);
-const sheet = await assets.sheet("sprites").catch(failed);
-function failed(error: unknown): never {
-  status.textContent = "Cannot load the sprites. Reload to try again.";
-  throw error;
+// #status is a polite live region. Write it only when its words change, so each change is announced once.
+let message = "Connecting…";
+let notice = "";
+function showStatus() {
+  const text = notice ? `${message} ${notice}` : message;
+  if (status.textContent !== text) status.textContent = text;
 }
-addEventListener("pagehide", event => {
-  if (!event.persisted) assets.release();
-});
+
+function setText(node: HTMLElement, value: string) {
+  if (node.textContent !== value) node.textContent = value;
+}
 
 // Display state lives here, outside game state. The tracker announces each scene once.
 const scenes = sceneTracker({
@@ -48,48 +48,94 @@ function show(snapshot: Snapshot<Burrow>) {
   const { slot, connected, state } = snapshot;
   latest = snapshot;
   scenes.show(state.world.level);
-  // A text equivalent of the scoreboard that the canvas draws.
-  scores.textContent = names
-    .map((name, i) => `${name}${i === slot ? " (you)" : ""} · ${connected[i] ? state.scores[i] : "—"}`)
-    .join("   ");
+  // The visible text equivalent of the canvas: scores, the partner and the seeds left.
+  const lines = describe(snapshot);
+  while (scores.children.length < lines.length) scores.append(document.createElement("li"));
+  for (const [i, line] of lines.entries()) setText(scores.children[i] as HTMLElement, line);
   const { x, y } = player(state, slot);
   door.disabled = state.winner !== null || !doorAt(state.world, x, y);
-  const message = connected.every(Boolean)
-    ? "Two players · Gather every seed in both levels."
-    : "Solo practice · Open a second tab to start a match.";
-  if (status.textContent !== message) status.textContent = message;
+  const outcome = result(state, slot);
+  message = outcome
+    ? `${outcome} A new round starts soon.`
+    : connected.every(Boolean)
+      ? "Two players · Gather every seed in both levels."
+      : "Solo practice · Open a second tab to start a match.";
+  showStatus();
 }
 
-// Each animation frame eases the camera toward the local wren and redraws with the browser clock.
-// A level change moves the camera at once. Reduced motion stops the sprite clips and the easing.
+// Connect first, so the game stays playable while the sprites load or if they fail. Simple shapes stand in
+// until the sheet is ready. Keep the assets when the page enters the back-forward cache.
+let running = true;
+const room = connect<Burrow, Move>(show, reason => {
+  running = false;
+  scenes.end();
+  message =
+    reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
+  notice = "";
+  showStatus();
+});
+
+let assets: Assets | undefined;
+let sheet: Sheet | null = null;
+openAssets()
+  .then(loaded => {
+    assets = loaded;
+    return loaded.sheet("sprites");
+  })
+  .then(
+    loaded => {
+      sheet = loaded;
+    },
+    (error: unknown) => {
+      console.warn("Burrow Run cannot load its sprites.", error);
+      if (!running) return;
+      notice = "The sprites did not load, so circles show the wrens and seeds.";
+      showStatus();
+    },
+  );
+addEventListener("pagehide", event => {
+  if (!event.persisted) assets?.release();
+});
+
+// Each animation frame moves the camera toward the local wren and redraws with the browser clock. Reduced
+// motion stops the sprite clips and keeps the camera still until the wren comes near the view edge. The loop
+// stops after a disconnect or a draw failure.
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let camera: Required<Camera> | undefined;
 let cameraLevel = "";
 let previous: number | undefined;
 function frame(now: number) {
-  requestAnimationFrame(frame);
+  if (!running) return;
   const elapsed = now - (previous ?? now);
   previous = now;
-  if (!latest) return;
-  const target = cameraTarget(latest, board);
-  const level = latest.state.world.level;
-  if (!camera || level !== cameraLevel || still.matches) camera = target;
-  else {
-    const k = 1 - Math.exp(-elapsed / 120);
-    camera = { x: camera.x + (target.x - camera.x) * k, y: camera.y + (target.y - camera.y) * k, zoom: 1 };
+  if (latest) {
+    try {
+      const level = latest.state.world.level;
+      camera = nextCamera(camera, cameraTarget(latest, board), {
+        levelChanged: level !== cameraLevel,
+        elapsed,
+        reduced: still.matches,
+        focus: focus(latest),
+        canvas: board,
+      });
+      cameraLevel = level;
+      const cameraX = String(Math.round(camera.x));
+      const cameraY = String(Math.round(camera.y));
+      if (board.dataset.cameraX !== cameraX) board.dataset.cameraX = cameraX;
+      if (board.dataset.cameraY !== cameraY) board.dataset.cameraY = cameraY;
+      drawBurrow(art, sheet, latest, { time: still.matches ? 0 : now, camera });
+    } catch (error) {
+      running = false;
+      message = "Cannot draw the game. Reload to try again.";
+      notice = "";
+      showStatus();
+      console.error(error);
+      return;
+    }
   }
-  cameraLevel = level;
-  board.dataset.cameraX = String(Math.round(camera.x));
-  board.dataset.cameraY = String(Math.round(camera.y));
-  drawBurrow(art, sheet, latest, { time: still.matches ? 0 : now, camera });
+  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-
-const room = connect<Burrow, Move>(show, reason => {
-  scenes.end();
-  status.textContent =
-    reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
-});
 
 const keys: Record<Direction, string> = {
   up: "ArrowUp",

@@ -519,6 +519,31 @@ test("clips select frames at exact time boundaries and hold or loop at the end",
   for (const ms of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
     assert.throws(() => frameAt(clip, ms), /finite animation time/);
   }
+  for (const loop of [1, "true", null]) {
+    assert.throws(() => frameAt({ ...clip, loop: loop as unknown as boolean }, 0), /clip loop/);
+  }
+});
+
+test("clip frame k starts exactly at k × 1000 / fps ms, even where the quotient rounds down", () => {
+  const frames = Array.from({ length: 100 }, (_, i) => i);
+  // At these starts, Math.floor((ms * fps) / 1000) gives k - 1.
+  for (const [fps, k] of [
+    [7, 15],
+    [30, 31],
+    [60, 31],
+  ] as const) {
+    const start = (k * 1000) / fps;
+    assert.equal(Math.floor((start * fps) / 1000), k - 1, `fps ${fps} rounds below frame ${k}`);
+    assert.equal(frameAt({ frames, fps }, start), k, `fps ${fps} frame ${k}`);
+    assert.equal(frameAt({ frames, fps }, start - 1e-9), k - 1);
+  }
+  // Every start of the first 1000 frames at common rates.
+  for (const fps of [1, 3, 6, 7, 12, 24, 25, 30, 50, 60, 144]) {
+    for (let k = 0; k < 1000; k++) {
+      const start = (k * 1000) / fps;
+      assert.equal(frameAt({ frames, fps, loop: false }, start), Math.min(k, 99));
+    }
+  }
 });
 
 function recorder() {
@@ -551,12 +576,21 @@ test("animate draws the selected sheet frame and rejects frames outside the shee
     frame: (index: number) => ({ x: index * 16, y: 0, width: 16, height: 16 }),
   };
   const box = { x: 3, y: 4, width: 32, height: 32 };
-  art.animate(sheet, { frames: [0, 3], fps: 4 }, 250, box);
+  art.animate(sheet, box, { frames: [0, 3], fps: 4 }, 250);
   assert.deepEqual(calls, [["drawImage", 48, 0, 16, 16, 3, 4, 32, 32]]);
   // Frame 4 fails at once, even while the clip still shows frame 0.
-  assert.throws(() => art.animate(sheet, { frames: [0, 4], fps: 4 }, 0, box), /Clip frame 4 .* from 0 to 3/);
-  assert.throws(() => art.animate(sheet, { frames: [-1], fps: 4 }, 0, box), /Clip frame -1/);
-  assert.throws(() => art.animate(sheet, { frames: [0.5], fps: 4 }, 0, box), RangeError);
+  assert.throws(() => art.animate(sheet, box, { frames: [0, 4], fps: 4 }, 0), /Clip frame 4 .* from 0 to 3/);
+  assert.throws(() => art.animate(sheet, box, { frames: [-1], fps: 4 }, 0), /Clip frame -1/);
+  assert.throws(() => art.animate(sheet, box, { frames: [0.5], fps: 4 }, 0), RangeError);
+  // A sheet count that is not a positive safe integer would skip the bounds check.
+  for (const count of [Number.NaN, undefined, 2.5, 0, -1, Number.POSITIVE_INFINITY, "4"]) {
+    const bad = { ...sheet, count: count as number };
+    assert.throws(() => art.animate(bad, box, { frames: [9], fps: 4 }, 0), /positive integer frame count/);
+  }
+  assert.throws(
+    () => art.animate(sheet, box, { frames: [0], fps: 4, loop: "no" as unknown as boolean }, 0),
+    /clip loop/,
+  );
   assert.equal(calls.length, 1);
 });
 
@@ -639,5 +673,15 @@ test("follow centers a point and keeps the view inside the world", () => {
   assert.throws(() => follow({ x: Number.NaN, y: 0 }, view, world), RangeError);
   for (const zoom of [0, -1, Number.POSITIVE_INFINITY]) {
     assert.throws(() => follow({ x: 0, y: 0 }, { ...view, zoom }, world), /positive, finite zoom/);
+  }
+  for (const size of [0, -10]) {
+    for (const [canvas, area] of [
+      [{ ...view, width: size }, world],
+      [{ ...view, height: size }, world],
+      [view, { ...world, width: size }],
+      [view, { ...world, height: size }],
+    ] as const) {
+      assert.throws(() => follow({ x: 0, y: 0 }, canvas, area), /positive canvas and world/);
+    }
   }
 });

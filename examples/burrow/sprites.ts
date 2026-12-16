@@ -1,15 +1,14 @@
 // Write the synthetic Burrow Run sprite sheet that assets.json declares.
 // Usage from the checkout: node examples/burrow/sprites.ts
-import { writeFileSync } from "node:fs";
+import { existsSync, realpathSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { png } from "../assets/media.ts";
+import { sheetLayout } from "./render.ts";
 
 type Pixel = [red: number, green: number, blue: number, alpha: number];
 
-export const frameSize = 16;
-/** Sheet rows: Coral's wren, Sky's wren, then a seed. Each row has four frames. */
-export const rows = { coral: 0, sky: 1, seed: 2 } as const;
-export const columns = 4;
+// The layout lives in render.ts, beside the clips that read it.
+const { frameSize, columns, rows } = sheetLayout;
 
 const clear: Pixel = [0, 0, 0, 0];
 const ink: Pixel = [21, 21, 46, 255];
@@ -61,7 +60,7 @@ function seed(frame: number, x: number, y: number): Pixel {
 
 /** Encode the 64 × 48 sheet of 16 × 16 frames. */
 export function spriteSheet() {
-  return png(columns * frameSize, 3 * frameSize, (x, y) => {
+  return png(columns * frameSize, Object.keys(rows).length * frameSize, (x, y) => {
     const frame = Math.floor(x / frameSize);
     const row = Math.floor(y / frameSize);
     const fx = x % frameSize,
@@ -71,6 +70,8 @@ export function spriteSheet() {
   });
 }
 
-if (import.meta.main) {
+// Early Node 24 releases lack import.meta.main.
+const main = process.argv[1];
+if (import.meta.main ?? (main && existsSync(main) && import.meta.filename === realpathSync(main))) {
   writeFileSync(fileURLToPath(new URL("assets/sprites.png", import.meta.url)), spriteSheet());
 }
