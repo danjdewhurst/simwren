@@ -2,7 +2,7 @@ import { simulate } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { createMatch } from "../../src/server/match.ts";
 import { game, type Field, type Point } from "./game.ts";
-import { motion } from "./motion.ts";
+import { displayOptions, distance, motion, type Mode } from "./motion.ts";
 
 /** One network path per direction. TCP keeps order, so a late message also holds back the next one. */
 export interface Profile {
@@ -24,7 +24,7 @@ export const profiles = {
   skewed: { oneWayMs: 80, jitterMs: 40, loss: 0.01, retransmitMs: 200, tickScale: 1.02 },
 } satisfies Record<string, Profile>;
 
-export type Mode = "off" | "smooth" | "predict";
+export type { Mode };
 
 /**
  * Targets for the local bird, set before the comparison. A tile is 24 pixels and one tick of movement.
@@ -37,6 +37,8 @@ export const targets = {
   errorMeanTiles: 0.25,
   /** After the last tap, the shown bird stops on the room's position. */
   settledErrorTiles: 0,
+  /** In 95% of the frames where the shown bird moves, it moves at most half a tile. */
+  stepP95Tiles: 0.5,
 };
 
 function random(seed: number) {
@@ -52,10 +54,18 @@ function random(seed: number) {
 
 function percentile(values: readonly number[], share: number) {
   if (!values.length) return 0;
-  const sorted = values.toSorted((a, b) => a - b);
+  const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? 0;
 }
 const round = (value: number) => Math.round(value * 100) / 100;
+// Each summary is 0 for an empty list, so a short run still gives a valid report.
+const mean = (values: readonly number[]) =>
+  values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : 0;
+const summary = (values: readonly number[]) => ({
+  mean: round(mean(values)),
+  p95: round(percentile(values, 0.95)),
+  max: round(values.length ? Math.max(...values) : 0),
+});
 
 /**
  * Play two scripted Seed Dash clients through a simulated network in virtual time.
@@ -91,18 +101,15 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
   const clients = [0, 1].map(slot => {
     const up = link(slot * 2 + 1);
     const down = link(slot * 2 + 2);
-    const display = createPredictor<Field, Point>({
-      tickMs: game.tickMs,
-      ...(mode === "predict" ? { predict: motion.predict } : {}),
-      ...(mode === "off" ? {} : { blend: motion.blend }),
-      distance: motion.distance,
-    });
+    // The same display options as the browser client.
+    const display = createPredictor<Field, Point>(displayOptions(mode).options);
     const taps: { at: number; target: Point; shownAt?: number }[] = [];
     const shown: { position: number; view: Field }[] = [];
     const ages: number[] = [];
     const jumps: number[] = [];
+    const steps: number[] = [];
     let sequence = 0;
-    return { slot, up, down, display, taps, shown, ages, jumps, next: () => ++sequence };
+    return { slot, up, down, display, taps, shown, ages, jumps, steps, next: () => ++sequence };
   });
 
   // The room keeps the latest command per slot and handles commands in sequence order.
@@ -182,6 +189,10 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
       }
       const serverTick = now / tickMs;
       client.ages.push((serverTick - position) * tickMs);
+      // How far the shown bird moved since the previous frame. A whole tile in one frame looks like a jump.
+      const previous = client.shown[client.shown.length - 1];
+      const step = previous ? distance(previous.view, shown, client.slot) : 0;
+      if (step > 0) client.steps.push(step);
       client.shown.push({ position, view: shown });
     }
     if (now + 1000 / 60 < durationMs) at(now + 1000 / 60, frame);
@@ -208,37 +219,42 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
       ),
       birds: final.birds,
     },
-    replayed: JSON.stringify(simulate(game, frames)) === JSON.stringify(final),
+    // A check of the harness, not of the display: the recorded frames replay to the same final state.
+    sanity: { replayed: JSON.stringify(simulate(game, frames)) === JSON.stringify(final) },
     players: clients.map(client => {
       // A later tap can replace an earlier one before it shows. Count only taps that showed.
       const shown = client.taps.flatMap(tap => (tap.shownAt === undefined ? [] : [tap.shownAt - tap.at]));
-      const errors = client.shown.flatMap(({ position, view }) =>
-        Math.ceil(position) < server.length ? [motion.distance(view, truth(position), client.slot)] : [],
-      );
+      // Compare each frame with the room at the tick on display. Off and smooth show only room states,
+      // so their error is 0 by construction. They pay with shownAgeMs instead.
+      const errors = (slot: number) =>
+        client.shown.flatMap(({ position, view }) =>
+          Math.ceil(position) < server.length ? [distance(view, truth(position), slot)] : [],
+        );
       // Three seconds after the last tap, the display should match the room at the shown tick.
       const last = client.shown[client.shown.length - 1];
       const stats = client.display.stats();
+      const moved = client.jumps.filter(jump => jump > 0.01);
       return {
         slot: client.slot,
         taps: client.taps.length,
         shown: shown.length,
+        /** From a tap to the first frame whose bird has the tap as its destination. */
         responseMs: {
           p50: round(percentile(shown, 0.5)),
           p95: round(percentile(shown, 0.95)),
-          max: round(Math.max(...shown)),
+          max: round(shown.length ? Math.max(...shown) : 0),
         },
+        /** From a tap to the snapshot that handled it: the room's command delay. */
         roomResponseMs: round(stats.responseMs ?? 0),
-        errorTiles: {
-          mean: round(errors.reduce((sum, value) => sum + value, 0) / errors.length),
-          p95: round(percentile(errors, 0.95)),
-          max: round(Math.max(...errors)),
-        },
-        jumpTiles: { p95: round(percentile(client.jumps, 0.95)), max: round(Math.max(...client.jumps)) },
-        corrections: stats.corrections,
-        shownAgeMs: round(client.ages.reduce((sum, value) => sum + value, 0) / client.ages.length),
-        settledError: last
-          ? round(motion.distance(last.view, truth(last.position), client.slot))
-          : Number.NaN,
+        /** How far behind the room's current tick the display runs. Negative values run ahead. */
+        shownAgeMs: round(mean(client.ages)),
+        errorTiles: summary(errors(client.slot)),
+        opponentErrorTiles: summary(errors(1 - client.slot)),
+        /** The shown bird's movement from one frame to the next, over frames where it moves. */
+        stepTiles: summary(client.steps),
+        /** The shown bird's movement when a snapshot arrives, over snapshots that move it. */
+        snapshotJumpTiles: { count: moved.length, ...summary(moved) },
+        settledError: last ? round(distance(last.view, truth(last.position), client.slot)) : Number.NaN,
       };
     }),
   };
@@ -249,7 +265,8 @@ export function meetsTargets(report: ReturnType<typeof measure>) {
     player =>
       player.responseMs.p95 <= targets.responseP95Ms &&
       player.errorTiles.mean <= targets.errorMeanTiles &&
-      player.settledError <= targets.settledErrorTiles,
+      player.settledError <= targets.settledErrorTiles &&
+      player.stepTiles.p95 <= targets.stepP95Tiles,
   );
 }
 
@@ -264,7 +281,10 @@ export function compare({ seed = 1, durationMs = 60_000 } = {}) {
       return {
         name,
         profile,
-        sameServerState: runs.every(run => JSON.stringify(run.final) === JSON.stringify(runs[0]?.final)),
+        // A check of the harness: the display mode never changes what the room decides.
+        sanity: {
+          sameServerState: runs.every(run => JSON.stringify(run.final) === JSON.stringify(runs[0]?.final)),
+        },
         runs: runs.map(run => ({ ...run, meetsTargets: meetsTargets(run) })),
       };
     }),

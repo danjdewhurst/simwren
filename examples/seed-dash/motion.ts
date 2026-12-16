@@ -1,3 +1,4 @@
+import type { Snapshot } from "../../src/game.ts";
 import type { PredictionOptions } from "../../src/predict.ts";
 import { game, type Field, type Point } from "./game.ts";
 
@@ -10,7 +11,7 @@ export const motion = {
       state,
       state.birds.map((_, i) => (i === slot ? input : null)),
     ),
-  // A bird walks one tile per tick. A longer jump is a new round, so show it at once.
+  // A bird walks one tile per tick. A longer jump is a new round or a missed snapshot, so show it at once.
   blend: (from, to, t) => ({
     ...to,
     birds: to.birds.map((bird, i) => {
@@ -19,9 +20,45 @@ export const motion = {
       return { ...bird, x: before.x + (bird.x - before.x) * t, y: before.y + (bird.y - before.y) * t };
     }),
   }),
-  distance: (a, b, slot) => {
-    const first = a.birds[slot];
-    const second = b.birds[slot];
-    return first && second ? Math.abs(first.x - second.x) + Math.abs(first.y - second.y) : 0;
-  },
 } satisfies PredictionOptions<Field, Point>;
+
+/** How far one bird differs between two views, in tiles. */
+export function distance(a: Field, b: Field, slot: number) {
+  const first = a.birds[slot];
+  const second = b.birds[slot];
+  return first && second ? Math.abs(first.x - second.x) + Math.abs(first.y - second.y) : 0;
+}
+
+export type Mode = "off" | "smooth" | "predict";
+
+/**
+ * Choose the display for a #motion value. "off" shows each snapshot, "smooth" interpolates, and any other value
+ * predicts and interpolates. Reduced motion keeps prediction but moves in whole tiles, unless the address names a mode.
+ */
+export function displayOptions(mode: string | null, reduceMotion = false) {
+  const { tickMs, predict, blend } = motion;
+  if (mode === "off") return { options: { tickMs }, label: "Prediction off" };
+  if (mode === "smooth") return { options: { tickMs, blend }, label: "Smoothing only" };
+  if (reduceMotion && mode !== "predict")
+    return { options: { tickMs, predict }, label: "Prediction on, no smoothing" };
+  return { options: { tickMs, predict, blend }, label: "Prediction on" };
+}
+
+export const names = ["Coral", "Sky"];
+
+/** The text and seed come from the room. Only the birds come from the display, which can run ahead. */
+export function scene({ slot, connected, state }: Snapshot<Field>, shown: Field) {
+  return {
+    birds: shown.birds,
+    seed: state.seed,
+    labels: state.birds.map(
+      (bird, i) => names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? bird.score : "—"),
+    ),
+    message:
+      state.winner !== null
+        ? names[state.winner] + " wins! New round soon."
+        : connected.every(Boolean)
+          ? "Two players · Race for the gold seed."
+          : "Solo practice · Open a second tab to start a match.",
+  };
+}

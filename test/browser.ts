@@ -71,7 +71,28 @@ async function seedDash(a: Page, b: Page) {
     .waitFor();
   await b.close();
   if (await a.locator("#options").count()) await a.getByText("Match paused").waitFor();
-  else await a.getByText(/Solo practice/).waitFor();
+  else {
+    await a.getByText(/Solo practice/).waitFor();
+    // A new tab with #motion=off shows each snapshot as it arrives and still reports the delay.
+    const browser = a.context().browser();
+    assert(browser);
+    const c = await browser.newPage();
+    try {
+      await c.goto(new URL("/#motion=off", a.url()).href);
+      await c.locator("#sky").filter({ hasText: "you" }).waitFor();
+      await c
+        .locator("#network")
+        .filter({ hasText: /^Prediction off$/ })
+        .waitFor();
+      await c.locator("canvas").click();
+      await c
+        .locator("#network")
+        .filter({ hasText: /^Prediction off · Delay \d+ ms$/ })
+        .waitFor();
+    } finally {
+      await c.close();
+    }
+  }
 }
 
 async function tideCall(a: Page, b: Page) {

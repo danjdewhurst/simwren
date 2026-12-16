@@ -3,6 +3,7 @@ import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { compare, measure, meetsTargets, profiles, targets } from "../examples/seed-dash/latency.ts";
 import { game as seedDash, type Field, type Point } from "../examples/seed-dash/game.ts";
+import { displayOptions, distance, motion, scene } from "../examples/seed-dash/motion.ts";
 import { connect } from "../src/client/connection.ts";
 import { connectRoom, type RoomSnapshot } from "../src/client/rooms.ts";
 import type { PrivateGame, Snapshot } from "../src/game.ts";
@@ -30,14 +31,16 @@ const corridor: PrivateGame<State, Move, View> = {
 const walk = {
   tickMs: corridor.tickMs,
   predict: (view: View, _slot: number, input: Move | null) => ({ position: view.position + (input ? 1 : 0) }),
-  distance: (a: View, b: View) => Math.abs(a.position - b.position),
 };
+const gap = (a: View | undefined, b: View | undefined) => Math.abs((a?.position ?? 0) - (b?.position ?? 0));
 
 /** A room and one client on a fixed network delay, in virtual time. */
 function network(upMs: number, downMs: number, options: Parameters<typeof createPredictor<View, Move>>[0]) {
   const match = createMatch(corridor);
   const display = createPredictor<View, Move>(options);
   const queue: { at: number; run: () => void }[] = [];
+  // How far each snapshot moves the displayed view at the moment it arrives.
+  const jumps: number[] = [];
   let now = 0;
   let handled = 0;
   let sequence = 0;
@@ -56,12 +59,17 @@ function network(upMs: number, downMs: number, options: Parameters<typeof create
   function tick() {
     match.advance();
     const frame = { ...match.snapshot(0, [true]), tick: match.tick, ack: handled } as Snapshot<View>;
-    later(downMs, () => display.receive(frame, now));
+    later(downMs, () => {
+      const before = display.view(now);
+      display.receive(frame, now);
+      jumps.push(gap(before, display.view(now)));
+    });
     later(corridor.tickMs, tick);
   }
   later(corridor.tickMs, tick);
   return {
     display,
+    jumps,
     until,
     get now() {
       return now;
@@ -98,14 +106,36 @@ test("a predicted move shows at once and a rejected move returns to the room's p
   assert.equal(net.room().position, 2);
   assert.equal(net.display.stats().pending, 0);
   assert.equal(net.display.view(net.now)?.position, 2);
-  assert.equal(net.display.stats().lastCorrection, 0);
-  assert.equal(net.display.stats().maxCorrection, 1);
-  assert(net.display.stats().corrections >= 1);
+  assert.equal(net.jumps[net.jumps.length - 1], 0);
+  assert.equal(Math.max(...net.jumps), 1);
   const response = net.display.stats().responseMs ?? 0;
   assert(response >= 80 && response <= 80 + corridor.tickMs, String(response));
 });
 
-test("an older snapshot changes nothing and a snapshot without counters shows the room's state", () => {
+test("an earlier tick on the same roster starts a new match", () => {
+  // Frames arrive in order on one socket, so a lower tick means the room started again.
+  const display = createPredictor<View, Move>(walk);
+  const frame = (tick: number, position: number, ack = 0): Snapshot<View> => ({
+    slot: 0,
+    connected: [true, true],
+    state: { position },
+    tick,
+    ack,
+  });
+  assert.equal(display.view(0), undefined);
+  display.receive(frame(500, 9), 500);
+  display.input(1, { step: 1 }, 510);
+  assert.equal(display.stats().pending, 1);
+  display.receive(frame(0, 0), 520);
+  assert.equal(display.latest?.tick, 0);
+  assert.equal(display.stats().pending, 0);
+  assert.deepEqual(display.view(520), { position: 0 });
+  // The new match numbers its commands from 1 again.
+  display.input(1, { step: 1 }, 530);
+  assert.equal(display.stats().pending, 1);
+});
+
+test("a repeated tick and a stale or invalid sequence add no prediction", () => {
   const display = createPredictor<View, Move>(walk);
   const frame = (tick: number, position: number, ack = 0): Snapshot<View> => ({
     slot: 0,
@@ -114,14 +144,10 @@ test("an older snapshot changes nothing and a snapshot without counters shows th
     tick,
     ack,
   });
-  assert.equal(display.view(0), undefined);
-  assert(display.receive(frame(5, 5), 500));
+  display.receive(frame(5, 5), 500);
   display.input(1, { step: 1 }, 510);
-  assert(!display.receive(frame(4, 4), 520));
-  assert.equal(display.latest?.tick, 5);
-  assert.equal(display.stats().pending, 1);
-  // A repeated tick replaces the state, as a paused room does when it publishes without a step.
-  assert(display.receive(frame(5, 5, 1), 530));
+  // A repeated tick replaces the state, as a waiting room does when it publishes without a step.
+  display.receive(frame(5, 5, 1), 530);
   assert.equal(display.stats().pending, 0);
   // Inputs with a stale, invalid or refused sequence never become predictions.
   for (const sequence of [false, 0, 1, 1.5] as const) display.input(sequence, { step: 1 }, 540);
@@ -142,13 +168,14 @@ test("a new epoch, roster or match clears every stale prediction", () => {
     ["slot", { ...base, slot: 1 }],
     ["roster", { ...base, connected: [true, false] }],
     ["match", { ...base, connected: [true, false], tick: 0, ack: 3 }],
+    ["tick", { ...base, epoch: 1, tick: 0, ack: 0 }],
   ] as const) {
     display.reset();
     display.receive({ ...base, epoch: 1 } as Snapshot<View>, 0);
     display.input(3, { step: 1 }, 10);
     display.input(4, { step: 1 }, 20);
     assert.equal(display.stats().pending, 2, change);
-    assert(display.receive(next as Snapshot<View>, 30), change);
+    display.receive(next as Snapshot<View>, 30);
     assert.equal(display.stats().pending, 0, change);
     assert.deepEqual(display.view(30), next.state, change);
   }
@@ -196,6 +223,241 @@ test("prediction keeps the game's input policy and stops at the look-ahead limit
   assert.throws(() => createPredictor({ tickMs: 50, maxAheadMs: -1 }), RangeError);
 });
 
+test("the default input policy predicts the last command of a tick", () => {
+  const display = createPredictor<number, number>({
+    tickMs: 50,
+    predict: (view, _slot, input) => view + (input ?? 0),
+  });
+  display.receive({ slot: 0, connected: [true], state: 0, tick: 1, ack: 0 }, 50);
+  display.input(1, 1, 50);
+  display.input(2, 10, 51);
+  assert.equal(display.view(60), 10);
+});
+
+test("prediction with blending shows the blend of the two predicted ticks around the look-ahead", () => {
+  const display = createPredictor<number, number>({
+    tickMs: 100,
+    predict: (view, _slot, input) => view + 1 + (input ?? 0),
+    blend: (from, to, t) => from + (to - from) * t,
+  });
+  display.receive({ slot: 0, connected: [true], state: 0, tick: 1, ack: 0 }, 0);
+  display.input(1, 10, 0);
+  // Half a tick of lead plus a quarter tick since the snapshot: 0.75 of the way from tick 1 to tick 2.
+  assert.equal(display.view(25), 11 * 0.75);
+  assert.equal(display.stats().aheadTicks, 0.75);
+  assert.equal(display.view(125), 11 + 0.75);
+});
+
+test("a paused room or a repeated tick shows the room's state without look-ahead", () => {
+  const display = createPredictor<View, Move>(walk);
+  const frame = { slot: 0, connected: [true, true], state: { position: 5 }, tick: 5, ack: 0, epoch: 1 };
+  display.receive({ ...frame, phase: "playing" }, 500);
+  display.input(1, { step: 1 }, 510);
+  assert.equal(display.view(700)?.position, 6);
+  display.receive({ ...frame, epoch: 2, phase: "paused" }, 720);
+  display.input(1, { step: 1 }, 730);
+  assert.deepEqual(display.view(1500), { position: 5 });
+  assert.equal(display.stats().aheadTicks, 0);
+
+  // A single room that waits for a full roster publishes the same tick again.
+  const waiting = createPredictor<View, Move>(walk);
+  const solo = { slot: 0, connected: [true, false], state: { position: 5 }, tick: 5, ack: 0 };
+  waiting.receive(solo, 500);
+  waiting.receive(solo, 600);
+  waiting.input(1, { step: 1 }, 610);
+  assert.deepEqual(waiting.view(1500), { position: 5 });
+  assert.equal(waiting.stats().aheadTicks, 0);
+});
+
+test("a snapshot with a tick but no ack interpolates and never predicts", () => {
+  const display = createPredictor<View, Move>({
+    ...walk,
+    blend: (from, to, t) => ({ position: from.position + (to.position - from.position) * t }),
+  });
+  display.receive({ slot: 0, connected: [true], state: { position: 5 }, tick: 5 }, 500);
+  display.input(1, { step: 1 }, 510);
+  assert.equal(display.stats().pending, 0);
+  assert.deepEqual(display.view(900), { position: 5 });
+  display.receive({ slot: 0, connected: [true], state: { position: 6 }, tick: 6 }, 600);
+  assert.deepEqual(display.view(650), { position: 5.5 });
+});
+
+test("interpolation across a missed snapshot blends the nearest snapshots", () => {
+  const display = createPredictor<View, Move>({
+    tickMs: 100,
+    blend: (from, to, t) => ({ position: from.position + (to.position - from.position) * t }),
+  });
+  const receive = (tick: number, at: number) =>
+    display.receive({ slot: 0, connected: [true], state: { position: tick * 2 }, tick }, at);
+  // Two snapshots arrive 0.6 ticks late, so the display waits 1.6 ticks. Tick 11 never arrives.
+  for (let tick = 1; tick <= 10; tick++) receive(tick, tick * 100 + (tick === 3 ? 60 : 0));
+  receive(12, 1260);
+  receive(13, 1300);
+  // Tick 11.4 lies 0.7 of the way from tick 10 to tick 12.
+  const shown = display.view(1300)?.position ?? 0;
+  assert(Math.abs(display.stats().aheadTicks + 1.6) < 1e-9, String(display.stats().aheadTicks));
+  assert(Math.abs(shown - 22.8) < 1e-9, String(shown));
+});
+
+test("a command handled across a missed snapshot adds no lead sample", () => {
+  const display = createPredictor<View, Move>(walk);
+  const frame = (tick: number, ack: number): Snapshot<View> => ({
+    slot: 0,
+    connected: [true],
+    state: { position: 0 },
+    tick,
+    ack,
+  });
+  display.receive(frame(10, 0), 1000);
+  display.receive(frame(11, 0), 1100);
+  display.input(1, { step: 1 }, 1100);
+  display.input(2, { step: 1 }, 1100);
+  // Ticks 12 to 14 never arrive. The room could have handled both commands at tick 12.
+  display.receive(frame(15, 2), 1500);
+  display.view(1500);
+  assert.equal(display.stats().aheadTicks, 0.5);
+});
+
+test("the clock follows a longer network delay within one second", () => {
+  const display = createPredictor<View, Move>(walk);
+  const frame = (tick: number): Snapshot<View> => ({
+    slot: 0,
+    connected: [true],
+    state: { position: 0 },
+    tick,
+    ack: 0,
+  });
+  for (let tick = 1; tick <= 60; tick++) display.receive(frame(tick), tick * 100 + 20);
+  // The delay grows from 20 ms to 220 ms. Ten snapshots later, the display no longer runs two ticks ahead.
+  for (let tick = 61; tick <= 70; tick++) display.receive(frame(tick), tick * 100 + 220);
+  display.view(7220);
+  assert.equal(display.stats().aheadTicks, 0.5);
+});
+
+test("the clock keeps the look-ahead in range and its rate clamped under jitter, stalls and skew", () => {
+  let seed = 7;
+  const random = () => {
+    seed = (seed * 1103515245 + 12345) % 2147483648;
+    return seed / 2147483648;
+  };
+  const frame = (tick: number): Snapshot<View> => ({
+    slot: 0,
+    connected: [true],
+    state: { position: 0 },
+    tick,
+    ack: 0,
+  });
+  // A server tick of 100 ms, 250 ms (slow) and 40 ms (fast), against a client tickMs of 100.
+  for (const scale of [1, 2.5, 0.4]) {
+    const display = createPredictor<View, Move>(walk);
+    const rates: number[] = [];
+    let arrival = 0;
+    for (let tick = 1; tick <= 200; tick++) {
+      let at = tick * 100 * scale + 60 + (random() * 2 - 1) * 40;
+      // A stall holds ticks 80 to 89, then they arrive in one burst with tick 90.
+      if (tick >= 80 && tick < 90) at = 90 * 100 * scale + 60;
+      arrival = Math.max(arrival, at);
+      display.receive(frame(tick), arrival);
+      const ahead = [0, 20].map(wait => {
+        display.view(arrival + wait);
+        return display.stats().aheadTicks;
+      });
+      for (const value of ahead) assert(value >= 0 && value <= 10, `${scale} ${tick} ${value}`);
+      const [first = 0, second = 0] = ahead;
+      if (first > 0 && second < 10) rates.push((second - first) / 0.2);
+    }
+    assert(rates.length > 100, String(scale));
+    for (const rate of rates) assert(rate >= 0.8 - 1e-9 && rate <= 1.25 + 1e-9, `${scale} ${rate}`);
+  }
+});
+
+test("a new epoch alone clears pending commands at once", () => {
+  const display = createPredictor<View, Move>(walk);
+  const frame = { slot: 0, connected: [true, true], state: { position: 1 }, ack: 0 };
+  display.receive({ ...frame, tick: 20, epoch: 4 }, 0);
+  for (const sequence of [1, 2, 3]) display.input(sequence, { step: 1 }, sequence * 10);
+  assert.equal(display.stats().pending, 3);
+  // Pending commands expire after one second. The new epoch clears them long before that.
+  display.receive({ ...frame, tick: 21, epoch: 5 }, 100);
+  assert.equal(display.stats().pending, 0);
+  assert.deepEqual(display.view(100), { position: 1 });
+});
+
+test("receive never runs the game's predict or blend, and stats hold only the display counters", () => {
+  let calls = 0;
+  const display = createPredictor<View, Move>({
+    ...walk,
+    predict: (view, slot, input) => {
+      calls++;
+      return walk.predict(view, slot, input);
+    },
+    blend: (from, to, t) => {
+      calls++;
+      return { position: from.position + (to.position - from.position) * t };
+    },
+  });
+  for (let tick = 1; tick <= 20; tick++) {
+    display.receive({ slot: 0, connected: [true], state: { position: tick }, tick, ack: 0 }, tick * 100);
+    display.input(tick, { step: 1 }, tick * 100 + 10);
+  }
+  assert.equal(calls, 0);
+  assert.deepEqual(Object.keys(display.stats()).sort(), ["aheadTicks", "pending", "responseMs", "tick"]);
+});
+
+test("the predictor runs without Array.prototype.toSorted, as in Safari 15", t => {
+  const toSorted = Object.getOwnPropertyDescriptor(Array.prototype, "toSorted");
+  assert(toSorted);
+  Reflect.deleteProperty(Array.prototype, "toSorted");
+  t.after(() => Object.defineProperty(Array.prototype, "toSorted", toSorted));
+  const net = network(40, 40, {
+    ...walk,
+    blend: (from, to, t) => ({ position: from.position + (to.position - from.position) * t }),
+  });
+  for (const time of [1030, 1250, 1470, 1690]) {
+    net.until(time);
+    net.move();
+    net.display.view(net.now);
+  }
+  net.until(2500);
+  assert.equal(net.display.view(net.now)?.position, 2);
+  assert(net.display.stats().responseMs !== undefined);
+});
+
+test("Seed Dash reads its display mode from the address and honours reduced motion", () => {
+  const { tickMs, predict, blend } = motion;
+  for (const [mode, reduce, options, label] of [
+    [null, false, { tickMs, predict, blend }, "Prediction on"],
+    ["unknown", false, { tickMs, predict, blend }, "Prediction on"],
+    ["off", false, { tickMs }, "Prediction off"],
+    ["smooth", false, { tickMs, blend }, "Smoothing only"],
+    // Reduced motion keeps prediction but moves in whole tiles, unless the address names a mode.
+    [null, true, { tickMs, predict }, "Prediction on, no smoothing"],
+    ["unknown", true, { tickMs, predict }, "Prediction on, no smoothing"],
+    ["predict", true, { tickMs, predict, blend }, "Prediction on"],
+    ["smooth", true, { tickMs, blend }, "Smoothing only"],
+    ["off", true, { tickMs }, "Prediction off"],
+  ] as const)
+    assert.deepEqual(displayOptions(mode, reduce), { options, label }, `${mode} ${reduce}`);
+});
+
+test("Seed Dash takes scores and the result from the room, not the prediction", () => {
+  const room = seedDash.initial();
+  const shown = {
+    ...room,
+    birds: room.birds.map((bird, slot) => (slot ? bird : { ...bird, x: 6, score: 1 })),
+    winner: 0,
+  };
+  const frame = scene({ slot: 0, connected: [true, true], state: room }, shown);
+  assert.deepEqual(frame.labels, ["Coral (you) · 0", "Sky · 0"]);
+  assert.equal(frame.message, "Two players · Race for the gold seed.");
+  assert.deepEqual(frame.birds, shown.birds);
+  assert.deepEqual(frame.seed, room.seed);
+  assert.deepEqual(scene({ slot: 1, connected: [false, true], state: room }, room).labels, [
+    "Coral · —",
+    "Sky (you) · 0",
+  ]);
+});
+
 test("the latency report compares the baseline with prediction under each profile", () => {
   const report = compare();
   assert.deepEqual(report.targets, targets);
@@ -203,10 +465,10 @@ test("the latency report compares the baseline with prediction under each profil
     report.profiles.map(profile => profile.name),
     Object.keys(profiles),
   );
-  for (const { name, runs, sameServerState } of report.profiles) {
-    // The display mode never changes what the room decides. Replay reproduces the final state.
-    assert(sameServerState, name);
-    for (const run of runs) assert(run.replayed, `${name} ${run.mode}`);
+  for (const { name, runs, sanity } of report.profiles) {
+    // Harness checks: the display mode never changes what the room decides. Replay reproduces the final state.
+    assert(sanity.sameServerState, name);
+    for (const run of runs) assert(run.sanity.replayed, `${name} ${run.mode}`);
     const [off, smooth, predicted] = runs;
     assert(off && smooth && predicted);
     assert.equal(off.meetsTargets, false, name);
@@ -215,7 +477,18 @@ test("the latency report compares the baseline with prediction under each profil
     const baselines = off.players;
     for (const [index, player] of predicted.players.entries()) {
       const baseline: (typeof baselines)[number] | undefined = baselines[index];
-      assert(baseline, name);
+      const smoothed: (typeof baselines)[number] | undefined = smooth.players[index];
+      assert(baseline && smoothed, name);
+      // Smooth shows only room states, so it has no error. It shows them later than off, in smaller steps.
+      assert.equal(smoothed.errorTiles.max, 0, name);
+      assert.equal(smoothed.settledError, 0, name);
+      assert(smoothed.shownAgeMs > baseline.shownAgeMs, name);
+      assert(smoothed.stepTiles.p95 < baseline.stepTiles.p95, name);
+      assert(smoothed.stepTiles.p95 <= targets.stepP95Tiles, name);
+      assert(baseline.stepTiles.p95 > targets.stepP95Tiles, name);
+      // Prediction runs ahead of the room. Its error covers both birds.
+      assert(player.shownAgeMs < 0, name);
+      assert(player.opponentErrorTiles.mean > 0, name);
       assert(player.responseMs.p95 < baseline.responseMs.p95 / 4, name);
       // The rules ignore taps while a round ends, and a quick second tap replaces the first.
       assert(player.shown >= player.taps * 0.85, name);
@@ -232,6 +505,13 @@ test("the latency report compares the baseline with prediction under each profil
     measure(profiles.mobile, "predict", { durationMs: 10_000 }),
   );
   assert(!meetsTargets(measure(profiles.mobile, "off", { durationMs: 10_000 })));
+  // A run too short for any tap still reports finite numbers.
+  for (const player of measure(profiles.lan, "predict", { durationMs: 500 }).players) {
+    assert.equal(player.taps, 0);
+    assert.deepEqual(player.responseMs, { p50: 0, p95: 0, max: 0 });
+    assert.deepEqual(player.stepTiles, { mean: 0, p95: 0, max: 0 });
+    assert.equal(player.snapshotJumpTiles.max, 0);
+  }
 });
 
 test("long resend stalls delay some predictions, but the display still settles on the room's state", () => {
@@ -239,7 +519,7 @@ test("long resend stalls delay some predictions, but the display still settles o
   const stalled = { ...profiles.mobile, loss: 0.2, retransmitMs: 600 };
   const run = measure(stalled, "predict", { durationMs: 20_000, seed: 3 });
   const baseline = measure(stalled, "off", { durationMs: 20_000, seed: 3 });
-  assert(run.replayed);
+  assert(run.sanity.replayed);
   assert.deepEqual(run.final, baseline.final);
   for (const [index, player] of run.players.entries()) {
     assert.equal(player.settledError, 0);
@@ -306,12 +586,52 @@ test("both room hosts acknowledge each command, including a rejected one", { tim
   client.close();
 });
 
+test("a new connection in a reused single-room slot starts again at ack 0", { timeout: 6000 }, async t => {
+  await listen(t, createHost({ ...seedDash, tickMs: 20 }, {}));
+  async function socket() {
+    const peer = new WebSocket(new URL("/play", location.href));
+    const frames: Snapshot<Field>[] = [];
+    const changed = new EventTarget();
+    peer.onmessage = event => {
+      frames.push(JSON.parse(String(event.data)));
+      changed.dispatchEvent(new Event("frame"));
+    };
+    await once(peer, "open", { signal: t.signal });
+    return {
+      peer,
+      frames,
+      async until(done: (frame: Snapshot<Field>) => boolean) {
+        for (;;) {
+          const frame = frames[frames.length - 1];
+          if (frame && done(frame)) return frame;
+          await once(changed, "frame", { signal: t.signal });
+        }
+      },
+    };
+  }
+  const first = await socket();
+  await first.until(() => true);
+  first.peer.send(JSON.stringify({ x: 2, y: 2 }));
+  first.peer.send(JSON.stringify({ x: 3, y: 3 }));
+  assert.equal((await first.until(frame => frame.ack === 2)).slot, 0);
+  const closed = once(first.peer, "close", { signal: t.signal });
+  first.peer.close();
+  await closed;
+  const second = await socket();
+  const frame = await second.until(() => true);
+  assert.equal(frame.slot, 0);
+  assert.equal(frame.ack, 0);
+  second.peer.close();
+});
+
 test("a resumed private seat starts a new epoch and clears its predictions", { timeout: 6000 }, async t => {
   const host = createRoomHost({ ...seedDash, tickMs: 20 }, {});
   await listen(t, host);
-  function player(request: Parameters<typeof connectRoom>[0]) {
+  function player(
+    request: Parameters<typeof connectRoom>[0],
+    display = createPredictor<Field, Point>({ tickMs: 20, predict: motion.predict }),
+  ) {
     const changed = new EventTarget();
-    const display = createPredictor<Field, Point>({ tickMs: 20, predict: view => view });
     let latest: RoomSnapshot<Field> | undefined;
     let token = "";
     let invite: string | undefined;
@@ -340,6 +660,9 @@ test("a resumed private seat starts a new epoch and clears its predictions", { t
   }
   const a = player({ type: "create" });
   await a.until(frame => frame.phase === "waiting");
+  // A paused or waiting room shows its state without look-ahead.
+  a.display.view(performance.now() + 500);
+  assert.equal(a.display.stats().aheadTicks, 0);
   const invite = a.invite();
   assert(invite);
   const b = player({ type: "join", invite });
@@ -353,14 +676,30 @@ test("a resumed private seat starts a new epoch and clears its predictions", { t
   // A command that the room never handles stays pending until the epoch changes.
   b.display.input(2, { x: 3, y: 3 }, performance.now());
   assert.equal(b.display.stats().pending, 1);
+  // The same predictor serves this player across a close and a resume. Three commands never reach the room.
+  for (const sequence of [1, 2, 3]) a.display.input(sequence, { x: 5, y: 0 }, performance.now());
+  assert.equal(a.display.stats().pending, 3);
   a.client.close();
   const paused = await b.until(frame => frame.phase === "paused");
   assert(paused.epoch > playing.epoch);
   assert.equal(b.display.stats().pending, 0);
-  const c = player({ type: "resume", token: a.token() });
+  const c = player({ type: "resume", token: a.token() }, a.display);
   const resumed = await c.until(frame => frame.phase === "playing");
   assert.equal(resumed.ack, 0);
-  assert.equal(c.client.send({ x: 1, y: 1 }), 1);
+  assert.equal(a.display.stats().pending, 0);
+  // The new connection numbers its commands from 1 again, and the predictor accepts them.
+  const own = resumed.state.birds[resumed.slot];
+  assert(own);
+  const target = { x: own.x, y: own.y ? 0 : 8 };
+  const again = c.client.send(target);
+  assert.equal(again, 1);
+  const now = performance.now();
+  a.display.input(again, target, now);
+  assert.equal(a.display.stats().pending, 1);
+  const latest = a.display.latest;
+  const moved = a.display.view(now);
+  assert(latest && moved);
+  assert(distance(moved, latest.state, latest.slot) >= 1);
   b.client.close();
   c.client.close();
 });
