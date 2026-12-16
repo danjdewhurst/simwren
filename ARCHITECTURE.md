@@ -21,9 +21,11 @@ Bot frames ───► simulate() ──────► input frame ──► g
 A tick is one call to `game.step(state, inputs)`. A frame holds one command or `null` per player slot in slot order. The room controls when a tick occurs. The headless test advances as fast as it can.
 
 1. The [browser](examples/seed-dash/client.ts) sends a target tile to `/play`. The room assigns the slot from the connection and checks the command with `game.accepts`.
-2. At each tick, the room takes the last valid command per slot. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
+2. At each tick, the room takes the last valid command per slot by default. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
 3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
 4. The room sends each browser its slot, the connected slots and the slot's view. Seed Dash exposes the full field. The browser draws that snapshot. A join or departure clears pending commands and resets the single room. Tide Call generates a new private deal on each reset. Its browser imports only types from the Node rules module.
+
+A game can set `inputPolicy: "first"` to reserve each slot's first valid command until the next tick. A malformed or illegal command never reserves a slot. Further commands for that slot are ignored until the tick or a roster reset. Other slots stay independent. For a choice that must stay locked across ticks, store the choice in state and reject replacements in `legal` until the round ends. The default `"last"` suits movement and lets a player revise a destination. This policy only selects live input. Bots, simulation and replay already have one frame per tick. See the [room tests](test/private.test.ts).
 
 A game can set `requireFullRoom: true` beside `slots` and `tickMs`. The room then ignores commands and skips simulation until every assigned slot has an open socket. It still sends snapshots so a waiting player can see the roster. In this mode, `connected` reports open sockets. A closing socket appears disconnected even before the room releases its slot. The default mode reports occupied slots until close. A roster change resets the state and clears pending commands as usual. The room adds no steps during a wait. A roster that never starts produces a zero-step capture. The flag has no effect on bots, simulation or replay. The default is false so a game can support solo practice. See the [private SDK consumer](test/consumer/game.ts) and [room regression](test/capture.test.ts).
 
@@ -31,7 +33,7 @@ The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls 
 
 ## Replay and CLI
 
-Record the frame that enters `game.step`. Two taps can arrive from one player within a tick, and only the last valid tap affects play. Recording the accepted frame makes replay independent of network timing.
+Record the frame that enters `game.step`. Two taps can arrive from one player within a tick, and the room policy selects one valid tap. Recording the accepted frame makes replay independent of network timing.
 
 The server and headless runner share a [recorder](src/testing/trace.ts). Each trace carries a format version, rules revision, initial state and ordered frames with their expected results. Start a new trace when the roster resets. Use the frame index to identify a step across round resets, since a game's own tick counter can restart.
 

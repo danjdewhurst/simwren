@@ -187,3 +187,57 @@ test("private room projects every snapshot and ignores illegal replacements", { 
   b.close();
   assert.deepEqual(await reset, solo);
 });
+
+for (const inputPolicy of ["first", "last", undefined] as const) {
+  test(`room keeps the ${inputPolicy ?? "default"} valid command per slot and tick`, {
+    timeout: 5000,
+  }, async t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    const rules: typeof game = {
+      ...game,
+      inputPolicy,
+      normalizeInput: value => Math.min(value, 8),
+      legal: (_state, _slot, value) => value >= 0,
+    };
+    const server = createServer();
+    const recordings: ReturnType<typeof createTraceRecorder<State, number>>[] = [];
+    const sockets = attachRoom(server, rules, initial => {
+      const recorder = createTraceRecorder<State, number>("private", "1", initial);
+      recordings.push(recorder);
+      return { record: recorder.record, finish() {} };
+    });
+    t.after(async () => {
+      const closed = Promise.all([once(sockets, "close"), once(server, "close")]);
+      for (const socket of sockets.clients) socket.terminate();
+      sockets.close();
+      server.close();
+      await closed;
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const connect = () => new WebSocket(`ws://127.0.0.1:${address.port}/play`);
+    async function submit(client: WebSocket, ...values: string[]) {
+      for (const value of values) client.send(value);
+      client.ping();
+      await once(client, "pong");
+    }
+    const a = connect();
+    await receive(a);
+    await submit(a, "6");
+    const b = connect();
+    await Promise.all([receive(a), receive(b)]);
+    await Promise.all([submit(a, "bad", "null", "-1", "0", "4"), submit(b, "19", "1", "-1")]);
+    t.mock.timers.tick(rules.tickMs);
+    await submit(a, "3");
+    t.mock.timers.tick(rules.tickMs);
+    const trace = recordings[1]?.snapshot();
+    assert(trace);
+    assert.deepEqual(
+      trace.steps.map(step => step.inputs),
+      [inputPolicy === "first" ? [0, 8] : [4, 1], [3, null]],
+    );
+    assert(replayTrace(rules, trace, "1").ok);
+  });
+}

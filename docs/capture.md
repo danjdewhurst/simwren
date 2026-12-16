@@ -12,7 +12,7 @@ The host keeps each active trace in memory. Use short local sessions. The exampl
 
 ## Trace contents and errors
 
-The [version 1 recorder](../src/testing/trace.ts) stores the [rules revision](../examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command or `null`. A roster change clears pending commands. The trace excludes raw packets and network timing.
+The [version 1 recorder](../src/testing/trace.ts) stores the [rules revision](../examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command by default, its first valid command with `inputPolicy: "first"`, or `null` if none was valid. A roster change clears pending commands. The trace excludes raw packets and network timing.
 
 If capture fails, the host reports the failure on stderr and play continues. The host discards a trace if a step cannot be recorded. Seed Dash converts signed zero coordinates to zero before both simulation and capture. For file errors, check directory permissions, free space and hard link support. A new roster starts a fresh attempt.
 
