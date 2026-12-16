@@ -153,7 +153,7 @@ A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite frac
 **Sprites, layers and camera.** Animation time and the camera are display state. Keep them in the browser and out of game state, so the same inputs give the same states with or without graphics. Draw the world through `camera`, then fixed overlays such as edge markers after it in canvas pixels. Keep scores and other text in HTML beside the canvas, so zoom, text size and forced colors apply to them. Give the canvas `role="img"` and point `aria-describedby` at that text.
 
 ```html
-<ol id="scores"></ol>
+<div id="scores"></div>
 <canvas width="320" height="240" role="img" aria-label="Level" aria-describedby="scores"></canvas>
 <p id="status"></p>
 ```
