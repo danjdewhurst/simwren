@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, rename, unlink } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { validateJson } from "../testing/trace.ts";
 
@@ -8,13 +8,16 @@ import { validateJson } from "../testing/trace.ts";
 export const maxSaveBytes = 1024 * 1024;
 
 /**
- * Durable text storage for one game. A key is the 64-character lowercase hex profile ID.
- * `read` returns undefined when no save exists. `write` must replace the text atomically
- * and keep the previous text after a failure. Reject on any storage error.
+ * Durable text storage. `gameId` is the game's save ID and `key` is the 64-character
+ * lowercase hex profile ID. `read` returns undefined when no save exists. `write` must
+ * replace the text atomically and keep the previous text after a failure. Reject on any
+ * storage error. Reject with a SaveError to refuse a save for good, for example above a
+ * size or profile limit. `rooms.stop()` calls the optional `close` after the final writes.
  */
 export interface SaveStore {
-  read(key: string): Promise<string | undefined>;
-  write(key: string, text: string): Promise<void>;
+  read(gameId: string, key: string): Promise<string | undefined>;
+  write(gameId: string, key: string, text: string): Promise<void>;
+  close?(): Promise<void>;
 }
 
 /**
@@ -23,19 +26,23 @@ export interface SaveStore {
  */
 export interface SaveOptions<State, Progress> {
   store: SaveStore;
-  /** Saves record this ID. A save for another game is unsupported. */
+  /** Saves record this ID, and the local store uses it as a folder name. Use 1–64 letters, digits, dots, hyphens or underscores. */
   gameId: string;
   /** Read one player's durable JSON progress from a state. Return the same value for the same state. */
   progress(state: State, slot: number): Progress;
-  /** Check saved progress before restore. The host has already checked the save format and owner. */
+  /**
+   * Check saved progress before restore. The host has already checked the save format and owner.
+   * Accept every older progress shape that the game wrote, and convert it in restore.
+   * The host never overwrites a rejected save, so a rejection freezes that profile.
+   */
   accepts(value: unknown): value is Progress;
   /** Return a fresh state with saved progress for one slot. Called once per new seat before the first step. */
   restore(state: State, slot: number, progress: Progress): State;
 }
 
-export type SaveErrorCode = "corrupt" | "unsupported" | "owner" | "progress" | "size";
+export type SaveErrorCode = "corrupt" | "unsupported" | "owner" | "progress" | "size" | "limit";
 
-/** A save that the host refuses to restore. The host leaves the stored text unchanged. */
+/** A save that the host refuses to restore or write. The host leaves the stored text unchanged. */
 export class SaveError extends Error {
   readonly code: SaveErrorCode;
   constructor(code: SaveErrorCode, message: string, options?: ErrorOptions) {
@@ -127,61 +134,182 @@ function code(error: unknown) {
   return error && typeof error === "object" && "code" in error ? error.code : undefined;
 }
 
+/** Profile IDs are lowercase hex. Game IDs name one folder each. */
+const gamePattern = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+/** A game ID that is safe as one folder name: 1–64 letters, digits, dots, hyphens or underscores. */
+export function isSaveGameId(value: unknown): value is string {
+  return typeof value === "string" && gamePattern.test(value);
+}
+
+export interface LocalSaveOptions {
+  /** Refuse a new profile when the directory already holds this many saves. Default 10000. */
+  maxProfiles?: number;
+}
+
+function alive(pid: number) {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM means that the process exists under another user.
+    return code(error) === "EPERM";
+  }
+}
+
+async function privateDirectory(path: string, create: boolean) {
+  if (create) await mkdir(path, { recursive: true, mode: 0o700 });
+  let info: Awaited<ReturnType<typeof lstat>>;
+  try {
+    info = await lstat(path);
+  } catch (error) {
+    if (!create && code(error) === "ENOENT") return false;
+    throw error;
+  }
+  if (
+    !info.isDirectory() ||
+    (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
+  ) {
+    throw new Error("Use a private save directory owned by the host user (mode 0700).");
+  }
+  return true;
+}
+
 /**
- * Store each save as `<directory>/<profile ID>.json`. Create a private directory
- * (Unix mode 0700) and private files (0600). Write a temporary file, flush it and
- * rename it over the previous save, so a failed or interrupted write keeps the last
- * complete save. Use one host process per directory.
+ * Store each save as `<directory>/<gameId>/<profile ID>.json`. Create private directories
+ * (Unix mode 0700) and private files (0600). Write a temporary file, flush it and rename it
+ * over the previous save, so a failed or interrupted write keeps the last complete save.
+ * The first read or write takes `<directory>/.lock`, so a second host process cannot share
+ * the directory. `close()` releases the lock.
  */
-export function createLocalSaveStore(directory: string): SaveStore {
+export function createLocalSaveStore(
+  directory: string,
+  options: LocalSaveOptions = {},
+): SaveStore & { close(): Promise<void> } {
   const root = resolve(directory);
+  const lock = join(root, ".lock");
+  const maxProfiles = options.maxProfiles ?? 10_000;
+  if (!Number.isSafeInteger(maxProfiles) || maxProfiles < 1) {
+    throw new RangeError("Use a positive integer for maxProfiles.");
+  }
   let prepared: Promise<void> | undefined;
+  let locked = false;
+  let closed = false;
+  let profiles = 0;
+  async function take() {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      // Publish the complete lock with a hard link, so a reader never sees an empty lock.
+      const temporary = join(root, `.lock.${randomUUID()}.tmp`);
+      try {
+        await writeFile(temporary, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
+        await link(temporary, lock);
+        locked = true;
+        return;
+      } catch (error) {
+        if (code(error) !== "EEXIST") throw error;
+      } finally {
+        await unlink(temporary).catch(() => {});
+      }
+      const owner = Number.parseInt(await readFile(lock, "utf8").catch(() => ""), 10);
+      if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) break;
+      // The process that held the lock has ended. Take over its lock.
+      await unlink(lock).catch(() => {});
+    }
+    throw new Error("Another host process uses this save directory. Stop it or choose another directory.");
+  }
   async function prepare() {
-    await mkdir(root, { recursive: true, mode: 0o700 });
-    const info = await lstat(root);
-    if (
-      !info.isDirectory() ||
-      (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077) !== 0))
-    ) {
-      throw new Error("Use a private save directory owned by the host user (mode 0700).");
+    if (closed) throw new Error("The save store is closed.");
+    await privateDirectory(root, true);
+    await take();
+    try {
+      let count = 0;
+      for (const entry of await readdir(root, { withFileTypes: true })) {
+        if (!entry.isDirectory() || !gamePattern.test(entry.name)) continue;
+        for (const name of await readdir(join(root, entry.name))) {
+          if (/^[a-f0-9]{64}\.json$/.test(name)) count++;
+        }
+      }
+      profiles = count;
+    } catch (error) {
+      await release();
+      throw error;
     }
   }
+  async function release() {
+    if (!locked) return;
+    locked = false;
+    await unlink(lock).catch(() => {});
+  }
   function ready() {
+    if (closed) return Promise.reject(new Error("The save store is closed."));
     prepared ??= prepare().catch(error => {
       prepared = undefined;
       throw error;
     });
     return prepared;
   }
-  function path(key: string) {
+  function path(gameId: string, key: string) {
+    if (!gamePattern.test(gameId))
+      throw new RangeError("Use a game ID of letters, digits, dots, hyphens or underscores.");
     if (!idPattern.test(key)) throw new RangeError("Use a 64-character hex profile ID as the save key.");
-    return join(root, key + ".json");
+    return { folder: join(root, gameId), file: join(root, gameId, key + ".json") };
   }
   return {
-    async read(key) {
-      const file = path(key);
+    async read(gameId, key) {
+      const { folder, file } = path(gameId, key);
       await ready();
+      if (!(await privateDirectory(folder, false))) return undefined;
       let handle: Awaited<ReturnType<typeof open>>;
       try {
-        handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW);
+        // Do not wait for a writer on a FIFO. Check the same descriptor before the read.
+        handle = await open(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
       } catch (error) {
         if (code(error) === "ENOENT") return undefined;
         throw error;
       }
       try {
-        const info = await handle.stat();
-        if (!info.isFile()) throw new Error("Save path is not a regular file.");
-        if (info.size > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
-        return await handle.readFile("utf8");
+        if (!(await handle.stat()).isFile()) throw new Error("Save path is not a regular file.");
+        // Read one byte past the limit, so a file that grows during the read still fails.
+        const buffer = Buffer.alloc(maxSaveBytes + 1);
+        let length = 0;
+        while (length < buffer.length) {
+          const { bytesRead } = await handle.read(buffer, length, buffer.length - length, null);
+          if (!bytesRead) break;
+          length += bytesRead;
+        }
+        if (length > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
+        try {
+          return new TextDecoder("utf-8", { fatal: true }).decode(buffer.subarray(0, length));
+        } catch (cause) {
+          throw new SaveError("corrupt", "Save is not UTF-8 text.", { cause });
+        }
       } finally {
         await handle.close();
       }
     },
-    async write(key, text) {
-      const file = path(key);
+    async write(gameId, key, text) {
+      const { folder, file } = path(gameId, key);
       if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");
       await ready();
-      const temporary = join(root, `.${key}.${randomUUID()}.tmp`);
+      await privateDirectory(folder, true);
+      const added = await lstat(file).then(
+        () => false,
+        error => {
+          if (code(error) === "ENOENT") return true;
+          throw error;
+        },
+      );
+      if (added) {
+        if (profiles >= maxProfiles) {
+          throw new SaveError(
+            "limit",
+            `The save directory holds ${maxProfiles} profiles. Remove old saves or raise maxProfiles.`,
+          );
+        }
+        // Reserve the place before the write, so parallel new profiles cannot pass the limit.
+        profiles++;
+      }
+      const temporary = join(folder, `.${key}.${randomUUID()}.tmp`);
       try {
         const handle = await open(temporary, "wx", 0o600);
         try {
@@ -192,16 +320,23 @@ export function createLocalSaveStore(directory: string): SaveStore {
         }
         await rename(temporary, file);
       } catch (error) {
+        if (added) profiles--;
         await unlink(temporary).catch(() => {});
         throw error;
       }
       // Persist the rename where the platform allows directory sync.
       try {
-        const handle = await open(root, constants.O_RDONLY);
+        const handle = await open(folder, constants.O_RDONLY);
         await handle.sync().finally(() => handle.close());
       } catch {
         // Some filesystems refuse fsync on a directory. The rename is already complete.
       }
+    },
+    async close() {
+      if (closed) return;
+      closed = true;
+      await prepared?.catch(() => {});
+      await release();
     },
   };
 }
