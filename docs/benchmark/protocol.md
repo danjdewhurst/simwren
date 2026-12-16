@@ -42,7 +42,7 @@ Review each source and independently repeat the browser test after submission. C
 
 Use disposable copies of trusted games. Keep these checks separate from timed submissions.
 
-- In a passing Harbour Run client, replace the position label element on each render. The movement check must still observe all four cells. In another copy, set `pointer-events: none` on the board only while waiting. The second client must still join and finish the match.
+- In a passing Harbour Run client, replace the position label element on each render. The movement check must still observe all four cells. In another copy, set `pointer-events: none` on the board only while waiting. The second client must still join and finish the match. Then remove the overlay, place the waiting board below the viewport and count solo clicks. One click must reach the board before the second client joins.
 - Start a second local HTTP and WebSocket listener on a different port. Add a fetch and a socket connection to that listener in the game page. The evaluator must fail, and the second listener must see no requests or upgrades. Review host and worker code separately. The browser checks cover the two game pages. They do not sandbox the game process.
 - Make the check script print a unique marker and fail. Only the private check log may contain that marker. In a separate test make the server ignore SIGTERM and print an invalid readiness line after it binds a port. The evaluator must fail and the port must close. Keep npm and its children in one process group.
 

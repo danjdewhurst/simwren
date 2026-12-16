@@ -107,6 +107,7 @@ try {
   const solo = a.getByTestId(kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl");
   if (await solo.isVisible() && await solo.isEnabled()) {
     // A waiting overlay may receive the click. The separate socket probe checks server enforcement.
+    await solo.scrollIntoViewIfNeeded();
     const box = await solo.boundingBox();
     if (box) await a.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
