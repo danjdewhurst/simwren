@@ -33,6 +33,7 @@
 !dist/src/server/listen.js
 !dist/src/server/match.js
 !dist/src/server/rooms.js
+!dist/src/server/saves.js
 !dist/src/testing/trace.js
 !dist/src/trace-file.js
 !examples/seed-dash/index.html
