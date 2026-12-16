@@ -228,7 +228,7 @@ for (const inputPolicy of ["first", "last", undefined] as const) {
     await submit(a, "6");
     const b = connect();
     await Promise.all([receive(a), receive(b)]);
-    await Promise.all([submit(a, "bad", "null", "-1", "0", "4"), submit(b, "19", "1", "-1")]);
+    await Promise.all([submit(a, "bad", "null", '"2"', "-1", "0", "4"), submit(b, "19", "1", "-1")]);
     t.mock.timers.tick(rules.tickMs);
     await submit(a, "3");
     t.mock.timers.tick(rules.tickMs);
