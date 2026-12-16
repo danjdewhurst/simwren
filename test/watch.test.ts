@@ -1,7 +1,7 @@
 // The watch host in this process. Each test changes the working directory, so this file runs alone.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -9,16 +9,21 @@ import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { assetFailure } from "../src/cli/project.ts";
 import { gameFailure } from "../src/cli/commands.ts";
-import { buildProject, startWatchHost, type WatchOptions } from "../src/dev.ts";
+import { buildProject, maxStaleBuilds, startWatchHost, type WatchOptions } from "../src/dev.ts";
 import type { DevStatus } from "../src/devtools/model.ts";
 import type { Project } from "../src/project.ts";
 import { devEvents } from "./dev-events.ts";
-import { entry, fixture, html } from "./project-fixture.ts";
+import { config, entry, fixture, game, html } from "./project-fixture.ts";
 
 const start = process.cwd();
 
-async function host(t: TestContext, options: Partial<WatchOptions> = {}) {
+async function host(
+  t: TestContext,
+  options: Partial<WatchOptions> = {},
+  prepare?: (project: ReturnType<typeof fixture>) => void,
+) {
   const project = fixture(t);
+  prepare?.(project);
   process.chdir(project.cwd);
   t.after(() => process.chdir(start));
   const build = await buildProject();
@@ -38,6 +43,7 @@ async function host(t: TestContext, options: Partial<WatchOptions> = {}) {
     describe: error => assetFailure(error) ?? gameFailure(error, true),
     report: event => reports.push(event),
     inputs: build.inputs,
+    emitted: build.emitted,
     ...options,
   });
   t.after(() => watch.close());
@@ -45,7 +51,13 @@ async function host(t: TestContext, options: Partial<WatchOptions> = {}) {
   t.after(() => events.socket.terminate());
   const until = (match: (status: DevStatus) => boolean) => events.until<DevStatus>("status", match);
   await until(() => true);
-  return { ...project, watch, loaded, reports, until, load };
+  /** Wait until no build runs, after any change that the watcher may still report. */
+  async function settle() {
+    await new Promise(resolve => setTimeout(resolve, 300));
+    if (watch.status().building) await until(status => !status.building);
+    return watch.status();
+  }
+  return { ...project, watch, loaded, reports, until, load, settle };
 }
 
 const revision = (value: string) => entry.replace('rulesRevision: "1"', `rulesRevision: "${value}"`);
@@ -182,4 +194,116 @@ test("--no-overlay keeps the page bytes and --no-watch reports that edits do not
   const page = await (await fetch(`http://127.0.0.1:${watch.port}/`)).text();
   assert.equal(page, readFileSync("index.html", "utf8"));
   assert.equal(watch.status().watching, false);
+});
+
+test("a changed, deleted or newly declared asset rebuilds and the room serves its new bytes", {
+  timeout: 60000,
+}, async t => {
+  const list = (...files: string[]) =>
+    JSON.stringify({
+      version: 1,
+      assets: files.map(file => ({ name: file.slice(4, -4), type: "image", file })),
+    });
+  const { write, file, until, watch } = await host(t, {}, ({ write, file }) => {
+    mkdirSync(file("art"));
+    write("art/hero.png", "first");
+    write("assets.json", list("art/hero.png"));
+  });
+  const asset = async (name: string) => (await fetch(`http://127.0.0.1:${watch.port}/assets/${name}`)).text();
+  assert.equal(await asset("hero"), "first");
+  write("art/hero.png", "second");
+  const changed = await until(status => status.generation === 2);
+  assert.deepEqual(changed.changed, ["art/hero.png"]);
+  assert.equal(await asset("hero"), "second");
+
+  rmSync(file("art/hero.png"));
+  const missing = await until(status => !status.building && !status.build.ok);
+  assert.equal(missing.build.code, "assets");
+  assert.match(missing.build.reason ?? "", /Missing file art\/hero\.png/);
+  assert.equal(await asset("hero"), "second");
+  write("art/hero.png", "third");
+  await until(status => status.generation === 3);
+  assert.equal(await asset("hero"), "third");
+
+  // A file that a new list declares rebuilds from then on.
+  write("art/boss.png", "boss");
+  write("assets.json", list("art/hero.png", "art/boss.png"));
+  await until(status => status.generation === 4 && !status.building);
+  assert.equal(await asset("boss"), "boss");
+  write("art/boss.png", "boss two");
+  await until(status => status.generation === 5);
+  assert.equal(await asset("boss"), "boss two");
+});
+
+test("after a failed build, the missing module or config file rebuilds when it appears", {
+  timeout: 60000,
+}, async t => {
+  const { write, until, loaded } = await host(t, {}, ({ write, file }) => {
+    mkdirSync(file("levels"));
+    mkdirSync(file("config"));
+    write("config/base.json", JSON.stringify({ compilerOptions: { resolveJsonModule: true } }));
+    write("tsconfig.json", JSON.stringify({ ...config, extends: "./config/base.json" }));
+  });
+  // The import names a level file that does not exist yet.
+  write(
+    "simwren.ts",
+    `import level from "./levels/two.json" with { type: "json" };\n${entry.replace('rulesRevision: "1"', "rulesRevision: level.name")}`,
+  );
+  const failed = await until(status => !status.building && !status.build.ok);
+  assert.match(failed.build.message ?? "", /^TS2307:/);
+  write("levels/two.json", '{"name":"two"}');
+  const fixed = await until(status => status.generation === 2);
+  assert.deepEqual(fixed.changed, ["levels/two.json"]);
+  assert.equal(loaded.at(-1), "two");
+
+  // A config that tsconfig.json extends is a build input too.
+  write("config/base.json", JSON.stringify({ compilerOptions: { resolveJsonModule: true, noSuch: 1 } }));
+  const extended = await until(status => !status.building && !status.build.ok);
+  assert.deepEqual(extended.changed, ["config/base.json"]);
+  write("config/base.json", JSON.stringify({ compilerOptions: { resolveJsonModule: true } }));
+  await until(status => status.generation === 3);
+});
+
+test("declarations that tsc writes inside the project do not start another build", {
+  timeout: 60000,
+}, async t => {
+  const { write, until, settle, file } = await host(t, {}, ({ write }) => {
+    write(
+      "tsconfig.json",
+      JSON.stringify({
+        ...config,
+        compilerOptions: { ...config.compilerOptions, declaration: true, declarationDir: "types" },
+      }),
+    );
+  });
+  assert.equal(readFileSync(file("types/game.d.ts"), "utf8").length > 0, true);
+  write("simwren.ts", revision("2"));
+  await until(status => status.generation === 2);
+  const settled = await settle();
+  assert.equal(settled.generation, 2);
+  assert.equal(settled.attempt, 2);
+});
+
+test("a build that its own tools keep changing stops after a few attempts and says so", {
+  timeout: 60000,
+}, async t => {
+  let writes = 0;
+  const { write, until, reports, settle, loaded } = await host(t, {
+    compiled() {
+      // A tool rewrites a source after every compile, so each build is stale before it can run.
+      if (writes < maxStaleBuilds) write("game.ts", `${game}\n// ${++writes}\n`);
+    },
+  });
+  write("simwren.ts", revision("2"));
+  const stuck = await until(status => !status.building && !status.build.ok);
+  assert.equal(stuck.generation, 1);
+  assert.equal(stuck.build.code, "build");
+  assert.match(stuck.build.reason ?? "", new RegExp(`each of ${maxStaleBuilds} builds in a row`));
+  assert.match(stuck.build.nextStep ?? "", /last successful build keeps running/);
+  assert(reports.some(event => !event.ok && /in a row/.test(event.reason)));
+  // The next save builds again.
+  const { generation } = await settle();
+  write("simwren.ts", revision("3"));
+  await until(status => status.generation > generation && !status.building);
+  assert.equal(loaded.at(-1), "3");
 });

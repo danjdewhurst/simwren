@@ -213,6 +213,7 @@ async function serve(
           : await startWatchHost(build.project, port, {
               load: loadProject,
               inputs: compiled.inputs,
+              emitted: compiled.emitted,
               watch: !options.has("no-watch"),
               overlay: !options.has("no-overlay"),
               async replay(project, trace) {

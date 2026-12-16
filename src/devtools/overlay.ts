@@ -2,8 +2,7 @@
 // It owns no game state. It reads build status and step timing from the dev host,
 // measures browser frames locally and reloads the page after each successful build.
 import {
-  bannerText,
-  type Build,
+  bannerTexts,
   type DevStatus,
   formatMs,
   frameMeter,
@@ -286,19 +285,20 @@ function render() {
   ]);
 }
 
-function showBuild(build: Build) {
-  const text = bannerText(build);
-  banner.hidden = !text;
-  const key = JSON.stringify(text ?? null);
-  // Rebuild the alert only when the failure changes, so screen readers announce it once.
+function showBuild(next: DevStatus) {
+  const texts = bannerTexts(next);
+  banner.hidden = !texts.length;
+  const key = JSON.stringify(texts);
+  // Rebuild the alert only when a failure changes, so screen readers announce it once.
   if (key === bannerKey) return;
   bannerKey = key;
-  if (!text) return bannerBody.replaceChildren();
   bannerBody.replaceChildren(
-    element("strong", {}, text.title),
-    element("span", { class: "where" }, text.where),
-    ...(text.message ? [element("span", { class: "detail" }, text.message)] : []),
-    element("span", { class: "detail" }, text.next),
+    ...texts.flatMap(text => [
+      element("strong", {}, text.title),
+      element("span", { class: "where" }, text.where),
+      ...(text.message ? [element("span", { class: "detail" }, text.message)] : []),
+      element("span", { class: "detail" }, text.next),
+    ]),
   );
 }
 
@@ -320,7 +320,7 @@ function connect() {
     // A newer build or another dev process replaced the room. Load its page and client code.
     if (reloadNeeded(page, next)) return location.reload();
     status = next;
-    showBuild(next.watch.ok ? next.build : next.watch);
+    showBuild(next);
     render();
   });
   socket.addEventListener("close", () => {

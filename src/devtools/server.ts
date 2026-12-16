@@ -100,6 +100,20 @@ export function sameOrigin(req: IncomingMessage) {
 }
 
 /**
+ * Accept a top-level page load of the debugger from any site, such as a link in another app.
+ * The page loads its script and data with same-origin requests, which `sameOrigin` checks.
+ */
+export function debuggerNavigation(req: IncomingMessage) {
+  const { headers } = req;
+  return (
+    req.method === "GET" &&
+    req.url?.split("?")[0] === `${devPrefix}debugger` &&
+    headers["sec-fetch-mode"] === "navigate" &&
+    headers["sec-fetch-dest"] === "document"
+  );
+}
+
+/**
  * Serve developer diagnostics and the replay debugger on a loopback dev host.
  * The caller checks the Host header first. Traces stay in this process and never reach players.
  */
@@ -328,7 +342,7 @@ export function createDevTools(options: {
     handle(req: IncomingMessage, res: ServerResponse) {
       // Check the raw prefix first. A path like "//" is not a valid relative URL.
       if (!req.url?.startsWith(devPrefix)) return false;
-      if (!sameOrigin(req)) {
+      if (!sameOrigin(req) && !debuggerNavigation(req)) {
         json(res, 403, failure("request", "Rejected a cross-origin request.", "Open the dev page itself."));
         return true;
       }
@@ -362,6 +376,8 @@ export function createDevTools(options: {
       else if (sockets.clients.size >= maxSockets) refuse("503 Service Unavailable");
       else {
         sockets.handleUpgrade(req, socket, head, (client: WebSocket) => {
+          // A message over maxPayload arrives as an error. Without a listener it stops the process.
+          client.on("error", () => client.terminate());
           client.on("message", () => client.close(1003, "Send nothing"));
           client.send(JSON.stringify({ type: "status", ...status() }));
         });
@@ -389,7 +405,7 @@ export function createDevTools(options: {
       build = next;
       publish();
     },
-    /** The watcher stopped. Saved edits no longer rebuild. */
+    /** The watcher stopped, so saved edits no longer rebuild, or `{ ok: true }` after it recovers. */
     watchFailed(next: Build) {
       watch = next;
       publish();

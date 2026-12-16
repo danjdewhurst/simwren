@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { FSWatcher } from "node:fs";
-import { createServer, request, type Server } from "node:http";
+import { createServer, type IncomingMessage, request, type Server } from "node:http";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
+import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
@@ -10,6 +12,7 @@ import { WebSocket } from "ws";
 import { devEvents } from "./dev-events.ts";
 import {
   compilerError,
+  configChain,
   devPage,
   errorDetail,
   isBuildInput,
@@ -19,6 +22,7 @@ import {
 } from "../src/dev.ts";
 import {
   bannerText,
+  bannerTexts,
   changeSummary,
   frameMeter,
   pillText,
@@ -277,6 +281,32 @@ test("only build inputs start a rebuild", () => {
   ]) {
     assert(!isBuildInput(path, inputs), path);
   }
+  // Files that tsc wrote in the last build never count, even TypeScript declarations in the project.
+  const emitted = new Set([resolve("types/game.d.ts")]);
+  assert(!isBuildInput("types/game.d.ts", inputs, { emitted }));
+  assert(isBuildInput("types/other.d.ts", inputs, { emitted }));
+  // After a failed build, a new file of any type can be the missing module.
+  assert(isBuildInput("levels/two.json", new Set(), { any: true }));
+  assert(isBuildInput("data.mjs", new Set(), { any: true }));
+  assert(!isBuildInput("node_modules/x.js", new Set(), { any: true }));
+  assert(!isBuildInput("types/game.d.ts", new Set(), { any: true, emitted }));
+});
+
+test("the tsconfig extends chain lists local files, missing ones too, and skips packages", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "simwren config "));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, "config"));
+  writeFileSync(
+    join(cwd, "tsconfig.json"),
+    `// Comments and trailing commas are valid in tsconfig files.
+{ "extends": ["./config/base", "@tsconfig/node24/tsconfig.json",], /* "extends": "./no" */ }`,
+  );
+  writeFileSync(join(cwd, "config/base.json"), '{ "extends": "./strict.json" }');
+  assert.deepEqual(configChain(join(cwd, "tsconfig.json")), [
+    join(cwd, "tsconfig.json"),
+    join(cwd, "config/base.json"),
+    join(cwd, "config/strict.json"),
+  ]);
 });
 
 test("messages for the page and stderr use project-relative paths", () => {
@@ -301,14 +331,22 @@ class FakeWatcher extends EventEmitter {
 test("watcher failures reach the report and a recreated directory gets a new watcher", t => {
   // The real directory listing of the checkout has no "levels" or "full". The fake stat knows them.
   const errors: unknown[] = [];
+  const warnings: unknown[] = [];
   const changes: string[] = [];
+  let recoveries = 0;
   const listeners = new Map<string, (event: string, name: string | null) => void>();
   const watchers = new Map<string, FakeWatcher>();
-  const directories = new Set([".", "levels", "full"]);
+  const directories = new Map([
+    [".", 1],
+    ["levels", 2],
+    ["full", 3],
+  ]);
+  let full = false;
   let statError: Error | undefined;
   const dependencies: WatchDependencies = {
     watch(directory, _options, listener) {
-      if (directory === "full") throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });
+      if (directory === "full" && !full)
+        throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });
       const watcher = new FakeWatcher();
       listeners.set(directory, listener);
       watchers.set(directory, watcher);
@@ -316,12 +354,17 @@ test("watcher failures reach the report and a recreated directory gets a new wat
     },
     stat(path) {
       if (statError) throw statError;
-      return directories.has(path) ? { isDirectory: () => true } : undefined;
+      const ino = directories.get(path);
+      return ino === undefined ? undefined : { isDirectory: () => true, ino, dev: 1, birthtimeMs: ino };
     },
   };
   const watch = watchProject(
-    path => changes.push(path),
-    error => errors.push(error),
+    {
+      changed: path => changes.push(path),
+      failed: error => errors.push(error),
+      warn: error => warnings.push(error),
+      recovered: () => recoveries++,
+    },
     dependencies,
   );
   t.after(() => watch.close());
@@ -332,26 +375,65 @@ test("watcher failures reach the report and a recreated directory gets a new wat
   assert.deepEqual(watch.directories(), [".", "levels"]);
   root("rename", "full");
   assert.equal((errors[0] as { code?: string }).code, "ENOSPC");
+  assert.equal(recoveries, 0);
+  // The limit rises and the next event for the directory watches it. The failure clears.
+  full = true;
+  root("change", "full");
+  assert.deepEqual(watch.directories(), [".", "full", "levels"]);
+  assert.equal(recoveries, 1);
 
-  // rm -rf levels && mkdir levels: the root reports the name twice. Each report replaces the watcher.
+  // An attribute change names the same directory. Its watcher stays.
   const first = watchers.get("levels");
-  directories.delete("levels");
+  root("change", "levels");
+  assert.equal(watchers.get("levels"), first);
+  assert.equal(first?.closed, false);
+  // rm -rf levels && mkdir levels before the events arrive: a new inode gets a new watcher.
+  directories.set("levels", 4);
   root("rename", "levels");
   assert.equal(first?.closed, true);
-  assert.deepEqual(watch.directories(), ["."]);
-  directories.add("levels");
-  root("rename", "levels");
   const second = watchers.get("levels");
   assert.notEqual(second, first);
+  // With the events between the two steps, the removal closes the watcher and the return adds one.
+  directories.delete("levels");
+  root("rename", "levels");
+  assert.equal(second?.closed, true);
+  assert.deepEqual(watch.directories(), [".", "full"]);
+  directories.set("levels", 5);
+  root("rename", "levels");
+  const third = watchers.get("levels");
+  assert(third && third !== second);
   listeners.get("levels")?.("change", "one.json");
   assert.deepEqual(changes.slice(-1), [join("levels", "one.json")]);
 
-  // A watcher error on a live directory is reported. EACCES from stat does not escape the callback.
-  second?.emit("error", Object.assign(new Error("too many open files"), { code: "EMFILE" }));
+  // A watcher error on a live directory is a failure. Its next watcher clears it.
+  third.emit("error", Object.assign(new Error("too many open files"), { code: "EMFILE" }));
   assert.equal((errors[1] as { code?: string }).code, "EMFILE");
+  assert.deepEqual(watch.directories(), [".", "full"]);
+  root("change", "levels");
+  assert.deepEqual(watch.directories(), [".", "full", "levels"]);
+  assert.equal(recoveries, 2);
+  // EACCES from one stat is a warning, not a failure, and does not escape the callback.
   statError = Object.assign(new Error("permission denied"), { code: "EACCES" });
   assert.doesNotThrow(() => root("rename", "locked"));
-  assert.equal((errors[2] as { code?: string }).code, "EACCES");
+  assert.equal((warnings[0] as { code?: string }).code, "EACCES");
+  assert.equal(errors.length, 2);
+});
+
+test("the banner shows a stopped watcher and a failed build together", () => {
+  const watch = { ok: false, code: "watch", reason: "Cannot watch.", nextStep: "Restart dev." };
+  const build = { ok: false, code: "build", reason: "Failed.", nextStep: "Fix it.", file: "game.ts" };
+  assert.deepEqual(bannerTexts({ watch: { ok: true }, build: { ok: true } }), []);
+  assert.deepEqual(
+    bannerTexts({ watch, build }).map(text => text.title),
+    ["Watching stopped", "Build failed"],
+  );
+  assert.deepEqual(bannerTexts({ watch, build: { ok: true } }), [
+    { title: "Watching stopped", where: "Cannot watch.", message: "", next: "Restart dev." },
+  ]);
+  assert.deepEqual(
+    bannerTexts({ watch: { ok: true }, build }).map(text => text.where),
+    ["game.ts:1:1"],
+  );
 });
 
 const trace = {
@@ -544,6 +626,34 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
     });
     assert.equal(replay.status, 403);
   }
+  // A link from another site may open the debugger page. Its data routes stay closed to that site.
+  // fetch sets its own Sec-Fetch-Mode, so these requests use node:http.
+  const navigate = {
+    "Sec-Fetch-Site": "cross-site",
+    "Sec-Fetch-Mode": "navigate",
+    "Sec-Fetch-Dest": "document",
+  };
+  const send = async (path: string, headers: Record<string, string>, method = "GET") => {
+    const req = request(base + path, { method, headers });
+    req.end();
+    const [response] = await once(req, "response");
+    response.resume();
+    return response as IncomingMessage;
+  };
+  const page = await send("debugger", navigate);
+  assert.equal(page.statusCode, 200);
+  assert.match(String(page.headers["content-security-policy"]), /frame-ancestors 'none'/);
+  for (const path of ["status", `tick?trace=${id}&n=1`, "devtools/debugger.js", "debugger/x", "events"]) {
+    assert.equal((await send(path, navigate)).statusCode, 403, path);
+  }
+  for (const headers of [
+    { ...navigate, "Sec-Fetch-Dest": "iframe" },
+    { ...navigate, "Sec-Fetch-Mode": "no-cors" },
+  ]) {
+    assert.equal((await send("debugger", headers)).statusCode, 403, JSON.stringify(headers));
+  }
+  assert.equal((await send("debugger", navigate, "POST")).statusCode, 403);
+  assert.equal((await send("replay", { ...json, ...navigate }, "POST")).statusCode, 403);
   const acceptedHeaders: Record<string, string>[] = [
     {},
     { "Sec-Fetch-Site": "same-origin" },
@@ -646,6 +756,63 @@ test("step timing separates the slowest ticks and sends build status over a WebS
   const closed = once(socket, "close");
   devtools.close();
   assert.equal((await closed)[0], 1001);
+});
+
+test("an event socket that sends too much closes alone and the host keeps serving", async t => {
+  const { base, port } = await serve(t);
+  const url = `ws://127.0.0.1:${port}/simwren-dev/events`;
+  const { socket, until } = devEvents(url);
+  await until("status");
+  const closed = once(socket, "close");
+  // ws refuses a message over maxPayload with an error event on the server socket.
+  socket.send("x".repeat(2000));
+  assert.equal((await closed)[0], 1009);
+  assert.equal((await fetch(`${base}status`)).status, 200);
+  const next = devEvents(url);
+  t.after(() => next.socket.terminate());
+  assert.equal((await next.until<{ ok: boolean }>("status")).ok, true);
+});
+
+test("the host refuses a 33rd event socket and drops one that stops reading", { timeout: 30000 }, async t => {
+  const { devtools, port } = await serve(t);
+  const url = `ws://127.0.0.1:${port}/simwren-dev/events`;
+  const open = Array.from({ length: 32 }, () => devEvents(url));
+  t.after(() => {
+    for (const { socket } of open) socket.terminate();
+  });
+  await Promise.all(open.map(({ until }) => until("status")));
+  const extra = new WebSocket(url);
+  const [req, response] = await once(extra, "unexpected-response");
+  assert.equal(response.statusCode, 503);
+  req.destroy();
+
+  // A reader that stops reading: a raw upgrade that never reads past the handshake.
+  for (const { socket } of open.slice(1)) {
+    const closed = once(socket, "close");
+    socket.terminate();
+    await closed;
+  }
+  const { until } = open[0] as (typeof open)[number];
+  const slow = connect(port, "127.0.0.1");
+  await once(slow, "connect");
+  slow.write(
+    `GET /simwren-dev/events HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n`,
+  );
+  const [handshake] = await once(slow, "data");
+  assert.match(String(handshake), /^HTTP\/1\.1 101/);
+  slow.pause();
+  // Each status lists about 100 KiB of changed files, 40 MiB in all. The kernel buffers fill first.
+  const files = Array.from({ length: 1000 }, (_, index) => `levels/${"x".repeat(90)}${index}.ts`);
+  for (let attempt = 2; attempt <= 400; attempt++) {
+    devtools.building(attempt, files);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  // The reading socket got every status. The host closed the slow one, so it ends after its buffer.
+  assert.equal((await until<{ attempt: number }>("status", data => data.attempt === 400)).attempt, 400);
+  const closed = once(slow, "close");
+  slow.resume();
+  slow.on("data", () => {});
+  await closed;
 });
 
 test("event sockets from another site or with a wrong path are refused", async t => {
