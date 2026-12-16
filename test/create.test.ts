@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocket } from "ws";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
+  cpSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -15,7 +16,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { test, type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { addAssetExample } from "./asset-browser.ts";
@@ -328,24 +329,120 @@ test("a delayed close failure reports a partial project and closes every descrip
 
 test("create depends on the npm range only for an SDK that npm installed from a registry", t => {
   const root = realpathSync(workspace(t));
+  const dependency = (sdk: string, version = "0.1.0") => {
+    const result = sdkDependency(sdk, version);
+    assert(result.ok, JSON.stringify(result));
+    return result.dependency;
+  };
   const checkout = join(root, "simwren");
-  assert.equal(sdkDependency(checkout, "0.1.0"), `file:${checkout}`);
+  assert.equal(dependency(checkout), `file:${checkout}`);
   const project = join(root, "game");
   const sdk = join(project, "node_modules", "simwren");
   mkdirSync(sdk, { recursive: true });
-  // Without npm's install record, for example after another package manager, assume a registry install.
-  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
-  assert.equal(sdkDependency(sdk, ""), `file:${sdk}`);
-  const record = (resolved: string) =>
+  // Without npm's install record, for example after a global install or another package manager, link the copy.
+  assert.equal(dependency(sdk), `file:${sdk}`);
+  const record = (resolved: string, directory = project, key = "node_modules/simwren") =>
     writeFileSync(
-      join(project, "node_modules", ".package-lock.json"),
-      JSON.stringify({ packages: { "node_modules/simwren": { version: "0.1.0", resolved } } }),
+      join(directory, "node_modules", ".package-lock.json"),
+      JSON.stringify({ packages: { [key]: { version: "0.1.0", resolved } } }),
     );
   record("https://registry.npmjs.org/simwren/-/simwren-0.1.0.tgz");
-  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
-  assert.equal(sdkDependency(sdk, "0.2.0-rc.1"), "^0.2.0-rc.1");
+  assert.equal(dependency(sdk), "^0.1.0");
+  // Without a version, the exact registry tarball is still a valid dependency.
+  assert.equal(dependency(sdk, ""), "https://registry.npmjs.org/simwren/-/simwren-0.1.0.tgz");
+  record("https://registry.npmjs.org/simwren/-/simwren-0.2.0-rc.1.tgz");
+  assert.equal(dependency(sdk, "0.2.0-rc.1"), "^0.2.0-rc.1");
+  // A private registry with a path prefix serves the same tarball name.
+  record("https://npm.example.com/api/npm/simwren/-/simwren-0.1.0.tgz");
+  assert.equal(dependency(sdk), "^0.1.0");
+  // A remote tarball that is not the registry copy of this version keeps its URL.
+  record("https://example.com/builds/simwren-next.tgz");
+  assert.equal(dependency(sdk), "https://example.com/builds/simwren-next.tgz");
   record("file:../simwren-0.1.0.tgz");
-  assert.equal(sdkDependency(sdk, "0.1.0"), `file:${sdk}`);
+  assert.equal(dependency(sdk), `file:${sdk}`);
+  record("git+ssh://git@github.com/danjdewhurst/simwren.git#0123456789abcdef0123456789abcdef01234567");
+  assert.equal(
+    dependency(sdk),
+    "git+ssh://git@github.com/danjdewhurst/simwren.git#0123456789abcdef0123456789abcdef01234567",
+  );
+  record("not a url");
+  assert.equal(dependency(sdk), `file:${sdk}`);
   writeFileSync(join(project, "node_modules", ".package-lock.json"), "not json");
-  assert.equal(sdkDependency(sdk, "0.1.0"), "^0.1.0");
+  assert.equal(dependency(sdk), `file:${sdk}`);
+
+  // A global install without an npm record links the real path of the global copy.
+  const global = join(root, "prefix", "lib", "node_modules", "simwren");
+  mkdirSync(global, { recursive: true });
+  assert.equal(dependency(global), `file:${global}`);
+
+  // pnpm and Bun store registry packages in NAME@VERSION folders.
+  const pnpm = join(project, "node_modules", ".pnpm", "simwren@0.1.0", "node_modules", "simwren");
+  assert.equal(dependency(pnpm), "^0.1.0");
+  const peers = join(project, "node_modules", ".pnpm", "simwren@0.1.0_ws@8.0.0", "node_modules", "simwren");
+  assert.equal(dependency(peers), "^0.1.0");
+  const bun = join(project, "node_modules", ".bun", "simwren@0.1.0", "node_modules", "simwren");
+  assert.equal(dependency(bun), "^0.1.0");
+  const pnpmFile = join(
+    project,
+    "node_modules",
+    ".pnpm",
+    "simwren@file+..+simwren-0.1.0.tgz",
+    "node_modules",
+    "simwren",
+  );
+  assert.equal(dependency(pnpmFile), `file:${pnpmFile}`);
+
+  // npx keeps its copy in a cache that npm can remove, so only registry and git copies give a dependency.
+  const cache = join(root, "npm-cache", "_npx", "0123abcd");
+  const npx = join(cache, "node_modules", "simwren");
+  mkdirSync(npx, { recursive: true });
+  record("file:../../../simwren-0.1.0.tgz", cache);
+  const refused = sdkDependency(npx, "0.1.0");
+  assert.equal(refused.ok, false);
+  assert(!refused.ok);
+  assert.match(refused.reason, /npx/);
+  assert.match(refused.nextStep, /npm install PATH/);
+  assert.equal(
+    sdkDependency(join(root, "npm-cache", "_npx", "missing", "node_modules", "simwren"), "0.1.0").ok,
+    false,
+  );
+  record("https://registry.npmjs.org/simwren/-/simwren-0.1.0.tgz", cache);
+  assert.equal(dependency(npx), "^0.1.0");
+  record("git+https://github.com/danjdewhurst/simwren.git#0123456", cache);
+  assert.equal(dependency(npx), "git+https://github.com/danjdewhurst/simwren.git#0123456");
+});
+
+// Copy the built SDK as an installed package, with links to its dependencies beside it.
+function cpSdk(sdk: string) {
+  mkdirSync(sdk, { recursive: true });
+  for (const name of ["package.json", "LICENSE", "dist", "templates"])
+    cpSync(name, join(sdk, name), { recursive: true });
+  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  for (const name of Object.keys(manifest.dependencies)) {
+    const link = join(sdk, "..", name);
+    mkdirSync(dirname(link), { recursive: true });
+    symlinkSync(resolve("node_modules", name), link);
+  }
+}
+
+test("create refuses to link a starter to an SDK in the npx cache", t => {
+  const root = realpathSync(workspace(t));
+  const cache = join(root, "_npx", "0123abcd");
+  const sdk = join(cache, "node_modules", "simwren");
+  cpSdk(sdk);
+  writeFileSync(
+    join(cache, "node_modules", ".package-lock.json"),
+    JSON.stringify({ packages: { "node_modules/simwren": { resolved: "file:../simwren-0.1.0.tgz" } } }),
+  );
+  const target = join(root, "game");
+  const child = spawnSync(process.execPath, [join(sdk, "dist/src/cli/bin.js"), "create", target, "--json"], {
+    cwd: root,
+    encoding: "utf8",
+    timeout: 10000,
+  });
+  assert.equal(child.status, 1, child.stderr);
+  const result = JSON.parse(child.stdout);
+  assert.equal(result.code, "create");
+  assert.match(result.reason, /npx/);
+  assert(!existsSync(target));
 });
