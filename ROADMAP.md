@@ -76,7 +76,7 @@ The [Beacon Link pilot](docs/pilot/README.md) passed with a fresh agent and a pr
 
 The [paired benchmark](docs/benchmark/README.md) recorded 36 builds in two series. In the first, Simwren passed 8/9 and plain TypeScript passed 9/9. A direct command scored in a solo room despite disabled controls. After the room gained options to wait for both players and lock a command for a tick, both arms passed 9/9. The repeat median was 192.69 seconds with the SDK and 210.51 seconds without it. The target was 105.26 seconds. These small trials do not isolate the effect of either option.
 
-Keep phase 4 on hold. Measure time spent on the interface, rules, integration and tests separately before the next change. Use new briefs for a fresh comparison. Human feedback on controls and clarity remains open.
+The [author time study](docs/benchmark/effort/README.md) found that interface work took the most time in all nine SDK builds. Both arms passed 9/9. The SDK median of 148.12 seconds exceeded the target of 88.40 seconds. Test an optional responsive starter layout on new briefs. Keep phase 4 and deployment on hold. Human feedback on controls and clarity remains open.
 
 ### 4. Support private rooms and reconnection
 

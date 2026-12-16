@@ -8,7 +8,12 @@ import { setTimeout as delay } from "node:timers/promises";
 import { scenario, probe } from "./effort/scenarios.mjs";
 
 const kind = process.argv[2];
-const effort = ["orbit", "chord", "lift"].includes(kind);
+const soloControls = {
+  orbit: "forward",
+  chord: "low",
+  lift: "two",
+};
+const effort = Object.hasOwn(soloControls, kind);
 assert(effort || ["real-time", "private", "cooperation"].includes(kind));
 const server = spawn("npm", ["run", "--silent", "start"], {
   stdio: ["ignore", "pipe", "pipe"],
@@ -122,7 +127,8 @@ async function play(port) {
 
   await scores([a], 0, 0);
   await expectText(a, "winner", "-");
-  const solo = a.getByTestId(effort ? {orbit:"forward",chord:"low",lift:"two"}[kind] : kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl");
+  const originalControl = kind === "real-time" ? "board" : kind === "cooperation" ? "water" : "pearl";
+  const solo = a.getByTestId(effort ? soloControls[kind] : originalControl);
   if (await solo.isVisible() && await solo.isEnabled()) {
     // A waiting overlay may receive the click. The separate socket probe checks server enforcement.
     await solo.scrollIntoViewIfNeeded();
