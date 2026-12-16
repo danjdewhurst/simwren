@@ -2,6 +2,8 @@
 
 **Decision** — Keep private rooms on hold. The [roadmap](../../ROADMAP.md#measure-the-benefit) calls for at least eight SDK passes out of nine, at least as many passes as the baseline and half the median time on matched successes. The initial run met only the first condition. The repeat met both pass criteria but missed the speed target. In the repeat the SDK median was 8.5% below the plain TypeScript median. The median within-pair reduction was 1.2%. These results measure creation from short briefs on one host.
 
+See the [author time study](effort/README.md) for a separate comparison on three new briefs with task-level measurements.
+
 ## Results
 
 | Series | SDK passes | Plain passes | Matched pairs | SDK median | Plain median | Half the plain median | Median of SDK / plain by pair | SDK faster |
