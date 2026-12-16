@@ -9,7 +9,8 @@
 
 <p align="center">
   <a href="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml"><img src="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <a href="package.json"><img src="https://img.shields.io/badge/Node.js-24%2B-37795d?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24+"></a>
+  <a href="https://www.npmjs.com/package/simwren"><img src="https://img.shields.io/npm/v/simwren?color=21193f&amp;logo=npm" alt="npm version"></a>
+  <a href="docs/release.md#supported-nodejs-versions"><img src="https://img.shields.io/badge/Node.js-24%20%7C%2026-37795d?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24 and 26"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-6454a4" alt="MIT licence"></a>
 </p>
 
@@ -19,9 +20,23 @@
   <a href="docs/reference.md">SDK &amp; CLI</a>
 </p>
 
+## Create a game
+
+Use **Node.js 24 or 26** and **npm**. No checkout is necessary.
+
+```sh
+npx simwren create my-game
+cd my-game
+npm install
+npm run --silent playtest
+npm run dev
+```
+
+The starter is a two-player game with bots, a replayable trace and a browser client on port 3177. To add Simwren to an existing ESM project, run `npm install simwren`. See the [release notes](CHANGELOG.md) and the [release guide](docs/release.md) for versions, upgrades and trace compatibility.
+
 ## Run your first match
 
-Use **Node.js 24+** and **npm** to run two [Seed Dash](examples/seed-dash/game.ts) bots without a browser.
+Clone the repository to run two [Seed Dash](examples/seed-dash/game.ts) bots without a browser.
 
 ```sh
 git clone https://github.com/danjdewhurst/simwren.git
@@ -75,6 +90,6 @@ For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers 
 
 ---
 
-Simwren keeps matches in memory. Use the [SDK](docs/reference.md#use-the-local-sdk) from this checkout. It has no npm release.
+Simwren keeps matches in memory. Install the [SDK](docs/reference.md#use-the-sdk) from npm with `npm install simwren`.
 
 [Architecture](ARCHITECTURE.md) · [Roadmap](ROADMAP.md) · [Contributing](CONTRIBUTING.md) · [Brand kit](docs/assets/README.md) · [MIT licence](LICENSE)

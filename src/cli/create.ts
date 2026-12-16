@@ -12,14 +12,36 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
+import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "./cli.ts";
+
+/**
+ * Choose the starter's SDK dependency. A checkout, local directory or tarball install keeps a file: link to
+ * this SDK. An SDK that npm or npx installed from a registry gives the compatible npm range instead.
+ */
+export function sdkDependency(sdk: string, version: string) {
+  const parts = sdk.split(sep);
+  const first = parts.indexOf("node_modules");
+  const local = `file:${sdk}`;
+  if (first < 1 || typeof version !== "string" || version === "") return local;
+  // npm records each installed package's source in the hidden lockfile of the top-level node_modules.
+  let resolved: unknown;
+  try {
+    const lock = JSON.parse(
+      readFileSync(join(parts.slice(0, first + 1).join(sep), ".package-lock.json"), "utf8"),
+    );
+    resolved = lock?.packages?.[parts.slice(first).join("/")]?.resolved;
+  } catch {
+    // Another package manager or an older npm wrote this installation. Assume a registry install.
+  }
+  return typeof resolved === "string" && resolved.startsWith("file:") ? local : `^${version}`;
+}
 
 export const createCommand: Command = {
   name: "create",
   argument: "a new project directory",
-  help: "create DIRECTORY [--layout responsive] [--json]\n    Build the SDK first. Write the minimal starter or choose a responsive canvas and touch controls. Run npm install in the new directory to link this SDK.",
+  help: "create DIRECTORY [--layout responsive] [--json]\n    Write the minimal starter or choose a responsive canvas and touch controls. Then run npm install in the new directory. An SDK from npm adds its version range. A checkout or local archive adds a file: link to that SDK.",
   options: ["layout"],
   run({ argument, options }) {
     const layout = options.get("layout");
@@ -90,7 +112,8 @@ export const createCommand: Command = {
       }
 
       const manifest = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
-      manifest.dependencies = { simwren: `file:${sdk}` };
+      const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
+      manifest.dependencies = { simwren: sdkDependency(realpathSync.native(sdk), version) };
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
       write(".gitignore", "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n");
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {

@@ -1,14 +1,16 @@
 # Build a two-player game with Simwren
 
-Use Node 24 or later. Start with the private package installed in a trusted SDK directory. From there, choose an unused game directory and keep the SDK in place. Use these commands in a shell that stops on errors.
+Use Node.js 24 or 26 and npm. Choose an unused game directory. Use these commands in a shell that stops on errors.
 
 ```sh
 set -e
-./node_modules/.bin/simwren create ../game --json
-cd ../game
+npx simwren create game --json
+cd game
 npm install
 npm run --silent check
 ```
+
+If the SDK is already installed in a trusted directory, run `./node_modules/.bin/simwren create ../game --json` there instead. A checkout or a local archive links the game to that SDK with a `file:` path, so keep the SDK in place.
 
 For a responsive canvas, player scores, match status and touch controls, add `--layout responsive` to the create command. Replace `draw` in `client.ts` for your game. The canvas scales with CSS. Keep the text equivalent in `#count` up to date and use the server snapshot for both scores. Omit the option for minimal HTML.
 

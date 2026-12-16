@@ -2,7 +2,7 @@
 
 [Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use Node.js 24 or later and npm.
 
-[Examples](#try-seed-dash) · [SDK](#use-the-local-sdk) · [Browser UI](#browser-ui) · [Starter](#create-a-standalone-game) · [Project setup](#run-a-trusted-game-project) · [Agent workflow](#agent-workflow) · [CLI](#local-cli) · [Source map](#structure) · [Scope](#scope)
+[Examples](#try-seed-dash) · [SDK](#use-the-sdk) · [Browser UI](#browser-ui) · [Starter](#create-a-standalone-game) · [Project setup](#run-a-trusted-game-project) · [Agent workflow](#agent-workflow) · [CLI](#local-cli) · [Source map](#structure) · [Scope](#scope)
 
 ## Try Seed Dash
 
@@ -24,19 +24,17 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](../examples/burrow/game.ts) and [levels](../examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](../examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
 
-## Use the local SDK
+## Use the SDK
 
-The SDK archive includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md), the [deployment guide](deploy.md) and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides.
-
-Build a local archive with Node.js 24 or 26 and npm. Run these commands from a clean checkout.
+Install the [npm package](https://www.npmjs.com/package/simwren) in an ESM project with Node.js 24 or 26.
 
 ```sh
-npm ci
-npm run check
-npm pack
+npm install simwren
 ```
 
-The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project with `npm install /path/to/simwren-0.0.0.tgz`. The source is public. The package keeps `"private": true` to prevent an accidental npm release. Rebuild and reinstall after SDK changes. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below.
+The package includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md), the [deployment guide](deploy.md), the [local build guide](dev.md), the [release guide](release.md), the changelog and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides. The [release guide](release.md) describes the version policy, upgrades and trace compatibility. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below. Import only the entry points below. The package blocks deep imports such as `simwren/dist/src/game.js`.
+
+To test unreleased SDK changes, build an archive from a clean checkout with `npm ci`, `npm run check` and `npm pack`. Install the archive by path in a separate ESM project, for example `npm install /path/to/simwren-0.1.0.tgz`. Rebuild and reinstall after SDK changes.
 
 | Entry point | Use |
 | --- | --- |
@@ -376,15 +374,13 @@ Sound must not surprise or exclude players. Start with sound off, or ask the pla
 
 ### Create a standalone game
 
-Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Choose a new directory outside the checkout.
+Use Node.js 24 or 26 and npm. Run these commands in the directory that will contain the new game. No Simwren checkout or global installation is necessary.
 
 ```sh
 (
   set -e
-  npm ci
-  npm run build
-  npm run --silent simwren -- create ../last-light --json
-  cd ../last-light
+  npx simwren create last-light --json
+  cd last-light
   npm install
   npm run --silent check
   npm run --silent playtest -- --record match.json
@@ -393,7 +389,9 @@ Use Node.js 24 or later and npm. From the checkout root, build the SDK first. Ch
 )
 ```
 
-With the local archive already installed, use `./node_modules/.bin/simwren create ../last-light --json` instead of the checkout command. Both write an absolute `file:` dependency on the local SDK directory. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again. npm also installs TypeScript 7 and Node types. No global CLI or Simwren registry release is required.
+`npx` runs the newest release. Use `npx simwren@0.1.0 create` for an exact version. An SDK from npm writes a `simwren` dependency of `^VERSION` in the new `package.json`. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+
+From a checkout or a local archive, `create` writes an absolute `file:` dependency on that SDK directory instead. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 
 `create DIRECTORY [--layout responsive] [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments, an unknown layout or a repeated option exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
