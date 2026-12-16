@@ -574,3 +574,32 @@ test("a silent peer cannot hold a provisional seat past confirmation timeout", b
   await resumed.until(f => f.phase === "playing");
   assert.equal(resumed.frame.slot, 0);
 });
+
+test("the rooms host acknowledges each handled input sequence and nothing else", bounded, async t => {
+  const url = await serve(t, createRoomHost(counter, {}));
+  const { a } = await pair(url);
+  const epoch = a.frame.epoch;
+  assert.equal(a.frame.ack, 0);
+  a.send(1);
+  assert.equal((await a.until(f => f.ack !== 0)).ack, 1);
+  a.send(1);
+  assert.equal((await a.until(f => f.ack !== 1)).ack, 2);
+  // An input from an old epoch, an input whose sequence is not newer and a ping change nothing.
+  const pong = new Promise<void>(resolve =>
+    a.socket.on("message", bytes => {
+      if (JSON.parse(bytes.toString()).type === "pong") resolve();
+    }),
+  );
+  a.send(1, epoch - 1, 3);
+  a.send(1, epoch, 2);
+  a.send(1, epoch, 1);
+  a.socket.send(JSON.stringify({ type: "ping" }));
+  await pong;
+  const tick = (await a.until(f => f.type === "snapshot")).tick;
+  const later = await a.until(f => f.type === "snapshot" && f.tick > tick + 1);
+  assert.equal(later.ack, 2);
+  assert.deepEqual(later.state, [2, 0]);
+  // The acknowledgement repeats the sequence, so it can skip numbers.
+  a.send(1, epoch, 5);
+  assert.equal((await a.until(f => f.type === "snapshot" && f.ack !== 2)).ack, 5);
+});

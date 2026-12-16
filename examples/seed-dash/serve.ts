@@ -32,7 +32,8 @@ export function seedDashSaves(path = ".simwren/saves"): SaveOptions<Field, Progr
   };
 }
 
-const files: Parameters<typeof createHost>[1] = {
+/** The browser files of both Seed Dash hosts. The Docker allowlist must include each one. */
+export const seedDashFiles: Parameters<typeof createHost>[1] = {
   "/": ["text/html", "examples/seed-dash/index.html"],
   "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
@@ -43,16 +44,16 @@ const files: Parameters<typeof createHost>[1] = {
 };
 
 export function createSeedDashHost() {
-  return createHost(game, files, capture());
+  return createHost(game, seedDashFiles, capture());
 }
 
 export function createSeedDashRooms(
   options: RoomOptions<Field, Point, Progress> = {},
-  extra: typeof files = {},
+  extra: typeof seedDashFiles = {},
 ) {
   return createRoomHost(
     game,
-    { ...files, ...extra, ...roomClientFiles("/src/client/connection.js") },
+    { ...seedDashFiles, ...extra, ...roomClientFiles("/src/client/connection.js") },
     {
       capture: capture(),
       // Saves are off by default. SIMWREN_SAVES=1 keeps scores in .simwren/saves.
