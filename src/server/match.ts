@@ -8,10 +8,11 @@ export interface RoomCapture<State, Input> {
 /**
  * One simulation per roster. Transports choose when to start, pause or replace it.
  * With deferCapture, capture starts at the first step or at finish, so it records restored progress.
+ * `start.restored` tells the capture that its initial state holds restored progress.
  */
 export function createMatch<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
-  startCapture?: (initialState: State) => RoomCapture<State, Input>,
+  startCapture?: (initialState: State, start: { restored: boolean }) => RoomCapture<State, Input>,
   deferCapture = false,
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
@@ -19,11 +20,12 @@ export function createMatch<State, Input, View>(
   let tick = 0;
   let capture: RoomCapture<State, Input> | undefined;
   let started = false;
+  let restored = false;
   function begin() {
     if (started) return;
     started = true;
     try {
-      capture = startCapture?.(state);
+      capture = startCapture?.(state, { restored });
     } catch {
       console.error("Could not start room capture. Check the initial state and capture settings.");
     }
@@ -50,8 +52,9 @@ export function createMatch<State, Input, View>(
     },
     /** Replace the state before the first step only. Pending commands are cleared. */
     restore(update: (state: State) => State) {
-      if (tick !== 0 || capture) throw new Error("Restore progress before the first step and capture.");
+      if (tick !== 0 || started) throw new Error("Restore progress before the first step and capture.");
       state = update(state);
+      restored = true;
       pending.fill(null);
     },
     advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {

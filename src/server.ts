@@ -64,7 +64,11 @@ export function attachRoom<State, Input, View = State>(
 
   function reset() {
     match.finish();
-    match = createMatch(game, players.some(Boolean) ? startCapture : undefined);
+    // Pass only the initial state. A single room never restores saved progress.
+    match = createMatch(
+      game,
+      startCapture && players.some(Boolean) ? initial => startCapture(initial) : undefined,
+    );
     publish();
   }
 

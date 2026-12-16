@@ -10,10 +10,14 @@ import {
   decodeSave,
   encodeSave,
   isProfileKey,
+  isSaveGameId,
   profileId,
   SaveError,
   type SaveOptions,
 } from "./saves.ts";
+
+/** @internal The limit for each storage wait. Tests shorten it. */
+export const storage = { ms: 5000 };
 
 export interface RoomOptions<State, Input, Progress = unknown> {
   maxRooms?: number;
@@ -22,7 +26,8 @@ export interface RoomOptions<State, Input, Progress = unknown> {
   heartbeatMs?: number;
   /** A point or a win in a dedicated verification match. Never sent to players. */
   verifyScore?: (before: State, after: State, slot: number) => boolean;
-  capture?: (initial: State, roomId: string) => RoomCapture<State, Input>;
+  /** `start.restored` is true when the initial state holds restored saved progress. */
+  capture?: (initial: State, roomId: string, start: { restored: boolean }) => RoomCapture<State, Input>;
   /** Optional host policy for upgrades and, with createRoomHost, public assets. */
   allowRequest?: (request: IncomingMessage) => boolean;
   /** Observe roster changes and cleanup without access to game state or credentials. */
@@ -78,15 +83,37 @@ interface SeatProfile<Progress> {
   writable: boolean;
   /** The encoded progress after the latest observed step. */
   last?: string;
+  /** The writer generation when the host read the save. */
+  generation?: number;
 }
 
-/** One queue per profile, so writes stay ordered across rooms. */
-interface Writer {
+/**
+ * One queue per profile, so writes stay ordered across rooms. At most one seat owns
+ * a profile, and at most one admission loads it. Store writes for one profile never
+ * overlap, even after a wait times out, so an older write cannot replace a newer one.
+ */
+interface Writer<Progress> {
   id: string;
-  active: boolean;
+  owner?: { profile: SeatProfile<Progress>; live(): boolean; end(): void };
+  loading?: { expired: boolean };
   persisted?: string;
   wanted?: string;
   busy?: Promise<void>;
+  /** Counts completed writes, so a load can detect a write during its read. */
+  generation: number;
+}
+
+/** Name a profile in logs by a short prefix of its public ID. Never log a key. */
+function short(id: string) {
+  return id.slice(0, 12);
+}
+
+/** Describe a storage error without full profile IDs. */
+function describe(error: unknown) {
+  const text = error instanceof Error ? error.message : String(error);
+  const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
+  const detail = typeof code === "string" && !text.includes(code) ? `${text} (${code})` : text;
+  return detail.replace(/[a-f0-9]{64}/g, id => short(id) + "…");
 }
 
 type Request =
@@ -109,10 +136,11 @@ function admission(message: Record<string, unknown> | undefined): Request | unde
   }
 }
 
-function within<T>(promise: Promise<T>, ms: number) {
+/** Stop a wait, not the work. The caller keeps the underlying operation in order. */
+function within<T>(promise: Promise<T>, ms = storage.ms) {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Save storage timed out")), ms);
+    timer = setTimeout(() => reject(new Error(`Save storage took more than ${ms} ms`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -153,16 +181,20 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const saves = options.saves;
   if (
     saves &&
-    (typeof saves.gameId !== "string" ||
-      !saves.gameId.trim() ||
+    (!isSaveGameId(saves.gameId) ||
       typeof saves.store?.read !== "function" ||
       typeof saves.store?.write !== "function")
   ) {
-    throw new TypeError("Supply a nonblank saves.gameId and a store with read and write.");
+    throw new TypeError(
+      "Supply saves.gameId with 1–64 letters, digits, dots, hyphens or underscores and a store with read and write.",
+    );
   }
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
     invite: string;
+    /** A verification room never reads or changes saves. */
+    verification: boolean;
+    vacant(): boolean;
     info(): RoomInfo;
     progress(): {
       closeCode?: number;
@@ -175,75 +207,125 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const rooms = new Map<string, Room>();
   const invites = new Map<string, Room>();
   const tokens = new Map<string, { room: Room; slot: number }>();
-  const writers = new Map<string, Writer>();
+  const writers = new Map<string, Writer<Progress>>();
+  /** Final writes for ended seats. stop() waits for them. */
+  const finals = new Set<Promise<void>>();
   let stopped = false;
+  let stopping: Promise<void> | undefined;
   let draining = false;
+  // Log at most one write failure a minute. Count the rest.
+  let quietUntil = 0;
+  let suppressed = 0;
 
-  function forget(writer: Writer) {
-    if (!writer.active && !writer.busy && writer.wanted === writer.persisted) writers.delete(writer.id);
+  function writer(id: string) {
+    let found = writers.get(id);
+    if (!found) {
+      found = { id, generation: 0 };
+      writers.set(id, found);
+    }
+    return found;
   }
-  async function drain(writer: Writer, store: NonNullable<typeof saves>["store"]) {
-    // A synchronous store error must not run before busy is set.
-    await null;
-    try {
-      while (writer.wanted !== undefined && writer.wanted !== writer.persisted) {
-        const text = writer.wanted;
-        await store.write(writer.id, text);
-        writer.persisted = text;
-      }
-    } finally {
-      writer.busy = undefined;
-      forget(writer);
+  function forget(writer: Writer<Progress>) {
+    if (!writer.owner && !writer.loading && !writer.busy && writer.wanted === writer.persisted) {
+      if (writers.get(writer.id) === writer) writers.delete(writer.id);
     }
   }
-  /** Write the latest wanted text. Resolves when it is stored. Rejects with the storage error. */
-  function flush(writer: Writer) {
-    if (!saves || writer.busy) return writer.busy ?? Promise.resolve();
-    if (writer.wanted === undefined || writer.wanted === writer.persisted) return Promise.resolve();
-    writer.busy = drain(writer, saves.store);
-    return writer.busy;
-  }
-  function retry(writer: Writer) {
-    flush(writer).catch(() =>
-      console.error(
-        "Could not save player progress. The previous save remains. Check storage permissions and free space.",
-      ),
+  function writeFailed(writer: Writer<Progress>, error: unknown) {
+    const now = performance.now();
+    if (now < quietUntil) {
+      suppressed++;
+      return;
+    }
+    quietUntil = now + 60_000;
+    const more = suppressed ? ` ${suppressed} more write failures were not logged.` : "";
+    suppressed = 0;
+    console.error(
+      `Could not save player progress for profile ${short(writer.id)}: ${describe(error)}. The previous save remains. Check storage permissions and free space.${more}`,
     );
   }
+  async function drain(writer: Writer<Progress>, store: NonNullable<typeof saves>["store"], gameId: string) {
+    // A synchronous store error must not run before busy is set.
+    await null;
+    while (writer.wanted !== undefined && writer.wanted !== writer.persisted) {
+      const text = writer.wanted;
+      try {
+        await store.write(gameId, writer.id, text);
+      } catch (error) {
+        if (!(error instanceof SaveError)) throw error;
+        // The store refuses this save for good. Stop saving the profile in this seat.
+        if (writer.owner) writer.owner.profile.writable = false;
+        writer.wanted = writer.persisted;
+        console.error(
+          `Stopped saving profile ${short(writer.id)}: ${describe(error)}. The previous save, if any, remains.`,
+        );
+        return;
+      }
+      writer.persisted = text;
+      writer.generation++;
+    }
+  }
+  /**
+   * Write the latest wanted text. Resolves when it is stored. Rejects with the storage error.
+   * Only one drain runs per profile. Callers bound their wait with within().
+   */
+  function flush(writer: Writer<Progress>) {
+    if (!saves) return Promise.resolve();
+    if (!writer.busy) {
+      if (writer.wanted === undefined || writer.wanted === writer.persisted) return Promise.resolve();
+      const busy = drain(writer, saves.store, saves.gameId).finally(() => {
+        if (writer.busy === busy) writer.busy = undefined;
+        forget(writer);
+      });
+      writer.busy = busy;
+    }
+    return writer.busy;
+  }
+  function retry(writer: Writer<Progress>) {
+    within(flush(writer)).catch(error => writeFailed(writer, error));
+  }
+  /** End a seat's claim. Only the owning seat can release it. */
   function release(profile: SeatProfile<Progress> | undefined) {
     const writer = profile && writers.get(profile.id);
-    if (!writer?.active) return;
-    writer.active = false;
-    // Retry a failed write once more when the seat ends.
-    retry(writer);
+    if (!writer || writer.owner?.profile !== profile) return;
+    writer.owner = undefined;
+    // Retry a failed write once more when the seat ends. Then drop it, so memory stays bounded.
+    const final = within(flush(writer)).catch(error => {
+      writeFailed(writer, error);
+      if (!writer.owner && !writer.busy) {
+        writer.wanted = writer.persisted;
+        forget(writer);
+      }
+    });
+    finals.add(final);
+    void final.finally(() => finals.delete(final));
     forget(writer);
   }
-  /** Prepare a profile before admission. Rejects only when storage fails or times out. */
-  async function loadProfile(key?: string): Promise<SeatProfile<Progress>> {
+  /** Read and check one save. A rejected save admits the player without progress and is never written. */
+  async function readProfile(writer: Writer<Progress>): Promise<SeatProfile<Progress>> {
     if (!saves) throw new Error("Saves are off.");
-    if (!key) {
-      const issued = createProfileKey();
-      return { id: profileId(issued), issued, writable: true };
-    }
-    const id = profileId(key);
-    const writer = writers.get(id);
-    // Read only after earlier writes for this profile are complete.
-    if (writer) await flush(writer);
-    let text: string | undefined;
-    try {
-      text = await saves.store.read(id);
-    } catch (error) {
-      if (!(error instanceof SaveError)) throw error;
-      console.error("Could not restore a saved profile. The host kept the file and will not change it.");
-      return { id, writable: false };
-    }
-    if (text === undefined) return { id, writable: true };
-    try {
-      if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
-      return { id, saved: { progress: decodeSave(text, saves.gameId, id, saves.accepts) }, writable: true };
-    } catch {
-      console.error("Could not restore a saved profile. The host kept the file and will not change it.");
-      return { id, writable: false };
+    const { id } = writer;
+    for (let attempt = 0; ; attempt++) {
+      // Read only after earlier writes for this profile are complete.
+      await flush(writer);
+      const generation = writer.generation;
+      let profile: SeatProfile<Progress>;
+      try {
+        const text = await saves.store.read(saves.gameId, id);
+        if (text === undefined) profile = { id, writable: true, generation };
+        else {
+          if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
+          const progress = decodeSave(text, saves.gameId, id, saves.accepts);
+          profile = { id, saved: { progress }, writable: true, generation };
+        }
+      } catch (error) {
+        if (!(error instanceof SaveError)) throw error;
+        console.error(
+          `Could not restore saved profile ${short(id)}: ${describe(error)}. The host kept the file and will not change it. If the game changed its progress format, accept and convert the old shape.`,
+        );
+        profile = { id, writable: false, generation };
+      }
+      if (writer.generation === generation && !writer.busy) return profile;
+      if (attempt) throw new Error("Saved progress changed during the read.");
     }
   }
 
@@ -263,7 +345,11 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     const capture = score ? undefined : options.capture;
     // Verification playtests never read or change player saves.
     const progress = score ? undefined : saves;
-    const match = createMatch(game, capture && (initial => capture(initial, roomId)), !!progress);
+    const match = createMatch(
+      game,
+      capture && ((initial, start) => capture(initial, roomId, start)),
+      !!progress,
+    );
     const players = Array.from(
       { length: slots },
       (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
@@ -288,26 +374,30 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     const open = (player: Player<Progress> | undefined) => player?.socket?.readyState === WebSocket.OPEN;
     function encoded(profile: SeatProfile<Progress>, state: State, slot: number) {
       if (!progress) return;
-      const value = progress.progress(state, slot);
       try {
-        return encodeSave(progress.gameId, profile.id, value);
-      } catch {
+        return encodeSave(progress.gameId, profile.id, progress.progress(state, slot));
+      } catch (error) {
+        // A faulty progress function stops saves for this seat, never the match.
         profile.writable = false;
-        console.error("Stopped saving a player profile. Return JSON progress under 1 MiB.");
+        console.error(
+          `Stopped saving profile ${short(profile.id)}: ${describe(error)}. Return JSON progress under 1 MiB from progress().`,
+        );
       }
     }
     // Compare each player's encoded progress after every step. Write only a change.
     function save(before: State, after: State) {
       players.forEach(({ profile }, slot) => {
         if (!profile?.writable) return;
+        const writer = writers.get(profile.id);
+        if (writer?.owner?.profile !== profile) return;
         const last = profile.last ?? encoded(profile, before, slot);
         const next = profile.writable ? encoded(profile, after, slot) : undefined;
         if (next === undefined) return;
         profile.last = next;
-        const writer = writers.get(profile.id);
-        if (next === last || !writer) return;
+        if (next === last) return;
         writer.wanted = next;
-        retry(writer);
+        // A running drain writes the latest text next.
+        if (!writer.busy) retry(writer);
       });
     }
     const step = progress
@@ -325,7 +415,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           : "waiting";
       return { roomId, phase, connected, tick: match.tick };
     }
-    const waitingForGuests = () => invites.get(invite) === room;
+    const waitingForGuests = (): boolean => invites.get(invite) === room;
     function close(code = 4004, reason = "Match ended") {
       if (closed) return;
       closed = true;
@@ -340,7 +430,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         if (player.replacement) tokens.delete(player.replacement);
         player.confirming?.close(code, reason);
         player.socket?.close(code, reason);
+        // A late close event from a closed room must not release a newer seat's claim.
+        player.confirming = undefined;
         release(player.profile);
+        player.profile = undefined;
       }
       match.finish();
     }
@@ -435,10 +528,18 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       // One seat per profile, so two writers never race for one save.
       const claim = progress && !presented ? profile : undefined;
       if (claim) {
-        const writer = writers.get(claim.id) ?? { id: claim.id, active: false };
-        if (writer.active) return socket.close(4009, "Profile in use");
-        writer.active = true;
-        writers.set(claim.id, writer);
+        const owner = writer(claim.id);
+        if (owner.owner || owner.loading) return socket.close(4009, "Profile in use");
+        if (claim.generation !== undefined && claim.generation !== owner.generation) {
+          // A write landed after the read. Refuse rather than restore old progress.
+          forget(owner);
+          return socket.close(4013, "Saves unavailable");
+        }
+        owner.owner = {
+          profile: claim,
+          live: () => player.profile === claim && (open(player) || !!player.confirming),
+          end: () => close(4004, "Match ended"),
+        };
         player.profile = claim;
       }
       const offered = randomBytes(32).toString("base64url");
@@ -539,11 +640,21 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         }),
       );
       run(() => {
-        const saved = admission === "joined" ? player.profile?.saved : undefined;
-        if (saved && progress && match.tick === 0) {
-          match.restore(state => progress.restore(state, slot, saved.progress));
+        const profile = player.profile;
+        const saved = admission === "joined" ? profile?.saved : undefined;
+        if (profile && saved && progress) {
+          profile.saved = undefined;
+          try {
+            if (match.tick !== 0) throw new Error("The match started before the player joined.");
+            match.restore(state => progress.restore(state, slot, saved.progress));
+          } catch (error) {
+            // Without its progress, this seat must never overwrite the save.
+            profile.writable = false;
+            console.error(
+              `Could not restore saved profile ${short(profile.id)}: ${describe(error)}. The player joined without saved progress. The host will not change the save.`,
+            );
+          }
         }
-        if (player.profile) player.profile.saved = undefined;
         report({ ...info(), type: admission, slot });
         rosterChanged();
       });
@@ -551,6 +662,12 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
 
     const room = {
       invite,
+      verification: !!checks,
+      vacant: (): boolean =>
+        !closed &&
+        waitingForGuests() &&
+        (!!checks || !!players[0]?.token) &&
+        players.some(p => !p.token && !p.confirming),
       progress() {
         // The control request can arrive before the expiry timer runs.
         expired();
@@ -613,25 +730,75 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         return seat.room.reserve(socket, seat.slot, request.token);
       }
       if (!saves) return admit(socket, request);
-      // Storage runs outside the admission deadline, so bound it separately.
-      within(loadProfile(request.profile), 5000).then(
-        profile => {
-          if (socket.readyState === WebSocket.OPEN && !stopped) admit(socket, request, profile);
+      // Refuse an invalid request before any storage access.
+      const refused = refuse(request);
+      if (refused) return socket.close(...refused);
+      const room = request.type === "join" ? invites.get(request.invite) : undefined;
+      // Verification playtests never read or change player saves.
+      if (room?.verification) return room.join(socket);
+      if (!request.profile) {
+        const issued = createProfileKey();
+        return admit(socket, request, { id: profileId(issued), issued, writable: true });
+      }
+      const profile = writer(profileId(request.profile));
+      if (profile.loading) {
+        forget(profile);
+        // An expired load still holds the profile until storage answers.
+        return profile.loading.expired
+          ? socket.close(4013, "Saves unavailable")
+          : socket.close(4009, "Profile in use");
+      }
+      if (profile.owner) {
+        if (profile.owner.live()) return socket.close(4009, "Profile in use");
+        // The player left that seat without a live connection. End that match and save it first.
+        profile.owner.end();
+      }
+      const lease = { expired: false };
+      profile.loading = lease;
+      const unlock = () => {
+        if (profile.loading !== lease) return;
+        profile.loading = undefined;
+        forget(profile);
+      };
+      const loaded = readProfile(profile);
+      // Keep the lease until the storage answers, so one profile never has two reads.
+      // A read in time passes the lease to admit() below.
+      loaded.then(() => {
+        if (lease.expired) unlock();
+      }, unlock);
+      // Storage runs outside the admission deadline, so bound it separately. The limit covers the flush too.
+      within(loaded).then(
+        seat => {
+          if (profile.loading === lease) profile.loading = undefined;
+          if (socket.readyState === WebSocket.OPEN && !stopped) admit(socket, request, seat);
+          forget(profile);
         },
-        () => {
-          console.error("Could not read player saves. Check the save storage.");
-          if (socket.readyState === WebSocket.OPEN) socket.close(4010, "Saves unavailable");
+        error => {
+          lease.expired = true;
+          console.error(
+            `Could not read player saves for profile ${short(profile.id)}: ${describe(error)}. Check the save storage.`,
+          );
+          if (socket.readyState === WebSocket.OPEN) socket.close(4013, "Saves unavailable");
         },
       );
     });
   });
+
+  /** Check room limits before a save read. admit() checks again after the read. */
+  function refuse(request: Exclude<Request, { type: "resume" }>): [number, string] | undefined {
+    if (request.type === "create") {
+      if (draining) return [4011, "New rooms paused"];
+      if (rooms.size >= maxRooms) return [4010, "Host busy"];
+      return;
+    }
+    if (!invites.get(request.invite)?.vacant()) return [4001, "Room unavailable"];
+  }
 
   function admit(
     socket: WebSocket,
     request: Exclude<Request, { type: "resume" }>,
     profile?: SeatProfile<Progress>,
   ) {
-    if (profile && writers.get(profile.id)?.active) return socket.close(4009, "Profile in use");
     if (request.type === "create") {
       if (draining) return socket.close(4011, "New rooms paused");
       if (rooms.size >= maxRooms) return socket.close(4010, "Host busy");
@@ -647,12 +814,22 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
   }
 
+  /** Resolves after the final save writes finish or time out and the store closes. Never rejects. */
   function stop() {
-    if (stopped) return;
+    if (stopping) return stopping;
     stopped = true;
     clearInterval(heartbeat);
     for (const room of rooms.values()) room.close(1001, "Server stopped");
     for (const socket of sockets.clients) socket.close(1001, "Server stopped");
+    stopping = (async () => {
+      await Promise.allSettled(finals);
+      try {
+        await within(saves?.store.close?.() ?? Promise.resolve());
+      } catch (error) {
+        console.error(`Could not close the save store: ${describe(error)}.`);
+      }
+    })();
+    return stopping;
   }
   server.once("close", stop);
   sockets.once("close", stop);
@@ -660,7 +837,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     sockets,
     rooms: {
       capacity: maxRooms * slots,
-      /** Reserve a dedicated match for two invite holders. The caller owns cleanup. */
+      /** Reserve a dedicated match for two invite holders. It never reads or writes saves. The caller owns cleanup. */
       verify() {
         if (!options.verifyScore || slots !== 2) return { ok: false, code: "unsupported" } as const;
         if (stopped || draining) return { ok: false, code: "draining" } as const;
