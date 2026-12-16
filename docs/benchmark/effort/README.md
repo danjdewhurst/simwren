@@ -1,6 +1,6 @@
 # Where authors spent time
 
-**Test a reusable interface next.** Interface work was the largest measured task in all nine Simwren builds across three new games. It took a median 75.24 seconds per build, about half the author time. Both arms passed every game. The SDK median of 148.12 seconds missed the 88.40 second target. Keep private rooms and deployment on hold.
+The [next study](../layout/README.md) tested a reusable interface. Interface work was the largest measured task in all nine Simwren builds across three new games. It took a median 75.24 seconds per build, about half the author time. Both arms passed every game. The SDK median of 148.12 seconds missed the 88.40 second target. Keep private rooms and deployment on hold.
 
 ## What to test
 
