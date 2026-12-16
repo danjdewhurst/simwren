@@ -76,7 +76,11 @@ function isJson(value: unknown, depth = 0): value is JsonValue {
   if (value === null || typeof value === "boolean" || typeof value === "string") return true;
   // JSON loses the sign of -0, so a trace could not reproduce it.
   if (typeof value === "number") return Number.isFinite(value) && !Object.is(value, -0);
-  if (Array.isArray(value)) return value.every(item => isJson(item, depth + 1));
+  if (Array.isArray(value)) {
+    // JSON writes a hole as null, so a sparse array would not survive a trace.
+    for (let i = 0; i < value.length; i++) if (!(i in value) || !isJson(value[i], depth + 1)) return false;
+    return true;
+  }
   if (!record(value) || Object.getPrototypeOf(value) !== Object.prototype) return false;
   return Object.values(value).every(item => isJson(item, depth + 1));
 }
@@ -269,16 +273,13 @@ function checkEntity(entity: unknown, path: string, needId: boolean): Entity {
   if (!Number.isSafeInteger(entity.x) || !Number.isSafeInteger(entity.y)) {
     throw new LevelError("format", path, "Expected integer x and y");
   }
-  if (entity.data !== undefined && !isJson(entity.data)) {
-    throw new LevelError("format", `${path}.data`, "Expected JSON data without -0");
+  // Keep every field. Games often add their own, such as hit points or a facing direction.
+  for (const [key, field] of Object.entries(entity)) {
+    if (key !== "x" && key !== "y" && field !== undefined && !isJson(field)) {
+      throw new LevelError("format", `${path}.${key}`, "Expected JSON data without -0 or holes");
+    }
   }
-  const copy = {
-    id: entity.id as string,
-    kind: entity.kind,
-    x: (entity.x as number) + 0,
-    y: (entity.y as number) + 0,
-  };
-  return entity.data === undefined ? copy : { ...copy, data: structuredClone(entity.data) };
+  return { ...structuredClone(entity), x: (entity.x as number) + 0, y: (entity.y as number) + 0 } as Entity;
 }
 
 /**
@@ -296,8 +297,11 @@ export function enterLevel<E extends Entity>(
   const level = levels.get(target);
   if (!level) throw new LevelError("level", "$.level", `Unknown level ${JSON.stringify(target)}`);
   checkSerial(serial, "$.serial");
-  const carry = (options.carry ?? []).map((entity, index) => {
-    const copy = checkEntity(entity, `$.carry[${index}]`, true);
+  const given: readonly unknown[] = options.carry ?? [];
+  const carry: E[] = [];
+  // An index loop also reports holes in a sparse array.
+  for (let index = 0; index < given.length; index++) {
+    const copy = checkEntity(given[index], `$.carry[${index}]`, true);
     if (solid(level, copy.x, copy.y)) {
       throw new LevelError(
         "bounds",
@@ -305,8 +309,8 @@ export function enterLevel<E extends Entity>(
         `Entity ${copy.id} cannot stand there in ${level.id}`,
       );
     }
-    return copy as E;
-  });
+    carry.push(copy as E);
+  }
   const skip = new Set(options.skipKinds ?? []);
   const removed = new Set(options.removed ?? []);
   const spawned: Entity[] = [];
