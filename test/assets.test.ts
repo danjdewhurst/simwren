@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  chmodSync,
   cpSync,
   mkdirSync,
   mkdtempSync,
@@ -14,7 +15,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 import { AssetError as BrowserAssetError, openAssets } from "../src/client/assets.ts";
-import { AssetError, assetFiles, readAssetList } from "../src/server/assets.ts";
+import { AssetListError, assetFiles, readAssetList } from "../src/server/assets.ts";
 import { createHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 
@@ -33,7 +34,7 @@ function rejects(root: string, path: string | undefined, pattern: RegExp) {
   assert.throws(
     () => assetFiles(root),
     (error: unknown) => {
-      assert(error instanceof AssetError);
+      assert(error instanceof AssetListError);
       assert.equal(error.code, "assets");
       assert.equal(error.path, path);
       assert.match(error.reason, pattern);
@@ -55,10 +56,21 @@ test("a project without assets.json serves only an empty asset list", t => {
 test("each declared asset gets one route, a MIME type and a manifest entry without its file path", t => {
   const root = project(t, example);
   const files = assetFiles(root);
-  assert.deepEqual(files["/assets/wren"], ["image/png", join(root, "assets/wren.png")]);
-  assert.deepEqual(files["/assets/lamps"], ["image/png", join(root, "assets/lamps.png")]);
-  assert.deepEqual(files["/assets/star"], ["font/ttf", join(root, "assets/star.ttf")]);
-  assert.deepEqual(files["/assets/chime"], ["audio/wav", join(root, "assets/chime.wav")]);
+  // The routes carry the bytes read once at this call. A later change to a file needs a new call.
+  const before = readFileSync(join(root, "assets/wren.png"));
+  writeFileSync(join(root, "assets/wren.png"), "changed");
+  for (const [name, type, file] of [
+    ["wren", "image/png", before],
+    ["lamps", "image/png", readFileSync(join(root, "assets/lamps.png"))],
+    ["star", "font/ttf", readFileSync(join(root, "assets/star.ttf"))],
+    ["chime", "audio/wav", readFileSync(join(root, "assets/chime.wav"))],
+  ] as const) {
+    const [mime, body] = files["/assets/" + name] ?? [];
+    assert.equal(mime, type);
+    assert(body instanceof Uint8Array);
+    assert.deepEqual(Buffer.from(body), file);
+  }
+  writeFileSync(join(root, "assets/wren.png"), before);
   assert.equal(Object.keys(files).length, 5);
   const manifest = JSON.parse(Buffer.from(files["/simwren-assets.json"]?.[1] as Uint8Array).toString());
   assert.deepEqual(manifest, {
@@ -129,6 +141,10 @@ test("an invalid asset list names the field at fault and a next step", t => {
     ],
     [{ version: 1, assets: [{ ...example.assets[1], frameWidth: 1.5 }] }, "$.assets[0].frameWidth", /whole/],
     [{ version: 1, assets: [{ ...example.assets[2], family: "a;b" }] }, "$.assets[0].family", /font family/],
+    [{ version: 1, assets: [{ ...example.assets[2], family: null }] }, "$.assets[0].family", /font family/],
+    [{ version: 1, assets: [{ ...example.assets[2], family: 7 }] }, "$.assets[0].family", /font family/],
+    [asset({ file: "png" }), "$.assets[0].file", /unsupported image file: png/],
+    [asset({ file: "assets.png/wren" }), "$.assets[0].file", /unsupported image file/],
     [{ version: 1, assets: Array.from({ length: 257 }, () => null) }, "$.assets", /more than 256/],
   ];
   for (const [list, path, pattern] of cases) {
@@ -152,6 +168,13 @@ test("asset files must stay inside the project and within the size limits", t =>
   symlinkSync(join(outside, "assets/wren.png"), join(root, "assets/linked.png"));
   use("assets/linked.png");
   rejects(root, "$.assets[0].file", /regular file inside the project/);
+  // A final link fails even when it resolves inside the project. A linked directory inside the project passes.
+  symlinkSync(join(root, "assets/wren.png"), join(root, "assets/inside.png"));
+  use("assets/inside.png");
+  rejects(root, "$.assets[0].file", /regular file inside the project/);
+  symlinkSync(join(root, "assets"), join(root, "images"));
+  use("images/wren.png");
+  assert.equal(readAssetList(root).length, 1);
   symlinkSync(join(outside, "assets"), join(root, "elsewhere"));
   use("elsewhere/wren.png");
   rejects(root, "$.assets[0].file", /regular file inside the project/);
@@ -178,6 +201,62 @@ test("asset files must stay inside the project and within the size limits", t =>
   writeFileSync(join(outside, "assets.json"), JSON.stringify(example));
   symlinkSync(join(outside, "assets.json"), join(root, "assets.json"));
   rejects(root, undefined, /regular file/);
+});
+
+test("an unreadable list or asset file reports the assets code", {
+  skip: process.platform === "win32" || process.getuid?.() === 0,
+}, t => {
+  const root = project(t, example);
+  chmodSync(join(root, "assets/chime.wav"), 0);
+  rejects(root, "$.assets[3].file", /Cannot read assets\/chime\.wav for asset "chime": EACCES/);
+  assert.throws(() => readAssetList(root), AssetListError);
+  chmodSync(join(root, "assets.json"), 0);
+  rejects(root, undefined, /Cannot read assets\.json: EACCES/);
+});
+
+test("host responses carry nosniff, no-cache and a content ETag that answers 304", async t => {
+  const game = {
+    slots: 1,
+    tickMs: 1000,
+    initial: () => 0,
+    accepts: (_value: unknown): _value is number => false,
+    step: (state: number) => state,
+  };
+  // A view into a larger buffer serves only its own bytes.
+  const shared = new Uint8Array([1, 2, 3, 4, 5, 6]);
+  const root = project(t);
+  writeFileSync(join(root, "page.html"), "<p>hi</p>");
+  const host = createHost(game, {
+    "/": ["text/html", join(root, "page.html")],
+    "/part": ["application/octet-stream", shared.subarray(2, 4)],
+    "/same": ["application/octet-stream", new Uint8Array([3, 4])],
+  });
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(close);
+  const base = "http://127.0.0.1:" + port;
+  const part = await fetch(base + "/part");
+  assert.deepEqual(new Uint8Array(await part.arrayBuffer()), new Uint8Array([3, 4]));
+  assert.equal(part.headers.get("x-content-type-options"), "nosniff");
+  assert.equal(part.headers.get("cache-control"), "no-cache");
+  const etag = part.headers.get("etag") ?? "";
+  assert.match(etag, /^"[\w-]{43}"$/);
+  assert.equal((await fetch(base + "/same")).headers.get("etag"), etag);
+  const page = await fetch(base + "/");
+  assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
+  assert.notEqual(page.headers.get("etag"), etag);
+  await page.text();
+  for (const header of [etag, `W/${etag}`, `"other", ${etag}`, "*"]) {
+    const cached = await fetch(base + "/part", { headers: { "If-None-Match": header } });
+    assert.equal(cached.status, 304, header);
+    assert.equal(cached.headers.get("etag"), etag);
+    assert.equal(cached.headers.get("x-content-type-options"), "nosniff");
+    assert.equal(cached.headers.get("cache-control"), "no-cache");
+    assert.equal((await cached.arrayBuffer()).byteLength, 0);
+  }
+  const stale = await fetch(base + "/part", { headers: { "If-None-Match": '"other"' } });
+  assert.equal(stale.status, 200);
+  assert.equal((await stale.arrayBuffer()).byteLength, 2);
+  assert.equal((await fetch(base + "/missing", { headers: { "If-None-Match": "*" } })).status, 404);
 });
 
 test("the host serves each declared file at its name and rejects other paths", async t => {
@@ -241,8 +320,11 @@ class Bitmap {
 }
 
 function browser(t: TestContext, list: unknown, status = 200) {
-  const server = { list, status };
+  const server: { list: unknown; status: number; text?: string } = { list, status };
   const requests: string[] = [];
+  const offline = new Set<string>();
+  const bitmaps: Bitmap[] = [];
+  const added: unknown[] = [];
   const bodies: Record<string, string> = {
     "/assets/wren": "image 32 32",
     "/assets/lamps": "image 64 16",
@@ -254,18 +336,22 @@ function browser(t: TestContext, list: unknown, status = 200) {
   const decoded: unknown[] = [];
   const gate: { wait?: Promise<void> } = {};
   const stubs: Record<string, unknown> = {
-    fetch: async (url: string) => {
+    fetch: async (url: string, init?: RequestInit) => {
       requests.push(url);
+      init?.signal?.throwIfAborted();
       await gate.wait;
+      if (offline.has(url)) throw new TypeError("Failed to fetch");
       if (url === "/simwren-assets.json")
-        return new Response(JSON.stringify(server.list), { status: server.status });
+        return new Response(server.text ?? JSON.stringify(server.list), { status: server.status });
       if (missing.has(url) || !bodies[url]) return new Response("", { status: 404 });
       return new Response(bodies[url]);
     },
     createImageBitmap: async (blob: Blob) => {
       const [kind, width, height] = (await blob.text()).split(" ");
       if (kind !== "image") throw new Error("decode");
-      return new Bitmap(Number(width), Number(height));
+      const bitmap = new Bitmap(Number(width), Number(height));
+      bitmaps.push(bitmap);
+      return bitmap;
     },
     FontFace: class {
       family: string;
@@ -275,19 +361,32 @@ function browser(t: TestContext, list: unknown, status = 200) {
         this.data = data;
       }
       async load() {
-        if (new TextDecoder().decode(this.data) !== "font") throw new Error("font");
+        const text = new TextDecoder().decode(this.data);
+        // Like Firefox, reject an unquoted family word that is not a CSS identifier.
+        const plain = !this.family.startsWith('"');
+        if (text === "syntax" || (plain && /(^|\s)\d/.test(this.family)))
+          throw new DOMException("Invalid family", "SyntaxError");
+        if (text !== "font") throw new Error("font");
         return this;
       }
     },
     OfflineAudioContext: class {
       async decodeAudioData(data: ArrayBuffer) {
+        if (new TextDecoder().decode(data) !== "audio")
+          throw new DOMException("Unable to decode", "EncodingError");
         const buffer = { context: this, text: new TextDecoder().decode(data) };
         decoded.push(buffer);
         return buffer;
       }
     },
     document: {
-      fonts: { add: (face: unknown) => fonts.add(face), delete: (face: unknown) => fonts.delete(face) },
+      fonts: {
+        add: (face: unknown) => {
+          added.push(face);
+          fonts.add(face);
+        },
+        delete: (face: unknown) => fonts.delete(face),
+      },
     },
   };
   const previous = Object.keys(stubs).map(
@@ -302,7 +401,7 @@ function browser(t: TestContext, list: unknown, status = 200) {
       else delete (globalThis as Record<string, unknown>)[key];
     }
   });
-  return { server, requests, bodies, missing, fonts, decoded, gate };
+  return { server, requests, bodies, missing, offline, fonts, added, bitmaps, decoded, gate };
 }
 
 const manifest = {
@@ -434,4 +533,122 @@ test("the loader rejects a missing or invalid asset list", async t => {
   stub.server.list = { version: 1, assets: [] };
   const empty = await openAssets();
   await failure(empty.audio("chime"), "missing", /Declared: none/);
+});
+
+function hold(stub: ReturnType<typeof browser>) {
+  let open = () => {};
+  stub.gate.wait = new Promise(resolve => {
+    open = resolve;
+  });
+  return () => {
+    stub.gate.wait = undefined;
+    open();
+  };
+}
+
+test("a release during a pending load always rejects with released and frees the late result", async t => {
+  const stub = browser(t, manifest);
+  const assets = await openAssets();
+
+  // The late font leaves document.fonts, and late bitmaps close.
+  let open = hold(stub);
+  const font = assets.font("star");
+  const sheet = assets.sheet("lamps");
+  const image = assets.image("wren");
+  const audio = assets.audio("chime");
+  assets.release();
+  open();
+  for (const pending of [font, sheet, image, audio]) await failure(pending, "released", /released before/);
+  assert.equal(stub.added.length, 1);
+  assert.equal(stub.fonts.size, 0);
+  assert.equal(stub.bitmaps.length, 2);
+  assert(stub.bitmaps.every(bitmap => bitmap.closed));
+
+  // A failure that arrives after the release still reports the release, with the failure as its cause.
+  open = hold(stub);
+  stub.missing.add("/assets/wren");
+  stub.offline.add("/assets/star");
+  stub.bodies["/assets/chime"] = "noise";
+  const failed = [assets.image("wren"), assets.font("star"), assets.audio("chime")];
+  assets.release();
+  open();
+  for (const [index, pending] of failed.entries()) {
+    const error = await failure(pending, "released", /released before/);
+    assert(error.cause instanceof BrowserAssetError, String(index));
+    assert.equal((error.cause as BrowserAssetError).code, index === 2 ? "format" : "load");
+  }
+  stub.missing.clear();
+  stub.offline.clear();
+  stub.bodies["/assets/chime"] = "audio";
+
+  // A new load after the release starts fresh and survives the old load's rejection.
+  open = hold(stub);
+  const old = assets.image("wren");
+  assets.release("wren");
+  const fresh = assets.image("wren");
+  assert.notEqual(old, fresh);
+  open();
+  await failure(old, "released", /released before/);
+  const bitmap = await fresh;
+  assert(!(bitmap as unknown as Bitmap).closed);
+  assert.equal(await assets.image("wren"), bitmap);
+});
+
+test("the loader wraps network, body and decode failures with a code and cause", async t => {
+  const stub = browser(t, manifest);
+  stub.offline.add("/simwren-assets.json");
+  const list = await failure(openAssets(), "manifest", /Cannot read the asset list/);
+  assert(list.cause instanceof TypeError);
+  stub.offline.clear();
+  stub.server.text = "{";
+  await failure(openAssets(), "manifest", /Cannot read the asset list/);
+  stub.server.text = undefined;
+
+  // An aborted signal stops the list request and rejects with the abort reason.
+  const controller = new AbortController();
+  controller.abort(new Error("stopped"));
+  await assert.rejects(openAssets({ signal: controller.signal }), /stopped/);
+
+  const assets = await openAssets();
+  stub.offline.add("/assets/wren");
+  const fetchFailure = await failure(assets.image("wren"), "load", /Cannot fetch asset "wren"/);
+  assert(fetchFailure.cause instanceof TypeError);
+  stub.offline.clear();
+
+  // A body that fails while it streams is a load failure.
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      new ReadableStream({
+        pull(controller) {
+          controller.error(new TypeError("network lost"));
+        },
+      }),
+    );
+  for (const pending of [assets.image("wren"), assets.font("star"), assets.audio("chime")]) {
+    const error = await failure(pending, "load", /Cannot read asset/);
+    assert.match(String((error.cause as Error).message), /network lost/);
+  }
+  globalThis.fetch = realFetch;
+
+  stub.bodies["/assets/chime"] = "noise";
+  const audio = await failure(assets.audio("chime"), "format", /Cannot decode asset "chime" as audio/);
+  assert.equal((audio.cause as DOMException).name, "EncodingError");
+  // A family that CSS rejects without quotes loads quoted and escaped.
+  const digits = { name: "digits", type: "font", url: "/assets/star", family: "8bit Icons" };
+  stub.server.list = { ...manifest, assets: [...manifest.assets, digits] };
+  const quoted = await (await openAssets()).font("digits");
+  assert.equal((quoted as unknown as { family: string }).family, '"8bit Icons"');
+  assert(stub.fonts.has(quoted));
+  stub.server.list = manifest;
+  stub.bodies["/assets/star"] = "syntax";
+  await failure(assets.font("star"), "format", /rejects font family "Last Light Icons" of asset "star"/);
+
+  // A sheet that does not divide into frames closes its bitmap.
+  const bad = { name: "bad", type: "sheet", url: "/assets/bad", frameWidth: 10, frameHeight: 16 };
+  stub.server.list = { ...manifest, assets: [...manifest.assets, bad] };
+  stub.bodies["/assets/bad"] = "image 64 16";
+  const sheets = await openAssets();
+  await failure(sheets.sheet("bad"), "format", /does not divide/);
+  assert.equal(stub.bitmaps.at(-1)?.closed, true);
 });

@@ -7,7 +7,7 @@ import { enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
 import {
   assetFiles,
-  AssetError as AssetListError,
+  AssetListError,
   createRoomHost,
   roomClientFiles,
   createHost,
@@ -38,6 +38,7 @@ assert.equal(typeof attachRoom, "function");
 assert.deepEqual(Object.keys(assetFiles()), ["/simwren-assets.json"]);
 assert.equal(new AssetError("missing", "hero", "Missing").code, "missing");
 assert.equal(new AssetListError("Invalid", "Fix it.").code, "assets");
+assert.equal(new AssetListError("Invalid", "Fix it.").name, "AssetListError");
 const loaders: (keyof Assets)[] = ["image", "sheet", "font", "audio", "release"];
 const frame: ReturnType<SpriteSheet["frame"]> = { x: 0, y: 0, width: 1, height: 1 };
 assert.equal(typeof openAssets, "function");

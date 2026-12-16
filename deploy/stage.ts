@@ -1,8 +1,9 @@
-import { copyFile, lstat, mkdir, readdir, readFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assetListFile, readAssetList } from "../src/server/assets.ts";
+import { assetLimits, assetListFile, readAssetList } from "../src/server/assets.ts";
 
 /** Assemble a closed Docker context. No project directory, .env, npm config or traces. */
 export async function stageProject(temp: string) {
@@ -51,7 +52,32 @@ export async function stageProject(temp: string) {
   }
   // Copy only the declared asset files. The image host serves them from the same relative paths.
   const assets = readAssetList();
-  if (assets.length) await copy(assetListFile, join(app, "dist/live", assetListFile));
-  for (const { file } of assets) await copy(file, join(app, "dist/live", file));
+  if (assets.length) await copyAsset(assetListFile, join(app, "dist/live", assetListFile));
+  for (const { file } of assets) await copyAsset(file, join(app, "dist/live", file));
   return context;
+}
+
+// O_NOFOLLOW makes open fail on a link in the final segment. Windows has no such flag.
+const noFollow = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+
+/**
+ * Copy a checked project file again after readAssetList. The realpath check catches a directory link that
+ * changed to point outside the project, and the open handle cannot follow a final link. Hard links stay undetected.
+ */
+async function copyAsset(source: string, target: string) {
+  const base = await realpath(".");
+  if (!(await realpath(source)).startsWith(base + sep))
+    throw new Error("Expected an asset inside the project.");
+  const handle = await open(source, noFollow);
+  try {
+    const info = await handle.stat();
+    if (!info.isFile() || info.size > assetLimits.fileBytes)
+      throw new Error("Expected a regular image input.");
+    const bytes = await handle.readFile();
+    await mkdir(dirname(target), { recursive: true });
+    // Two assets can share one file.
+    await writeFile(target, bytes);
+  } finally {
+    await handle.close();
+  }
 }

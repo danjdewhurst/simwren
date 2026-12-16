@@ -159,7 +159,74 @@ A live room has no recovery from an exception in `step`. Check every possible tr
 
 ### Game assets
 
-Declare images, sprite sheets, fonts and audio once in `assets.json` beside `simwren.ts`. `dev`, `rooms` and `deploy` serve each file at `/assets/NAME` and nothing else. In the browser, `openAssets()` from `simwren/assets` loads each asset by name and `release()` frees it. New starters include `"simwren/assets": "/simwren-assets.js"` in the import map. Add it to an older game. The [asset example](../examples/assets/README.md) covers the file format, limits, errors and a custom host.
+Declare images, sprite sheets, fonts and audio once in `assets.json` beside `simwren.ts`. `dev`, `rooms`, `screenshot` and `deploy` serve each file at `/assets/NAME` and nothing else. In the browser, `openAssets()` from `simwren/assets` loads each asset by name and `release()` frees it. New starters include `"simwren/assets": "/simwren-assets.js"` in the import map. Add it to an older game. The [asset example](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md) in the full repository adds an image, a sheet, a font and a clip to the starter.
+
+```json
+{
+  "version": 1,
+  "assets": [
+    { "name": "wren", "type": "image", "file": "assets/wren.png" },
+    { "name": "lamps", "type": "sheet", "file": "assets/lamps.png", "frameWidth": 16, "frameHeight": 16 },
+    { "name": "star", "type": "font", "file": "assets/star.ttf", "family": "Last Light Icons" },
+    { "name": "chime", "type": "audio", "file": "assets/chime.wav" }
+  ]
+}
+```
+
+The file contains only `version` and `assets`. A game without the file has no assets and works as before.
+
+| Field | Rule |
+| --- | --- |
+| `name` | Unique. 1 to 64 letters, digits, underscores or hyphens. Start with a letter or digit. The host serves the file at `/assets/NAME`. |
+| `type` | `image`, `sheet`, `font` or `audio`. Other fields fail. |
+| `file` | A relative path inside the project with forward slashes and a file extension. Hidden segments, `..` and absolute paths fail. A link as the final segment fails. A linked directory passes only when it resolves inside the project. |
+| `frameWidth`, `frameHeight` | Sheets only. Whole pixels from 1 to 4096. The image must divide into equal frames. |
+| `family` | Fonts only and optional. A string of 1 to 64 letters, digits, spaces, underscores or hyphens. The default is the asset name. Use the family in quotes in CSS and Canvas fonts, for example `'16px "Last Light Icons"'`. |
+
+| Type | Extensions |
+| --- | --- |
+| `image`, `sheet` | `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif`, `.avif` |
+| `font` | `.woff2`, `.woff`, `.ttf`, `.otf` |
+| `audio` | `.mp3`, `.m4a`, `.wav`, `.ogg` |
+
+Some Safari versions cannot decode `.ogg`. Use `.m4a` or `.mp3` for audio that must play in every browser. Each file can have up to 16 MiB. All files together can have up to 64 MiB. A list can have up to 256 assets. `assets.json` can have up to 1 MiB.
+
+The host opens each declared file once at startup without a link in the final segment and keeps its bytes in memory. The check does not detect a hard link. Do not hard-link files from outside the project. Restart `dev`, `rooms` or `deploy` after a change. The host serves the derived list at `/simwren-assets.json` and each file only at its `/assets/NAME` route. Other paths return 404, including the original file paths. Each response has `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` and a content-hash `ETag`. A matching `If-None-Match` gets 304. The deploy stage copies `assets.json` and the declared files into the image and no other project files.
+
+`check`, `dev`, `rooms`, `screenshot` and `deploy` stop before a host starts when the list is invalid, a file is missing or unreadable, or a limit fails. They exit 1. With `--json` they return `code: "assets"`, a `reason`, a `nextStep` and, for a field, the JSON `path`:
+
+```json
+{"ok":false,"code":"assets","reason":"Duplicate asset name \"wren\" at $.assets[0] and $.assets[4].","nextStep":"Give each asset a unique name.","path":"$.assets[4].name"}
+```
+
+In the browser, `openAssets({ signal })` fetches the list. An aborted signal rejects with its reason. Each method loads its asset once and returns the same promise until you release it. Use the method for the declared type.
+
+| Method | Result |
+| --- | --- |
+| `image(name)` | An `ImageBitmap`. |
+| `sheet(name)` | A `SpriteSheet` with `image`, `frameWidth`, `frameHeight`, `columns`, `rows` and `count`. `frame(index)` returns the source rectangle. Indices start at 0 and run in row order from the top left. Another index throws `RangeError`. |
+| `font(name)` | A loaded `FontFace`, added to `document.fonts` under the declared family. |
+| `audio(name, context?)` | An `AudioBuffer`, decoded with your context or a 48 kHz offline context. Playback stays in your code. |
+| `release(name?)` | Frees one loaded asset, or all of them without a name. It closes bitmaps, removes the font from `document.fonts` and drops the audio. A later call loads again. A load in progress rejects with `released`. |
+
+Release on `pagehide` only when `event.persisted` is false. A page in the back-forward cache can return without a reload. Failures reject with `AssetError` from `simwren/assets`. Check `error.code` and `error.asset`. The message names the asset and a next step. A wrapped failure keeps the original error in `cause`.
+
+| Code | Cause |
+| --- | --- |
+| `manifest` | The host serves no valid asset list, or the request for it failed. Use the SDK host or add `assetFiles()` to a custom host. |
+| `missing` | The name is not in `assets.json`. The message lists the declared names. |
+| `type` | The asset has another type. The message names the correct method. |
+| `load` | The request or its body failed, or the host returned an HTTP error. |
+| `format` | The browser cannot decode the file or rejects the font family, or a sheet does not divide into its frames. |
+| `released` | `release` ran before the load finished, even if the load then failed. |
+
+For a custom host, spread `assetFiles(root)` from `simwren/server` into the files for `createHost` or `createRoomHost`. Also serve `/simwren-assets.js` from `simwren/assets`. The function reads every declared file and returns its bytes. Call it once and pass the same result to each host that serves the game. It throws `AssetListError` with `code: "assets"`, `reason`, `nextStep` and `path` for an invalid list or file.
+
+```ts
+import { assetFiles, createRoomHost } from "simwren/server";
+
+createRoomHost(game, { ...files, ...assetFiles(".") }, options);
+```
 
 ### Create a standalone game
 

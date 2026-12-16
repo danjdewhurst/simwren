@@ -37,7 +37,7 @@ npm run --silent check
 ./node_modules/.bin/simwren deploy --port 0 --max-rooms 4 --json
 ```
 
-This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and exactly four game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. If the project has an [`assets.json`](../examples/assets/README.md), the stage also copies that list and each declared file. Only the page, client, declared assets and public SDK assets reach the browser. The stage rejects symbolic links in place of those files. Keep private data out of every image input and out of game logs.
+This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and four required game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. If the project has an [`assets.json`](reference.md#game-assets), the stage also copies that list and each declared file, and no other project file. Only the page, client, declared assets and public SDK assets reach the browser. The stage rejects symbolic links in place of those files. It checks each asset path again and reads the file without a link in the final segment. A hard link is not detected. Keep private data out of every image input and out of game logs.
 
 The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules. Use Node built-ins and the SDK. The image has no bundler, extra project modules, arbitrary dependencies, undeclared data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
 
@@ -193,6 +193,7 @@ Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid
 | `usage` | Game name, port, room limit, HTTPS origin and full image ID |
 | `docker` | Local Unix socket, Docker access and default builder |
 | `build` | Project compiler diagnostics or missing files. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
+| `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file. See [game assets](reference.md#game-assets) |
 | `image` | Local image ID and private host label |
 | `start` | Port conflict, container limits and available resources |
 | `health` | Game initialization, player views, host options, assets, container status, port mapping and health endpoint |

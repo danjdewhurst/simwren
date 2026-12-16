@@ -102,6 +102,20 @@ function parse(data: unknown) {
 }
 
 /**
+ * The CSS Font Loading spec parses the family like CSS, so a strict engine rejects names such as "8bit" or
+ * "Press Start 2P" with a SyntaxError. Chromium keeps the family as written, so a quoted family would keep its
+ * quotes there. Try the plain name first, then the quoted and escaped name after a syntax failure.
+ */
+async function fontFace(family: string, data: ArrayBuffer) {
+  try {
+    return await new FontFace(family, data).load();
+  } catch (error) {
+    if ((error as { name?: unknown } | null)?.name !== "SyntaxError") throw error;
+    return new FontFace(`"${family.replace(/["\\]/g, "\\$&")}"`, data).load();
+  }
+}
+
+/**
  * Fetch the asset list that the Simwren host derives from assets.json. The host serves each declared file at
  * /assets/NAME and nothing else. Load an asset by name with the method for its declared type.
  */
@@ -163,7 +177,24 @@ export async function openAssets(options: { signal?: AbortSignal } = {}): Promis
         `The host returned HTTP ${response.status} for asset "${entry.name}" at ${entry.url}. Restart the host after you change assets.json.`,
       );
     }
-    return response.blob();
+    try {
+      return await response.blob();
+    } catch (cause) {
+      throw new AssetError("load", entry.name, `Cannot read asset "${entry.name}". Check the connection.`, {
+        cause,
+      });
+    }
+  }
+
+  async function readBody(entry: Entry) {
+    const blob = await bytes(entry);
+    try {
+      return await blob.arrayBuffer();
+    } catch (cause) {
+      throw new AssetError("load", entry.name, `Cannot read asset "${entry.name}". Check the connection.`, {
+        cause,
+      });
+    }
   }
 
   async function decode<T>(entry: Entry, what: string, run: () => Promise<T>) {
@@ -193,18 +224,27 @@ export async function openAssets(options: { signal?: AbortSignal } = {}): Promis
     const cached = loaded.get(name);
     if (cached) return cached.promise as Promise<T>;
     const state: Loaded = { promise: Promise.resolve(), released: false };
+    const released = (cause?: unknown) =>
+      new AssetError(
+        "released",
+        name,
+        `Asset "${name}" was released before it loaded. Load it again if you still need it.`,
+        cause === undefined ? undefined : { cause },
+      );
     const promise = (async () => {
-      const { value, dispose } = await open(entry);
-      if (state.released) {
-        dispose?.();
-        throw new AssetError(
-          "released",
-          name,
-          `Asset "${name}" was released before it loaded. Load it again if you still need it.`,
-        );
+      let result: { value: T; dispose?: () => void };
+      try {
+        result = await open(entry);
+      } catch (error) {
+        // A release wins over a failure that arrives after it.
+        throw state.released ? released(error) : error;
       }
-      state.dispose = dispose;
-      return value;
+      if (state.released) {
+        result.dispose?.();
+        throw released();
+      }
+      state.dispose = result.dispose;
+      return result.value;
     })();
     state.promise = promise;
     loaded.set(name, state);
@@ -275,14 +315,28 @@ export async function openAssets(options: { signal?: AbortSignal } = {}): Promis
       }),
     font: name =>
       load(name, "font", async entry => {
-        const data = await (await bytes(entry)).arrayBuffer();
-        const face = await decode(entry, "a font", () => new FontFace(entry.family as string, data).load());
+        const data = await readBody(entry);
+        const family = entry.family as string;
+        let face: FontFace;
+        try {
+          face = await fontFace(family, data);
+        } catch (cause) {
+          const syntax = (cause as { name?: unknown } | null)?.name === "SyntaxError";
+          throw new AssetError(
+            "format",
+            name,
+            syntax
+              ? `The browser rejects font family "${family}" of asset "${name}". Use letters, digits, spaces, underscores or hyphens for family in assets.json.`
+              : `Cannot decode asset "${name}" as a font. Check the file format.`,
+            { cause },
+          );
+        }
         document.fonts.add(face);
         return { value: face, dispose: () => document.fonts.delete(face) };
       }),
     audio: (name, context) =>
       load(name, "audio", async entry => {
-        const data = await (await bytes(entry)).arrayBuffer();
+        const data = await readBody(entry);
         if (!context) offline ??= new OfflineAudioContext(1, 1, 48_000);
         const target = context ?? (offline as OfflineAudioContext);
         return { value: await decode(entry, "audio", () => target.decodeAudioData(data)) };
