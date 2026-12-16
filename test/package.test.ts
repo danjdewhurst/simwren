@@ -10,6 +10,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(manifest.private, true);
+  assert.equal(manifest.license, "MIT");
   const options = { encoding: "utf8", timeout: 30000 } as const;
   const npm = (cwd: string, ...args: string[]) => {
     const cli = process.env.npm_execpath;
@@ -24,7 +25,7 @@ test("a separate game compiles and runs against only the private SDK tarball", t
   const [archive] = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"));
   assert.deepEqual(
     archive.files.map((file: { path: string }) => file.path).sort(),
-    ["README.md", "package.json", ...manifest.files].sort(),
+    ["LICENSE", "README.md", "package.json", ...manifest.files].sort(),
   );
   for (const file of manifest.files) {
     if (file.startsWith("templates/starter/")) {

@@ -98,4 +98,4 @@ Use the benchmark and playtest reports to choose the next investment.
 | Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate an optional MCP adapter over the same SDK |
 | A new brief needs spatial mechanics the 2D API cannot express | Prototype a 3D renderer and physics adapter against the same replay tests |
 
-Keep the release licence, managed hosting and public game submissions as separate decisions. The private alpha requires none of them.
+The [MIT licence](LICENSE) covers Simwren. Managed hosting and public game submissions remain separate decisions.
