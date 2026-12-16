@@ -33,6 +33,9 @@ test("the browser connection closes on invalid envelopes without logging the pri
     { ...frame, state: "secret" },
     { ...frame, tick: -1 },
     { ...frame, ack: "1" },
+    { ...frame, tick: 1.5 },
+    { ...frame, ack: 1.5 },
+    { ...frame, tick: 2 ** 53 },
   ]) {
     const peer = once(server, "connection", { signal: t.signal });
     const received: Snapshot<unknown>[] = [];
@@ -55,7 +58,7 @@ test("the browser connection closes on invalid envelopes without logging the pri
     assert.equal(room.send(1), false);
     assert.deepEqual(received, [frame]);
   }
-  assert.equal(diagnostics.length, 8);
+  assert.equal(diagnostics.length, 11);
   for (const args of diagnostics) {
     assert.deepEqual(args, ["Could not render the room snapshot. Check the host and client versions."]);
   }
