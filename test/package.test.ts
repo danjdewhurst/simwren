@@ -92,6 +92,9 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   changelog("## [Unreleased]\n\n## [0.2.0] - 2026-12-16");
   assert.deepEqual(publishProblems(root, now), []);
   assert.equal(publishProblems(root, new Date("2026-12-17T00:00:00Z")).length, 1);
+  // A checkout with CRLF line ends gives the same result.
+  writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\r\n\r\n## [0.2.0] - 2026-12-16\r\n");
+  assert.deepEqual(publishProblems(root, now), []);
   // The guard finishes quickly and starts no npm process.
   const started = performance.now();
   const child = spawnSync(process.execPath, [resolve("test/prepublish.ts")], {
@@ -103,6 +106,13 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   assert(performance.now() - started < 5000);
   // The real clock decides the result here, so check only that the guard ran and reports by exit status.
   assert(child.status === 0 || /prepublishOnly: Set the date/.test(child.stderr), child.stderr);
+  // Without a build the guard always fails, also through a linked path to the script.
+  rmSync(join(root, "dist"), { recursive: true });
+  const link = join(root, "guard.ts");
+  symlinkSync(resolve("test/prepublish.ts"), link);
+  const failed = spawnSync(process.execPath, [link], { cwd: root, encoding: "utf8", timeout: 5000 });
+  assert.equal(failed.status, 1, failed.stderr);
+  assert.match(failed.stderr, /prepublishOnly: dist\/src\/game\.js is missing/);
 });
 
 test("each relative link in a shipped markdown file names a shipped file and heading", () => {

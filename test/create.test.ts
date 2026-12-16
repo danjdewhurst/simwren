@@ -339,8 +339,9 @@ test("create depends on the npm range only for an SDK that npm installed from a 
   const project = join(root, "game");
   const sdk = join(project, "node_modules", "simwren");
   mkdirSync(sdk, { recursive: true });
-  // Without npm's install record, for example after a global install or another package manager, link the copy.
-  assert.equal(dependency(sdk), `file:${sdk}`);
+  // Without npm's install record, for example after a Yarn Classic install, the copy counts as a registry copy.
+  assert.equal(dependency(sdk), "^0.1.0");
+  assert.equal(dependency(sdk, ""), `file:${sdk}`);
   const record = (resolved: string, directory = project, key = "node_modules/simwren") =>
     writeFileSync(
       join(directory, "node_modules", ".package-lock.json"),
@@ -370,10 +371,23 @@ test("create depends on the npm range only for an SDK that npm installed from a 
   writeFileSync(join(project, "node_modules", ".package-lock.json"), "not json");
   assert.equal(dependency(sdk), `file:${sdk}`);
 
-  // A global install without an npm record links the real path of the global copy.
+  // npm writes no record for a global install, so a global copy counts as a registry copy.
   const global = join(root, "prefix", "lib", "node_modules", "simwren");
   mkdirSync(global, { recursive: true });
-  assert.equal(dependency(global), `file:${global}`);
+  assert.equal(dependency(global), "^0.1.0");
+  // A folder of another name, or a copy deeper in the package folder, is not an installed package.
+  assert.equal(
+    dependency(join(root, "prefix", "lib", "node_modules", "other")),
+    `file:${join(root, "prefix", "lib", "node_modules", "other")}`,
+  );
+  // A record without this package, or an unreadable record, keeps the file: link.
+  const recordedGlobal = join(root, "recorded", "node_modules", "simwren");
+  mkdirSync(recordedGlobal, { recursive: true });
+  writeFileSync(
+    join(root, "recorded", "node_modules", ".package-lock.json"),
+    JSON.stringify({ packages: {} }),
+  );
+  assert.equal(dependency(recordedGlobal), `file:${recordedGlobal}`);
 
   // pnpm and Bun store registry packages in NAME@VERSION folders.
   const pnpm = join(project, "node_modules", ".pnpm", "simwren@0.1.0", "node_modules", "simwren");

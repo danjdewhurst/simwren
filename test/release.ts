@@ -86,8 +86,16 @@ for (const [signal, code] of [
 ] as const) {
   process.once(signal, () => {
     active?.kill("SIGTERM");
-    if (!values.keep) rmSync(root, { recursive: true, force: true });
-    process.stderr.write(`Stopped by ${signal}.${values.keep ? ` Kept ${root}.` : ""}\n`);
+    let kept = values.keep;
+    if (!kept) {
+      try {
+        rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+      } catch {
+        // The stopped child can still write files for a moment.
+        kept = true;
+      }
+    }
+    process.stderr.write(`Stopped by ${signal}.${kept ? ` Kept ${root}.` : ""}\n`);
     process.exit(code);
   });
 }
