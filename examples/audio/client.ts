@@ -87,7 +87,8 @@ function noteText() {
   if (problem?.code === "blocked") return problem.message;
   if (problem) return `Cannot play “${problem.asset}”. The game continues without it.`;
   if (!choice.on) return "Sound is off. Select Sound on to play music and effects.";
-  if (state !== "running") return "Sound is on. Use a game control to start it.";
+  // The Sound on button shows in this state, so the note names it.
+  if (state !== "running") return "Select Sound on to start sound.";
   return audio.muted ? "Sound muted." : `Music: ${audio.playing ?? "none"}.`;
 }
 
@@ -98,10 +99,15 @@ function showSound() {
   if (problem?.code === "blocked" ? running : problem?.asset != null && problem.asset === audio.playing) {
     problem = null;
   }
+  const active = document.activeElement;
+  const inside = active instanceof HTMLElement && panel.contains(active);
   panel.disabled = state === "unavailable";
   const hide = state === "unavailable" || state === "closed" || (choice.on && running && !problem);
-  // A hidden button loses focus to the page. Keep the keyboard user in the sound controls.
-  if (hide && document.activeElement === soundOn) mute.focus();
+  // A hidden or disabled control loses focus to the page. Keep the keyboard user in the sound controls,
+  // or in the game controls when the sound controls are disabled.
+  if (panel.disabled && inside) {
+    [one, two, restart].find(button => !button.disabled && !button.hidden)?.focus();
+  } else if (hide && active === soundOn) mute.focus();
   soundOn.hidden = hide;
   soundOn.textContent = choice.on && running ? "Retry sound" : "Sound on";
   mute.setAttribute("aria-pressed", String(audio.muted));
@@ -126,21 +132,23 @@ let scene: string | null = null;
 let latest: State | undefined;
 
 // Browsers allow sound only after an input event. After the player turns sound on, each button and
-// shortcut asks the browser again. The sliders do not.
-function retrySound() {
-  if (!choice.on) return;
+// shortcut asks the browser again while sound does not run. The sliders do not. An unlock also loads a
+// failed clip again, so only Sound on and Retry sound do that while sound runs.
+function wakeSound() {
+  if (!choice.on || audio.status === "running") return;
   problem = null;
   void audio.unlock();
 }
 soundOn.onclick = () => {
   choice.on = true;
   save();
-  retrySound();
+  problem = null;
+  void audio.unlock();
   void audio.music(scene);
   showSound();
 };
 mute.onclick = () => {
-  retrySound();
+  wakeSound();
   audio.mute(!audio.muted);
   save();
 };
@@ -189,7 +197,7 @@ const room = connect<State, Move>(
 );
 
 function send(take: Move["take"]) {
-  retrySound();
+  wakeSound();
   if (latest) room.send({ match: latest.match, step: latest.step, take });
 }
 one.onclick = () => send(1);

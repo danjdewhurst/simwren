@@ -137,6 +137,9 @@ function instrument(policy: Policy) {
     resumes,
     context: contexts[0]?.state ?? null,
   });
+  // Close the page's context like the browser or another script would.
+  (window as unknown as { closeAudio: () => Promise<void> }).closeAudio = () =>
+    (contexts[0] as AudioContext).close();
 }
 
 const sound = (page: Page) => page.evaluate(() => (window as unknown as { sound: () => Sound }).sound());
@@ -272,6 +275,10 @@ export async function checkAudio(browser: Browser, url: string) {
   const second = await open(browser, url, errors);
   const note = first.locator("#sound-note");
   const mute = first.getByRole("button", { name: "Mute" });
+  let themeLoads = 0;
+  first.on("request", request => {
+    if (new URL(request.url()).pathname === "/assets/theme") themeLoads++;
+  });
   try {
     await first.getByText("Player 1 · Your turn").waitFor();
     await second.getByText("Player 2 · Rival’s turn").waitFor();
@@ -310,6 +317,16 @@ export async function checkAudio(browser: Browser, url: string) {
     await note.getByText("Cannot play “theme”. The game continues without it.").waitFor();
     await first.getByRole("button", { name: "Retry sound" }).waitFor();
     assert.equal((await sound(first)).context, "running");
+
+    // When Web Audio stops, focus leaves the disabled sound controls for the first enabled game button.
+    await second.locator("#sound-on").focus();
+    await second.evaluate(() => (window as unknown as { closeAudio: () => Promise<void> }).closeAudio());
+    await second
+      .locator("#sound-note")
+      .getByText("Sound is unavailable. The game continues without it.")
+      .waitFor();
+    assert.equal(await second.locator("#sound").evaluate(panel => panel.matches(":disabled")), true);
+    assert.equal(await focused(second), "one");
     await tap(second, "#two");
     await first.getByText("6 lights left").waitFor();
     // The rival's move plays the chime at the default effect volume of 80%.
@@ -318,10 +335,23 @@ export async function checkAudio(browser: Browser, url: string) {
     assert.deepEqual(state.started.at(-1), chime);
     assert.deepEqual((await sound(second)).started, []);
 
+    // Moves while sound runs never load the failed theme again. Only Retry sound does.
+    await first.locator("#one").click();
+    await second.getByText("5 lights left").waitFor();
+    await tap(second, "#one");
+    await first.getByText("4 lights left").waitFor();
+    await first.keyboard.press("1");
+    await second.getByText("3 lights left").waitFor();
+    await tap(second, "#one");
+    await first.getByText("2 lights left").waitFor();
+    assert.equal(themeLoads, 1);
+    await note.getByText("Cannot play “theme”. The game continues without it.").waitFor();
+
     // The retry loads the clip again and starts the theme at the default music volume of 50%.
     await first.unroute("**/assets/theme");
     await first.getByRole("button", { name: "Retry sound" }).click();
     await note.getByText("Music: theme.").waitFor();
+    assert.equal(themeLoads, 2);
     assert.equal(await first.locator("#sound-on").isHidden(), true);
     assert.equal(await focused(first), "mute");
     state = await until(first, state => state.playing.length === 1, "theme after retry");
@@ -338,7 +368,7 @@ export async function checkAudio(browser: Browser, url: string) {
     // Gain changes ramp over a few milliseconds. Let the effects gain reach 40% before the move.
     await first.waitForFunction(() => (window as unknown as { gains: () => number[] }).gains().includes(0.4));
     await first.locator("#one").click();
-    await first.getByText("5 lights left").waitFor();
+    await first.getByText("1 light left").waitFor();
     state = await until(first, state => state.started.at(-1)?.gain === 0.4, "chime at the new volume");
     assert.deepEqual(state.started.at(-1), { ...chime, gain: 0.4 });
     assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.2, out: true }]);
@@ -361,11 +391,8 @@ export async function checkAudio(browser: Browser, url: string) {
     assert.equal(state.started.filter(start => start.loop).length, 1);
 
     // Play to the end. The finale replaces the theme, and a new match brings the theme back.
-    for (let lights = 5; lights > 0; lights--) {
-      if (lights % 2) await tap(second, "#one");
-      else await first.locator("#one").click();
-      await first.getByText(lights === 2 ? "1 light left" : `${lights - 1} lights left`).waitFor();
-    }
+    await tap(second, "#one");
+    await first.getByText("0 lights left").waitFor();
     await first.getByText("Player 1 · Your rival won.").waitFor();
     state = await until(first, state => state.playing[0]?.duration === 1500, "finale after the win");
     assert.deepEqual(state.playing, [{ duration: 1500, gain: 0.2, out: true }]);
@@ -397,7 +424,10 @@ export async function checkAudio(browser: Browser, url: string) {
 
     // The next visit keeps the choice and both volumes. Sound waits for a game control.
     await first.reload();
-    await note.getByText("Sound is on. Use a game control to start it.").waitFor();
+    // The note names the button that the page shows.
+    await note.getByText("Select Sound on to start sound.").waitFor();
+    assert.equal(await first.locator("#sound-on").textContent(), "Sound on");
+    assert.equal(await first.locator("#sound-on").isVisible(), true);
     assert.deepEqual(
       [await first.locator("#music").inputValue(), await first.locator("#effects").inputValue()],
       ["20", "40"],
