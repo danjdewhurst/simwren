@@ -17,31 +17,60 @@ import { fileURLToPath } from "node:url";
 import type { Command } from "./cli.ts";
 
 /**
- * Choose the starter's SDK dependency. A checkout, local directory or tarball install keeps a file: link to
- * this SDK. An SDK that npm or npx installed from a registry gives the compatible npm range instead.
+ * Choose the starter's SDK dependency for the SDK copy at the real path `sdk`. A registry install gives the
+ * compatible npm range. A git install gives its git spec. Any other copy, such as a checkout, a local directory,
+ * a tarball or a global install that npm did not record, gives a file: link to that copy. A copy inside the npx
+ * cache that did not come from a registry or git fails, because npm can remove that cache at any time.
  */
-export function sdkDependency(sdk: string, version: string) {
+export function sdkDependency(
+  sdk: string,
+  version: string,
+): { ok: true; dependency: string } | { ok: false; reason: string; nextStep: string } {
+  const name = "simwren";
   const parts = sdk.split(sep);
+  const range = typeof version === "string" && version !== "" ? `^${version}` : undefined;
   const first = parts.indexOf("node_modules");
-  const local = `file:${sdk}`;
-  if (first < 1 || typeof version !== "string" || version === "") return local;
   // npm records each installed package's source in the hidden lockfile of the top-level node_modules.
   let resolved: unknown;
-  try {
-    const lock = JSON.parse(
-      readFileSync(join(parts.slice(0, first + 1).join(sep), ".package-lock.json"), "utf8"),
-    );
-    resolved = lock?.packages?.[parts.slice(first).join("/")]?.resolved;
-  } catch {
-    // Another package manager or an older npm wrote this installation. Assume a registry install.
+  if (first >= 1) {
+    try {
+      const lock = JSON.parse(
+        readFileSync(join(parts.slice(0, first + 1).join(sep), ".package-lock.json"), "utf8"),
+      );
+      resolved = lock?.packages?.[parts.slice(first).join("/")]?.resolved;
+    } catch {
+      // Another package manager, an older npm or a global install wrote this installation.
+    }
   }
-  return typeof resolved === "string" && resolved.startsWith("file:") ? local : `^${version}`;
+  if (typeof resolved === "string") {
+    const url = /^https?:\/\//.test(resolved) ? URL.parse(resolved) : null;
+    if (url) {
+      // A registry serves NAME/-/NAME-VERSION.tgz. Any other URL is a remote tarball that npm can fetch again.
+      const registry = range && url.pathname.endsWith(`/${name}/-/${name}-${version}.tgz`);
+      return { ok: true, dependency: registry ? range : resolved };
+    }
+    if (/^git(\+[a-z]+)?:/.test(resolved)) return { ok: true, dependency: resolved };
+  } else if (range) {
+    // pnpm and Bun keep registry packages in NAME@VERSION folders of a hidden store and write no npm record.
+    const store = Math.max(parts.lastIndexOf(".pnpm"), parts.lastIndexOf(".bun"));
+    const folder = store >= 0 ? parts[store + 1] : undefined;
+    if (folder === `${name}@${version}` || folder?.startsWith(`${name}@${version}_`))
+      return { ok: true, dependency: range };
+  }
+  if (parts.includes("_npx")) {
+    return {
+      ok: false,
+      reason: "This SDK runs from a temporary npx copy of a local archive or directory.",
+      nextStep: `Install it in a project with npm install PATH, then run ./node_modules/.bin/${name} create.`,
+    };
+  }
+  return { ok: true, dependency: `file:${sdk}` };
 }
 
 export const createCommand: Command = {
   name: "create",
   argument: "a new project directory",
-  help: "create DIRECTORY [--layout responsive] [--json]\n    Write the minimal starter or choose a responsive canvas and touch controls. Then run npm install in the new directory. An SDK from npm adds its version range. A checkout or local archive adds a file: link to that SDK.",
+  help: "create DIRECTORY [--layout responsive] [--json]\n    Write the minimal starter or choose a responsive canvas and touch controls. Then run npm install in the new directory. An SDK from the npm registry adds its version range and a git install adds its git spec. Any other SDK copy, such as a checkout or a local archive, adds a file: link to the copy you ran.",
   options: ["layout"],
   run({ argument, options }) {
     const layout = options.get("layout");
@@ -64,6 +93,10 @@ export const createCommand: Command = {
         nextStep: "Run npm run build in the SDK checkout and retry.",
       };
     }
+    const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
+    const dependency = sdkDependency(realpathSync.native(sdk), version);
+    if (!dependency.ok)
+      return { ok: false, code: "create", reason: dependency.reason, nextStep: dependency.nextStep };
     try {
       mkdirSync(argument, { mode: 0o700 });
     } catch {
@@ -112,8 +145,7 @@ export const createCommand: Command = {
       }
 
       const manifest = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
-      const { version } = JSON.parse(readFileSync(join(sdk, "package.json"), "utf8"));
-      manifest.dependencies = { simwren: sdkDependency(realpathSync.native(sdk), version) };
+      manifest.dependencies = { simwren: dependency.dependency };
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
       write(".gitignore", "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n");
       for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
