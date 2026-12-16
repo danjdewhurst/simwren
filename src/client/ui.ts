@@ -70,7 +70,8 @@ interface ControlInput {
   /**
    * Receives true when a pointer, key or gamepad button starts to hold the control and false when
    * the last one stops. Focus loss, a hidden page and unbind end every hold. Removal of a gamepad
-   * ends the holds of that gamepad.
+   * ends the holds of that gamepad. A hold toggled by a click without a pointer or key ends at the
+   * next press or gamepad poll after its control becomes unavailable.
    */
   hold?: (held: boolean) => void;
 }
@@ -118,31 +119,40 @@ function deepFocus(doc: Document) {
   return element;
 }
 
-function hasMatch(root: Document | ShadowRoot, selector: string): boolean {
-  if (root.querySelector(selector)) return true;
-  for (const element of root.querySelectorAll("*")) {
-    if (element.shadowRoot && hasMatch(element.shadowRoot, selector)) return true;
+// Collect up to `limit` matches, crossing open shadow roots.
+function findMatches(root: Document | ShadowRoot, selector: string, limit: number, found: Element[] = []) {
+  for (const element of root.querySelectorAll(selector)) {
+    if (found.push(element) >= limit) return found;
   }
-  return false;
+  for (const element of root.querySelectorAll("*")) {
+    if (found.length >= limit) break;
+    if (element.shadowRoot) findMatches(element.shadowRoot, selector, limit, found);
+  }
+  return found;
 }
 
 /**
  * While a modal dialog is open, accept only a control in the top modal. The browser keeps focus
- * inside the top modal, so the focused dialog identifies it. If focus is outside every modal, an
- * open modal blocks every control. Without `:modal` support, an open dialog limits presses only
+ * inside the top modal, so the focused dialog identifies it. If focus is outside every modal and
+ * one modal is open, that modal accepts its own controls. Two or more open modals block every
+ * control until focus returns to one. Without `:modal` support, an open dialog limits presses only
  * while focus is inside it.
  */
 function modalAllows(view: View, button: HTMLButtonElement, focus: Element | null) {
   const modal = modalSelector(view);
   const dialog = closestComposed(focus, modal);
   if (dialog) return closestComposed(button, modal) === dialog;
-  return modal !== "dialog:modal" || !hasMatch(view.document, modal);
+  if (modal !== "dialog:modal") return true;
+  const open = findMatches(view.document, modal, 2);
+  return !open.length || (open.length === 1 && closestComposed(button, modal) === open[0]);
 }
 
 interface PadClient {
   buttons: ReadonlyMap<number, HTMLButtonElement>;
   signal: AbortSignal;
   available(button: HTMLButtonElement): boolean;
+  /** Runs once per poll, so the binding can end holds of controls that became unavailable. */
+  sweep(): void;
   press(source: string, button: HTMLButtonElement): void;
   release(source: string): void;
 }
@@ -192,6 +202,7 @@ function padPoller(view: View) {
       });
     }
     for (const source of [...down]) if (!seen.has(source)) lift(source);
+    for (const client of [...clients]) if (!client.signal.aborted) client.sweep();
     return devices.some(pad => pad?.connected);
   }
   function lift(source: string) {
@@ -319,7 +330,16 @@ export function bindControls(actions: readonly Control[]) {
   for (const { button, hold } of actions as readonly ControlInput[]) if (hold) holds.set(button, hold);
   const held = new Map<string, HTMLButtonElement>();
   const holding = (button: HTMLButtonElement) => [...held.values()].includes(button);
+  // Assistive technology cannot click a disabled, removed or hidden control to end its toggled hold.
+  function sweep() {
+    for (const [source, button] of [...held]) {
+      if (source.startsWith("assist:") && !(reachable(button) && !!view && visible(view, button))) {
+        release(source);
+      }
+    }
+  }
   function press(source: string, button: HTMLButtonElement) {
+    sweep();
     const hold = holds.get(button);
     if (signal.aborted || !hold || held.has(source)) return;
     const first = !holding(button);
@@ -355,6 +375,7 @@ export function bindControls(actions: readonly Control[]) {
     }
   }
   const pressKey = (event: KeyboardEvent) => "key:" + (event.code || event.key);
+  const focusKey = (event: KeyboardEvent) => "key:focus:" + (event.code || event.key);
   (actions as readonly ControlInput[]).forEach(({ button, run }, index) => {
     button.addEventListener(
       "click",
@@ -382,28 +403,25 @@ export function bindControls(actions: readonly Control[]) {
     );
     if (run) return;
     // A hold-only control has no click action, so Enter and Space hold it while it has focus.
-    const activation = (event: KeyboardEvent) =>
-      (event.key === "Enter" || event.key === " ") &&
-      !event.isComposing &&
-      !event.altKey &&
-      !event.ctrlKey &&
-      !event.metaKey;
+    const activation = (event: KeyboardEvent) => event.key === "Enter" || event.key === " ";
     button.addEventListener(
       "keydown",
       event => {
         if (!activation(event)) return;
+        // Block native activation with every modifier, so its click cannot toggle an assistive hold.
         event.preventDefault();
-        if (!event.repeat && enabled(button)) press("key:focus:" + (event.code || event.key), button);
+        if (event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (enabled(button)) press(focusKey(event), button);
       },
       options,
     );
     button.addEventListener(
       "keyup",
       event => {
-        if (!activation(event)) return;
         // Space activates a button on release. The hold already ended, so skip that click.
-        event.preventDefault();
-        release("key:focus:" + (event.code || event.key));
+        if (activation(event)) event.preventDefault();
+        // A modifier pressed during the hold must not keep it.
+        release(focusKey(event));
       },
       options,
     );
@@ -426,9 +444,11 @@ export function bindControls(actions: readonly Control[]) {
   }
   // A context menu takes the pointer. A long touch can open one without a pointerup.
   doc?.addEventListener("contextmenu", () => releaseAll("pointer:"), capture);
+  doc?.addEventListener("pointerdown", sweep, capture);
   doc?.addEventListener(
     "keydown",
     event => {
+      sweep();
       // macOS sends no keyup for a key that is down while Command is pressed or released.
       if (event.key === "Meta") releaseAll("key:");
       if (
@@ -461,6 +481,8 @@ export function bindControls(actions: readonly Control[]) {
     event => {
       if (event.key === "Meta") releaseAll("key:");
       release(pressKey(event));
+      // A hold callback can disable or hide the focused control. Its keyup then reaches the body.
+      release(focusKey(event));
     },
     options,
   );
@@ -481,6 +503,7 @@ export function bindControls(actions: readonly Control[]) {
       buttons: padButtons,
       signal,
       available: button => available(button, deepFocus(doc)),
+      sweep,
       press: activate,
       release,
     });
