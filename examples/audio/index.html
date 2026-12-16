@@ -18,18 +18,21 @@
     button:disabled { background: #393756; color: #cecbe1; cursor: default; }
     button:focus-visible, input:focus-visible { outline: 3px solid white; outline-offset: 3px; }
     #sound { display: grid; gap: .75rem; justify-items: center; max-width: 22rem; margin: 2.5rem auto 0;
-      padding: 1rem; border: 1px solid #393756; border-radius: .75rem; }
-    #sound-note { margin: 0; color: #c9bfea; min-height: 1.5em; }
+      padding: 1rem; border: 1px solid #5c5a80; border-radius: .75rem; min-width: 0; }
+    #sound legend { padding: 0 .5rem; font-weight: bold; }
+    #sound p { margin: 0; }
+    #sound-note { color: #c9bfea; min-height: 1.5em; }
     #sound .row { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
-    #sound button { padding: .6rem 1rem; }
-    #sound button.quiet { background: #2a2848; color: #fcf6e8; }
+    #sound button { min-height: 2.75rem; padding: .5rem 1rem; }
+    #sound button.quiet { background: #2a2848; color: #fcf6e8; border: 2px solid #c9bfea; }
     #sound button[aria-pressed="true"] { background: #fcf6e8; color: #181528; }
-    label { display: grid; grid-template-columns: 4.5rem 1fr 3rem; gap: .5rem; align-items: center;
-      width: 100%; text-align: left; }
-    input[type="range"] { width: 100%; min-height: 2.75rem; accent-color: #ffda76; }
-    output { text-align: right; font-variant-numeric: tabular-nums; }
+    kbd { font: inherit; font-weight: bold; }
+    .slider { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .75rem; width: 100%; }
+    .slider label { flex: 0 0 4.5rem; text-align: left; }
+    .slider input { flex: 1 1 8rem; min-width: 0; min-height: 2.75rem; margin: 0; accent-color: #ffda76; }
+    .slider output { flex: 0 0 auto; min-width: 3rem; text-align: right; font-variant-numeric: tabular-nums; }
   </style>
-  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js","simwren/ui":"/simwren-ui.js","simwren/assets":"/simwren-assets.js","simwren/audio":"/simwren-audio.js"}}</script>
+  <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js","simwren/ui":"/simwren-ui.js","simwren/level":"/simwren-level.js","simwren/assets":"/simwren-assets.js","simwren/audio":"/simwren-audio.js"}}</script>
   <script type="module" src="/client.js"></script>
 </head>
 <body>
@@ -42,15 +45,25 @@
     <button id="one" disabled>Take 1</button>
     <button id="two" disabled>Take 2</button>
     <button id="restart" hidden>Play again</button>
-    <section id="sound" aria-label="Sound">
+    <fieldset id="sound">
+      <legend>Sound</legend>
       <p id="sound-note" aria-live="polite">Sound is off.</p>
       <div class="row">
         <button id="sound-on">Sound on</button>
-        <button id="mute" class="quiet" aria-pressed="false">Mute</button>
+        <button id="mute" class="quiet" aria-pressed="false" aria-keyshortcuts="m">Mute</button>
       </div>
-      <label>Music <input id="music" type="range" min="0" max="100" step="5" value="50"> <output id="music-level" for="music">50%</output></label>
-      <label>Effects <input id="effects" type="range" min="0" max="100" step="5" value="80"> <output id="effects-level" for="effects">80%</output></label>
-    </section>
+      <p>Press <kbd>M</kbd> to mute or unmute.</p>
+      <div class="slider">
+        <label for="music">Music</label>
+        <input id="music" type="range" min="0" max="100" step="5" value="50">
+        <output id="music-level" for="music" aria-hidden="true">50%</output>
+      </div>
+      <div class="slider">
+        <label for="effects">Effects</label>
+        <input id="effects" type="range" min="0" max="100" step="5" value="80">
+        <output id="effects-level" for="effects" aria-hidden="true">80%</output>
+      </div>
+    </fieldset>
   </main>
 </body>
 </html>
