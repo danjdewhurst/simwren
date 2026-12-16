@@ -183,7 +183,6 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "docs/deploy.md",
     "docs/physics.md",
     "docs/prediction.md",
-    "docs/dev.md",
     "docs/release.md",
     "CHANGELOG.md",
     "SECURITY.md",
