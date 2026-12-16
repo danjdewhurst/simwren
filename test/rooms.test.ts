@@ -491,3 +491,59 @@ test("a pending resume cannot extend the original seat expiry", bounded, async t
   assert.equal(await peer(url, { type: "resume", token: pending.token }).closed, 4003);
   assert.deepEqual(host.rooms.list(), []);
 });
+
+test("an unconfirmed arrival cannot retire an invite, start play or hold a room", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 1 });
+  const url = await serve(t, host);
+  async function loseOffer(request: object) {
+    const socket = new WebSocket(url);
+    await once(socket, "open");
+    const reply = once(socket, "message");
+    socket.send(JSON.stringify(request));
+    const [data] = await reply;
+    const seat = JSON.parse(data.toString());
+    assert.equal(seat.type, "seat");
+    const ended = once(socket, "close");
+    socket.close();
+    await ended;
+    assert.equal(await peer(url, { type: "resume", token: seat.token }).closed, 4003);
+  }
+  await loseOffer({ type: "create" });
+  assert.deepEqual(host.rooms.list(), []);
+  const a = peer(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  await loseOffer({ type: "join", invite });
+  assert.equal(a.frame.phase, "waiting");
+  assert.equal(a.frame.tick, 0);
+  await peer(url, { type: "join", invite }).until(f => f.phase === "playing");
+});
+
+test("a late admission can retry the reserved seat", { timeout: 10000 }, async t => {
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  const late = new WebSocket(url);
+  assert.equal((await once(late, "close"))[0], 4000);
+  const resumed = peer(url, { type: "resume", token: a.seat.token });
+  await resumed.until(f => f.phase === "playing");
+  assert.equal(resumed.frame.roomId, b.frame.roomId);
+});
+
+test("denied sockets cannot occupy the admission budget", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 1, allowRequest: req => !req.headers["x-deny"] });
+  const url = await serve(t, host);
+  const denied = Array.from(
+    { length: 20 },
+    () => new WebSocket(url, { headers: { "x-deny": "yes" }, autoPong: false }),
+  );
+  for (const socket of denied) socket.on("open", () => socket.pause());
+  t.after(() => {
+    for (const socket of denied) socket.terminate();
+  });
+  await Promise.all(denied.map(socket => once(socket, "open")));
+  await pair(url);
+});

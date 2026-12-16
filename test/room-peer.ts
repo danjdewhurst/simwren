@@ -21,7 +21,7 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
     const frame: Seat | RoomSnapshot<View> = JSON.parse(bytes.toString());
     if (frame.type === "seat") {
       seat = frame;
-      if (request.type === "resume") socket.send(JSON.stringify({ type: "ready" }));
+      socket.send(JSON.stringify({ type: "ready" }));
     } else latest = frame;
     changes.dispatchEvent(new Event("change"));
   });

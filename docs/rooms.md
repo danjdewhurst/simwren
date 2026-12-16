@@ -104,7 +104,7 @@ const client = connectRoom<View, Move>({ type: "create" }, {
 });
 ```
 
-Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms a resume after the callback returns. Send a move with `client.send(move)`. A true result means the client sent the frame. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone and returns false before the first snapshot, without a live connection or after a prior leave.
+Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms every seat after the callback returns. It serializes asynchronous draws, keeps only the latest pending snapshot and waits for an active draw before it calls `closed`. Send a move with `client.send(move)`. A true result means the client sent the frame. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone and returns false before the first snapshot, without a live connection or after a prior leave.
 
 ### Wire messages
 
@@ -119,17 +119,19 @@ type Admission =
 
 The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only while slots remain unclaimed. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
-For `resume` only, store the replacement from `seat` and send the exact text JSON message `{"type":"ready"}` within five seconds and before the original reservation expires. The host waits for this confirmation before it sends any game state or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
+For every admission, store the token from `seat` and send the exact text JSON message `{"type":"ready"}` within five seconds. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. If the creator never confirms, the host removes the room. The host waits for this confirmation before it sends any game state or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
 
-If the connection breaks before confirmation, retry with the latest token you received. The host keeps at most the presented token and its replacement. The next attempt retires any unpresented alternative. Neither an incomplete exchange nor a failed attempt extends the original deadline. New admissions by `create` or `join` go directly from `seat` to the first snapshot.
+If a resume breaks before confirmation, retry with the latest token you received. The host keeps at most the presented token and its replacement. The next attempt retires any unpresented alternative. Neither an incomplete exchange nor a failed attempt extends the original deadline. If a new seat never reached confirmation, repeat the original create or join request.
 
 Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch` and `tick`. The phase is `waiting`, `playing` or `paused`. During a wait or pause, optional `expiresInMs` reports the time from transmission to the earliest room deadline. The countdown is approximate. The server owns the deadline. Tick 0 precedes the first step. A tick counts one simulation step even if the game resets an internal counter. Each roster change advances the epoch and clears pending inputs.
+
+After 15 seconds without an update, the browser sends `{"type":"ping"}`. The host answers with `{"type":"pong"}`. If no reply or snapshot arrives within ten more seconds, the client reports a disconnect even if the socket still appears open. This check also covers a paused or waiting room.
 
 Send `{ type: "input", epoch, sequence, input }` during play. Use the current epoch and a strictly increasing positive safe integer sequence per connection. The client SDK supplies both. The server rejects duplicate and out-of-order inputs. Game-specific turn or round checks still belong in `legal`. Send `{ type: "leave" }` to end the match.
 
 | Close code | Client reason | Meaning |
 | --- | --- | --- |
-| 4000 | `disconnected` | Confirmation timed out while the seat was reserved |
+| 4000 | `disconnected` | Admission or confirmation timed out |
 | 4001 | `unavailable` | Invite unknown, retired or full |
 | 4003 | `expired` | Room or reservation expired, or token invalid |
 | 4004 | `ended` | Player or host ended the match |

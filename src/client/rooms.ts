@@ -6,7 +6,7 @@ export type RoomClose =
   "unavailable" | "expired" | "ended" | "occupied" | "busy" | "draining" | "invalid" | "disconnected";
 
 export interface RoomEvents<View> {
-  /** Save the token synchronously. On resume the SDK confirms receipt after this callback returns. */
+  /** Save the token synchronously. The SDK confirms receipt after this callback returns. */
   seat: (seat: Seat) => void;
   draw: (frame: RoomSnapshot<View>) => void | Promise<void>;
   closed: (reason: RoomClose) => void;
@@ -107,11 +107,58 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   let slots: number | undefined;
   let sequence = 0;
   let leaving = false;
-  let invalid = false;
-  const timeout = setTimeout(() => socket.close(), 10_000);
-  socket.onopen = () => socket.send(JSON.stringify(request));
-  socket.onmessage = async event => {
-    if (socket.readyState !== WebSocket.OPEN || leaving) return;
+  let ended: RoomClose | undefined;
+  let drawing = false;
+  let next: RoomSnapshot<View> | undefined;
+  let timeout = setTimeout(disconnect, 10_000);
+
+  function finish(why: RoomClose) {
+    if (ended) return;
+    ended = why;
+    clearTimeout(timeout);
+    playing = false;
+    next = undefined;
+    if (!drawing) events.closed(why);
+  }
+  function disconnect() {
+    socket.close();
+    // A silent network failure can also swallow the close handshake.
+    finish("disconnected");
+  }
+  function invalid() {
+    socket.close(4002, "Invalid room snapshot");
+    finish("invalid");
+  }
+  function live() {
+    clearTimeout(timeout);
+    timeout = setTimeout(() => {
+      if (socket.readyState !== WebSocket.OPEN || leaving) return disconnect();
+      send({ type: "ping" });
+      timeout = setTimeout(disconnect, 10_000);
+    }, 15_000);
+  }
+  // Snapshots are complete. Keep only the latest while a slow renderer finishes.
+  async function render() {
+    if (drawing) return;
+    drawing = true;
+    try {
+      while (next && !ended) {
+        const frame = next;
+        next = undefined;
+        await events.draw(frame);
+      }
+    } catch {
+      invalid();
+    } finally {
+      drawing = false;
+      if (ended) events.closed(ended);
+    }
+  }
+  socket.onopen = () => {
+    if (!ended) socket.send(JSON.stringify(request));
+  };
+  socket.onmessage = event => {
+    if (ended || socket.readyState !== WebSocket.OPEN || leaving) return;
     try {
       const frame: unknown = JSON.parse(event.data);
       if (!isObject(frame)) throw new Error();
@@ -119,28 +166,24 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         if (!isSeat(frame)) throw new Error();
         seat = frame;
         events.seat({ ...frame });
-        if (request.type === "resume" && socket.readyState === WebSocket.OPEN) {
-          send({ type: "ready" });
-        }
+        if (socket.readyState === WebSocket.OPEN) send({ type: "ready" });
         return;
       }
+      if (tick >= 0 && frame.type === "pong" && Object.keys(frame).length === 1) return live();
       if (!isFrame(frame, seat, epoch, tick, slots)) throw new Error();
-      clearTimeout(timeout);
+      live();
       slots = frame.connected.length;
       epoch = frame.epoch;
       tick = frame.tick;
       playing = frame.phase === "playing";
       // Only the paired game knows the type of its projection.
-      await events.draw(frame as RoomSnapshot<View>);
+      next = frame as RoomSnapshot<View>;
+      void render();
     } catch {
-      invalid = true;
-      socket.close(4002, "Invalid room snapshot");
+      invalid();
     }
   };
-  socket.onclose = event => {
-    clearTimeout(timeout);
-    events.closed(invalid ? "invalid" : reason(event.code));
-  };
+  socket.onclose = event => finish(reason(event.code));
   function send(message: RoomCommand<Input>) {
     socket.send(JSON.stringify(message));
     return true;
@@ -151,9 +194,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       return send({ type: "input", epoch, sequence: ++sequence, input });
     },
     /** Reserve the seat for a later resume. */
-    close() {
-      socket.close();
-    },
+    close: disconnect,
     /** End the match for every player, including any reserved seats. */
     leave() {
       if (tick < 0 || leaving || socket.readyState !== WebSocket.OPEN) return false;

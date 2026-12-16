@@ -197,7 +197,11 @@ function mount() {
     invite,
     detail,
     countdown,
-    stopClock,
+    dispose() {
+      stopClock();
+      dialog.close();
+      root.remove();
+    },
   };
 }
 
@@ -354,26 +358,41 @@ export function connect<View, Input>(
     });
     current = client;
   }
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
   function close() {
+    if (stopped) return;
     stopped = true;
-    ui.stopClock();
+    listeners.abort();
+    ui.dispose();
     clearTimeout(retry);
     current?.close();
   }
   // An offline OS can leave the old socket looking open. Stop local input
   // immediately and ignore a late close from that socket after recovery.
-  addEventListener("offline", () => {
-    if (stopped || !token) return;
-    current?.close();
-    recover("disconnected");
-  });
-  addEventListener("online", () => {
-    if (!stopped && token && !current) start({ type: "resume", token });
-  });
-  addEventListener("pagehide", close);
-  addEventListener("pageshow", event => {
-    if (event.persisted) location.reload();
-  });
+  addEventListener(
+    "offline",
+    () => {
+      if (stopped || !token) return;
+      current?.close();
+    },
+    options,
+  );
+  addEventListener(
+    "online",
+    () => {
+      if (!stopped && token && !current) start({ type: "resume", token });
+    },
+    options,
+  );
+  addEventListener(
+    "pagehide",
+    event => {
+      if (event.persisted) addEventListener("pageshow", () => location.reload(), { once: true });
+      close();
+    },
+    options,
+  );
   try {
     token = sessionStorage.getItem(key) ?? undefined;
   } catch {
