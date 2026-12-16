@@ -84,6 +84,8 @@
     "dist/src/cli/create.d.ts",
     "dist/src/cli/project.js",
     "dist/src/cli/project.d.ts",
+    "dist/src/dev.js",
+    "dist/src/dev.d.ts",
     "templates/starter/README.md",
     "templates/starter/client.ts",
     "templates/starter/game.ts",

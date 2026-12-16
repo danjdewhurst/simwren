@@ -7,6 +7,8 @@
   },
   "scripts": {
     "build": "tsc",
+    "dev": "simwren dev",
+    "check": "simwren check --json",
     "playtest": "simwren playtest --json"
   },
   "devDependencies": {

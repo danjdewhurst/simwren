@@ -96,7 +96,7 @@ function writeTrace(file: string, trace: Trace) {
   }
 }
 
-function gameFailure(error: unknown, local: boolean) {
+export function gameFailure(error: unknown, local: boolean) {
   const reason = error instanceof TraceValidationError ? error.message : "Cannot load or run the game.";
   return failure(
     "game",

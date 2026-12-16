@@ -117,6 +117,7 @@ test("a fresh starter builds, runs, records, replays and creates another game of
     ticks: 7,
     report: { winner: 0 },
   });
+  assert.deepEqual(run("check"), run("playtest"));
   assert.equal(run("replay", "match.json").ticks, 7);
   assert.deepEqual(run("inspect", "match.json", "--tick", "1"), {
     ok: true,
