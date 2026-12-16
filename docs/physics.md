@@ -50,7 +50,7 @@ Each body and each solid is a rectangle aligned to the axes. Two boxes **overlap
 `stepBodies(bodies, { gravity, solids })` runs these stages in order.
 
 1. Gravity adds to each `vy`.
-2. All bodies move along x. A solid ahead stops a body at its edge, and the body loses its velocity on that axis. Speed has no effect on this check, so a fast body cannot pass through a solid.
+2. All bodies move along x. A solid ahead limits the move of a body to the edge of the solid. Speed has no effect on this check, so a fast body cannot pass through a solid. A body that ends at the solid loses its velocity on that axis. A body that another body stops before the solid keeps its velocity for the contact rules below.
 3. Bodies that now overlap, but did not overlap before the step, separate along x. Only bodies that overlap on y can meet in this stage.
 4. All bodies move along y, and the step repeats stages 2 and 3 for y. So a body that meets another body diagonally collides along y, as it would with a solid.
 
@@ -58,7 +58,7 @@ Bodies separate by these rules on the current axis.
 
 - A body that touches a solid on the far side, directly or through a row of touching bodies, is **held**. A held body keeps its place, and the other body moves back the full overlap.
 - Otherwise both bodies move back by half the overlap. If the overlap has an odd number of grid steps, the body on the far side moves the extra step.
-- A row or stack of touching bodies moves together, whatever its length. The step finds one layout that pushes bodies forward along the axis and one that pushes them back. Each body takes the mean of its two positions, rounded up to the grid. Both layouts and their mean meet every contact, so no new overlap remains after the step.
+- A row or stack of touching bodies moves together, whatever its length. The step finds one layout that pushes bodies forward along the axis and one that pushes them back. Each body takes the mean of its two positions, rounded up to the grid. Then each body with free space toward the end of its move moves into that space, up to the end of its move or the next body. Each of these layouts meets every contact, so no new overlap remains after the step. A body that does not finish its move touches a body or a solid on that side.
 
 Bodies **press** together when they share an edge after the step and either of them did not reach the end of its move on that axis. Their velocities change on that axis by these rules.
 
@@ -79,15 +79,16 @@ A body that starts inside a solid can leave it. That solid does not stop it, but
 
 ## Order of simultaneous contacts
 
-Each axis resolves all contacts at once from the same positions and velocities. The two layouts follow the contacts from one body to the next, and the velocity rules take a minimum or a maximum per side. These results do not depend on the order of `bodies` or `solids`, and exact sums combine them. Lists in the result follow index order, so they show the same contacts under the new indices.
+Each axis resolves all contacts at once from the same positions and velocities. The layouts and the last moves into free space follow the contacts from one body to the next in position order, and the velocity rules take a minimum or a maximum per side. These results do not depend on the order of `bodies` or `solids`, and exact sums combine them. Lists in the result follow index order, so they show the same contacts under the new indices.
 
 A body that two bodies strike from both sides in one tick takes one velocity from each side, and the changes can cancel. Three bodies in a symmetric squeeze all stop. Five crates between two walls, with the end crates moving inward at the same speed, also stop. Motion passes along a struck row one body per tick: the struck body takes the velocity and presses into the next body on the following tick.
 
 ## Limits
 
-- Body-to-body checks are not swept. Two bodies can pass through each other within one tick. Keep each speed below half the smallest body size per tick.
-- Bodies have equal mass. The step has no friction, rotation, slopes or moving solids. Apply friction and other forces to the velocities in game rules before the step.
-- Each axis needs one pass over the contacts, whatever the length of a row or stack. The pair checks grow with the square of the number of bodies. The tests step stacks of 80 bodies. The module suits tens of bodies per room.
+- Bodies never pass through each other along the axis of a move. Each pair that is apart on that axis and overlaps on the other axis keeps its order, at any speed. But each body moves along x first, then along y, as it does past solids. A diagonal move can cut the corner of another body or a solid that a straight path would hit, or it can hit a corner that a straight path would miss. The cut grows with the speed, so low speeds keep the path close to a straight line.
+- Bodies have equal mass, but contacts do not keep total momentum. A body that strikes several bodies side by side gives its full velocity to each of them. For example, a mover at `vx` 2 that strikes four thin stacked crates stops, and each crate takes `vx` 2. Total momentum grows from 2 to 8, but no body becomes faster than the fastest body in the contact.
+- The step has no friction, rotation, slopes or moving solids. Apply friction and other forces to the velocities in game rules before the step.
+- Each axis runs a fixed number of ordered passes over the bodies, whatever the length of a row or stack. The pair checks grow with the square of the number of bodies. The tests step stacks of 80 bodies. The module suits tens of bodies per room.
 
 ## Test a game
 

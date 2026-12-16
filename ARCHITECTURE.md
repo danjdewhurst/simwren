@@ -59,7 +59,7 @@ Game code is trusted. A projection must return only permitted JSON data and must
 
 ## Movement and collisions
 
-The optional [physics module](src/physics.ts) moves axis-aligned boxes by one fixed tick inside `game.step`. Bodies live in game state as JSON data. Every value sits on a 1/1024 grid, so each sum is exact and the order of bodies cannot change a result. All bodies move along x, then along y, and stop at static solids. After each axis, bodies that overlap but did not overlap before the step separate in one pass over the contacts, so no new overlap remains. The module uses no clock or browser API, so a client can run the same step for prediction. See [movement and collisions](docs/physics.md) and the [Crate Drop fixture](test/fixtures/crate-drop/game.ts).
+The optional [physics module](src/physics.ts) moves axis-aligned boxes by one fixed tick inside `game.step`. Bodies live in game state as JSON data. Every value sits on a 1/1024 grid, so each sum is exact and the order of bodies cannot change a result. All bodies move along x, then along y, and stop at static solids. After each axis, bodies that overlap but did not overlap before the step separate in a fixed number of ordered passes over the bodies, so no new overlap remains. The module uses no clock or browser API, so a client can run the same step for prediction. See [movement and collisions](docs/physics.md) and the [Crate Drop fixture](test/fixtures/crate-drop/game.ts).
 
 ## Independent private rooms
 

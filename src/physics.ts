@@ -128,14 +128,48 @@ function touchOn(a: Item, b: Item, k: Axis): -1 | 0 | 1 {
   return 0;
 }
 
+/** Move bodies with free space toward their wanted positions. See the proof in `moveAxis`. */
+function settle(
+  start: readonly number[],
+  wanted: readonly number[],
+  order: readonly number[],
+  before: readonly (readonly number[])[],
+  after: readonly (readonly number[])[],
+  size: readonly number[],
+  low: readonly number[],
+  high: readonly number[],
+) {
+  const to = start.slice();
+  const short = start.map((position, i) => position < (wanted[i] as number));
+  const past = start.map((position, i) => position > (wanted[i] as number));
+  for (let index = order.length - 1; index >= 0; index--) {
+    const i = order[index] as number;
+    if (!short[i]) continue;
+    let position = Math.min(wanted[i] as number, high[i] as number);
+    for (const j of after[i] as number[])
+      position = Math.min(position, (to[j] as number) - (size[i] as number));
+    to[i] = position;
+  }
+  for (const i of order) {
+    if (!past[i]) continue;
+    let position = Math.max(wanted[i] as number, low[i] as number);
+    for (const j of before[i] as number[])
+      position = Math.max(position, (to[j] as number) + (size[j] as number));
+    to[i] = position;
+  }
+  return to;
+}
+
 /**
  * Move every body along one axis, then put back each body that overlaps a body it did not overlap before.
  *
  * Bodies that overlap on the other axis form ordered pairs: `near` sits before `far` on this axis. Each pair
  * requires `far >= near + size`. Solids give each body a lowest and highest position. The current positions
- * meet every requirement, so a solution always exists. Two passes over the pairs in position order find two
- * solutions: one pushes bodies forward first, the other pushes them back first. The result is their mean,
- * rounded up to the grid, which also meets every requirement. The mean splits a pair's overlap in half.
+ * meet every requirement, so a solution always exists. Each pass visits the bodies once in position order,
+ * so every near body comes before its far bodies. Two pairs of passes find two solutions: one pushes bodies
+ * forward first, the other pushes them back first. Their mean, rounded up to the grid, also meets every
+ * requirement and splits a pair's overlap in half. Two last passes then let bodies with free space finish
+ * their moves (see `settle`). So each axis runs a fixed number of ordered passes, whatever the row length.
  */
 function moveAxis(
   items: Item[],
@@ -195,24 +229,36 @@ function moveAxis(
     return to;
   };
 
-  // The move stops at solids, like a swept check, and a stopped body loses its velocity on this axis.
-  const wanted = items.map((item, i) => {
-    const target = item.p[k] + item.v[k];
-    if (item.v[k] > 0 && target >= (high[i] as number)) {
-      item.v[k] = 0;
-      return high[i] as number;
-    }
-    if (item.v[k] < 0 && target <= (low[i] as number)) {
-      item.v[k] = 0;
-      return low[i] as number;
-    }
-    return target;
-  });
+  // The move stops at solids, like a swept check. The velocity check below stops a body that ends at its solid.
+  // A body between the mover and the solid can stop the mover first, and then the mover keeps its velocity.
+  const wanted = items.map((item, i) =>
+    Math.min(Math.max(item.p[k] + item.v[k], low[i] as number), high[i] as number),
+  );
   const pushed = backward(forward(wanted));
   const pulled = forward(backward(wanted));
-  const result = pushed.map(
+  const mean = pushed.map(
     (position, i) => Math.ceil((position + (pulled[i] as number)) * (scale / 2)) / scale,
   );
+  /*
+   * The mean can put a body short of its move, or past it, with free space on that side. Two last passes
+   * move such bodies toward `wanted` into that space. The first pass visits far bodies first and moves each
+   * body that is short of its move forward, to the lowest of `wanted`, `high` and each far body's new position
+   * minus its size. The second pass visits near bodies first and moves each body that is past its move back,
+   * to the highest of `wanted`, `low` and each near body's new end.
+   *
+   * Proof sketch. The mean meets every requirement. The first pass moves bodies only forward, so each
+   * requirement to a near body stays true. Each new position meets `high` and its far bodies by its bound, and
+   * the bound is at least the start position because far bodies only move forward. The second pass moves only
+   * bodies past their move, which the first pass left in place. So the first pass bounded each near body of
+   * such a body by its start position, and the second bound is at most the start position. The second pass
+   * moves bodies only back and meets `low` and its near bodies by its bound, the mirror image of the first.
+   * The passes use only the pair graph and the position order. Bodies at equal positions form no pair, so the
+   * index order of the bodies has no effect. Each value is a minimum or maximum of exact grid sums.
+   *
+   * After the passes, a body short of its move touches a far body, and a body past its move touches a near
+   * body. The second pass cannot open such a contact, because the near body's end bounds the far body.
+   */
+  const result = settle(mean, wanted, order, before, after, size, low, high);
   // A body at its lowest or highest possible position touches a solid through a row of touching bodies.
   const lowest = forward(low);
   const highest = backward(high);
@@ -253,8 +299,8 @@ function moveAxis(
  * Advance bodies by one fixed tick. The function returns fresh bodies and leaves its inputs unchanged.
  *
  * 1. Gravity adds to `vy`.
- * 2. All bodies move along x together, then along y. Solids stop a body at their edge, and it loses its
- *    velocity on that axis.
+ * 2. All bodies move along x together, then along y. Solids limit each move to their edge. A body that
+ *    ends at a solid loses its velocity on that axis.
  * 3. After each axis, bodies that overlap, but did not overlap before the step, separate along that axis.
  *    No such overlap remains. See `moveAxis` for the method.
  * 4. A body pressed against a solid, directly or through a row of touching bodies, holds its place and
