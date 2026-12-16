@@ -9,11 +9,13 @@ import { gameId, rulesRevision } from "./revision.ts";
 /** The private host supplies its room ID. Single-room rosters get a fresh file ID. */
 export function createCapture(path = ".simwren/traces") {
   const directory = resolve(path);
-  return (initialState: Field, roomId: string = randomUUID()) => {
+  return (initialState: Field, roomId: string = randomUUID(), start?: { restored: boolean }) => {
     if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(roomId)) {
       throw new Error("Use the server-assigned UUID for a private capture.");
     }
-    const recorder = createTraceRecorder<Field, Point>(gameId, rulesRevision, initialState);
+    const recorder = createTraceRecorder<Field, Point>(gameId, rulesRevision, initialState, {
+      restored: start?.restored === true,
+    });
     let ticks = 0;
     return {
       record(inputs: readonly (Point | null)[], state: Field) {
