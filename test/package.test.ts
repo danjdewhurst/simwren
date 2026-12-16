@@ -14,6 +14,7 @@ import {
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
+import { writeMedia } from "../examples/assets/media.ts";
 
 test("a separate game compiles and runs against only the private SDK tarball", t => {
   const directory = mkdtempSync(join(tmpdir(), "simwren consumer "));
@@ -169,6 +170,9 @@ function verifyStaging(directory: string) {
   writeFileSync(join(dist, "private.js"), "do not copy");
   mkdirSync(join(directory, ".simwren", "traces"), { recursive: true });
   writeFileSync(join(directory, ".simwren", "traces", "match.json"), "{}");
+  writeMedia(directory);
+  writeFileSync(join(directory, "assets/undeclared.png"), "do not copy");
+  copyFileSync("examples/assets/assets.json", join(directory, "assets.json"));
   const stage = () =>
     spawnSync(
       process.execPath,
@@ -191,9 +195,27 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/level.js"));
   assert.deepEqual(
     entries.filter(name => name.startsWith("app/dist/live/")).sort(),
-    ["client.js", "game.js", "index.html", "simwren.js"].map(file => "app/dist/live/" + file),
+    [
+      "assets",
+      "assets.json",
+      "assets/chime.wav",
+      "assets/lamps.png",
+      "assets/star.ttf",
+      "assets/wren.png",
+      "client.js",
+      "game.js",
+      "index.html",
+      "simwren.js",
+    ].map(file => "app/dist/live/" + file),
   );
+  assert(entries.includes("app/dist/src/client/assets.js"));
+  assert(entries.includes("app/dist/src/server/assets.js"));
   assert(!entries.some(path => /\.env|private\.js|match\.json|\.ts$|examples|src\/cli\b/.test(path)));
+  rmSync(join(directory, "assets/star.ttf"));
+  const missing = stage();
+  assert.equal(missing.status, 1);
+  assert.match(missing.stderr, /Missing file assets\/star\.ttf for asset "star"/);
+  writeMedia(directory);
   if (process.platform !== "win32") {
     rmSync(join(directory, "index.html"));
     symlinkSync(".env", join(directory, "index.html"));

@@ -4,6 +4,7 @@ import { listenHost } from "./server/listen.ts";
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assetFiles } from "./server/assets.ts";
 import { roomClientFiles } from "./server/client-files.ts";
 import { requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
@@ -126,6 +127,8 @@ function browserFiles(): Parameters<Project["createHost"]>[0] {
     "/client.js": ["text/javascript", "dist/client.js"],
     "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
     "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
+    "/simwren-assets.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/assets"))],
+    ...assetFiles(),
   };
 }
 

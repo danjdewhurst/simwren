@@ -9,6 +9,7 @@ import { once } from "node:events";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
 import { createSeedDashHost, createSeedDashRooms } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs } from "./room-browser.ts";
+import { assetGame } from "./asset-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -593,6 +594,8 @@ try {
   await starter(browser, "minimal");
   await starter(browser, "responsive");
   console.log("Last Light and private screenshot checks passed.");
+  await assetGame(browser);
+  console.log("Declared assets passed through dev and private rooms.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await privateExamples(browser);

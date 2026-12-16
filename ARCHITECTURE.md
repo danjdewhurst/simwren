@@ -73,6 +73,10 @@ The checkout [deployment command](deploy/cli.ts) delegates container creation an
 
 The [verification command](src/cli/verify.ts) uses the same private control channel to reserve a two-seat room with a short renewable lease. The [verifier](deploy/verify.ts) checks the game route, displays a separate invitation through the CLI and reads per-seat flags. The host observes accepted moves at the step boundary and calls the game’s score predicate there. Both clients use ordinary join and resume requests. The control socket releases the invitation only after the selected host receives a per-run WebSocket ping through the player route. The report excludes identifiers, credentials, moves and private state. The CLI uses `qr` (MIT or Apache-2.0) to encode the game address locally. It has no runtime dependencies and adds no code to the browser or Docker image. A remote QR service would receive the private host address.
 
+## Game assets
+
+A standalone game declares images, sprite sheets, fonts and audio once in `assets.json`. The [asset list reader](src/server/assets.ts) checks names, types, paths and sizes before a host starts. It derives one route per name and a public list without file paths. `dev`, `rooms` and the deploy stage use the same reader, so local play and the container serve the same set. The [browser loader](src/client/assets.ts) fetches that list and loads, caches and releases assets by name. Files stay outside the rules, state and inputs. See the [asset example](examples/assets/README.md).
+
 ## How the repository grows
 
 Keep one package while the components share a release cycle. Create a directory with its first implementation. Extract shared helpers once a second game demonstrates the need.

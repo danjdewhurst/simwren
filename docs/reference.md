@@ -44,10 +44,11 @@ The archive is `simwren-0.0.0.tgz`. Install it by path in a separate ESM project
 | `simwren/level` | Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
-| `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. |
+| `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
 | `simwren/ui` | Display scores, bind buttons and shortcuts, and draw a canvas. Each helper works independently. |
+| `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 
 ```ts
 import { createHost } from "simwren/server";
@@ -155,6 +156,10 @@ A live room has no recovery from an exception in `step`. Check every possible tr
 **In the browser.** Generated projects map `simwren/level` to `/simwren-level.js`, and the Docker image includes it. There is no bundler, so `client.ts` cannot import `game.ts` at runtime. Keep the tile data that the client draws in `client.ts`, or serve it from a custom host.
 
 **What survives a transition.** The game decides. Pass the entities that survive in `carry` and set their positions. Keep scores, collected IDs and other progress in your own state fields beside the world. Every other entity comes again from the target level's spawns. Keep the serial so runtime IDs never repeat. In the browser, keep animation, music and other display state outside game state and reset it in the scene tracker's `leave` handler.
+
+### Game assets
+
+Declare images, sprite sheets, fonts and audio once in `assets.json` beside `simwren.ts`. `dev`, `rooms` and `deploy` serve each file at `/assets/NAME` and nothing else. In the browser, `openAssets()` from `simwren/assets` loads each asset by name and `release()` frees it. New starters include `"simwren/assets": "/simwren-assets.js"` in the import map. Add it to an older game. The [asset example](../examples/assets/README.md) covers the file format, limits, errors and a custom host.
 
 ### Create a standalone game
 

@@ -20,6 +20,7 @@ Both layouts support `import { scoreboard, bindControls, canvas2d } from "simwre
 - Define a repeatable `initial()`. Check each input's shape with `accepts`. Check the slot, turn and stale moves with `legal`. Each server step receives one input per slot or `null`. By default only the latest accepted command per slot enters the next tick. Return fresh state. Keep clocks, I/O and unseeded randomness outside the rules.
 - In `simwren.ts`, set a new game ID, rules revision, one bot per slot, `done` and a tick budget. Return a small public result from `report`. Keep a deterministic setup for bots and replay. The default live room assigns slots and starts fresh after a join or departure. The starter uses a separate live match ID.
 - In `client.ts`, render snapshots from `connect`. Each snapshot has `slot`, `connected` and `state`. Send choices to the server. Treat every client as untrusted. Keep the runtime browser code in this file. Use type-only imports from the rules. Edit `index.html` for markup and styles. You can use Canvas, HTML or both.
+- For images, sprite sheets, fonts and audio, declare each file in `assets.json` and load it by name with `openAssets()` from `simwren/assets`. Keep files out of the rules. See [game assets](reference.md#game-assets).
 
 ## Choose the live room rules
 
