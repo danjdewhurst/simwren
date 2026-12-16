@@ -153,6 +153,47 @@ async function checkUi(page: Page) {
     button.remove();
     input.remove();
 
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const doc = frame.contentDocument;
+    if (!doc) throw new Error("Missing iframe document.");
+    const outside = doc.createElement("button");
+    const editable = doc.createElement("input");
+    const dialog = doc.createElement("dialog");
+    const inside = doc.createElement("button");
+    dialog.append(inside);
+    doc.body.append(outside, editable, dialog);
+    outside.setAttribute("aria-keyshortcuts", "old");
+    const actions: string[] = [];
+    const release = bindControls([
+      { button: outside, key: "2", run: () => actions.push("move") },
+      { button: inside, key: "x", run: () => actions.push("dialog") },
+    ]);
+    press(editable, { key: "2" });
+    dialog.showModal();
+    press(inside, { key: "2" });
+    press(inside, { key: "x" });
+    dialog.close();
+    press(doc.body, { key: "2", shiftKey: true });
+    Object.defineProperty(outside, "checkVisibility", { value: undefined });
+    outside.style.display = "none";
+    press(doc.body, { key: "2" });
+    outside.style.display = "";
+    press(doc.body, { key: "2" });
+    try {
+      const duplicate = bindControls([{ button: outside, key: "z", run() {} }]);
+      duplicate();
+      actions.push("duplicate");
+    } catch {
+      actions.push("rejected");
+    }
+    release();
+    const reuse = bindControls([{ button: outside, key: "z", run: () => actions.push("rebound") }]);
+    outside.click();
+    reuse();
+    actions.push(outside.getAttribute("aria-keyshortcuts") ?? "missing");
+    frame.remove();
+
     const source = document.createElement("canvas");
     source.width = 20;
     source.height = 10;
@@ -176,6 +217,7 @@ async function checkUi(page: Page) {
     art.clear();
     const blank = !ctx.getImageData(0, 0, canvas.width, canvas.height).data.some(n => n > 0);
     return {
+      actions,
       literal: root.querySelector("span")?.textContent,
       ignored,
       consumed,
@@ -191,6 +233,7 @@ async function checkUi(page: Page) {
   const red = [255, 0, 0, 255];
   const blue = [0, 0, 255, 255];
   assert.deepEqual(result, {
+    actions: ["dialog", "move", "move", "rejected", "rebound", "old"],
     literal: "<b>A</b> (you)",
     ignored: 0,
     consumed: true,
