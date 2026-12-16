@@ -275,3 +275,52 @@ test("a failed scene handler runs again on the next snapshot", () => {
   assert.equal(scenes.current, "a");
   assert.deepEqual(calls, ["enter a", "enter a"]);
 });
+
+test("carried and added entities keep extra JSON fields and reject holes and -0", () => {
+  const levels = parseLevels([source()]);
+  const hero = { id: "h", kind: "hero", x: 1, y: 1, hp: 5, facing: "left" };
+  const world = enterLevel(levels, "yard", 0, { carry: [hero] });
+  assert.deepEqual(world.entities[0], hero);
+  assert.notEqual(world.entities[0], hero);
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: [{ ...hero, hp: Number.NaN }] }), {
+    code: "format",
+    path: "$.carry[0].hp",
+  });
+  // biome-ignore lint/suspicious/noSparseArray: JSON turns a hole into null
+  const sparse = [1, , 2] as unknown as number[];
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: [{ ...hero, data: sparse }] }), {
+    code: "format",
+    path: "$.carry[0].data",
+  });
+  // biome-ignore lint/suspicious/noSparseArray: a hole in carry must fail with a path
+  const holes = [, hero] as unknown as (typeof hero)[];
+  assert.throws(() => enterLevel(levels, "yard", 0, { carry: holes }), {
+    code: "format",
+    path: "$.carry[0]",
+  });
+  assert.throws(() => addEntity(world, { kind: "spark", x: 1, y: 1, data: { v: -0 } }), {
+    code: "format",
+    path: "$.entity.data",
+  });
+  const added = addEntity(world, { kind: "spark", x: -0, y: 1, data: { v: 1 } });
+  assert.deepEqual(added.entities.at(-1), { id: "spark#0", kind: "spark", x: 0, y: 1, data: { v: 1 } });
+  assert(Object.is(added.entities.at(-1)?.x, 0));
+});
+
+test("a failed leave handler runs again when the scene changes", () => {
+  const calls: string[] = [];
+  let fail = true;
+  const scenes = sceneTracker({
+    enter: level => calls.push(`enter ${level}`),
+    leave(level) {
+      calls.push(`leave ${level}`);
+      if (fail) throw new Error("busy");
+    },
+  });
+  scenes.show("a");
+  assert.throws(() => scenes.show("b"), /busy/);
+  assert.equal(scenes.current, "a");
+  fail = false;
+  scenes.show("b");
+  assert.deepEqual(calls, ["enter a", "leave a", "leave a", "enter b"]);
+});
