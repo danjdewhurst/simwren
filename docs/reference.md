@@ -1,6 +1,6 @@
 # Simwren reference
 
-[Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use Node.js 24 or later and npm.
+[Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use Node.js 24 or 26 and npm.
 
 [Examples](#try-seed-dash) · [SDK](#use-the-sdk) · [Browser UI](#browser-ui) · [Starter](#create-a-standalone-game) · [Project setup](#run-a-trusted-game-project) · [Agent workflow](#agent-workflow) · [CLI](#local-cli) · [Source map](#structure) · [Scope](#scope)
 
@@ -18,11 +18,11 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 ## Try Tide Call
 
-After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](../examples/tide-call/README.md).
+After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md).
 
 ## Try Burrow Run
 
-After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](../examples/burrow/game.ts) and [levels](../examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](../examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
+After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/game.ts) and [levels](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
 
 ## Use the SDK
 
@@ -62,7 +62,7 @@ const { server } = createHost(game, {
 server.listen(3177, "127.0.0.1");
 ```
 
-Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](../test/consumer/main.ts) for bot, replay and private view examples.
+Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/main.ts) for bot, replay and private view examples.
 
 ### Private rooms
 
@@ -208,7 +208,7 @@ requestAnimationFrame(frame);
 - `camera` rounds its offset to whole units of the current coordinates. With no other transform, those are canvas pixels. If you scale the context first, for example by the device pixel ratio, pass `follow` the canvas size in the scaled units. The offset then rounds to whole scaled units, which are whole device pixels only for an integer scale.
 - Each `layers` item draws between `save` and `restore`, so it starts with the canvas state from before the call. `camera` and `layers` restore the canvas state even when a callback throws. A callback that calls `ctx.save()` must restore it before it returns or throws, or its state stays on the stack. Both check every position, layer and depth before they draw. Equal layers and depths keep list order.
 
-See how [Burrow Run](../examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
+See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
 
 ### Levels and scenes
 
@@ -389,9 +389,9 @@ Use Node.js 24 or 26 and npm. Run these commands in the directory that will cont
 )
 ```
 
-`npx` runs the newest release. Use `npx simwren@0.1.0 create` for an exact version. An SDK from npm writes a `simwren` dependency of `^VERSION` in the new `package.json`. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+`npx` runs the newest release. Use `npx simwren@0.1.0 create` for an exact version. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
 
-From a checkout or a local archive, `create` writes an absolute `file:` dependency on that SDK directory instead. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
+Any other SDK copy, such as a checkout, a local archive, a local directory or a global install from one of them, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 
 `create DIRECTORY [--layout responsive] [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments, an unknown layout or a repeated option exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
@@ -401,11 +401,11 @@ In [Last Light](../templates/starter/README.md), take one or two lights per turn
 
 From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Each saved edit rebuilds the game and reloads both tabs. A compile error names the file on the page until the next successful build. Open `/simwren-dev/debugger` to step through a trace and replay it with the current rules. Stop with Ctrl+C. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](dev.md) for asset paths, compiler requirements and exit codes.
 
-For [a private screenshot](dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](testing.md#optional-browser-checks) with `npm run test:browser`.
+For [a private screenshot](dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#optional-browser-checks) with `npm run test:browser`.
 
 ### Run a trusted game project
 
-In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](../test/consumer/simwren.ts) for a different bot view type.
+In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
 
 ```ts
 import { defineProject } from "simwren/project";
@@ -436,7 +436,7 @@ The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The C
 
 ## Agent workflow
 
-1. Edit [the rules](../examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
+1. Edit [the rules](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
 2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the final state differs on replay.
 3. Run `npm run check` to check lint and formatting, compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
 
@@ -460,7 +460,7 @@ npm run --silent simwren -- inspect match.json --tick 12 --json
 
 Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` compares the final state.
 
-For [Tide Call](../examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
+For [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
 
 ```sh
 (umask 077 && mkdir -p .simwren/traces)
@@ -499,21 +499,21 @@ Errors produce a human diagnostic on stderr. Without `--json`, failures leave st
 
 | File | Role |
 | --- | --- |
-| [src/game.ts](../src/game.ts) | Defines the game contract and replays input frames. |
-| [examples/cli.ts](../examples/cli.ts) | Connects the [CLI commands](../src/cli/commands.ts) to Seed Dash, Tide Call, Burrow Run and the [replay SDK](../src/testing/replay.ts). |
-| [src/level.ts](../src/level.ts) | Validates tilemaps, creates entities with stable IDs and builds the world for a new level. |
-| [src/server.ts](../src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
-| [src/server/rooms.ts](../src/server/rooms.ts) | Owns the invites and reserved seats for independent matches. |
-| [examples/seed-dash/game.ts](../examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
-| [examples/seed-dash/playtest.ts](../examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
-| [src/predict.ts](../src/predict.ts) | Interpolates between snapshots and predicts this player's commands in the browser. |
-| [examples/seed-dash/client.ts](../examples/seed-dash/client.ts) | Draws server snapshots and maps taps to tiles. |
-| [examples/seed-dash/motion.ts](../examples/seed-dash/motion.ts) | Supplies the prediction and blending rules. It turns the `#motion` mode that `client.ts` reads (the default `predict`, `smooth` or `off`) and the reduced-motion setting into predictor options. |
-| [examples/seed-dash/latency.ts](../examples/seed-dash/latency.ts) | Compares the three display modes under simulated network profiles for `npm run --silent latency`. |
-| [examples/seed-dash/serve.ts](../examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
-| [test](../test) | Checks game rules, replay and real WebSocket clients. |
+| [src/game.ts](https://github.com/danjdewhurst/simwren/blob/main/src/game.ts) | Defines the game contract and replays input frames. |
+| [examples/cli.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/cli.ts) | Connects the [CLI commands](https://github.com/danjdewhurst/simwren/blob/main/src/cli/commands.ts) to Seed Dash, Tide Call, Burrow Run and the [replay SDK](https://github.com/danjdewhurst/simwren/blob/main/src/testing/replay.ts). |
+| [src/level.ts](https://github.com/danjdewhurst/simwren/blob/main/src/level.ts) | Validates tilemaps, creates entities with stable IDs and builds the world for a new level. |
+| [src/server.ts](https://github.com/danjdewhurst/simwren/blob/main/src/server.ts) | Attaches one authoritative WebSocket room to an HTTP server. |
+| [src/server/rooms.ts](https://github.com/danjdewhurst/simwren/blob/main/src/server/rooms.ts) | Owns the invites and reserved seats for independent matches. |
+| [examples/seed-dash/game.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts) | Defines the field, legal targets, movement, scores and round reset. |
+| [examples/seed-dash/playtest.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/playtest.ts) | Runs the bots and checks the replay. |
+| [src/predict.ts](https://github.com/danjdewhurst/simwren/blob/main/src/predict.ts) | Interpolates between snapshots and predicts this player's commands in the browser. |
+| [examples/seed-dash/client.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/client.ts) | Draws server snapshots and maps taps to tiles. |
+| [examples/seed-dash/motion.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/motion.ts) | Supplies the prediction and blending rules. It turns the `#motion` mode that `client.ts` reads (the default `predict`, `smooth` or `off`) and the reduced-motion setting into predictor options. |
+| [examples/seed-dash/latency.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/latency.ts) | Compares the three display modes under simulated network profiles for `npm run --silent latency`. |
+| [examples/seed-dash/serve.ts](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/serve.ts) | Serves the demo and attaches the room. |
+| [test](https://github.com/danjdewhurst/simwren/tree/main/test) | Checks game rules, replay and real WebSocket clients. |
 
-A [public or private game](../ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins by default. Set `inputPolicy: "first"` to keep the first valid command per slot in that tick. A null command leaves the prior destination in effect in Seed Dash.
+A [public or private game](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md#player-views-and-command-legality) supplies `slots`, `tickMs`, `initial()`, `accepts(value)` and `step(state, inputs)`. Each frame holds one command or `null` per slot. The last valid command before a tick wins by default. Set `inputPolicy: "first"` to keep the first valid command per slot in that tick. A null command leaves the prior destination in effect in Seed Dash.
 
 ## Scope
 
@@ -522,7 +522,7 @@ The default local host serves one in-memory room. The optional `rooms` command s
 ## Further reading
 
 - The [agent guide](agent-guide.md) covers rules, bots, player views and verification.
-- The [Beacon Link pilot](pilot/README.md) includes the brief, implementation and independent checks. The [paired benchmark](benchmark/README.md) compares Simwren with plain TypeScript.
-- The [test strategy](testing.md) covers automated checks and browser verification.
+- The [Beacon Link pilot](https://github.com/danjdewhurst/simwren/blob/main/docs/pilot/README.md) includes the brief, implementation and independent checks. The [paired benchmark](https://github.com/danjdewhurst/simwren/blob/main/docs/benchmark/README.md) compares Simwren with plain TypeScript.
+- The [test strategy](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md) covers automated checks and browser verification.
 - [Prediction and smoothing](prediction.md) reports response and position error under network delay.
-- [Reference projects](references.md) lists upstream designs, exact revisions and licences.
+- [Reference projects](https://github.com/danjdewhurst/simwren/blob/main/docs/references.md) lists upstream designs, exact revisions and licences.

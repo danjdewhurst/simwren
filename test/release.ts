@@ -4,9 +4,10 @@
 //   npm run test:release -- --registry-version 0.1.0     # install the exact version from the npm registry
 //   npm run test:release -- --keep                       # keep the temporary projects for inspection
 //
-// The script reads packages from the registry or the npm cache. It never writes to the registry.
+// The script reads packages from the registry or the npm cache. It never writes to the registry. It runs on POSIX
+// systems only. Run it with the Node.js binary to test: child processes use that binary and its npm.
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import {
   mkdirSync,
   mkdtempSync,
@@ -39,36 +40,82 @@ const env = {
   npm_config_audit: "false",
   npm_config_fund: "false",
   npm_config_update_notifier: "false",
+  npm_config_loglevel: "warn",
 };
-const npm = process.platform === "win32" ? "npm.cmd" : "npm";
 const steps: string[] = [];
-function run(cwd: string, command: string, args: string[], label: string) {
-  const child = spawnSync(command, args, { cwd, env, encoding: "utf8", timeout: 300_000 });
-  if (child.error || child.status !== 0) {
-    process.stderr.write(child.stdout ?? "");
-    process.stderr.write(child.stderr ?? "");
-    throw new Error(`${label} failed with exit ${child.status}: ${command} ${args.join(" ")}`, {
-      cause: child.error,
-    });
+let active: ChildProcess | undefined;
+async function run(cwd: string, command: string, args: string[], label: string) {
+  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], timeout: 300_000 });
+  active = child;
+  let stdout = "";
+  let stderr = "";
+  child.stdout.setEncoding("utf8").on("data", chunk => (stdout += chunk));
+  child.stderr.setEncoding("utf8").on("data", chunk => (stderr += chunk));
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.once("error", reject);
+    child.once("close", resolve);
+  }).finally(() => (active = undefined));
+  if (status !== 0) {
+    process.stderr.write(stdout);
+    process.stderr.write(stderr);
+    throw new Error(`${label} failed with exit ${status}: ${command} ${args.join(" ")}`);
   }
   steps.push(label);
-  return child.stdout;
+  return stdout;
 }
 const json = (text: string) => JSON.parse(text.slice(text.indexOf("{")));
+// Compare release versions without a semver dependency. A ^ range on 0.x keeps the minor number.
+function satisfiesCaret(actual: string, base: string) {
+  const parse = (value: string) => (value.split("-")[0] ?? "").split(".").map(Number);
+  const [a, b] = [parse(actual), parse(base)];
+  if (actual === base) return true;
+  if (actual.includes("-")) return false;
+  const fixed = b[0] === 0 ? 2 : 1;
+  for (let index = 0; index < fixed; index++) if (a[index] !== b[index]) return false;
+  for (let index = fixed; index < 3; index++)
+    if (a[index] !== b[index]) return (a[index] ?? 0) > (b[index] ?? 0);
+  return true;
+}
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "simwren-release-")));
 assert(!root.startsWith(checkout + "/"), "The clean project must be outside the checkout.");
+// An interrupted run stops the current child and removes the temporary projects.
+for (const [signal, code] of [
+  ["SIGINT", 130],
+  ["SIGTERM", 143],
+] as const) {
+  process.once(signal, () => {
+    active?.kill("SIGTERM");
+    if (!values.keep) rmSync(root, { recursive: true, force: true });
+    process.stderr.write(`Stopped by ${signal}.${values.keep ? ` Kept ${root}.` : ""}\n`);
+    process.exit(code);
+  });
+}
 try {
-  const childNode = run(root, "node", ["-p", "process.version"], "node version").trim();
-  assert.equal(childNode, process.version, "Child processes must use the same Node binary.");
+  const childNode = (await run(root, "node", ["-p", "process.execPath"], "node version")).trim();
+  assert.equal(childNode, process.execPath, "Child processes must use the same Node binary.");
+  // npm sets npm_node_execpath to the Node binary that runs npm itself.
+  const npmNode = (
+    await run(
+      root,
+      "npm",
+      ["exec", "--yes=false", "--", "node", "-p", "process.env.npm_node_execpath"],
+      "npm node",
+    )
+  ).trim();
+  assert.equal(
+    realpathSync(npmNode),
+    realpathSync(process.execPath),
+    "npm must run on the same Node binary.",
+  );
 
   // 1. Choose the package source.
   let spec = `${name}@${version}`;
   let archive: { filename: string; size: number; unpackedSize: number; entryCount: number } | undefined;
   if (registryVersion === undefined) {
-    run(checkout, npm, ["run", "--silent", "build"], "build");
+    await run(checkout, "npm", ["run", "--silent", "build"], "build");
     const [packed] = JSON.parse(
-      run(checkout, npm, ["pack", "--ignore-scripts", "--json", "--pack-destination", root], "pack"),
+      await run(checkout, "npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", root], "pack"),
     );
     archive = {
       filename: packed.filename,
@@ -88,22 +135,24 @@ try {
     join(consumer, "package.json"),
     JSON.stringify({ name: "release-consumer", private: true, type: "module" }),
   );
-  run(consumer, npm, ["install", spec], "install package");
+  await run(consumer, "npm", ["install", "--save-exact", spec], "install package");
   const installed = join(consumer, "node_modules", name);
   const published = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
   assert.equal(published.name, name);
   assert.equal(published.version, version);
   assert.equal(published.private, undefined);
-  const files = readdirSync(installed, { recursive: true, encoding: "utf8" }).map(s =>
-    s.replaceAll("\\", "/"),
-  );
+  const files = readdirSync(installed, { recursive: true, encoding: "utf8" });
   for (const file of files)
     assert.doesNotMatch(file, /^(test|examples|src|node_modules)\/|(^|\/)\.(simwren|env)/);
   const entries = Object.keys(published.exports).map(key => posix.join(name, key));
   writeFileSync(
     join(consumer, "imports.js"),
     [
-      ...entries.map(entry => `await import(${JSON.stringify(entry)});`),
+      ...entries.map(entry =>
+        entry.endsWith(".json")
+          ? `await import(${JSON.stringify(entry)}, { with: { type: "json" } });`
+          : `await import(${JSON.stringify(entry)});`,
+      ),
       'await import("simwren/dist/src/game.js").then(',
       '  () => { throw new Error("A deep import resolved."); },',
       '  error => { if (error.code !== "ERR_PACKAGE_PATH_NOT_EXPORTED") throw error; },',
@@ -111,42 +160,43 @@ try {
       'console.log("imports ok");',
     ].join("\n"),
   );
-  assert.equal(run(consumer, "node", ["imports.js"], "import entry points").trim(), "imports ok");
-  const help = json(run(consumer, join(consumer, "node_modules/.bin/simwren"), ["--help", "--json"], "help"));
+  assert.equal((await run(consumer, "node", ["imports.js"], "import entry points")).trim(), "imports ok");
+  const help = json(
+    await run(consumer, join(consumer, "node_modules/.bin/simwren"), ["--help", "--json"], "help"),
+  );
   assert.match(help.help, /Usage: simwren /);
 
   // 3. Follow the standalone game workflow from the reference.
   const game = join(root, "last-light");
   const create =
     registryVersion === undefined
-      ? run(root, join(consumer, "node_modules/.bin/simwren"), ["create", game, "--json"], "create")
-      : run(
-          root,
-          process.platform === "win32" ? "npx.cmd" : "npx",
-          ["--yes", spec, "create", game, "--json"],
-          "create",
-        );
+      ? await run(root, join(consumer, "node_modules/.bin/simwren"), ["create", game, "--json"], "create")
+      : await run(root, "npx", ["--yes", spec, "create", game, "--json"], "create");
   assert.equal(json(create).ok, true);
   const dependency = JSON.parse(readFileSync(join(game, "package.json"), "utf8")).dependencies[name];
   assert.equal(dependency, registryVersion === undefined ? `file:${realpathSync(installed)}` : `^${version}`);
-  run(game, npm, ["install"], "game install");
+  await run(game, "npm", ["install"], "game install");
   const linked = JSON.parse(readFileSync(join(game, "node_modules", name, "package.json"), "utf8"));
-  assert.equal(linked.version, version, `The game installed ${name}@${linked.version}. Expected ${version}.`);
-  const check = json(run(game, npm, ["run", "--silent", "check"], "check"));
+  // A registry game depends on ^VERSION, so npm can install a later patch release.
+  assert(
+    registryVersion === undefined ? linked.version === version : satisfiesCaret(linked.version, version),
+    `The game installed ${name}@${linked.version}. Expected ${registryVersion === undefined ? "" : "^"}${version}.`,
+  );
+  const check = json(await run(game, "npm", ["run", "--silent", "check"], "check"));
   assert.equal(check.ok, true);
   const playtest = json(
-    run(game, npm, ["run", "--silent", "playtest", "--", "--record", "match.json"], "playtest"),
+    await run(game, "npm", ["run", "--silent", "playtest", "--", "--record", "match.json"], "playtest"),
   );
   assert.equal(playtest.ok, true);
   assert.equal(playtest.repeatable, true);
   const bin = join(game, "node_modules/.bin/simwren");
-  const replay = json(run(game, bin, ["replay", "match.json", "--json"], "replay"));
+  const replay = json(await run(game, bin, ["replay", "match.json", "--json"], "replay"));
   assert.equal(replay.ok, true);
   assert.equal(replay.ticks, playtest.ticks);
-  const inspect = json(run(game, bin, ["inspect", "match.json", "--tick", "1", "--json"], "inspect"));
+  const inspect = json(await run(game, bin, ["inspect", "match.json", "--tick", "1", "--json"], "inspect"));
   assert.equal(inspect.ok, true);
 
-  const npmVersion = run(root, npm, ["--version"], "npm version").trim();
+  const npmVersion = (await run(root, "npm", ["--version"], "npm version")).trim();
   console.log(
     JSON.stringify(
       {

@@ -43,10 +43,10 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 | `tickMs` | Required | The game's tick length. A positive number. |
 | `predict(view, slot, input)` | Off | Advance this slot's view by one tick. `input` is this player's new command or `null`. Other players keep their last known commands, as the rules define. |
 | `blend(from, to, t)` | Off | Return a view between two views, for `t` from 0 to 1. The views are usually one tick apart. After a missed snapshot, interpolation blends the nearest snapshots, which can be further apart. Return `to` for a jump such as a new round. |
-| `inputPolicy` | `"last"` | Match the game's [input policy](../ARCHITECTURE.md#how-a-match-runs-today). |
+| `inputPolicy` | `"last"` | Match the game's [input policy](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md#how-a-match-runs-today). |
 | `maxAheadMs` | 1000 | The longest look ahead of the latest snapshot. Prediction stops there during a stall. |
 
-`stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](../examples/seed-dash/latency.ts) does.
+`stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/latency.ts) does.
 
 The display runs ahead only while the room steps. When a snapshot has a `phase` other than `playing`, or repeats the previous tick, `view` shows that snapshot as it is.
 
@@ -112,7 +112,7 @@ The report also lists the largest errors, the jumps when a snapshot arrives and 
 
 Prediction keeps the room's command delay. It hides that delay for the local bird. A misprediction lasts about one round trip. Most come from jitter that moves a command into a neighbouring tick, or from the other player's new destination. Errors of 2 to 3 tiles occur near a turn or when the other player wins a round first. The other bird runs ahead on its last known destination, so its error is larger: about 0.7 tile on average under `mobile`, and up to 5 tiles when that player turns or a round ends. Interpolation adds about one tick of delay in exchange for smooth steps.
 
-The [prediction tests](../test/predict.test.ts) check the report, a rejected move behind a hidden wall, repeated snapshots, new epochs and matches, paused rooms, interpolation gaps, clock changes, the look-ahead limit and resend stalls. They also check the acknowledgements from both hosts with real sockets.
+The [prediction tests](https://github.com/danjdewhurst/simwren/blob/main/test/predict.test.ts) check the report, a rejected move behind a hidden wall, repeated snapshots, new epochs and matches, paused rooms, interpolation gaps, clock changes, the look-ahead limit and resend stalls. They also check the acknowledgements from both hosts with real sockets.
 
 ## Try it in a browser
 

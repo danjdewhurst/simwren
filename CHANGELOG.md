@@ -4,10 +4,6 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
-### Not yet in a release
-
-- Live reload, a visual replay debugger and a timing overlay for `simwren dev` ([#71](https://github.com/danjdewhurst/simwren/issues/71)). This work is not in 0.1.0.
-
 ## [0.1.0] - 2026-12-16
 
 The first public release. Install it with `npm install simwren` or start a game with `npx simwren create my-game`. Node.js 24 and 26 are supported.
@@ -27,11 +23,13 @@ The first public release. Install it with `npm install simwren` or start a game 
 - **Audio** ([#68](https://github.com/danjdewhurst/simwren/issues/68)). `simwren/audio` plays music and sound effects with separate volumes and mute.
 - **Prediction** ([#69](https://github.com/danjdewhurst/simwren/issues/69)). `simwren/predict` interpolates snapshots and predicts local movement. Room snapshots carry an input acknowledgement. The room stays authoritative.
 - **Saves** ([#70](https://github.com/danjdewhurst/simwren/issues/70)). Hosts save player profiles and game progress in version 1 save files across sessions and restarts.
-- **Self-hosting.** `simwren deploy` builds a private Docker image of a generated game. `simwren host` pauses room creation. `simwren verify` checks a live match with two players.
+- **Developer tools** ([#71](https://github.com/danjdewhurst/simwren/issues/71)). `simwren dev` rebuilds and reloads the game after each saved edit, serves a visual replay debugger and shows a simulation and frame timing overlay. Use `--no-watch` to turn off live reload and `--no-overlay` to hide the overlay.
+- **Distribution** ([#72](https://github.com/danjdewhurst/simwren/issues/72)). Install the SDK and the CLI from npm. `simwren create` writes a starter that depends on the published version range. The [release guide](docs/release.md) gives the version policy and the compatibility rules for traces and saves. The [security policy](SECURITY.md) describes private vulnerability reports.
+- **Self-hosting** (alpha, no 0.x compatibility promise). `simwren deploy` builds a private Docker image of a generated game. `simwren host` pauses room creation. `simwren verify` checks a live match with two players.
 
 ### Upgrade
 
-- Projects that `simwren create` wrote before this release depend on a local `file:` path. Replace that dependency with `npm install simwren@^0.1.0`. Existing version 1 traces and saves stay valid.
+- Projects that `simwren create` wrote from a checkout before this release depend on a local `file:` path. Replace that dependency with `npm install simwren@^0.1.0`. Existing version 1 traces and saves stay valid.
 
 [Unreleased]: https://github.com/danjdewhurst/simwren/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/danjdewhurst/simwren/releases/tag/v0.1.0

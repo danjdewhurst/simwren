@@ -14,9 +14,9 @@ npm run check
 npm run --silent simwren -- deploy --game tide-call --json
 ```
 
-The CLI runs the local TypeScript compiler and forces BuildKit for Dockerfile-specific ignore rules. It uses a separate Docker configuration for container creation so the game does not inherit the operator’s proxy credentials. Docker copies an [explicit list](../docker/Dockerfile.dockerignore) of emitted runtime files, assets, notices and the installed `ws` package. The image excludes the compiler, tests, source rules in TypeScript, captures and local configuration. The build executes no registry install inside Docker. It makes no registry push.
+The CLI runs the local TypeScript compiler and forces BuildKit for Dockerfile-specific ignore rules. It uses a separate Docker configuration for container creation so the game does not inherit the operator’s proxy credentials. Docker copies an [explicit list](https://github.com/danjdewhurst/simwren/blob/main/docker/Dockerfile.dockerignore) of emitted runtime files, assets, notices and the installed `ws` package. The image excludes the compiler, tests, source rules in TypeScript, captures and local configuration. The build executes no registry install inside Docker. It makes no registry push.
 
-Before the image opens its service port, a [startup check](../deploy/probe.ts) runs a temporary host inside the container. It checks the host restriction, page, client script and health route. It creates a match, fills all seats by invite and requires a live view for each player. It then closes this host and starts a fresh one with no test rooms or test events in the operational log. Game initialization and view code must tolerate the extra match. The check sends no game commands.
+Before the image opens its service port, a [startup check](https://github.com/danjdewhurst/simwren/blob/main/deploy/probe.ts) runs a temporary host inside the container. It checks the host restriction, page, client script and health route. It creates a match, fills all seats by invite and requires a live view for each player. It then closes this host and starts a fresh one with no test rooms or test events in the operational log. Game initialization and view code must tolerate the extra match. The check sends no game commands.
 
 The command returns after Docker reports a healthy container and the CLI reads `/healthz` through the mapped port. With `--json`, success produces one object with `ok`, `ready`, `game`, `port`, `maxRooms`, `image`, `container`, `name` and the optional `origin`. Save the result in a private release log. Keep the full image ID, configuration and container ID for each verified release. Image IDs identify images in the local engine. A label check cannot establish the provenance of an untrusted image.
 
@@ -68,7 +68,7 @@ docker logs --tail 30 "$CONTAINER"
 npm run --silent simwren -- deploy --game seed-dash --image "$IMAGE" --port 0 --json
 ```
 
-Use `npm run test:deploy` for the [automated Docker check](../test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
+Use `npm run test:deploy` for the [automated Docker check](https://github.com/danjdewhurst/simwren/blob/main/test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
 
 ## Verify a game on two devices
 
@@ -137,7 +137,7 @@ npm run --silent simwren -- deploy --game tide-call --origin https://games.examp
 
 Forward the root page and its assets. Forward WebSocket upgrades on `/play`. Preserve the external Host header, including any non-default port, and the browser's Origin. The host ignores forwarded-host headers. Configure an idle timeout longer than the 15-second heartbeat. Disable caching across releases. Avoid access logs that include credentials or request bodies. The game host itself speaks plain HTTP inside the local boundary.
 
-For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 inside the container. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](../deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
+For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 inside the container. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](https://github.com/danjdewhurst/simwren/blob/main/deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
 
 ## Limits and logs
 

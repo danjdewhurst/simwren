@@ -29,8 +29,7 @@
     "node": ">=24"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": false
+    "access": "public"
   },
   "scripts": {
     "simwren": "node --disable-warning=ExperimentalWarning examples/cli.ts",
@@ -50,12 +49,12 @@
     "format:check": "biome format .",
     "prepack": "npm run build",
     "test:release": "node test/release.ts",
-    "prepublishOnly": "npm run check"
+    "prepublishOnly": "node test/prepublish.ts"
   },
   "dependencies": {
-    "@types/node": "^24.19.5",
+    "@types/node": ">=24",
     "@types/ws": "^8.18.2",
-    "qr": "0.7.2",
+    "qr": "~0.7.2",
     "ws": "^8.23.2"
   },
   "devDependencies": {
@@ -66,52 +65,65 @@
   "exports": {
     ".": {
       "types": "./dist/src/game.d.ts",
-      "import": "./dist/src/game.js"
+      "import": "./dist/src/game.js",
+      "default": "./dist/src/game.js"
     },
     "./server": {
       "types": "./dist/src/server/index.d.ts",
-      "import": "./dist/src/server/index.js"
+      "import": "./dist/src/server/index.js",
+      "default": "./dist/src/server/index.js"
     },
     "./testing": {
       "types": "./dist/src/testing/index.d.ts",
-      "import": "./dist/src/testing/index.js"
+      "import": "./dist/src/testing/index.js",
+      "default": "./dist/src/testing/index.js"
     },
     "./client": {
       "types": "./dist/src/client/connection.d.ts",
-      "import": "./dist/src/client/connection.js"
+      "import": "./dist/src/client/connection.js",
+      "default": "./dist/src/client/connection.js"
     },
     "./rooms": {
       "types": "./dist/src/client/rooms.d.ts",
-      "import": "./dist/src/client/rooms.js"
+      "import": "./dist/src/client/rooms.js",
+      "default": "./dist/src/client/rooms.js"
     },
     "./ui": {
       "types": "./dist/src/client/ui.d.ts",
-      "import": "./dist/src/client/ui.js"
+      "import": "./dist/src/client/ui.js",
+      "default": "./dist/src/client/ui.js"
     },
     "./level": {
       "types": "./dist/src/level.d.ts",
-      "import": "./dist/src/level.js"
+      "import": "./dist/src/level.js",
+      "default": "./dist/src/level.js"
     },
     "./assets": {
       "types": "./dist/src/client/assets.d.ts",
-      "import": "./dist/src/client/assets.js"
+      "import": "./dist/src/client/assets.js",
+      "default": "./dist/src/client/assets.js"
     },
     "./audio": {
       "types": "./dist/src/client/audio.d.ts",
-      "import": "./dist/src/client/audio.js"
+      "import": "./dist/src/client/audio.js",
+      "default": "./dist/src/client/audio.js"
     },
     "./project": {
       "types": "./dist/src/project.d.ts",
-      "import": "./dist/src/project.js"
+      "import": "./dist/src/project.js",
+      "default": "./dist/src/project.js"
     },
     "./physics": {
       "types": "./dist/src/physics.d.ts",
-      "import": "./dist/src/physics.js"
+      "import": "./dist/src/physics.js",
+      "default": "./dist/src/physics.js"
     },
     "./predict": {
       "types": "./dist/src/predict.d.ts",
-      "import": "./dist/src/predict.js"
-    }
+      "import": "./dist/src/predict.js",
+      "default": "./dist/src/predict.js"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "docs/agent-guide.md",
@@ -126,6 +138,7 @@
     "docs/dev.md",
     "docs/release.md",
     "CHANGELOG.md",
+    "SECURITY.md",
     "docker/Dockerfile",
     "deploy/health.json",
     "dist/deploy/verify.js",

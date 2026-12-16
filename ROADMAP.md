@@ -10,7 +10,7 @@ The speed target remains open. Further author studies are on hold while work con
 
 ## CLI first
 
-The Simwren CLI is the primary interface for agents, developers and CI. Keep the operations in a shared TypeScript SDK so the CLI handles argument parsing, output and exit codes. The private alpha will work without an MCP server.
+The Simwren CLI is the primary interface for agents, developers and CI. Keep the operations in a shared TypeScript SDK so the CLI handles argument parsing, output and exit codes. The CLI works without an MCP server.
 
 Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
 
@@ -113,7 +113,7 @@ The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) c
 
 ## Engine roadmap
 
-The first five milestones cover the private alpha. These ten features extend the reusable engine. Each issue defines its scope, acceptance criteria and verification steps.
+The first five milestones built the alpha engine. Simwren 0.1.0 is its first public npm release. These ten features extend the reusable engine. Each issue defines its scope, acceptance criteria and verification steps.
 
 F1–F6 focus on the 2D toolkit. Start with asset management because sprites and audio share the loader. Keep the browser tools optional so authors can supply their own renderer and run the same rules in headless tests.
 
@@ -128,7 +128,7 @@ F1–F6 focus on the 2D toolkit. Start with asset management because sprites and
 | F7 | Network performance | Measure latency in a real-time game. Test snapshot interpolation and local prediction against the same baseline. Keep the server authoritative. | [#69](https://github.com/danjdewhurst/simwren/issues/69) |
 | F8 | Persistence | Save player profiles and game progress across sessions and host restarts. | [#70](https://github.com/danjdewhurst/simwren/issues/70) |
 | F9 | Developer tools | Reload local edits, inspect replay ticks in a visual debugger and measure simulation and browser frame times. | [#71](https://github.com/danjdewhurst/simwren/issues/71) |
-| F10 | Distribution | Install the versioned SDK and CLI from npm and create games without a Simwren checkout. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
+| F10 | Distribution | Install the versioned SDK and CLI from npm and create games without a Simwren checkout. Released in 0.1.0. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
 
 ## What comes later
 

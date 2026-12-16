@@ -8,9 +8,9 @@ import { runtimeFiles } from "../deploy/stage.ts";
 test("deploy staging covers every public SDK module and its imports", async () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   const files = await runtimeFiles(".");
-  const entries = Object.values(manifest.exports as Record<string, { import: string }>).map(entry =>
-    posix.normalize(entry.import),
-  );
+  const entries = Object.values(manifest.exports as Record<string, { import: string } | string>)
+    .filter(entry => typeof entry === "object")
+    .map(entry => posix.normalize(entry.import));
   for (const entry of entries) assert(files.includes(entry), entry);
   // Update this list when a public module imports another file.
   assert.deepEqual(

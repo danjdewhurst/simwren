@@ -30,7 +30,7 @@ The file name identifies the match. The trace format stays the same. The ordinar
 
 ## Trace contents and errors
 
-The [version 1 recorder](../src/testing/trace.ts) stores the [rules revision](../examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command by default, its first valid command with `inputPolicy: "first"`, or `null` if none was valid. A roster change clears pending commands. The trace excludes raw packets and network timing.
+The [version 1 recorder](https://github.com/danjdewhurst/simwren/blob/main/src/testing/trace.ts) stores the [rules revision](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command by default, its first valid command with `inputPolicy: "first"`, or `null` if none was valid. A roster change clears pending commands. The trace excludes raw packets and network timing.
 
 If capture fails, the host reports the failure on stderr and play continues. The host discards a trace if a step cannot be recorded. Seed Dash converts signed zero coordinates to zero before both simulation and capture. For file errors, check directory permissions, free space and hard link support. A new roster starts a fresh attempt.
 
@@ -38,10 +38,10 @@ If capture fails, the host reports the failure on stderr and play continues. The
 
 Use one host per capture directory. Two concurrent hosts can exceed the file limit. Use a trusted parent directory. The capture directory must be a real directory owned by the current user with no group or other permissions on Unix. If cleanup fails after publication, the final file remains valid. Remove leftover `.capture-*` directories after you stop the host.
 
-Pass an existing temporary directory or a path under it to the same [capture factory](../examples/seed-dash/capture.ts) as the demo.
+Pass an existing temporary directory or a path under it to the same [capture factory](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/capture.ts) as the demo.
 
 ```ts
 attachRoom(server, game, createCapture(directory));
 ```
 
-The optional third argument to [attachRoom](../src/server.ts) receives the initial state for each nonempty roster. It returns synchronous `record(inputs, state)` and `finish()` methods. Treat the arguments as read-only references. The room calls `finish()` at the next roster change, including the last departure, unless a record failed. Wait for the remaining client's reset snapshot or the server-side socket close before you read the file.
+The optional third argument to [attachRoom](https://github.com/danjdewhurst/simwren/blob/main/src/server.ts) receives the initial state for each nonempty roster. It returns synchronous `record(inputs, state)` and `finish()` methods. Treat the arguments as read-only references. The room calls `finish()` at the next roster change, including the last departure, unless a record failed. Wait for the remaining client's reset snapshot or the server-side socket close before you read the file.
