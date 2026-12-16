@@ -9,6 +9,9 @@ import { scenario, probe } from "./effort/scenarios.mjs";
 
 const kind = process.argv[2];
 const soloControls = {
+  tram: "right",
+  seal: "oak",
+  kiln: "large",
   orbit: "forward",
   chord: "low",
   lift: "two",
@@ -152,7 +155,8 @@ async function play(port) {
   await expectPair(pair, "phase", "won");
   await a.waitForTimeout(300);
   await expectPair(pair, "phase", "won");
-  if (kind === "lift") await scores(pair, 6, 6);
+  if (kind === "kiln") await scores(pair, 7, 7);
+  else if (kind === "lift") await scores(pair, 6, 6);
   else if (kind === "cooperation") await scores(pair, 4, 4);
   else await scores(pair, 2, 1);
 

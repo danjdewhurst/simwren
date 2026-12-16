@@ -1,0 +1,1 @@
+Reuse the generated responsive layout. Keep its page structure, responsive CSS, canvas, score display, status line and control row. Replace only the game-specific parts, such as rules, art, labels, actions and snapshot fields. Adapt the existing elements and styles as needed to meet the brief.

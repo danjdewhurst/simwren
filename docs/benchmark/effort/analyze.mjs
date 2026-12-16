@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 const tasks = ["setup", "rules", "ui", "check", "fix", "submit"];
 const tags = [...tasks, "mixed", "other"];
-const median = values => {
+export const median = values => {
   const sorted = values.toSorted((a, b) => a - b);
   return (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
 };
@@ -42,7 +42,7 @@ export function attribute(events, elapsed) {
   return { total, execution };
 }
 
-export function summarize(rows) {
+export function pairRows(rows) {
   const pairs = new Map();
   for (const row of rows) {
     const { pair, arm, events, elapsed, input, cached, output, browser, probe, source, interventions } = row;
@@ -70,6 +70,11 @@ export function summarize(rows) {
   const all = [...pairs.values()];
   assert(all.length === 9 && all.every(p => p.sdk && p.plain));
   const matched = all.filter(p => p.sdk.result === "pass" && p.plain.result === "pass");
+  return { all, matched };
+}
+
+export function summarize(rows) {
+  const { all, matched } = pairRows(rows);
   const report = { matched: matched.length };
   for (const arm of ["sdk", "plain"]) {
     const attempts = all.map(p => p[arm]);

@@ -1,0 +1,17 @@
+[
+  {
+    "kind": "tram",
+    "name": "Market Tram",
+    "brief": "Race two trams along parallel straight tracks with stops 0 through 8. Slot 0 starts at 0 and slot 1 at 8, both parked. Buttons with data-testid left, right and park send {dir:-1}, {dir:1} and {dir:0} to set persistent velocity. Every 250 ms move each tram by its velocity, clamped at the ends. After movement award one point to the tram at the lit market (slot 0 breaks ties). Light one market at a time, at stops 2, 6 then 4. First to two wins. Freeze at victory. Draw the tracks, both trams and the active market. Show positions as visible numbers with data-testid pos0 and pos1. Expose state.positions as a pair of numbers."
+  },
+  {
+    "kind": "seal",
+    "name": "Wax Seals",
+    "brief": "Two scribes secretly choose a wax seal each round. Use buttons with data-testid oak, ash and elm and commands {round:1,seal:'oak'} etc. Lock each first valid choice until both commit. Reject stale rounds. Slot 0 scores one if the pair in slot order is oak/ash, ash/elm or elm/oak. All other pairs score one for slot 1. Always play three rounds. Higher score wins. Show the scoring pairs and draw the revealed seals together. Show visible text with data-testid round for round number 1 to 3, mine for own pending lowercase seal or -, last for the last revealed pair in slot order separated by a comma without spaces or -. Expose state.round and state.mine (null if none). Never send the rival a pending seal."
+  },
+  {
+    "kind": "kiln",
+    "name": "Pottery Shift",
+    "brief": "Cooperate to fire a ceramic pot. Reach exactly seven heat units in five turns from zero. Slot 0 starts. Alternate slots after each valid move. Each player has buttons with data-testid small and large for one or two units via {heat:1} or {heat:2}. Reject a move if the remaining turns cannot reach exactly seven, if it is the wrong player, or if it would exceed the goal. Invalid actions do nothing. Both scores always equal heat. Both win together at the goal. Draw the pot and a heat gauge. Show the active slot, turns left and target. Expose state.turn as the current slot during play."
+  }
+]
