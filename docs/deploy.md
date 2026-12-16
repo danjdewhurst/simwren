@@ -193,7 +193,7 @@ Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid
 | `usage` | Game name, port, room limit, HTTPS origin and full image ID |
 | `docker` | Local Unix socket, Docker access and default builder |
 | `build` | Project compiler diagnostics or missing files. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
-| `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file. See [game assets](reference.md#game-assets) |
+| `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file, or a declared file that changed between the check and the stage copy. See [game assets](reference.md#game-assets) |
 | `image` | Local image ID and private host label |
 | `start` | Port conflict, container limits and available resources |
 | `health` | Game initialization, player views, host options, assets, container status, port mapping and health endpoint |

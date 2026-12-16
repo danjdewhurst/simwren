@@ -179,7 +179,7 @@ The file contains only `version` and `assets`. A game without the file has no as
 | --- | --- |
 | `name` | Unique. 1 to 64 letters, digits, underscores or hyphens. Start with a letter or digit. The host serves the file at `/assets/NAME`. |
 | `type` | `image`, `sheet`, `font` or `audio`. Other fields fail. |
-| `file` | A relative path inside the project with forward slashes and a file extension. Hidden segments, `..` and absolute paths fail. A link as the final segment fails. A linked directory passes only when it resolves inside the project. |
+| `file` | A relative path inside the project with forward slashes and a file extension. Hidden segments, `..` and absolute paths fail. A link, named pipe or other non-regular file as the final segment fails. A linked directory passes only when it resolves inside the project. |
 | `frameWidth`, `frameHeight` | Sheets only. Whole pixels from 1 to 4096. The image must divide into equal frames. |
 | `family` | Fonts only and optional. A string of 1 to 64 letters, digits, spaces, underscores or hyphens. The default is the asset name. Use the family in quotes in CSS and Canvas fonts, for example `'16px "Last Light Icons"'`. |
 
@@ -191,7 +191,7 @@ The file contains only `version` and `assets`. A game without the file has no as
 
 Some Safari versions cannot decode `.ogg`. Use `.m4a` or `.mp3` for audio that must play in every browser. Each file can have up to 16 MiB. All files together can have up to 64 MiB. A list can have up to 256 assets. `assets.json` can have up to 1 MiB.
 
-The host opens each declared file once at startup without a link in the final segment and keeps its bytes in memory. The check does not detect a hard link. Do not hard-link files from outside the project. Restart `dev`, `rooms` or `deploy` after a change. The host serves the derived list at `/simwren-assets.json` and each file only at its `/assets/NAME` route. Other paths return 404, including the original file paths. Each response has `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` and a content-hash `ETag`. A matching `If-None-Match` gets 304. The deploy stage copies `assets.json` and the declared files into the image and no other project files.
+The host opens each declared file once at startup without a link in the final segment and keeps its bytes in memory. The check does not detect a hard link. Do not hard-link files from outside the project. The check assumes that nobody changes the project tree while the host starts: a directory that becomes a link between the check and the read is not detected. Restart `dev`, `rooms` or `deploy` after a change. The host serves the derived list at `/simwren-assets.json` and each file only at its `/assets/NAME` route. Other paths return 404, including the original file paths. Each response has `X-Content-Type-Options: nosniff`, `Cache-Control: no-cache` and a content-hash `ETag`. A matching `If-None-Match` gets 304. The deploy stage copies `assets.json` and the declared files into the image and no other project files.
 
 `check`, `dev`, `rooms`, `screenshot` and `deploy` stop before a host starts when the list is invalid, a file is missing or unreadable, or a limit fails. They exit 1. With `--json` they return `code: "assets"`, a `reason`, a `nextStep` and, for a field, the JSON `path`:
 
@@ -220,7 +220,7 @@ Release on `pagehide` only when `event.persisted` is false. A page in the back-f
 | `format` | The browser cannot decode the file or rejects the font family, or a sheet does not divide into its frames. |
 | `released` | `release` ran before the load finished, even if the load then failed. |
 
-For a custom host, spread `assetFiles(root)` from `simwren/server` into the files for `createHost` or `createRoomHost`. Also serve `/simwren-assets.js` from `simwren/assets`. The function reads every declared file and returns its bytes. Call it once and pass the same result to each host that serves the game. It throws `AssetListError` with `code: "assets"`, `reason`, `nextStep` and `path` for an invalid list or file.
+For a custom host, spread `assetFiles(root)` from `simwren/server` into the files for `createHost` or `createRoomHost`. Also serve `/simwren-assets.js` from `simwren/assets`. The function reads every declared file and returns its bytes. Call it once and pass the same result to each host that serves the game. The hosts serve those bytes without a copy, so do not change a returned or custom `Uint8Array` after you pass it to a host. It throws `AssetListError` with `code: "assets"`, `reason`, `nextStep` and `path` for an invalid list or file.
 
 ```ts
 import { assetFiles, createRoomHost } from "simwren/server";

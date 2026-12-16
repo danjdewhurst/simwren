@@ -151,8 +151,10 @@ function errorCode(error: unknown) {
   return error instanceof Error && "code" in error ? String(error.code) : "unknown error";
 }
 
-// O_NOFOLLOW makes open fail on a link in the final segment. Windows has no such flag.
-const noFollow = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
+// O_NOFOLLOW makes open fail on a link in the final segment. Windows has no such flag, so lstat checks first.
+// O_NONBLOCK stops a named pipe from blocking the open. It has no effect on a regular file.
+/** @internal Shared with the deploy stage. */
+export const noFollow = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 /**
  * Open one declared file without following a final link and check that it is a regular file inside `base`.
@@ -168,7 +170,7 @@ function openAsset(root: string, base: string, asset: AssetDeclaration, at: stri
     );
   let fd: number;
   try {
-    if (!realpathSync(file).startsWith(base + sep)) throw outside();
+    if (!lstatSync(file).isFile() || !realpathSync(file).startsWith(base + sep)) throw outside();
     fd = openSync(file, noFollow);
   } catch (error) {
     if (error instanceof AssetListError) throw error;

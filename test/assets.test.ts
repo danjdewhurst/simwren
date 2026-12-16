@@ -10,6 +10,7 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -201,6 +202,19 @@ test("asset files must stay inside the project and within the size limits", t =>
   writeFileSync(join(outside, "assets.json"), JSON.stringify(example));
   symlinkSync(join(outside, "assets.json"), join(root, "assets.json"));
   rejects(root, undefined, /regular file/);
+});
+
+test("a named pipe in place of an asset fails at once instead of blocking the host", {
+  skip: process.platform === "win32",
+}, t => {
+  const root = project(t);
+  execFileSync("mkfifo", [join(root, "assets/pipe.png")]);
+  writeFileSync(
+    join(root, "assets.json"),
+    JSON.stringify({ version: 1, assets: [{ name: "pipe", type: "image", file: "assets/pipe.png" }] }),
+  );
+  rejects(root, "$.assets[0].file", /regular file inside the project/);
+  assert.throws(() => readAssetList(root), AssetListError);
 });
 
 test("an unreadable list or asset file reports the assets code", {
