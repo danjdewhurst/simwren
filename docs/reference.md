@@ -22,7 +22,7 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 ## Try Burrow Run
 
-After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](../examples/burrow/game.ts) and [levels](../examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](../examples/burrow/assets.json) declares. It animates the wrens and seeds, follows your wren with a camera and draws the scoreboard in a fixed strip. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
+After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](../examples/burrow/game.ts) and [levels](../examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](../examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
 
 ## Use the local SDK
 
@@ -144,47 +144,69 @@ const unbindThrust = bindControls([
 | `grid(columns, rows, draw)` | Visit each cell in row order with zero-based `column`, `row` and its box. Both counts must be positive safe integers. |
 | `bar(box, fraction, color, track)` | Fill from left to right. Clamp a finite fraction to 0–1. |
 | `sprite(image, box, source?)` | Scale a loaded image or canvas into the destination. Use an optional source box for a sprite sheet. |
-| `animate(sheet, clip, ms, box)` | Draw the frame of a clip that shows `ms` milliseconds after the clip starts. |
+| `animate(sheet, box, clip, ms)` | Draw the frame of a clip that shows `ms` milliseconds after the clip starts. |
 | `camera(view, draw)` | Run `draw` in world coordinates. The world point `view.x`, `view.y` appears at the canvas top left, scaled by `view.zoom`. |
 | `layers(items)` | Draw each item's `draw` callback in order of `layer`, then `depth`, then list position. |
 
 A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite fractions throw `RangeError`. The helpers never fetch assets or send commands on their own.
 
-**Sprites, layers and camera.** Animation time and the camera are display state. Keep them in the browser and out of game state, so the same inputs give the same states with or without graphics. Draw the world through `camera`, then draw the scoreboard and other fixed overlays after it in canvas pixels.
+**Sprites, layers and camera.** Animation time and the camera are display state. Keep them in the browser and out of game state, so the same inputs give the same states with or without graphics. Draw the world through `camera`, then fixed overlays such as edge markers after it in canvas pixels. Keep scores and other text in HTML beside the canvas, so zoom, text size and forced colors apply to them. Give the canvas `role="img"` and point `aria-describedby` at that text.
+
+```html
+<ol id="scores"></ol>
+<canvas width="320" height="240" role="img" aria-label="Level" aria-describedby="scores"></canvas>
+<p id="status"></p>
+```
 
 ```ts
 import { openAssets } from "simwren/assets";
-import { canvas2d, follow, type Layered } from "simwren/ui";
+import { connect } from "simwren/client";
+import { canvas2d, type Clip, follow, type Layered, scoreboard } from "simwren/ui";
 
-const art = canvas2d(document.querySelector("canvas")!);
+type State = { hero: { x: number; y: number }; scores: number[] };
+const canvas = document.querySelector("canvas")!;
+const art = canvas2d(canvas);
 art.ctx.imageSmoothingEnabled = false; // Sharp pixel art.
+const show = scoreboard(document.querySelector("#scores")!, document.querySelector("#status")!);
 const sheet = await (await openAssets()).sheet("sprites");
-const walk = { frames: [0, 1, 2, 3], fps: 8 };
-const started = performance.now();
+const walk: Clip = { frames: [0, 1, 2, 3], fps: 8 };
+const world = { width: 640, height: 480 };
+let hero = { x: 320, y: 240 }; // World units: the center of the hero.
+connect<State, never>(
+  snapshot => {
+    hero = snapshot.state.hero;
+    show(snapshot, { scores: snapshot.state.scores }); // Real text, not canvas pixels.
+  },
+  () => {},
+);
 
+const started = performance.now();
 function frame(now: number) {
-  const view = follow(hero, art.ctx.canvas, { width: 640, height: 480 });
+  // No other transform is active, so the canvas bitmap size is the view size in canvas pixels.
+  const view = follow(hero, canvas, world);
+  const heroBox = { x: hero.x - 16, y: hero.y - 16, width: 32, height: 32 };
   art.clear();
   art.camera(view, () => {
     const items: Layered[] = [
-      { layer: 0, draw: () => art.rect(0, 0, 640, 480, "#2b5946") },
-      { layer: 1, depth: hero.y, draw: () => art.animate(sheet, walk, now - started, heroBox) },
+      { layer: 0, draw: () => art.rect(0, 0, world.width, world.height, "#2b5946") },
+      { layer: 1, depth: hero.y, draw: () => art.animate(sheet, heroBox, walk, now - started) },
     ];
     art.layers(items);
   });
-  art.text(`Score ${score}`, 60, 12, "bold 12px system-ui", "white"); // Fixed in canvas pixels.
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 ```
 
-- A `Sheet` has an `image`, a frame `count` and `frame(index)`, which returns a source box. `SpriteSheet` from `simwren/assets` fits. A `Clip` lists zero-based sheet frame indices and a positive `fps`. `loop` defaults to true.
-- `frameAt(clip, ms)` returns the sheet frame index. Clip frame k starts at k × 1000 / fps ms. A looping clip repeats. Otherwise the last frame stays. A negative time shows the first frame, because an animation frame timestamp can come before the start time. A nonfinite time, an empty clip, an invalid fps or a frame index that is not a non-negative integer throws `RangeError`.
-- `animate` also throws `RangeError` before it draws if any clip frame is outside the sheet, even a frame the clip does not show yet.
-- `follow(point, view, world)` centers a camera on a world point and keeps the view inside a world from (0, 0) to `world.width` and `world.height`. `view` is the canvas size and an optional `zoom`. A world smaller than the view stays centered. Nonfinite values and a zoom that is not positive and finite throw `RangeError`.
-- `camera` rounds its offset to whole canvas pixels. It composes with the current transform, so a device pixel ratio scale still applies. Each `layers` item draws between `save` and `restore`. `camera` and `layers` restore the canvas state even when a callback throws. They check every position, layer and depth before they draw. Equal layers and depths keep list order.
+- `animate(sheet, box, clip, ms)` takes its arguments in the order of `sprite(image, box, source?)`: what to draw, where, then which frame.
+- A `Sheet` has an `image`, a frame `count` and `frame(index)`, which returns a source `Box`. `SpriteSheet` from `simwren/assets` fits. A `Clip` lists zero-based sheet frame indices and a positive `fps`. `loop` is true, false or omitted, and defaults to true. `Box`, `Sheet`, `Clip`, `Camera` and `Layered` are exported read-only types.
+- `frameAt(clip, ms)` returns the sheet frame index. Clip frame k starts at exactly (k × 1000) / fps ms. A looping clip repeats. Otherwise the last frame stays. A negative time shows the first frame, because an animation frame timestamp can come before the start time. A nonfinite time, an empty clip, an invalid fps, a `loop` that is not a boolean or a frame index that is not a non-negative integer throws `RangeError`.
+- `animate` also throws `RangeError` before it draws if the sheet `count` is not a positive safe integer or any clip frame is outside the sheet, even a frame the clip does not show yet.
+- `follow(point, canvas, world)` centers a camera on a world point and keeps the view inside a world from (0, 0) to `world.width` and `world.height`. `canvas` is the drawing size in the units that `camera` uses and an optional `zoom`. A world smaller than the view stays centered. Nonfinite values, a size that is not positive and a zoom that is not positive and finite throw `RangeError`.
+- `camera` rounds its offset to whole units of the current coordinates. With no other transform, those are canvas pixels. If you scale the context first, for example by the device pixel ratio, pass `follow` the canvas size in the scaled units. The offset then rounds to whole scaled units, which are whole device pixels only for an integer scale.
+- Each `layers` item draws between `save` and `restore`, so it starts with the canvas state from before the call. `camera` and `layers` restore the canvas state even when a callback throws. A callback that calls `ctx.save()` must restore it before it returns or throws, or its state stays on the stack. Both check every position, layer and depth before they draw. Equal layers and depths keep list order.
 
-See how [Burrow Run](../examples/burrow/render.ts) animates two wrens and seeds, follows the local wren and keeps the scoreboard fixed.
+See how [Burrow Run](../examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
 
 ### Levels and scenes
 

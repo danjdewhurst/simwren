@@ -643,7 +643,7 @@ try {
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await burrowSprites(browser);
-  console.log("Burrow Run sprites, layers, camera and scoreboard passed.");
+  console.log("Burrow Run sprites, layers, camera, text scores and fallbacks passed.");
   await privateExamples(browser);
   await smoke(browser, createTideCallHost(), tideCall);
   console.log("Tide Call passed.");
