@@ -69,5 +69,6 @@ test("overlap counts all inline style elements and ignores markup outside them",
   const { signatures } = await import("./overlap.mjs");
   const page = '<style>a { color:red }</style><STYLE media="screen">b{margin:0}</STYLE><script>f({a:1})</script>';
   assert.deepEqual(signatures(page, "").blocks, new Set(["color:red", "margin:0"]));
-  assert.equal(signatures("<p>{outside}</p>", "").blocks.size, 0);
+  const outside = '<!-- <style>a { color:red }</style> --><script>const tag = "<style>b{margin:0}</style>"</script>';
+  assert.equal(signatures(outside, "").blocks.size, 0);
 });

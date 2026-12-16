@@ -11,3 +11,9 @@ Use the shared evaluator with these scenarios. Independently repeat verification
 - Pottery Shift (kiln) checks 2, 2, 1, 1, 1. The probe tries a solo action, the wrong player, an invalid amount, an impossible step from four and a legal finish.
 
 Primary decision: compare responsive with plain TypeScript on joint successes. Require at least five matched successes, at least eight responsive passes out of nine, no fewer passes than plain, and a responsive median at most half the plain median. Report minimal versus plain separately. For the layout comparison, use responsive versus minimal joint successes and report both total and interface medians. Keep per-pair ratios separate from ratios of medians. No pooling with earlier trials or claim about human clarity.
+
+## Post-trial verification
+
+For future checks, sample tram positions after the next render when a score changes. In each of the first two private rounds, inspect the rival's packets up to the reveal. After the rival commits, the score change or the next round marks the reveal. If a separate snapshot reveals choices before either marker, use `state.last` with the two choices in slot order as an array or comma-separated string. See the [original limits](README.md#checks-added-after-the-trials).
+
+Run `CHROME_PATH=/path/to/chrome node docs/benchmark/layout/tram.browser.mjs` for a synthetic browser regression. It accepts a position update one frame after a score and rejects a point at the wrong market.

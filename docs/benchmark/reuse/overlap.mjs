@@ -4,7 +4,8 @@ import { fileURLToPath } from "node:url";
 
 // Keep the text comparison from the layout study. It does not parse CSS or TypeScript.
 export function signatures(html, client) {
-  const styles = Array.from(html.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi), m => m[1]).join("\n");
+  const markup = html.replace(/<!--[\s\S]*?-->|<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, "");
+  const styles = Array.from(markup.matchAll(/<style\b[^>]*>([\s\S]*?)<\/style\s*>/gi), m => m[1]).join("\n");
   const blocks = Array.from(styles.matchAll(/\{([^{}]+)\}/g),
     match => match[1].replace(/\s/g, "").replace(/;+$/, ""));
   const lines = client.split(/\r?\n/).map(line => line.replace(/\s/g, "")).filter(line => line.length >= 20);
