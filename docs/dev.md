@@ -20,7 +20,7 @@ Use a private directory and trusted code. Both commands run the project's local 
 
 ```html
 <script type="importmap">
-  { "imports": { "simwren/client": "/simwren-client.js" } }
+  { "imports": { "simwren/client": "/simwren-client.js", "simwren/ui": "/simwren-ui.js" } }
 </script>
 <script type="module" src="/client.js"></script>
 ```
@@ -66,6 +66,7 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/` | `index.html` |
 | `/client.js` | `dist/client.js` |
 | `/simwren-client.js` | The installed SDK's `simwren/client` entry |
+| `/simwren-ui.js` | The optional [browser UI](reference.md#browser-ui) module from `simwren/ui` |
 
 The host reads these files once. Stop it with Ctrl+C or SIGTERM after edits, then run `dev` again and reload each tab. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. There is no file watcher or persistent match state.
 

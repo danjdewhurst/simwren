@@ -124,6 +124,7 @@ export async function startDevHost(project: Project, port = 0) {
   const { server, sockets } = project.createHost({
     "/": ["text/html", "index.html"],
     "/client.js": ["text/javascript", "dist/client.js"],
+    "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
     "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
   });
 

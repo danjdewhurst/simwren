@@ -1,4 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
+import { canvas2d } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { columns, rows, type Field, type Point } from "./game.ts";
 
@@ -8,26 +9,19 @@ function required<T>(value: T | null, name: string): T {
 }
 
 const board = required(document.querySelector("canvas"), "a canvas");
-const ctx = required(board.getContext("2d"), "a 2D context");
+const { ctx, rect, grid } = canvas2d(board);
 const status = required(document.querySelector("#status"), "#status");
 const names = ["Coral", "Sky"];
 const tile = board.width / columns;
 
-function rect(x: number, y: number, w: number, h: number, color: string) {
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, h);
-}
-
 function draw({ slot, connected, state }: Snapshot<Field>) {
-  for (let y = 0; y < rows; y++) {
-    for (let x = 0; x < columns; x++) {
-      rect(x * tile, y * tile, tile, tile, (x + y) % 2 ? "#2b5946" : "#305f4b");
-      if ((x * 5 + y * 3) % 7 === 0) {
-        rect(x * tile + 4, y * tile + 17, 2, 3, "#518064");
-        rect(x * tile + 7, y * tile + 15, 2, 4, "#518064");
-      }
+  grid(columns, rows, ({ column, row, x, y, width, height }) => {
+    rect(x, y, width, height, (column + row) % 2 ? "#2b5946" : "#305f4b");
+    if ((column * 5 + row * 3) % 7 === 0) {
+      rect(x + 4, y + 17, 2, 3, "#518064");
+      rect(x + 7, y + 15, 2, 4, "#518064");
     }
-  }
+  });
   const sx = state.seed.x * tile,
     sy = state.seed.y * tile;
   rect(sx + 6, sy + 9, 12, 10, "#d78132");

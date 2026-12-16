@@ -112,6 +112,97 @@ async function tideCall(a: Page, b: Page) {
   await a.waitForSelector("#hand button:disabled");
 }
 
+async function checkUi(page: Page) {
+  const result = await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls, canvas2d, scoreboard }: typeof import("../src/client/ui.ts") = await import(entry);
+    const root = document.createElement("div");
+    const status = document.createElement("p");
+    scoreboard(root, status, ["<b>A</b>", "B"])(
+      { slot: 0, connected: [true, true] },
+      { scores: [1, 2], winner: 1 },
+    );
+    const button = document.createElement("button");
+    const input = document.createElement("input");
+    document.body.append(button, input);
+    let hits = 0;
+    const unbind = bindControls([{ button, key: "j", run: () => hits++ }]);
+    const shortcut = button.getAttribute("aria-keyshortcuts");
+    const press = (target: HTMLElement, options?: KeyboardEventInit) =>
+      target.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "j", bubbles: true, cancelable: true, ...options }),
+      );
+    press(input);
+    press(document.body, { isComposing: true });
+    press(document.body, { ctrlKey: true });
+    press(document.body, { repeat: true });
+    button.disabled = true;
+    press(document.body);
+    button.disabled = false;
+    button.hidden = true;
+    press(document.body);
+    button.hidden = false;
+    const ignored = hits;
+    const consumed = !press(document.body);
+    button.click();
+    const active = hits;
+    unbind();
+    press(document.body);
+    button.click();
+    const removed = !button.hasAttribute("aria-keyshortcuts");
+    button.remove();
+    input.remove();
+
+    const source = document.createElement("canvas");
+    source.width = 20;
+    source.height = 10;
+    const sprite = canvas2d(source);
+    sprite.rect(0, 0, 10, 10, "red");
+    sprite.circle(15, 5, 5, "blue");
+    const canvas = document.createElement("canvas");
+    const art = canvas2d(canvas);
+    const { ctx } = art;
+    ctx.fillStyle = "#abcdef";
+    ctx.beginPath();
+    ctx.rect(80, 0, 10, 10);
+    art.circle(100, 20, 4, "red");
+    art.sprite(source, { x: 0, y: 0, width: 20, height: 10 });
+    art.sprite(source, { x: 25, y: 0, width: 10, height: 10 }, { x: 10, y: 0, width: 10, height: 10 });
+    art.bar({ x: 40, y: 0, width: 20, height: 10 }, 0.5, "red", "blue");
+    art.text("A", 50, 40, "20px sans-serif", "red");
+    ctx.fill();
+    const pixels = [5, 15, 30, 45, 55, 85].map(x => Array.from(ctx.getImageData(x, 5, 1, 1).data));
+    const text = ctx.getImageData(35, 25, 30, 30).data.some(n => n > 0);
+    art.clear();
+    const blank = !ctx.getImageData(0, 0, canvas.width, canvas.height).data.some(n => n > 0);
+    return {
+      literal: root.querySelector("span")?.textContent,
+      ignored,
+      consumed,
+      active,
+      hits,
+      shortcut,
+      removed,
+      pixels,
+      text,
+      blank,
+    };
+  });
+  const red = [255, 0, 0, 255];
+  const blue = [0, 0, 255, 255];
+  assert.deepEqual(result, {
+    literal: "<b>A</b> (you)",
+    ignored: 0,
+    consumed: true,
+    active: 2,
+    hits: 2,
+    shortcut: "j",
+    removed: true,
+    pixels: [red, blue, blue, red, blue, [171, 205, 239, 255]],
+    text: true,
+    blank: true,
+  });
+}
 async function checkBoard(page: Page, finished: boolean) {
   assert.deepEqual(await page.locator("#scores strong").allTextContents(), [finished ? "1" : "0", "0"]);
   const lit = await page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
@@ -154,8 +245,12 @@ async function checkPhone(page: Page, finished: boolean) {
 
 async function lastLight(a: Page, b: Page, responsive: boolean) {
   await a.locator("#status").filter({ hasText: "Your turn" }).waitFor();
-  await b.locator("#status").filter({ hasText: "Rival" }).waitFor();
+  await b
+    .locator("#status")
+    .filter({ hasText: responsive ? "Player 1’s turn" : "Rival" })
+    .waitFor();
   if (responsive) {
+    await checkUi(a);
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
     assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");
@@ -182,7 +277,7 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
         .waitFor();
   }
   await a.getByText(/You won/).waitFor();
-  await b.getByText(/Your rival won/).waitFor();
+  await b.getByText(responsive ? /Player 1 won/ : /Your rival won/).waitFor();
   if (responsive) {
     await checkPhone(b, true);
     // A second tap at the original move coordinates must not start another match.
@@ -252,9 +347,13 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     assert.equal((await screenshot(1, file)).code, "write");
     assert.deepEqual(readFileSync(file), png);
     const { default: project } = await import(pathToFileURL(join(cwd, "simwren.ts")).href);
-    const host: Host = project.createHost({
+    const files = {
       "/": ["text/html", join(cwd, "index.html")],
       "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
+      "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
+    };
+    const host: Host = project.createHost({
+      ...files,
       "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
     // Count commands before the room can combine two restarts in a single tick.
