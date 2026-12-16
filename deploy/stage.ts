@@ -46,29 +46,66 @@ export async function stageProject(temp: string) {
   return context;
 }
 
+/** The SDK module graph has a file or reference that the deploy stage cannot copy safely. */
+export class StageImportError extends Error {
+  override name = "StageImportError";
+}
+
+const sdkModule = /^dist\/(?:src|deploy)\/[\w/-]+\.js$/;
+// An import or re-export statement at the start of a line, or a side-effect import. Comments and strings do not match.
+const staticImport =
+  /^[ \t]*(?:import|export)\b[\w$*{},\s]*?\bfrom\s*(["'])([^"'\n]*)\1|^[ \t]*import\s*(["'])([^"'\n]*)\3/gm;
+// Relative module references that the walk does not follow.
+const dynamicReference =
+  /\bimport\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\1|\bnew\s+URL\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\3\s*,\s*import\.meta\.url\b|\bimport\.meta\.resolve\s*\(\s*(["'])(\.\.?\/[^"'\n]*\.js)\5/g;
+
 /**
  * List the compiled SDK modules that the image can load: each public entry in package.json exports, the image
  * entry points, the lobby script that the host serves by URL, and every module they import by a relative path.
+ * A staged module can import only these modules, Node built-ins and ws. A dynamic import, import.meta.resolve or
+ * new URL(..., import.meta.url) to a relative module must name a staged file.
  */
 export async function runtimeFiles(sdk: string) {
   const { exports } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
-  const files = [
-    "dist/deploy/project.js",
-    "dist/deploy/control.js",
-    "dist/src/client/lobby.js",
-    ...Object.values(exports as Record<string, { import: string }>).map(entry =>
-      posix.normalize(entry.import),
-    ),
-  ];
+  if (!exports || typeof exports !== "object" || Array.isArray(exports))
+    throw new StageImportError("package.json exports must map each public entry to an object.");
+  const files = ["dist/deploy/project.js", "dist/deploy/control.js", "dist/src/client/lobby.js"];
+  for (const [name, entry] of Object.entries(exports as Record<string, { import?: unknown }>)) {
+    if (name === "./package.json") continue;
+    const target = entry && typeof entry === "object" ? entry.import : undefined;
+    const file = typeof target === "string" ? posix.normalize(target) : "";
+    if (!sdkModule.test(file))
+      throw new StageImportError(
+        `package.json exports "${name}" must give an import path to a dist/src or dist/deploy .js module.`,
+      );
+    if (!files.includes(file)) files.push(file);
+  }
+  const references: [string, string][] = [];
   // The loop also visits the imports that it appends.
   for (const file of files) {
     const source = await readFile(join(sdk, file), "utf8");
-    for (const [, from, bare] of source.matchAll(/\bfrom\s*"(\.\.?\/[^"]+)"|\bimport\s*"(\.\.?\/[^"]+)"/g)) {
-      const target = posix.join(posix.dirname(file), from ?? bare ?? "");
-      if (!/^dist\/(?:src|deploy)\/[\w/-]+\.js$/.test(target))
-        throw new Error(`Unexpected SDK import ${target}.`);
+    for (const [, , from, , bare] of source.matchAll(staticImport)) {
+      const specifier = from ?? bare ?? "";
+      if (!/^\.\.?\//.test(specifier)) {
+        if (specifier === "ws" || specifier.startsWith("node:")) continue;
+        throw new StageImportError(
+          `${file} imports ${specifier}. The image has only the SDK, ws and Node built-ins.`,
+        );
+      }
+      const target = posix.join(posix.dirname(file), specifier);
+      if (!sdkModule.test(target))
+        throw new StageImportError(`${file} imports ${target} outside the SDK modules.`);
       if (!files.includes(target)) files.push(target);
     }
+    for (const match of source.matchAll(dynamicReference)) {
+      references.push([file, posix.join(posix.dirname(file), match[2] ?? match[4] ?? match[6] ?? "")]);
+    }
+  }
+  for (const [file, target] of references) {
+    if (!files.includes(target))
+      throw new StageImportError(
+        `${file} refers to ${target} outside an import statement, and the image does not stage it. Import it statically.`,
+      );
   }
   return files.sort();
 }

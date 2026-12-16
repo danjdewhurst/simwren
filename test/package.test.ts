@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, posix, resolve } from "node:path";
 import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 
@@ -195,6 +195,22 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/client/lobby.js"));
   assert(entries.includes("app/dist/src/level.js"));
   assert(entries.includes("app/dist/src/physics.js"));
+  // Each public entry and the operator command must load from the staged files alone. The project entry point
+  // starts a host on import, so the deploy test covers it.
+  const app = join(root, "app");
+  const { exports } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+  const closure = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      [...Object.keys(exports).map(name => posix.join("simwren", name)), "./dist/deploy/control.js"]
+        .map(specifier => `await import(${JSON.stringify(specifier)});`)
+        .join("\n"),
+    ],
+    { cwd: app, encoding: "utf8", timeout: 5000 },
+  );
+  assert.equal(closure.status, 0, closure.stderr);
   assert.deepEqual(
     entries.filter(name => name.startsWith("app/dist/live/")).sort(),
     [
