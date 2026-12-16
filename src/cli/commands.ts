@@ -2,7 +2,7 @@ import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
-import type { Command } from "./cli.ts";
+import type { Command, CommandResult } from "./cli.ts";
 
 interface Match {
   trace: Trace;
@@ -107,6 +107,22 @@ export function gameFailure(error: unknown, local: boolean) {
   );
 }
 
+/** Explain a replay result as `simwren replay --json` reports it. The dev debugger shows the same JSON. */
+export function describeReplay(result: Replay): CommandResult {
+  if ("nextStep" in result) return result;
+  if (result.ok) {
+    return result.restored
+      ? {
+          ...result,
+          note: "The trace comes from a room with restored saved progress. Replay started from its recorded initial state.",
+        }
+      : result;
+  }
+  const reason =
+    result.code === "input" ? result.reason : `Replay differs at tick ${result.tick}, ${result.path}.`;
+  return { ...result, reason, nextStep: `Run inspect on the same trace with --tick ${result.tick}.` };
+}
+
 export function matchCommands(defaultGame: MatchOperations, ...others: MatchOperations[]): Command[] {
   const local = defaultGame.gameId === undefined;
   const games = [defaultGame, ...others];
@@ -182,24 +198,11 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
             `Use a trace for one of ${choices}.`,
           );
         }
-        let result: Replay;
         try {
-          result = await game.replay(data.trace);
+          return describeReplay(await game.replay(data.trace));
         } catch (error) {
           return gameFailure(error, local);
         }
-        if ("nextStep" in result) return result;
-        if (result.ok) {
-          return result.restored
-            ? {
-                ...result,
-                note: "The trace comes from a room with restored saved progress. Replay started from its recorded initial state.",
-              }
-            : result;
-        }
-        const reason =
-          result.code === "input" ? result.reason : `Replay differs at tick ${result.tick}, ${result.path}.`;
-        return { ...result, reason, nextStep: `Run inspect on the same trace with --tick ${result.tick}.` };
       },
     },
     {

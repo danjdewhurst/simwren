@@ -1,13 +1,43 @@
-import { resolve } from "node:path";
+import { registerHooks } from "node:module";
+import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildProject, listenLocal, privateHost, startDevHost } from "../dev.ts";
+import { buildProject, listenLocal, privateHost, startWatchHost } from "../dev.ts";
 import type { Project } from "../project.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
+import type { Trace } from "../testing/trace.ts";
 import type { Command, CommandResult } from "./cli.ts";
-import { gameFailure, matchCommands } from "./commands.ts";
+import { describeReplay, gameFailure, matchCommands } from "./commands.ts";
 
-/** Only commands that execute trusted game logic may import the project. */
-export async function loadProject(): Promise<Project> {
+let importKey = 0;
+let hooked = false;
+
+// Node caches each module URL for the life of the process. A new query on each project
+// file gives a reload fresh rules. Dependencies, including the SDK, keep their instances.
+function freshImports() {
+  if (hooked) return;
+  hooked = true;
+  const root = pathToFileURL(resolve(".") + sep).href;
+  registerHooks({
+    resolve(specifier, context, next) {
+      const result = next(specifier, context);
+      if (!importKey || !result.url.startsWith(root)) return result;
+      const url = new URL(result.url);
+      if (url.pathname.split("/").includes("node_modules")) return result;
+      url.searchParams.set("simwren-import", String(importKey));
+      return { ...result, url: url.href };
+    },
+  });
+}
+
+/**
+ * Only commands that execute trusted game logic may import the project.
+ * A dev reload passes a new key. Earlier modules stay in memory until exit.
+ */
+export async function loadProject(key?: number): Promise<Project> {
+  if (key !== undefined) {
+    freshImports();
+    importKey = key;
+  }
   const url = pathToFileURL(resolve("simwren.ts"));
   const { default: project } = await import(url.href);
   if (
@@ -36,19 +66,22 @@ export function projectCommands() {
       return (await loadProject()).playtest();
     },
     async replay(trace) {
-      const project = await loadProject();
-      if (trace.gameId !== project.gameId) {
-        return {
-          ok: false,
-          code: "unknown-game",
-          reason: "The trace belongs to another game.",
-          nextStep: "Run replay in the original game directory.",
-        };
-      }
-      return project.replay(trace);
+      return replayProject(await loadProject(), trace);
     },
   });
   return [...matches, dev, roomsCommand(), check];
+}
+
+function replayProject(project: Project, trace: Trace) {
+  if (trace.gameId !== project.gameId) {
+    return {
+      ok: false as const,
+      code: "unknown-game",
+      reason: "The trace belongs to another game.",
+      nextStep: "Run replay in the original game directory.",
+    };
+  }
+  return project.replay(trace);
 }
 
 /** Build first so compiler failures cannot run even the project's top-level code. */
@@ -125,7 +158,7 @@ export function roomsCommand(examples?: Examples): Command {
 
 const dev: Command = {
   name: "dev",
-  help: "dev [--port N] [--json]\n    Build and serve a trusted project locally. Use 0 for a free port (default 3177). Restart after edits.",
+  help: "dev [--port N] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. Use 0 for a free port (default 3177).",
   options: ["port"],
   run({ options }) {
     return serve(options, "dev");
@@ -174,7 +207,22 @@ async function serve(
       host =
         mode === "private"
           ? await listenLocal(privateHost(build.project), port)
-          : await startDevHost(build.project, port);
+          : await startWatchHost(build.project, port, {
+              load: loadProject,
+              async replay(project, trace) {
+                try {
+                  return describeReplay(await replayProject(project, trace));
+                } catch (error) {
+                  return gameFailure(error, true);
+                }
+              },
+              describe: error => assetFailure(error) ?? gameFailure(error, true),
+              report(event) {
+                if (event.ok) return console.error(`Reloaded build ${event.generation}.`);
+                if ("diagnostics" in event && event.diagnostics) console.error(event.diagnostics);
+                console.error(`${event.reason} ${event.nextStep}`);
+              },
+            });
     }
     const stop = () => {
       process.off("SIGINT", stop);

@@ -177,6 +177,32 @@ test("a loopback deployment accepts a mapped port and refuses unrelated hosts", 
   assert(creator.seat.invite);
 });
 
+test("deployed hosts serve no developer routes, overlay or diagnostics", { timeout: 6000 }, async t => {
+  for (const game of ["seed-dash", "tide-call"]) {
+    const alpha = createAlphaHost(settings(game), () => {});
+    const { port, close } = await listenHost(alpha, 0, "127.0.0.1");
+    t.after(close);
+    const base = "http://127.0.0.1:" + port;
+    assert.doesNotMatch(await (await fetch(base + "/")).text(), /simwren-dev/);
+    for (const path of ["status", "events", "overlay.js", "debugger", "debugger.js", "tick?n=0", "replay"]) {
+      for (const method of ["GET", "POST"]) {
+        const response = await fetch(base + "/simwren-dev/" + path, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          ...(method === "POST" ? { body: "{}" } : {}),
+        });
+        assert.equal(response.status, method === "GET" ? 404 : 403, `${method} ${path}`);
+        assert.equal(await response.text(), "");
+      }
+    }
+    // Player snapshots carry the room state only, never step timing.
+    const creator = peer("ws://127.0.0.1:" + port + "/play", { type: "create" }, { origin: base });
+    const frame = await creator.until(f => f.phase === "waiting");
+    assert.doesNotMatch(JSON.stringify(frame), /simulation|meanMs|generation/);
+    creator.socket.terminate();
+  }
+});
+
 test("startup checks each seat on a disposable host with the selected access policy", {
   timeout: 15000,
 }, async () => {

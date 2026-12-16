@@ -50,7 +50,7 @@ Use this `tsconfig.json` for a full build.
 }
 ```
 
-Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory. Keep project sources fixed until the command finishes or reports readiness. The host imports live source from disk after compilation. A stop signal during compilation cancels the direct compiler process and returns a build failure. On Windows or if a compiler wrapper starts a separate process, that process can survive. Wait for its exit before a new build.
+Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory. Keep project sources fixed until the command finishes or reports readiness. After readiness, `dev` [rebuilds after each saved edit](#reload-after-an-edit). The host imports live source from disk after compilation. A stop signal during compilation cancels the direct compiler process and returns a build failure. On Windows or if a compiler wrapper starts a separate process, that process can survive. Wait for its exit before a new build.
 
 ## Check without a browser
 
@@ -68,11 +68,11 @@ Both commands compile in strict mode before they import the project. They requir
 {"ok":true,"ready":true,"port":49152}
 ```
 
-Open the root page on that port in two tabs. The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these exact paths.
+Open the root page on that port in two tabs. The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these exact paths and the [developer routes](#developer-routes).
 
 | Request | Source |
 | --- | --- |
-| `/` | `index.html` |
+| `/` | `index.html` with the [developer overlay](#measure-simulation-and-frame-time) script before `</body>` |
 | `/client.js` | `dist/client.js` |
 | `/simwren-client.js` | The installed SDK's `simwren/client` entry |
 | `/simwren-ui.js` | The optional [browser UI](reference.md#browser-ui) module from `simwren/ui` |
@@ -83,7 +83,52 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |
 
-The host reads these files once. It reads `assets.json` and the declared files at startup too. Stop it with Ctrl+C or SIGTERM after edits, then run `dev` again and reload each tab. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. There is no file watcher or persistent match state.
+The host reads these files after each successful build. It reads `assets.json` and the declared files then too. Stop it with Ctrl+C or SIGTERM. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. There is no persistent match state.
+
+## Reload after an edit
+
+`dev` watches the project directory. It ignores `node_modules`, `dist` and names that start with a dot, such as `.git` and `.simwren`. It also ignores editor swap and backup files. After a saved change, the host waits 100 ms for more changes, then runs the same strict build. One build runs at a time. A change during a build starts one more build after it.
+
+- **Successful build.** The host imports a fresh copy of the project and creates a new room on the same port. It closes the previous room with WebSocket code 1012. Each open page reloads itself and joins the new room. The match starts again from `initial()`. stderr shows `Reloaded build N.`
+- **Failed build.** The previous room keeps running. stderr shows the compiler messages and one line with the file, line and column of the first error. Each open page shows a banner with the same position and message. The next successful build removes the banner and reloads the page. You do not restart `dev`.
+- **Failed import or room.** If `simwren.ts` throws, the default export is invalid or `assets.json` fails a check, the previous room keeps running. The banner shows the same `code`, `reason` and `nextStep` as a failed start.
+
+Node keeps every earlier copy of the project modules in memory until `dev` exits. Timers or sockets that project code starts at import time keep running. Restart `dev` after many reloads or if old timers misbehave. Dependencies in `node_modules`, including the SDK, load once. Restart `dev` after you update them. `rooms`, `check` and `screenshot` do not watch files.
+
+## Debug a replay
+
+Open `/simwren-dev/debugger` on the `dev` port. Choose **Open trace** and select a trace from `playtest --record` or a room capture. The page sends the file to the local host. The host keeps it in memory until the next trace or exit and never sends it to players.
+
+- The tick slider, the number field and the arrow buttons select a tick from 0 to the last step. The page shows the recorded inputs by slot and the recorded state after that tick. Tick 0 shows the initial state without inputs. Fields that differ from the previous tick have a yellow mark.
+- **Replay with current rules** replays the trace with the latest successful build. The result is the same JSON as `simwren replay FILE --json` in the same directory. On a difference, the page selects the first differing tick and marks the field path in red with the value from the current rules. Use this after each edit to find the tick where a rule change starts.
+
+For example, a rule edit gives the first wren an extra point at tick 12 and removes it at tick 13. The final score stays the same. The debugger and the CLI both report tick 12, `$.birds[0].score`, recorded value 1 and current value 2. Agents can make the same requests without a browser. See [developer routes](#developer-routes).
+
+## Measure simulation and frame time
+
+The page shows a small button in the lower-right corner, for example `Sim 0.04 ms · Frame 16.7 ms`. Select it to show details. The overlay uses its own shadow DOM, so game styles do not change it.
+
+| Measure | Where it comes from |
+| --- | --- |
+| **Simulation · server** | The host times each call that advances the room, including input checks and `game.step`. It keeps the last 240 steps and lists the slowest five with their room ticks. **Tick interval** is the mean time between steps. Compare it with `tickMs`. |
+| **Browser frames · this tab** | The page measures the time between animation frames while it is visible. A frame over 50 ms counts as slow. In Chromium, the overlay also names the script and function in the longest frame. |
+
+A slow step makes every player late. A slow frame affects only the tab that shows it. Each reload clears the step times. Background tabs pause frame timing.
+
+## Developer routes
+
+Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed images return 404 for all of them, and their pages load no overlay. The host checks the Host header as for other routes. Requests that send a trace or start a replay need `Content-Type: application/json` and, when present, an `Origin` header that matches the host. A browser on another site cannot send them. Any local process can still use them. Keep the port private.
+
+| Request | Response |
+| --- | --- |
+| `GET /simwren-dev/status` | `{ ok, generation, build, simulation }`. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. |
+| `GET /simwren-dev/events` | Server-sent `status` events on connect and after each build, and `simulation` events at most once per second while the room runs |
+| `POST /simwren-dev/trace` | Opens the trace in the body. Returns `gameId`, `rulesRevision`, `ticks` and `restored` when set. An invalid trace returns 400 with `code: "trace"` and the JSON `path`. The limit is 16 MiB. |
+| `GET /simwren-dev/tick?n=N` | The same fields as `simwren inspect FILE --tick N --json`, plus `changes`: up to 200 state paths that differ from tick `N - 1` |
+| `POST /simwren-dev/replay` | The `simwren replay FILE --json` result for the open trace with the current build. Send `{}` as the body. |
+| `GET /simwren-dev/debugger` | The debugger page, its script and the overlay script at `overlay.js` and `debugger.js` |
+
+Without an open trace, `tick` and `replay` return 409. A tick outside the trace returns 400. Traces and status contain full game state. Keep them private.
 
 ## Host independent matches
 
