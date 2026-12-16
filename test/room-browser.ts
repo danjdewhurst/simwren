@@ -171,7 +171,7 @@ export async function roomTabs(a: Page, b: Page, host: Host) {
   const copy = await next;
   try {
     copy.setDefaultTimeout(8000);
-    await lobby(copy).getByText("Your seat is open in another tab.").waitFor();
+    await lobby(copy).getByText("Your seat or profile is open in another tab.").waitFor();
     assert.deepEqual(await hand(copy), []);
     await copy.getByRole("button", { name: "Return to lobby" }).click();
     await copy.getByRole("button", { name: "Create room" }).waitFor();

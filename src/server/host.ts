@@ -61,10 +61,10 @@ export function createHost<State, Input, View = State>(
 }
 
 /** Host independent invite-only matches on one listener. */
-export function createRoomHost<State, Input, View = State>(
+export function createRoomHost<State, Input, View = State, Progress = unknown>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   files: Assets,
-  options?: RoomOptions<State, Input>,
+  options?: RoomOptions<State, Input, Progress>,
 ) {
   const server = serveAssets(files, options?.allowRequest);
   return { server, ...attachRooms(server, game, options) };

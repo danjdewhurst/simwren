@@ -5,8 +5,17 @@ import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket } from "../server.ts";
 import { createMatch, type RoomCapture } from "./match.ts";
+import {
+  createProfileKey,
+  decodeSave,
+  encodeSave,
+  isProfileKey,
+  profileId,
+  SaveError,
+  type SaveOptions,
+} from "./saves.ts";
 
-export interface RoomOptions<State, Input> {
+export interface RoomOptions<State, Input, Progress = unknown> {
   maxRooms?: number;
   inviteMs?: number;
   reconnectMs?: number;
@@ -18,6 +27,8 @@ export interface RoomOptions<State, Input> {
   allowRequest?: (request: IncomingMessage) => boolean;
   /** Observe roster changes and cleanup without access to game state or credentials. */
   onEvent?: (event: RoomEvent) => void;
+  /** Opt in to durable player progress. Without it, all progress stays in memory. */
+  saves?: SaveOptions<State, Progress>;
 }
 
 export interface VerificationPlayer {
@@ -46,13 +57,64 @@ export function allowed(request: IncomingMessage, policy?: RoomOptions<unknown, 
   }
 }
 
-interface Player {
+interface Player<Progress> {
   socket: WebSocket | null;
   token: string;
   replacement?: string;
   confirming?: WebSocket;
   deadline: number;
   sequence: number;
+  profile?: SeatProfile<Progress>;
+}
+
+/** Server-only profile data for one seat. The seat token never selects a save. */
+interface SeatProfile<Progress> {
+  id: string;
+  /** A new profile key for a player who presented none. Sent once in the seat message. */
+  issued?: string;
+  /** Validated progress to apply when the seat joins. */
+  saved?: { progress: Progress };
+  /** False after a rejected save, so the host never replaces that file. */
+  writable: boolean;
+  /** The encoded progress after the latest observed step. */
+  last?: string;
+}
+
+/** One queue per profile, so writes stay ordered across rooms. */
+interface Writer {
+  id: string;
+  active: boolean;
+  persisted?: string;
+  wanted?: string;
+  busy?: Promise<void>;
+}
+
+type Request =
+  | { type: "create"; profile?: string }
+  | { type: "join"; invite: string; profile?: string }
+  | { type: "resume"; token: string };
+
+function admission(message: Record<string, unknown> | undefined): Request | undefined {
+  if (!message) return;
+  const fields = Object.keys(message).length;
+  const profile = isProfileKey(message.profile) ? message.profile : undefined;
+  if (message.profile !== undefined && !profile) return;
+  const extra = profile === undefined ? 0 : 1;
+  if (message.type === "create" && fields === 1 + extra) return { type: "create", profile };
+  if (message.type === "join" && fields === 2 + extra && typeof message.invite === "string") {
+    return { type: "join", invite: message.invite, profile };
+  }
+  if (message.type === "resume" && fields === 2 && typeof message.token === "string") {
+    return { type: "resume", token: message.token };
+  }
+}
+
+function within<T>(promise: Promise<T>, ms: number) {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Save storage timed out")), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
 
 function limit(value: number, name: string, max = 2_147_483_647) {
@@ -77,10 +139,10 @@ function read(data: string): Record<string, unknown> | undefined {
 }
 
 /** A private server owns one set of invites and resumable seats, never shared between hosts. */
-export function attachRooms<State, Input, View = State>(
+export function attachRooms<State, Input, View = State, Progress = unknown>(
   server: Server,
   game: Game<State, Input> | PrivateGame<State, Input, View>,
-  options: RoomOptions<State, Input> = {},
+  options: RoomOptions<State, Input, Progress> = {},
 ) {
   const maxRooms = limit(options.maxRooms ?? 32, "maxRooms", 1024);
   const inviteMs = limit(options.inviteMs ?? 300_000, "inviteMs");
@@ -88,6 +150,16 @@ export function attachRooms<State, Input, View = State>(
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
+  const saves = options.saves;
+  if (
+    saves &&
+    (typeof saves.gameId !== "string" ||
+      !saves.gameId.trim() ||
+      typeof saves.store?.read !== "function" ||
+      typeof saves.store?.write !== "function")
+  ) {
+    throw new TypeError("Supply a nonblank saves.gameId and a store with read and write.");
+  }
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
     invite: string;
@@ -97,14 +169,83 @@ export function attachRooms<State, Input, View = State>(
       players: VerificationPlayer[];
     };
     close(code?: number, reason?: string): void;
-    reserve(socket: WebSocket, slot: number, presented?: string): void;
-    join(socket: WebSocket): void;
+    reserve(socket: WebSocket, slot: number, presented?: string, profile?: SeatProfile<Progress>): void;
+    join(socket: WebSocket, profile?: SeatProfile<Progress>): void;
   }
   const rooms = new Map<string, Room>();
   const invites = new Map<string, Room>();
   const tokens = new Map<string, { room: Room; slot: number }>();
+  const writers = new Map<string, Writer>();
   let stopped = false;
   let draining = false;
+
+  function forget(writer: Writer) {
+    if (!writer.active && !writer.busy && writer.wanted === writer.persisted) writers.delete(writer.id);
+  }
+  async function drain(writer: Writer, store: NonNullable<typeof saves>["store"]) {
+    // A synchronous store error must not run before busy is set.
+    await null;
+    try {
+      while (writer.wanted !== undefined && writer.wanted !== writer.persisted) {
+        const text = writer.wanted;
+        await store.write(writer.id, text);
+        writer.persisted = text;
+      }
+    } finally {
+      writer.busy = undefined;
+      forget(writer);
+    }
+  }
+  /** Write the latest wanted text. Resolves when it is stored. Rejects with the storage error. */
+  function flush(writer: Writer) {
+    if (!saves || writer.busy) return writer.busy ?? Promise.resolve();
+    if (writer.wanted === undefined || writer.wanted === writer.persisted) return Promise.resolve();
+    writer.busy = drain(writer, saves.store);
+    return writer.busy;
+  }
+  function retry(writer: Writer) {
+    flush(writer).catch(() =>
+      console.error(
+        "Could not save player progress. The previous save remains. Check storage permissions and free space.",
+      ),
+    );
+  }
+  function release(profile: SeatProfile<Progress> | undefined) {
+    const writer = profile && writers.get(profile.id);
+    if (!writer?.active) return;
+    writer.active = false;
+    // Retry a failed write once more when the seat ends.
+    retry(writer);
+    forget(writer);
+  }
+  /** Prepare a profile before admission. Rejects only when storage fails or times out. */
+  async function loadProfile(key?: string): Promise<SeatProfile<Progress>> {
+    if (!saves) throw new Error("Saves are off.");
+    if (!key) {
+      const issued = createProfileKey();
+      return { id: profileId(issued), issued, writable: true };
+    }
+    const id = profileId(key);
+    const writer = writers.get(id);
+    // Read only after earlier writes for this profile are complete.
+    if (writer) await flush(writer);
+    let text: string | undefined;
+    try {
+      text = await saves.store.read(id);
+    } catch (error) {
+      if (!(error instanceof SaveError)) throw error;
+      console.error("Could not restore a saved profile. The host kept the file and will not change it.");
+      return { id, writable: false };
+    }
+    if (text === undefined) return { id, writable: true };
+    try {
+      if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
+      return { id, saved: { progress: decodeSave(text, saves.gameId, id, saves.accepts) }, writable: true };
+    } catch {
+      console.error("Could not restore a saved profile. The host kept the file and will not change it.");
+      return { id, writable: false };
+    }
+  }
 
   function report(event: RoomEvent) {
     try {
@@ -120,10 +261,12 @@ export function attachRooms<State, Input, View = State>(
     while (invites.has(invite)) invite = invitation();
     const deadline = performance.now() + inviteMs;
     const capture = score ? undefined : options.capture;
-    const match = createMatch(game, capture && (initial => capture(initial, roomId)));
+    // Verification playtests never read or change player saves.
+    const progress = score ? undefined : saves;
+    const match = createMatch(game, capture && (initial => capture(initial, roomId)), !!progress);
     const players = Array.from(
       { length: slots },
-      (): Player => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
+      (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
     );
     let epoch = 0;
     let timer: NodeJS.Timeout | undefined;
@@ -142,7 +285,37 @@ export function attachRooms<State, Input, View = State>(
             });
           }
         : undefined;
-    const open = (player: Player | undefined) => player?.socket?.readyState === WebSocket.OPEN;
+    const open = (player: Player<Progress> | undefined) => player?.socket?.readyState === WebSocket.OPEN;
+    function encoded(profile: SeatProfile<Progress>, state: State, slot: number) {
+      if (!progress) return;
+      const value = progress.progress(state, slot);
+      try {
+        return encodeSave(progress.gameId, profile.id, value);
+      } catch {
+        profile.writable = false;
+        console.error("Stopped saving a player profile. Return JSON progress under 1 MiB.");
+      }
+    }
+    // Compare each player's encoded progress after every step. Write only a change.
+    function save(before: State, after: State) {
+      players.forEach(({ profile }, slot) => {
+        if (!profile?.writable) return;
+        const last = profile.last ?? encoded(profile, before, slot);
+        const next = profile.writable ? encoded(profile, after, slot) : undefined;
+        if (next === undefined) return;
+        profile.last = next;
+        const writer = writers.get(profile.id);
+        if (next === last || !writer) return;
+        writer.wanted = next;
+        retry(writer);
+      });
+    }
+    const step = progress
+      ? (before: State, after: State, inputs: readonly (Input | null)[]) => {
+          observe?.(before, after, inputs);
+          save(before, after);
+        }
+      : observe;
     function info(): RoomInfo {
       const connected = players.map(open);
       const phase = connected.every(Boolean)
@@ -167,6 +340,7 @@ export function attachRooms<State, Input, View = State>(
         if (player.replacement) tokens.delete(player.replacement);
         player.confirming?.close(code, reason);
         player.socket?.close(code, reason);
+        release(player.profile);
       }
       match.finish();
     }
@@ -228,7 +402,7 @@ export function attachRooms<State, Input, View = State>(
           () =>
             run(() => {
               if (!players.every(open)) return;
-              match.advance(observe);
+              match.advance(step);
               publish();
             }),
           tickMs,
@@ -237,7 +411,7 @@ export function attachRooms<State, Input, View = State>(
       publish();
     }
 
-    function offer(socket: WebSocket, slot: number, token: string) {
+    function offer(socket: WebSocket, slot: number, token: string, profile?: string) {
       const seat: Seat = {
         type: "seat",
         roomId,
@@ -245,6 +419,7 @@ export function attachRooms<State, Input, View = State>(
         token,
         reconnectMs,
         ...(!checks && slot === 0 && slots > 1 && waitingForGuests() ? { invite } : {}),
+        ...(profile ? { profile } : {}),
       };
       socket.send(JSON.stringify(seat));
     }
@@ -252,11 +427,20 @@ export function attachRooms<State, Input, View = State>(
     // A dropped response must not strand the only copy of a rotated credential.
     // Keep at most the presented and offered keys, both on the original deadline.
     // Until the client confirms, the slot remains paused with no game access.
-    function reserve(socket: WebSocket, slot: number, presented?: string) {
+    function reserve(socket: WebSocket, slot: number, presented?: string, profile?: SeatProfile<Progress>) {
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
+      // One seat per profile, so two writers never race for one save.
+      const claim = progress && !presented ? profile : undefined;
+      if (claim) {
+        const writer = writers.get(claim.id) ?? { id: claim.id, active: false };
+        if (writer.active) return socket.close(4009, "Profile in use");
+        writer.active = true;
+        writers.set(claim.id, writer);
+        player.profile = claim;
+      }
       const offered = randomBytes(32).toString("base64url");
       if (presented) {
         tokens.delete(player.token);
@@ -272,6 +456,10 @@ export function attachRooms<State, Input, View = State>(
         clearTimeout(timeout);
         if (player.confirming !== socket) return;
         player.confirming = undefined;
+        if (claim && player.profile === claim) {
+          release(claim);
+          player.profile = undefined;
+        }
         if (!presented && slot === 0 && !checks) close(4003, "Room expired");
       };
       const timeout = setTimeout(() => {
@@ -290,7 +478,9 @@ export function attachRooms<State, Input, View = State>(
         player.confirming = undefined;
         accept(socket, slot, offered);
       });
-      offer(socket, slot, offered);
+      offer(socket, slot, offered, claim?.issued);
+      // Keep no copy of a new profile key after it leaves.
+      if (claim) claim.issued = undefined;
     }
 
     function accept(socket: WebSocket, slot: number, offered: string) {
@@ -349,6 +539,11 @@ export function attachRooms<State, Input, View = State>(
         }),
       );
       run(() => {
+        const saved = admission === "joined" ? player.profile?.saved : undefined;
+        if (saved && progress && match.tick === 0) {
+          match.restore(state => progress.restore(state, slot, saved.progress));
+        }
+        if (player.profile) player.profile.saved = undefined;
         report({ ...info(), type: admission, slot });
         rosterChanged();
       });
@@ -368,8 +563,13 @@ export function attachRooms<State, Input, View = State>(
       info,
       close,
       reserve,
-      join: (socket: WebSocket) =>
-        reserve(socket, checks || players[0]?.token ? players.findIndex(p => !p.token && !p.confirming) : -1),
+      join: (socket: WebSocket, profile?: SeatProfile<Progress>) =>
+        reserve(
+          socket,
+          checks || players[0]?.token ? players.findIndex(p => !p.token && !p.confirming) : -1,
+          undefined,
+          profile,
+        ),
     };
     rooms.set(roomId, room);
     invites.set(invite, room);
@@ -404,27 +604,48 @@ export function attachRooms<State, Input, View = State>(
     socket.once("message", (data, binary) => {
       clearTimeout(timeout);
       if (socket.readyState !== WebSocket.OPEN || stopped) return;
-      const message = binary ? undefined : read(data.toString());
-      const fields = message && Object.keys(message).length;
-      if (message?.type === "create" && fields === 1) {
-        if (draining) return socket.close(4011, "New rooms paused");
-        if (rooms.size >= maxRooms) return socket.close(4010, "Host busy");
-        try {
-          openRoom().reserve(socket, 0);
-        } catch {
-          socket.close(1011, "Game failed");
-        }
-      } else if (message?.type === "join" && fields === 2 && typeof message.invite === "string") {
-        const room = invites.get(message.invite);
-        if (!room) return socket.close(4001, "Room unavailable");
-        room.join(socket);
-      } else if (message?.type === "resume" && fields === 2 && typeof message.token === "string") {
-        const seat = tokens.get(message.token);
+      const request = admission(binary ? undefined : read(data.toString()));
+      if (!request) return socket.close(4008, "Invalid admission");
+      if (request.type === "resume") {
+        // A resume restores the seat from memory. It never reads a save or takes a profile key.
+        const seat = tokens.get(request.token);
         if (!seat) return socket.close(4003, "Seat unavailable");
-        seat.room.reserve(socket, seat.slot, message.token);
-      } else socket.close(4008, "Invalid admission");
+        return seat.room.reserve(socket, seat.slot, request.token);
+      }
+      if (!saves) return admit(socket, request);
+      // Storage runs outside the admission deadline, so bound it separately.
+      within(loadProfile(request.profile), 5000).then(
+        profile => {
+          if (socket.readyState === WebSocket.OPEN && !stopped) admit(socket, request, profile);
+        },
+        () => {
+          console.error("Could not read player saves. Check the save storage.");
+          if (socket.readyState === WebSocket.OPEN) socket.close(4010, "Saves unavailable");
+        },
+      );
     });
   });
+
+  function admit(
+    socket: WebSocket,
+    request: Exclude<Request, { type: "resume" }>,
+    profile?: SeatProfile<Progress>,
+  ) {
+    if (profile && writers.get(profile.id)?.active) return socket.close(4009, "Profile in use");
+    if (request.type === "create") {
+      if (draining) return socket.close(4011, "New rooms paused");
+      if (rooms.size >= maxRooms) return socket.close(4010, "Host busy");
+      try {
+        openRoom().reserve(socket, 0, undefined, profile);
+      } catch {
+        socket.close(1011, "Game failed");
+      }
+    } else {
+      const room = invites.get(request.invite);
+      if (!room) return socket.close(4001, "Room unavailable");
+      room.join(socket, profile);
+    }
+  }
 
   function stop() {
     if (stopped) return;

@@ -209,7 +209,7 @@ const messages: Record<RoomClose, string> = {
   unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
   expired: "The room or your reserved seat has expired.",
   ended: "A player ended the match.",
-  occupied: "Your seat is open in another tab.",
+  occupied: "Your seat or profile is open in another tab.",
   busy: "The host is full. Try again in a moment.",
   draining: "New rooms are on hold. Use an existing invite or try again later.",
   verification: "The playtest has ended. Check the verification report.",
@@ -224,6 +224,8 @@ export function connect<View, Input>(
 ) {
   const ui = mount();
   const key = "simwren.seat:" + location.pathname;
+  // A durable profile key selects saved progress. It never resumes a seat.
+  const profileKey = "simwren.profile:" + location.pathname;
   let token: string | undefined;
   let seat: Seat | undefined;
   let current: ReturnType<typeof connectRoom<View, Input>> | undefined;
@@ -244,6 +246,14 @@ export function connect<View, Input>(
       else sessionStorage.removeItem(key);
     } catch {
       // Live recovery still works without storage. Reload will lose this seat.
+    }
+  }
+  function profile() {
+    try {
+      const value = localStorage.getItem(profileKey);
+      if (value && /^[A-Za-z0-9_-]{43}$/.test(value)) return value;
+    } catch {
+      // Without storage, the host issues a new profile for each room.
     }
   }
   function home(
@@ -333,11 +343,23 @@ export function connect<View, Input>(
   function start(request: Admission) {
     clearTimeout(retry);
     if (current || stopped) return;
+    if (request.type !== "resume") {
+      const saved = profile();
+      if (saved) request = { ...request, profile: saved };
+    }
     ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
     const client = connectRoom<View, Input>(request, {
       seat(value) {
-        seat = value;
+        const { profile: issued, ...rest } = value;
+        seat = rest;
         remember(value.token);
+        if (issued) {
+          try {
+            localStorage.setItem(profileKey, issued);
+          } catch {
+            // Progress still saves for this room. A later room starts a new profile.
+          }
+        }
         ui.invite.value = "";
       },
       async draw(frame) {

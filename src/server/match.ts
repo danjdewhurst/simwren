@@ -5,20 +5,30 @@ export interface RoomCapture<State, Input> {
   finish(): void;
 }
 
-/** One simulation per roster. Transports choose when to start, pause or replace it. */
+/**
+ * One simulation per roster. Transports choose when to start, pause or replace it.
+ * With deferCapture, capture starts at the first step or at finish, so it records restored progress.
+ */
 export function createMatch<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   startCapture?: (initialState: State) => RoomCapture<State, Input>,
+  deferCapture = false,
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
   let state = game.initial();
   let tick = 0;
   let capture: RoomCapture<State, Input> | undefined;
-  try {
-    capture = startCapture?.(state);
-  } catch {
-    console.error("Could not start room capture. Check the initial state and capture settings.");
+  let started = false;
+  function begin() {
+    if (started) return;
+    started = true;
+    try {
+      capture = startCapture?.(state);
+    } catch {
+      console.error("Could not start room capture. Check the initial state and capture settings.");
+    }
   }
+  if (!deferCapture) begin();
 
   return {
     get tick() {
@@ -38,7 +48,14 @@ export function createMatch<State, Input, View>(
     clear() {
       pending.fill(null);
     },
+    /** Replace the state before the first step only. Pending commands are cleared. */
+    restore(update: (state: State) => State) {
+      if (tick !== 0 || capture) throw new Error("Restore progress before the first step and capture.");
+      state = update(state);
+      pending.fill(null);
+    },
     advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
+      begin();
       const inputs = pending.slice();
       const before = state;
       state = game.step(state, inputs);
@@ -53,6 +70,7 @@ export function createMatch<State, Input, View>(
       }
     },
     finish() {
+      begin();
       try {
         capture?.finish();
       } catch {

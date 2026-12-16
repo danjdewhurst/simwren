@@ -71,6 +71,8 @@ Run `npm run start:burrow` and open the root page on port 3179 in two tabs. Move
 
 ## Private room checks
 
+Run `node --test test/saves.test.ts` for saved progress. It starts a separate host process twice with a temporary directory and two player identities. It checks restored progress, a denied third identity, corrupt, unsupported and mismatched saves, an interrupted or failed write and replay from a restored state.
+
 Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and both checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
 
 For real expiry intervals, run `npm run test:rooms` separately. One cycle uses about five minutes. To repeat, pass a count from 1 to 24, for example `npm run test:rooms -- 3`. One Tide Call choice stays locked across cycles. Each cycle plays another five-round match, abandons a third match and lets a fourth invitation expire. The [session test](../test/room-session.ts) asserts that only the original pair remains after each cycle and no rooms remain at the end. It uses actual timeouts and stays outside CI.
