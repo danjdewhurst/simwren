@@ -195,6 +195,16 @@ export async function devTools(browser: Browser, screenshots?: string) {
       const debug = await open();
       await debug.goto(url + "simwren-dev/debugger");
       await debug.getByText(/^Build \d+ runs\.$/).waitFor();
+      // A trace over 16 MiB gets a 413 that the page can read, not a network error.
+      const tooLarge = await debug.evaluate(async () => {
+        const response = await fetch("/simwren-dev/trace", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: new Uint8Array(17 * 1024 * 1024).fill(32),
+        });
+        return { status: response.status, code: (await response.json()).code };
+      });
+      assert.deepEqual(tooLarge, { status: 413, code: "read" });
       await debug.locator("input[type=file]").setInputFiles(fixture);
       await debug.getByText("seed-dash · rules 1 · 51 ticks").waitFor();
       await debug.getByText("Tick 0 is the initial state").waitFor();
@@ -249,7 +259,11 @@ export async function devTools(browser: Browser, screenshots?: string) {
       child.kill("SIGTERM");
       await exited;
     }
-    assert.deepEqual(errors, []);
+    // Chrome logs the expected 413 as a failed resource load.
+    assert.deepEqual(
+      errors.filter(error => !/\/simwren-dev\/trace .*\b413\b/.test(error)),
+      [],
+    );
   } finally {
     await Promise.allSettled(pages.map(page => page.close()));
     rmSync(root, { recursive: true, force: true });

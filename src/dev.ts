@@ -1,13 +1,13 @@
 import { promisify } from "node:util";
 import { execFile, type ChildProcess } from "node:child_process";
 import { once } from "node:events";
-import { type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
+import { existsSync, type FSWatcher, readdirSync, readFileSync, statSync, watch } from "node:fs";
 import { createServer } from "node:http";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { Duplex } from "node:stream";
 import { listenHost } from "./server/listen.ts";
-import { assetFiles, readAssetList } from "./server/assets.ts";
+import { assetFiles, assetListFile } from "./server/assets.ts";
 import { roomClientFiles } from "./server/client-files.ts";
 import { acceptsHost, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
@@ -129,18 +129,70 @@ export async function buildProject() {
       );
     }
   }
-  return { ok: true as const, inputs };
+  return { ok: true as const, inputs, emitted: [...emitted] };
 }
 
-/** The project files that tsc read, from `--listFiles`. Dependencies and emitted files stay out. */
+const inProject = (file: string, root = resolve(".") + sep) =>
+  file.startsWith(root) && !file.slice(root.length).split(sep).includes("node_modules");
+
+/**
+ * The project files that tsc read, from `--listFiles`, and the local configs that tsconfig.json
+ * extends. Dependencies and emitted files stay out.
+ */
 function sourceInputs(stdout: string) {
-  const root = resolve(".") + sep;
-  return stdout
+  const sources = stdout
     .split(/\r?\n/)
     .map(line => line.trim())
     .filter(line => isAbsolute(line))
-    .map(line => resolve(line))
-    .filter(file => file.startsWith(root) && !file.slice(root.length).split(sep).includes("node_modules"));
+    .map(line => resolve(line));
+  return [...new Set([...sources, ...configChain()])].filter(file => inProject(file));
+}
+
+/** Remove comments and trailing commas, which tsconfig files allow and JSON does not. */
+function stripJsonComments(text: string) {
+  let out = "";
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at];
+    if (char === '"') {
+      const start = at;
+      for (at++; at < text.length && text[at] !== '"'; at++) if (text[at] === "\\") at++;
+      out += text.slice(start, at + 1);
+    } else if (char === "/" && text[at + 1] === "/") {
+      while (at < text.length && text[at] !== "\n") at++;
+      out += "\n";
+    } else if (char === "/" && text[at + 1] === "*") {
+      const end = text.indexOf("*/", at + 2);
+      at = end < 0 ? text.length : end + 1;
+      out += " ";
+    } else out += char;
+  }
+  return out.replace(/,(\s*[}\]])/g, "$1");
+}
+
+/**
+ * `tsconfig.json` and each local file in its `extends` chain, as absolute paths. A missing file stays
+ * in the list, so its creation rebuilds. Package configs are dependencies and stay out.
+ */
+export function configChain(file = "tsconfig.json") {
+  const chain: string[] = [];
+  const queue = [resolve(file)];
+  while (queue.length && chain.length < 32) {
+    const current = queue.shift() as string;
+    if (chain.includes(current)) continue;
+    chain.push(current);
+    let extended: unknown;
+    try {
+      extended = JSON.parse(stripJsonComments(readFileSync(current, "utf8")))?.extends;
+    } catch {
+      continue;
+    }
+    for (const name of Array.isArray(extended) ? extended : [extended]) {
+      if (typeof name !== "string" || !(/^\.\.?[\\/]/.test(name) || isAbsolute(name))) continue;
+      const next = resolve(dirname(current), name);
+      queue.push(next.endsWith(".json") || existsSync(next) ? next : `${next}.json`);
+    }
+  }
+  return chain;
 }
 
 function browserFiles(): Parameters<Project["createHost"]>[0] {
@@ -215,13 +267,20 @@ const projectFiles = ["package.json", "tsconfig.json", "index.html", "assets.jso
 
 /**
  * Decide whether a saved path can change the build. `inputs` holds absolute paths: the files tsc read
- * in the last build and the declared assets. A new TypeScript file counts too, because tsc has not
- * listed it yet. Tool output, such as a recorded trace or a README edit, does not rebuild.
+ * in the last build, the tsconfig files and the declared assets. A new TypeScript file counts too,
+ * because tsc has not listed it yet. Tool output, such as a recorded trace or a README edit, does not
+ * rebuild. Files that tsc wrote in the last build (`emitted`) never count. `any` makes every other
+ * file count, for a file that a failed build could not find.
  */
-export function isBuildInput(path: string, inputs: ReadonlySet<string>) {
+export function isBuildInput(
+  path: string,
+  inputs: ReadonlySet<string>,
+  options: { emitted?: ReadonlySet<string>; any?: boolean } = {},
+) {
   if (ignored(path)) return false;
   const file = resolve(path);
-  if (inputs.has(file)) return true;
+  if (options.emitted?.has(file)) return false;
+  if (inputs.has(file) || options.any) return true;
   const name = relative(".", file).split(sep).join("/");
   if (projectFiles.includes(name) || /\.(?:[cm]?ts|tsx)$/.test(name)) return true;
   // A directory that holds inputs can disappear or come back as a whole.
@@ -238,7 +297,12 @@ export interface WatchDependencies {
     options: { recursive: boolean },
     listener: (event: string, name: string | Buffer | null) => void,
   ) => FSWatcher;
-  stat: (path: string) => { isDirectory(): boolean } | undefined;
+  /** `ino`, `dev` and `birthtimeMs` tell a recreated directory from the same one. */
+  stat: (
+    path: string,
+  ) =>
+    | { isDirectory(): boolean; ino?: number | bigint; dev?: number | bigint; birthtimeMs?: number }
+    | undefined;
 }
 
 const fileSystem: WatchDependencies = {
@@ -246,22 +310,38 @@ const fileSystem: WatchDependencies = {
   stat: path => statSync(path, { throwIfNoEntry: false }),
 };
 
+export interface WatchHandlers {
+  /** A path changed. `event` is "rename" when a file appeared or disappeared. */
+  changed(path: string, event: string): void;
+  /** A directory has no working watcher, so saved edits in it do not reach `changed`. */
+  failed(error: unknown): void;
+  /** A single event could not be handled, for example a stat that the system refused. Watching goes on. */
+  warn?(error: unknown): void;
+  /** Every directory that failed has a watcher again or no longer exists. */
+  recovered?(): void;
+}
+
 /**
  * Watch the project root and its subdirectories, except dependencies, output and hidden files.
- * `failed` receives each watcher error. A removed directory ends its watcher without an error.
+ * A removed directory ends its watcher without an error.
  */
-export function watchProject(
-  changed: (path: string) => void,
-  failed: (error: unknown) => void,
-  dependencies = fileSystem,
-) {
-  const watchers = new Map<string, FSWatcher>();
+export function watchProject(handlers: WatchHandlers, dependencies = fileSystem) {
+  const watchers = new Map<string, { watcher: FSWatcher; identity: string }>();
+  /** Directories without a working watcher. */
+  const broken = new Set<string>();
   let closed = false;
   function remove(directory: string, watcher?: FSWatcher) {
     const current = watchers.get(directory);
-    if (!current || (watcher && current !== watcher)) return;
-    current.close();
+    if (!current || (watcher && current.watcher !== watcher)) return;
+    current.watcher.close();
     watchers.delete(directory);
+  }
+  function fail(directory: string, error: unknown) {
+    broken.add(directory);
+    handlers.failed(error);
+  }
+  function heal(directory: string) {
+    if (broken.delete(directory) && !broken.size && !closed) handlers.recovered?.();
   }
   function exists(directory: string) {
     try {
@@ -270,36 +350,48 @@ export function watchProject(
       return true;
     }
   }
-  /** Watch a directory. `replace` starts a new watcher, for a directory that may be new. */
+  /**
+   * Watch a directory. `replace` starts a new watcher when the directory is a new one with the same
+   * name, or when its watcher stopped. An event on the same directory keeps its watcher.
+   */
   function add(directory: string, replace = false) {
-    if (!dependencies.stat(directory)?.isDirectory()) return remove(directory);
-    if (watchers.has(directory) && !replace) return;
+    const info = dependencies.stat(directory);
+    if (!info?.isDirectory()) {
+      remove(directory);
+      return heal(directory);
+    }
+    const identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
+    const current = watchers.get(directory);
+    if (current && (!replace || current.identity === identity)) return;
     remove(directory);
     const root = directory === ".";
     let watcher: FSWatcher;
     try {
-      watcher = dependencies.watch(directory, { recursive: !root }, (_event, name) => {
+      watcher = dependencies.watch(directory, { recursive: !root }, (event, name) => {
         if (closed) return;
         try {
           const path = name ? join(directory, name.toString()) : directory;
           if (ignored(path)) return;
           // The root reports each top-level directory that appears, disappears or comes back.
           if (root && name) add(path, true);
-          changed(path);
+          handlers.changed(path, event);
         } catch (error) {
-          failed(error);
+          (handlers.warn ?? handlers.failed)(error);
         }
       });
     } catch (error) {
       // A directory can disappear between the listing and the watch.
-      if (errorCode(error) !== "ENOENT") failed(error);
+      if (errorCode(error) === "ENOENT") heal(directory);
+      else fail(directory, error);
       return;
     }
     watcher.on("error", error => {
       remove(directory, watcher);
-      if (!closed && exists(directory) && errorCode(error) !== "ENOENT") failed(error);
+      if (!closed && exists(directory) && errorCode(error) !== "ENOENT") fail(directory, error);
+      else heal(directory);
     });
-    watchers.set(directory, watcher);
+    watchers.set(directory, { watcher, identity });
+    heal(directory);
   }
   try {
     add(".");
@@ -307,14 +399,14 @@ export function watchProject(
       if (entry.isDirectory() && !ignored(entry.name)) add(entry.name);
     }
   } catch (error) {
-    failed(error);
+    handlers.failed(error);
   }
   return {
     /** The directories with a watcher, for tests. */
     directories: () => [...watchers.keys()].sort(),
     close() {
       closed = true;
-      for (const watcher of watchers.values()) watcher.close();
+      for (const { watcher } of watchers.values()) watcher.close();
       watchers.clear();
     },
   };
@@ -363,6 +455,8 @@ export interface WatchOptions {
   report(event: { ok: true; generation: number } | (Failure & { diagnostics?: string })): void;
   /** The files that the first build read. Later builds replace them. */
   inputs?: readonly string[];
+  /** The files that the first build wrote. Changes to them never rebuild. */
+  emitted?: readonly string[];
   /** Add the overlay to the page. Default true. */
   overlay?: boolean;
   /** Rebuild after saved edits. Default true. */
@@ -389,13 +483,25 @@ function signatures(files: Iterable<string>) {
   return result;
 }
 
+/**
+ * The files that `assets.json` names, as absolute paths. A missing or invalid file still counts, so
+ * its return or fix rebuilds. The room checks the list itself.
+ */
 function declaredAssets() {
   try {
-    return readAssetList().map(asset => resolve(asset.file));
+    const list: unknown = JSON.parse(readFileSync(assetListFile, "utf8"));
+    const assets = (list as { assets?: unknown } | null)?.assets;
+    if (!Array.isArray(assets)) return [];
+    return assets.flatMap((asset: { file?: unknown } | null) =>
+      typeof asset?.file === "string" ? [resolve(asset.file)] : [],
+    );
   } catch {
     return [];
   }
 }
+
+/** Give up after this many builds in a row whose inputs changed before they could run. */
+export const maxStaleBuilds = 5;
 
 function keepsRunning(status: Failure): Failure {
   return { ...status, nextStep: `${status.nextStep} The last successful build keeps running.` };
@@ -431,7 +537,16 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let attempt = 1;
   let imports = 1;
   let closed = false;
-  let inputs = new Set(options.inputs ?? []);
+  let sources = options.inputs ?? [];
+  let emitted = new Set(options.emitted ?? []);
+  let inputs = new Set<string>();
+  /** Join the compiler inputs and the declared assets, which tsc does not read. */
+  const refreshInputs = () => {
+    inputs = new Set([...sources, ...declaredAssets()]);
+  };
+  refreshInputs();
+  /** The last attempt failed. A file that it could not find may appear under any name. */
+  let failing = false;
   const devtools = createDevTools({
     replay: trace => options.replay(project, trace),
     modules,
@@ -487,6 +602,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       nextStep: localPaths(status.nextStep),
       ...(status.message ? { message: localPaths(status.message) } : {}),
     };
+    failing = true;
+    discarded = 0;
     devtools.failed(local);
     options.report(diagnostics ? { ...local, diagnostics } : local);
   }
@@ -497,6 +614,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let dirty = false;
   /** Build inputs changed since start. The watcher counts each change as it arrives. */
   let changes = 0;
+  /** Builds in a row that a change made stale. */
+  let discarded = 0;
   const pending = new Set<string>();
 
   async function rebuild() {
@@ -504,22 +623,38 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     const files = [...pending].sort();
     pending.clear();
     devtools.building(++attempt, files);
-    const watched = new Set([...inputs, ...projectFiles.map(file => resolve(file)), ...declaredAssets()]);
+    const watched = new Set([...inputs, ...projectFiles.map(file => resolve(file))]);
     const before = signatures(watched);
     // A save during the build or import makes this attempt stale. Build again instead of running
-    // sources that the compiler did not check.
+    // sources that the compiler did not check. A tool that writes sources during every build would
+    // keep this going forever, so give up after a few attempts and say so.
     const stale = () => {
       if (
         changes === seen &&
         [...signatures(before.keys())].every(([file, sign]) => before.get(file) === sign)
       )
         return false;
-      dirty = true;
+      if (++discarded < maxStaleBuilds) {
+        dirty = true;
+        return true;
+      }
+      dirty = false;
+      clearTimeout(timer);
+      pending.clear();
+      fail({
+        ok: false,
+        code: "build",
+        reason: `Build inputs changed during each of ${maxStaleBuilds} builds in a row, so none of them ran.`,
+        nextStep:
+          "Stop tools that write project sources during the build, such as declaration output inside the project, then save again. The last successful build keeps running.",
+      });
       return true;
     };
     const build = await buildProject();
     if (closed) return;
-    if (build.inputs.length) inputs = new Set(build.inputs);
+    if (build.inputs.length) sources = build.inputs;
+    if (build.ok) emitted = new Set(build.emitted);
+    refreshInputs();
     if (stale()) return;
     if (!build.ok) {
       const { diagnostics, inputs: _inputs, ...failure } = build;
@@ -586,6 +721,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     project = next;
     host = created;
     generation++;
+    failing = false;
+    discarded = 0;
     retire(old, 1012, "Reloading");
     devtools.reloaded(generation);
     options.report({ ok: true, generation });
@@ -609,17 +746,21 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
 
   let watchBroken = false;
   const watcher = watching
-    ? watchProject(
-        path => {
-          if (!isBuildInput(path, inputs)) return;
+    ? watchProject({
+        changed(path, event) {
+          // After a failure, a new file of any type can be the module that the build could not find.
+          const created = failing && event === "rename" && existsSync(path);
+          if (!isBuildInput(path, inputs, { emitted, any: created })) return;
+          const name = relative(".", resolve(path)).split(sep).join("/");
+          if (name === assetListFile) refreshInputs();
           changes++;
-          pending.add(relative(".", resolve(path)).split(sep).join("/"));
+          pending.add(name);
           clearTimeout(timer);
           timer = setTimeout(() => {
             drain().catch(error => fail(keepsRunning(options.describe(error)), errorDetail(error)));
           }, 100);
         },
-        error => {
+        failed(error) {
           // Report the first failure. Later ones usually repeat it for each directory.
           if (closed || watchBroken) return;
           watchBroken = true;
@@ -627,7 +768,23 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
           devtools.watchFailed(status);
           options.report({ ...status, diagnostics: errorDetail(error) });
         },
-      )
+        warn(error) {
+          // One event failed. The watchers still work, so only stderr hears about it.
+          if (closed) return;
+          options.report({
+            ok: false,
+            code: "watch",
+            reason: "Cannot check one changed path. That change may not rebuild.",
+            nextStep: "Check the project directory permissions, then save again.",
+            diagnostics: errorDetail(error),
+          });
+        },
+        recovered() {
+          if (closed || !watchBroken) return;
+          watchBroken = false;
+          devtools.watchFailed({ ok: true });
+        },
+      })
     : undefined;
 
   try {

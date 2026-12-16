@@ -142,15 +142,21 @@ export function reloadNeeded(
   return page.boot !== status.boot || page.generation !== status.generation;
 }
 
-/** The text of the failure banner, or undefined when the build works. */
+/** The text of one failure in the banner, or undefined when it works. */
 export function bannerText(build: Build) {
   if (build.ok) return undefined;
-  const title = build.code === "build" ? "Build failed" : "Reload failed";
+  const title =
+    build.code === "build" ? "Build failed" : build.code === "watch" ? "Watching stopped" : "Reload failed";
   const where = build.file
     ? `${build.file}:${build.line ?? 1}:${build.column ?? 1}`
     : (build.reason ?? "Unknown failure.");
   const message = build.file ? (build.message ?? build.reason ?? "") : (build.message ?? "");
   return { title, where, message, next: build.nextStep ?? "" };
+}
+
+/** Each failure that the banner shows: a stopped watcher first, then the latest build. */
+export function bannerTexts(status: Pick<DevStatus, "watch" | "build">) {
+  return [bannerText(status.watch), bannerText(status.build)].filter(text => text !== undefined);
 }
 
 /** The pill text and its description. The accessible name stays "Diagnostics". */
