@@ -323,13 +323,17 @@ import { openAssets } from "simwren/assets";
 import { createAudio } from "simwren/audio";
 import { sceneTracker } from "simwren/level";
 
-const audio = createAudio(await openAssets(), {
+// Call connect() before this line, so a slow asset list never delays the join.
+const assets = await openAssets();
+const audio = createAudio(assets, {
   music: 0.5,
   effects: 0.8,
   onproblem: problem => showHint(problem.message),
 });
-// Browsers play sound only after a tap, click or key press. Ask again from each input handler.
-button.addEventListener("click", () => void audio.unlock());
+// Browsers play sound only after an input event. After the player turns sound on, ask again from each input handler.
+button.addEventListener("click", () => {
+  if (soundChosen) void audio.unlock();
+});
 
 const scene = sceneTracker({
   enter: level => void audio.music(level === "cave" ? "drips" : "meadow"),
@@ -342,24 +346,30 @@ if (state.score > previous.score) void audio.effect("chime");
 
 | Member | Behaviour |
 | --- | --- |
-| `status` | `locked` until the browser allows sound, then `running`. A device can lock it again. `unavailable` means no Web Audio. `closed` follows `close()`. |
-| `unlock()` | Asks the browser to play sound. Call it from a tap, click or key press. Resolves `true` when audio runs. Otherwise it reports `blocked` after at most 250 ms. It also starts the requested track and retries a track that failed. |
-| `music(name)` | Loops one track and stops the previous one. The same name again does nothing, so a track never plays twice. `null` stops the music. While audio is locked, the request waits and starts at the next unlock. A load that finishes after a newer request never starts. Resolves `true` when the track plays. |
+| `status` | `locked` until the browser allows sound, then `running`. A device can lock it again. `unavailable` means no Web Audio, or the browser or other code closed the context. `closed` follows `close()`. |
+| `unlock()` | Asks the browser to play sound. Call it from an input event handler. Resolves `true` when audio runs. Otherwise it reports `blocked` and resolves `false` after at most 250 ms. The browser can still start audio after that. Then `status` changes, `onchange` runs and the requested track starts. `unlock()` also loads a failed track again. It never resumes a closed context. |
+| `music(name)` | Loops one track and stops the previous one with a short fade. A call with the requested name never restarts the track, so you can call it on every snapshot. It also never loads a failed track again. A different name or the next `unlock()` loads it again. `null` stops the music. While audio is locked, the request waits until audio runs. `music()` never resumes the context itself. A load that finishes after a newer request never starts. Resolves `true` when the track plays. |
 | `effect(name)` | Plays a clip once. Clips can overlap. Resolves `false` without sound while audio is locked or the clip fails. Effects never queue for later. |
-| `setVolume(channel, value)`, `volume(channel)` | `channel` is `"music"` or `"effects"`. Values run from 0 to 1. A value below 0 becomes 0 and a value above 1 becomes 1. `NaN` or a non-number throws `RangeError`. The default for each channel is 1. |
+| `setVolume(channel, value)`, `volume(channel)` | `channel` is `"music"` or `"effects"`. Values run from 0 to 1. A value below 0 becomes 0 and a value above 1 becomes 1. `NaN` or a non-number throws `RangeError`. The default for each channel is 1. Changes ramp over a few milliseconds, so they do not click. |
 | `mute(muted)`, `muted` | Silences both channels and keeps the volumes. The music keeps its position, so unmute continues it. |
 | `track`, `playing` | The requested track and the track that plays now. Both are null when no music plays. |
-| `stopEffects()` | Stops the effects that play now. Call it when a scene ends. |
-| `close()` | Stops all sound, removes listeners and closes the context that the module created. A context from `options.context` stays open. Later calls do nothing. Release the assets separately. |
+| `stopEffects()` | Stops the effects that play now. An effect whose clip still loads never starts. Call it when a scene ends. |
+| `close()` | Stops all sound, disconnects its nodes, removes listeners and closes the context that the module created. A context from `options.context` stays open. Later calls, `setVolume()` and `mute()` change nothing. Release the assets separately. |
 
-Options are `music`, `effects`, `muted`, `context`, `onproblem` and `onchange`. `onchange` runs after a change to the status, the playing track, the mute state or a volume. Problems never throw and never stop the game. `onproblem` receives `{ code, asset, message, cause }`:
+Options are `music`, `effects`, `muted`, `context`, `onproblem` and `onchange`. `onchange` runs after a change to the status, the playing track, the mute state or a volume. Problems never throw and never stop the game. An error from `onproblem` or `onchange` goes to `reportError()` and playback continues. A problem from a request that a newer request replaced, or from a closed player, is never reported. `onproblem` receives `{ code, asset, message, cause }`:
 
 | Code | Cause |
 | --- | --- |
 | `blocked` | The browser did not allow sound. Call `unlock()` from the next input. `asset` is null. |
-| `unavailable` | A clip failed to load or decode, or the browser has no Web Audio. `asset` names the clip or is null. `cause` holds the `AssetError` or other error. The next `music()` call with that name, or the next `unlock()`, loads it again. |
+| `unavailable` | A clip failed to load or decode, the browser has no Web Audio, or the context closed. `asset` names the clip or is null. `cause` holds the `AssetError` or other error. The next `unlock()` or a different track name loads a failed track again. A failed effect loads again at its next `effect()` call. |
+
+The message can include a technical cause. Show a short text to the player and log the message and `cause` for yourself.
+
+Each clip loads at its first use, so the first effect can play late. To load a clip earlier, call `assets.audio(name)` after `openAssets()`. The loader keeps the decoded clip for the player.
 
 Close the player on `pagehide` only when `event.persisted` is false, as for assets. A page in the back-forward cache can return with its sound intact.
+
+Sound must not surprise or exclude players. Start with sound off, or ask the player first, and start music only after the player turns sound on. Give a mute button and separate music and effect volumes. Keep the button names fixed and show the state with `aria-pressed`. Save the choice and the volumes, for example in `localStorage` inside `try`/`catch`, and use them at the next visit. Show the same information as text where a sound gives information, as the game state already does in the starter.
 
 ### Create a standalone game
 

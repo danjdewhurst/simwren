@@ -6,14 +6,14 @@ export type AudioChannel = "music" | "effects";
 /**
  * `locked` until a user gesture lets the browser play sound, then `running`. A browser or device can lock
  * audio again, for example when the tab goes to the background. `unavailable` means the browser has no
- * Web Audio. `closed` follows `close()`.
+ * Web Audio or closed the audio context. `closed` follows `close()`.
  */
 export type AudioStatus = "locked" | "running" | "unavailable" | "closed";
 
 /**
  * A reason that sound does not play. The game continues without it. `blocked` means the browser did not
- * allow playback. Call `unlock()` again from the next tap, click or key press. `unavailable` means a clip
- * or Web Audio itself failed. `asset` names the clip, or is null.
+ * allow playback. Call `unlock()` again from the next input event. `unavailable` means a clip or Web Audio
+ * itself failed. `asset` names the clip, or is null.
  */
 export interface AudioProblem {
   code: "blocked" | "unavailable";
@@ -31,9 +31,9 @@ export interface AudioOptions {
   effects?: number;
   /** Start muted. Default false. */
   muted?: boolean;
-  /** Called for each problem. Show a hint such as "Tap to enable sound". */
+  /** Called for each problem. Show a short hint. An error that it throws goes to `reportError()`. */
   onproblem?: (problem: AudioProblem) => void;
-  /** Called after the status, the playing track, the mute state or a volume changes. */
+  /** Called after the status, the playing track, the mute state or a volume changes. Errors go to `reportError()`. */
   onchange?: () => void;
 }
 
@@ -46,25 +46,29 @@ export interface GameAudio {
   readonly playing: string | null;
   readonly muted: boolean;
   /**
-   * Ask the browser to play sound. Call it from a tap, click or key press handler. Resolves true when audio
-   * runs. It also starts the requested track and retries a track that failed to load.
+   * Ask the browser to play sound. Call it from an input event handler. Resolves true when audio runs.
+   * Otherwise it reports `blocked` after at most 250 ms and resolves false. The browser can still start
+   * audio later. The requested track then starts by itself. Unlock also loads a failed track again.
    */
   unlock(): Promise<boolean>;
   /**
-   * Loop the named track and stop the previous one. Repeat calls with the playing name do nothing, so the
-   * track never plays twice. Null stops the music. Resolves true when the track plays. A locked context
-   * keeps the request until it runs. A failed load reports a problem and retries at the next call or unlock.
+   * Loop the named track and stop the previous one. A call with the requested name never restarts the track
+   * and never loads a failed track again. A different name or `unlock()` loads it again. Null stops the
+   * music. Resolves true when the track plays. While audio is locked, the request waits until audio runs.
    */
   music(name: string | null): Promise<boolean>;
   /** Play the named clip once. Resolves false without sound while audio is locked or the clip fails. */
   effect(name: string): Promise<boolean>;
   /** The volume of a channel from 0 to 1. */
   volume(channel: AudioChannel): number;
-  /** Set a channel volume. Values below 0 become 0 and values above 1 become 1. Returns the value used. */
+  /**
+   * Set a channel volume. Values below 0 become 0 and values above 1 become 1. Returns the value used.
+   * After `close()` it changes nothing and returns the current value.
+   */
   setVolume(channel: AudioChannel, value: number): number;
-  /** Silence both channels. The music keeps its position, so unmute continues it. */
+  /** Silence both channels. The music keeps its position, so unmute continues it. Does nothing after `close()`. */
   mute(muted: boolean): void;
-  /** Stop all effects that play now. Call it when a scene ends. */
+  /** Stop all effects that play or load now. Call it when a scene ends. */
   stopEffects(): void;
   /** Stop all sound and disconnect. It closes the context that the module created. Later calls do nothing. */
   close(): Promise<void>;
@@ -73,6 +77,10 @@ export interface GameAudio {
 const channels: readonly AudioChannel[] = ["music", "effects"];
 // Chromium keeps a blocked resume() pending, so wait only briefly for it.
 const resumeWait = 250;
+// Gain changes approach their target with this time constant in seconds, so they do not click.
+const smoothing = 0.015;
+// A replaced track fades out for this many seconds before it stops.
+const fadeOut = 0.1;
 
 function level(name: string, value: unknown) {
   if (typeof value !== "number" || Number.isNaN(value)) {
@@ -97,6 +105,21 @@ function stopSource(source: AudioBufferSourceNode) {
   source.disconnect();
 }
 
+// A callback error must not stop playback or leave a load pending. Report it like an uncaught error.
+function guard(run: () => void) {
+  try {
+    run();
+  } catch (error) {
+    if (typeof reportError === "function") reportError(error);
+    else console.error(error);
+  }
+}
+
+interface Track {
+  node: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
 /**
  * Create music and effect channels for clips from `openAssets()`. Create it once per page. Browsers block
  * sound until a user gesture, so call `unlock()` from your input handlers. The game stays playable while
@@ -111,14 +134,21 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
   let closed = false;
   let track: string | null = null;
   let playing: string | null = null;
-  let source: AudioBufferSourceNode | null = null;
+  let current: Track | null = null;
+  // Tracks that fade out after a scene change. Close stops them at once.
+  const fading = new Set<Track>();
   // Each music request gets a number. A load that finishes after a newer request never starts.
   let request = 0;
   let pending: { name: string; promise: Promise<boolean> } | null = null;
+  // The track whose last load failed. Only unlock() or a different name loads it again.
+  let failed: string | null = null;
+  // stopEffects() starts a new round. A clip that finishes loading in an earlier round never plays.
+  let round = 0;
   const effects = new Set<AudioBufferSourceNode>();
+  let lost = false;
 
-  const report = (problem: AudioProblem) => options.onproblem?.(problem);
-  const changed = () => options.onchange?.();
+  const report = (problem: AudioProblem) => guard(() => options.onproblem?.(problem));
+  const changed = () => guard(() => options.onchange?.());
 
   let context: AudioContext | null = options.context ?? null;
   const owned = !context;
@@ -149,76 +179,123 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
   }
 
   const running = () => !closed && context?.state === "running";
+  const gone = () => context?.state === "closed";
   const status = (): AudioStatus => {
     if (closed) return "closed";
-    if (!context) return "unavailable";
+    if (!context || gone()) return "unavailable";
     return context.state === "running" ? "running" : "locked";
   };
 
-  async function buffer(name: string) {
-    try {
-      return await assets.audio(name, context as AudioContext);
-    } catch (cause) {
-      report({
-        code: "unavailable",
-        asset: name,
-        message: `Cannot play audio "${name}". The game continues without it. ${
-          cause instanceof Error ? cause.message : String(cause)
-        }`,
-        cause,
-      });
-      return null;
-    }
+  // Report once when the browser or other code closes the context. It never runs again.
+  function closedOutside() {
+    if (lost || closed || !gone()) return false;
+    lost = true;
+    report({
+      code: "unavailable",
+      asset: null,
+      message: "The browser closed the audio output. The game continues without sound.",
+    });
+    return true;
   }
 
-  function stopMusic() {
+  function failure(name: string, cause: unknown): AudioProblem {
+    return {
+      code: "unavailable",
+      asset: name,
+      message: `Cannot play audio "${name}". The game continues without it. ${
+        cause instanceof Error ? cause.message : String(cause)
+      }`,
+      cause,
+    };
+  }
+
+  function glide(param: AudioParam, value: number) {
+    const now = (context as AudioContext).currentTime;
+    param.cancelScheduledValues(now);
+    param.setTargetAtTime(value, now, smoothing);
+  }
+
+  function release(sound: Track) {
+    fading.delete(sound);
+    stopSource(sound.node);
+    sound.gain.disconnect();
+  }
+
+  function stopMusic(fade: boolean) {
     request++;
     pending = null;
-    if (source) stopSource(source);
-    source = null;
+    const sound = current;
+    current = null;
+    if (sound && fade && running() && context) {
+      // Fade the old track out, then stop it. The new track can start at once.
+      fading.add(sound);
+      glide(sound.gain.gain, 0);
+      sound.node.addEventListener("ended", () => release(sound));
+      try {
+        sound.node.stop(context.currentTime + fadeOut);
+      } catch {
+        release(sound);
+      }
+    } else if (sound) release(sound);
     if (playing !== null) {
       playing = null;
       changed();
     }
   }
 
-  // Start the requested track unless it plays or loads now.
+  // Start the requested track unless it plays, loads or failed.
   function startTrack(): Promise<boolean> {
     const name = track;
     if (name === null || !running() || !context || !gains) return Promise.resolve(false);
     if (playing === name) return Promise.resolve(true);
     if (pending?.name === name) return pending.promise;
+    if (failed === name) return Promise.resolve(false);
     const id = request;
     const target = context;
     const output = gains.music;
     const load = { name, promise: Promise.resolve(false) };
-    load.promise = (async () => {
-      const clip = await buffer(name);
-      if (id !== request || closed) return false;
-      if (pending === load) pending = null;
-      if (!clip) return false;
-      // The context can lock again while the clip loads. Unlock starts the track later.
-      if (target.state !== "running") return false;
-      const node = target.createBufferSource();
-      node.buffer = clip;
-      node.loop = true;
-      node.connect(output);
-      node.start();
-      source = node;
-      playing = name;
-      changed();
-      return true;
-    })();
     pending = load;
+    const fresh = () => id === request && !closed;
+    load.promise = (async () => {
+      try {
+        let clip: AudioBuffer;
+        try {
+          clip = await assets.audio(name, target);
+        } catch (cause) {
+          if (fresh()) {
+            failed = name;
+            report(failure(name, cause));
+          }
+          return false;
+        }
+        // The context can lock again while the clip loads. The track starts when it runs again.
+        if (!fresh() || target.state !== "running") return false;
+        const gain = target.createGain();
+        gain.connect(output);
+        const node = target.createBufferSource();
+        node.buffer = clip;
+        node.loop = true;
+        node.connect(gain);
+        node.start();
+        current = { node, gain };
+        playing = name;
+        changed();
+        return true;
+      } finally {
+        if (pending === load) pending = null;
+      }
+    })();
     return load.promise;
   }
 
   const onstate = () => {
     if (closed) return;
+    if (closedOutside()) return changed();
     if (running()) void startTrack();
     changed();
   };
   context?.addEventListener("statechange", onstate);
+  closedOutside();
 
   const audio: GameAudio = {
     get status() {
@@ -235,6 +312,12 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
     },
     async unlock() {
       if (closed || !context) return false;
+      // A gesture is a request to try again, also for a track that failed.
+      failed = null;
+      if (gone()) {
+        closedOutside();
+        return false;
+      }
       if (context.state !== "running") {
         const resumed = context.resume().catch(() => undefined);
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -242,11 +325,15 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
         clearTimeout(timer);
       }
       if (closed) return false;
+      if (gone()) {
+        closedOutside();
+        return false;
+      }
       if (context.state !== "running") {
         report({
           code: "blocked",
           asset: null,
-          message: "The browser blocked sound. Tap, click or press a key to enable it.",
+          message: "The browser blocked sound. Use a game control to turn sound on.",
         });
         return false;
       }
@@ -259,8 +346,9 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
       }
       if (closed) return Promise.resolve(false);
       if (name !== track) {
-        stopMusic();
+        stopMusic(true);
         track = name;
+        failed = null;
         changed();
       }
       return startTrack();
@@ -270,8 +358,16 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
       if (!running() || !context || !gains) return false;
       const target = context;
       const output = gains.effects;
-      const clip = await buffer(name);
-      if (!clip || closed || target.state !== "running") return false;
+      const started = round;
+      const fresh = () => started === round && !closed;
+      let clip: AudioBuffer;
+      try {
+        clip = await assets.audio(name, target);
+      } catch (cause) {
+        if (fresh()) report(failure(name, cause));
+        return false;
+      }
+      if (!fresh() || target.state !== "running") return false;
       const node = target.createBufferSource();
       node.buffer = clip;
       node.connect(output);
@@ -289,30 +385,35 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
     setVolume(name, value) {
       const key = channel(name);
       const next = level(key, value);
+      if (closed) return volumes[key];
       volumes[key] = next;
-      if (gains) gains[key].gain.value = next;
+      if (gains) glide(gains[key].gain, next);
       changed();
       return next;
     },
     mute(value) {
+      if (closed) return;
       muted = value === true;
-      if (gains) gains.master.gain.value = muted ? 0 : 1;
+      if (gains) glide(gains.master.gain, muted ? 0 : 1);
       changed();
     },
     stopEffects() {
+      round++;
       for (const node of effects) stopSource(node);
       effects.clear();
     },
     async close() {
       if (closed) return;
       audio.stopEffects();
-      stopMusic();
+      stopMusic(false);
+      for (const sound of [...fading]) release(sound);
       closed = true;
       track = null;
+      failed = null;
       context?.removeEventListener("statechange", onstate);
       if (gains) for (const node of Object.values(gains)) node.disconnect();
       changed();
-      if (owned && context) await context.close().catch(() => undefined);
+      if (owned && context && !gone()) await context.close().catch(() => undefined);
     },
   };
   return Object.freeze(audio);
