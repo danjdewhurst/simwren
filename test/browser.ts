@@ -113,6 +113,44 @@ async function tideCall(a: Page, b: Page) {
 }
 
 async function checkUi(page: Page) {
+  // Removing the focused child can redirect a real key press to the page body.
+  await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
+    const dialog = document.createElement("dialog");
+    dialog.id = "shortcut-modal";
+    const target = document.createElement("button");
+    const background = document.createElement("button");
+    dialog.append(target);
+    document.body.append(background, dialog);
+    const release = bindControls([
+      {
+        button: background,
+        key: "k",
+        run: () => {
+          dialog.dataset.moved = "yes";
+        },
+      },
+    ]);
+    dialog.addEventListener(
+      "close",
+      () => {
+        release();
+        background.remove();
+        dialog.remove();
+      },
+      { once: true },
+    );
+    dialog.showModal();
+    target.focus();
+    target.remove();
+  });
+  await page.keyboard.press("k");
+  const blocked = await page.locator("#shortcut-modal").evaluate((dialog: HTMLDialogElement) => {
+    dialog.close();
+    return !dialog.dataset.moved;
+  });
+  assert(blocked, "A modal without a focused child must still block background shortcuts.");
   const result = await page.evaluate(async () => {
     const entry = "simwren/ui";
     const { bindControls, canvas2d, scoreboard }: typeof import("../src/client/ui.ts") = await import(entry);
@@ -170,6 +208,9 @@ async function checkUi(page: Page) {
       { button: inside, key: "x", run: () => actions.push("dialog") },
     ]);
     press(editable, { key: "2" });
+    const adopted = document.createElement("input");
+    doc.body.append(adopted);
+    press(adopted, { key: "2" });
     dialog.showModal();
     press(inside, { key: "2" });
     press(inside, { key: "x" });
@@ -187,12 +228,15 @@ async function checkUi(page: Page) {
     } catch {
       actions.push("rejected");
     }
+    document.body.append(outside);
+    press(doc.body, { key: "2" });
     release();
     const reuse = bindControls([{ button: outside, key: "z", run: () => actions.push("rebound") }]);
     outside.click();
     reuse();
     actions.push(outside.getAttribute("aria-keyshortcuts") ?? "missing");
     frame.remove();
+    outside.remove();
 
     const source = document.createElement("canvas");
     source.width = 20;

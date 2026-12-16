@@ -99,6 +99,9 @@ export function bindControls(actions: readonly Control[]) {
     });
   }
   const options = { signal: controller.signal };
+  // A node can keep its original prototype after another document adopts it.
+  const isElement = (node: EventTarget | undefined): node is Element =>
+    !!node && "nodeType" in node && node.nodeType === 1;
   const enabled = (button: HTMLButtonElement) =>
     !button.matches(":disabled") && !button.closest("[hidden], [inert]");
   for (const { button, run } of actions) {
@@ -128,15 +131,18 @@ export function bindControls(actions: readonly Control[]) {
       const path = event.composedPath();
       const target = path[0];
       if (
-        target instanceof view.HTMLElement &&
-        (target.isContentEditable || target.closest("input, textarea, select"))
+        isElement(target) &&
+        (("isContentEditable" in target && target.isContentEditable) ||
+          target.closest("input, textarea, select"))
       )
         return;
       const button = shortcuts.get(event.key);
-      if (!button?.isConnected || !enabled(button)) return;
+      if (!button?.isConnected || button.ownerDocument !== doc || !enabled(button)) return;
       // Native modal dialogs make outside controls inert without an inert attribute.
-      const modal = view.CSS.supports("selector(dialog:modal)") ? "dialog:modal" : "dialog[open]";
-      const dialog = path.find(node => node instanceof view.Element && node.matches(modal));
+      const supportsModal = view.CSS.supports("selector(dialog:modal)");
+      const modal = supportsModal ? "dialog:modal" : "dialog[open]";
+      const dialog = path.find(node => isElement(node) && node.matches(modal));
+      if (!dialog && supportsModal && doc.querySelector(modal)) return;
       if (dialog && dialog !== button.closest(modal)) return;
       const visible = button.checkVisibility
         ? button.checkVisibility({ visibilityProperty: true })
