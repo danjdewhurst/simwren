@@ -2,6 +2,8 @@
 export interface Rules<State, Input> {
   readonly slots: number;
   readonly tickMs: number;
+  /** Live rooms only. Wait for every slot before accepting commands or advancing. Defaults to false. */
+  readonly requireFullRoom?: boolean;
   initial(): State;
   /** A generic rules reference does not determine what a player can observe. */
   readonly view?: (state: State, slot: number) => unknown;
