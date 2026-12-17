@@ -190,3 +190,18 @@ const start = enterWorld(world)[0];
 assert(start);
 const soundSource = travel(world, start, shuttle(0, 0.5, 1, 1, 0), 0);
 assert.equal(spatialMix(start, 0, soundSource).pan, 1);
+
+const { parseLevel, compileLevel, importOBJ } = await import("simwren/level3d");
+const level3d = parseLevel({
+  version: 1,
+  name: "Test",
+  heights: Array.from({ length: 17 }, () => Array(21).fill(0)),
+  assets: [importOBJ("v 0 0 0\nv 1 0 0\nv 0 1 1\nf 1 2 3", "hill", "#55aa77")],
+  objects: [{ x: 3, z: 4, asset: "hill" }],
+  spawns: [
+    { x: 1, z: 1 },
+    { x: 2, z: 1 },
+  ],
+  gems: [{ x: 6, z: 3 }],
+});
+assert.equal(compileLevel(level3d).placements[0]?.kind, "hill");

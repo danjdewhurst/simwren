@@ -1,0 +1,228 @@
+import { defineWorld, overlaps, type World } from "./world3d.ts";
+
+export type Cell = { x: number; z: number };
+export type Placement = Cell & { asset: string };
+/** Full collider dimensions in metres. Triangle positions are relative to the base centre. */
+export type Asset = {
+  id: string;
+  color: string;
+  width: number;
+  depth: number;
+  height: number;
+  vertices: number[];
+};
+export type Level = {
+  version: 1;
+  name: string;
+  heights: number[][];
+  assets: Asset[];
+  objects: Placement[];
+  spawns: Cell[];
+  gems: Cell[];
+};
+
+const builtins = new Set(["pine", "oak", "rock", "crate"]);
+type Triangle = [number, number, number, number, number, number, number, number, number];
+const triangles = 2048;
+const maxSlope = 0.75;
+
+function record(value: unknown, path: string): Record<string, unknown> {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw new TypeError(`Expected an object at ${path}`);
+  return value as Record<string, unknown>;
+}
+
+function list(value: unknown, path: string, min: number, max: number): unknown[] {
+  if (!Array.isArray(value) || value.length < min || value.length > max)
+    throw new RangeError(`Expected ${min} to ${max} entries at ${path}`);
+  return value;
+}
+
+function bounded(value: unknown, path: string, min: number, max: number) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max)
+    throw new RangeError(`Expected a number from ${min} to ${max} at ${path}`);
+  return value || 0;
+}
+
+function cell(value: unknown, path: string): Cell {
+  const p = record(value, path);
+  const x = bounded(p.x, `${path}.x`, 1, 19);
+  const z = bounded(p.z, `${path}.z`, 1, 15);
+  if (!Number.isInteger(x) || !Number.isInteger(z))
+    throw new RangeError(`Expected integer coordinates at ${path}`);
+  return { x, z };
+}
+
+function asset(value: unknown, path: string): Asset {
+  const data = record(value, path);
+  const { id, color } = data;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(id))
+    throw new TypeError(`Expected 1–32 letters, digits, underscores or hyphens at ${path}.id`);
+  if (typeof color !== "string" || !/^#[a-fA-F0-9]{6}$/.test(color))
+    throw new TypeError(`Expected #rrggbb at ${path}.color`);
+  const raw = list(data.vertices, `${path}.vertices`, 0, 9 * triangles);
+  if (builtins.has(id) !== (raw.length === 0) || raw.length % 9)
+    throw new RangeError(`Use complete triangles for custom models and no vertices for built-ins at ${path}`);
+  const vertices = Array.from(raw, (n, i) =>
+    i % 3 === 1
+      ? bounded(n, `${path}.vertices[${i}]`, 0, 1)
+      : bounded(n, `${path}.vertices[${i}]`, -0.5, 0.5),
+  );
+  for (let i = 0; i < vertices.length; i += 9) {
+    const [ax, ay, az, bx, by, bz, cx, cy, cz] = vertices.slice(i, i + 9) as Triangle;
+    const x = bx - ax,
+      y = by - ay,
+      z = bz - az;
+    if (
+      Math.hypot(
+        y * (cz - az) - z * (cy - ay),
+        z * (cx - ax) - x * (cz - az),
+        x * (cy - ay) - y * (cx - ax),
+      ) === 0
+    )
+      throw new RangeError(`Empty triangle at ${path}.vertices[${i}]`);
+  }
+  return {
+    id,
+    color,
+    width: bounded(data.width, `${path}.width`, 0.1, 8),
+    depth: bounded(data.depth, `${path}.depth`, 0.1, 8),
+    height: bounded(data.height, `${path}.height`, 0.5, 8),
+    vertices,
+  };
+}
+
+function validate(input: unknown) {
+  const data = record(input, "level");
+  if (data.version !== 1) throw new TypeError("Expected level version 1");
+  const name = data.name;
+  if (typeof name !== "string" || !name.trim() || name.length > 64)
+    throw new TypeError("Expected a level name of 1–64 characters");
+  const heights = Array.from(list(data.heights, "heights", 17, 17), (row, z) =>
+    Array.from(list(row, `heights[${z}]`, 21, 21), (n, x) => {
+      const path = `heights[${z}][${x}]`;
+      const y = bounded(n, path, 0, 3);
+      if (!Number.isInteger(4 * y)) throw new RangeError(`Use 0.25 m steps at ${path}`);
+      return y;
+    }),
+  );
+  const models = new Map<string, Asset>();
+  let uniqueTriangles = 0;
+  const assets = Array.from(list(data.assets, "assets", 0, 16), (v, i) => {
+    const model = asset(v, `assets[${i}]`);
+    if (models.has(model.id)) throw new RangeError(`Duplicate asset ID at assets[${i}]`);
+    uniqueTriangles += model.vertices.length / 9;
+    if (uniqueTriangles > 8192) throw new RangeError("Use at most 8192 imported triangles across all assets");
+    models.set(model.id, model);
+    return model;
+  });
+  const placements: World["placements"][number][] = [];
+  let placedTriangles = 0;
+  const objects = Array.from(list(data.objects, "objects", 0, 128), (v, i) => {
+    const path = `objects[${i}]`;
+    const { x, z } = cell(v, path);
+    const id = record(v, path).asset;
+    const model = typeof id === "string" && models.get(id);
+    if (!model) throw new RangeError(`Unknown asset at ${path}`);
+    placedTriangles += model.vertices.length / 9;
+    if (placedTriangles > 32768)
+      throw new RangeError("Use at most 32768 imported triangles across all objects");
+    const { width, depth, height } = model;
+    if (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16)
+      throw new RangeError(`Collider outside terrain at ${path}`);
+    if (
+      placements.some(
+        p => Math.abs(p.x - x) < (p.width + width) / 2 && Math.abs(p.z - z) < (p.depth + depth) / 2,
+      )
+    )
+      throw new RangeError(`Overlapping colliders at ${path}`);
+    placements.push({ x, z, width, depth, kind: model.id, top: (heights[z]?.[x] ?? 0) + height });
+    return { x, z, asset: model.id };
+  });
+  const used = new Set<number>();
+  function markers(key: "spawns" | "gems", min: number, max: number) {
+    return Array.from(list(data[key], key, min, max), (v, i) => {
+      const path = `${key}[${i}]`;
+      const { x, z } = cell(v, path);
+      const index = z * 21 + x;
+      if (used.has(index)) throw new RangeError(`Duplicate marker at ${path}`);
+      used.add(index);
+      return { x, z };
+    });
+  }
+  const spawns = markers("spawns", 2, 2);
+  const gems = markers("gems", 1, 32);
+  const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
+  for (const [i, { x, z }] of gems.entries()) {
+    // At a grid vertex, world3d uses the triangle towards positive X and Z.
+    const y = heights[z]?.[x] ?? 0;
+    if (
+      Math.hypot((heights[z]?.[x + 1] ?? 0) - y, (heights[z + 1]?.[x] ?? 0) - y) > maxSlope ||
+      placements.some(p => overlaps(x, z, p))
+    )
+      throw new RangeError(`Expected walkable terrain at gems[${i}]`);
+  }
+  const level: Level = { version: 1, name, heights, assets, objects, spawns, gems };
+  return { level, world };
+}
+
+/** Read version 1 JSON into an independent editable copy. Invalid data throws TypeError or RangeError. */
+export function parseLevel(input: unknown): Level {
+  return validate(input).level;
+}
+
+/** Revalidate edits and freeze a detached simulation world. Keep gems and visuals in the level. */
+export function compileLevel(level: Level): World {
+  return validate(level).world;
+}
+
+/** Read local OBJ positions and convex faces. Ignore materials, normals and UVs. */
+export function importOBJ(text: string, id: string, color: string): Asset {
+  if (typeof text !== "string" || text.length > 524288)
+    throw new RangeError("Expected OBJ text up to 524288 characters");
+  const points: number[][] = [];
+  const coords: number[] = [];
+  for (const [i, line] of text.split(/\r?\n/).entries()) {
+    const [op, ...args] = line.replace(/#.*/, "").trim().split(/\s+/);
+    const path = `OBJ line ${i + 1}`;
+    if (op === "v") {
+      if (args.length !== 3 || args.some(n => !/^[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?$/.test(n)))
+        throw new TypeError(`Expected three coordinates at ${path}`);
+      points.push(args.map(n => bounded(Number(n), path, -1e9, 1e9)));
+    } else if (op === "f") {
+      if (args.length < 3 || coords.length / 9 + args.length - 2 > triangles)
+        throw new RangeError(`Expected a face within the ${triangles} triangle limit at ${path}`);
+      const face = args.map(token => {
+        if (!/^-?\d+(?:\/-?\d+|\/(?:-?\d+)?\/-?\d+)?$/.test(token))
+          throw new TypeError(`Invalid face index at ${path}`);
+        const index = Number(token.split("/")[0]);
+        const point = points[index < 0 ? points.length + index : index - 1];
+        if (!point) throw new RangeError(`Unknown vertex at ${path}`);
+        return point;
+      });
+      const [first, ...rest] = face;
+      let previous: number[] | undefined;
+      for (const point of rest) {
+        if (first && previous) coords.push(...first, ...previous, ...point);
+        previous = point;
+      }
+    }
+  }
+  if (!coords.length) throw new RangeError("Expected an OBJ face");
+  function bounds(axis: number) {
+    const values = coords.filter((_, i) => i % 3 === axis);
+    const min = Math.min(...values);
+    return { min, size: Math.max(...values) - min };
+  }
+  const axes = [bounds(0), bounds(1), bounds(2)] as const;
+  const scale = Math.max(axes[0].size, axes[2].size);
+  if (!scale) throw new RangeError("Expected a nonzero OBJ footprint");
+  const [width, height, depth] = axes.map(({ size }, axis) =>
+    Math.max(axis === 1 ? 0.5 : 0.1, Math.min(8, size / scale)),
+  );
+  const vertices = coords.map((v, i) => {
+    const { min, size } = axes[(i % 3) as 0 | 1 | 2];
+    return size ? (v - min) / size - (i % 3 === 1 ? 0 : 0.5) : 0;
+  });
+  return asset({ id, color, width, height, depth, vertices }, "OBJ");
+}

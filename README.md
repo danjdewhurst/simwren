@@ -95,6 +95,8 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
   Guide a fox over the bridge and jump the gap. Collect five gems alone or with a friend. Requires WebGL 2.
 - **[Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/echo-valley.png)** · `npm run start:valley` · port 3183<br>
   Push a crate to open a gate, ride a lift and follow a bird’s call. Rescue both birds alone or with a friend. Requires WebGL 2.
+- **[Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/studio.png)** · `npm run start:studio` · port 3184<br>
+  Sculpt an island, import OBJ models and place gems. Export the level and play it with a friend. Requires WebGL 2.
 
 ## Play by invite
 

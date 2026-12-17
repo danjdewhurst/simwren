@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { test, type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { createGame, type Move, type State } from "../examples/studio/game.ts";
+import { sample } from "../examples/studio/sample.ts";
+import { simulate, type Snapshot } from "../src/game.ts";
+
+test("both players collect gems in Sunrise Grove and replay the win", () => {
+  const game = createGame(sample);
+  const frames: (Move | null)[][] = [];
+  function walk(steps: number, first: Move | null, second: Move | null = null) {
+    for (let i = 0; i < steps; i++) frames.push([first, second]);
+  }
+  walk(12, { x: 0, z: -1 }, { x: 1, z: 0 });
+  walk(4, { x: -1, z: 0 }, { x: 1, z: 0 });
+  walk(16, { x: -1, z: 0 });
+  walk(20, { x: 0, z: -1 });
+  walk(44, { x: 1, z: 0 });
+  const initial = game.initial();
+  let state = initial;
+  for (const frame of frames) state = game.step(state, frame);
+  assert.deepEqual(initial, game.initial());
+  assert.deepEqual(state.collected, [true, true, true, true, true]);
+  assert(state.won);
+  assert.deepEqual(game.step(state, [{ x: 1, z: 1 }, null]), state);
+  assert.deepEqual(simulate(game, JSON.parse(JSON.stringify(frames))), state);
+});
+
+test("studio rejects malformed moves and stops players at imported colliders", () => {
+  const game = createGame({ ...sample, objects: [{ asset: "crate", x: 10, z: 12 }] });
+  for (const value of [
+    null,
+    {},
+    [],
+    { x: 2, z: 0 },
+    { x: 1, z: -0.5 },
+    { x: "1", z: 0 },
+    { x: 1, z: 0, won: true },
+  ])
+    assert.equal(game.accepts(value), false);
+  const state = simulate(
+    game,
+    Array.from({ length: 8 }, () => [{ x: 1, z: 0 }, null]),
+  );
+  assert(state.players[0] && state.players[0].x > 9 && state.players[0].x < 9.3);
+});
+
+function fixture(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "studio-"));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  return join(dir, "export.json");
+}
+
+const entry = "dist/examples/studio/serve.js";
+
+test("studio refuses invalid or oversized exports before it listens", t => {
+  const path = fixture(t);
+  for (const [content, pattern] of [
+    ["{}", /version/],
+    [" ".repeat(4 * 1024 * 1024 + 1), /4 MiB/],
+  ] as const) {
+    writeFileSync(path, content);
+    const child = spawnSync(process.execPath, [entry, path], { encoding: "utf8", timeout: 5000 });
+    assert.equal(child.status, 1);
+    assert.match(child.stderr, pattern);
+  }
+});
+
+test("studio host serves and plays the exported level", { timeout: 10000 }, async t => {
+  const path = fixture(t);
+  const level = { ...sample, name: "One gem", gems: [{ x: 10, z: 12 }] };
+  writeFileSync(path, JSON.stringify({ ...level, ignored: "omit me" }));
+  const child = spawn(process.execPath, [entry, path], {
+    env: { ...process.env, PORT: "0" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  t.after(() => {
+    child.kill();
+  });
+  const lines = createInterface({ input: child.stdout });
+  const { value: line } = await lines[Symbol.asyncIterator]().next();
+  assert(line, "Studio host exited before startup");
+  const match = /^Studio ready on port (\d+)$/.exec(line);
+  assert(match);
+  const host = `127.0.0.1:${match[1]}`;
+  const response = await fetch(`http://${host}/level.json`);
+  assert.deepEqual(await response.json(), level);
+  const socket = new WebSocket(`ws://${host}/play`);
+  t.after(() => socket.terminate());
+  async function snapshot(): Promise<Snapshot<State>> {
+    const [bytes] = await once(socket, "message", { signal: t.signal });
+    return JSON.parse(bytes.toString());
+  }
+  const first = await snapshot();
+  assert.deepEqual(first.state.collected, [false]);
+  socket.send(JSON.stringify({ x: 1, z: 0 }));
+  let frame = await snapshot();
+  while (frame.state.players[0]?.x === 9) frame = await snapshot();
+  assert.equal(frame.state.players[0]?.x, 9.25);
+  assert.equal(frame.state.won, false);
+  socket.send(JSON.stringify({ x: 1, z: 0 }));
+  while (!frame.state.won) frame = await snapshot();
+  assert.deepEqual(frame.state.collected, [true]);
+});

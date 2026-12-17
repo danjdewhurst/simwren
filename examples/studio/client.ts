@@ -1,0 +1,446 @@
+import { connect } from "../../src/client/connection.ts";
+import { parseLevel, importOBJ, type Cell, type Level } from "../../src/level3d.ts";
+import { createGame, type Move, type State } from "./game.ts";
+import { createViewport } from "./viewport.ts";
+
+function el<T extends HTMLElement = HTMLElement>(id: string) {
+  const node = document.getElementById(id);
+  if (!node) throw new Error("Missing " + id);
+  return node as T;
+}
+const input = (id: string) => el<HTMLInputElement>(id);
+function notice(text: string, error = false) {
+  el("notice").textContent = text;
+  el("notice").dataset.error = String(error);
+}
+function fail(error: unknown) {
+  notice(error instanceof Error ? error.message : "Could not complete this edit.", true);
+}
+const icons = new Map([
+  [
+    "pine",
+    '<path fill="#825634" d="M22 24h6v19h-6z"/><path fill="#195746" d="m25 9 17 26H8z"/><path fill="#27815c" d="m25 5 14 22H11z"/><path fill="#57a76d" d="m25 1 10 18H15z"/>',
+  ],
+  [
+    "oak",
+    '<path stroke="#8d5e37" stroke-width="5" d="M25 42V17"/><circle fill="#569441" cx="17" cy="21" r="12"/><circle fill="#81ad36" cx="32" cy="20" r="13"/><circle fill="#a2cc50" cx="23" cy="13" r="11"/>',
+  ],
+  [
+    "crate",
+    '<path fill="#a46035" d="m7 12 18-9 18 9v22l-18 9-18-9z"/><path fill="#eca958" d="m7 12 18-9 18 9-18 9z"/><path stroke="#ecaf6b" stroke-width="3" d="M8 14l16 26m2 0 16-26M25 20v22"/>',
+  ],
+  [
+    "rock",
+    '<path fill="#708494" d="m3 29 9-17 20-6 14 15-3 14-23 4z"/><path fill="#aabac2" d="m3 29 9-17 20-6-7 19z"/><path fill="#899ba7" d="m32 6 14 15-21 4z"/>',
+  ],
+  [
+    "Gem",
+    '<path fill="#ee8a18" d="m25 2 14 18-14 23-14-23z"/><path fill="#ffca26" d="m25 2 14 18H11z"/><path fill="#ffe690" d="M25 2v18H11z"/>',
+  ],
+  [
+    "Spawn",
+    '<path stroke="#594738" stroke-width="3" d="M15 4v37"/><path fill="#d65738" d="m16 4 25 8-25 9z"/>',
+  ],
+]);
+function tile(id: string, label: string, tool: string) {
+  const button = document.createElement("button");
+  button.dataset.tool = tool;
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 50 45");
+  svg.innerHTML =
+    icons.get(id) ??
+    '<path fill="#588bb2" d="m25 3 20 10v20L25 43 5 33V13z"/><path fill="#96c4df" d="m25 3 20 10-20 10L5 13z"/>';
+  const title = document.createElement("span");
+  title.textContent = label;
+  button.append(svg, title);
+  return button;
+}
+const same = (a: Cell, b: Cell) => a.x === b.x && a.z === b.z;
+
+async function start() {
+  const hosted = parseLevel(await (await fetch("/level.json", { cache: "no-store" })).json());
+  let level = hosted;
+  let selected: Cell | undefined;
+  let tool = "select";
+  let assetId = level.assets[0]?.id;
+  const undo: Level[] = [],
+    redo: Level[] = [];
+  let stop: (() => void) | undefined;
+  const canvas = document.querySelector("canvas");
+  if (!canvas) throw new Error("Missing canvas");
+  const viewport = createViewport(canvas, pick);
+  el("special").append(
+    tile("Gem", "Gem", "gem"),
+    tile("Spawn", "Spawn 1", "spawn0"),
+    tile("Spawn", "Spawn 2", "spawn1"),
+  );
+  function refresh() {
+    input("name").value = level.name;
+    el("assets").replaceChildren(
+      ...level.assets.map(a => tile(a.id, a.id[0]?.toUpperCase() + a.id.slice(1), "asset:" + a.id)),
+    );
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]"))
+      button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
+    const asset = level.assets.find(a => a.id === assetId);
+    el("properties").hidden = !asset;
+    const position = selected ? " · X " + selected.x + "  Z " + selected.z : "";
+    const cell = selected;
+    const marker = cell && level.spawns.findIndex(p => same(p, cell));
+    el("selection").textContent =
+      (asset?.id ??
+        (marker !== undefined && marker >= 0
+          ? "Spawn " + (marker + 1)
+          : cell && level.gems.some(p => same(p, cell))
+            ? "Gem"
+            : "Terrain")) + position;
+    if (asset) {
+      for (const key of ["width", "depth", "height", "color"] as const) input(key).value = String(asset[key]);
+      el<HTMLButtonElement>("remove").disabled = level.objects.some(p => p.asset === asset.id);
+    }
+    el("stats").replaceChildren();
+    for (const [label, value] of [
+      ["Objects", level.objects.length],
+      ["Gems", level.gems.length],
+      ["Player starts", 2],
+      ["Models", level.assets.length],
+    ]) {
+      const dt = document.createElement("dt"),
+        dd = document.createElement("dd");
+      dt.textContent = String(label);
+      dd.textContent = String(value);
+      el("stats").append(dt, dd);
+    }
+    el<HTMLButtonElement>("undo").disabled = !undo.length;
+    el<HTMLButtonElement>("redo").disabled = !redo.length;
+    el("help").textContent =
+      tool === "move"
+        ? selected
+          ? "Choose a destination"
+          : "Choose an item to move"
+        : tool === "select"
+          ? "Select an item to inspect it"
+          : tool === "erase"
+            ? "Click an object or gem to erase it"
+            : "Click the island to " +
+              (tool.startsWith("asset:")
+                ? "place " + assetId
+                : tool.startsWith("spawn")
+                  ? "set a start"
+                  : tool === "gem"
+                    ? "place a gem"
+                    : tool + " terrain");
+    viewport.show(level, selected);
+  }
+  function commit(next: Level, message: string) {
+    const valid = parseLevel(next);
+    undo.push(level);
+    if (undo.length > 30) undo.shift();
+    redo.length = 0;
+    level = valid;
+    notice(message);
+  }
+  function restore(next: Level) {
+    level = next;
+    tool = "select";
+    selected = undefined;
+    assetId = level.assets[0]?.id;
+    refresh();
+  }
+  function pick(cell: Cell) {
+    if (stop) return;
+    try {
+      const draft = structuredClone(level);
+      const here = (p: Cell) => same(cell, p);
+      const object = draft.objects.find(here);
+      if (tool === "select" || (tool === "move" && !selected)) {
+        selected = cell;
+        assetId = object?.asset;
+        notice("X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m");
+      } else {
+        if (tool === "move") {
+          const origin = selected;
+          const item = [...draft.objects, ...draft.spawns, ...draft.gems].find(
+            p => origin && same(p, origin),
+          );
+          if (!item) {
+            selected = undefined;
+            refresh();
+            throw new Error("Select an object, gem or start first.");
+          }
+          Object.assign(item, cell);
+        } else if (tool === "erase") {
+          if (!object && !draft.gems.some(here))
+            throw new Error("Choose an object or gem. Move starts with the spawn tools.");
+          draft.objects = draft.objects.filter(p => !here(p));
+          draft.gems = draft.gems.filter(p => !here(p));
+        } else if (tool === "raise" || tool === "lower") {
+          const row = draft.heights[cell.z];
+          if (!row) return;
+          row[cell.x] = (row[cell.x] ?? 0) + (tool === "raise" ? 0.25 : -0.25);
+        } else if (tool === "gem") draft.gems.push(cell);
+        else if (tool.startsWith("spawn")) draft.spawns[Number(tool.slice(-1))] = cell;
+        else draft.objects.push({ ...cell, asset: tool.slice(6) });
+        commit(draft, "Edit applied · Export JSON to save");
+        selected = tool === "erase" ? undefined : cell;
+        if (tool === "move") tool = "select";
+        assetId = level.objects.find(here)?.asset;
+      }
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+  document.addEventListener("click", e => {
+    const choice =
+      e.target instanceof Element
+        ? e.target.closest<HTMLButtonElement>("[data-tool]")?.dataset.tool
+        : undefined;
+    if (!choice || stop) return;
+    tool = choice;
+    if (tool !== "move") {
+      selected = undefined;
+      assetId = choice.startsWith("asset:") ? choice.slice(6) : undefined;
+    }
+    refresh();
+  });
+  el("undo").onclick = () => {
+    const prev = undo.pop();
+    if (prev) {
+      redo.push(level);
+      restore(prev);
+      notice("Undone");
+    }
+  };
+  el("redo").onclick = () => {
+    const next = redo.pop();
+    if (next) {
+      undo.push(level);
+      restore(next);
+      notice("Redone");
+    }
+  };
+  input("name").onchange = () => {
+    try {
+      commit({ ...level, name: input("name").value.trim() }, "Level renamed");
+      refresh();
+    } catch (error) {
+      input("name").value = level.name;
+      fail(error);
+    }
+  };
+  el("apply").onclick = () => {
+    const draft = structuredClone(level);
+    const asset = draft.assets.find(a => a.id === assetId);
+    if (!asset) return;
+    for (const key of ["width", "depth", "height"] as const) asset[key] = input(key).valueAsNumber;
+    asset.color = input("color").value;
+    try {
+      commit(draft, "Model and collision boxes updated");
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  };
+  el("remove").onclick = () => {
+    commit({ ...level, assets: level.assets.filter(a => a.id !== assetId) }, "Unused model removed");
+    restore(level);
+  };
+  el("new").onclick = () => {
+    commit(
+      {
+        version: 1,
+        name: "Untitled island",
+        assets: level.assets,
+        heights: Array.from({ length: 17 }, () => Array(21).fill(0)),
+        spawns: [
+          { x: 9, z: 12 },
+          { x: 11, z: 12 },
+        ],
+        gems: [{ x: 10, z: 4 }],
+        objects: [],
+      },
+      "New island · Undo to restore the previous level",
+    );
+    restore(level);
+  };
+  el("reset").onclick = () => {
+    commit(hosted, "Hosted level restored");
+    restore(level);
+  };
+  el("grid").onclick = () => {
+    const value = el("grid").getAttribute("aria-pressed") !== "true";
+    el("grid").setAttribute("aria-pressed", String(value));
+    viewport.grid(value);
+  };
+  el("fit").onclick = () => viewport.fit();
+  el("in").onclick = () => viewport.zoom(1);
+  el("out").onclick = () => viewport.zoom(-1);
+  el("left").onclick = () => viewport.rotate(-1);
+  el("right").onclick = () => viewport.rotate(1);
+  el("export").onclick = () => {
+    const blob = new Blob([JSON.stringify(parseLevel(level))], { type: "application/json" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = "level.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    notice("Exported level.json · npm run start:studio -- level.json");
+  };
+  for (const [id, fileId] of [
+    ["open", "json"],
+    ["obj", "model"],
+  ] as const) {
+    const field = input(fileId);
+    el(id).onclick = () => field.click();
+    field.onchange = async () => {
+      const file = field.files?.[0];
+      field.value = "";
+      if (!file) return;
+      const current = level;
+      try {
+        if (file.size > (id === "open" ? 4194304 : 524288))
+          throw new Error("File too large. Use up to 4 MiB JSON or 512 KiB OBJ.");
+        const text = await file.text();
+        if (stop || current !== level) throw new Error("Workspace changed. Choose the file again.");
+        if (id === "open") {
+          commit(parseLevel(JSON.parse(text)), "Level opened");
+          restore(level);
+        } else {
+          const id = file.name
+            .replace(/\.obj$/i, "")
+            .replace(/[^a-z0-9_-]/gi, "_")
+            .slice(0, 32);
+          const model = importOBJ(text, id, "#608cad");
+          commit(
+            { ...level, assets: [...level.assets, model] },
+            "Imported " + id + " · Select a cell to place it",
+          );
+          tool = "asset:" + id;
+          assetId = id;
+          selected = undefined;
+          refresh();
+        }
+      } catch (error) {
+        fail(error);
+      }
+    };
+  }
+  const held = new Set<string>();
+  const keys = new Map([
+    ["arrowup", "w"],
+    ["arrowdown", "s"],
+    ["arrowright", "d"],
+    ["arrowleft", "a"],
+  ]);
+  function move() {
+    const axis = (p: string, n: string) => Number(held.has(p)) - Number(held.has(n));
+    return { x: axis("d", "a"), z: axis("s", "w") };
+  }
+  window.onkeydown = e => {
+    if (
+      !stop &&
+      (e.metaKey || e.ctrlKey) &&
+      e.key.toLowerCase() === "z" &&
+      !(e.target instanceof HTMLInputElement)
+    ) {
+      e.preventDefault();
+      el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();
+      return;
+    }
+    if (!stop) return;
+    if (e.key === "Escape") {
+      stop();
+      return;
+    }
+    const key = e.key.toLowerCase();
+    held.add(keys.get(key) ?? key);
+  };
+  window.onkeyup = e => {
+    const key = e.key.toLowerCase();
+    held.delete(keys.get(key) ?? key);
+  };
+  window.onblur = () => held.clear();
+  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
+    const key = button.dataset.dir ?? "";
+    button.onpointerdown = e => {
+      button.setPointerCapture(e.pointerId);
+      held.add(key);
+    };
+    button.onlostpointercapture = () => held.delete(key);
+  }
+  function play(network: boolean) {
+    if (stop) return;
+    const map = network ? hosted : level;
+    viewport.fit();
+    viewport.show(map);
+    document.body.classList.add("playing");
+    el("pad").hidden = el("playbar").hidden = false;
+    el("mode").textContent = network ? "Hosted match" : "Playtest";
+    el("score").textContent = "Connecting…";
+    notice("WASD or arrows to collect every gem · Esc to exit");
+    let close = () => {};
+    const exit = () => {
+      stop = undefined;
+      close();
+      held.clear();
+      viewport.play();
+      document.body.classList.remove("playing");
+      el("pad").hidden = el("playbar").hidden = true;
+      refresh();
+      notice("Back in the editor");
+    };
+    stop = exit;
+    let queued: State | undefined;
+    function render(state: State, slot?: number) {
+      // Keep input and acknowledgements at room cadence, but draw only the latest pose.
+      if (!queued)
+        requestAnimationFrame(() => {
+          if (stop !== exit || !queued) return;
+          drawFrame(queued, slot);
+          queued = undefined;
+        });
+      queued = state;
+    }
+    function drawFrame(state: State, slot?: number) {
+      el("score").textContent =
+        (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
+        (state.won
+          ? "All gems found!"
+          : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems");
+      viewport.play(state);
+    }
+    if (network) {
+      const room = connect<State, Move>(
+        ({ state, slot }) => {
+          if (stop !== exit) return;
+          render(state, slot);
+          const command = move();
+          if (command.x || command.z) room.send(command);
+        },
+        reason => {
+          if (stop === exit) {
+            exit();
+            fail(new Error(reason === "full" ? "Room full" : "Host disconnected"));
+          }
+        },
+      );
+      close = room.close;
+    } else {
+      const game = createGame(map);
+      let state = game.initial();
+      const draw = () => render({ ...state, players: state.players.slice(0, 1) });
+      draw();
+      const timer = setInterval(() => {
+        state = game.step(state, [move(), null]);
+        draw();
+      }, game.tickMs);
+      close = () => clearInterval(timer);
+    }
+  }
+  el("test").onclick = () => play(false);
+  el("join").onclick = () => play(true);
+  el("stop").onclick = () => stop?.();
+  refresh();
+  notice("Ready · Open a level or edit this island");
+}
+start().catch(fail);

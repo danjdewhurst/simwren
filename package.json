@@ -57,7 +57,9 @@
     "test:wildwood": "npm run build && node test/wildwood-browser.ts",
     "latency:wildwood": "node examples/wildwood/latency.ts",
     "start:valley": "npm run build && node dist/examples/echo-valley/serve.js",
-    "test:valley": "npm run build && node test/valley-browser.ts"
+    "test:valley": "npm run build && node test/valley-browser.ts",
+    "start:studio": "npm run build && node dist/examples/studio/serve.js",
+    "test:studio": "npm run build && node test/studio-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",
@@ -164,6 +166,11 @@
       "types": "./dist/src/client/spatial3d.d.ts",
       "import": "./dist/src/client/spatial3d.js",
       "default": "./dist/src/client/spatial3d.js"
+    },
+    "./level3d": {
+      "types": "./dist/src/level3d.d.ts",
+      "import": "./dist/src/level3d.js",
+      "default": "./dist/src/level3d.js"
     }
   },
   "files": [
@@ -297,7 +304,9 @@
     "dist/src/dynamics3d.js",
     "dist/src/dynamics3d.d.ts",
     "dist/src/client/spatial3d.js",
-    "dist/src/client/spatial3d.d.ts"
+    "dist/src/client/spatial3d.d.ts",
+    "dist/src/level3d.js",
+    "dist/src/level3d.d.ts"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js"

@@ -146,3 +146,11 @@ Run `node --test test/world3d.test.ts test/spatial3d.test.ts test/echo-valley.te
 Run `CHROME_PATH=/path/to/chrome npm run test:valley` for the optional [browser check](../test/valley-browser.ts). It opens desktop and emulated touch clients in Chromium with software WebGL. It samples the canvas, checks walk, sprint and stop on both connections, checks both clients at the same tick and verifies stereo pan after camera rotation. It checks that mute closes the audio context and that a delayed audio request cannot restart sound after disconnect. Closing the second client restores solo play. The test cannot assess a physical phone GPU or what a listener hears.
 
 For a manual check, open two tabs as described in the [Echo Valley guide](../examples/echo-valley/README.md). Use headphones and enable sound in only one tab. Move the other fox from left to right. Its footsteps should cross the stereo field. Turn the camera around and check that the bird call changes sides. Approach the bird and check that the call grows louder. Mute the sound and complete the second rescue with the visual hints. Both tabs should change levels together and return to Pine Hollow after the countdown.
+
+## Studio
+
+Run `npm run build` and `node --test test/level3d.test.ts test/studio.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level.
+
+Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser check](../test/studio-browser.ts). It covers OBJ placement, undo and redo, export and reopen, solo play and two clients in a hosted match.
+
+For a manual check, follow the [Studio guide](../examples/studio/README.md) and import its pyramid. Choose **New** to keep the library on flat terrain. Place two copies on adjacent cells in the same row (equal Z). Increase their width to 2 m and apply the change. Check that the editor rejects the overlap. Move one copy away and try again. Both copies should change. Export, reopen the JSON and check the models without the OBJ file. Restart the host with the export. Join in two tabs and check that both players see the same gem count after either player collects a gem.
