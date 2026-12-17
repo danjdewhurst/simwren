@@ -164,7 +164,14 @@ export function travel(
   dz: number,
   extra: readonly Box[] = [],
 ): Point {
-  const boxes = [...world.placements, ...extra];
+  // Axis resolution can stop short but cannot leave the swept footprint.
+  const boxes = [...world.placements, ...extra].filter(
+    box =>
+      box.x + box.width / 2 >= point.x + Math.min(0, dx) - radius &&
+      box.x - box.width / 2 <= point.x + Math.max(0, dx) + radius &&
+      box.z + box.depth / 2 >= point.z + Math.min(0, dz) - radius &&
+      box.z - box.depth / 2 <= point.z + Math.max(0, dz) + radius,
+  );
   let result = { ...point };
   function topAt(x: number, z: number) {
     let top = -Infinity;

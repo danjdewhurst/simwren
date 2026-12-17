@@ -120,3 +120,19 @@ test("a blocked walk settles after a platform disappears", () => {
   assert.deepEqual(travel(world, { x: 0, y: 1, z: 0 }, 0.25, 0, [wall]), { x: 0, y: 0, z: 0 });
   assert.throws(() => travel(world, start, 1e9, 0.01), RangeError);
 });
+
+test("distant boxes do not multiply support scans", () => {
+  let reads = 0;
+  const distant = Array.from({ length: 100 }, (_, i) => ({
+    get x() {
+      reads++;
+      return -0.5 + i * 0.001;
+    },
+    z: 1.5,
+    width: 0.1,
+    depth: 0.1,
+    top: 1,
+  }));
+  assert.equal(travel(defineWorld(scene), start, 0.3, 0, distant).x, -0.7);
+  assert(reads < 1000);
+});
