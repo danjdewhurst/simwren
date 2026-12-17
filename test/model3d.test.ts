@@ -76,5 +76,11 @@ test("rapid crossfades preserve the current pose, converge and replay a one-shot
   animator.update("run", 0.16);
   animator.update("jump", 0.25);
   assert.equal(bone.position.x, 4.25);
+  animator.update("jump", 1.5);
+  animator.update("run", 0.04);
+  animator.update("jump", 0.04);
+  animator.update("run", 0.04);
+  animator.update("jump", 0.16);
+  assert.equal(bone.position.x, 4.16);
   assert.throws(() => animator.update("idle", -1), RangeError);
 });

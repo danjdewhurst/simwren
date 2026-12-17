@@ -1,10 +1,11 @@
+import { createMatch } from "../src/server/match.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { game, type Move, type State } from "../examples/wildwood/game.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder } from "../src/testing/trace.ts";
 
-const run = { x: 0, z: -100, sprint: true, jump: false };
+const run = { x: 0, z: -100, sprint: true, jump: 0 };
 
 test("Wildwood accepts bounded directions and rejects client claims", () => {
   assert.ok(game.accepts({ ...run, x: 100 }));
@@ -14,7 +15,8 @@ test("Wildwood accepts bounded directions and rejects client claims", () => {
     {},
     { ...run, z: -101 },
     { ...run, x: 0.5 },
-    { ...run, jump: 1 },
+    { ...run, jump: true },
+    { ...run, jump: -1 },
     { ...run, sprint: null },
     { ...run, won: true },
     { ...run, slot: 1 },
@@ -28,7 +30,7 @@ test("solo course trace climbs the stairs, clears the gap, wins and resets after
   let state = game.initial();
   const recorder = createTraceRecorder<State, Move>("wildwood", "1", state);
   for (let i = 0; i < 110 && !state.won; i++) {
-    const inputs = [{ ...run, jump: i === 77 }, null];
+    const inputs = [{ ...run, jump: i === 77 ? 1 : 0 }, null];
     state = game.step(state, inputs);
     recorder.record(inputs, state);
     if (i === 76) {
@@ -87,7 +89,7 @@ test("a walk faces the direction of travel and stops at a tree", () => {
 });
 
 test("a held jump survives a missing frame and respawn until release", () => {
-  const held = { ...run, z: 0, jump: true };
+  const held = { ...run, z: 0, jump: 1 };
   let state = game.initial();
   for (let i = 0; i < 22; i++) state = game.step(state, [held, null]);
   state = game.step(state, [null, null]);
@@ -99,6 +101,20 @@ test("a held jump survives a missing frame and respawn until release", () => {
   state = game.step(state, [held, null]);
   state = game.step(state, [held, null]);
   assert(state.players[0]?.grounded);
-  state = game.step(state, [{ ...held, jump: false }, null]);
-  assert.equal(game.step(state, [held, null]).players[0]?.motion, "jump");
+  state = game.step(state, [{ ...held, jump: 0 }, null]);
+  assert.equal(game.step(state, [{ ...held, jump: 2 }, null]).players[0]?.motion, "jump");
+});
+
+test("a new jump survives a release replaced in the same tick", () => {
+  const room = createMatch<State, Move, State>(game);
+  const idle = { ...run, z: 0 };
+  for (let i = 0; i < 22; i++) {
+    room.queue(0, { ...idle, jump: 1 });
+    room.advance();
+  }
+  room.advance();
+  room.queue(0, idle);
+  room.queue(0, { ...idle, jump: 2 });
+  room.advance();
+  assert.equal(room.snapshot(0, [true, false]).state.players[0]?.motion, "jump");
 });
