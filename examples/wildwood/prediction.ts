@@ -13,6 +13,9 @@ export function createDisplay() {
   const local = createPredictor<State, Move>({
     tickMs: game.tickMs,
     maxAheadMs: 240,
+    // Commands leave on snapshot boundaries. Centre the estimated arrival
+    // interval so a one-tick walk spans the whole frame interval.
+    predictionDelayMs: game.tickMs / 2,
     predict(state, slot, input) {
       return { ...state, players: state.players.map((p, i) => (i === slot ? move(p, input, slot) : p)) };
     },

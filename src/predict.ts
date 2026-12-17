@@ -18,6 +18,8 @@ export interface PredictionOptions<View, Input> {
   readonly inputPolicy?: "first" | "last";
   /** The longest look ahead of the latest snapshot. Defaults to 1000 ms. */
   readonly maxAheadMs?: number;
+  /** Delay only the predicted display, in milliseconds. Never show an older tick than the latest snapshot. */
+  readonly predictionDelayMs?: number;
 }
 
 export interface PredictionStats {
@@ -65,6 +67,9 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     throw new RangeError("Use a positive tickMs for the predictor.");
   if (!Number.isFinite(maxAheadMs) || maxAheadMs < 0)
     throw new RangeError("Use a maxAheadMs of 0 or more for the predictor.");
+  const delayMs = options.predictionDelayMs ?? 0;
+  if (!Number.isFinite(delayMs) || delayMs < 0)
+    throw new RangeError("Use a predictionDelayMs of 0 or more for the predictor.");
   const maxAhead = Math.ceil(maxAheadMs / tickMs);
 
   let latest: Snapshot<View> | undefined;
@@ -151,7 +156,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     if (!latest || latest.tick === undefined) return 0;
     const tick = latest.tick;
     if (held) return tick;
-    if (predicting()) return Math.min(tick + maxAhead, Math.max(tick, serverTick(now) + lead()));
+    if (predicting())
+      return Math.min(tick + maxAhead, Math.max(tick, serverTick(now) + lead() - delayMs / tickMs));
     if (blend) {
       const oldest = history[0]?.tick ?? tick;
       return Math.min(tick, Math.max(oldest, serverTick(now) - delay()));

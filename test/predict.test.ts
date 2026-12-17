@@ -713,3 +713,20 @@ test("a resumed private seat starts a new epoch and clears its predictions", { t
   b.client.close();
   c.client.close();
 });
+
+test("prediction delay changes presentation without rescheduling commands", () => {
+  const options = {
+    tickMs: 40,
+    predict: (n: number, _slot: number, input: number | null) => n + (input ?? 0),
+    blend: (a: number, b: number, t: number) => a + (b - a) * t,
+  };
+  for (const predictionDelayMs of [-1, NaN, Infinity])
+    assert.throws(() => createPredictor({ ...options, predictionDelayMs }), RangeError);
+  for (const predictionDelayMs of [0, 20, 100]) {
+    const predictor = createPredictor({ ...options, predictionDelayMs });
+    predictor.receive({ state: 0, tick: 3, ack: 0, connected: [true], slot: 0 }, 0);
+    predictor.input(1, 1, 0);
+    assert.equal(predictor.view(10), Math.max(0, 0.75 - predictionDelayMs / 40));
+    assert.equal(predictor.view(40 + predictionDelayMs), 1);
+  }
+});
