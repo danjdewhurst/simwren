@@ -56,7 +56,7 @@ const goal = element("goal");
 function hint(s: State) {
   if (s.outcome)
     return (
-      (s.outcome === "won" ? "You escaped!" : "Expedition lost.") + " Press Space or Act for a new dungeon."
+      (s.outcome === "won" ? "You escaped!" : "Expedition lost.") + " Choose New expedition to play again."
     );
   const [a, b] = s.players;
   if (!a || !b) return "";
@@ -84,6 +84,7 @@ const room = connect<State, Input>(
     element("loot").textContent = "♦ " + s.gold + " gold";
     const seconds = Math.ceil(((limit - s.tick) * game.tickMs) / 1000);
     element("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+    element("restart").hidden = !ready || !s.outcome;
     const message = ready ? hint(s) : "Open this page in a second tab to join the expedition.";
     if (goal.textContent !== message) goal.textContent = message;
 
@@ -94,8 +95,9 @@ const room = connect<State, Input>(
   },
 );
 function press(input: Input) {
-  room.send(input === "act" && last?.outcome ? "restart" : input);
+  room.send(input);
 }
+element("restart").onclick = () => room.send("restart");
 const keys = new Map<string, Input>([
   ["ArrowLeft", "left"],
   ["ArrowRight", "right"],
