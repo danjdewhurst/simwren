@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
-import { parseLevel, importOBJ, type Cell, type Level } from "../../src/level3d.ts";
+import { type Cell, importOBJ, type Level, parseLevel } from "../../src/level3d.ts";
 import { createGame, type Move, type State } from "./game.ts";
 import { createViewport } from "./viewport.ts";
 
@@ -64,6 +64,7 @@ async function start() {
     return parseLevel(await response.json());
   }
   let level = await readHosted();
+  let revision = 0;
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
@@ -141,10 +142,12 @@ async function start() {
     undo.push(level);
     if (undo.length > 30) undo.shift();
     redo.length = 0;
+    revision++;
     level = valid;
     notice(message);
   }
   function restore(next: Level) {
+    revision++;
     level = next;
     tool = "select";
     selected = undefined;
@@ -269,14 +272,14 @@ async function start() {
     restore(level);
   };
   el("reset").onclick = async () => {
-    const current = level;
+    const current = revision;
     try {
       const hosted = await readHosted();
-      if (stop || current !== level) return;
+      if (stop || current !== revision) return;
       commit(hosted, "Hosted level restored");
       restore(level);
     } catch (error) {
-      if (!stop && current === level) fail(error);
+      if (!stop && current === revision) fail(error);
     }
   };
   el("grid").onclick = () => {
@@ -308,12 +311,12 @@ async function start() {
       const file = field.files?.[0];
       field.value = "";
       if (!file) return;
-      const current = level;
+      const current = revision;
       try {
         if (file.size > (id === "open" ? 4194304 : 524288))
           throw new Error("File too large. Use up to 4 MiB JSON or 512 KiB OBJ.");
         const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
-        if (stop || current !== level) throw new Error("Workspace changed. Choose the file again.");
+        if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
         if (id === "open") {
           commit(parseLevel(JSON.parse(text)), "Level opened");
           restore(level);
@@ -424,20 +427,23 @@ async function start() {
       viewport.play(state);
     }
     if (network) {
-      let loading = false,
-        ready = false;
+      let pending: State | undefined;
+      let ready = false;
       const room = connect<State, Move>(
         ({ state, slot }) => {
           if (stop !== exit) return;
           // Fetch after the first snapshot so a restarted host supplies its current map.
           if (!ready) {
+            const loading = !!pending;
+            pending = state;
             if (loading) return;
-            loading = true;
-            void readHosted()
+            return readHosted()
               .then(next => {
-                if (stop !== exit) return;
+                if (stop !== exit || !pending) return;
                 map = next;
                 viewport.show(map);
+                drawFrame(pending, slot);
+                pending = undefined;
                 canvasStyle.visibility = "";
                 ready = true;
               })
@@ -447,7 +453,6 @@ async function start() {
                   fail(error);
                 }
               });
-            return;
           }
           render(state, slot);
           const command = move();

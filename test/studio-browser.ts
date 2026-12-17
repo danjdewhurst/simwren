@@ -89,6 +89,31 @@ try {
   await click(216, 68);
   assert.equal((await exportLevel(page)).level.heights[8]?.[20], 0.25);
   await page.locator("#undo").click();
+  // An edit followed by Undo returns to the same level object but must retain Redo.
+  let resume!: () => void;
+  const delayed = new Promise<void>(resolve => {
+    resume = resolve;
+  });
+  await page.route(
+    "**/level.json",
+    async route => {
+      await delayed;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const request = page.waitForRequest("**/level.json");
+  await page.locator("#reset").click();
+  await request;
+  await page.locator("#new").click();
+  await page.locator("#undo").click();
+  const response = page.waitForResponse("**/level.json");
+  resume();
+  await (await response).finished();
+  await page.evaluate(
+    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+  assert(await page.locator("#redo").isEnabled());
   const invalid = Buffer.from(bytes);
   invalid[invalid.indexOf(level.name)] = 255;
   await page
@@ -120,8 +145,18 @@ try {
   await once(replacement.server, "listening");
   try {
     const second = await open(address.port);
+    await page.evaluate(() => {
+      window.addEventListener(
+        "simwren:draw",
+        () => {
+          document.body.dataset.firstScore = document.querySelector("#score")?.textContent ?? "";
+        },
+        { once: true },
+      );
+    });
     await page.locator("#join").click();
     await score.filter({ hasText: "P1 · 0 / 2 gems" }).waitFor();
+    assert.equal(await page.locator("body").getAttribute("data-first-score"), "P1 · 0 / 2 gems");
     await second.locator("#join").click();
     const other = second.locator("#score");
     await other.filter({ hasText: "P2 · 0 / 2 gems" }).waitFor();
