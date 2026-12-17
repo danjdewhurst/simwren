@@ -21,7 +21,7 @@ Keep the initial camera angle and hold W to follow the gems. On the fourth stair
 ## How the example works
 
 - [The client](client.ts) converts camera-relative movement to a world direction in integer hundredths. It sends only that direction and the jump and sprint flags.
-- [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
+- [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. Jump stays latched until an explicit release, even across a respawn. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
 - [The scene](scene.ts) uses `simwren/model3d` to load one fox per player and blend idle, walk, run and jump clips. `simwren/follow3d` pulls the local camera closer when scenery blocks the view. Camera angles and animation clocks stay out of the game state.
 - [The host](serve.ts) serves the model, Three.js modules and licence from an explicit list. The checkout pins Three.js and its TypeScript declarations to 0.187.0. See the [SDK reference](../../docs/reference.md#optional-3d-modules) for standalone imports, movement limits and camera settings.
 

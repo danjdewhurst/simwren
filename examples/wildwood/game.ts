@@ -61,9 +61,9 @@ function spawn(slot: number): Player {
 }
 
 function move(player: Player, input: Move | null, slot: number): Player {
-  const command = input ?? { x: 0, z: 0, jump: false, sprint: false };
+  const command = input ?? { x: 0, z: 0, jump: player.jumpHeld, sprint: false };
   const next = stepCharacter(player, { ...command, x: command.x / 100, z: command.z / 100 }, world);
-  if (next.y < -4) return spawn(slot);
+  if (next.y < -4) return { ...spawn(slot), jumpHeld: next.jumpHeld };
   const dx = next.x - player.x;
   const dz = next.z - player.z;
   const moved = dx !== 0 || dz !== 0;

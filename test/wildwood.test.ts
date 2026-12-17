@@ -85,3 +85,20 @@ test("a walk faces the direction of travel and stops at a tree", () => {
   assert.equal(player.yaw, Math.PI / 2);
   assert.ok(Math.abs(player.x - 4.33) < 1e-6);
 });
+
+test("a held jump survives a missing frame and respawn until release", () => {
+  const held = { ...run, z: 0, jump: true };
+  let state = game.initial();
+  for (let i = 0; i < 22; i++) state = game.step(state, [held, null]);
+  state = game.step(state, [null, null]);
+  state = game.step(state, [held, null]);
+  assert(state.players[0]?.grounded);
+  const player = state.players[0];
+  assert(player);
+  state.players[0] = { ...player, x: 20, y: -5, grounded: false };
+  state = game.step(state, [held, null]);
+  state = game.step(state, [held, null]);
+  assert(state.players[0]?.grounded);
+  state = game.step(state, [{ ...held, jump: false }, null]);
+  assert.equal(game.step(state, [held, null]).players[0]?.motion, "jump");
+});

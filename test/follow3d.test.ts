@@ -64,3 +64,13 @@ test("a wall beside the sightline retracts the camera immediately and releases i
   follow.update(feet, [group], 5);
   close(camera.position.distanceTo(focus), 5.8);
 });
+
+test("the camera stays inside a crown that encloses the jump apex", async () => {
+  const { forest } = await import("../examples/wildwood/scene.ts");
+  const obstacles = forest(new T.Scene());
+  const camera = new T.PerspectiveCamera(58, 1100 / 800, 0.08, 110);
+  const follow = createFollowCamera(camera, T);
+  follow.orbit(-Math.PI / 2, 0);
+  follow.update({ x: 4, y: 1.6, z: 5 }, obstacles, 0.04);
+  assert(camera.position.x > 3);
+});

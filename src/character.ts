@@ -62,6 +62,20 @@ function ground(x: number, z: number, surfaces: readonly Surface[]): number {
   return highest;
 }
 
+// At a ramp crest the centre of the feet still trails the leading edge.
+// Measure an adjoining riser at the seam, in either direction of travel.
+function joinsRamp(lower: Character, upper: Surface, direction: number, surfaces: readonly Surface[]) {
+  const seam = upper.z - (direction * upper.depth) / 2;
+  return surfaces.some(
+    ramp =>
+      ramp.rise &&
+      overlaps(lower.x, lower.z, ramp) &&
+      Math.abs(height(ramp, lower.z) - lower.y) <= epsilon &&
+      Math.abs(ramp.z + (direction * ramp.depth) / 2 - seam) <= epsilon &&
+      height(upper, seam) - height(ramp, seam) <= stepHeight + epsilon,
+  );
+}
+
 // Resolve one axis at a time to slide along walls. Even at sprint speed the
 // displacement (0.28 m) is less than the footprint radius, so the leading
 // edge cannot cross a wall and leave it behind in the same axis step.
@@ -70,6 +84,7 @@ function move(
   axis: "x" | "z",
   distance: number,
   limit: number,
+  follow: boolean,
   surfaces: readonly Surface[],
 ): void {
   if (distance === 0) return;
@@ -83,6 +98,7 @@ function move(
       // Already over a ramp, but its uphill face would intersect the feet.
       return;
     }
+    if (follow && axis === "z" && joinsRamp(player, surface, Math.sign(distance), surfaces)) continue;
     const extent = (axis === "x" ? surface.width : surface.depth) / 2 + radius;
     const face = surface[axis] - Math.sign(distance) * extent;
     stop = distance > 0 ? Math.min(stop, face) : Math.max(stop, face);
@@ -109,11 +125,21 @@ export function stepCharacter(
   const dy = velocity * dt - (gravity * dt * dt) / 2;
   const limit = player.y + (follow ? stepHeight : Math.max(0, dy));
   const scale = ((input.sprint ? 7 : 4) * dt) / Math.max(1, Math.sqrt(input.x ** 2 + input.z ** 2));
-  move(next, "x", input.x * scale, limit, surfaces);
-  move(next, "z", input.z * scale, limit, surfaces);
+  move(next, "x", input.x * scale, limit, follow, surfaces);
+  move(next, "z", input.z * scale, limit, follow, surfaces);
 
   const floor = ground(next.x, next.z, surfaces);
   next.grounded = floor >= player.y + (follow ? -stepHeight : dy) - epsilon && dy <= 0;
+  if (follow && !next.grounded && Number.isFinite(floor) && next.z !== player.z) {
+    const lower = { ...next, y: floor };
+    next.grounded = surfaces.some(
+      s =>
+        overlaps(player.x, player.z, s) &&
+        Math.abs(height(s, player.z) - player.y) <= epsilon &&
+        !overlaps(next.x, next.z, s) &&
+        joinsRamp(lower, s, Math.sign(player.z - next.z), surfaces),
+    );
+  }
   next.y = next.grounded ? floor : player.y + dy;
   next.vy = next.grounded ? 0 : velocity - gravity * dt;
   return next;

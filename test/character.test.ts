@@ -105,3 +105,21 @@ test("fall off a ledge, reject mid-air jumps and catch fast falls", () => {
   near(landed.y, 0);
   assert.ok(stepCharacter(createCharacter(0, 0, 0), { ...idle, jump: true }, []).vy < 0);
 });
+
+test("measure the step at the ramp crest in both directions", () => {
+  for (const sign of [1, -1]) {
+    const ramp = { ...floor, depth: 4, top: 1, rise: sign * 2 };
+    const landing = { ...floor, z: -4 * sign, depth: 4, top: 2.32 };
+    const player = createCharacter(0, 1, 0);
+    let next = player;
+    for (const z of [-sign, sign]) {
+      for (let i = 0; i < 10; i++) {
+        next = stepCharacter(next, { ...run, z }, [ramp, landing]);
+        assert(next.grounded);
+      }
+      near(next.y, z === sign ? 1 : 2.32);
+    }
+    const blocked = advance(player, { ...run, z: -sign }, [ramp, { ...landing, top: 2.33 }], 10);
+    near(blocked.z, -1.68 * sign);
+  }
+});

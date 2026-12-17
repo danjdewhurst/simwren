@@ -99,6 +99,9 @@ try {
   await desktop.keyboard.down("Shift");
   await shared("sprint", s => s.players[0]?.motion === "run");
   await desktop.keyboard.up("Shift");
+  await desktop.keyboard.down("Meta");
+  await shared("Command clears movement", s => s.players[0]?.motion === "idle");
+  await desktop.keyboard.up("Meta");
   await desktop.keyboard.up("w");
   await desktop.keyboard.press("Space");
   await shared("jump", s => s.players[0]?.motion === "jump" && s.players[0].y > 0.5);
