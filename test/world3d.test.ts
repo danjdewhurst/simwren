@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { defineWorld, enterWorld, heightAt, overlaps, travel } from "../src/world3d.ts";
+
+const scene = {
+  id: "path",
+  origin: { x: -2, z: -2 },
+  heights: Array.from({ length: 5 }, () => [0, 0, 0, 0, 0]),
+  maxSlope: 0.5,
+  placements: [],
+  spawns: [{ x: -1, z: 0 }],
+};
+const tree = { kind: "tree", x: 0, z: 0, width: 0.01, depth: 1, top: 2 };
+const start = { x: -1, y: 0, z: 0 };
+
+test("scene entry copies slot positions and uses the destination terrain", () => {
+  const input = structuredClone(scene);
+  const path = defineWorld(input);
+  input.heights[2]?.fill(2);
+  const hill = defineWorld({ ...input, id: "hill", maxSlope: 2 });
+  const players = enterWorld(path);
+  assert.deepEqual(players, [start]);
+  assert.deepEqual(enterWorld(hill), [{ ...start, y: 2 }]);
+  assert.deepEqual(enterWorld(path), players);
+  assert.notEqual(enterWorld(path)[0], players[0]);
+  assert.ok(Object.isFrozen(path.heights[0]));
+  assert.deepEqual(JSON.parse(JSON.stringify(path)), path);
+});
+
+test("world import rejects malformed terrain, colliders and unsafe spawns", () => {
+  for (const change of [
+    { heights: [[0, 1], [2]] },
+    {
+      heights: [
+        [0, Infinity],
+        [0, 0],
+      ],
+    },
+    { maxSlope: -1 },
+    { placements: [{ ...tree, width: 0 }] },
+    { placements: [{ ...tree, top: 0 }] },
+    { placements: [{ ...tree, x: -1 }] },
+    { spawns: [] },
+    { spawns: [{ x: -2, z: 0 }] },
+    { heights: scene.heights.map(() => [0, 0, 1, 1, 1]) },
+  ])
+    assert.throws(() => defineWorld({ ...scene, ...change }), /height|Slope|placement|spawn/i);
+});
+
+test("both triangles agree at their seam and include the outer corners", () => {
+  const world = defineWorld({
+    ...scene,
+    origin: { x: 0, z: 0 },
+    heights: [
+      [0, 1],
+      [2, 5],
+    ],
+    spawns: [{ x: 0.5, z: 0.5 }],
+    maxSlope: 5,
+  });
+  assert.equal(heightAt(world, 0.25, 0.25), 0.75);
+  assert.equal(heightAt(world, 0.5, 0.5), 1.5);
+  assert.equal(heightAt(world, 0.75, 0.75), 3.25);
+  assert.equal(heightAt(world, 1, 1), 5);
+  assert.throws(() => heightAt(world, 1.01, 1), RangeError);
+});
+
+test("walk up to the slope limit, slide along steeper terrain and stay inside the grid", () => {
+  const world = defineWorld({ ...scene, heights: scene.heights.map(() => [0, 0, 0.5, 2, 2]) });
+  const ramp = travel(world, start, 0.75, 0);
+  assert.deepEqual(ramp, { x: -0.25, y: 0.375, z: 0 });
+  assert.deepEqual(travel(world, ramp, 0.3, 0.2), { ...ramp, z: 0.2 });
+  const edge = travel(world, start, -5, 1);
+  assert.ok(edge.x >= -1.68 && edge.x < -1);
+  assert.equal(edge.z, 1);
+});
+
+test("a thin wall stops a long move but allows travel parallel to the face", () => {
+  const world = defineWorld({ ...scene, placements: [tree] });
+  const stop = travel(world, start, 2, 0);
+  assert.ok(stop.x <= -0.325);
+  assert.deepEqual(travel(world, stop, 0.32, 0.2), { ...stop, z: 0.2 });
+  assert.equal(overlaps(-0.325, 0, tree), false);
+  assert.equal(overlaps(-0.324, 0, tree), true);
+});
+
+test("a temporary box supports a step, blocks a taller climb and releases on removal", () => {
+  const world = defineWorld(scene);
+  const platform = { ...tree, top: 0.32, width: 1 };
+  const on = travel(world, start, 0.25, 0, [platform]);
+  assert.deepEqual(on, { x: -0.75, y: 0.32, z: 0 });
+  assert.deepEqual(travel(world, start, 0.25, 0, [{ ...platform, top: 0.33 }]), start);
+  assert.deepEqual(travel(world, on, 0, 0), { ...on, y: 0 });
+});
+
+test("a short axis move cannot skip a steep triangle near a cell corner", () => {
+  const world = defineWorld({
+    ...scene,
+    heights: [
+      [0, 0, 0, 0, 0],
+      [0, 0, 0, 0, 0],
+      [0, 0, 0.5, 0.5, 0.5],
+      [0, 0, 0.5, 0.5, 0.5],
+      [0, 0, 0.5, 0.5, 0.5],
+    ],
+  });
+  const before = { x: -0.15, y: 0, z: -0.9 };
+  // Vertical and horizontal gradients are each 0.5, but together exceed the limit.
+  assert.deepEqual(travel(world, before, 0.25, 0), before);
+  const bridge = { x: 0, z: -0.9, width: 1, depth: 1, top: 0.2 };
+  assert.equal(travel(world, before, 0.25, 0, [bridge]).y, 0.2);
+});

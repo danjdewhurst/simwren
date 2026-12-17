@@ -138,3 +138,11 @@ The [package test](../test/package.test.ts) installs the tarball in a separate p
 Run `CHROME_PATH=/path/to/chrome npm run test:wildwood` for the optional [browser test](../test/wildwood-browser.ts). The test uses software WebGL in Chromium with desktop and emulated touch clients. It compares server snapshots, exercises movement and jumps, checks scene changes after orbit and zoom, and closes one client to verify solo play. It does not assess a physical phone GPU. For a manual check, follow the [Wildwood guide](../examples/wildwood/README.md) and orbit near a tree. The camera should pull in as the trunk crosses the view and ease back out when it clears.
 
 Run `npm run --silent latency:wildwood` for the [3D comparison](../examples/wildwood/README.md#latency). The [benchmark test](../test/wildwood-latency.test.ts) checks response, correction size and final agreement. The [display tests](../test/wildwood-prediction.test.ts) cover reconciliation, remote interpolation, respawn, round boundaries and the prediction limit.
+
+## Echo Valley
+
+Run `node --test test/world3d.test.ts test/spatial3d.test.ts test/echo-valley.test.ts`. The tests check scene validation, triangle heights, slope limits, collisions, stereo pan and distance gain. They also check simultaneous pushes, the pressure plate and gate, lift riders and triggers. A solo trace replays both rescues and the round reset.
+
+Run `CHROME_PATH=/path/to/chrome npm run test:valley` for the optional [browser check](../test/valley-browser.ts). It opens desktop and emulated touch clients in Chromium with software WebGL. It samples the canvas, checks walk, sprint and stop on both connections, toggles audio and counts stereo panners. Closing the second client restores solo play. The test cannot assess a physical phone GPU or what a listener hears.
+
+For a manual check, open two tabs as described in the [Echo Valley guide](../examples/echo-valley/README.md). Use headphones and enable sound in only one tab. Move the other fox from left to right. Its footsteps should cross the stereo field. Turn the camera around and check that the bird call changes sides. Approach the bird and check that the call grows louder. Mute the sound and complete the second rescue with the visual hints. Both tabs should change levels together and return to Pine Hollow after the countdown.
