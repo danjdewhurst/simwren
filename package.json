@@ -49,7 +49,8 @@
     "format:check": "biome format .",
     "prepack": "npm run build",
     "test:release": "node test/release.ts",
-    "prepublishOnly": "node test/prepublish.ts"
+    "prepublishOnly": "node test/prepublish.ts",
+    "start:burrowbound": "npm run build && node dist/examples/burrowbound/serve.js"
   },
   "dependencies": {
     "@types/node": ">=24",
