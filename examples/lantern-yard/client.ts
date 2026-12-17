@@ -31,6 +31,18 @@ function start() {
   const keyboard = new Map<string, string>();
   const buttons = new Set<string>();
   const pressed = new Set<string>();
+  function press(action: string) {
+    // Keep the last tap on each axis until the next server update.
+    if (action === "left" || action === "right") {
+      pressed.delete("left");
+      pressed.delete("right");
+    }
+    if (action === "up" || action === "down") {
+      pressed.delete("up");
+      pressed.delete("down");
+    }
+    pressed.add(action);
+  }
   function clearKeys() {
     keyboard.clear();
     pressed.clear();
@@ -41,13 +53,18 @@ function start() {
   const pending = new Map<string, { id: number; seq: number }>();
   function send(ack: number) {
     for (const [key, value] of pending) if (value.seq <= ack) pending.delete(key);
-    const active = new Set([...pressed, ...keyboard.values(), ...buttons]);
+    const held = new Set([...keyboard.values(), ...buttons]);
+    const active = new Set([...pressed, ...held]);
+    function axis(positive: string, negative: string) {
+      const source = held.has(positive) || held.has(negative) ? held : active;
+      return Number(source.has(positive)) - Number(source.has(negative));
+    }
     pressed.clear();
     if (!active.size) return;
     const id = ++sequence;
     const sent = room.send({
-      x: Number(active.has("right")) - Number(active.has("left")),
-      z: Number(active.has("down")) - Number(active.has("up")),
+      x: axis("right", "left"),
+      z: axis("down", "up"),
       jump: active.has("jump") ? id : (pending.get("jump")?.id ?? 0),
       throw: active.has("throw") ? id : (pending.get("throw")?.id ?? 0),
     });
@@ -93,7 +110,7 @@ function start() {
     e.preventDefault();
     if (e.repeat) return;
     keyboard.set(e.code, action);
-    pressed.add(action);
+    press(action);
   });
   window.addEventListener("keyup", e => {
     if (e.key === "Meta") clearKeys();
@@ -109,7 +126,7 @@ function start() {
         hold(down: boolean) {
           if (down) {
             buttons.add(action);
-            pressed.add(action);
+            press(action);
           } else buttons.delete(action);
         },
       };
