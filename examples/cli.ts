@@ -60,6 +60,18 @@ const commands = matchCommands(
       return replayTrace(game, trace, rulesRevision);
     },
   },
+  {
+    gameId: "lantern-yard",
+    async playtest() {
+      return (await import("./lantern-yard/match.ts")).yard.playtest();
+    },
+    async replay(trace) {
+      const { game } = await import("./lantern-yard/game.ts");
+      const { yard } = await import("./lantern-yard/match.ts");
+      // Never deserialize solver bytes from a user-supplied initial state, even on a restored trace.
+      return replayTrace(game, trace, yard.rulesRevision, game.initial());
+    },
+  },
 );
 
 const rooms = roomsCommand({

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="icon" href="data:," />
+    <title>Lantern Yard · Simwren</title>
+    <script type="importmap">
+      { "imports": { "three": "/three.module.js" } }
+    </script>
+    <script type="module" src="/client.js"></script>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #10142c;
+        color: #fff2d7;
+        font: 16px system-ui;
+        min-height: 100svh;
+        background: radial-gradient(ellipse at 50% 10%, #26305a, #0c1024 85%);
+      }
+      main {
+        width: min(94%, 1160px);
+        margin: auto;
+        padding: 22px 0;
+      }
+      header,
+      footer,
+      nav,
+      aside {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      header {
+        margin-bottom: 16px;
+      }
+      small {
+        font: bold 12px monospace;
+        color: #ffa26a;
+        letter-spacing: 0.18em;
+      }
+      h1 {
+        font: bold clamp(28px, 4vw, 46px) Georgia;
+        letter-spacing: -0.04em;
+        margin: 2px 0 0;
+      }
+      button,
+      kbd {
+        font: 600 14px system-ui;
+        border: 1px solid #52587b;
+        border-radius: 9px;
+        background: #222945;
+        color: #fff2d7;
+        touch-action: none;
+        user-select: none;
+        padding: 10px 15px;
+      }
+      button {
+        cursor: pointer;
+        -webkit-touch-callout: none;
+      }
+      button:hover,
+      button:active {
+        background: #424f79;
+      }
+      aside {
+        margin-left: auto;
+        font-weight: 600;
+      }
+      #coral {
+        color: #ff9b73;
+      }
+      #jade {
+        color: #71e7d7;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: clamp(320px, min(53vw, 69vh), 690px);
+        border: 1px solid #565575;
+        border-radius: 16px;
+      }
+      footer {
+        color: #d3d6ed;
+        font-size: 14px;
+        margin-top: 22px;
+        flex-wrap: wrap;
+      }
+      kbd {
+        font: 600 13px monospace;
+        padding: 5px 8px;
+      }
+      p {
+        margin: 0;
+        min-height: 1.5em;
+      }
+      nav {
+        display: none;
+        justify-content: center;
+        margin-top: 14px;
+      }
+      @media (max-width: 760px), (pointer: coarse) {
+        main {
+          padding: 12px 0;
+        }
+        header {
+          flex-wrap: wrap;
+        }
+        aside {
+          order: 3;
+          width: 100%;
+          font-size: 14px;
+        }
+        canvas {
+          height: clamp(245px, 68vw, 60svh);
+        }
+        nav {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 6px;
+        }
+        nav button {
+          min-width: 42px;
+          min-height: 48px;
+          padding: 8px 10px;
+          font-size: 16px;
+        }
+        footer span {
+          display: none;
+        }
+        footer {
+          justify-content: center;
+          margin-top: 12px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <div>
+          <small>SIMWREN &nbsp;/&nbsp; 3D SANDBOX</small>
+          <h1>Lantern Yard</h1>
+        </div>
+        <aside><span id="coral"></span><span id="jade"></span></aside>
+        <button id="camera">Overhead</button>
+      </header>
+      <canvas aria-label="Two couriers on a moonlit pier with six wooden crates"></canvas>
+      <nav aria-label="Controls">
+        <button data-key="left" aria-label="Left">←</button
+        ><button data-key="up" aria-label="Forward">↑</button
+        ><button data-key="down" aria-label="Back">↓</button
+        ><button data-key="right" aria-label="Right">→</button> <button data-key="jump">Jump</button
+        ><button data-key="throw">Throw</button>
+      </nav>
+      <footer>
+        <p id="status" role="status">Join the yard…</p>
+        <span><kbd>WASD</kbd> Move &amp; push</span><span><kbd>Space</kbd> Jump</span
+        ><span><kbd>F</kbd> Throw</span>
+      </footer>
+    </main>
+  </body>
+</html>

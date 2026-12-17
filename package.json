@@ -50,7 +50,9 @@
     "prepack": "npm run build",
     "test:release": "node test/release.ts",
     "prepublishOnly": "node test/prepublish.ts",
-    "start:burrowbound": "npm run build && node dist/examples/burrowbound/serve.js"
+    "start:burrowbound": "npm run build && node dist/examples/burrowbound/serve.js",
+    "start:yard": "npm run build && node dist/examples/lantern-yard/serve.js",
+    "test:yard": "npm run build && node test/yard-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",
@@ -60,7 +62,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",
+    "@dimforge/rapier3d-deterministic-compat": "0.21.0",
+    "@types/three": "0.187.0",
     "playwright-core": "^1.66.0",
+    "three": "0.187.0",
     "typescript": "^7.0.2"
   },
   "exports": {

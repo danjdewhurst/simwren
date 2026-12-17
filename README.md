@@ -89,6 +89,8 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
   Gather seeds across two tilemaps. One wren on a door takes both to the other level. Animated sprites, and a camera follows your wren.
 - **[Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md)** · `npm run start:burrowbound` · port 3180<br>
   Guide Fox and Hare through five dungeon floors. Share a lantern, fight bats and escape before dark.
+- **[Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md)** · `npm run start:yard` · port 3181<br>
+  Walk, jump, push crates and throw balls on a shared 3D pier. Requires WebGL 2.
 
 ## Play by invite
 
