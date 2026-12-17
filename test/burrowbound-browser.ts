@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { once, EventEmitter } from "node:events";
 import { chromium } from "playwright-core";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import { moves } from "../examples/burrowbound/bot.ts";
@@ -18,12 +18,21 @@ try {
   const errors: string[] = [];
   const pages = [fox, hare];
   for (const page of pages) page.on("pageerror", e => errors.push(e.message));
-  let state: State | undefined;
-  fox.on("websocket", socket =>
-    socket.on("framereceived", ({ payload }) => {
-      state = JSON.parse(String(payload)).state;
-    }),
-  );
+  type Frame = { state: State; ack: number; tick: number; connected: boolean[] };
+  const frames: Frame[] = [];
+  const received = new EventEmitter();
+  pages.forEach((page, index) => {
+    page.on("websocket", socket =>
+      socket.on("framereceived", ({ payload }) => {
+        frames[index] = JSON.parse(String(payload));
+        received.emit("snapshot");
+      }),
+    );
+  });
+  async function waitUntil(ready: () => boolean) {
+    const signal = AbortSignal.timeout(4000);
+    while (!ready()) await once(received, "snapshot", { signal });
+  }
   await fox.goto(url);
   await fox.getByText(/second tab/).waitFor();
 
@@ -33,23 +42,42 @@ try {
   await fox.getByText("Back to game").click();
   await hare.getByText("Sound off").tap();
   await hare.getByText("Sound on").waitFor();
-  const keys = { up: "ArrowUp", down: "ArrowDown", right: "ArrowRight", left: "ArrowLeft", act: "Space" };
+  // Keep a direction pressed through two ticks. A single press must move one tile.
+  await fox.keyboard.down("ArrowRight");
+  await waitUntil(() => frames[0]?.ack === 1);
+  const tick = frames[0]?.tick ?? 0;
+  await waitUntil(() => (frames[0]?.tick ?? 0) >= tick + 2);
+  await fox.keyboard.up("ArrowRight");
+  assert.equal(frames[0]?.state.players[0]?.x, 3);
+  const keys = {
+    restart: "Space",
+    up: "ArrowUp",
+    down: "ArrowDown",
+    right: "ArrowRight",
+    left: "ArrowLeft",
+    act: "Space",
+  };
   for (let i = 0; i < 160; i++) {
-    const current = state as State | undefined;
+    const current = frames[0]?.state;
     assert(current);
     if (current.outcome) break;
+    const before = frames.map(f => f.ack);
+    const inputs = moves(current);
     await Promise.all(
-      moves(current).map(async (input, index) => {
+      inputs.map(async (input, index) => {
         if (!input) return;
         if (index === 0) await fox.keyboard.press(keys[input]);
         else await hare.locator('[data-action="' + input + '"]').tap();
       }),
     );
-    await fox.waitForTimeout(155);
+    await waitUntil(() => inputs.every((input, i) => !input || frames[i]?.ack === (before[i] ?? 0) + 1));
+    const latest = Math.max(...frames.map(f => f.tick));
+    await waitUntil(() => (frames[0]?.tick ?? 0) >= latest);
   }
   for (const page of pages) await page.getByText(/You escaped/).waitFor({ timeout: 2000 });
   await fox.keyboard.press("Space");
   await hare.getByText("Floor 1/5").waitFor({ timeout: 2000 });
+  await waitUntil(() => frames.every(f => f.state.seed === 2 && f.connected.every(Boolean)));
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

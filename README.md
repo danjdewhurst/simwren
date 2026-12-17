@@ -77,9 +77,9 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
   Tap a tile to move your wren. Race your rival to five seeds.
 - **[Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
   Choose a card in secret. High wins on the flood tide, low on the ebb.
-- **[Burrow Run](docs/reference.md#try-burrow-run) · [Screenshot](docs/assets/burrow-run.png)** · `npm run start:burrow` · port 3179<br>
+- **[Burrow Run](docs/reference.md#try-burrow-run) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/burrow-run.png)** · `npm run start:burrow` · port 3179<br>
   Gather seeds across two tilemaps. One wren on a door takes both to the other level. Animated sprites, and a camera follows your wren.
-- **[Burrowbound](examples/burrowbound/README.md)** · `npm run start:burrowbound` · port 3180<br>
+- **[Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md)** · `npm run start:burrowbound` · port 3180<br>
   Guide Fox and Hare through five dungeon floors. Share a lantern, fight bats and escape before dark.
 
 ## Play by invite

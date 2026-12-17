@@ -1,7 +1,7 @@
 import type { Game } from "../../src/game.ts";
 
 export type Point = { x: number; y: number };
-export type Input = "up" | "down" | "left" | "right" | "act";
+export type Input = "up" | "down" | "left" | "right" | "act" | "restart";
 export type State = {
   tick: number;
   seed: number;
@@ -99,11 +99,16 @@ export const game: Game<State, Input> = {
   requireFullRoom: true,
   initial: () => initial(1),
   accepts(value): value is Input {
-    return typeof value === "string" && (value === "act" || Object.hasOwn(moves, value));
+    return (
+      typeof value === "string" && (value === "act" || value === "restart" || Object.hasOwn(moves, value))
+    );
+  },
+  legal(state, _slot, input) {
+    return (input === "restart") === (state.outcome !== null);
   },
   step(state, inputs) {
     if (state.outcome) {
-      return inputs.includes("act")
+      return inputs.includes("restart")
         ? initial((state.seed + 1) >>> 0, Math.min(3, state.rank + Math.floor(state.gold / 5)))
         : { ...state };
     }
@@ -126,7 +131,7 @@ export const game: Game<State, Input> = {
           reached(player) || (state.rank > 0 && actors.some(actor => distance(actor, player) <= 2));
         return { ...player, hp: revived ? 2 : 0 };
       }
-      if (!input || input === "act") return { ...player };
+      if (!input || input === "act" || input === "restart") return { ...player };
       const delta = moves[input];
       const target = point(player.x + delta.x, player.y + delta.y);
       if (has(next.walls, target) || (!state.open && !distance(target, state.exit))) return { ...player };
@@ -135,7 +140,8 @@ export const game: Game<State, Input> = {
     });
     // Cancel both moves together so a taut tether never favours one slot.
     const [a, b] = players;
-    if (a && b && distance(a, b) <= tether) next.players = players;
+    // A survivor may need to detour around a wall to reach a fallen partner.
+    if (a && b && (state.players.some(p => !p.hp) || distance(a, b) <= tether)) next.players = players;
     // Allow one command to counterattack after first contact.
     if (next.tick % 8 === 0) {
       next.players = next.players.map((player, i) => {

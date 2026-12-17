@@ -11,7 +11,6 @@ const canvas = required(document.querySelector("canvas"));
 const ctx = required(canvas.getContext("2d"));
 const guide = required(document.querySelector("dialog"));
 element("help").onclick = () => {
-  held = null;
   guide.showModal();
 };
 guide.onclose = () => canvas.focus();
@@ -68,7 +67,7 @@ function hint(s: State) {
     ? "Gate open! Meet at the arch on the right."
     : "Stand on both blue diamonds together to open the gate.";
 }
-let held: Input | null = null;
+
 const room = connect<State, Input>(
   ({ state: s, slot, connected }) => {
     const ready = connected.every(Boolean);
@@ -87,7 +86,7 @@ const room = connect<State, Input>(
     element("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
     const message = ready ? hint(s) : "Open this page in a second tab to join the expedition.";
     if (goal.textContent !== message) goal.textContent = message;
-    if (held && ready && !s.outcome && last?.tick !== s.tick) room.send(held);
+
     last = s;
   },
   reason => {
@@ -95,8 +94,7 @@ const room = connect<State, Input>(
   },
 );
 function press(input: Input) {
-  held = input === "act" ? null : input;
-  room.send(input);
+  room.send(input === "act" && last?.outcome ? "restart" : input);
 }
 const keys = new Map<string, Input>([
   ["ArrowLeft", "left"],
@@ -119,21 +117,6 @@ window.addEventListener("keydown", e => {
     press(input);
   }
 });
-window.addEventListener("keyup", e => {
-  if (keys.get(e.code) === held) held = null;
-});
-window.addEventListener("blur", () => {
-  held = null;
-});
 for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) {
-  button.onpointerdown = e => {
-    button.setPointerCapture(e.pointerId);
-    press(button.dataset.action as Input);
-  };
-  button.onlostpointercapture = () => {
-    held = null;
-  };
-  button.onclick = e => {
-    if (e.detail === 0) room.send(button.dataset.action as Input);
-  };
+  button.onclick = () => press(button.dataset.action as Input);
 }
