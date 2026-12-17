@@ -1,0 +1,34 @@
+# Wildwood
+
+Collect five gems along a forest trail. Follow the ramp, cross the bridge and jump from the last stair to the far island. Play alone or share the hunt with a friend.
+
+![A fox on the trail toward the bridge](../../docs/assets/wildwood.png)
+
+## Play
+
+From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm run start:wildwood`. Open the root page on port 3182 in a WebGL 2 browser. Open a second tab for another player. Each join or departure starts a new round.
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Walk relative to the camera | WASD or arrow keys | Direction buttons |
+| Sprint | Hold Shift while you move | Hold Run and a direction |
+| Jump | Press Space | Tap Jump |
+| Orbit the camera | Drag the scene | Drag the scene |
+| Zoom | Scroll the wheel | Use + or − |
+
+Keep the initial camera angle and hold W to follow the gems. On the fourth stair, press Space while you continue forward. Release the jump control before the next jump. If you fall, only your fox returns to the start. You keep the gems. When either fox finds the fifth gem, the team wins. A new round starts five seconds later.
+
+## How the example works
+
+- [The client](client.ts) converts camera-relative movement to a world direction in integer hundredths. It sends only that direction and the jump and sprint flags.
+- [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
+- [The scene](scene.ts) uses `simwren/model3d` to load one fox per player and blend idle, walk, run and jump clips. `simwren/follow3d` pulls the local camera closer when scenery blocks the view. Camera angles and animation clocks stay out of the game state.
+- [The host](serve.ts) serves the model, Three.js modules and licence from an explicit list. The checkout pins Three.js and its TypeScript declarations to 0.187.0. See the [SDK reference](../../docs/reference.md#optional-3d-modules) for standalone imports, movement limits and camera settings.
+
+Wildwood uses one local room. The npm package contains the SDK modules. Use a checkout for the game, model and browser check.
+
+## Rebuild the fox
+
+Run `node examples/wildwood/make-fox.mjs` from the checkout root after `npm ci`. The [generator](make-fox.mjs) builds the mesh, skeleton and four clips and overwrites [fox.glb](fox.glb). Restart the example to serve the new file.
+
+Run `node --test test/model3d.test.ts` to check the animated vertices. Run `npm run test:wildwood` for the [two-client browser check](../../docs/testing.md#wildwood).

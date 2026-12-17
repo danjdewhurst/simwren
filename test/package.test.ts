@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  existsSync,
   mkdirSync,
   readdirSync,
   symlinkSync,
@@ -229,29 +230,37 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     join(directory, archive.filename),
     ...Object.keys(manifest.dependencies).map(name => resolve("node_modules", name)),
   );
-  execFileSync(
-    process.execPath,
-    [
-      resolve("node_modules/typescript/bin/tsc"),
-      "--ignoreConfig",
-      "--rewriteRelativeImportExtensions",
-      "--module",
-      "NodeNext",
-      "--target",
-      "ES2023",
-      "--strict",
-      "--types",
-      "node",
-      "--skipLibCheck",
-      "false",
-      "main.ts",
-      "simwren.ts",
-    ],
-    { ...options, cwd: directory },
-  );
+  const compile = (...files: string[]) =>
+    execFileSync(
+      process.execPath,
+      [
+        resolve("node_modules/typescript/bin/tsc"),
+        "--ignoreConfig",
+        "--rewriteRelativeImportExtensions",
+        "--module",
+        "NodeNext",
+        "--target",
+        "ES2023",
+        "--strict",
+        "--types",
+        "node",
+        "--skipLibCheck",
+        "false",
+        ...files,
+      ],
+      { ...options, cwd: directory },
+    );
+  assert(!existsSync(join(directory, "node_modules/three")));
+  compile("main.ts", "simwren.ts");
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
   verifyStaging(directory);
+
+  // Add the optional renderer only after the headless consumer and image tests.
+  npm(directory, "install", resolve("node_modules/three"), resolve("node_modules/@types/three"));
+  copyFileSync("test/consumer/scene.ts", join(directory, "scene.ts"));
+  compile("scene.ts");
+  execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
 });
 
 function verifyCommands(directory: string) {
@@ -349,6 +358,9 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/level.js"));
   assert(entries.includes("app/dist/src/physics.js"));
   assert(entries.includes("app/dist/src/predict.js"));
+  assert(entries.includes("app/dist/src/character.js"));
+  assert(entries.includes("app/dist/src/client/model3d.js"));
+  assert(entries.includes("app/dist/src/client/follow3d.js"));
   // Each public entry and both image entry points must load from the staged files alone. A copy outside the
   // project keeps Node from finding the installed packages in a parent node_modules. The entry points start
   // nothing unless they are the main module.

@@ -52,7 +52,9 @@
     "prepublishOnly": "node test/prepublish.ts",
     "start:burrowbound": "npm run build && node dist/examples/burrowbound/serve.js",
     "start:yard": "npm run build && node dist/examples/lantern-yard/serve.js",
-    "test:yard": "npm run build && node test/yard-browser.ts"
+    "test:yard": "npm run build && node test/yard-browser.ts",
+    "start:wildwood": "npm run build && node dist/examples/wildwood/serve.js",
+    "test:wildwood": "npm run build && node test/wildwood-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",
@@ -128,6 +130,21 @@
       "types": "./dist/src/predict.d.ts",
       "import": "./dist/src/predict.js",
       "default": "./dist/src/predict.js"
+    },
+    "./character": {
+      "types": "./dist/src/character.d.ts",
+      "import": "./dist/src/character.js",
+      "default": "./dist/src/character.js"
+    },
+    "./model3d": {
+      "types": "./dist/src/client/model3d.d.ts",
+      "import": "./dist/src/client/model3d.js",
+      "default": "./dist/src/client/model3d.js"
+    },
+    "./follow3d": {
+      "types": "./dist/src/client/follow3d.d.ts",
+      "import": "./dist/src/client/follow3d.js",
+      "default": "./dist/src/client/follow3d.js"
     },
     "./package.json": "./package.json"
   },
@@ -242,6 +259,12 @@
     "dist/src/physics.d.ts",
     "dist/src/predict.js",
     "dist/src/predict.d.ts",
+    "dist/src/character.js",
+    "dist/src/character.d.ts",
+    "dist/src/client/model3d.js",
+    "dist/src/client/model3d.d.ts",
+    "dist/src/client/follow3d.js",
+    "dist/src/client/follow3d.d.ts",
     "templates/starter/README.md",
     "templates/starter/client.ts",
     "templates/starter/game.ts",

@@ -91,6 +91,8 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
   Guide Fox and Hare through five dungeon floors. Share a lantern, fight bats and escape before dark.
 - **[Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md)** · `npm run start:yard` · port 3181<br>
   Walk, jump, push crates and throw balls on a shared 3D pier. Requires WebGL 2.
+- **[Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/wildwood.png)** · `npm run start:wildwood` · port 3182<br>
+  Guide a fox over the bridge and jump the gap. Collect five gems alone or with a friend. Requires WebGL 2.
 
 ## Play by invite
 

@@ -24,6 +24,10 @@ After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 i
 
 Run `npm run start:yard` from a checkout with development dependencies. Open port 3181 in one or two WebGL 2 tabs. Use WASD to move, Space to jump and F to throw. The [sandbox guide](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) covers the touch controls, optional graphics and physics libraries, and the 60-tick bot replay. Run `npm run --silent simwren -- playtest --game lantern-yard --json` without a browser.
 
+## Try Wildwood
+
+From a checkout with development dependencies, run `npm run start:wildwood`. Open port 3182 in one or two WebGL 2 tabs. Move with WASD, hold Shift to sprint and press Space on the top step to jump across the water. Drag to orbit and scroll to zoom. See the [Wildwood guide](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md) for touch controls, the fox model and the [optional 3D modules](#optional-3d-modules).
+
 ## Try Burrow Run
 
 After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/game.ts) and [levels](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
@@ -52,6 +56,9 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/ui` | Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas with animated sprites, layers and a 2D camera. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
+| `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
+| `simwren/model3d` | Load glTF or GLB models and blend skeletal clips with Three.js. |
+| `simwren/follow3d` | Orbit, zoom and avoid camera obstructions with Three.js. |
 | `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
 | `simwren/predict` | Smooth real-time movement in the browser with interpolation and local prediction. The room stays authoritative. See [prediction and smoothing](prediction.md). |
 
@@ -81,6 +88,42 @@ Use `./node_modules/.bin/simwren deploy --port 0 --json` in a trusted generated 
 Use [`simwren verify CONTAINER --json`](deploy.md#verify-a-game-on-two-devices) for a guided two-player test on that deployment. Supply the full container ID. Use a private HTTPS origin for separate devices or rehearse on the same host. The command returns one report after both players join, move, score and reconnect.
 
 Use `simwren host CONTAINER --json` with the full container ID to see room counts. Add `--action drain` to pause new rooms or `--action open` to accept new ones again. Invitations and seat recovery still work. Check [the update procedure](deploy.md#update-or-roll-back) before a traffic change.
+
+### Optional 3D modules
+
+These entry points are unreleased. [Install a local archive](#use-the-sdk) to try them. The controller has no graphics dependencies. For the two display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
+
+#### Character movement
+
+```ts
+import { createCharacter, stepCharacter } from "simwren/character";
+
+const ramp = { x: 0, z: 0, width: 4, depth: 4, top: 0.5, rise: 1 };
+const player = createCharacter(0, 0, 2);
+const next = stepCharacter(player, { x: 0, z: -1, sprint: false, jump: false }, [ramp]);
+```
+
+Call `stepCharacter` once per 40 ms tick with a validated world-space direction. It caps the magnitude at one, walks at 4 m/s and sprints at 7 m/s. A fresh jump press on the ground lifts the feet 1.6 m. Keep the returned JSON state, including `vy` in m/s, `grounded` and `jumpHeld`. Spawn on the ground. The first step checks support. Without terrain the character falls indefinitely, so the game owns recovery.
+
+Use finite values in metres with Y up. Each `Surface` extends down from its top. Give its X/Z centre, positive width and depth, and centre height `top`. Optional `rise` defaults to zero. Positive values raise the negative Z edge. Keep its magnitude at most half the depth. The 0.64 m square footprint follows steps up or down by at most 0.32 m. Allow at least 0.28 m per tread. The controller resolves X then Z to slide along walls. It does not simulate ceilings, moving platforms or contact between characters.
+
+#### Models and cameras
+
+```ts
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { animateCharacter, loadModel } from "simwren/model3d";
+import { createFollowCamera } from "simwren/follow3d";
+
+const model = await loadModel(new GLTFLoader(), "/fox.glb");
+const animator = animateCharacter(model, THREE);
+const camera = new THREE.PerspectiveCamera(55, 16 / 9, 0.1, 100);
+const follow = createFollowCamera(camera, THREE);
+```
+
+Serve the model and any external glTF buffers or textures. Configure decoders on the loader as needed. A load failure preserves the loader error as `cause`. Each independently animated scene needs its own skeleton and animator. Supply clips named idle, walk, run and jump (case insensitive). A missing clip throws. Call `animator.update(motion, seconds)` each frame with a finite non-negative delta. Transitions blend over 0.16 seconds. Jump plays once and holds its last pose.
+
+Use a scene-root perspective camera. Call `follow.orbit(yawDelta, pitchDelta)` in radians and `follow.zoom(delta)` in world units. Positive yaw turns from +Z toward +X. Pitch stays between 0.06 and 1.3 radians. Positive zoom moves out. The requested distance starts at 5.8 and stays between 2 and 10. Each frame, call `follow.update(feet, obstacles, seconds)` with the player position and solid raycast targets, excluding the player. The camera aims 1.15 units above the feet. Nine rays sample the near plane. Thin obstacles can fit between rays. The camera retracts immediately, even inside the minimum zoom, and eases back after the obstruction clears.
 
 ### Browser UI
 
