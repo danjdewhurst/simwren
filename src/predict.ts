@@ -18,7 +18,7 @@ export interface PredictionOptions<View, Input> {
   readonly inputPolicy?: "first" | "last";
   /** The longest look ahead of the latest snapshot. Defaults to 1000 ms. */
   readonly maxAheadMs?: number;
-  /** Delay only the predicted display, in milliseconds. Never show an older tick than the latest snapshot. */
+  /** Delay only the predicted display, in game milliseconds (one tick equals tickMs). Never show an older tick than the latest snapshot. */
   readonly predictionDelayMs?: number;
 }
 
