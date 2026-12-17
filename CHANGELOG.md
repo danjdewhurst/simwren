@@ -4,6 +4,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- [Burrowbound](examples/burrowbound/README.md), a cooperative dungeon example with two browser clients, bots and replay tests ([#86](https://github.com/danjdewhurst/simwren/issues/86)).
+
 ## [0.1.0] - 2026-12-16
 
 The first public release. Install it with `npm install simwren` or start a game with `npx simwren create my-game`. Node.js 24 and 26 are supported.

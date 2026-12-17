@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Burrowbound · Simwren</title>
+  <style>
+    dialog {
+      background: #132127;
+      color: #fff1cc;
+      border: 1px solid #80674a;
+      max-width: min(90%, 440px);
+      text-align: center;
+    }
+    dialog::backdrop {
+      background: #08131dbb;
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: radial-gradient(ellipse at 50% 40%, #223535, #0c151b 75%);
+      color: #fff1cc;
+      font: 16px system-ui;
+      min-height: 100vh;
+    }
+    main {
+      width: min(94%, 850px, 108vh);
+      margin: auto;
+      padding: 18px 0;
+    }
+    header,
+    section,
+    footer,
+    nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    h1 {
+      font: bold clamp(26px, 5vw, 46px) Georgia;
+      letter-spacing: -0.04em;
+      margin: 0;
+      text-shadow: 0 3px #795037;
+    }
+    small,
+    button,
+    kbd,
+    section {
+      font: bold clamp(11px, 2vw, 14px) monospace;
+    }
+    small {
+      letter-spacing: 0.18em;
+      color: #9ec9b2;
+    }
+    button,
+    kbd {
+      background: #1d3034;
+      border: 1px solid #466360;
+      color: #ffedc7;
+      padding: 9px 12px;
+      border-radius: 6px;
+      touch-action: none;
+      user-select: none;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:active,
+    button:hover {
+      background: #38504b;
+    }
+    section {
+      margin: 12px 0 9px;
+    }
+    #fox {
+      color: #ffad73;
+    }
+    #hare {
+      color: #9eeaff;
+    }
+    canvas:focus {
+      outline: none;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      image-rendering: pixelated;
+      border-radius: 6px;
+      box-shadow:
+        0 0 0 2px #80674a,
+        0 12px 34px #0005;
+    }
+    p {
+      text-align: center;
+      margin: 14px 0;
+      color: #ffdd95;
+      font-weight: 600;
+      font-size: clamp(14px, 2vw, 17px);
+    }
+    footer {
+      font-size: 14px;
+      color: #b3ccc3;
+      flex-wrap: wrap;
+    }
+    kbd {
+      padding: 4px 6px;
+    }
+    nav {
+      display: none;
+    }
+    @media (pointer: coarse), (max-width: 700px) {
+      nav {
+        display: flex;
+        justify-content: center;
+        margin: 18px auto;
+      }
+      nav button {
+        padding: 14px;
+        font-size: 18px;
+      }
+      footer {
+        justify-content: center;
+      }
+      footer span {
+        display: none;
+      }
+      section {
+        flex-wrap: wrap;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>SIMWREN &nbsp; / &nbsp; CO-OP</small>
+        <h1>Burrowbound</h1>
+      </div>
+      <button id="sound" aria-pressed="false">Sound off</button>
+    </header>
+    <section>
+      <span id="fox"></span><span id="floor"></span><span id="loot"></span
+      ><span id="time"></span><span id="hare"></span>
+    </section>
+    <canvas
+      tabindex="-1"
+      width="408"
+      height="264"
+      aria-label="Dungeon with Fox and Hare"
+    ></canvas>
+    <p role="status" id="goal">Connect to the dungeon…</p>
+    <nav aria-label="Game controls">
+      <button data-action="left" aria-label="Left">←</button
+      ><button data-action="up" aria-label="Up">↑</button
+      ><button data-action="down" aria-label="Down">↓</button
+      ><button data-action="right" aria-label="Right">→</button
+      ><button data-action="act">Act</button>
+    </nav>
+    <footer>
+      <span><kbd>WASD</kbd> or <kbd>↑ ↓ ← →</kbd> Move</span
+      ><span><kbd>Space</kbd> Attack / revive</span
+      ><button id="help">Field guide</button>
+    </footer>
+    <dialog>
+      <h2>Field guide</h2>
+      <p>
+        Reach the fifth gate before dark. The arrow marks you. Stay within six
+        steps of each other or the lantern stops you.
+      </p>
+      <p>
+        Stand on both blue diamonds at once. Then meet at the arch. Each new
+        floor restores health.
+      </p>
+      <p>
+        Avoid red spikes. Use Act or Space next to a bat, a fallen friend or a
+        gold crack to attack, revive or reveal treasure.
+      </p>
+      <p>
+        Every five gold adds a heart on the next expedition, up to three extra.
+        Your first upgrade also lets you revive from two steps away. Keep both
+        tabs open to retain upgrades. Time continues here.
+      </p>
+      <form method="dialog"><button>Back to game</button></form>
+    </dialog>
+  </main>
+  <script type="module" src="/client.js"></script>
+</html>
