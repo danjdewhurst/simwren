@@ -3,11 +3,12 @@ import type { PrivateGame } from "../../src/game.ts";
 
 await RAPIER.init();
 
-export type Move = { x: number; z: number; jump: boolean; throw: boolean };
+// Zero means idle. Each positive action number can fire once per slot, even after a delayed ack.
+export type Move = { x: number; z: number; jump: number; throw: number };
 export type Pose = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
 export type Player = Pose & { dx: number; dz: number };
 export type View = { tick: number; players: Player[]; crates: Pose[]; balls: Pose[] };
-type Pilot = { handle: number; dx: number; dz: number; ready: number };
+type Pilot = { handle: number; dx: number; dz: number; ready: number; jump: number; toss: number };
 type Bodies = { pilots: Pilot[]; cubes: number[]; shots: number[] };
 export type State = Bodies & { snapshot: string; view: View };
 
@@ -47,7 +48,7 @@ function initial(): State {
     const pilots = [-2, 2].map(x => {
       const body = world.createRigidBody(RigidBodyDesc.dynamic().setTranslation(x, 0.75, 2).lockRotations());
       world.createCollider(ColliderDesc.capsule(0.3, 0.45).setDensity(4).setFriction(0), body);
-      return { handle: body.handle, dx: 0, dz: 1, ready: 0 };
+      return { handle: body.handle, dx: 0, dz: 1, ready: 0, jump: 0, toss: 0 };
     });
     const cubes = (
       [
@@ -106,12 +107,20 @@ export const game: PrivateGame<State, Move, View> = {
     return (
       axis(x) &&
       axis(z) &&
-      typeof jump === "boolean" &&
-      typeof toss === "boolean" &&
+      Number.isSafeInteger(jump) &&
+      jump >= 0 &&
+      Number.isSafeInteger(toss) &&
+      toss >= 0 &&
       Object.keys(value).length === 4
     );
   },
-  normalizeInput: move => ({ ...move, x: move.x + 0, z: move.z + 0 }),
+  normalizeInput: move => ({
+    ...move,
+    x: move.x + 0,
+    z: move.z + 0,
+    jump: move.jump + 0,
+    throw: move.throw + 0,
+  }),
   step(state, inputs) {
     const world = World.restoreSnapshot(Buffer.from(state.snapshot, "base64"));
     try {
@@ -124,7 +133,7 @@ export const game: PrivateGame<State, Move, View> = {
         const dx = move && length ? (move.x + 0) / length : pilot.dx;
         const dz = move && length ? (move.z + 0) / length : pilot.dz;
         let y = body.linvel().y;
-        if (move?.jump && y <= 0.1) {
+        if (move && move.jump > pilot.jump && y <= 0.1) {
           const origin = body.translation();
           const down = new Ray(origin, { x: 0, y: -1, z: 0 });
           if (origin.y <= 0.76 || world.castRay(down, 0.79, true, undefined, undefined, undefined, body))
@@ -132,11 +141,18 @@ export const game: PrivateGame<State, Move, View> = {
         }
         body.setLinvel({ x: length ? dx * 5 : 0, y, z: length ? dz * 5 : 0 }, true);
         let ready = pilot.ready;
-        if (move?.throw && tick >= ready) {
+        if (move && move.throw > pilot.toss && tick >= ready) {
           launch(world, shots, body, dx, dz);
           ready = tick + 10;
         }
-        return { handle: pilot.handle, dx, dz, ready };
+        return {
+          handle: pilot.handle,
+          dx,
+          dz,
+          ready,
+          jump: Math.max(pilot.jump, move?.jump ?? 0),
+          toss: Math.max(pilot.toss, move?.throw ?? 0),
+        };
       });
       world.step();
       return save(world, tick, { pilots, cubes: state.cubes, shots });

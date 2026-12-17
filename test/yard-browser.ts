@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { chromium, type Page } from "playwright-core";
@@ -8,7 +9,7 @@ import type { Snapshot } from "../src/game.ts";
 
 // Sample before the compositor clears the WebGL drawing buffer.
 async function checkScene(page: Page) {
-  await page.waitForFunction(() => {
+  const sample = await page.waitForFunction(() => {
     const canvas = document.querySelector("canvas");
     if (!canvas?.getContext("webgl2") || !canvas.width || !canvas.height) return false;
     const sample = document.createElement("canvas");
@@ -18,8 +19,12 @@ async function checkScene(page: Page) {
     if (!context) return false;
     context.drawImage(canvas, 0, 0, 32, 24);
     const pixels = context.getImageData(0, 0, 32, 24).data;
-    return new Set(new Uint32Array(pixels.buffer)).size > 16;
+    const colors = Array.from(new Uint32Array(pixels.buffer));
+    return new Set(colors).size > 16 ? colors : null;
   });
+  const colors = await sample.jsonValue();
+  assert(colors);
+  return colors;
 }
 
 const browser = await chromium.launch({
@@ -28,9 +33,16 @@ const browser = await chromium.launch({
 });
 // Joining the second player starts a fresh trace of the two-client world.
 let trace = createTraceRecorder<State, Move>("lantern-yard", "1", game.initial());
+let idleFrames = 0;
 const { server, sockets } = createYardHost(initial => {
   trace = createTraceRecorder<State, Move>("lantern-yard", "1", initial);
-  return { record: trace.record, finish() {} };
+  return {
+    record(inputs, state) {
+      idleFrames = inputs[0] === null ? idleFrames + 1 : 0;
+      trace.record(inputs, state);
+    },
+    finish() {},
+  };
 });
 try {
   server.listen(0, "127.0.0.1");
@@ -38,6 +50,13 @@ try {
   const address = server.address();
   assert(address && typeof address === "object");
   const url = `http://127.0.0.1:${address.port}`;
+  const foreign = await new Promise<number | undefined>((resolve, reject) => {
+    get(url, { headers: { host: "unrelated.example" } }, res => {
+      res.resume();
+      resolve(res.statusCode);
+    }).on("error", reject);
+  });
+  assert.equal(foreign, 403);
   const desktop = await browser.newPage({ viewport: { width: 1100, height: 800 } });
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const errors: string[] = [];
@@ -84,6 +103,19 @@ try {
     }
   }
 
+  // Suppress acknowledgements on one client to simulate a delayed return path.
+  await desktop.addInitScript(() => {
+    const descriptor = Object.getOwnPropertyDescriptor(WebSocket.prototype, "onmessage");
+    if (!descriptor?.set) throw new Error("Missing WebSocket message setter");
+    Object.defineProperty(WebSocket.prototype, "onmessage", {
+      set(handler) {
+        descriptor.set?.call(this, (event: MessageEvent) => {
+          const data = JSON.stringify({ ...JSON.parse(event.data), ack: 0 });
+          handler.call(this, new MessageEvent("message", { data }));
+        });
+      },
+    });
+  });
   await desktop.goto(url);
   await desktop.getByText("Coral · You").waitFor();
   await phone.goto(url);
@@ -100,8 +132,20 @@ try {
   await desktop.keyboard.up("d");
   await desktop.keyboard.press("Space");
   await shared("keyboard jump", state => (state.players[0]?.y ?? 0) > coral.y + 0.5);
+  await desktop.keyboard.down("w");
   await desktop.keyboard.press("f");
-  await shared("keyboard throw", state => state.balls.length === 1);
+  const thrown = await shared("keyboard throw", state => state.balls.length >= 1);
+  const later = await shared("delayed acknowledgement", s => s.tick >= thrown.tick + 15);
+  assert.equal(later.balls.length, 1, "released throw repeated during movement");
+  await desktop.keyboard.up("w");
+  await desktop.keyboard.down("a");
+  await shared("held before Command", s => s.players[0]?.dx === -1);
+  await desktop.keyboard.down("Meta");
+  await desktop.keyboard.up("Meta");
+  // Test accepted commands. A collision can move an idle courier.
+  idleFrames = 0;
+  await shared("Command clears the held direction", () => idleFrames >= 8);
+  await desktop.keyboard.up("a");
 
   const touch = await phone.context().newCDPSession(phone);
   const left = await phone.locator("[data-key=left]").boundingBox();
@@ -115,13 +159,23 @@ try {
   await phone.locator("[data-key=jump]").tap();
   await shared("touch jump", state => (state.players[1]?.y ?? 0) > jade.y + 0.5);
   await phone.locator("[data-key=throw]").tap();
-  await shared("touch throw", state => state.balls.length === 2);
+  const touchShot = await shared("touch throw", state => state.balls.length === 2);
+  await shared("throw cooldown", s => s.tick > touchShot.tick + 10);
 
+  await phone.locator("[data-key=throw]").click({ button: "right" });
+  const rightClick = await shared("secondary click", s => s.tick > 0);
+  const afterClick = await shared("no extra ball", s => s.tick > rightClick.tick + 12);
+  assert.equal(afterClick.balls.length, 2);
+  const side = await checkScene(phone);
   const camera = phone.locator("#camera");
   assert.equal(await camera.innerText(), "Overhead");
   await camera.tap();
   assert.equal(await camera.innerText(), "Side view");
-  await checkScene(phone);
+  const above = await checkScene(phone);
+  assert(
+    above.filter((color, i) => side[i] !== color).length > 150,
+    "camera must change the scene projection",
+  );
   await camera.tap();
   assert.equal(await camera.innerText(), "Overhead");
   assert.deepEqual(errors, []);
