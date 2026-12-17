@@ -92,6 +92,8 @@ test("invalid formats, dimensions, markers and collider conflicts fail on import
 });
 
 test("custom asset data and OBJ imports reject malformed or excessive geometry", () => {
+  for (const bad of ["v Infinity 2 0", "v 0x1 2 3"])
+    assert.throws(() => importOBJ(points + bad + "\nf 1 2 3", "wall", crate.color), /coordinates/);
   for (const face of [
     "",
     "f 1 2",
@@ -99,8 +101,7 @@ test("custom asset data and OBJ imports reject malformed or excessive geometry",
     "f 1 2 5",
     "f 1 2 2",
     "f 1 2 3a",
-    "v Infinity 2 0",
-    "v 0x1 2 3",
+
     "f 1 2 3\n".repeat(2049),
     " ".repeat(524289),
   ])

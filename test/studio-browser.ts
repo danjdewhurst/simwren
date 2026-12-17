@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
 import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
-import { parseLevel } from "../src/level3d.ts";
+import { compileLevel, parseLevel } from "../src/level3d.ts";
 
 async function exportLevel(page: Page) {
   const download = page.waitForEvent("download");
@@ -50,6 +50,22 @@ try {
   assert.equal(await model.getAttribute("aria-pressed"), "true");
   await page.locator("canvas").click();
   assert.match(await page.locator("#selection").innerText(), /tent.*X 10\s+Z 8/);
+  const canvas = page.locator("canvas");
+  const bounds = await canvas.boundingBox();
+  assert(bounds);
+  const click = (dx: number, dy: number) =>
+    canvas.click({ position: { x: bounds.width / 2 + dx, y: bounds.height / 2 + dy } });
+  await click(-46, 17);
+  assert.match(await page.locator("#selection").innerText(), /tent.*X 8\s+Z 9/);
+  await page.locator('[data-tool="move"]').click();
+  await canvas.click();
+  assert.match(await page.locator("#selection").innerText(), /tent.*X 10\s+Z 8/);
+  await click(-72, 40);
+  const moved = (await exportLevel(page)).level.objects.slice(-2);
+  assert.equal(moved.length, 2);
+  assert(moved.every(item => item.asset === "tent" && (item.x !== 10 || item.z !== 8)));
+  await page.locator("#undo").click();
+  await model.click();
   const height = page.locator("#height");
   await height.fill("1.5");
   await page.locator("#apply").click();
@@ -61,10 +77,24 @@ try {
   assert.equal(await height.inputValue(), "1.5");
 
   const { bytes, level } = await exportLevel(page);
-  assert.deepEqual(level.objects, [...sample.objects, { asset: "tent", x: 10, z: 8 }]);
+  assert.deepEqual(level.objects.slice(0, -1), [...sample.objects, { asset: "tent", x: 10, z: 8 }]);
+  const copies = compileLevel(level).placements.filter(p => p.kind === "tent");
+  assert.equal(copies.length, 2);
+  for (const p of copies) assert.equal(p.top, (level.heights[p.z]?.[p.x] ?? 0) + 1.5);
   assert.equal(level.assets.at(-1)?.vertices.length, 9);
   assert.equal(level.assets.at(-1)?.height, 1.5);
   await page.locator("#reset").click();
+  await model.waitFor({ state: "detached" });
+  await page.locator('[data-tool="raise"]').click();
+  await click(216, 68);
+  assert.equal((await exportLevel(page)).level.heights[8]?.[20], 0.25);
+  await page.locator("#undo").click();
+  const invalid = Buffer.from(bytes);
+  invalid[invalid.indexOf(level.name)] = 255;
+  await page
+    .locator("#json")
+    .setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: invalid });
+  await page.locator('#notice[data-error="true"]').waitFor();
   assert.equal(await model.count(), 0);
   const reopen = page.waitForEvent("filechooser");
   await page.locator("#open").click();
@@ -82,20 +112,35 @@ try {
   await page.keyboard.press("Escape");
   await model.waitFor();
 
-  const second = await open(address.port);
-  await page.locator("#join").click();
-  await score.filter({ hasText: "P1 · 0 / 5 gems" }).waitFor();
-  await second.locator("#join").click();
-  const other = second.locator("#score");
-  await other.filter({ hasText: "P2 · 0 / 5 gems" }).waitFor();
-  await page.bringToFront();
-  await page.keyboard.down("ArrowUp");
-  await other.filter({ hasText: "P2 · 1 / 5 gems" }).waitFor();
-  await page.keyboard.up("ArrowUp");
-  await score.filter({ hasText: "P1 · 1 / 5 gems" }).waitFor();
-  await page.locator("#stop").click();
-  await model.waitFor();
-  assert.deepEqual(errors, []);
+  // Replace the host on the same port without reloading the editor or losing the draft.
+  server.closeAllConnections();
+  await new Promise<void>(resolve => server.close(() => resolve()));
+  const replacement = createStudioHost({ ...level, name: "Hosted", gems: level.gems.slice(0, 2) });
+  replacement.server.listen(address.port, "127.0.0.1");
+  await once(replacement.server, "listening");
+  try {
+    const second = await open(address.port);
+    await page.locator("#join").click();
+    await score.filter({ hasText: "P1 · 0 / 2 gems" }).waitFor();
+    await second.locator("#join").click();
+    const other = second.locator("#score");
+    await other.filter({ hasText: "P2 · 0 / 2 gems" }).waitFor();
+    await page.bringToFront();
+    await page.keyboard.down("ArrowUp");
+    await other.filter({ hasText: "P2 · 1 / 2 gems" }).waitFor();
+    await page.keyboard.up("ArrowUp");
+    await score.filter({ hasText: "P1 · 1 / 2 gems" }).waitFor();
+    await page.locator("#stop").click();
+    await model.waitFor();
+    assert.deepEqual((await exportLevel(page)).level, level);
+    await page.locator("#reset").click();
+    await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#name")?.value === "Hosted");
+    assert.deepEqual(errors, []);
+  } finally {
+    for (const socket of replacement.sockets.clients) socket.terminate();
+    replacement.sockets.close();
+    replacement.server.close();
+  }
 } finally {
   await browser.close();
   sockets.close();

@@ -58,8 +58,12 @@ function tile(id: string, label: string, tool: string) {
 const same = (a: Cell, b: Cell) => a.x === b.x && a.z === b.z;
 
 async function start() {
-  const hosted = parseLevel(await (await fetch("/level.json", { cache: "no-store" })).json());
-  let level = hosted;
+  async function readHosted() {
+    const response = await fetch("/level.json", { cache: "no-store" });
+    if (!response.ok) throw new Error("Could not load the hosted level.");
+    return parseLevel(await response.json());
+  }
+  let level = await readHosted();
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
@@ -68,6 +72,7 @@ async function start() {
   let stop: (() => void) | undefined;
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
+  const canvasStyle = canvas.style;
   const viewport = createViewport(canvas, pick);
   el("special").append(
     tile("Gem", "Gem", "gem"),
@@ -153,6 +158,8 @@ async function start() {
       const here = (p: Cell) => same(cell, p);
       const object = draft.objects.find(here);
       if (tool === "select" || (tool === "move" && !selected)) {
+        if (tool === "move" && !object && !draft.gems.some(here) && !draft.spawns.some(here))
+          throw new Error("Select an object, gem or start first.");
         selected = cell;
         assetId = object?.asset;
         notice("X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m");
@@ -197,10 +204,8 @@ async function start() {
         : undefined;
     if (!choice || stop) return;
     tool = choice;
-    if (tool !== "move") {
-      selected = undefined;
-      assetId = choice.startsWith("asset:") ? choice.slice(6) : undefined;
-    }
+    selected = undefined;
+    assetId = choice.startsWith("asset:") ? choice.slice(6) : undefined;
     refresh();
   });
   el("undo").onclick = () => {
@@ -263,9 +268,16 @@ async function start() {
     );
     restore(level);
   };
-  el("reset").onclick = () => {
-    commit(hosted, "Hosted level restored");
-    restore(level);
+  el("reset").onclick = async () => {
+    const current = level;
+    try {
+      const hosted = await readHosted();
+      if (stop || current !== level) return;
+      commit(hosted, "Hosted level restored");
+      restore(level);
+    } catch (error) {
+      if (!stop && current === level) fail(error);
+    }
   };
   el("grid").onclick = () => {
     const value = el("grid").getAttribute("aria-pressed") !== "true";
@@ -300,7 +312,7 @@ async function start() {
       try {
         if (file.size > (id === "open" ? 4194304 : 524288))
           throw new Error("File too large. Use up to 4 MiB JSON or 512 KiB OBJ.");
-        const text = await file.text();
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
         if (stop || current !== level) throw new Error("Workspace changed. Choose the file again.");
         if (id === "open") {
           commit(parseLevel(JSON.parse(text)), "Level opened");
@@ -370,9 +382,10 @@ async function start() {
   }
   function play(network: boolean) {
     if (stop) return;
-    const map = network ? hosted : level;
+    let map = level;
     viewport.fit();
-    viewport.show(map);
+    if (network) canvasStyle.visibility = "hidden";
+    else viewport.show(map);
     document.body.classList.add("playing");
     el("pad").hidden = el("playbar").hidden = false;
     el("mode").textContent = network ? "Hosted match" : "Playtest";
@@ -383,6 +396,7 @@ async function start() {
       stop = undefined;
       close();
       held.clear();
+      canvasStyle.visibility = "";
       viewport.play();
       document.body.classList.remove("playing");
       el("pad").hidden = el("playbar").hidden = true;
@@ -410,9 +424,31 @@ async function start() {
       viewport.play(state);
     }
     if (network) {
+      let loading = false,
+        ready = false;
       const room = connect<State, Move>(
         ({ state, slot }) => {
           if (stop !== exit) return;
+          // Fetch after the first snapshot so a restarted host supplies its current map.
+          if (!ready) {
+            if (loading) return;
+            loading = true;
+            void readHosted()
+              .then(next => {
+                if (stop !== exit) return;
+                map = next;
+                viewport.show(map);
+                canvasStyle.visibility = "";
+                ready = true;
+              })
+              .catch(error => {
+                if (stop === exit) {
+                  exit();
+                  fail(error);
+                }
+              });
+            return;
+          }
           render(state, slot);
           const command = move();
           if (command.x || command.z) room.send(command);

@@ -63,6 +63,7 @@ test("studio refuses invalid or oversized exports before it listens", t => {
   const path = fixture(t);
   for (const [content, pattern] of [
     ["{}", /version/],
+    ["{unknown_test_value}", /Invalid UTF-8 or JSON/],
     [" ".repeat(4 * 1024 * 1024 + 1), /4 MiB/],
   ] as const) {
     writeFileSync(path, content);

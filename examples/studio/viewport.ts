@@ -362,7 +362,7 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
     if (cell) return { x: cell.x, z: cell.z };
     const x = Math.round(hit.point.x),
       z = Math.round(hit.point.z);
-    if (x >= 1 && x <= 19 && z >= 1 && z <= 15) return { x, z };
+    if (x >= 0 && x <= 20 && z >= 0 && z <= 16) return { x, z };
   }
   canvas.addEventListener("pointermove", event => {
     const cell = pick(event);
