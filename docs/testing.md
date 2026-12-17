@@ -128,3 +128,11 @@ CI and `npm run check` cover argument validation, missing browser tools and buil
 Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. The CLI test uses fresh processes and rejects a substituted initial physics snapshot.
 
 Run `npm run test:yard` with Playwright Chromium installed or set `CHROME` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard and emulated touch controls, switches cameras and replays the live server trace in memory. It does not test physical phone GPUs.
+
+## Wildwood
+
+Run `node --test test/character.test.ts test/model3d.test.ts test/follow3d.test.ts test/wildwood.test.ts` for the controller, glTF and GLB loader, animated vertices, clip transitions and camera obstruction. The [course test](../test/wildwood.test.ts) records a solo win and restart, round-trips the trace through JSON and checks every tick. Separate checks cover bad commands, shared gems, tree collisions and a missed jump.
+
+The [package test](../test/package.test.ts) installs the tarball in a separate project. Its [3D consumer](../test/consumer/scene.ts) imports the public modules, loads glTF, advances a clip and updates a camera without a WebGL context.
+
+Run `CHROME_PATH=/path/to/chrome npm run test:wildwood` for the optional [browser test](../test/wildwood-browser.ts). The test uses software WebGL in Chromium with desktop and emulated touch clients. It compares server snapshots, exercises movement and jumps, checks scene changes after orbit and zoom, and closes one client to verify solo play. It does not assess a physical phone GPU. For a manual check, follow the [Wildwood guide](../examples/wildwood/README.md) and orbit near a tree. The camera should pull in as the trunk crosses the view and ease back out when it clears.

@@ -1,0 +1,142 @@
+import assert from "node:assert/strict";
+import { EventEmitter, once } from "node:events";
+import { chromium, type Page } from "playwright-core";
+import type { State } from "../examples/wildwood/game.ts";
+import { createWildwoodHost } from "../examples/wildwood/serve.ts";
+import type { Snapshot } from "../src/game.ts";
+
+// Read before the compositor clears WebGL. Require a substantial change across
+// the scene so a bobbing gem or an idle animation cannot pass a camera check.
+async function scene(page: Page, previous: number[] = []) {
+  const sample = await page.waitForFunction(before => {
+    const canvas = document.querySelector("canvas");
+    if (!canvas?.getContext("webgl2")) return false;
+    const small = document.createElement("canvas");
+    small.width = 32;
+    small.height = 24;
+    const ctx = small.getContext("2d");
+    if (!ctx) return false;
+    ctx.drawImage(canvas, 0, 0, 32, 24);
+    const colors = Array.from(new Uint32Array(ctx.getImageData(0, 0, 32, 24).data.buffer));
+    if (new Set(colors).size < 16 || colors.filter((v, i) => v !== before[i]).length < 150) return false;
+    return colors;
+  }, previous);
+  const colors = await sample.jsonValue();
+  assert(colors);
+  return colors;
+}
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME ?? process.env.CHROME_PATH,
+  args: ["--enable-unsafe-swiftshader"],
+});
+const { server, sockets } = createWildwoodHost();
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const url = `http://127.0.0.1:${address.port}`;
+  const desktop = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const errors: string[] = [];
+  const updates = new EventEmitter();
+  function monitor(page: Page) {
+    const frames = new Map<number, Snapshot<State>>();
+    page.setDefaultTimeout(15000);
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("console", message => {
+      if (message.type() === "error") errors.push(`${message.location().url} ${message.text()}`);
+    });
+    page.on("websocket", socket =>
+      socket.on("framereceived", ({ payload }) => {
+        const frame: Snapshot<State> = JSON.parse(String(payload));
+        if (frame.connected.every(Boolean) && frame.tick !== undefined) frames.set(frame.tick, frame);
+        updates.emit("snapshot");
+      }),
+    );
+    return frames;
+  }
+  const first = monitor(desktop);
+  const second = monitor(phone);
+
+  // Short actions can finish before the slower client presents a frame.
+  async function shared(action: string, ready: (state: State) => boolean) {
+    const signal = AbortSignal.timeout(15000);
+    for (;;) {
+      assert.deepEqual(errors, []);
+      for (const [tick, a] of first) {
+        const b = second.get(tick);
+        if (!b || !ready(a.state)) continue;
+        assert.equal(a.slot, 0);
+        assert.equal(b.slot, 1);
+        assert.deepEqual(a.state, b.state, action);
+        first.clear();
+        second.clear();
+        return;
+      }
+      try {
+        await once(updates, "snapshot", { signal });
+      } catch (cause) {
+        throw new Error(`No shared snapshot for ${action}`, { cause });
+      }
+    }
+  }
+  await desktop.goto(url);
+  await desktop.getByText(/Solo/).waitFor();
+  await scene(desktop);
+  await phone.goto(url);
+  await shared("join", () => true);
+  await desktop.getByText("Collect the gems together").waitFor();
+  const start = await scene(phone);
+  await phone.locator("#in").tap();
+  const near = await scene(phone, start);
+  await phone.locator("#out").tap();
+  await scene(phone, near);
+
+  await desktop.keyboard.down("w");
+  await shared("walk", s => s.players[0]?.motion === "walk" && s.players[0].z < 4);
+  await desktop.keyboard.down("Shift");
+  await shared("sprint", s => s.players[0]?.motion === "run");
+  await desktop.keyboard.up("Shift");
+  await desktop.keyboard.up("w");
+  await desktop.keyboard.press("Space");
+  await shared("jump", s => s.players[0]?.motion === "jump" && s.players[0].y > 0.5);
+  await shared("land", s => s.players[0]?.motion === "idle");
+
+  const touch = await phone.context().newCDPSession(phone);
+  const left = await phone.locator("[data-key=left]").boundingBox();
+  assert(left);
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchStart",
+    touchPoints: [{ x: left.x + left.width / 2, y: left.y + left.height / 2 }],
+  });
+  await shared("touch walk", s => s.players[1]?.motion === "walk" && s.players[1].x < 1.4);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await phone.locator("[data-key=jump]").tap();
+  await shared("touch jump", s => s.players[1]?.motion === "jump");
+  await shared("touch land", s => s.players[1]?.motion === "idle");
+
+  const before = await scene(desktop);
+  await desktop.mouse.move(550, 400);
+  await desktop.mouse.down();
+  await desktop.mouse.move(740, 380, { steps: 3 });
+  await desktop.mouse.up();
+  const turned = await scene(desktop, before);
+  await desktop.mouse.wheel(0, -240);
+  await scene(desktop, turned);
+
+  const forward = await scene(phone);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 90, y: 400 }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 280, y: 420 }] });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await scene(phone, forward);
+  await phone.close();
+  await desktop.getByText(/Solo/).waitFor();
+  await scene(desktop);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  sockets.close();
+  server.close();
+}

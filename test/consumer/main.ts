@@ -28,6 +28,7 @@ import {
 } from "simwren/server";
 import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
+import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
 
 import { game } from "./game.ts";
@@ -162,3 +163,10 @@ predictor.receive({ slot: 0, connected: [true], state: 1, tick: 1, ack: 0 }, 0);
 predictor.input(1, 2, 0);
 assert.equal(predictor.view(0), 3);
 assert.equal(predictor.stats().pending, 1);
+
+// Character movement must work in a game with no renderer installed.
+const character = stepCharacter(createCharacter(0, 0, 0), { x: 1, z: 0, jump: false, sprint: true }, [
+  { x: 0, z: 0, top: 0, width: 10, depth: 10 },
+]);
+assert.equal(character.x, 0.28);
+assert(character.grounded);

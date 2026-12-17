@@ -132,11 +132,12 @@ F1–F6 focus on the 2D toolkit. Start with asset management because sprites and
 
 ## Optional 3D support
 
-[Lantern Yard](examples/lantern-yard/README.md) is the first playable milestone. It exercises Three.js cameras and lights, Rapier rigid bodies, character movement, shared physics and deterministic replay. The SDK keeps its existing 2D dependencies. The checkout carries the 3D libraries until a second game establishes the shared API.
+[Lantern Yard](examples/lantern-yard/README.md) is the first playable milestone. It exercises Three.js cameras and lights, Rapier rigid bodies, character movement, shared physics and deterministic replay.
+
+[Wildwood](examples/wildwood/README.md) adds optional SDK modules for character movement, skeletal animation and a third-person camera ([#92](https://github.com/danjdewhurst/simwren/issues/92)). The browser supplies Three.js. Neither the core SDK nor the character controller needs a 3D library.
 
 | Next milestone | Acceptance test |
 | --- | --- |
-| Character animation | Load a glTF character and switch between idle, walk and jump without changing a replay. |
 | Network prediction | Compare local response time and corrections with the current server snapshots under simulated latency. |
 | Worlds and sound | Traverse uneven terrain and locate a moving sound source in a second game. |
 | Editor and assets | Export a level, validate its colliders and load it in a playable match without hand edits. |

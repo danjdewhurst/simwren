@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Wildwood · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#274333;color:#fffce5;font:600 15px system-ui,sans-serif;user-select:none}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header,footer,nav{position:fixed;left:5vw;right:5vw;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
+header{top:max(24px,env(safe-area-inset-top));text-shadow:0 2px 6px #12372ddd}
+h1{font:italic bold 42px Georgia,serif;letter-spacing:-2px;margin:0}
+#status{font-size:14px}
+#count,footer,button{background:#133730e8;border:1px solid #fffa;box-shadow:0 3px 12px #0f2d2938;border-radius:32px}
+#count{font-size:22px;padding:10px 19px;white-space:nowrap}
+#count::before{content:"◆";color:#ffcf42;margin-right:10px}
+footer{bottom:24px;margin:auto;width:fit-content;padding:13px 20px;gap:20px;font-size:13px}
+b{color:#ffdb76}
+nav{display:none;bottom:max(25px,env(safe-area-inset-bottom))}
+button{width:52px;height:52px;color:inherit;font:inherit;touch-action:none;pointer-events:auto}
+button:active{background:#997428}
+.pad{display:grid;grid-template-columns:repeat(3,auto);gap:4px}
+.pad>:first-child{grid-column:2}
+.pad>:nth-child(2){grid-column:1}
+.actions{display:grid;grid-template-columns:auto auto;gap:6px}
+@media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}h1{font-size:32px}#count{font-size:18px}#status{font-size:12px;max-width:55vw}}
+</style>
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
+<canvas aria-label="Wildwood forest trail"></canvas>
+<header><div><h1>Wildwood</h1><div id="status" role="status">Enter the forest…</div></div><div id="count"><span id="score">0</span> / <span id="total">5</span></div></header>
+<footer><span><b>WASD</b> Move</span><span><b>Shift</b> Sprint</span><span><b>Space</b> Jump</span><span><b>Drag</b> Look</span><span><b>Wheel</b> Zoom</span></footer>
+<nav aria-label="Game controls">
+<div class="pad"><button data-key="up" aria-label="Forward">▲</button><button data-key="left" aria-label="Left">◀</button><button data-key="down" aria-label="Back">▼</button><button data-key="right" aria-label="Right">▶</button></div>
+<div class="actions"><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button><button data-key="sprint">Run</button><button data-key="jump">Jump</button></div>
+</nav>
+<script type="module" src="/client.js"></script>
+</html>
