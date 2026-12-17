@@ -9,9 +9,9 @@ function body<T>(value: T | undefined): T {
   return value;
 }
 
-const idle: Move = { x: 0, z: 0, jump: false, throw: false };
+const idle: Move = { x: 0, z: 0, jump: 0, throw: 0 };
 const forward = { ...idle, z: -1 };
-const toss = { ...idle, throw: true };
+const toss = { ...idle, throw: 1 };
 
 test("Lantern Yard rejects client body updates, extra fields and invalid controls", () => {
   for (const value of [
@@ -21,7 +21,7 @@ test("Lantern Yard rejects client body updates, extra fields and invalid control
     { ...idle, x: 2 },
     { ...idle, z: 0.2 },
     { ...idle, z: "1" },
-    { ...idle, jump: 1 },
+    { ...idle, jump: -1 },
     { ...idle, throw: null },
     { ...idle, slot: 1 },
     { ...idle, y: 15 },
@@ -37,8 +37,8 @@ test("Lantern Yard replays every tick with contacts, jumps and recycled balls af
   const recorder = createTraceRecorder<typeof state, Move>("lantern-yard", "1", state);
   for (let tick = 0; tick < 60; tick++) {
     const frame = [
-      { ...forward, throw: true },
-      { ...toss, jump: tick % 20 === 0, x: tick < 30 ? -1 : 1 },
+      { ...forward, throw: tick + 1 },
+      { ...idle, throw: tick + 1, jump: tick % 20 === 0 ? tick + 1 : 0, x: tick < 30 ? -1 : 1 },
     ];
     const before = JSON.stringify(state);
     const next = game.step(state, frame);
@@ -74,7 +74,7 @@ test("A solo player pushes a crate up to the wall and stops on a null frame", ()
 
 test("Jumps need support and a thrown ball rebounds from the floor", () => {
   let state = game.initial();
-  const jump = { ...idle, jump: true };
+  const jump = { ...idle, jump: 1 };
   for (let tick = 0; tick < 20; tick++) {
     state = game.step(state, [tick === 0 ? toss : null, jump]);
     if (tick === 10) assert.ok(body(state.view.players[1]).y > 2.2);
@@ -82,17 +82,20 @@ test("Jumps need support and a thrown ball rebounds from the floor", () => {
   }
   assert.ok(body(state.view.players[1]).y < 0.8);
   assert.ok(body(state.view.balls[0]).y > 0.8);
-  assert.ok(body(game.step(state, [null, jump]).view.players[1]).y > 1);
+  assert.ok(body(game.step(state, [null, { ...jump, jump: 2 }]).view.players[1]).y > 1);
 });
 
 test("A player can land on a crate and jump from its top", () => {
   const state = simulate(
     game,
-    Array.from({ length: 21 }, (_, tick) => [tick < 15 ? { ...forward, jump: tick === 0 } : null, null]),
+    Array.from({ length: 21 }, (_, tick) => [
+      tick < 15 ? { ...forward, jump: tick === 0 ? 1 : 0 } : null,
+      null,
+    ]),
   );
   const top = body(state.view.players[0]).y;
   assert.ok(top > 1.9 && top < 2);
-  const next = game.step(state, [{ ...idle, jump: true }, null]);
+  const next = game.step(state, [{ ...idle, jump: 2 }, null]);
   assert.ok(body(next.view.players[0]).y > top + 0.25);
 });
 
@@ -113,4 +116,24 @@ test("the checkout CLI replays Lantern Yard without trusting saved solver bytes"
   writeFileSync(file, JSON.stringify(invalid));
   const failure = command(["replay", file], 1);
   assert.equal(failure.tick, 0);
+});
+
+test("the ninth throw relaunches the oldest ball and keeps the other seven", () => {
+  let state = game.initial();
+  for (let i = 0; i < 80; i++) state = game.step(state, [{ ...toss, throw: i + 1 }, null]);
+  const [oldest, ...rest] = state.shots;
+  assert.equal(rest.length, 7);
+  assert.notEqual(oldest, undefined);
+  const next = game.step(state, [{ ...toss, throw: 81 }, null]);
+  assert.deepEqual(next.shots, [...rest, oldest]);
+  const ball = body(next.view.balls[0]);
+  const player = body(next.view.players[0]);
+  assert(Math.abs(ball.x - player.x) < 0.01 && ball.y > player.y + 1 && ball.z > player.z);
+});
+
+test("duplicate taps stay consumed beyond the cooldown, even across idle frames", () => {
+  let state = game.step(game.initial(), [toss, null]);
+  for (let i = 0; i < 30; i++) state = game.step(state, [i % 2 ? toss : null, null]);
+  assert.equal(state.shots.length, 1);
+  assert.equal(game.step(state, [{ ...toss, throw: 2 }, null]).shots.length, 2);
 });

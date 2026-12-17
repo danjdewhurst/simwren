@@ -1,15 +1,17 @@
 import { fileURLToPath } from "node:url";
+import { requireLocalHost } from "../../src/server.ts";
 import { createHost } from "../../src/server/host.ts";
 import { runHost } from "../host.ts";
 import { game, type State, type Move, type View } from "./game.ts";
 
 const three = import.meta.resolve("three");
 export function createYardHost(capture?: Parameters<typeof createHost<State, Move, View>>[2]) {
-  return createHost(
+  const host = createHost(
     game,
     {
       "/": ["text/html", "examples/lantern-yard/index.html"],
       "/client.js": ["text/javascript", "dist/examples/lantern-yard/client.js"],
+      "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
       "/scene.js": ["text/javascript", "dist/examples/lantern-yard/scene.js"],
       "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
       "/three.module.js": ["text/javascript", fileURLToPath(three)],
@@ -18,5 +20,7 @@ export function createYardHost(capture?: Parameters<typeof createHost<State, Mov
     },
     capture,
   );
+  requireLocalHost(host.server);
+  return host;
 }
 runHost(import.meta, createYardHost, "Lantern Yard", 3181);

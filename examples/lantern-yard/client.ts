@@ -1,4 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
+import { bindControls } from "../../src/client/ui.ts";
 import type { Move, View } from "./game.ts";
 import { createScene } from "./scene.ts";
 
@@ -27,18 +28,41 @@ function start() {
     camera.textContent = yard.toggle() ? "Side view" : "Overhead";
     camera.blur();
   };
-  const held = new Map<string | number, string>();
-  // Preserve a short action tap if a direction replaces the command in the same tick.
-  const pending = new Map<string, number>();
+  const keyboard = new Map<string, string>();
+  const buttons = new Set<string>();
+  const pressed = new Set<string>();
+  function clearKeys() {
+    keyboard.clear();
+    pressed.clear();
+  }
+  // Keep tap IDs in later movement packets until the server handles the first packet.
+  // A held button requests a fresh action each tick. The rules enforce the cooldown.
+  let sequence = 0;
+  const pending = new Map<string, { id: number; seq: number }>();
+  function send(ack: number) {
+    for (const [key, value] of pending) if (value.seq <= ack) pending.delete(key);
+    const active = new Set([...pressed, ...keyboard.values(), ...buttons]);
+    pressed.clear();
+    if (!active.size) return;
+    const id = ++sequence;
+    const sent = room.send({
+      x: Number(active.has("right")) - Number(active.has("left")),
+      z: Number(active.has("down")) - Number(active.has("up")),
+      jump: active.has("jump") ? id : (pending.get("jump")?.id ?? 0),
+      throw: active.has("throw") ? id : (pending.get("throw")?.id ?? 0),
+    });
+    if (sent) for (const key of ["jump", "throw"]) if (active.has(key)) pending.set(key, { id, seq: sent });
+  }
   let previousRoster = "";
   const room = connect<View, Move>(
     ({ state, slot, connected, ack }) => {
-      for (const [action, seq] of pending) if (seq <= (ack ?? 0)) pending.delete(action);
+      if (!state.tick) pending.clear();
+      send(ack ?? 0);
       yard.update(state, slot);
       const roster = slot + ":" + connected.join();
       if (previousRoster === roster) return;
       previousRoster = roster;
-      pending.clear();
+
       for (const [i, id] of ["coral", "jade"].entries()) {
         required(document.getElementById(id)).textContent =
           (i ? "Jade" : "Coral") + (i === slot ? " · You" : connected[i] ? " · Here" : " · Away");
@@ -48,60 +72,49 @@ function start() {
         : "Play solo or open another tab for a partner.";
     },
     reason => {
-      held.clear();
+      clearKeys();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },
   );
-  function send() {
-    const active = new Set(held.values());
-    if (!active.size) return;
-    const seq = room.send({
-      x: Number(active.has("right")) - Number(active.has("left")),
-      z: Number(active.has("down")) - Number(active.has("up")),
-      jump: active.has("jump") || pending.has("jump"),
-      throw: active.has("throw") || pending.has("throw"),
-    });
-    if (seq)
-      for (const key of ["jump", "throw"]) if (active.has(key) && !pending.has(key)) pending.set(key, seq);
-  }
-  // A command covers one tick only. A lost connection never leaves a stuck direction.
-  setInterval(send, 35);
   window.addEventListener("keydown", e => {
+    if (e.key === "Meta") clearKeys();
     const action = controls.get(e.code);
     if (
       !action ||
+      e.defaultPrevented ||
       e.metaKey ||
       e.ctrlKey ||
       e.altKey ||
+      e.isComposing ||
       (e.target instanceof HTMLButtonElement && e.code === "Space")
     )
       return;
     e.preventDefault();
     if (e.repeat) return;
-    held.set(e.code, action);
-    send();
+    keyboard.set(e.code, action);
+    pressed.add(action);
   });
-  window.addEventListener("keyup", e => held.delete(e.code));
-  window.addEventListener("blur", () => held.clear());
-  document.addEventListener("visibilitychange", () => held.clear());
-  for (const b of document.querySelectorAll<HTMLButtonElement>("[data-key]")) {
-    const action = b.dataset.key;
-    if (!action) continue;
-    b.onpointerdown = e => {
-      b.setPointerCapture(e.pointerId);
-      held.set(e.pointerId, action);
-      send();
-    };
-    b.onlostpointercapture = e => held.delete(e.pointerId);
-    b.onclick = e => {
-      if (e.detail === 0) {
-        held.set("activate", action);
-        send();
-        held.delete("activate");
-      }
-    };
-  }
+  window.addEventListener("keyup", e => {
+    if (e.key === "Meta") clearKeys();
+    keyboard.delete(e.code);
+  });
+  window.addEventListener("blur", clearKeys);
+  document.addEventListener("visibilitychange", clearKeys);
+  bindControls(
+    Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key]"), button => {
+      const action = required(button.dataset.key ?? null);
+      return {
+        button,
+        hold(down: boolean) {
+          if (down) {
+            buttons.add(action);
+            pressed.add(action);
+          } else buttons.delete(action);
+        },
+      };
+    }),
+  );
 }
 if (canvas.getContext("webgl2", { antialias: true })) start();
 else status.textContent = "WebGL 2 is unavailable. Enable hardware acceleration or try another browser.";

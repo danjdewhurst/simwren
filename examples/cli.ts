@@ -63,13 +63,13 @@ const commands = matchCommands(
   {
     gameId: "lantern-yard",
     async playtest() {
-      return (await import("./lantern-yard/match.ts")).yard.playtest();
+      return (await import("./lantern-yard/match.ts")).playtest();
     },
     async replay(trace) {
       const { game } = await import("./lantern-yard/game.ts");
-      const { yard } = await import("./lantern-yard/match.ts");
+      const { rulesRevision } = await import("./lantern-yard/match.ts");
       // Never deserialize solver bytes from a user-supplied initial state, even on a restored trace.
-      return replayTrace(game, trace, yard.rulesRevision, game.initial());
+      return replayTrace(game, trace, rulesRevision, game.initial());
     },
   },
 );
