@@ -1,0 +1,35 @@
+# Echo Valley
+
+Guide a fox through two valleys and rescue a yellow bird in each one. Play alone or with a friend. Either fox can open the gate or reach the bird for the team.
+
+![A fox on the rescue trail in Echo Valley](../../docs/assets/echo-valley.png)
+
+## Play
+
+From a fresh checkout, use Node.js 24 or 26, run `npm ci`, then run `npm run start:valley`. Open the root page on port 3183 in a WebGL 2 browser. Open a second tab for another player. A join or departure restarts the game in Pine Hollow.
+
+| Action | Keyboard and mouse | Touch |
+| --- | --- | --- |
+| Walk relative to the camera | WASD or arrow keys | Direction buttons |
+| Sprint | Hold Shift and a direction | Hold Run and a direction |
+| Orbit | Drag the scene | Drag the scene |
+| Zoom | Scroll the wheel | Tap + or − |
+
+Sound starts off. Select **Sound off** to hear the forest, footsteps and a two-note bird call. The button shows **Sound on** while audio is active. Select it again to mute. Each player controls their own audio. If Web Audio fails, select **Retry sound** or follow the text hints and look for the bird.
+
+## Rescue route
+
+1. In **Pine Hollow**, stand behind the crate and walk straight toward the gold plate. The crate slides along a track. Keep the path ahead clear.
+2. When the gate opens, go through it and wait for the gold lift to descend. Step onto it and ride it to the top. Cross the ledge while the lift is level with it.
+3. Look to the left of the trail. The bird moves back and forth. Turn the camera until its call sounds centred, then walk toward the bird. If the call gets quieter, turn around. Approach within 1.25 metres to take both foxes to **Cedar Ridge**.
+4. In Cedar Ridge, look for the crate on the right and the gate on the left. Ride the lift again. Find the second bird to the right of the trail. After the rescue, a six-second countdown precedes a fresh game.
+
+The directions assume the initial camera angle. You can finish both levels without sound.
+
+## How it works
+
+The [rules](game.ts) run every 50 ms. They validate the direction and sprint flag, move the lift and riders, resolve both pushes together and test the plate. An open gate leaves the collision list. The rules then move the foxes and test the distance to the bird. Only the server changes the level.
+
+The [scene](scene.ts) builds its mesh from the same triangles that the rules use for slopes. The trees and rocks share their positions with the collision boxes. The fox model and [controls](../trail-controls.ts) also serve [Wildwood](../wildwood/README.md). The [sound module](sound.ts) synthesises wind, footsteps and the bird call in the browser. The listener follows the local fox and faces the camera’s view direction.
+
+See the [SDK reference](../../docs/reference.md#terrain-and-scene-entry) for standalone imports and the [test guide](../../docs/testing.md#echo-valley) for replay and browser checks.

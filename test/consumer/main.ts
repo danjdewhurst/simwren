@@ -170,3 +170,23 @@ const character = stepCharacter(createCharacter(0, 0, 0), { x: 1, z: 0, jump: fa
 ]);
 assert.equal(character.x, 0.28);
 assert(character.grounded);
+
+const { defineWorld, enterWorld, travel } = await import("simwren/world3d");
+const { shuttle } = await import("simwren/dynamics3d");
+const { spatialMix } = await import("simwren/spatial3d");
+const world = defineWorld({
+  id: "trail",
+  origin: { x: 0, z: 0 },
+  heights: [
+    [0, 0, 0],
+    [0, 0, 0],
+    [0, 0, 0],
+  ],
+  spawns: [{ x: 1, z: 1 }],
+  placements: [],
+  maxSlope: 0.5,
+});
+const start = enterWorld(world)[0];
+assert(start);
+const soundSource = travel(world, start, shuttle(0, 0.5, 1, 1, 0), 0);
+assert.equal(spatialMix(start, 0, soundSource).pan, 1);

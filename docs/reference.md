@@ -28,6 +28,10 @@ Run `npm run start:yard` from a checkout with development dependencies. Open por
 
 From a checkout with development dependencies, run `npm run start:wildwood`. Open port 3182 in one or two WebGL 2 tabs. Move with WASD, hold Shift to sprint and press Space on the top step to jump across the water. Drag to orbit and scroll to zoom. See the [Wildwood guide](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md) for touch controls, the fox model and the [optional 3D modules](#optional-3d-modules).
 
+## Try Echo Valley
+
+Run `npm run start:valley` from a checkout with development dependencies. Open port 3183 in one or two WebGL 2 tabs. Push the crate onto the gold plate and ride the lift beyond the gate. Select **Sound off** to hear the bird or look for its yellow feathers. See the [Echo Valley guide](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) for both rescues and the [world helpers](#terrain-and-scene-entry) for the SDK.
+
 ## Try Burrow Run
 
 After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/game.ts) and [levels](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
@@ -57,6 +61,9 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
+| `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
+| `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
+| `simwren/spatial3d` | Compute stereo pan and gain from a sound source and a listener. |
 | `simwren/model3d` | Load glTF or GLB models and blend skeletal clips with Three.js. |
 | `simwren/follow3d` | Orbit, zoom and avoid camera obstructions with Three.js. |
 | `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
@@ -106,6 +113,44 @@ const next = stepCharacter(player, { x: 0, z: -1, sprint: false, jump: false }, 
 Call `stepCharacter` once per 40 ms tick with a validated world-space direction. It caps the magnitude at one, walks at 4 m/s and sprints at 7 m/s. A fresh jump press on the ground lifts the feet 1.6 m. Keep the returned JSON state, including `vy` in m/s, `grounded` and `jumpHeld`. Spawn on the ground. The first step checks support. Without terrain the character falls indefinitely, so the game owns recovery.
 
 Use finite values in metres with Y up. Each `Surface` extends down from its top. Give its X/Z centre, positive width and depth, and centre height `top`. Optional `rise` defaults to zero. Positive values raise the negative Z edge. Keep its magnitude at most half the depth. The 0.64 m square footprint follows steps up or down by at most 0.32 m. Allow at least 0.28 m per tread. The controller resolves X then Z to slide along walls. It does not simulate ceilings, moving platforms or contact between characters.
+
+#### Terrain and scene entry
+
+```ts
+import { defineWorld, enterWorld, heightAt, travel } from "simwren/world3d";
+
+const world = defineWorld({
+  id: "grove",
+  origin: { x: -1, z: -1 },
+  heights: [[0, 0, 0], [0, 0.25, 0.25], [0, 0.25, 0.25]],
+  maxSlope: 0.5,
+  placements: [{ kind: "tree", x: 0.5, z: 0.5, width: 0.4, depth: 0.4, top: 3 }],
+  spawns: [{ x: -0.5, z: -0.5 }],
+});
+const ground = heightAt(world, 0, 0); // 0.25 m
+const next = enterWorld(world).map(point => travel(world, point, 0.1, 0));
+```
+
+`defineWorld` validates and freezes a detached copy. Use finite metres with Y up. The rectangular grid needs at least two rows and two columns. Start at `origin` and advance one metre along +X per column and +Z per row. Split each cell from its (1, 0) corner to (0, 1). `heightAt` samples the terrain triangle, including outer vertices, and throws `RangeError` outside the grid. `maxSlope` limits the magnitude of the triangle’s gradient in metres of rise per horizontal metre.
+
+Each placement has a nonblank `kind` and a `Box` with centre `x`, `z`, positive full `width` and `depth`, and an absolute `top` above the terrain at its centre. Supply at least one walkable spawn clear of placements. Invalid worlds throw `TypeError` or `RangeError`. Keep the world outside snapshots. On a transition, call `enterWorld(destination)` for fresh foot points in spawn order and reset the game’s other level state in the same tick.
+
+`travel(world, point, dx, dz, extra = [])` returns a new point. Supply displacements per tick and optional temporary boxes. Each substep resolves X then Z to allow a slide along an obstacle. The square footprint has half-width `radius` (0.32 m). `overlaps(x, z, box)` checks horizontal overlap only. The highest box under the footprint can support a player above a steep slope. Steps onto boxes allow up to 0.32 m of ascent. Drops settle immediately.
+
+#### Blocks, platforms and triggers
+
+Use `simwren/dynamics3d` before horizontal travel. The [Echo Valley rules](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/game.ts) show how to update the boxes each tick.
+
+- `shuttle(from, to, tick, travelTicks, pauseTicks)` returns one coordinate. It pauses at each end and travels linearly in both directions. Use nonnegative whole ticks, at least one per trip, and a safe integer period. Invalid times throw `RangeError`.
+- `carry(point, oldPlatform, newTop)` returns a fresh point. A rider whose feet overlap the platform at exactly its old height moves to the new height.
+- `pushOnTrack(block, axis, target, actors)` returns the next centre coordinate on an unobstructed one-way X or Z track. Pass `"x"` or `"z"` and each actor’s `{ point, dx, dz }`. The strongest push toward the target wins. An actor in front limits travel.
+- `triggered(point, centre, radius)` includes the boundary of a sphere. For a pressure plate, test the block centre and omit the gate from the extra boxes when the plate activates.
+
+#### Directional sound
+
+`spatialMix(listener, yaw, source, halfDistance = 6)` from `simwren/spatial3d` takes two finite 3D points and the camera yaw in radians. At zero yaw the listener faces −Z. Positive yaw turns toward −X. The result has `pan` from −1 (left) to +1 (right) and linear `gain` from 1 at the listener to 0.5 at `halfDistance`. A nonpositive or nonfinite half-distance throws `RangeError`. A source directly above or below the listener stays centred.
+
+The helper needs no graphics or audio library. The [browser example](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/sound.ts) applies the values to Web Audio stereo panners and gain nodes after a user gesture. Keep audio playback and camera rotation out of the simulation.
 
 #### Models and cameras
 

@@ -55,7 +55,9 @@
     "test:yard": "npm run build && node test/yard-browser.ts",
     "start:wildwood": "npm run build && node dist/examples/wildwood/serve.js",
     "test:wildwood": "npm run build && node test/wildwood-browser.ts",
-    "latency:wildwood": "node examples/wildwood/latency.ts"
+    "latency:wildwood": "node examples/wildwood/latency.ts",
+    "start:valley": "npm run build && node dist/examples/echo-valley/serve.js",
+    "test:valley": "npm run build && node test/valley-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",
@@ -147,7 +149,22 @@
       "import": "./dist/src/client/follow3d.js",
       "default": "./dist/src/client/follow3d.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./world3d": {
+      "types": "./dist/src/world3d.d.ts",
+      "import": "./dist/src/world3d.js",
+      "default": "./dist/src/world3d.js"
+    },
+    "./dynamics3d": {
+      "types": "./dist/src/dynamics3d.d.ts",
+      "import": "./dist/src/dynamics3d.js",
+      "default": "./dist/src/dynamics3d.js"
+    },
+    "./spatial3d": {
+      "types": "./dist/src/client/spatial3d.d.ts",
+      "import": "./dist/src/client/spatial3d.js",
+      "default": "./dist/src/client/spatial3d.js"
+    }
   },
   "files": [
     "docs/agent-guide.md",
@@ -274,7 +291,13 @@
     "templates/starter/responsive/client.ts",
     "templates/starter/responsive/index.html",
     "templates/starter/simwren.ts",
-    "templates/starter/tsconfig.json"
+    "templates/starter/tsconfig.json",
+    "dist/src/world3d.js",
+    "dist/src/world3d.d.ts",
+    "dist/src/dynamics3d.js",
+    "dist/src/dynamics3d.d.ts",
+    "dist/src/client/spatial3d.js",
+    "dist/src/client/spatial3d.d.ts"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js"
