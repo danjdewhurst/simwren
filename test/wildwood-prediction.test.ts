@@ -13,9 +13,9 @@ test("only the local fox predicts and an acknowledged rejection corrects its pos
   display.input(false, walk, 0);
   assert.deepEqual(display.view(10), initial);
   display.input(1, walk, 10);
-  const predicted = display.view(20);
+  const predicted = display.view(30);
   assert.deepEqual(predicted?.players[0], initial.players[0]);
-  assert.equal(predicted?.players[1]?.z, 3.84);
+  assert.equal(predicted?.players[1]?.z, 3.88);
   assert.deepEqual(initial, game.initial());
   display.receive({ ...frame, tick: 11, ack: 1 }, 40);
   assert.deepEqual(display.view(80), initial);
@@ -65,9 +65,28 @@ test("a delayed jump stops at six predicted ticks and needs counters", () => {
   const jump = { ...walk, jump: 1 };
   display.receive(frame, 0);
   display.input(1, jump, 0);
-  assert.equal(display.view(2000)?.players[1]?.y, display.view(240)?.players[1]?.y);
+  let expected = game.step(initial, [null, jump]);
+  for (let i = 1; i < 6; i++) expected = game.step(expected, [null, null]);
+  for (const ms of [240, 2000]) assert.deepEqual(display.view(ms)?.players[1], expected.players[1]);
   assert.equal(display.view(2000)?.players[1]?.motion, "jump");
   display.receive({ ...frame, ack: undefined, tick: 11 }, 2010);
   display.input(2, jump, 2010);
   assert.deepEqual(display.view(2090), initial);
+});
+
+test("a held walk spans the full tick without idle frames or skipped distance", () => {
+  const display = createDisplay();
+  let state = initial;
+  for (let i = 0; i < 8; i++) {
+    display.receive({ ...frame, state, tick: 10 + i, ack: i }, 40 * i);
+    display.input(i + 1, walk, 40 * i);
+    for (const offset of [10, 20, 30, 39]) {
+      const player = display.view(i * 40 + offset)?.players[1];
+      assert.equal(player?.motion, "walk");
+      assert(Math.abs(player.z - (4 - (40 * i + offset) * 0.004)) < 1e-8);
+    }
+    state = game.step(state, [null, walk]);
+  }
+  display.receive({ ...frame, state, tick: 18, ack: 8 }, 320);
+  assert.equal(display.view(335)?.players[1]?.motion, "idle");
 });

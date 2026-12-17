@@ -35,7 +35,7 @@ Run `node --test test/model3d.test.ts` to check the animated vertices. Run `npm 
 
 ## Latency
 
-[The display](prediction.ts) uses two instances of [the SDK predictor](../../docs/prediction.md). The local instance replays commands from the last confirmed pose with the same movement rules as the server. It uses the command sequence and server acknowledgement to discard handled inputs. It stops at six ticks (240 ms) beyond the latest snapshot. Commands still leave once per snapshot, so a network stall can delay a new press.
+[The display](prediction.ts) uses two instances of [the SDK predictor](../../docs/prediction.md). The local instance replays commands from the last confirmed pose with the same movement rules as the server. It uses the command sequence and server acknowledgement to discard handled inputs. It subtracts half a tick from the display lead so a held walk spans the whole update interval. It stops at six ticks (240 ms) beyond the latest snapshot. Commands still leave once per snapshot, so a network stall can delay a new press.
 
 The other fox follows a short buffer of confirmed poses. It can appear a few ticks behind. Distances over two metres snap at the next pose to avoid a flight across the map on respawn. The server alone awards gems and wins. A win, restart, roster change or disconnect clears prediction history.
 
@@ -44,7 +44,7 @@ Run `npm run --silent latency:wildwood` for JSON. The [benchmark](latency.ts) si
 | One-way delay | 95th percentile response, baseline → prediction | Position jumps | Largest jump |
 | --- | --- | --- | --- |
 | 5 ms | 92 → 42 ms | 160 → 0 | 0.16 → 0 m |
-| 85 ms | 242 → 42 ms | 160 → 9 | 0.16 → 0.16 m |
-| 85 ± 35 ms | 299 → 60 ms | 108 → 58 | 0.16 → 0.2066 m |
+| 85 ms | 242 → 42 ms | 160 → 8 | 0.16 → 0.16 m |
+| 85 ± 35 ms | 299 → 60 ms | 108 → 72 | 0.16 → 0.1783 m |
 
 Each profile ended at the server position. Jitter produced fewer jumps but a larger worst correction. The simulation excludes GPU time and packet loss.

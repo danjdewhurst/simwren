@@ -45,6 +45,7 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 | `blend(from, to, t)` | Off | Return a view between two views, for `t` from 0 to 1. The views are usually one tick apart. After a missed snapshot, interpolation blends the nearest snapshots, which can be further apart. Return `to` for a jump such as a new round. |
 | `inputPolicy` | `"last"` | Match the game's [input policy](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md#how-a-match-runs-today). |
 | `maxAheadMs` | 1000 | The longest look ahead of the latest snapshot. Prediction stops there during a stall. |
+| `predictionDelayMs` | 0 | Subtract this finite, non-negative display delay from the prediction lead. A half tick can spread movement over the full interval for commands sent on snapshot receipt. The display never falls behind the latest authoritative tick in prediction mode. This leaves command scheduling and remote interpolation unchanged. |
 
 `stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/latency.ts) does.
 
