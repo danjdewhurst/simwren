@@ -15,7 +15,12 @@ const audio = required(document.querySelector<HTMLButtonElement>("#audio"));
 const roster = required(document.querySelector("#roster"));
 const level = required(document.querySelector("#level"));
 const sound = createSound();
+let latest: Snapshot<State> | undefined;
+let request = 0;
+audio.disabled = true;
 function mute() {
+  request++;
+  audio.disabled = !latest;
   sound.disable();
   audio.setAttribute("aria-pressed", "false");
   audio.textContent = "Sound off";
@@ -25,16 +30,18 @@ audio.onclick = async () => {
     mute();
     return;
   }
+  const current = ++request;
   audio.disabled = true;
   try {
     await sound.enable();
+    if (current !== request) return;
+    audio.disabled = false;
     audio.setAttribute("aria-pressed", "true");
     audio.textContent = "Sound on";
   } catch {
+    if (current !== request) return;
     mute();
     audio.textContent = "Retry sound";
-  } finally {
-    audio.disabled = false;
   }
 };
 window.addEventListener("pagehide", mute);
@@ -50,7 +57,6 @@ function objective(state: State, slot: number) {
 async function start() {
   const { follow, draw } = await createScene(canvas);
   const { read, clear } = trailControls(canvas, follow, false);
-  let latest: Snapshot<State> | undefined;
   function frame() {
     if (latest) {
       const { state, slot, connected } = latest;
@@ -63,6 +69,7 @@ async function start() {
   requestAnimationFrame(frame);
   const room = connect<State, Move>(
     next => {
+      if (!latest) audio.disabled = false;
       latest = next;
       const { state, slot, connected } = next;
       const hint = objective(state, slot);
@@ -79,8 +86,8 @@ async function start() {
     },
     reason => {
       clear();
-      mute();
       latest = undefined;
+      mute();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },

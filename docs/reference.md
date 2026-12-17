@@ -135,7 +135,7 @@ const next = enterWorld(world).map(point => travel(world, point, 0.1, 0));
 
 Each placement has a nonblank `kind` and a `Box` with centre `x`, `z`, positive full `width` and `depth`, and an absolute `top` above the terrain at its centre. Supply at least one walkable spawn clear of placements. Invalid worlds throw `TypeError` or `RangeError`. Keep the world outside snapshots. On a transition, call `enterWorld(destination)` for fresh foot points in spawn order and reset the game’s other level state in the same tick.
 
-`travel(world, point, dx, dz, extra = [])` returns a new point. Supply displacements per tick and optional temporary boxes. Each substep resolves X then Z to allow a slide along an obstacle. The square footprint has half-width `radius` (0.32 m). `overlaps(x, z, box)` checks horizontal overlap only. The highest box under the footprint can support a player above a steep slope. Steps onto boxes allow up to 0.32 m of ascent. Drops settle immediately.
+`travel(world, point, dx, dz, extra = [])` returns a new point. Supply displacements per tick and optional temporary boxes. Each substep resolves X then Z to allow a slide along an obstacle. The square footprint has half-width `radius` (0.32 m). `overlaps(x, z, box)` checks horizontal overlap only. The highest box under the footprint can support a player above a steep slope. Steps onto boxes allow up to 0.32 m of ascent. Drops settle immediately. A call that requires more than 4096 substeps of 0.32 m throws `RangeError`.
 
 #### Blocks, platforms and triggers
 
@@ -143,7 +143,7 @@ Use `simwren/dynamics3d` before horizontal travel. The [Echo Valley rules](https
 
 - `shuttle(from, to, tick, travelTicks, pauseTicks)` returns one coordinate. It pauses at each end and travels linearly in both directions. Use nonnegative whole ticks, at least one per trip, and a safe integer period. Invalid times throw `RangeError`.
 - `carry(point, oldPlatform, newTop)` returns a fresh point. A rider whose feet overlap the platform at exactly its old height moves to the new height.
-- `pushOnTrack(block, axis, target, actors)` returns the next centre coordinate on an unobstructed one-way X or Z track. Pass `"x"` or `"z"` and each actor’s `{ point, dx, dz }`. The strongest push toward the target wins. An actor in front limits travel.
+- `pushOnTrack(block, axis, target, actors)` returns the next centre coordinate on an unobstructed one-way X or Z track. Pass `"x"` or `"z"` and each actor’s `{ point, dx, dz }`. For a Z track, resolve lateral X movement against obstacles first. The strongest push toward the target wins. An actor in front limits travel.
 - `triggered(point, centre, radius)` includes the boundary of a sphere. For a pressure plate, test the block centre and omit the gate from the extra boxes when the plate activates.
 
 #### Directional sound
