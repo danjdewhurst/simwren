@@ -28,14 +28,7 @@ export function animateCharacter(model: Pick<GLTF, "scene" | "animations">, THRE
     jump: actionFor("jump").setLoop(THREE.LoopOnce, 1),
   };
   actions.jump.clampWhenFinished = true;
-  const all = Object.values(actions);
-  // A second press can arrive while the previous one-shot still has weight.
-  let spare = mixer
-    .clipAction(actions.jump.getClip().clone())
-    .setLoop(THREE.LoopOnce, 1)
-    .setEffectiveWeight(0);
-  spare.clampWhenFinished = true;
-  all.push(spare);
+  const all = new Set(Object.values(actions));
   let target: T.AnimationAction | undefined;
   let remaining = 0;
 
@@ -44,11 +37,14 @@ export function animateCharacter(model: Pick<GLTF, "scene" | "animations">, THRE
     update(motion: Motion, seconds: number) {
       if (!Number.isFinite(seconds) || seconds < 0)
         throw new RangeError("Use finite, non-negative elapsed seconds.");
-      if (motion === "jump" && target !== actions.jump && actions.jump.weight > 0 && spare.weight === 0) {
-        // Reuse the inactive action without rewinding the outgoing pose.
-        const previous = actions.jump;
-        actions.jump = spare;
-        spare = previous;
+      if (motion === "jump" && target !== actions.jump && actions.jump.weight > 0) {
+        // Let outgoing poses fade independently even on repeated interruptions.
+        actions.jump = mixer
+          .clipAction(actions.jump.getClip().clone())
+          .setLoop(THREE.LoopOnce, 1)
+          .setEffectiveWeight(0);
+        actions.jump.clampWhenFinished = true;
+        all.add(actions.jump);
       }
       const next = actions[motion];
       if (target !== next) {
@@ -64,7 +60,13 @@ export function animateCharacter(model: Pick<GLTF, "scene" | "animations">, THRE
         const goal = action === next ? 1 : 0;
         if (action.weight === goal) continue;
         action.setEffectiveWeight(THREE.MathUtils.lerp(action.weight, goal, fraction));
-        if (action !== next && action.weight === 0) action.stop();
+        if (action !== next && action.weight < 1e-6) {
+          action.setEffectiveWeight(0).stop();
+          if (action.loop === THREE.LoopOnce && action !== actions.jump) {
+            all.delete(action);
+            mixer.uncacheClip(action.getClip());
+          }
+        }
       }
       remaining = Math.max(0, remaining - seconds);
       mixer.update(seconds);

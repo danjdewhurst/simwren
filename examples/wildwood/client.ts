@@ -101,6 +101,7 @@ async function start() {
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
+  let jumpId = 0;
   let jumpSeq = 0;
   const room = connect<State, Move>(
     next => {
@@ -118,8 +119,9 @@ async function start() {
       if (status.textContent !== message) status.textContent = message;
       if (!tick || jumpSeq <= (ack ?? 0)) jumpSeq = 0;
       const held = new Set([...keyboard.values(), ...buttons]);
-      // A silent tick can also mean network delay. Explicitly release a latched jump.
-      if (!held.size && !taps.size && !state.players[next.slot]?.jumpHeld) return;
+      if (!held.size && !taps.size) return;
+      const press = taps.has("jump");
+      if (press) jumpId++;
       const active = new Set([...held, ...taps]);
       taps.clear();
       function axis(pos: string, neg: string) {
@@ -134,10 +136,10 @@ async function start() {
       const sent = room.send({
         x: Math.round((x * c + z * s) * scale),
         z: Math.round((z * c - x * s) * scale),
-        jump: active.has("jump") || jumpSeq > 0,
+        jump: press || jumpSeq > 0 ? jumpId : 0,
         sprint: active.has("sprint"),
       });
-      if (sent && !jumpSeq && active.has("jump")) jumpSeq = sent;
+      if (sent && press) jumpSeq = sent;
     },
     reason => {
       clear();

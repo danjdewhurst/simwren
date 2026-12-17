@@ -8,8 +8,9 @@ import {
 import type { Game } from "../../src/game.ts";
 
 /** World-space direction in integer hundredths. */
-export type Move = CharacterInput;
-export type Player = Character & { yaw: number; motion: "idle" | "walk" | "run" | "jump" };
+// Zero is idle. Retries of the same jump share a positive press ID.
+export type Move = Omit<CharacterInput, "jump"> & { jump: number };
+export type Player = Character & { lastJump: number; yaw: number; motion: "idle" | "walk" | "run" | "jump" };
 export type State = { players: Player[]; collected: boolean[]; won: boolean; resetIn: number };
 
 export const terrain: Surface[] = [
@@ -57,19 +58,25 @@ export const gems = [
 ];
 
 function spawn(slot: number): Player {
-  return { ...createCharacter(slot * 1.4, 0, 4), yaw: Math.PI, motion: "idle" };
+  return { ...createCharacter(slot * 1.4, 0, 4), lastJump: 0, yaw: Math.PI, motion: "idle" };
 }
 
 function move(player: Player, input: Move | null, slot: number): Player {
-  const command = input ?? { x: 0, z: 0, jump: player.jumpHeld, sprint: false };
-  const next = stepCharacter(player, { ...command, x: command.x / 100, z: command.z / 100 }, world);
-  if (next.y < -4) return { ...spawn(slot), jumpHeld: next.jumpHeld };
+  const command = input ?? { x: 0, z: 0, jump: 0, sprint: false };
+  const lastJump = Math.max(command.jump, player.lastJump);
+  // A new ID is a fresh press even if the transport coalesced the release.
+  const next = stepCharacter(
+    { ...player, jumpHeld: false },
+    { ...command, jump: lastJump > player.lastJump, x: command.x / 100, z: command.z / 100 },
+    world,
+  );
+  if (next.y < -4) return { ...spawn(slot), lastJump };
   const dx = next.x - player.x;
   const dz = next.z - player.z;
   const moved = dx !== 0 || dz !== 0;
   const yaw = moved ? Math.atan2(dx, dz) : player.yaw;
   const motion = !next.grounded ? "jump" : !moved ? "idle" : command.sprint ? "run" : "walk";
-  return { ...next, yaw, motion };
+  return { ...next, lastJump, yaw, motion };
 }
 
 export const game: Game<State, Move> = {
@@ -89,12 +96,13 @@ export const game: Game<State, Move> = {
       Math.abs(x) <= 100 &&
       Number.isInteger(z) &&
       Math.abs(z) <= 100 &&
-      typeof jump === "boolean" &&
+      Number.isSafeInteger(jump) &&
+      jump >= 0 &&
       typeof sprint === "boolean" &&
       Object.keys(value).length === 4
     );
   },
-  normalizeInput: ({ x, z, jump, sprint }) => ({ x: x + 0, z: z + 0, jump, sprint }),
+  normalizeInput: ({ x, z, jump, sprint }) => ({ x: x + 0, z: z + 0, jump: jump + 0, sprint }),
   step(state, inputs) {
     if (state.won) return state.resetIn === 1 ? this.initial() : { ...state, resetIn: state.resetIn - 1 };
     const players = state.players.map((player, i) => move(player, inputs[i] ?? null, i));
