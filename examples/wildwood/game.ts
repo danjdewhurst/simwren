@@ -61,7 +61,7 @@ function spawn(slot: number): Player {
   return { ...createCharacter(slot * 1.4, 0, 4), lastJump: 0, yaw: Math.PI, motion: "idle" };
 }
 
-function move(player: Player, input: Move | null, slot: number): Player {
+export function move(player: Player, input: Move | null, slot: number): Player {
   const command = input ?? { x: 0, z: 0, jump: 0, sprint: false };
   const lastJump = Math.max(command.jump, player.lastJump);
   // A new ID is a fresh press even if the transport coalesced the release.

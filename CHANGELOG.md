@@ -6,6 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- Wildwood predicts local movement and smooths remote movement. Run `npm run --silent latency:wildwood` for a comparison with snapshots ([#94](https://github.com/danjdewhurst/simwren/issues/94)).
 - Optional character movement, skeletal animation and follow cameras in `simwren/character`, `simwren/model3d` and `simwren/follow3d`. [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md) demonstrates all three ([#92](https://github.com/danjdewhurst/simwren/issues/92)).
 - [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md), a two-player 3D physics sandbox with checkout CLI playtests and replay ([#90](https://github.com/danjdewhurst/simwren/issues/90)).
 - [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md), a cooperative dungeon example with two browser clients, bots and replay tests ([#86](https://github.com/danjdewhurst/simwren/issues/86)).
