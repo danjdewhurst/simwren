@@ -730,3 +730,16 @@ test("prediction delay changes presentation without rescheduling commands", () =
     assert.equal(predictor.view(40 + predictionDelayMs), 1);
   }
 });
+
+test("the display delay stays at half a game tick when the host runs slow", () => {
+  const predictor = createPredictor<number, number>({
+    tickMs: 40,
+    predictionDelayMs: 20,
+    predict: n => n + 1,
+    blend: (a, b, t) => a + (b - a) * t,
+  });
+  for (let tick = 1; tick <= 12; tick++) {
+    predictor.receive({ state: tick, tick, ack: 0, slot: 0, connected: [true] }, tick * 50);
+  }
+  assert.equal(predictor.view(625), 12.5);
+});
