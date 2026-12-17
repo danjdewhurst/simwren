@@ -122,3 +122,9 @@ CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/p
 The private example checks passed on Linux with Chromium 156, Firefox 162 and WebKit 27.2. The test uses separate contexts within each engine.
 
 CI and `npm run check` cover argument validation, missing browser tools and build errors without a browser. Run the optional suite separately after browser or renderer changes. The tests use emulated viewports and touch. They do not assess physical devices, assistive technology or human comprehension. See [screenshot setup](dev.md#capture-a-players-view) for private output and time limits.
+
+## Lantern Yard
+
+Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. The CLI test uses fresh processes and rejects a substituted initial physics snapshot.
+
+Run `npm run test:yard` with Playwright Chromium installed or set `CHROME` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard and emulated touch controls, switches cameras and replays the live server trace in memory. It does not test physical phone GPUs.

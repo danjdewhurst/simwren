@@ -130,6 +130,17 @@ F1–F6 focus on the 2D toolkit. Start with asset management because sprites and
 | F9 | Developer tools | Reload local edits, inspect replay ticks in a visual debugger and measure simulation and browser frame times. | [#71](https://github.com/danjdewhurst/simwren/issues/71) |
 | F10 | Distribution | Install the versioned SDK and CLI from npm and create games without a Simwren checkout. Released in 0.1.0. | [#72](https://github.com/danjdewhurst/simwren/issues/72) |
 
+## Optional 3D support
+
+[Lantern Yard](examples/lantern-yard/README.md) is the first playable milestone. It exercises Three.js cameras and lights, Rapier rigid bodies, character movement, shared physics and deterministic replay. The SDK keeps its existing 2D dependencies. The checkout carries the 3D libraries until a second game establishes the shared API.
+
+| Next milestone | Acceptance test |
+| --- | --- |
+| Character animation | Load a glTF character and switch between idle, walk and jump without changing a replay. |
+| Network prediction | Compare local response time and corrections with the current server snapshots under simulated latency. |
+| Worlds and sound | Traverse uneven terrain and locate a moving sound source in a second game. |
+| Editor and assets | Export a level, validate its colliders and load it in a playable match without hand edits. |
+
 ## What comes later
 
 Use benchmark and playtest reports to decide whether to extend the engine further.
@@ -139,6 +150,5 @@ Use benchmark and playtest reports to decide whether to extend the engine furthe
 | Snapshot size limits responsiveness after F7 | Evaluate smaller snapshots |
 | Players need to find opponents outside their group | Accounts, public lobbies and matchmaking |
 | Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate an optional MCP adapter over the same SDK |
-| A new brief needs spatial mechanics the 2D API cannot express | Prototype a 3D renderer and physics adapter against the same replay tests |
 
 The [MIT licence](LICENSE) covers Simwren. Managed hosting and public game submissions remain separate decisions.
