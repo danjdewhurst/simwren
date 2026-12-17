@@ -20,6 +20,7 @@ async function scene(page: Page) {
 declare global {
   interface Window {
     channels: StereoPannerNode[];
+    delayedAudio: AudioContext;
   }
 }
 
@@ -148,19 +149,23 @@ try {
   await scene(desktop);
   // Delay resume until after the disconnect has muted and closed the context.
   await desktop.evaluate(() => {
-    AudioContext.prototype.resume = () =>
-      new Promise<void>(resolve => {
+    AudioContext.prototype.resume = function () {
+      window.delayedAudio = this;
+      return new Promise<void>(resolve => {
         window.addEventListener("finish-resume", () => resolve(), { once: true });
       });
+    };
   });
   await desktop.locator("#audio").click();
   await desktop.locator("#audio:disabled").waitFor();
   for (const client of sockets.clients) client.close();
   await desktop.locator("#status").filter({ hasText: "Disconnected" }).waitFor();
+  await desktop.waitForFunction(() => window.delayedAudio.state === "closed");
   await desktop.evaluate(() => {
     window.dispatchEvent(new Event("finish-resume"));
   });
   assert(await desktop.locator("#audio").isDisabled());
+  assert.equal(await desktop.evaluate(() => window.channels.length), 3);
   assert.equal(await desktop.locator("#audio").getAttribute("aria-pressed"), "false");
   assert.equal(await desktop.locator("#audio").textContent(), "Sound off");
   assert.deepEqual(errors, []);
