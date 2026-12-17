@@ -34,6 +34,14 @@ npm run dev
 
 The starter is a two-player game with bots, a replayable trace and a browser client on port 3177. To add Simwren to an existing ESM project, run `npm install simwren`. See the [release notes](CHANGELOG.md) and the [release guide](docs/release.md) for versions, upgrades and trace compatibility.
 
+## Built with Simwren
+
+[Emberstead](https://github.com/danjdewhurst/emberstead) is a standalone game for two players. Gather food, build a shelter and defend your camp against wolves for three nights.
+
+[![Two scouts guard a cabin and campfire as a wolf approaches on the first night](https://raw.githubusercontent.com/danjdewhurst/emberstead/9ffbce1ae2c2465b3b012ef1296fe1095ca338fe/docs/night.png)](https://github.com/danjdewhurst/emberstead)
+
+[Run the game](https://github.com/danjdewhurst/emberstead#play) from its own repository or [see how it connects bots, private rooms and saved wins](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts).
+
 ## Run your first match
 
 Clone the repository to run two [Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts) bots without a browser.
