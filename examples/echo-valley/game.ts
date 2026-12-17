@@ -147,22 +147,30 @@ export const game: Game<State, Move> = {
       };
     });
     const block = { x: state.crate.x, z: state.crate.z, width: 1.6, depth: 1.6, top: 1.6 };
-    const crate = { ...state.crate, z: pushOnTrack(block, "z", plate.z, actors) };
+    const before = [...walls(door.x), block, { ...platform, top: lift.y }, bridge];
+    if (!state.open) before.push({ x: door.x, z: 0, width: 4, depth: 0.5, top: 4 });
+    const aligned = actors.map(actor => ({
+      ...actor,
+      point: travel(terrain[level], actor.point, actor.dx, 0, before),
+      dx: 0,
+    }));
+    const crate = { ...state.crate, z: pushOnTrack(block, "z", plate.z, aligned) };
     const open = triggered(crate, plate, 0.01);
     const obstacles = [...walls(door.x), { ...block, z: crate.z }, { ...platform, top: lift.y }, bridge];
     if (!open) obstacles.push({ x: door.x, z: 0, width: 4, depth: 0.5, top: 4 });
-    const players = actors.map(({ player, point, dx, dz, sprint }): Player => {
+    const players = aligned.map(({ player, point, dx, dz, sprint }): Player => {
       const next = travel(terrain[level], point, dx, dz, obstacles);
-      const moved = next.x !== point.x || next.z !== point.z;
+      const moved = next.x !== player.x || next.z !== player.z;
       return {
         ...next,
-        yaw: moved ? Math.atan2(next.x - point.x, next.z - point.z) : player.yaw,
+        yaw: moved ? Math.atan2(next.x - player.x, next.z - player.z) : player.yaw,
         motion: moved ? (sprint ? "run" : "walk") : "idle",
       };
     });
     const target = animal(level, tick);
     const won = players.some(player => triggered(player, target, 1.25));
     if (won && level === 0) return enter(1);
+    if (won) for (const player of players) player.motion = "idle";
     return { ...state, tick, players, crate, open, lift, animal: target, won, resetIn: won ? 120 : 0 };
   },
 };

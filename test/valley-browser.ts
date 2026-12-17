@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { chromium, type Page } from "playwright-core";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
@@ -15,6 +15,12 @@ async function scene(page: Page) {
     preview.drawImage(canvas, 0, 0, 32, 24);
     return new Set(new Uint32Array(preview.getImageData(0, 0, 32, 24).data.buffer)).size >= 16;
   });
+}
+
+declare global {
+  interface Window {
+    channels: StereoPannerNode[];
+  }
 }
 
 const { server, sockets } = createValleyHost();
@@ -40,7 +46,15 @@ try {
   }
 
   const first = desktop.waitForEvent("websocket");
-  await desktop.goto(url);
+  const model = new EventEmitter();
+  const ready = once(model, "ready");
+  await desktop.route("**/fox.glb", async route => {
+    await ready;
+    await route.continue();
+  });
+  await desktop.goto(url, { waitUntil: "domcontentloaded" });
+  assert(await desktop.locator("#audio").isDisabled());
+  model.emit("ready");
   await desktop.locator("#status").filter({ hasText: "Push the crate" }).waitFor();
   await desktop.locator("#roster").filter({ hasText: "Solo" }).waitFor();
   await scene(desktop);
@@ -51,27 +65,58 @@ try {
   }
   await scene(phone);
   const clients = await Promise.all([first, second]);
+  const updates = new EventEmitter();
+  function monitor(client: (typeof clients)[number], index: number) {
+    const seen = new Map<number, State>();
+    client.on("framereceived", ({ payload }) => {
+      const frame: Snapshot<State> = JSON.parse(String(payload));
+      if (frame.slot !== index || frame.tick === undefined || !frame.connected.every(Boolean)) return;
+      seen.set(frame.tick, frame.state);
+      updates.emit("frame");
+    });
+    return seen;
+  }
+  const frames = [monitor(clients[0], 0), monitor(clients[1], 1)] as const;
   async function movement(slot: number, motion: State["players"][number]["motion"]) {
-    await Promise.all(
-      clients.map(async (client, index) => {
-        await client.waitForEvent("framereceived", {
-          timeout: 30000,
-          predicate: ({ payload }) => {
-            const frame: Snapshot<State> = JSON.parse(String(payload));
-            const player = frame.state.players[slot];
-            return frame.slot === index && player?.motion === motion && player.z < 11;
-          },
-        });
-      }),
-    );
+    const signal = AbortSignal.timeout(30000);
+    for (;;) {
+      for (const [tick, state] of frames[0]) {
+        const other = frames[1].get(tick);
+        const player = state.players[slot];
+        if (!other || player?.motion !== motion || player.z >= 11) continue;
+        assert.deepEqual(state, other, `slot ${slot} ${motion} at tick ${tick}`);
+        for (const seen of frames) seen.clear();
+        return;
+      }
+      await once(updates, "frame", { signal });
+    }
   }
 
-  const audio = await desktop.context().newCDPSession(desktop);
-  const nodes: string[] = [];
-  audio.on("WebAudio.audioNodeCreated", ({ node }) => nodes.push(node.nodeType));
-  await audio.send("WebAudio.enable");
+  // Keep references to the real Web Audio nodes for pan and shutdown checks.
+  await desktop.evaluate(() => {
+    const create = AudioContext.prototype.createStereoPanner;
+    const channels: StereoPannerNode[] = [];
+    AudioContext.prototype.createStereoPanner = function () {
+      const node = create.call(this);
+      channels.push(node);
+      return node;
+    };
+    Object.assign(window, { channels });
+  });
   await desktop.locator("#audio").click();
   await desktop.locator('#audio[aria-pressed="true"]').waitFor();
+  await desktop.waitForFunction(
+    () => window.channels.length === 3 && (window.channels[0]?.pan.value ?? 0) < 0,
+  );
+  await desktop.mouse.move(550, 400);
+  await desktop.mouse.down();
+  await desktop.mouse.move(290, 400);
+  await desktop.mouse.up();
+  await desktop.waitForFunction(() => (window.channels[0]?.pan.value ?? 0) > 0.8);
+  await desktop.mouse.move(290, 400);
+  await desktop.mouse.down();
+  await desktop.mouse.move(550, 400);
+  await desktop.mouse.up();
   await desktop.keyboard.down("w");
   await movement(0, "walk");
   await desktop.keyboard.down("Shift");
@@ -97,10 +142,27 @@ try {
   await desktop.locator("#audio").click();
   await desktop.locator('#audio[aria-pressed="false"]').waitFor();
 
-  assert.equal(nodes.filter(type => type === "StereoPanner").length, 3, nodes.join(", "));
+  await desktop.waitForFunction(() => window.channels[0]?.context.state === "closed");
   await phone.close();
   await desktop.locator("#roster").filter({ hasText: "Solo" }).waitFor();
   await scene(desktop);
+  // Delay resume until after the disconnect has muted and closed the context.
+  await desktop.evaluate(() => {
+    AudioContext.prototype.resume = () =>
+      new Promise<void>(resolve => {
+        window.addEventListener("finish-resume", () => resolve(), { once: true });
+      });
+  });
+  await desktop.locator("#audio").click();
+  await desktop.locator("#audio:disabled").waitFor();
+  for (const client of sockets.clients) client.close();
+  await desktop.locator("#status").filter({ hasText: "Disconnected" }).waitFor();
+  await desktop.evaluate(() => {
+    window.dispatchEvent(new Event("finish-resume"));
+  });
+  assert(await desktop.locator("#audio").isDisabled());
+  assert.equal(await desktop.locator("#audio").getAttribute("aria-pressed"), "false");
+  assert.equal(await desktop.locator("#audio").textContent(), "Sound off");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -166,23 +166,24 @@ export function travel(
 ): Point {
   const boxes = [...world.placements, ...extra];
   let result = { ...point };
-  function support(x: number, z: number) {
-    const ground = terrain(world, x, z);
+  function topAt(x: number, z: number) {
     let top = -Infinity;
     for (const box of boxes) {
       if (overlaps(x, z, box)) top = Math.max(top, box.top);
     }
-    if (top < ground.y && ground.slope > world.maxSlope) return;
-    if (top > result.y + stepHeight + epsilon) return;
+    return top;
+  }
+  function support(x: number, z: number, feet: number) {
+    const ground = terrain(world, x, z);
+    const top = topAt(x, z);
+    if (top + epsilon < ground.y && ground.slope > world.maxSlope) return;
+    if (top > feet + stepHeight + epsilon) return;
     return Math.max(ground.y, top);
   }
   function attempt(x: number, z: number) {
     if (!inside(world, x, z)) return;
-    const y = support(x, z);
-    if (y === undefined) return;
-
-    // A substep can cross one grid line and one diagonal (u + v integral).
-    // Sample between cuts so even a narrow corner of a steep triangle blocks travel.
+    // A box can cover only part of a steep triangle. Split at both
+    // terrain seams and the edges where the footprint gains or loses support.
     const u = result.x - world.origin.x;
     const v = result.z - world.origin.z;
     const delta = x - result.x + (z - result.z);
@@ -192,24 +193,48 @@ export function travel(
       const t = (boundary - start) / delta;
       if (t > 0 && t < 1) cuts.push(t);
     }
-    if (cuts.length > 1) {
-      let previous = 0;
-      for (const t of cuts.sort((a, b) => a - b)) {
-        if (t - previous < epsilon) continue;
-        const mid = (previous + t) / 2;
-        if (support(result.x + (x - result.x) * mid, result.z + (z - result.z) * mid) === undefined) return;
-        previous = t;
+    const alongX = x !== result.x;
+    for (const box of boxes) {
+      const extent = (alongX ? box.width : box.depth) / 2 + radius - epsilon;
+      const offset = alongX ? box.x - result.x : box.z - result.z;
+      for (const edge of [offset - extent, offset + extent]) {
+        const t = edge / delta;
+        if (t > 0 && t < 1) cuts.push(t);
       }
     }
+    let previous = 0,
+      feet = result.y;
+    for (const t of cuts.sort((a, b) => a - b)) {
+      if (t - previous < epsilon) continue;
+      const mid = (previous + t) / 2;
+      const atX = (f: number) => result.x + (x - result.x) * f;
+      const atZ = (f: number) => result.z + (z - result.z) * f;
+      const top = topAt(atX(mid), atZ(mid));
+      if (top > feet + stepHeight + epsilon) return;
+      // Within this span the ground is linear and the supporting boxes are
+      // constant. Both ends must be covered to cross an unwalkable slope.
+      const end = heightAt(world, atX(t), atZ(t));
+      if (
+        terrain(world, atX(mid), atZ(mid)).slope > world.maxSlope &&
+        Math.max(end, heightAt(world, atX(previous), atZ(previous))) > top + epsilon
+      )
+        return;
+      feet = Math.max(top, end);
+      previous = t;
+    }
+    const y = support(x, z, feet);
+    if (y === undefined) return;
     result = { x, y, z };
   }
   // Even the thinnest wall spans a full footprint in centre coordinates.
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / radius));
-  if (!Number.isSafeInteger(steps)) throw new RangeError("Invalid travel distance");
+  if (!Number.isSafeInteger(steps) || steps > 4096)
+    throw new RangeError("Travel requires 4096 substeps or fewer");
+  result.y = support(point.x, point.z, point.y) ?? Math.min(point.y, heightAt(world, point.x, point.z));
   for (let i = 0; i < steps; i++) {
     const previous = result;
     if (dx) attempt(result.x + dx / steps, result.z);
-    if (dz || !dx) attempt(result.x, result.z + dz / steps);
+    if (dz) attempt(result.x, result.z + dz / steps);
     if (previous.x === result.x && previous.z === result.z) break;
   }
   return result;

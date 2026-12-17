@@ -98,10 +98,24 @@ test("solo rescue trace replays both levels, lift rides and the six second reset
     step(forward, 20);
   }
   assert.equal(state.won, true);
+  assert(state.players.every(player => player.motion === "idle"));
   step(null, 119);
   assert.equal(state.resetIn, 1);
   step(null, 1);
   assert.deepEqual(state, game.initial());
   const replay = replayTrace(game, JSON.parse(JSON.stringify(trace.snapshot())), "1");
   assert.equal(replay.ok, true);
+});
+
+test("a diagonal departure and contact at the side cannot push the crate", () => {
+  const state = game.initial();
+  const first = state.players[0];
+  assert(first);
+  state.players[0] = { ...first, x: 0, z: 8.25 };
+  assert.equal(game.step(state, [{ x: 71, z: -71, sprint: true }, null]).crate.z, 7);
+  state.players[0] = { ...first, x: 0.11999999999999991, z: 7 };
+  assert.equal(game.step(state, [null, null]).crate.z, 7);
+  assert.equal(game.step(state, [forward, null]).crate.z, 7);
+  state.players[0] = { ...first, x: 0.18, z: 8.25 };
+  assert(game.step(state, [{ x: -71, z: -71, sprint: true }, null]).crate.z < 7);
 });

@@ -109,4 +109,14 @@ test("a short axis move cannot skip a steep triangle near a cell corner", () => 
   assert.deepEqual(travel(world, before, 0.25, 0), before);
   const bridge = { x: 0, z: -0.9, width: 1, depth: 1, top: 0.2 };
   assert.equal(travel(world, before, 0.25, 0, [bridge]).y, 0.2);
+  const seam = { x: -0.125, y: 0, z: -0.875 };
+  assert.deepEqual(travel(world, seam, 0.125, 0), seam);
+  assert.deepEqual(travel(world, before, 0.25, 0, [{ ...bridge, x: 0.5, width: 0.5 }]), before);
+});
+
+test("a blocked walk settles after a platform disappears", () => {
+  const world = defineWorld(scene);
+  const wall = { x: 1, z: 0, width: 1, depth: 1, top: 2 };
+  assert.deepEqual(travel(world, { x: 0, y: 1, z: 0 }, 0.25, 0, [wall]), { x: 0, y: 0, z: 0 });
+  assert.throws(() => travel(world, start, 1e9, 0.01), RangeError);
 });

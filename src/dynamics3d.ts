@@ -44,16 +44,21 @@ export function pushOnTrack(
   actors: readonly { point: Point; dx: number; dz: number }[],
 ): number {
   const direction = Math.sign(target - block[axis]);
-  const cross = axis === "x" ? "z" : "x";
+
   const reach = (axis === "x" ? block.width : block.depth) / 2 + radius;
-  const span = (axis === "x" ? block.depth : block.width) / 2 + radius;
+
   let push = 0;
   let room = Math.abs(target - block[axis]);
   for (const { point, dx, dz } of actors) {
-    if (point.y >= block.top || Math.abs(point[cross] - block[cross]) >= span) continue;
+    // Match travel's X-before-Z order. Supply the resolved lateral X displacement.
+    const aligned = axis === "z" ? overlaps(point.x + dx, block.z, block) : overlaps(block.x, point.z, block);
+    if (point.y >= block.top || !aligned) continue;
     const offset = (point[axis] - block[axis]) * direction;
     if (offset > 0) room = Math.min(room, Math.max(0, offset - reach));
-    else push = Math.max(push, (axis === "x" ? dx : dz) * direction + offset + reach);
+    else {
+      const distance = (axis === "x" ? dx : dz) * direction;
+      if (distance > 0) push = Math.max(push, distance - Math.max(0, -offset - reach));
+    }
   }
   return block[axis] + direction * Math.min(room, push);
 }
