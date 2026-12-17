@@ -6,7 +6,7 @@ const player = (x: number, y: number, hp = 3) => ({ x, y, hp });
 const idle = [null, null];
 
 test("Burrowbound accepts only movement and action commands", () => {
-  for (const value of ["act", "up", "down", "left", "right"]) assert.ok(game.accepts(value));
+  for (const value of ["act", "restart", "up", "down", "left", "right"]) assert.ok(game.accepts(value));
   for (const value of [null, 0, {}, "constructor", "toString", ["act"], ""]) assert.ok(!game.accepts(value));
 });
 
@@ -77,14 +77,27 @@ test("timeout waits for restart and converts gold into a capped health bonus", (
   const ended = game.step({ ...initial(10), tick: limit - 1, gold: 9 }, idle);
   assert.equal(ended.outcome, "lost");
   assert.deepEqual(game.step(ended, ["up", null]), ended);
-  const fresh = game.step(ended, [null, "act"]);
+  const fresh = game.step(ended, [null, "restart"]);
   assert.deepEqual(fresh, initial(11, 1));
   assert.equal(fresh.players[0]?.hp, 4);
-  assert.equal(game.step({ ...ended, rank: 2, gold: 20 }, ["act", null]).rank, 3);
+  assert.equal(game.step({ ...ended, rank: 2, gold: 20 }, ["restart", null]).rank, 3);
 });
 
 test("the first upgrade unlocks a two-step lantern revive", () => {
   const start = { ...initial(3), players: [player(2, 4), player(2, 6, 0)] };
   assert.equal(game.step(start, ["act", null]).players[1]?.hp, 0);
   assert.equal(game.step({ ...start, rank: 1 }, ["act", null]).players[1]?.hp, 2);
+});
+
+test("a survivor can detour beyond the tether after a fall on floor three", () => {
+  let state = initial(6);
+  for (let i = 0; i < 2; i++)
+    state = game.step({ ...state, open: true, players: [player(15, 5), player(14, 5)] }, idle);
+  const fallen = game.step({ ...state, players: [player(1, 8, 1), player(5, 7)] }, ["down", null]);
+  assert.equal(fallen.players[0]?.hp, 0);
+  assert.equal(game.step(fallen, [null, "up"]).players[1]?.y, 6);
+});
+test("late attacks cannot dismiss an expedition result", () => {
+  const end = game.step({ ...initial(3), tick: limit - 1 }, idle);
+  assert.deepEqual(game.step(end, ["act", null]), end);
 });

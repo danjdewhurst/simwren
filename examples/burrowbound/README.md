@@ -8,7 +8,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:burrowbound`. Open
 
 ## How to escape
 
-- Move with WASD, the arrow keys or the touch buttons. The arrow above a character marks your slot. Each move takes one tile. The lantern limits your total horizontal and vertical separation to six tiles.
+- Move with WASD, the arrow keys or the touch buttons. The arrow above a character marks your slot. Each press moves one tile. Release and press again for the next step. The lantern limits your total horizontal and vertical separation to six tiles. It releases while a player is down so the survivor can take a detour.
 - Step on chests for gold. Red spikes cost one heart on entry. Bats block movement and bite on contact. They also bite every eighth tick if you stay beside them.
 - Press Space or tap Act to clear adjacent bats, break a gold crack or revive a partner with two hearts. Stand on the same tile or one step away.
 - Stand on the two blue diamonds at the same time. The gate stays open. Both players must reach the arch or a tile directly beside it. A new floor restores full health.
