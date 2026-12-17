@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Simwren Studio</title>
 <link rel="icon" href="data:,">
-<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
 <style>
 *{box-sizing:border-box}
 :root{font:14px/1.45 system-ui,sans-serif;color:#233b38;background:#f9faf7;--line:#dce4df;--green:#086b53;--muted:#647874}
@@ -14,7 +14,7 @@ header{padding:14px 18px;background:white;border-bottom:1px solid var(--line);fl
 strong{font-size:18px;letter-spacing:-.8px}
 .brand{gap:9px;margin-right:14px}
 .mark{width:33px;height:33px}
-button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:white;padding:8px 12px;min-width:0}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:white;padding:8px 12px;min-width:0}
 button{cursor:pointer;font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
 button:hover:not(:disabled){background:#eff6f3;border-color:#84b0a2}
 button:disabled{cursor:default;opacity:.44}
@@ -47,7 +47,7 @@ canvas{width:100%;height:100%;display:block;touch-action:none}
 hr{border:none;border-top:1px solid var(--line);margin:20px 0}
 small,p,label{font-size:12px;color:var(--muted)}
 label{display:block;margin-top:10px}
-label input{width:100%;margin-top:4px;font-size:13px;color:#233b38}
+label input,select{width:100%;margin-top:4px;font-size:13px;color:#233b38}
 input[type=color]{height:36px;padding:4px}
 .row>*{flex:1;min-width:0}
 dl{display:grid;grid-template-columns:1fr auto;row-gap:10px;font-size:13px}dt{color:var(--muted)}dd{margin:0;font-weight:600}
@@ -61,6 +61,25 @@ footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-hei
 #pad button{width:44px;touch-action:none}
 @media(max-width:940px){main{grid-template-columns:172px 1fr 180px}aside{padding:13px 10px}.brand strong{display:none}#help{display:none}#name{width:140px}header{padding:9px;gap:5px}button{padding:7px 9px}}
 @media(max-width:720px){main{grid-template-columns:1fr 1fr;grid-template-rows:minmax(250px,55%) 1fr}section{grid-area:1/1/2/3}aside{border-right:1px solid var(--line)}.playing section{grid-area:1/1/3/2}#tools{top:6px}#camera{bottom:6px;right:6px}.floating button{padding:5px}header{gap:4px}.brand{margin:0}#name{width:125px}#playbar{gap:5px;font-size:12px}footer{padding:6px 10px}footer small{display:none}.palette svg{height:32px}}
+
+#instance{margin-top:12px;border-block:1px solid var(--line);padding:0 0 16px}
+#instance h3{margin:16px 0 6px}
+#instance .row button{padding-inline:4px;font-size:12px}
+#instance label{margin-top:7px}
+#instance input,#instance select{padding:7px}
+#instance .row{align-items:end}
+#roleHelp{color:#27584c;background:#edf6f1;border-radius:7px;padding:9px;margin:10px 0;line-height:1.5}
+#instance + #properties h3{margin-top:15px}
+#instance[hidden] + #properties h3{display:none}
+#import{display:block;font-size:11px;text-align:center;color:var(--muted);margin-top:6px}
+#selection{font-size:13px}
+#role{font-weight:600}
+#instance .actions{margin-top:12px}
+#instance .actions button{background:#f3f7f4}
+#instance .actions button:hover{background:#e5f4ed}
+#logic{padding:0;margin:0;list-style:none;font-size:12px}
+#logic button{font-size:12px;font-weight:500;width:100%;justify-content:space-between;margin:3px 0;white-space:normal;text-align:left;padding:6px 8px}
+#logic span{font-variant-numeric:tabular-nums;color:var(--muted)}
 </style>
 <header>
 <div class="group brand"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#086b53"/><path fill="#b4f3ba" d="M5 20 18 12 31 20 18 28Z"/><path fill="#fff" stroke="#086b53" stroke-width="2" d="M4 15 18 6 32 15 18 23Z"/></svg><strong>Simwren Studio</strong></div>
@@ -75,7 +94,7 @@ footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-hei
 <aside>
 <h2>Asset library</h2>
 <div id="assets" class="palette"></div>
-<button class="wide" id="obj">＋ Import OBJ</button>
+<button class="wide" id="obj">＋ Import model</button><small id="import">OBJ · glTF · GLB</small>
 <h3>Gameplay</h3>
 <div class="palette" id="special"></div>
 <h3>Terrain</h3>
@@ -92,7 +111,23 @@ footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-hei
 <aside>
 <h2>Inspector</h2>
 <div id="selection"></div>
-<div id="properties" hidden>
+<div id="instance" hidden>
+<h3>Transform</h3>
+<div class="row actions"><button id="rotate">↻ 90°</button><button id="duplicate">Duplicate</button></div>
+<div class="row"><label>Scale<input id="scale" type="number" min=".25" max="4" step=".25"></label><label>Group<input id="group" placeholder="None" maxlength="24" list="groups"></label></div>
+<datalist id="groups"></datalist>
+<h3>Behaviour</h3>
+<select id="role" aria-label="Behaviour"><option value="">Static object</option><option value="dynamic">Dynamic body</option><option value="switch">Toggle switch</option><option value="trigger">Pressure trigger</option><option value="door">Door</option><option value="lift">Lift</option><option value="objective">Objective</option></select>
+<p id="roleHelp"></p>
+<label id="link">Channel<select id="channel"></select></label>
+<div id="bodyOptions">
+<div class="row"><label>Shape<select id="shape"><option value="box">Box</option><option value="ball">Ball</option></select></label><label>Gravity (m/s²)<input id="gravity" type="number" min="1" max="30" step=".5"></label></div>
+<label>Bounce<input id="bounce" type="number" min="0" max="1" step=".1"></label>
+</div>
+<label id="travel"><span id="distance"></span><input id="elevation" type="number" min="0" max="5" step=".25"></label>
+<button id="saveObject" class="wide primary">Apply to object</button>
+</div>
+<div id="properties" hidden><h3>Shared model</h3>
 <label>Model color<input id="color" type="color"></label>
 <div class="row"><label>Width<input id="width" type="number" step=".1"></label><label>Depth<input id="depth" type="number" step=".1"></label></div>
 <label>Height<input id="height" type="number" step=".1"></label>
@@ -100,13 +135,13 @@ footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-hei
 <button id="remove" class="wide">Remove unused asset</button>
 </div>
 <hr>
-<h3>Level</h3><dl id="stats"></dl><div id="check">✓ Colliders validated</div>
+<div id="connections"><h3>Scene logic</h3><ul id="logic"></ul></div><h3>Level</h3><dl id="stats"></dl><div id="check">✓ Colliders validated</div>
 <button id="join" class="wide">Join hosted match</button>
 <p>Uses the host’s level file. Playtest uses your current edits.</p>
 <button id="reset" class="wide">Restore hosted level</button>
 </aside>
 </main>
 <footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small></footer>
-<input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj" hidden>
+<input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj,.gltf,.glb" hidden>
 <script type="module" src="/client.js"></script>
 </html>

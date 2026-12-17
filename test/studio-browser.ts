@@ -6,6 +6,8 @@ import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { compileLevel, parseLevel } from "../src/level3d.ts";
 
+import { gltfFixture } from "./gltf-fixture.ts";
+
 async function exportLevel(page: Page) {
   const download = page.waitForEvent("download");
   await page.locator("#export").click();
@@ -114,6 +116,84 @@ try {
     () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
   );
   assert(await page.locator("#redo").isEnabled());
+  await page.locator("#new").click();
+  await page.locator('[data-tool="asset:crate"]').click();
+  await canvas.click();
+  await page.locator("#scale").fill("1.25");
+  await page.locator("#group").fill("team");
+  await page.locator("#role").selectOption("dynamic");
+  await page.locator("#shape").selectOption("ball");
+  await page.locator("#bounce").fill("0.65");
+  await page.locator("#elevation").fill("2");
+  await page.locator("#saveObject").click();
+  await page.locator("#rotate").click();
+  await page.locator("#duplicate").click();
+  await click(-46, 17);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width / 2 - 72, bounds.y + bounds.height / 2 + 40, { steps: 4 });
+  await page.mouse.up();
+  const edited = (await exportLevel(page)).level;
+  assert.deepEqual(edited.objects[0], {
+    asset: "crate",
+    x: 8,
+    z: 11,
+    role: "dynamic",
+    shape: "ball",
+    group: "team",
+    scale: 1.25,
+    bounce: 0.65,
+    gravity: 10,
+    elevation: 2,
+    rotation: 90,
+  });
+  assert.equal(edited.objects[1]?.group, "copy_1");
+  await page.locator("#role").selectOption("trigger");
+  await page.locator("#channel").selectOption("4");
+  await page.locator("#saveObject").click();
+  await page.locator("#logic button").filter({ hasText: "body" }).click();
+  await page.locator("#role").selectOption("door");
+  await page.locator("#channel").selectOption("4");
+  await page.locator("#saveObject").click();
+  assert.deepEqual(
+    (await exportLevel(page)).level.objects.map(p => [p.role, p.channel]),
+    [
+      ["trigger", 4],
+      ["door", 4],
+    ],
+  );
+  for (const binary of [true, false]) {
+    const ext = binary ? "glb" : "gltf";
+    const bytes = gltfFixture(binary);
+    await page.locator("#model").setInputFiles({
+      name: "bird_" + ext + "." + ext,
+      mimeType: "application/octet-stream",
+      buffer: bytes,
+    });
+    await page.locator('[data-tool="asset:bird_' + ext + '"]').waitFor();
+    if (binary) await canvas.click();
+    else await click(70, 0);
+    const saved = (await exportLevel(page)).level;
+    assert.equal(saved.assets.at(-1)?.gltf, bytes.toString("base64"));
+    assert.equal(saved.objects.at(-1)?.asset, "bird_" + ext);
+    const result = await page.evaluate(async asset => {
+      const path = "/gltf.js";
+      const { createModel } = await import(path);
+      const model = createModel(asset);
+      try {
+        for (let i = 0; i < 120 && !model.group.getObjectByName("Joint"); i++)
+          await new Promise(resolve => requestAnimationFrame(resolve));
+        model.update(0.5);
+        const mesh = model.group.getObjectByProperty("isSkinnedMesh", true);
+        return [model.group.getObjectByName("Joint").position.y, mesh.material.map.image.width];
+      } finally {
+        model.dispose();
+      }
+    }, saved.assets.at(-1));
+    assert.deepEqual(result, [0.25, 1]);
+  }
+  await page.locator("#reset").click();
+  await page.locator("#notice").filter({ hasText: "Hosted level restored" }).waitFor();
   const invalid = Buffer.from(bytes);
   invalid[invalid.indexOf(level.name)] = 255;
   await page

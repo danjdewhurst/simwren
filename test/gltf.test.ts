@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { sample } from "../examples/studio/sample.ts";
+import { createStudioHost } from "../examples/studio/serve.ts";
+import { validateGLTF } from "../src/gltf.ts";
+import { parseLevel } from "../src/level3d.ts";
+import { gltfFixture } from "./gltf-fixture.ts";
+
+function withModel(gltf: string) {
+  const asset = { id: "demo", width: 1, height: 1, depth: 0.1, vertices: [], color: "#ffffff", gltf };
+  return { ...sample, assets: [asset], objects: [{ asset: "demo", x: 10, z: 8 }] };
+}
+function encode(value: unknown) {
+  return Buffer.from(JSON.stringify(value)).toString("base64");
+}
+test("Studio preserves GLB and JSON glTF 2 through a level round trip", () => {
+  for (const binary of [true, false]) {
+    const data = gltfFixture(binary).toString("base64");
+    assert.equal(validateGLTF(data), 1);
+    const level = withModel(data);
+    assert.deepEqual(parseLevel(JSON.parse(JSON.stringify(level))), level);
+  }
+});
+test("the host rejects external buffers and textures before it listens", () => {
+  for (const key of ["buffers", "images"]) {
+    for (const uri of [
+      "../asset.bin",
+      "https://example.org/file",
+      "blob:untrusted",
+      "data:image/svg+xml;base64,AA==",
+    ]) {
+      const model = JSON.parse(gltfFixture(false).toString());
+      model[key][0].uri = uri;
+      assert.throws(() => createStudioHost(withModel(encode(model))), /Embed glTF/);
+    }
+  }
+});
+test("glTF rejects invalid sizes, references, unsupported features and cycles", () => {
+  const model = JSON.parse(gltfFixture(false).toString());
+  for (const patch of [
+    { asset: { version: "1.0" } },
+    { nodes: [{ mesh: 0, children: [0] }, {}] },
+    { accessors: [{ ...model.accessors[0], count: 999999999 }] },
+    { bufferViews: [{ buffer: 0, byteOffset: 150, byteLength: 10 }] },
+    { skins: [{ joints: [100] }] },
+    { extensionsUsed: ["EXT_mesh_gpu_instancing"] },
+    {
+      animations: [
+        { ...model.animations[0], channels: [{ sampler: 0, target: { node: 1, path: "unknown" } }] },
+      ],
+    },
+    { meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 0 }] }] },
+    { images: [{ uri: "data:image/png;base64,AA==" }] },
+    { textures: [{ source: 1 }] },
+  ])
+    assert.throws(() => validateGLTF(encode({ ...model, ...patch })), /glTF/);
+  const bytes = gltfFixture(true);
+  assert.throws(() => validateGLTF(bytes.subarray(0, bytes.length - 1).toString("base64")), /GLB/);
+  assert.throws(() => validateGLTF("!invalid"), /base64/);
+  assert.throws(() => validateGLTF("A".repeat(3 * 1024 * 1024)), /2 MiB/);
+});

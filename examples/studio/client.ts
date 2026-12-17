@@ -1,6 +1,8 @@
 import { connect } from "../../src/client/connection.ts";
-import { type Cell, importOBJ, type Level, parseLevel } from "../../src/level3d.ts";
+import { type Placement, type Cell, importOBJ, type Level, parseLevel } from "../../src/level3d.ts";
 import { createGame, type Move, type State } from "./game.ts";
+import { transform } from "./transform.ts";
+import { importGLTF } from "./gltf.ts";
 import { createViewport } from "./viewport.ts";
 
 function el<T extends HTMLElement = HTMLElement>(id: string) {
@@ -74,12 +76,127 @@ async function start() {
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
   const canvasStyle = canvas.style;
-  const viewport = createViewport(canvas, pick);
+  const viewport = createViewport(canvas, pick, drag);
   el("special").append(
     tile("Gem", "Gem", "gem"),
     tile("Spawn", "Spawn 1", "spawn0"),
     tile("Spawn", "Spawn 2", "spawn1"),
   );
+  const select = (key: string) => el<HTMLSelectElement>(key);
+  const roleHelp = {
+    static: "Solid scenery. Players cannot push it.",
+    dynamic: "Push it across the ground. Gravity and bounce control its fall.",
+    switch: "Step on it to toggle all doors and lifts on this channel.",
+    trigger: "Stand here or push a body onto it to power this channel.",
+    door: "Opens while its channel has power.",
+    lift: "Rises while its channel has power. Carries players.",
+    objective: "Visit this point and collect every gem to win.",
+  };
+  for (let n = 1; n <= 8; n++) select("channel").add(new Option("Channel " + n, String(n)));
+  function showRole() {
+    const role = select("role").value as Placement["role"];
+    el("roleHelp").textContent = roleHelp[role || "static"];
+    el("link").hidden = !role || !["switch", "trigger", "door", "lift"].includes(role);
+    el("bodyOptions").hidden = role !== "dynamic";
+    el("travel").hidden = role !== "dynamic" && role !== "lift";
+    el("distance").textContent = role === "lift" ? "Lift travel (m)" : "Drop height (m)";
+  }
+  select("role").onchange = () => {
+    input("elevation").value = select("role").value === "lift" ? "2" : "0";
+    showRole();
+  };
+  function inspect(cell?: Cell) {
+    const obj = cell && level.objects.find(p => same(p, cell));
+    el("instance").hidden = !obj;
+    if (obj) {
+      input("group").value = obj.group ?? "";
+      const groups = new Set(level.objects.flatMap(p => (p.group ? [p.group] : [])));
+      el("groups").replaceChildren(...Array.from(groups, name => new Option(name, name)));
+      input("scale").value = String(obj.scale ?? 1);
+      select("role").value = obj.role ?? "";
+      select("shape").value = obj.shape ?? "box";
+      select("channel").value = String(obj.channel ?? 1);
+      input("gravity").value = String(obj.gravity ?? 10);
+      input("bounce").value = String(obj.bounce ?? 0);
+      input("elevation").value = String(obj.elevation ?? (obj.role === "lift" ? 2 : 0));
+      showRole();
+    }
+    const entries = level.objects.filter(p => p.role);
+    el("connections").hidden = !entries.length;
+    el("logic").replaceChildren(
+      ...entries.map(p => {
+        const item = document.createElement("li");
+        const button = document.createElement("button");
+        const coords = document.createElement("span");
+        coords.textContent = p.x + ", " + p.z;
+        const channel = p.role === "dynamic" || p.role === "objective" ? "" : " · " + (p.channel ?? 1);
+        button.append((p.role === "dynamic" ? "body" : p.role) + channel, coords);
+        button.onclick = () => {
+          tool = "select";
+          pick({ x: p.x, z: p.z });
+          el("selection").closest("aside")?.scrollTo(0, 0);
+        };
+        item.append(button);
+        return item;
+      }),
+    );
+  }
+  function change(from: Cell, to: Cell, action: "rotate" | "move" | "duplicate") {
+    try {
+      const draft = structuredClone(level);
+      transform(draft, from, to, action);
+      commit(draft, "Transform applied · Export JSON to save");
+      selected = to;
+      tool = "select";
+      assetId = level.objects.find(p => same(p, to))?.asset;
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+  function drag(from: Cell, to: Cell) {
+    if (stop || tool !== "select") return false;
+    change(from, to, "move");
+    return true;
+  }
+  el("rotate").onclick = () => {
+    if (selected) change(selected, selected, "rotate");
+  };
+  el("duplicate").onclick = () => {
+    if (!selected) return;
+    tool = "duplicate";
+    refresh();
+    notice("Choose an empty destination for the copy");
+  };
+  el("saveObject").onclick = () => {
+    const cell = selected;
+    if (!cell) return;
+    const draft = structuredClone(level);
+    const index = draft.objects.findIndex(p => same(p, cell));
+    const old = draft.objects[index];
+    if (!old) return;
+    const obj: Placement = { x: old.x, z: old.z, asset: old.asset, scale: input("scale").valueAsNumber };
+    if (old.rotation) obj.rotation = old.rotation;
+    const group = input("group").value.trim();
+    if (group) obj.group = group;
+    const role = select("role").value as Placement["role"];
+    if (role) obj.role = role;
+    if (!el("link").hidden) obj.channel = Number(select("channel").value);
+    if (role === "dynamic") {
+      obj.shape = select("shape").value === "ball" ? "ball" : "box";
+      obj.gravity = input("gravity").valueAsNumber;
+      obj.bounce = input("bounce").valueAsNumber;
+    }
+    if (role === "lift" || role === "dynamic") obj.elevation = input("elevation").valueAsNumber;
+    draft.objects[index] = obj;
+    try {
+      commit(draft, "Object updated · Export JSON to save");
+      tool = "select";
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  };
   function refresh() {
     input("name").value = level.name;
     el("assets").replaceChildren(
@@ -88,7 +205,10 @@ async function start() {
     for (const button of document.querySelectorAll<HTMLButtonElement>("[data-tool]"))
       button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
     const asset = level.assets.find(a => a.id === assetId);
+    inspect(selected);
     el("properties").hidden = !asset;
+    const colorLabel = input("color").parentElement;
+    if (colorLabel) colorLabel.hidden = !!asset?.gltf;
     const position = selected ? " · X " + selected.x + "  Z " + selected.z : "";
     const cell = selected;
     const marker = cell && level.spawns.findIndex(p => same(p, cell));
@@ -119,22 +239,24 @@ async function start() {
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
     el("help").textContent =
-      tool === "move"
-        ? selected
-          ? "Choose a destination"
-          : "Choose an item to move"
-        : tool === "select"
-          ? "Select an item to inspect it"
-          : tool === "erase"
-            ? "Click an object or gem to erase it"
-            : "Click the island to " +
-              (tool.startsWith("asset:")
-                ? "place " + assetId
-                : tool.startsWith("spawn")
-                  ? "set a start"
-                  : tool === "gem"
-                    ? "place a gem"
-                    : tool + " terrain");
+      tool === "duplicate"
+        ? "Choose a destination for the copy"
+        : tool === "move"
+          ? selected
+            ? "Choose a destination"
+            : "Choose an item to move"
+          : tool === "select"
+            ? "Select or drag an item"
+            : tool === "erase"
+              ? "Click an object or gem to erase it"
+              : "Click the island to " +
+                (tool.startsWith("asset:")
+                  ? "place " + assetId
+                  : tool.startsWith("spawn")
+                    ? "set a start"
+                    : tool === "gem"
+                      ? "place a gem"
+                      : tool + " terrain");
     viewport.show(level, selected);
   }
   function commit(next: Level, message: string) {
@@ -156,6 +278,7 @@ async function start() {
   }
   function pick(cell: Cell) {
     if (stop) return;
+    if ((tool === "move" || tool === "duplicate") && selected) return change(selected, cell, tool);
     try {
       const draft = structuredClone(level);
       const here = (p: Cell) => same(cell, p);
@@ -167,18 +290,7 @@ async function start() {
         assetId = object?.asset;
         notice("X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m");
       } else {
-        if (tool === "move") {
-          const origin = selected;
-          const item = [...draft.objects, ...draft.spawns, ...draft.gems].find(
-            p => origin && same(p, origin),
-          );
-          if (!item) {
-            selected = undefined;
-            refresh();
-            throw new Error("Select an object, gem or start first.");
-          }
-          Object.assign(item, cell);
-        } else if (tool === "erase") {
+        if (tool === "erase") {
           if (!object && !draft.gems.some(here))
             throw new Error("Choose an object or gem. Move starts with the spawn tools.");
           draft.objects = draft.objects.filter(p => !here(p));
@@ -192,7 +304,7 @@ async function start() {
         else draft.objects.push({ ...cell, asset: tool.slice(6) });
         commit(draft, "Edit applied · Export JSON to save");
         selected = tool === "erase" ? undefined : cell;
-        if (tool === "move") tool = "select";
+
         assetId = level.objects.find(here)?.asset;
       }
       refresh();
@@ -313,19 +425,22 @@ async function start() {
       if (!file) return;
       const current = revision;
       try {
-        if (file.size > (id === "open" ? 4194304 : 524288))
-          throw new Error("File too large. Use up to 4 MiB JSON or 512 KiB OBJ.");
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        const binary = id === "obj" && /\.(glb|gltf)$/i.test(file.name);
+        if (file.size > (id === "open" ? 4194304 : binary ? 2097152 : 524288))
+          throw new Error("File too large. Use up to 4 MiB JSON, 2 MiB glTF or 512 KiB OBJ.");
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const text = binary ? "" : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
         if (id === "open") {
           commit(parseLevel(JSON.parse(text)), "Level opened");
           restore(level);
         } else {
           const id = file.name
-            .replace(/\.obj$/i, "")
+            .replace(/\.(obj|glb|gltf)$/i, "")
             .replace(/[^a-z0-9_-]/gi, "_")
             .slice(0, 32);
-          const model = importOBJ(text, id, "#608cad");
+          const model = binary ? await importGLTF(bytes, id) : importOBJ(text, id, "#608cad");
+          if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
           commit(
             { ...level, assets: [...level.assets, model] },
             "Imported " + id + " · Select a cell to place it",
@@ -419,11 +534,15 @@ async function start() {
       queued = state;
     }
     function drawFrame(state: State, slot?: number) {
+      const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
+      const progress = goals.length
+        ? " · " + goals.filter(Boolean).length + "/" + goals.length + " objectives"
+        : "";
       el("score").textContent =
         (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
         (state.won
-          ? "All gems found!"
-          : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems");
+          ? "Level complete!"
+          : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress);
       viewport.play(state);
     }
     if (network) {

@@ -142,6 +142,8 @@ Wildwood now predicts local movement and interpolates the other player. The [lat
 
 [Studio](examples/studio/README.md) adds a visual level editor and OBJ import ([#98](https://github.com/danjdewhurst/simwren/issues/98)). The editor and host validate the same terrain, colliders and player starts. A single JSON export supplies the models and level for a two-player match.
 
+Studio also supports glTF and GLB models with materials and skeletal animation, group transforms, channel-based puzzles and dynamic boxes and balls ([#100](https://github.com/danjdewhurst/simwren/issues/100)). The host and local playtest run the same fixed-step rules.
+
 ## What comes later
 
 Use benchmark and playtest reports to decide whether to extend the engine further.

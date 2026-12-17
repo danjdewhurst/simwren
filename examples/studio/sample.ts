@@ -25,7 +25,10 @@ export const sample: Level = {
     ...grove("pine", [2, 11], [3, 13], [5, 14], [17, 13], [18, 12]),
     ...grove("oak", [3, 8], [6, 11], [10, 2], [11, 6], [16, 8], [13, 14]),
     ...grove("rock", [2, 4], [6, 3], [7, 7], [3, 11], [11, 3], [17, 5], [16, 13], [7, 14]),
-    ...grove("crate", [6, 8], [12, 10], [13, 10], [16, 6]),
+    { asset: "crate", x: 6, z: 8, role: "switch", channel: 1 },
+    { asset: "crate", x: 12, z: 10, role: "dynamic", gravity: 10, bounce: 0.4, elevation: 1 },
+    { asset: "crate", x: 13, z: 10, role: "door", channel: 1 },
+    { asset: "crate", x: 16, z: 6, role: "lift", channel: 1 },
   ],
   spawns: [
     { x: 9, z: 12 },
