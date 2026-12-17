@@ -2,7 +2,7 @@
 
 Build a 3D island and collect its gems alone or with a friend. Save the terrain, reusable models, placements, gems and player starts in one JSON file.
 
-![Sunrise Grove in the Studio level editor](../../docs/assets/studio.png)
+![Sunrise Grove in the Studio level editor](../../docs/assets/studio-interactive.png)
 
 ## Edit an island
 
@@ -15,9 +15,38 @@ Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:stud
 
 The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
 
-## Import a model
+## Edit objects and groups
 
-Save this example as `pyramid.obj` and choose **Import OBJ**. Select an empty point to place the pyramid. Choose another point to reuse the same model.
+Choose **Select** and drag a model or marker to a new cell. On a touch screen you can also use **Move** and tap the source and destination. In the Inspector, **90°** turns a model about its vertical axis. **Duplicate** waits for a destination. Each transform validates every affected footprint before it commits.
+
+Set **Scale** and choose **Apply to object** to resize a single instance and its collider. To link several models, give each one the same **Group** name and apply the change to each. Use up to 24 letters, digits, underscores or hyphens. A move or quarter turn affects the group around the selected member. Duplicate makes an independent group. Scale, behaviour and erase affect only one member. Clear the group name to detach it. Groups affect edits only. **Apply to all copies** changes the underlying model dimensions.
+
+## Connect a puzzle
+
+Select **Playtest** in Sunrise Grove. Walk onto the blue S1 pad west of the first gem. The D1 crate disappears and L1 rises. Leave the pad and return to reverse the switch. Push the loose crate near the starts after it lands.
+
+To build a new puzzle, place a crate and choose **Pressure trigger** under **Behaviour**. Set channel 2 and choose **Apply to object**. Give a second crate the **Door** behaviour on channel 2. Place a **Dynamic body** next to the trigger. Push the body onto T2 in Playtest to hold D2 open. The **Scene logic** list selects each device by role, channel and coordinates.
+
+| Behaviour | Effect |
+| --- | --- |
+| Toggle switch (S) | Toggles when the first player steps on. Everyone must leave before the next toggle. |
+| Pressure trigger (T) | Sends power while a player or grounded body overlaps it. |
+| Door (D) | Opens if any switch or trigger on the same channel has power. Stays open while occupied. |
+| Lift (L) | Rises at 2 m/s with power and descends without it. Carries players. |
+| Objective | Touch it once as a team. Visit all objectives and collect every gem to win. |
+| Dynamic body | Push a box or ball. Set its initial drop height, gravity and bounce. A bounce of 0 stops at impact. A value of 1 preserves impact speed. |
+
+The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. The physics model uses horizontal pushes with no inertia, stacking or chain reactions. A body blocks its footprint even during a fall. Lifts cannot transport bodies. Keep routes clear and test the result in play.
+
+## Import animated models
+
+Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf) up to 2 MiB. Export triangles with dense accessors and embedded buffers and PNG or JPEG textures. Studio retains materials and skins and loops the first animation clip. The collider uses the initial dimensions and stays fixed as the skeleton moves. A wireframe orange box indicates that the browser could not decode a saved model.
+
+Use up to 32 images per file, each at most 2048 pixels per side and 4,194,304 pixels combined. External URLs, separate files, compressed geometry and sparse accessors are unsupported. The complete JSON export, including base64 data, must fit in 4 MiB.
+
+## Import an OBJ model
+
+Save this example as `pyramid.obj` and choose **Import model**. Select an empty point to place the pyramid. Choose another point to reuse the same model.
 
 ```obj
 v -1 0 -1

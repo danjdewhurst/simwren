@@ -168,7 +168,18 @@ console.log(enterWorld(world));
 
 A `Cell` has integer `x` from 1 to 19 and integer `z` from 1 to 15. Validation checks each marker locally. Test the paths between them in play.
 
-The built-in IDs `pine`, `oak`, `rock` and `crate` require empty vertex arrays. Other models store a flat list of XYZ triples, three per nondegenerate triangle. X and Z run from −0.5 to 0.5 and Y from 0 to 1. Multiply each axis by its model dimension. The limits are 2,048 triangles per imported asset, 8,192 across the library and 32,768 across all placed copies.
+The built-in IDs `pine`, `oak`, `rock` and `crate` require empty vertex arrays. OBJ models store a flat list of XYZ triples, three per nondegenerate triangle. X and Z run from −0.5 to 0.5 and Y from 0 to 1. Multiply each axis by its model dimension. OBJ limits are 2,048 triangles per asset and 8,192 across the library. A glTF asset uses an empty vertex array plus `gltf`, the base64 encoding of a complete GLB or JSON glTF file. Allow 32,768 triangles across the glTF library. All placed copies together may use up to 32,768 imported triangles. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for format limits.
+
+Optional placement properties extend version 1. Existing levels default to static objects with unit scale and no rotation. Older editors may discard these properties. Use the new host for interactive exports.
+
+| Field | Meaning |
+| --- | --- |
+| `rotation`, `scale`, `group` | Y rotation in degrees (0, 90, 180 or 270), uniform multiplier 0.25–4, optional editor group ID (1–24 ASCII letters, digits, underscores or hyphens). |
+| `role`, `channel` | Omit role for static scenery or choose `switch`, `trigger`, `door`, `lift`, `objective` or `dynamic`. Signals use integer channels 1–8 (default 1). |
+| `shape`, `gravity`, `bounce` | Dynamic body footprint (`box` or `ball`), gravity 1–30 m/s² and restitution 0–1. Defaults are box, 10 and 0. |
+| `elevation` | Initial drop for a dynamic body or vertical travel for a lift, 0–5 m. Defaults are 0 and 2 respectively. |
+
+`compileLevel` returns transformed static boxes in placement order. Studio uses the placement metadata to replace these boxes with gameplay contacts at runtime. Its snapshots include player participation and per-object positions, vertical speeds and activation flags. Use matching Studio client and host versions.
 
 `importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles, ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
 

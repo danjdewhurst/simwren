@@ -1,7 +1,20 @@
+import { validateGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
 
 export type Cell = { x: number; z: number };
-export type Placement = Cell & { asset: string };
+const roles = ["dynamic", "switch", "trigger", "door", "lift", "objective"] as const;
+export type Placement = Cell & {
+  asset: string;
+  rotation?: number;
+  scale?: number;
+  group?: string;
+  role?: (typeof roles)[number];
+  channel?: number;
+  shape?: "box" | "ball";
+  gravity?: number;
+  bounce?: number;
+  elevation?: number;
+};
 /** Full collider dimensions in metres. Triangle positions are relative to the base centre. */
 export type Asset = {
   id: string;
@@ -10,6 +23,7 @@ export type Asset = {
   depth: number;
   height: number;
   vertices: number[];
+  gltf?: string;
 };
 export type Level = {
   version: 1;
@@ -61,7 +75,10 @@ function asset(value: unknown, path: string): Asset {
   if (typeof color !== "string" || !/^#[a-fA-F0-9]{6}$/.test(color))
     throw new TypeError(`Expected #rrggbb at ${path}.color`);
   const raw = list(data.vertices, `${path}.vertices`, 0, 9 * triangles);
-  if (builtins.has(id) !== (raw.length === 0) || raw.length % 9)
+  const gltf = data.gltf;
+  if (gltf !== undefined && (typeof gltf !== "string" || !gltf || builtins.has(id)))
+    throw new TypeError(`Invalid glTF at ${path}`);
+  if ((builtins.has(id) || gltf !== undefined) !== (raw.length === 0) || raw.length % 9)
     throw new RangeError(`Use complete triangles for custom models and no vertices for built-ins at ${path}`);
   const vertices = Array.from(raw, (n, i) =>
     i % 3 === 1
@@ -89,7 +106,39 @@ function asset(value: unknown, path: string): Asset {
     depth: bounded(data.depth, `${path}.depth`, 0.1, 8),
     height: bounded(data.height, `${path}.height`, 0.5, 8),
     vertices,
+    ...(gltf === undefined ? {} : { gltf }),
   };
+}
+
+function options(data: Record<string, unknown>, path: string) {
+  const result: Omit<Placement, "x" | "z" | "asset"> = {};
+  for (const [key, min, max] of [
+    ["rotation", 0, 270],
+    ["scale", 0.25, 4],
+    ["channel", 1, 8],
+    ["gravity", 1, 30],
+    ["bounce", 0, 1],
+    ["elevation", 0, 5],
+  ] as const) {
+    if (data[key] !== undefined) result[key] = bounded(data[key], path + "." + key, min, max);
+  }
+  if ((result.rotation ?? 0) % 90 || !Number.isInteger(result.channel ?? 1))
+    throw new RangeError(`Use quarter turns and integer channels at ${path}`);
+  if (data.group !== undefined) {
+    if (typeof data.group !== "string" || !/^[a-zA-Z0-9_-]{1,24}$/.test(data.group))
+      throw new TypeError("Group names need 1–24 letters, digits, underscores or hyphens.");
+    result.group = data.group;
+  }
+  if (data.role !== undefined) {
+    const role = roles.find(r => r === data.role);
+    if (!role) throw new TypeError(`Unknown role at ${path}`);
+    result.role = role;
+  }
+  if (data.shape !== undefined) {
+    if (data.shape !== "box" && data.shape !== "ball") throw new TypeError(`Unknown shape at ${path}`);
+    result.shape = data.shape;
+  }
+  return result;
 }
 
 function validate(input: unknown) {
@@ -107,10 +156,21 @@ function validate(input: unknown) {
     }),
   );
   const models = new Map<string, Asset>();
-  let uniqueTriangles = 0;
+  const counts = new Map<string, number>();
+  let uniqueTriangles = 0,
+    gltfTriangles = 0,
+    encoded = 0;
   const assets = Array.from(list(data.assets, "assets", 0, 16), (v, i) => {
     const model = asset(v, `assets[${i}]`);
     if (models.has(model.id)) throw new RangeError(`Duplicate asset ID at assets[${i}]`);
+    if (model.gltf) {
+      encoded += model.gltf.length;
+      if (encoded > 4194304) throw new RangeError("Use up to 4 MiB of encoded models");
+      const count = validateGLTF(model.gltf);
+      gltfTriangles += count;
+      if (gltfTriangles > 32768) throw new RangeError("Use up to 32768 glTF triangles");
+      counts.set(model.id, count);
+    }
     uniqueTriangles += model.vertices.length / 9;
     if (uniqueTriangles > 8192) throw new RangeError("Use at most 8192 imported triangles across all assets");
     models.set(model.id, model);
@@ -124,10 +184,15 @@ function validate(input: unknown) {
     const id = record(v, path).asset;
     const model = typeof id === "string" && models.get(id);
     if (!model) throw new RangeError(`Unknown asset at ${path}`);
-    placedTriangles += model.vertices.length / 9;
+    placedTriangles += counts.get(model.id) ?? model.vertices.length / 9;
     if (placedTriangles > 32768)
       throw new RangeError("Use at most 32768 imported triangles across all objects");
-    const { width, depth, height } = model;
+    const settings = options(record(v, path), path);
+    const scale = settings.scale ?? 1;
+    const rotated = (settings.rotation ?? 0) % 180 !== 0;
+    const width = (rotated ? model.depth : model.width) * scale;
+    const depth = (rotated ? model.width : model.depth) * scale;
+    const height = model.height * scale;
     if (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16)
       throw new RangeError(`Collider outside terrain at ${path}`);
     if (
@@ -137,7 +202,7 @@ function validate(input: unknown) {
     )
       throw new RangeError(`Overlapping colliders at ${path}`);
     placements.push({ x, z, width, depth, kind: model.id, top: (heights[z]?.[x] ?? 0) + height });
-    return { x, z, asset: model.id };
+    return { x, z, asset: model.id, ...settings };
   });
   const used = new Set<number>();
   function markers(key: "spawns" | "gems", min: number, max: number) {
@@ -163,6 +228,8 @@ function validate(input: unknown) {
       throw new RangeError(`Expected walkable terrain at gems[${i}]`);
   }
   const level: Level = { version: 1, name, heights, assets, objects, spawns, gems };
+  if (encoded && new TextEncoder().encode(JSON.stringify(level)).length > 4194304)
+    throw new RangeError("Level exceeds 4 MiB. Remove an unused asset.");
   return { level, world };
 }
 

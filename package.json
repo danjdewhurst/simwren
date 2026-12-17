@@ -305,6 +305,8 @@
     "dist/src/dynamics3d.d.ts",
     "dist/src/client/spatial3d.js",
     "dist/src/client/spatial3d.d.ts",
+    "dist/src/gltf.js",
+    "dist/src/gltf.d.ts",
     "dist/src/level3d.js",
     "dist/src/level3d.d.ts"
   ],

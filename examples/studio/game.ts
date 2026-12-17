@@ -1,9 +1,17 @@
 import type { Game } from "../../src/game.ts";
 import { compileLevel, type Level } from "../../src/level3d.ts";
-import { enterWorld, type Point, travel } from "../../src/world3d.ts";
+import { enterWorld, type Point } from "../../src/world3d.ts";
+
+import { type ObjectState, simulation } from "./simulation.ts";
 
 export type Move = { x: number; z: number };
-export type State = { players: Point[]; collected: boolean[]; won: boolean };
+export type State = {
+  players: Point[];
+  joined: boolean[];
+  objects: ObjectState[];
+  collected: boolean[];
+  won: boolean;
+};
 
 function axis(value: unknown) {
   return value === -1 || value === 0 || value === 1;
@@ -11,12 +19,19 @@ function axis(value: unknown) {
 
 export function createGame(level: Level): Game<State, Move> {
   const world = compileLevel(level);
+  const physics = simulation(world, level.objects);
   const gems = level.gems.map(({ x, z }) => ({ x, z }));
   return {
     slots: world.spawns.length,
-    tickMs: 50,
+    tickMs: physics.tickMs,
     initial() {
-      return { players: enterWorld(world), collected: gems.map(() => false), won: false };
+      return {
+        players: enterWorld(world),
+        joined: world.spawns.map(() => false),
+        objects: physics.initial(),
+        collected: gems.map(() => false),
+        won: false,
+      };
     },
     accepts(value): value is Move {
       return (
@@ -31,16 +46,23 @@ export function createGame(level: Level): Game<State, Move> {
       );
     },
     step(state, inputs) {
-      const players = state.players.map((player, slot) => {
-        const move = inputs[slot];
-        if (state.won || !move) return { ...player };
-        const scale = move.x && move.z ? 0.25 * Math.SQRT1_2 : 0.25;
-        return travel(world, player, scale * move.x, scale * move.z);
-      });
-      const collected = gems.map(
-        (gem, i) => state.collected[i] || players.some(p => Math.hypot(gem.x - p.x, gem.z - p.z) <= 0.55),
+      const next = {
+        players: state.players.map(p => ({ ...p })),
+        objects: state.objects.map(p => ({ ...p })),
+        joined: [...state.joined],
+        collected: [...state.collected],
+        won: state.won,
+      };
+      if (state.won) return next;
+      next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
+      const complete = physics.advance(next, inputs);
+      next.collected = gems.map(
+        (gem, i) =>
+          state.collected[i] ||
+          next.players.some((p, slot) => next.joined[slot] && Math.hypot(gem.x - p.x, gem.z - p.z) <= 0.55),
       );
-      return { players, collected, won: collected.every(Boolean) };
+      next.won = complete && next.collected.every(Boolean);
+      return next;
     },
   };
 }

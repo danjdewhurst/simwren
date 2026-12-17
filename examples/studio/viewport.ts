@@ -1,10 +1,13 @@
 import * as T from "three";
-import type { Asset, Cell, Level } from "../../src/level3d.ts";
+import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
 
-type Frame = { players: { x: number; y: number; z: number }[]; collected: boolean[] };
+import type { State } from "./game.ts";
+import { createModel } from "./gltf.ts";
+
 const home = Math.PI / 8;
 const elevation = 0.73;
 const box = new T.BoxGeometry();
+const ball = new T.SphereGeometry(0.5, 16, 12);
 const crown = new T.ConeGeometry(0.5, 1, 8);
 const stone = new T.DodecahedronGeometry(0.51);
 const pole = new T.CylinderGeometry(0.5, 0.5, 1, 10);
@@ -82,6 +85,79 @@ function prop(asset: Asset, seed: number) {
     part(model, box, color, 0, 0.972, 0, 0.125, 0.05, 1.12).rotation.y = 0.785;
   }
   return model;
+}
+
+const channels = [0x14cee5, 0xff7335, 0xb088ff, 0xff5e97, 0x49e577, 0xffcc20, 0x5084ff, 0xf2ede5];
+
+function channelTag(label: string, color: number) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 88;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("Studio needs Canvas 2D for channel labels");
+  ctx.beginPath();
+  ctx.roundRect(3, 3, 122, 82, 28);
+  ctx.fillStyle = new T.Color(color).getStyle();
+  ctx.fill();
+  ctx.lineWidth = 6;
+  ctx.strokeStyle = ctx.fillStyle = "#1d253c";
+  ctx.stroke();
+  ctx.font = "bold 62px sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText(label, 64, 66);
+  const map = new T.CanvasTexture(canvas);
+  map.colorSpace = T.SRGBColorSpace;
+  const sprite = new T.Sprite(new T.SpriteMaterial({ map }));
+  sprite.scale.set(1.04, 0.715, 1);
+  return sprite;
+}
+
+function instance(object: Placement, asset: Asset, models: ReturnType<typeof createModel>[]) {
+  const group = new T.Group();
+  const { role, channel = 1 } = object;
+  const { width, height, depth } = asset;
+  const color = channels[channel - 1] ?? 0xffffff;
+  const plate = role === "switch" || role === "trigger" || role === "lift";
+  const sphere = role === "dynamic" && object.shape === "ball";
+  const size = Math.min(width, depth);
+  group.rotation.y = T.MathUtils.degToRad(object.rotation ?? 0);
+  group.scale.setScalar(object.scale ?? 1);
+  if (plate) {
+    part(group, box, 0x344461, 0, -0.05, 0, width, 0.18, depth);
+  } else if (sphere) {
+    part(group, ball, asset.color, 0, size / 2, 0, size, size, size);
+  } else if (asset.gltf) {
+    const model = createModel(asset);
+    models.push(model);
+    group.add(model.group);
+  } else {
+    group.add(prop(asset, object.x * 0.67 + object.z * 0.19));
+  }
+  if (role === "dynamic") {
+    const band = sphere ? size : Math.hypot(width, depth);
+    part(group, ring, 0xffeeb0, 0, sphere ? size / 2 : 0.09, 0, band, band, band).rotation.x = Math.PI / 2;
+  } else if (role === "objective") {
+    part(group, diamond, 0xffc500, 0, height + 0.48, 0, 0.58, 0.86, 0.58).material.emissive.set(0x976a00);
+  }
+  const lamp = plate
+    ? part(group, role === "trigger" ? pole : box, color, 0, 0.06, 0, width * 0.86, 0.07, depth * 0.86)
+    : undefined;
+  if (plate || role === "door") {
+    const tag = channelTag(role.charAt(0).toUpperCase() + channel, color);
+    tag.position.y = (plate ? 0.15 : height) + 0.5 / (object.scale ?? 1);
+    tag.scale.divideScalar(object.scale ?? 1);
+    group.add(tag);
+  }
+  function update(point: State["objects"][number] | undefined, ground: number) {
+    group.visible = !(point?.active && (role === "door" || role === "objective"));
+    const y = ground + (role === "dynamic" ? (object.elevation ?? 0) : 0);
+    group.position.set(point?.x ?? object.x, point?.y ?? y, point?.z ?? object.z);
+    if (lamp) {
+      lamp.material.emissive.set(point?.active ? 0x35ed68 : 0x000000);
+      lamp.position.y = point?.pressed ? 0.025 : 0.06;
+    }
+  }
+  return { group, update };
 }
 
 function explorer(color: number) {
@@ -235,7 +311,11 @@ function sea(scene: T.Scene) {
   scene.add(ripples);
 }
 
-export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) => void) {
+export function createViewport(
+  canvas: HTMLCanvasElement,
+  onPick: (cell: Cell) => void,
+  onDrag?: (from: Cell, to: Cell) => boolean,
+) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   renderer.shadowMap.enabled = true;
@@ -256,10 +336,22 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
   const selection = marker(0x005cff),
     hover = marker(0xffffff);
   const map = new T.Group();
+  const peers = new T.Group();
+  const models: ReturnType<typeof createModel>[] = [];
+  let instances: ReturnType<typeof instance>[] = [];
+  let animation = 0;
+  let previous = 0;
+  function animate(now: number) {
+    const delta = Math.min(0.1, (now - previous) / 1000);
+    previous = now;
+    for (const model of models) model.update(delta);
+    render();
+    animation = requestAnimationFrame(animate);
+  }
   const colors = [0x276aff, 0xff5436];
   const players = colors.map(explorer);
   const flags = colors.map(flag);
-  scene.add(map, selection, hover, ...players, ...flags);
+  scene.add(map, peers, selection, hover, ...players, ...flags);
   let surface: ReturnType<typeof terrain>;
   let gems: T.Group[] = [];
   let angle = home,
@@ -298,11 +390,15 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
     group.visible = !!cell;
     if (cell) group.position.set(cell.x, level.heights[cell.z]?.[cell.x] ?? 0, cell.z);
   }
-  function play(state?: Frame) {
+  function play(state?: State) {
     editing = !state;
     surface.grid.visible = editing && visibleGrid;
     hover.visible = false;
     place(selection, editing ? selected : undefined);
+    peers.visible = editing;
+    level.objects.forEach((object, i) => {
+      instances[i]?.update(state?.objects[i], level.heights[object.z]?.[object.x] ?? 0);
+    });
     flags.forEach((flag, i) => {
       flag.visible = editing && !!level.spawns[i];
     });
@@ -319,12 +415,25 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
   function show(next: Level, cell?: Cell) {
     level = next;
     selected = cell;
-    map.traverse(node => {
+    cancelAnimationFrame(animation);
+    for (const model of models) {
+      model.group.removeFromParent();
+      model.dispose();
+    }
+    models.length = 0;
+    function dispose(node: T.Object3D) {
+      if (node instanceof T.Sprite) {
+        node.material.map?.dispose();
+        node.material.dispose();
+      }
       if (node instanceof T.Mesh || node instanceof T.LineSegments) {
         node.material.dispose();
-        if (![box, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
+        if (![box, ball, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
       }
-    });
+    }
+    peers.traverse(dispose);
+    peers.clear();
+    map.traverse(dispose);
     map.clear();
     surface = terrain(level);
     map.add(surface.land, surface.grid);
@@ -334,9 +443,22 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
       map.add(model);
       return model;
     }
-    for (const object of level.objects) {
+    const group = level.objects.find(o => o.x === cell?.x && o.z === cell.z)?.group;
+    instances = level.objects.map(object => {
       const asset = level.assets.find(a => a.id === object.asset);
-      if (asset) add(prop(asset, object.x * 0.67 + object.z * 0.19), object);
+      if (!asset) throw new Error(`Missing asset ${object.asset}`);
+      const item = instance(object, asset, models);
+      add(item.group, object);
+      if (group && object.group === group && (object.x !== cell?.x || object.z !== cell.z)) {
+        const peer = marker(0x62edff);
+        place(peer, object);
+        peers.add(peer);
+      }
+      return item;
+    });
+    if (models.length) {
+      previous = performance.now();
+      animation = requestAnimationFrame(animate);
     }
     gems = level.gems.map(g => add(crystal(), g));
     flags.forEach((flag, i) => {
@@ -358,8 +480,12 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
     );
     const hit = ray.intersectObjects([map, ...flags]).find(hit => hit.object !== surface.grid);
     if (!hit) return;
-    const cell = hit.object.parent?.userData.cell;
-    if (cell) return { x: cell.x, z: cell.z };
+    // Imported scenes may nest meshes under several transform nodes.
+    for (let node = hit.object.parent; node; node = node.parent) {
+      if (node.parent !== map && node.parent !== scene) continue;
+      const cell = node.userData.cell;
+      if (cell) return { x: cell.x, z: cell.z };
+    }
     const x = Math.round(hit.point.x),
       z = Math.round(hit.point.z);
     if (x >= 0 && x <= 20 && z >= 0 && z <= 16) return { x, z };
@@ -375,7 +501,37 @@ export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) =
     hover.visible = false;
     render();
   });
+  let drag: { from: Cell; start: PointerEvent } | undefined;
+  let suppressClick = false;
+  canvas.addEventListener("pointerdown", event => {
+    if (!onDrag || event.button !== 0 || !event.isPrimary) return;
+    suppressClick = false;
+    const from = pick(event);
+    if (
+      !from ||
+      ![...level.objects, ...level.gems, ...level.spawns].some(p => p.x === from.x && p.z === from.z)
+    )
+      return;
+    drag = { from, start: event };
+    canvas.setPointerCapture(event.pointerId);
+  });
+  canvas.addEventListener("lostpointercapture", event => {
+    if (drag?.start.pointerId === event.pointerId) drag = undefined;
+  });
+  canvas.addEventListener("pointerup", event => {
+    if (!drag || drag.start.pointerId !== event.pointerId) return;
+    const { from, start } = drag;
+    drag = undefined;
+    const to = pick(event);
+    if (!to || (to.x === from.x && to.z === from.z)) return;
+    if (Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) < 5) return;
+    suppressClick = onDrag?.(from, to) ?? false;
+  });
   canvas.addEventListener("click", event => {
+    if (suppressClick) {
+      suppressClick = false;
+      return;
+    }
     const cell = pick(event);
     if (cell) onPick(cell);
   });

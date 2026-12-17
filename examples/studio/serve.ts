@@ -39,12 +39,17 @@ export function createStudioHost(level: unknown = sample) {
     "/level.json": ["application/json", Buffer.from(JSON.stringify(validated))],
     "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
   };
-  for (const name of ["client", "game", "viewport", "sample"])
+  for (const name of ["client", "gltf", "game", "viewport", "sample", "simulation", "transform"])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
-  for (const name of ["level3d", "world3d", "client/connection"])
+  for (const name of ["level3d", "gltf", "world3d", "client/connection"])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];
   for (const name of ["three.module.js", "three.core.js"])
     files[`/${name}`] = ["text/javascript", fileURLToPath(new URL(name, three))];
+  for (const name of ["loaders/GLTFLoader", "utils/BufferGeometryUtils", "utils/SkeletonUtils"])
+    files[`/addons/${name}.js`] = [
+      "text/javascript",
+      fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
+    ];
   const host = createHost(createGame(validated), files);
   requireLocalHost(host.server);
   return host;
