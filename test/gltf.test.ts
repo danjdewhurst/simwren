@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
-import { validateGLTF } from "../src/gltf.ts";
+import { loaderJSON, validateGLTF } from "../src/gltf.ts";
 import { parseLevel } from "../src/level3d.ts";
 import { gltfFixture } from "./gltf-fixture.ts";
 
@@ -58,4 +58,40 @@ test("glTF rejects invalid sizes, references, unsupported features and cycles", 
   assert.throws(() => validateGLTF(bytes.subarray(0, bytes.length - 1).toString("base64")), /GLB/);
   assert.throws(() => validateGLTF("!invalid"), /base64/);
   assert.throws(() => validateGLTF("A".repeat(3 * 1024 * 1024)), /2 MiB/);
+});
+
+test("skins and clips require nodes in the rendered scene", () => {
+  const model = JSON.parse(gltfFixture(false).toString());
+  assert.throws(() => validateGLTF(encode({ ...model, animations: [], scenes: [{ nodes: [0] }] })), /joint/);
+  assert.throws(
+    () =>
+      validateGLTF(encode({ ...model, nodes: [{ mesh: 0 }, { children: [999] }], scenes: [{ nodes: [0] }] })),
+    /animation/,
+  );
+});
+
+test("the loader does not clone author extras", () => {
+  const model = JSON.parse(gltfFixture(false).toString());
+  model.meshes[0].extras = { note: "unused metadata" };
+  assert.equal(JSON.parse(loaderJSON(encode(model))).meshes[0].extras, undefined);
+});
+
+test("a viewport refresh reuses a pending glTF decode", async t => {
+  const { GLTFLoader } = await import("three/addons/loaders/GLTFLoader.js");
+  const { createModel } = await import("../examples/studio/gltf.ts");
+  let finish!: () => void;
+  const delayed = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const parse = t.mock.method(GLTFLoader.prototype, "parseAsync", async () => {
+    await delayed;
+    throw new Error("Mock decoder stopped");
+  });
+  const asset = withModel(gltfFixture(false).toString("base64")).assets[0];
+  assert(asset);
+  createModel(asset).dispose();
+  createModel(asset).dispose();
+  finish();
+  await delayed;
+  assert.equal(parse.mock.callCount(), 1);
 });

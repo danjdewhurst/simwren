@@ -36,7 +36,7 @@ To build a new puzzle, place a crate and choose **Pressure trigger** under **Beh
 | Objective | Touch it once as a team. Visit all objectives and collect every gem to win. |
 | Dynamic body | Push a box or ball. Set its initial drop height, gravity and bounce. A bounce of 0 stops at impact. A value of 1 preserves impact speed. |
 
-The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. The physics model uses horizontal pushes with no inertia, stacking or chain reactions. A body blocks its footprint even during a fall. Lifts cannot transport bodies. Keep routes clear and test the result in play.
+The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. The physics model uses horizontal pushes with no inertia, stacking or chain reactions. A body blocks its footprint even during a fall. Lifts cannot transport bodies. Hosted matches reserve both player positions against pushes, including before the first command. Solo Playtest reserves only your position. Keep routes clear and test the result in play.
 
 ## Import animated models
 

@@ -127,6 +127,15 @@ try {
   await page.locator("#elevation").fill("2");
   await page.locator("#saveObject").click();
   await page.locator("#rotate").click();
+  // Replacing the draft during a drag must not move the item restored by undo.
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.down();
+  await page.keyboard.press("Control+z");
+  await page.mouse.move(bounds.x + bounds.width / 2 - 72, bounds.y + bounds.height / 2 + 40);
+  await page.mouse.up();
+  assert(await page.locator("#redo").isEnabled());
+  await page.locator("#redo").click();
+  await page.locator("#logic button").filter({ hasText: "body" }).click();
   await page.locator("#duplicate").click();
   await click(-46, 17);
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
@@ -183,15 +192,28 @@ try {
       try {
         for (let i = 0; i < 120 && !model.group.getObjectByName("Joint"); i++)
           await new Promise(resolve => requestAnimationFrame(resolve));
+        model.update(0);
+        const start = model.group.getObjectByProperty("isSkinnedMesh", true).boundingSphere.center.y;
         model.update(0.5);
         const mesh = model.group.getObjectByProperty("isSkinnedMesh", true);
-        return [model.group.getObjectByName("Joint").position.y, mesh.material.map.image.width];
+        return [
+          model.group.getObjectByName("Joint").position.y,
+          mesh.material.map.image.width,
+          mesh.boundingSphere.center.y - start,
+        ];
       } finally {
         model.dispose();
       }
     }, saved.assets.at(-1));
-    assert.deepEqual(result, [0.25, 1]);
+    assert.deepEqual(result, [0.25, 1, 0.25]);
   }
+  const interactive = await exportLevel(page);
+  await page.locator("#new").click();
+  await page
+    .locator("#json")
+    .setInputFiles({ name: "interactive.json", mimeType: "application/json", buffer: interactive.bytes });
+  await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+  assert.deepEqual((await exportLevel(page)).level, interactive.level);
   await page.locator("#reset").click();
   await page.locator("#notice").filter({ hasText: "Hosted level restored" }).waitFor();
   const invalid = Buffer.from(bytes);
@@ -220,7 +242,11 @@ try {
   // Replace the host on the same port without reloading the editor or losing the draft.
   server.closeAllConnections();
   await new Promise<void>(resolve => server.close(() => resolve()));
-  const replacement = createStudioHost({ ...level, name: "Hosted", gems: level.gems.slice(0, 2) });
+  const replacement = createStudioHost({
+    ...interactive.level,
+    name: "Hosted",
+    gems: level.gems.slice(0, 2),
+  });
   replacement.server.listen(address.port, "127.0.0.1");
   await once(replacement.server, "listening");
   try {
@@ -237,9 +263,22 @@ try {
     await page.locator("#join").click();
     await score.filter({ hasText: "P1 · 0 / 2 gems" }).waitFor();
     assert.equal(await page.locator("body").getAttribute("data-first-score"), "P1 · 0 / 2 gems");
+    const joined = new Promise<void>(resolve =>
+      second.once("websocket", socket =>
+        socket.on("framereceived", ({ payload }) => {
+          if (JSON.parse(payload.toString()).state.joined[1]) resolve();
+        }),
+      ),
+    );
     await second.locator("#join").click();
     const other = second.locator("#score");
     await other.filter({ hasText: "P2 · 0 / 2 gems" }).waitFor();
+    await Promise.race([
+      joined,
+      second.waitForTimeout(10000).then(() => {
+        throw new Error("Idle slot did not join");
+      }),
+    ]);
     await page.bringToFront();
     await page.keyboard.down("ArrowUp");
     await other.filter({ hasText: "P2 · 1 / 2 gems" }).waitFor();

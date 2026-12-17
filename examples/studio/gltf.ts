@@ -1,7 +1,7 @@
 import * as T from "three";
 import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { decodeGLTF, validateGLTF } from "../../src/gltf.ts";
+import { loaderJSON, validateGLTF } from "../../src/gltf.ts";
 import type { Asset } from "../../src/level3d.ts";
 
 function release(model: GLTF) {
@@ -34,7 +34,7 @@ async function load(data: string) {
   manager.onError = () => {
     failed = true;
   };
-  const model = await new GLTFLoader(manager).parseAsync(decodeGLTF(data).buffer, "");
+  const model = await new GLTFLoader(manager).parseAsync(loaderJSON(data), "");
   try {
     if (failed) throw new Error("Check the embedded glTF textures.");
     const scene = model.scene;
@@ -86,11 +86,15 @@ export function createModel(asset: Asset) {
   resources.set(data, shared);
   const group = new T.Group();
   let disposed = false;
+  const skins: T.SkinnedMesh[] = [];
   let mixer: T.AnimationMixer | undefined;
   shared.ready
     .then(({ model, size, base }) => {
       if (disposed) return;
       const scene = clone(model.scene);
+      scene.traverse(node => {
+        if (node instanceof T.SkinnedMesh) skins.push(node);
+      });
       const offset = new T.Group();
       offset.position.copy(base).negate();
       offset.add(scene);
@@ -116,7 +120,13 @@ export function createModel(asset: Asset) {
   return {
     group,
     update(seconds: number) {
-      mixer?.update(seconds);
+      if (!mixer) return;
+      mixer.update(seconds);
+      group.updateWorldMatrix(true, true);
+      for (const mesh of skins) {
+        mesh.computeBoundingSphere();
+        if (mesh.boundingBox) mesh.computeBoundingBox();
+      }
     },
     dispose() {
       if (disposed) return;
@@ -131,13 +141,14 @@ export function createModel(asset: Asset) {
         }
       });
       group.clear();
-      if (!--shared.users) {
+      shared.users--;
+      // A viewport refresh replaces its instances in the same turn. Share pending loads too.
+      const retire = (loaded?: Awaited<typeof shared.ready>) => {
+        if (shared.users || resources.get(data) !== shared) return;
         resources.delete(data);
-        shared.ready.then(
-          ({ model }) => release(model),
-          () => {},
-        );
-      }
+        if (loaded) release(loaded.model);
+      };
+      if (!shared.users) void shared.ready.then(retire, () => retire());
     },
   };
 }

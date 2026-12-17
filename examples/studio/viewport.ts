@@ -413,6 +413,10 @@ export function createViewport(
     render();
   }
   function show(next: Level, cell?: Cell) {
+    if (drag) {
+      drag = undefined;
+      suppressClick = true;
+    }
     level = next;
     selected = cell;
     cancelAnimationFrame(animation);

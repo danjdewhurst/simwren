@@ -190,9 +190,11 @@ function validate(input: unknown) {
     const settings = options(record(v, path), path);
     const scale = settings.scale ?? 1;
     const rotated = (settings.rotation ?? 0) % 180 !== 0;
-    const width = (rotated ? model.depth : model.width) * scale;
-    const depth = (rotated ? model.width : model.depth) * scale;
-    const height = model.height * scale;
+    const sphere = settings.role === "dynamic" && settings.shape === "ball";
+    const diameter = Math.min(model.width, model.depth) * scale;
+    const width = sphere ? diameter : (rotated ? model.depth : model.width) * scale;
+    const depth = sphere ? diameter : (rotated ? model.width : model.depth) * scale;
+    const height = sphere ? diameter : model.height * scale;
     if (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16)
       throw new RangeError(`Collider outside terrain at ${path}`);
     if (
