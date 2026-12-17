@@ -32,3 +32,19 @@ Wildwood uses one local room. The npm package contains the SDK modules. Use a ch
 Run `node examples/wildwood/make-fox.mjs` from the checkout root after `npm ci`. The [generator](make-fox.mjs) builds the mesh, skeleton and four clips and overwrites [fox.glb](fox.glb). Restart the example to serve the new file.
 
 Run `node --test test/model3d.test.ts` to check the animated vertices. Run `npm run test:wildwood` for the [two-client browser check](../../docs/testing.md#wildwood).
+
+## Latency
+
+[The display](prediction.ts) uses two instances of [the SDK predictor](../../docs/prediction.md). The local instance replays commands from the last confirmed pose with the same movement rules as the server. It uses the command sequence and server acknowledgement to discard handled inputs. It stops at six ticks (240 ms) beyond the latest snapshot. Commands still leave once per snapshot, so a network stall can delay a new press.
+
+The other fox follows a short buffer of confirmed poses. It can appear a few ticks behind. Distances over two metres snap at the next pose to avoid a flight across the map on respawn. The server alone awards gems and wins. A win, restart, roster change or disconnect clears prediction history.
+
+Run `npm run --silent latency:wildwood` for JSON. The [benchmark](latency.ts) simulates 20 short walks on flat ground at 60 display frames per second. Each direction has the listed delay. The jitter profile uses repeatable delays and preserves packet order. Response measures the time from a press to the first visible movement. A position change at snapshot receipt counts as a jump. For the baseline this includes ordinary movement. For prediction it measures the immediate correction before the next input.
+
+| One-way delay | 95th percentile response, baseline → prediction | Position jumps | Largest jump |
+| --- | --- | --- | --- |
+| 5 ms | 92 → 42 ms | 160 → 0 | 0.16 → 0 m |
+| 85 ms | 242 → 42 ms | 160 → 9 | 0.16 → 0.16 m |
+| 85 ± 35 ms | 299 → 60 ms | 108 → 58 | 0.16 → 0.2066 m |
+
+Each profile ended at the server position. Jitter produced fewer jumps but a larger worst correction. The simulation excludes GPU time and packet loss.

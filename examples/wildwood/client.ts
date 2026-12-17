@@ -2,6 +2,7 @@ import { connect } from "../../src/client/connection.ts";
 import { bindControls } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { gems, type Move, type State } from "./game.ts";
+import { createDisplay } from "./prediction.ts";
 import { createScene } from "./scene.ts";
 
 function required<T>(node: T | null) {
@@ -95,9 +96,10 @@ async function start() {
       };
     }),
   );
+  const display = createDisplay();
   let snapshot: Snapshot<State> | undefined;
   function frame() {
-    if (snapshot) draw(snapshot.state, snapshot.slot, snapshot.connected);
+    if (snapshot) draw(display.view(performance.now()) ?? snapshot.state, snapshot.slot, snapshot.connected);
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
@@ -105,6 +107,8 @@ async function start() {
   let jumpSeq = 0;
   const room = connect<State, Move>(
     next => {
+      const now = performance.now();
+      display.receive(next, now);
       snapshot = next;
       const { state, connected, ack, tick } = next;
       const count = state.collected.filter(Boolean).length;
@@ -133,15 +137,18 @@ async function start() {
       const scale = 100 / Math.max(1, Math.hypot(x, z));
       const c = Math.cos(follow.yaw),
         s = Math.sin(follow.yaw);
-      const sent = room.send({
+      const command = {
         x: Math.round((x * c + z * s) * scale),
         z: Math.round((z * c - x * s) * scale),
         jump: press || jumpSeq > 0 ? jumpId : 0,
         sprint: active.has("sprint"),
-      });
+      };
+      const sent = room.send(command);
+      display.input(sent, command, now);
       if (sent && press) jumpSeq = sent;
     },
     reason => {
+      display.reset();
       clear();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";

@@ -54,7 +54,8 @@
     "start:yard": "npm run build && node dist/examples/lantern-yard/serve.js",
     "test:yard": "npm run build && node test/yard-browser.ts",
     "start:wildwood": "npm run build && node dist/examples/wildwood/serve.js",
-    "test:wildwood": "npm run build && node test/wildwood-browser.ts"
+    "test:wildwood": "npm run build && node test/wildwood-browser.ts",
+    "latency:wildwood": "node examples/wildwood/latency.ts"
   },
   "dependencies": {
     "@types/node": ">=24",
