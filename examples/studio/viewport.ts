@@ -1,0 +1,406 @@
+import * as T from "three";
+import type { Asset, Cell, Level } from "../../src/level3d.ts";
+
+type Frame = { players: { x: number; y: number; z: number }[]; collected: boolean[] };
+const home = Math.PI / 8;
+const elevation = 0.73;
+const box = new T.BoxGeometry();
+const crown = new T.ConeGeometry(0.5, 1, 8);
+const stone = new T.DodecahedronGeometry(0.51);
+const pole = new T.CylinderGeometry(0.5, 0.5, 1, 10);
+const diamond = new T.OctahedronGeometry(0.5);
+const ring = new T.TorusGeometry(0.48, 0.047, 6, 32);
+
+function part(
+  parent: T.Group,
+  geometry: T.BufferGeometry,
+  color: T.ColorRepresentation,
+  x: number,
+  y: number,
+  z: number,
+  w: number,
+  h: number,
+  d: number,
+) {
+  const mesh = new T.Mesh(
+    geometry,
+    new T.MeshStandardMaterial({ color, flatShading: true, side: T.DoubleSide }),
+  );
+  mesh.position.set(x, y, z);
+  mesh.scale.set(w, h, d);
+  mesh.castShadow = mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function prop(asset: Asset, seed: number) {
+  const model = new T.Group();
+  const color = new T.Color(asset.color);
+  model.scale.set(asset.width, asset.height, asset.depth);
+  // Tree colliders cover trunks. Leaves overhang nearby cells.
+  if (asset.id === "pine" || asset.id === "oak") model.scale.multiply(new T.Vector3(2.55, 1, 2.55));
+  if (asset.vertices.length) {
+    const shape = new T.BufferGeometry();
+    shape.setAttribute("position", new T.Float32BufferAttribute(asset.vertices, 3));
+    shape.computeVertexNormals();
+    part(model, shape, color, 0, 0, 0, 1, 1, 1);
+  } else if (asset.id === "pine") {
+    part(model, pole, 0x855139, 0, 0.18, 0, 0.19, 0.36, 0.19);
+    for (let i = 0; i < 3; i++) {
+      const width = 1 - i * 0.19;
+      part(
+        model,
+        crown,
+        color.clone().multiplyScalar(0.65 + i * 0.34),
+        0,
+        0.4 + i * 0.19,
+        0,
+        width,
+        0.44,
+        width,
+      ).rotation.y = seed + i * 0.4;
+    }
+  } else if (asset.id === "oak") {
+    part(model, pole, 0x825639, 0, 0.24, 0, 0.16, 0.48, 0.16);
+    part(model, stone, color, 0, 0.72, 0, 0.82, 0.58, 0.85).rotation.y = seed;
+    part(model, stone, color.clone().multiplyScalar(0.8), -0.22, 0.55, 0.08, 0.57, 0.45, 0.62);
+    part(model, stone, color.clone().multiplyScalar(1.18), 0.22, 0.6, -0.08, 0.56, 0.5, 0.68);
+  } else if (asset.id === "rock") {
+    part(model, stone, color, -0.06, 0.4, 0, 0.86, 1.19, 0.96).rotation.y = seed;
+    part(model, stone, color.clone().multiplyScalar(0.75), 0.3, 0.18, 0.22, 0.46, 0.52, 0.51);
+  } else {
+    part(model, box, color.clone().multiplyScalar(0.6), 0, 0.5, 0, 0.94, 0.94, 0.94);
+    for (const side of [-1, 1]) {
+      for (const end of [-1, 1]) {
+        part(model, box, color, side * 0.43, 0.5, end * 0.43, 0.14, 1, 0.14);
+        part(model, box, color, 0, 0.5 + side * 0.43, end * 0.43, 1, 0.14, 0.14);
+        part(model, box, color, end * 0.43, 0.5 + side * 0.43, 0, 0.14, 0.14, 1);
+      }
+      part(model, box, color, 0, 0.5, side * 0.472, 0.125, 1.12, 0.05).rotation.z = 0.785;
+      part(model, box, color, side * 0.472, 0.5, 0, 0.05, 1.12, 0.125).rotation.x = 0.785;
+    }
+    part(model, box, color, 0, 0.972, 0, 0.125, 0.05, 1.12).rotation.y = 0.785;
+  }
+  return model;
+}
+
+function explorer(color: number) {
+  const model = new T.Group();
+  part(model, box, color, 0, 0.48, 0, 0.55, 0.52, 0.4);
+  part(model, box, 0xffcc95, 0, 0.92, 0, 0.59, 0.53, 0.51);
+  part(model, pole, color, 0, 1.2, 0, 0.79, 0.15, 0.79);
+  part(model, pole, color, 0, 1.32, 0, 0.58, 0.19, 0.58);
+  part(model, box, 0x945739, 0, 0.55, -0.26, 0.46, 0.43, 0.22);
+  for (const side of [-1, 1]) {
+    part(model, box, 0x393043, side * 0.16, 0.14, 0.04, 0.21, 0.28, 0.31);
+    part(model, box, 0xffcc95, side * 0.33, 0.49, 0, 0.14, 0.33, 0.2);
+    part(model, box, 0x301c23, side * 0.135, 0.93, 0.26, 0.064, 0.098, 0.025);
+  }
+  return model;
+}
+
+function flag(color: number) {
+  const model = new T.Group();
+  part(model, ring, color, 0, 0.065, 0, 1, 1, 1).rotation.x = Math.PI / 2;
+  part(model, pole, 0xfef3d9, 0, 0.8, 0, 0.095, 1.6, 0.095);
+  part(model, stone, 0xffcc55, 0, 1.63, 0, 0.21, 0.21, 0.21);
+  part(model, box, color, 0.41, 1.2, 0, 0.79, 0.55, 0.08);
+  part(model, box, 0xffffff, 0.4, 1.2, 0.046, 0.2, 0.2, 0.015).rotation.z = Math.PI / 4;
+  return model;
+}
+
+function crystal() {
+  const gem = new T.Group();
+  const jewel = part(gem, diamond, 0xffc500, 0, 0.78, 0, 0.78, 1.21, 0.78);
+  jewel.material.emissive.set(0x976a00);
+  jewel.rotation.y = 0.55;
+  part(gem, diamond, 0xfff6b4, 0.29, 1.16, 0.12, 0.16, 0.39, 0.16);
+  return gem;
+}
+
+function terrain(level: Level) {
+  const positions: number[] = [],
+    colors: number[] = [],
+    lines: number[] = [];
+  function quad(a: number[], b: number[], c: number[], d: number[], color: number, tone: number) {
+    positions.push(...a, ...c, ...b, ...b, ...c, ...d);
+    const rgb = new T.Color(color).multiplyScalar(tone);
+    for (let i = 0; i < 6; i++) colors.push(rgb.r, rgb.g, rgb.b);
+  }
+  function point(x: number, z: number) {
+    return [x, level.heights[z]?.[x] ?? 0, z];
+  }
+  function meadow(x: number, y: number, z: number, flowers: boolean) {
+    for (const sign of [-1, 1]) {
+      const u = x + sign * 0.063;
+      const tip = [u + sign * 0.095, y + 0.2 + sign * 0.045, z];
+      quad([u - 0.06, y - 0.04, z], [u + 0.06, y - 0.04, z], tip, tip, 0x529636, 0.97);
+      if (flowers) {
+        const top = y + 0.23 + sign * 0.045;
+        const center = u + sign * 0.095;
+        quad(
+          [center - 0.086, top, z - 0.08],
+          [center + 0.086, top, z - 0.08],
+          [center - 0.086, top, z + 0.08],
+          [center + 0.086, top, z + 0.08],
+          0xfff7e6,
+          1.1,
+        );
+      }
+    }
+  }
+  function coast(x: number, z: number, u: number, v: number) {
+    const first = point(x, z),
+      last = point(u, v);
+    const seed = ((x * 157 + z * 47) % 37) / 37;
+    const band = -0.52 - seed * 0.33;
+    const a = [x, (first[1] ?? 0) - 0.23, z],
+      b = [u, (last[1] ?? 0) - 0.23, v];
+    quad(first, last, a, b, 0x699c46, 0.9 + 0.15 * seed);
+    quad(a, b, [x, band, z], [u, band, v], 0xc28554, 0.89 + 0.22 * seed);
+    quad([x, band, z], [u, band, v], [x, -1.35, z], [u, -1.35, v], 0x855243, 0.86 + 0.26 * seed);
+  }
+  // Match the diagonal of each triangle pair in world3d.
+  for (let z = 0; z <= 16; z++) {
+    for (let x = 0; x <= 20; x++) {
+      const a = point(x, z),
+        b = point(x + 1, z),
+        c = point(x, z + 1);
+      if (x < 20 && z < 16) {
+        const seed = ((x * 157 + z * 47 + x * z * 23) % 37) / 37;
+        quad(a, b, c, point(x + 1, z + 1), 0x91c96a, 0.95 + 0.09 * seed);
+        if (seed < 0.22) {
+          const y = (a[1] ?? 0) * 0.3 + (b[1] ?? 0) * 0.35 + (c[1] ?? 0) * 0.35;
+          meadow(x + 0.35, y, z + 0.35, seed < 0.065);
+        }
+      }
+      if (x < 20) lines.push(...a, ...b);
+      if (z < 16) lines.push(...a, ...c);
+      if ((x === 0 || x === 20) && z < 16) coast(x, z, x, z + 1);
+      if ((z === 0 || z === 16) && x < 20) coast(x, z, x + 1, z);
+    }
+  }
+  const surface = new T.BufferGeometry();
+  surface.setAttribute("position", new T.Float32BufferAttribute(positions, 3));
+  surface.setAttribute("color", new T.Float32BufferAttribute(colors, 3));
+  surface.computeVertexNormals();
+  const land = new T.Mesh(surface, new T.MeshStandardMaterial({ vertexColors: true, side: T.DoubleSide }));
+  land.receiveShadow = land.castShadow = true;
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute("position", new T.Float32BufferAttribute(lines, 3));
+  const grid = new T.LineSegments(
+    geometry,
+    new T.LineBasicMaterial({ color: 0x255d40, opacity: 0.23, transparent: true }),
+  );
+  grid.position.y = 0.015;
+  return { land, grid };
+}
+
+function marker(color: number) {
+  const group = new T.Group();
+  for (const sign of [-1, 1]) {
+    for (const turn of [false, true]) {
+      const line = new T.Mesh(box, new T.MeshBasicMaterial({ color, depthTest: false, transparent: true }));
+      line.scale.set(turn ? 0.075 : 1.07, 0.035, turn ? 1.07 : 0.075);
+      line.position.set(turn ? sign * 0.5 : 0, 0, turn ? 0 : sign * 0.5);
+      line.renderOrder = 3;
+      group.add(line);
+    }
+  }
+  group.visible = false;
+  return group;
+}
+
+function sea(scene: T.Scene) {
+  const shadow = new T.Mesh(
+    new T.PlaneGeometry(120, 120),
+    new T.ShadowMaterial({ color: 0x377e95, opacity: 0.29 }),
+  );
+  shadow.rotation.x = -Math.PI / 2;
+  shadow.position.y = -1.36;
+  shadow.receiveShadow = true;
+  scene.add(shadow);
+  const ripples = new T.InstancedMesh(
+    box,
+    new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.51 }),
+    190,
+  );
+  const matrix = new T.Matrix4();
+  for (let i = 0; i < ripples.count; i++) {
+    const x = ((i * 43) % 191) * 0.27 - 16,
+      z = ((i * i * 31) % 193) * 0.22 - 13;
+    matrix.makeScale(0.22 + (i % 6) * 0.12, 0.015, 0.093).setPosition(x, -1.34, z);
+    ripples.setMatrixAt(i, matrix);
+  }
+  scene.add(ripples);
+}
+
+export function createViewport(canvas: HTMLCanvasElement, onPick: (cell: Cell) => void) {
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFShadowMap;
+  canvas.style.background = "linear-gradient(#cbe9f1, #9ad9e4)";
+  const scene = new T.Scene();
+  sea(scene);
+  const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 100);
+  const sun = new T.DirectionalLight(0xfff2d5, 2.25);
+  sun.position.set(-2, 21, 15);
+  sun.target.position.set(10, 0, 8);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, { left: -15, right: 15, top: 15, bottom: -15, far: 50 });
+  sun.shadow.mapSize.set(1024, 1024);
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.0002;
+  scene.add(sun, sun.target, new T.HemisphereLight(0xf6fbff, 0xffdecb, 1.82));
+  const selection = marker(0x005cff),
+    hover = marker(0xffffff);
+  const map = new T.Group();
+  const colors = [0x276aff, 0xff5436];
+  const players = colors.map(explorer);
+  const flags = colors.map(flag);
+  scene.add(map, selection, hover, ...players, ...flags);
+  let surface: ReturnType<typeof terrain>;
+  let gems: T.Group[] = [];
+  let angle = home,
+    magnification = 1;
+  let editing = true,
+    visibleGrid = true;
+  let level: Level, selected: Cell | undefined;
+
+  function render() {
+    renderer.render(scene, camera);
+  }
+  function frame() {
+    const { clientWidth: w, clientHeight: h } = canvas;
+    if (!w || !h) return;
+    if (!renderer.getSize(new T.Vector2()).equals(new T.Vector2(w, h))) renderer.setSize(w, h, false);
+    const s = Math.sin(angle),
+      c = Math.cos(angle);
+    const width = 20 * Math.abs(c) + 16 * Math.abs(s);
+    const depth = 16 * Math.abs(c) + 20 * Math.abs(s);
+    const scale =
+      Math.max((width + 3) / w, (depth * Math.sin(elevation) + 4) / Math.max(h * 0.76, h - 112)) /
+      magnification;
+    hover.visible = false;
+    camera.left = (-w * scale) / 2;
+    camera.right = (w * scale) / 2;
+    camera.top = (h * scale) / 2;
+    camera.bottom = (-h * scale) / 2;
+    camera.position.set(10 + 35 * s, 0.45 + 35 * Math.tan(elevation), 8 + 35 * c);
+    camera.lookAt(10, 0.45, 8);
+    camera.updateProjectionMatrix();
+    for (const flag of flags) flag.rotation.y = angle;
+    for (const player of players) player.rotation.y = angle;
+    render();
+  }
+  function place(group: T.Group, cell?: Cell) {
+    group.visible = !!cell;
+    if (cell) group.position.set(cell.x, level.heights[cell.z]?.[cell.x] ?? 0, cell.z);
+  }
+  function play(state?: Frame) {
+    editing = !state;
+    surface.grid.visible = editing && visibleGrid;
+    hover.visible = false;
+    place(selection, editing ? selected : undefined);
+    flags.forEach((flag, i) => {
+      flag.visible = editing && !!level.spawns[i];
+    });
+    players.forEach((player, i) => {
+      const point = state?.players[i];
+      player.visible = !!point;
+      if (point) player.position.set(point.x, point.y, point.z);
+    });
+    gems.forEach((gem, i) => {
+      gem.visible = !state?.collected[i];
+    });
+    render();
+  }
+  function show(next: Level, cell?: Cell) {
+    level = next;
+    selected = cell;
+    map.traverse(node => {
+      if (node instanceof T.Mesh || node instanceof T.LineSegments) {
+        node.material.dispose();
+        if (![box, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
+      }
+    });
+    map.clear();
+    surface = terrain(level);
+    map.add(surface.land, surface.grid);
+    function add(model: T.Group, cell: Cell) {
+      place(model, cell);
+      model.userData.cell = cell;
+      map.add(model);
+      return model;
+    }
+    for (const object of level.objects) {
+      const asset = level.assets.find(a => a.id === object.asset);
+      if (asset) add(prop(asset, object.x * 0.67 + object.z * 0.19), object);
+    }
+    gems = level.gems.map(g => add(crystal(), g));
+    flags.forEach((flag, i) => {
+      place(flag, level.spawns[i]);
+      flag.userData.cell = level.spawns[i];
+    });
+    play();
+  }
+  const ray = new T.Raycaster();
+  function pick(event: MouseEvent): Cell | undefined {
+    if (!editing || !level) return;
+    const bounds = canvas.getBoundingClientRect();
+    ray.setFromCamera(
+      new T.Vector2(
+        (2 * (event.clientX - bounds.left)) / bounds.width - 1,
+        1 - (2 * (event.clientY - bounds.top)) / bounds.height,
+      ),
+      camera,
+    );
+    const hit = ray.intersectObjects([map, ...flags]).find(hit => hit.object !== surface.grid);
+    if (!hit) return;
+    const cell = hit.object.parent?.userData.cell;
+    if (cell) return { x: cell.x, z: cell.z };
+    const x = Math.round(hit.point.x),
+      z = Math.round(hit.point.z);
+    if (x >= 1 && x <= 19 && z >= 1 && z <= 15) return { x, z };
+  }
+  canvas.addEventListener("pointermove", event => {
+    const cell = pick(event);
+    if (cell && hover.visible && hover.position.x === cell.x && hover.position.z === cell.z) return;
+    if (!cell && !hover.visible) return;
+    place(hover, cell);
+    render();
+  });
+  canvas.addEventListener("pointerleave", () => {
+    hover.visible = false;
+    render();
+  });
+  canvas.addEventListener("click", event => {
+    const cell = pick(event);
+    if (cell) onPick(cell);
+  });
+  new ResizeObserver(frame).observe(canvas);
+  frame();
+  return {
+    show,
+    play,
+    grid(visible: boolean) {
+      visibleGrid = visible;
+      surface.grid.visible = visible && editing;
+      render();
+    },
+    rotate(direction: number) {
+      angle += (direction * Math.PI) / 4;
+      frame();
+    },
+    zoom(delta: number) {
+      magnification = T.MathUtils.clamp(magnification * 1.18 ** delta, 0.55, 3);
+      frame();
+    },
+    fit() {
+      angle = home;
+      magnification = 1;
+      frame();
+    },
+  };
+}

@@ -32,6 +32,10 @@ From a checkout with development dependencies, run `npm run start:wildwood`. Ope
 
 Run `npm run start:valley` from a checkout with development dependencies. Open port 3183 in one or two WebGL 2 tabs. Push the crate onto the gold plate and ride the lift beyond the gate. Select **Sound off** to hear the bird or look for its yellow feathers. See the [Echo Valley guide](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) for both rescues and the [world helpers](#terrain-and-scene-entry) for the SDK.
 
+## Try Studio
+
+Run `npm run start:studio` from a checkout with development dependencies. Open port 3184 in a WebGL 2 browser. Place a model, change the terrain and select **Playtest** to try your edits. Select **Export JSON** to save them. Restart with `npm run start:studio -- level.json` from the checkout, with the path to your export. Open **Join hosted match** in two fresh tabs to collect gems together. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for a sample OBJ file.
+
 ## Try Burrow Run
 
 After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in two tabs. Move with the arrow keys or the buttons and gather seeds. Stand on a door and press the `e` key (lower case) or **Door**. One wren on a door takes both wrens to the other level. Scores and collected seeds survive each transition. The round ends when no seeds remain. The [rules](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/game.ts) and [levels](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/levels.ts) show the [level format](#levels-and-scenes). The browser loads a sprite sheet that [assets.json](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/assets.json) declares. It animates the wrens and seeds and follows your wren with a camera. Markers at the canvas edge point to the other wren and to seeds outside the view. The text above the canvas shows the scores, the other wren and the seeds left. With reduced motion, the sprites stay still and the camera moves only when your wren comes near the view edge. If the sheet fails to load, circles stand in for the sprites. Run `node examples/burrow/sprites.ts` to write the sheet again. Run `npm run --silent simwren -- playtest --game burrow --json` for a bot match that crosses the level boundary at least twice. `playtest`, `replay` and `inspect` accept Burrow traces. The `rooms` and `deploy` commands support only Seed Dash and Tide Call.
@@ -61,6 +65,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
+| `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
 | `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
 | `simwren/spatial3d` | Compute stereo pan and gain from a sound source and a listener. |
@@ -136,6 +141,36 @@ const next = enterWorld(world).map(point => travel(world, point, 0.1, 0));
 Each placement has a nonblank `kind` and a `Box` with centre `x`, `z`, positive full `width` and `depth`, and an absolute `top` above the terrain at its centre. Supply at least one walkable spawn clear of placements. Invalid worlds throw `TypeError` or `RangeError`. Keep the world outside snapshots. On a transition, call `enterWorld(destination)` for fresh foot points in spawn order and reset the game’s other level state in the same tick.
 
 `travel(world, point, dx, dz, extra = [])` returns a new point. Supply displacements per tick and optional temporary boxes. Each substep resolves X then Z to allow a slide along an obstacle. The square footprint has half-width `radius` (0.32 m). `overlaps(x, z, box)` checks horizontal overlap only. The highest box under the footprint can support a player above a steep slope. Steps onto boxes allow up to 0.32 m of ascent. Drops settle immediately. A call that requires more than 4096 substeps of 0.32 m throws `RangeError`.
+
+#### Studio levels
+
+The optional `simwren/level3d` module works in Node.js and the browser without Three.js. For example, load a Studio export in Node.js and inspect the player starts.
+
+```ts
+import { readFileSync } from "node:fs";
+import { compileLevel, parseLevel } from "simwren/level3d";
+import { enterWorld } from "simwren/world3d";
+
+const level = parseLevel(JSON.parse(readFileSync("level.json", "utf8")));
+const world = compileLevel(level);
+console.log(enterWorld(world));
+```
+
+`parseLevel(input)` accepts a decoded JSON value and returns an independent, editable `Level`. `compileLevel(level)` repeats validation and returns a detached, frozen [World](#terrain-and-scene-entry). The level name becomes the world ID. Each box has its asset ID as its kind and rises from the terrain at its centre. Keep the level for visuals and gem positions. Both functions throw `TypeError` or `RangeError` on invalid data.
+
+| Version 1 field | Required data |
+| --- | --- |
+| `version`, `name` | The number `1` and a nonblank name of at most 64 characters. |
+| `heights` | 17 rows of 21 heights from 0 to 3 m in 0.25 m steps. Use `heights[z][x]` with origin (0, 0) and 1 m spacing. |
+| `assets` | Up to 16 reusable `Asset` records. Each has a unique `id` of 1–32 ASCII letters, digits, underscores or hyphens, a `#rrggbb` string in `color`, full `width` and `depth` of 0.1–8 m, `height` of 0.5–8 m and a `vertices` array. |
+| `objects` | Up to 128 `Placement` records. Each adds an `asset` ID to a `Cell`. The axis-aligned footprints must fit the terrain and may touch but cannot overlap. |
+| `spawns`, `gems` | Exactly two player starts in slot order and 1–32 gems. Use distinct cells with a slope at most 0.75 and space for the player footprint. |
+
+A `Cell` has integer `x` from 1 to 19 and integer `z` from 1 to 15. Validation checks each marker locally. Test the paths between them in play.
+
+The built-in IDs `pine`, `oak`, `rock` and `crate` require empty vertex arrays. Other models store a flat list of XYZ triples, three per nondegenerate triangle. X and Z run from −0.5 to 0.5 and Y from 0 to 1. Multiply each axis by its model dimension. The limits are 2,048 triangles per imported asset, 8,192 across the library and 32,768 across all placed copies.
+
+`importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles, ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
 
 #### Blocks, platforms and triggers
 

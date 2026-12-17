@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Simwren Studio</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<style>
+*{box-sizing:border-box}
+:root{font:14px/1.45 system-ui,sans-serif;color:#233b38;background:#f9faf7;--line:#dce4df;--green:#086b53;--muted:#647874}
+body{margin:0;display:grid;height:100dvh;grid-template-rows:auto minmax(0,1fr) auto}
+header,footer,.row,.group,.floating{display:flex;align-items:center;gap:8px}
+header{padding:14px 18px;background:white;border-bottom:1px solid var(--line);flex-wrap:wrap}
+strong{font-size:18px;letter-spacing:-.8px}
+.brand{gap:9px;margin-right:14px}
+.mark{width:33px;height:33px}
+button,input{font:inherit;color:inherit;border:1px solid var(--line);border-radius:8px;background:white;padding:8px 12px;min-width:0}
+button{cursor:pointer;font-weight:600;font-size:13px;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+button:hover:not(:disabled){background:#eff6f3;border-color:#84b0a2}
+button:disabled{cursor:default;opacity:.44}
+button[aria-pressed=true]{color:#075942;border-color:#12805f;background:#e4f5ed;box-shadow:inset 0 0 0 .5px #12805f}
+button.primary{background:var(--green);color:white;border-color:transparent}
+button.primary:hover:not(:disabled){background:#064937}
+button svg{width:17px;height:17px}
+#name{font-weight:600;width:175px;border-color:transparent;background:#f3f6f4}
+.space{flex:1}
+main{display:grid;grid-template-columns:216px 1fr 222px;min-height:0}
+aside{background:white;padding:20px 16px;overflow:auto}
+h2{font-size:15px;margin:0 0 14px;letter-spacing:-.3px}
+h3,.tag{font-size:11px;font-weight:700;letter-spacing:1.25px;text-transform:uppercase;color:var(--muted);margin:22px 0 10px}
+h3:first-child{margin-top:0}
+.palette{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.palette button{flex-direction:column;background:#f6f8f5;padding:8px 4px;font-size:12px;gap:5px;overflow:hidden}
+.palette button[aria-pressed=true]{background:#e4f5ed}
+.palette span{max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.palette svg{width:50px;height:45px}
+.wide{width:100%;margin-top:10px}
+#selection{font-weight:600;overflow-wrap:anywhere}#remove:disabled{display:none}#obj{border-style:dashed;color:var(--green)}
+section{position:relative;min-width:0;background:#cde4e7;overflow:hidden}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+.floating{position:absolute;background:#ffffffef;box-shadow:0 3px 12px #2247441a;border:1px solid #fff;padding:5px;gap:3px;border-radius:11px}
+.floating button{padding:8px;border-color:transparent;background:transparent}
+.floating button[aria-pressed=true]{background:#d6f0e6}
+#tools{left:50%;top:18px;transform:translateX(-50%)}
+#camera{bottom:18px;right:16px}
+#help{position:absolute;bottom:22px;left:16px;color:#345256;background:#ffffffda;border-radius:8px;padding:7px 10px;max-width:calc(100% - 250px);font-size:12px;pointer-events:none}
+hr{border:none;border-top:1px solid var(--line);margin:20px 0}
+small,p,label{font-size:12px;color:var(--muted)}
+label{display:block;margin-top:10px}
+label input{width:100%;margin-top:4px;font-size:13px;color:#233b38}
+input[type=color]{height:36px;padding:4px}
+.row>*{flex:1;min-width:0}
+dl{display:grid;grid-template-columns:1fr auto;row-gap:10px;font-size:13px}dt{color:var(--muted)}dd{margin:0;font-weight:600}
+#check{color:var(--green);font-size:12px;font-weight:600;background:#e9f6ee;padding:9px;border-radius:8px}
+footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-height:34px;font-size:12px;color:var(--muted)}
+#notice[data-error=true]{color:#a12e16;font-weight:600}
+[hidden],.playing .edit,.playing aside,.playing #help,.playing #camera{display:none!important}
+.playing main{grid-template-columns:1fr}
+#playbar{gap:15px;flex:1}
+#pad{bottom:18px;left:50%;transform:translateX(-50%)}
+#pad button{width:44px;touch-action:none}
+@media(max-width:940px){main{grid-template-columns:172px 1fr 180px}aside{padding:13px 10px}.brand strong{display:none}#help{display:none}#name{width:140px}header{padding:9px;gap:5px}button{padding:7px 9px}}
+@media(max-width:720px){main{grid-template-columns:1fr 1fr;grid-template-rows:minmax(250px,55%) 1fr}section{grid-area:1/1/2/3}aside{border-right:1px solid var(--line)}.playing section{grid-area:1/1/3/2}#tools{top:6px}#camera{bottom:6px;right:6px}.floating button{padding:5px}header{gap:4px}.brand{margin:0}#name{width:125px}#playbar{gap:5px;font-size:12px}footer{padding:6px 10px}footer small{display:none}.palette svg{height:32px}}
+</style>
+<header>
+<div class="group brand"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#086b53"/><path fill="#b4f3ba" d="M5 20 18 12 31 20 18 28Z"/><path fill="#fff" stroke="#086b53" stroke-width="2" d="M4 15 18 6 32 15 18 23Z"/></svg><strong>Simwren Studio</strong></div>
+<input id="name" class="edit" maxlength="64" aria-label="Level name">
+<div class="group edit"><button id="undo" title="Undo (Ctrl or Command Z)" aria-label="Undo">↶</button><button id="redo" title="Redo" aria-label="Redo">↷</button></div>
+<div class="space edit"></div>
+<button class="edit" id="new">New</button><button class="edit" id="open">Open</button><button class="edit" id="export">Export JSON</button>
+<button class="edit primary" id="test">▶ Playtest</button>
+<div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="stop">Exit play</button></div>
+</header>
+<main>
+<aside>
+<h2>Asset library</h2>
+<div id="assets" class="palette"></div>
+<button class="wide" id="obj">＋ Import OBJ</button>
+<h3>Gameplay</h3>
+<div class="palette" id="special"></div>
+<h3>Terrain</h3>
+<div class="row"><button data-tool="raise">＋ Raise</button><button data-tool="lower">− Lower</button></div>
+<p>Adjust a vertex by 0.25 m.</p>
+</aside>
+<section>
+<canvas aria-label="3D level workspace"></canvas>
+<div class="floating edit" id="tools"><button data-tool="select">Select</button><button data-tool="move">Move</button><button data-tool="erase">Erase</button></div>
+<div id="camera" class="floating"><button id="grid" aria-pressed="true">Grid</button><button id="left" aria-label="Rotate left">↶</button><button id="right" aria-label="Rotate right">↷</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">＋</button><button id="fit">Fit</button></div>
+<div id="pad" class="floating" hidden><button data-dir="a">◀</button><button data-dir="w">▲</button><button data-dir="s">▼</button><button data-dir="d">▶</button></div>
+<div id="help"></div>
+</section>
+<aside>
+<h2>Inspector</h2>
+<div id="selection"></div>
+<div id="properties" hidden>
+<label>Model color<input id="color" type="color"></label>
+<div class="row"><label>Width<input id="width" type="number" step=".1"></label><label>Depth<input id="depth" type="number" step=".1"></label></div>
+<label>Height<input id="height" type="number" step=".1"></label>
+<button id="apply" class="wide">Apply to all copies</button>
+<button id="remove" class="wide">Remove unused asset</button>
+</div>
+<hr>
+<h3>Level</h3><dl id="stats"></dl><div id="check">✓ Colliders validated</div>
+<button id="join" class="wide">Join hosted match</button>
+<p>Uses the host’s level file. Playtest uses your current edits.</p>
+<button id="reset" class="wide">Restore hosted level</button>
+</aside>
+</main>
+<footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small></footer>
+<input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj" hidden>
+<script type="module" src="/client.js"></script>
+</html>

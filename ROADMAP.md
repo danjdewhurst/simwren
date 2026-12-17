@@ -140,9 +140,7 @@ Wildwood now predicts local movement and interpolates the other player. The [lat
 
 [Echo Valley](examples/echo-valley/README.md) demonstrates heightmaps, slope limits and directional sound ([#96](https://github.com/danjdewhurst/simwren/issues/96)). Players push a crate onto a plate, pass through a gate and ride a lift to find a bird in each of two scenes.
 
-| Next milestone | Acceptance test |
-| --- | --- |
-| Editor and assets | Export a level, validate its colliders and load it in a playable match without hand edits. |
+[Studio](examples/studio/README.md) adds a visual level editor and OBJ import ([#98](https://github.com/danjdewhurst/simwren/issues/98)). The editor and host validate the same terrain, colliders and player starts. A single JSON export supplies the models and level for a two-player match.
 
 ## What comes later
 
