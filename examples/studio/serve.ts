@@ -21,7 +21,11 @@ function readLevel(path: string): unknown {
       offset += count;
     }
     if (offset !== stat.size) throw new Error("Level size changed. Save the file and retry.");
-    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, offset)));
+    try {
+      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes.subarray(0, offset)));
+    } catch {
+      throw new Error("Invalid UTF-8 or JSON. Choose a Studio level export.");
+    }
   } finally {
     closeSync(fd);
   }
