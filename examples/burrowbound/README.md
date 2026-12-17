@@ -8,11 +8,11 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:burrowbound`. Open
 
 ## How to escape
 
-- Move with WASD, the arrow keys or the touch buttons. The arrow above a character marks your slot. Each press moves one tile. Release and press again for the next step. The lantern limits your total horizontal and vertical separation to six tiles. It releases while a player is down so the survivor can take a detour.
+- Move with WASD, the arrow keys or the touch buttons. The arrow above a character marks your slot. A press requests one tile. The server uses the last command per player in each 150 ms tick. The lantern limits your total horizontal and vertical separation to six tiles. It releases while a player is down so the survivor can take a detour.
 - Step on chests for gold. Red spikes cost one heart on entry. Bats block movement and bite on contact. They also bite every eighth tick if you stay beside them.
 - Press Space or tap Act to clear adjacent bats, break a gold crack or revive a partner with two hearts. Stand on the same tile or one step away.
 - Stand on the two blue diamonds at the same time. The gate stays open. Both players must reach the arch or a tile directly beside it. A new floor restores full health.
-- If both players fall or night arrives, the expedition ends. After a win or loss, either player can press Space or Act for the next seed. Each five gold adds a permanent heart for this room, up to three extra. The first upgrade extends revival to two steps.
+- If both players fall or night arrives, the expedition ends. After a win or loss, either player can choose New expedition for the next seed. Each five gold adds a permanent heart for this room, up to three extra. The first upgrade extends revival to two steps.
 - Sound starts off. The field guide leaves the clock active. A disconnect or reload resets the entire room, including upgrades. This example uses one local host and no disk saves.
 
 ## How it works

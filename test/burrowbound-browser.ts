@@ -75,7 +75,11 @@ try {
     await waitUntil(() => (frames[0]?.tick ?? 0) >= latest);
   }
   for (const page of pages) await page.getByText(/You escaped/).waitFor({ timeout: 2000 });
-  await fox.keyboard.press("Space");
+  await hare.locator('[data-action="act"]').tap();
+  const endTick = frames[0]?.tick ?? 0;
+  await waitUntil(() => (frames[0]?.tick ?? 0) >= endTick + 2);
+  assert.equal(frames[0]?.state.outcome, "won");
+  await fox.getByRole("button", { name: "New expedition" }).click();
   await hare.getByText("Floor 1/5").waitFor({ timeout: 2000 });
   await waitUntil(() => frames.every(f => f.state.seed === 2 && f.connected.every(Boolean)));
   assert.deepEqual(errors, []);
