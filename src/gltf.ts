@@ -94,6 +94,20 @@ function unpack(bytes: Uint8Array) {
   return { root: entry(document), bin };
 }
 
+/** Convert a validated file to loader JSON without per-clone author metadata. */
+export function loaderJSON(data: string) {
+  const { root, bin } = unpack(decodeGLTF(data));
+  if (bin) {
+    const first = entry(list(root.buffers, 32)[0]);
+    if (first.uri === undefined) {
+      let raw = "";
+      for (let i = 0; i < bin.length; i += 16384) raw += String.fromCharCode(...bin.subarray(i, i + 16384));
+      first.uri = "data:application/octet-stream;base64," + btoa(raw);
+    }
+  }
+  return JSON.stringify(root, (key, value) => (key === "extras" ? undefined : value));
+}
+
 function embedded(uri: unknown, types: string[]) {
   check(typeof uri === "string", "Embed all buffers and images as base64.");
   for (const type of types) {
@@ -295,13 +309,14 @@ export function validateGLTF(data: string): number {
       check(matrices.type === "MAT4" && matrices.count === joints.length, "Match skin matrices to joints.");
     }
   }
+  const targets = new Set<Entry>();
   let tracks = 0;
   for (const animation of entries("animations", 32)) {
     check(animation.parameters === undefined, "Use glTF 2 animation samplers.");
     const samplers = list(animation.samplers, 512).map(entry);
     for (const channel of list(animation.channels, 512).map(entry)) {
       const target = entry(channel.target);
-      at(nodes, target.node);
+      targets.add(at(nodes, target.node));
       check(
         ["rotation", "translation", "scale", "weights"].includes(String(target.path)),
         "Check animation target.",
@@ -353,6 +368,14 @@ export function validateGLTF(data: string): number {
       for (const child of list(node.children ?? [], 512)) visit(child, depth + 1);
     }
     for (const node of list(scene.nodes, 512)) visit(node, 0);
+    for (const node of visited) {
+      if (node.skin === undefined) continue;
+      for (const joint of list(at(skins, node.skin).joints, 256))
+        check(visited.has(at(nodes, joint)), "Keep skin joints in the same scene as the mesh.");
+    }
+    if (scene === active)
+      for (const target of targets)
+        check(visited.has(target), "Keep animation targets in the default scene.");
   }
   check(rendered && total <= 32768, "Use 1–32768 triangles and a nonempty default scene.");
   return rendered;

@@ -17,9 +17,9 @@ function axis(value: unknown) {
   return value === -1 || value === 0 || value === 1;
 }
 
-export function createGame(level: Level): Game<State, Move> {
+export function createGame(level: Level, solo = false): Game<State, Move> {
   const world = compileLevel(level);
-  const physics = simulation(world, level.objects);
+  const physics = simulation(world, level.objects, solo);
   const gems = level.gems.map(({ x, z }) => ({ x, z }));
   return {
     slots: world.spawns.length,

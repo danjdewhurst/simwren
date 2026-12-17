@@ -54,3 +54,14 @@ test("invalid settings and scaled collisions cannot reach a hosted match", () =>
   ])
     assert.throws(() => parseLevel({ ...pair, objects: [{ ...box, ...patch }, pair.objects[1]] }));
 });
+
+test("ball bounds use the short diameter in both orientations", () => {
+  for (const rotation of [0, 90]) {
+    const world = compileLevel({
+      ...pair,
+      assets: pair.assets.map(p => ({ ...p, width: 4, depth: 1 })),
+      objects: [{ ...box, x: 1, scale: 1, role: "dynamic", shape: "ball", rotation }],
+    });
+    assert.deepEqual(world.placements[0], { kind: "crate", x: 1, z: 8, width: 1, depth: 1, top: 1 });
+  }
+});

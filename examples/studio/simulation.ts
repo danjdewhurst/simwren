@@ -19,7 +19,7 @@ function feet(p: Point) {
   return { ...p, width: 2 * radius, depth: 2 * radius };
 }
 
-export function simulation(world: World, objects: Placement[]) {
+export function simulation(world: World, objects: Placement[], solo: boolean) {
   const specs = world.placements.map((box, i) => {
     const { role, channel = 1, shape, bounce = 0, gravity = 10, elevation } = objects[i] ?? {};
     const base = heightAt(world, box.x, box.z);
@@ -81,7 +81,7 @@ export function simulation(world: World, objects: Placement[]) {
         terrain.placements.some(box => intersects(sweep, box)) ||
         obstacles.some(box => intersects(sweep, box)) ||
         dynamics.some(d => d !== hit && intersects(sweep, footprint(d))) ||
-        players.some((p, i) => i !== slot && joined[i] && intersects(sweep, feet(p))) ||
+        players.some((p, i) => i !== slot && (!solo || joined[i]) && intersects(sweep, feet(p))) ||
         heightAt(world, to.x, to.z) > hit.body.y + 0.32
       )
         return player;
@@ -135,13 +135,17 @@ export function simulation(world: World, objects: Placement[]) {
       body.active =
         powered.has(channel) || occupied(box) || dynamics.some(d => intersects(footprint(d), box));
     }
-    for (const { body, box, channel, base, elevation } of lifts) {
+    for (const { body, channel, base, elevation } of lifts) {
       body.active = powered.has(channel);
       const target = base + (body.active ? (elevation ?? 2) : 0);
       body.y += Math.max(-0.1, Math.min(0.1, target - body.y));
-      for (const p of players) {
-        if (overlaps(p.x, p.z, box)) p.y = Math.max(body.y, heightAt(world, p.x, p.z));
-      }
+    }
+    // A player can straddle two decks or step onto a crate as a lift descends.
+    for (const p of players) {
+      const decks = lifts.filter(({ box }) => overlaps(p.x, p.z, box));
+      if (!decks.length) continue;
+      p.y = Math.max(heightAt(world, p.x, p.z), ...decks.map(({ body }) => body.y));
+      for (const box of terrain.placements) if (overlaps(p.x, p.z, box)) p.y = Math.max(p.y, box.top);
     }
     return items.every(item => item.role !== "objective" || item.body.active);
   }

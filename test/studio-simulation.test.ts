@@ -123,3 +123,46 @@ test("the player clears a round corner where a box would move", () => {
     game.replay();
   }
 });
+
+test("a rider straddling decks keeps the highest support in either order", () => {
+  for (const other of [
+    { x: 5, z: 4, role: "lift" as const, channel: 2 },
+    { x: 5, z: 4 },
+  ]) {
+    const lift = { x: 4, z: 4, role: "lift" as const, elevation: 1 };
+    for (const reverse of [true, false]) {
+      const game = scene(
+        ...(reverse ? [other, lift] : [lift, other]),
+        { x: 4, z: 8, role: "trigger" },
+        { x: 10, z: 4, role: "objective" },
+      );
+      game.step(8, right);
+      game.step(8, null, right);
+      game.step(10);
+      assert.equal(game.step(2, right).players[0]?.y, 1);
+      game.step(12, null, left);
+      assert.equal(game.step(1).players[0]?.y, other.role ? 0 : 0.85);
+      assert.equal(game.step(4, right).players[0]?.x, 5.5);
+      game.replay();
+    }
+  }
+});
+
+test("a delayed first command cannot leave a hosted player inside a body", () => {
+  const game = createGame({
+    ...sample,
+    heights: sample.heights.map(row => row.map(() => 0)),
+    objects: [{ x: 4, z: 4, role: "dynamic", asset: "crate" }],
+    spawns: [
+      { x: 2, z: 4 },
+      { x: 6, z: 4 },
+    ],
+    gems: [{ x: 10, z: 4 }],
+  });
+  const frames = Array.from({ length: 13 }, () => [right, null]);
+  const idle = simulate(game, frames);
+  assert.equal(idle.objects[0]?.x, 5.25);
+  const awake = game.step(idle, [null, { x: 0, z: -1 }]);
+  assert.equal(awake.players[1]?.z, 3.75);
+  assert.equal(awake.objects[0]?.z, 4);
+});

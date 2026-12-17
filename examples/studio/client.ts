@@ -575,7 +575,7 @@ async function start() {
           }
           render(state, slot);
           const command = move();
-          if (command.x || command.z) room.send(command);
+          if (!state.joined[slot] || command.x || command.z) room.send(command);
         },
         reason => {
           if (stop === exit) {
@@ -586,7 +586,7 @@ async function start() {
       );
       close = room.close;
     } else {
-      const game = createGame(map);
+      const game = createGame(map, true);
       let state = game.initial();
       const draw = () => render({ ...state, players: state.players.slice(0, 1) });
       draw();
