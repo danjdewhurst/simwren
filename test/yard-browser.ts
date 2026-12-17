@@ -77,6 +77,10 @@ try {
     );
     return frames;
   }
+  const sent: Move[] = [];
+  desktop.on("websocket", socket =>
+    socket.on("framesent", ({ payload }) => sent.push(JSON.parse(String(payload)))),
+  );
   const first = monitor(desktop);
   const second = monitor(phone);
 
@@ -127,9 +131,20 @@ try {
   assert(coral && jade);
   await Promise.all([checkScene(desktop), checkScene(phone)]);
 
-  await desktop.keyboard.down("d");
+  // Reverse before the next snapshot. The released key must not cancel the current direction.
+  await desktop.evaluate(() => {
+    for (const [type, code] of [
+      ["keydown", "KeyA"],
+      ["keyup", "KeyA"],
+      ["keydown", "KeyD"],
+    ] as const)
+      window.dispatchEvent(new KeyboardEvent(type, { code }));
+  });
+  await shared("first movement", s => (s.players[0]?.x ?? coral.x) > coral.x);
+  assert.equal(sent[0]?.x, 1);
+
   await shared("keyboard move", state => (state.players[0]?.x ?? coral.x) > coral.x + 0.5);
-  await desktop.keyboard.up("d");
+  await desktop.evaluate(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" })));
   await desktop.keyboard.press("Space");
   await shared("keyboard jump", state => (state.players[0]?.y ?? 0) > coral.y + 0.5);
   await desktop.keyboard.down("w");
