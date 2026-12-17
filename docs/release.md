@@ -167,13 +167,16 @@ Repeat the last command with the other Node.js version, as in step 3. With `--re
 
 ### 6. Protect the package after the first publication
 
-Do this once, after the first version is public. Use an interactive login, because npm asks for a code.
+Do this once, after the first version is public. Run the commands in a terminal after `npm login`. The second command needs two-factor authentication. npm asks for a code from your authenticator, or it shows a link to approve in the browser. Without a terminal, npm hides that link and fails with `EOTP`. Then add `--otp CODE`.
 
 ```sh
 npm owner ls simwren                 # expect only the maintainer account
 npm access set mfa=publish simwren
-npm access get mfa simwren           # expect publish
 ```
+
+npm has no command that shows this setting. To check it, open `https://www.npmjs.com/package/simwren/access` while you are logged in. Under **Publishing access**, expect the option that requires two-factor authentication and disallows tokens.
+
+`npm token revoke ID` also needs two-factor authentication. Use `npm token list` to find the ID, or revoke the token on npmjs.com.
 
 With `mfa=publish`, npm requires two-factor authentication for each publication and refuses tokens, including granular tokens that bypass two-factor authentication. Later releases therefore use an interactive login or GitHub Actions trusted publishing.
 
