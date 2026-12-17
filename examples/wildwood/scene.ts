@@ -4,7 +4,9 @@ import { createFollowCamera } from "../../src/client/follow3d.ts";
 import { loadModel, animateCharacter } from "../../src/client/model3d.ts";
 import { gems, terrain, trees, type State } from "./game.ts";
 
-function forest(scene: T.Scene) {
+export function forest(scene: T.Scene) {
+  // See exit faces too when a jump takes the camera focus into a pine crown.
+  const proxy = new T.MeshBasicMaterial({ side: T.DoubleSide });
   const obstacles: T.Object3D[] = [];
   // Batch the scenery by shape. Individual solids remain available to camera rays.
   const box = new T.BoxGeometry(),
@@ -23,7 +25,7 @@ function forest(scene: T.Scene) {
     solid = false,
     tilt = 0,
   ) {
-    const mesh = new T.Mesh(shape, material);
+    const mesh = new T.Mesh(shape, proxy);
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
     mesh.rotation.x = tilt;

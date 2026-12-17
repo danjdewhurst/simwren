@@ -29,6 +29,13 @@ export function animateCharacter(model: Pick<GLTF, "scene" | "animations">, THRE
   };
   actions.jump.clampWhenFinished = true;
   const all = Object.values(actions);
+  // A second press can arrive while the previous one-shot still has weight.
+  let spare = mixer
+    .clipAction(actions.jump.getClip().clone())
+    .setLoop(THREE.LoopOnce, 1)
+    .setEffectiveWeight(0);
+  spare.clampWhenFinished = true;
+  all.push(spare);
   let target: T.AnimationAction | undefined;
   let remaining = 0;
 
@@ -37,11 +44,17 @@ export function animateCharacter(model: Pick<GLTF, "scene" | "animations">, THRE
     update(motion: Motion, seconds: number) {
       if (!Number.isFinite(seconds) || seconds < 0)
         throw new RangeError("Use finite, non-negative elapsed seconds.");
+      if (motion === "jump" && target !== actions.jump && actions.jump.weight > 0 && spare.weight === 0) {
+        // Reuse the inactive action without rewinding the outgoing pose.
+        const previous = actions.jump;
+        actions.jump = spare;
+        spare = previous;
+      }
       const next = actions[motion];
       if (target !== next) {
         remaining = target ? 0.16 : 0;
         target = next;
-        if (next.weight === 0 || next === actions.jump) next.reset();
+        if (next.weight === 0) next.reset();
         next.play();
       }
 

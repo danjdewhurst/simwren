@@ -60,6 +60,7 @@ async function start() {
   window.addEventListener("blur", clear);
   document.addEventListener("visibilitychange", clear);
   window.addEventListener("keydown", e => {
+    if (e.key === "Meta") clear();
     const action = keys.get(e.code);
     if (
       !action ||
@@ -117,7 +118,8 @@ async function start() {
       if (status.textContent !== message) status.textContent = message;
       if (!tick || jumpSeq <= (ack ?? 0)) jumpSeq = 0;
       const held = new Set([...keyboard.values(), ...buttons]);
-      if (!held.size && !taps.size) return;
+      // A silent tick can also mean network delay. Explicitly release a latched jump.
+      if (!held.size && !taps.size && !state.players[next.slot]?.jumpHeld) return;
       const active = new Set([...held, ...taps]);
       taps.clear();
       function axis(pos: string, neg: string) {
