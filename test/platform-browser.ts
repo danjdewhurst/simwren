@@ -52,23 +52,34 @@ try {
         await mobile.getByText(/Offline game paused/).waitFor();
         await mobile.tap("#resume");
         // Pause inside an outstanding draw. Only the next active frame may consume a command.
-        const ticks = await mobile.evaluate(async () => {
+        const frames = await mobile.evaluate(async () => {
           const path = "/examples/studio/platform/mobile.js";
           const { connect } = await import(path);
-          return new Promise<number[]>((resolve, reject) => {
-            const seen: number[] = [];
-            const room = connect(async ({ tick }: { tick: number }) => {
-              seen.push(tick);
-              if (seen.length === 1) {
-                room.send({ x: 1, z: 0 });
-                document.querySelector<HTMLButtonElement>("#pause")?.click();
-                setTimeout(() => document.querySelector<HTMLButtonElement>("#resume")?.click(), 150);
-              }
-              if (seen.length === 3) resolve(seen);
-            }, reject);
+          return new Promise<number[][]>((resolve, reject) => {
+            const seen: number[][] = [];
+            const deadline = setTimeout(() => reject(new Error("Offline game did not resume")), 5000);
+            const room = connect(
+              async ({ tick, state }: { tick: number; state: { players: [{ x: number }] } }) => {
+                seen.push([tick, state.players[0].x]);
+                if (seen.length === 1) {
+                  room.send({ x: 1, z: 0 });
+                  document.querySelector<HTMLButtonElement>("#pause")?.click();
+                  setTimeout(() => document.querySelector<HTMLButtonElement>("#resume")?.click(), 150);
+                }
+                if (seen.length === 3) {
+                  clearTimeout(deadline);
+                  resolve(seen);
+                }
+              },
+              reject,
+            );
           });
         });
-        assert.deepEqual(ticks, [0, 0, 1]);
+        assert.deepEqual(frames, [
+          [0, 2],
+          [0, 2],
+          [1, 2],
+        ]);
         await desktop.goto(url);
         await desktop.locator("#score").filter({ hasText: "P1" }).waitFor();
         await mobile.tap("#pause");
