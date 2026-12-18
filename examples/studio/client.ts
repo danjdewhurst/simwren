@@ -405,7 +405,10 @@ async function start() {
       title.textContent = name;
     }
   }
-  input("name").oninput = () => showName(input("name").value.trim() || level.name);
+  input("name").oninput = () => {
+    revision++;
+    showName(input("name").value.trim() || level.name);
+  };
   input("name").onchange = () => {
     try {
       commit({ ...level, name: input("name").value.trim() }, "Level renamed");
