@@ -12,7 +12,14 @@ const frames = Array.from({ length: 8 }, () => [right, right]);
 test("Playtest observes only matched rules in order without changing snapshots", () => {
   const log: number[] = [];
   const observed = createGame(puzzle, false, index => log.push(index));
-  assert.deepEqual(simulate(observed, frames), simulate(createGame(puzzle), frames));
+  const plain = createGame(puzzle);
+  let a = observed.initial(),
+    b = plain.initial();
+  for (const frame of frames) {
+    a = observed.step(a, frame);
+    b = plain.step(b, frame);
+    assert.deepEqual(a, b);
+  }
   assert.deepEqual(log, [0, 2, 4]);
 });
 

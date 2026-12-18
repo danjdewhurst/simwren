@@ -661,7 +661,8 @@ async function start() {
   }
   const dialog = el<HTMLDialogElement>("ruleEditor");
   el("rules").onclick = () => {
-    const current = revision;
+    // Invalidate earlier imports and resets before they can replace the draft source.
+    const current = ++revision;
     editRules(dialog, level, next => {
       if (current !== revision) throw new Error("Level changed. Reopen Rules.");
       commit(next, "Rules updated");

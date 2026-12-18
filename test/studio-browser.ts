@@ -226,15 +226,34 @@ try {
         [9, 8],
       ],
     );
-    await page.locator("#rules").click();
+    // Open Rules while an earlier file read is still in flight.
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>("#json");
+      const rules = document.querySelector<HTMLButtonElement>("#rules");
+      if (!input || !rules) throw new Error("Missing editor controls");
+      const files = new DataTransfer();
+      files.items.add(new File(["{}"], "late.json"));
+      input.files = files.files;
+      input.dispatchEvent(new Event("change"));
+      rules.click();
+    });
+    await page.locator("#notice").filter({ hasText: "Workspace changed" }).waitFor();
     const editor = page.getByRole("dialog");
     const click = (name: string) => editor.getByRole("button", { name, exact: true }).click();
     const field = (label: string) => editor.getByLabel(label, { exact: true });
     await click("+ Variable");
     await click("+ Rule");
     await field("Action").selectOption("Add");
-    await field("Name").fill("count");
-    await field("Name").blur();
+    await click("+ Variable");
+    for (const [i, name] of ["count", "value1"].entries()) {
+      await field("Name").nth(i).fill(name);
+      await field("Name").nth(i).blur();
+    }
+    await field("Amount").fill("");
+    await field("Counter").selectOption("value1");
+    assert.equal(await field("Counter").inputValue(), "count");
+    await field("Amount").fill("1");
+    await editor.getByRole("button", { name: "Remove" }).last().click();
     await click("+ Equals");
     assert.equal(await field("Variable").inputValue(), "count");
     await editor.getByRole("button", { name: "Remove" }).first().click();
@@ -251,6 +270,7 @@ try {
       }
       await click("Duplicate");
       await field("Event").selectOption("Off");
+      assert.match(await editor.locator("[aria-pressed=true]").innerText(), /Off$/);
       await field("Amount").fill("-1");
     }
     await click("+ Rule");
@@ -290,8 +310,19 @@ try {
     await withGame(await (await archive).path(), async url => {
       assert.equal((await fetch(url + "/rules.js")).status, 404);
       const player = await browser.newPage();
+      const counts = new Set<number>();
+      let terminal: unknown;
+      player.on("websocket", socket =>
+        socket.on("framereceived", ({ payload }) => {
+          const { state } = JSON.parse(payload.toString());
+          if (state?.won) terminal = state.custom;
+          else if (state?.custom) counts.add(state.custom.variables.count);
+        }),
+      );
       await player.goto(url);
       await solve(player);
+      assert(counts.has(1));
+      assert.deepEqual(terminal, { variables: { count: 2 }, channels: {}, lost: false });
       assert.equal(await player.locator("#inspector").count(), 0);
       await player.close();
     });
