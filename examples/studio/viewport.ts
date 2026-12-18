@@ -1,11 +1,10 @@
-import { environmentAt, type Environment } from "../../src/environment.ts";
-import { applyAppearance } from "./appearance.ts";
 import * as T from "three";
+import { type Environment, environmentAt } from "../../src/environment.ts";
 import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
-
-import type { Segment } from "./navigation.ts";
+import { applyAppearance } from "./appearance.ts";
 import type { State } from "./game.ts";
 import { createModel } from "./gltf.ts";
+import type { Segment } from "./navigation.ts";
 
 const home = Math.PI / 8;
 const elevation = 0.73;
@@ -357,13 +356,28 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const models: ReturnType<typeof createModel>[] = [];
   let instances: ReturnType<typeof instance>[] = [];
   let particles: ReturnType<typeof applyAppearance>;
+  const poses = document.createElement("div");
+  poses.style.cssText =
+    "position:absolute;left:50%;transform:translateX(-50%);top:70px;background:#fffffff2;padding:8px 12px;border-radius:12px;color:#173d35;display:flex;align-items:center;gap:10px;font:14px system-ui;max-width:95%;flex-wrap:wrap";
+  poses.innerHTML =
+    '<label>Speed <input type="range" min="0" max="2" step="0.05" value="0" style="width:100px;vertical-align:middle"></label><label><input type="checkbox"> Reach</label><button type="button" style="width:auto;height:auto;padding:6px;font:inherit">Ragdoll</button>';
+  const speed = poses.querySelector("input") as HTMLInputElement;
+  const reach = poses.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  const toggle = poses.querySelector("button") as HTMLButtonElement;
+  let fallen = false;
+  function fall(value: boolean) {
+    fallen = value;
+    toggle.textContent = value ? "Recover" : "Ragdoll";
+    speed.disabled = reach.disabled = value;
+  }
+  toggle.onclick = () => fall(!fallen);
   let animation = 0;
   let previous = 0;
   function animate(now: number) {
     const delta = Math.min(0.1, (now - previous) / 1000);
     previous = now;
     particles?.update(delta);
-    for (const model of models) model.update(delta);
+    for (const model of models) model.update(delta, speed.valueAsNumber, reach.checked, fallen);
     render();
     animation = requestAnimationFrame(animate);
   }
@@ -507,6 +521,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
       model.dispose();
     }
     models.length = 0;
+    poses.remove();
+    fall(false);
+    speed.value = "0";
+    reach.checked = false;
     peers.traverse(dispose);
     peers.clear();
     warnings.clear();
@@ -555,6 +573,12 @@ export function createViewport(canvas: HTMLCanvasElement) {
       }
       return item;
     });
+    for (const model of models)
+      void model.ready.then(() => {
+        if (!model.rig || !models.includes(model)) return;
+        if (reach.parentElement) reach.parentElement.hidden = !models.some(m => m.rig?.canReach);
+        if (!poses.isConnected) canvas.after(poses);
+      });
     links = [];
     level.objects.forEach((object, i) => {
       const item = instances[i];

@@ -177,6 +177,8 @@ Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, c
 
 Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level.
 
+After `npm run build`, run `CHROME=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
+
 Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser check](../test/studio-browser.ts). It covers project edits, shared assets, start selection, invalid imports, a textured animated joint in both glTF formats, drag and duplicate, channel and body edits, OBJ placement, undo and redo, export and reopen, solo play and two clients in a hosted match.
 
 The Studio browser check also opens two tabs in one profile, tests draft conflicts and reload recovery, injects lock and quota failures, and verifies manual downloads, import isolation and corrupt draft discard. The [draft tests](../test/studio-drafts.test.ts) check project identity and rejection of invalid records.

@@ -1,8 +1,9 @@
 import * as T from "three";
-import { GLTFLoader, type GLTF } from "three/addons/loaders/GLTFLoader.js";
+import { type GLTF, GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loaderJSON, validateGLTF } from "../../src/gltf.ts";
 import type { Asset } from "../../src/level3d.ts";
+import { character } from "./pose.ts";
 
 export function release(model: GLTF) {
   const textures = new Set<T.Texture>();
@@ -67,6 +68,7 @@ export function createModel(asset: Asset) {
   const group = new T.Group();
   let disposed = false;
   const skins: T.SkinnedMesh[] = [];
+  let rig: ReturnType<typeof character>;
   let mixer: T.AnimationMixer | undefined;
   const ready = shared.ready
     .then(({ model, size, base }) => {
@@ -83,7 +85,8 @@ export function createModel(asset: Asset) {
       const clip = model.animations[0];
       if (clip) {
         mixer = new T.AnimationMixer(scene);
-        mixer.clipAction(clip).play();
+        rig = character(scene, model.animations, mixer, base.y, size.y);
+        if (!rig) mixer.clipAction(clip).play();
       }
     })
     .catch(() => {
@@ -100,9 +103,13 @@ export function createModel(asset: Asset) {
   return {
     group,
     ready,
-    update(seconds: number) {
+    get rig() {
+      return rig;
+    },
+    update(seconds: number, speed = 0, reach = false, ragdoll = false) {
       if (!mixer) return;
-      mixer.update(seconds);
+      if (rig) rig.update(seconds, speed, reach, ragdoll);
+      else mixer.update(seconds);
       // SkinnedMesh refreshes its inverse bind matrix in updateMatrixWorld.
       group.updateWorldMatrix(true, false);
       group.updateMatrixWorld(true);
@@ -115,6 +122,7 @@ export function createModel(asset: Asset) {
       if (disposed) return;
       disposed = true;
       mixer?.stopAllAction();
+      rig = undefined;
       mixer = undefined;
       group.traverse(node => {
         if (node instanceof T.SkinnedMesh) node.skeleton.dispose();
