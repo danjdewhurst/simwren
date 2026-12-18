@@ -11,7 +11,7 @@ const title = document.querySelector("strong");
 if (status && canvas && title) {
   try {
     const view = createViewport(canvas);
-    const { command, checkpoint } = controls(() => true);
+    const { command, checkpoint, resetInput } = controls(() => true);
     let level: Level | undefined;
     let source: Level | Project;
     let current: string | undefined;
@@ -36,26 +36,36 @@ if (status && canvas && title) {
     let loading = false;
     let closed = false;
     let frame = 0;
-    const sendInput = networkInput(command);
+    let generation = 0;
+    let epoch: unknown;
+    let sendInput = networkInput(command);
     const room = connect<State, Command>(
-      async ({ state, slot, ack }) => {
-        if (closed) return;
+      async snapshot => {
+        const { state, slot, ack } = snapshot;
+        // Private seats reset their command sequence after a reconnect.
+        if ("epoch" in snapshot && epoch !== snapshot.epoch) {
+          epoch = snapshot.epoch;
+          sendInput = networkInput(command);
+          resetInput();
+        }
+        closed = false;
         if (loading || !level || current !== state.checkpoint?.level) {
           pending = state;
           if (loading) return;
           loading = true;
+          const started = generation;
           cancelAnimationFrame(frame);
           if (!source) {
             const response = await fetch("/level.json", { cache: "no-store" });
             if (!response.ok) throw new Error("Missing level");
             const data: Level | Project = await response.json();
-            if (closed) return;
+            if (closed || generation !== started) return;
             source = data;
           }
           do {
             show(pending);
             await view.ready();
-            if (closed) return;
+            if (closed || generation !== started) return;
           } while (current !== pending.checkpoint?.level);
           loading = false;
           status.textContent = score(show(pending), pending, slot);
@@ -81,6 +91,11 @@ if (status && canvas && title) {
       reason => {
         closed = true;
         view.stopEffects();
+        level = undefined;
+        generation++;
+        epoch = undefined;
+        pending = undefined;
+        loading = false;
         cancelAnimationFrame(frame);
         status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
       },

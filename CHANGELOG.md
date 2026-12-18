@@ -10,6 +10,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - Studio saves sun direction, shadow quality, fog, particles and reduced effects per level ([#112](https://github.com/danjdewhurst/simwren/issues/112)). Older editors discard these optional settings on save.
 - Studio supports NPC patrols, chase and idle behaviour with a route preview ([#113](https://github.com/danjdewhurst/simwren/issues/113)). Update the editor and host together. Older editors discard the optional `npc` field.
 
+- Studio exports now include a local Docker host with private invites, independent matches and seat recovery ([#107](https://github.com/danjdewhurst/simwren/issues/107)).
+
 - Studio links levels through team exits and shared checkpoints in Playtest, hosted matches and exported games ([#105](https://github.com/danjdewhurst/simwren/issues/105)). Update the editor and host together to retain exits.
 - Studio adds an optional [local MCP server](docs/studio-mcp.md) for project inspection, solo playtests and opt-in edits with preview and undo ([#137](https://github.com/danjdewhurst/simwren/issues/137)).
 

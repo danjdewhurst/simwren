@@ -5,8 +5,10 @@ import { addons, threeFiles, playerFiles } from "./assets.ts";
 
 export function runtime() {
   const files: Uint8Array[] = [];
+  const paths = ["package.json", "level.json"];
   function add(path: string, source = path) {
     try {
+      paths.push(path);
       files.push(entry(path, readFileSync(source)));
     } catch (cause) {
       throw new Error("Missing runtime file " + path + ". Run npm ci and npm run build.", { cause });
@@ -41,6 +43,12 @@ export function runtime() {
   ])
     add("node_modules/ws/" + file, fileURLToPath(new URL(file, ws)));
   for (const name of [
+    "deploy/config",
+    "deploy/control",
+    "deploy/runtime",
+    "deploy/probe",
+    "src/client/lobby",
+    "src/client/rooms",
     "src/game",
     "src/server",
     "src/server/host",
@@ -56,15 +64,27 @@ export function runtime() {
     "src/rules3d",
     "src/world3d",
     "src/gltf",
-    ...["assets", "read", "standalone", "game", "simulation", "navigation", ...playerFiles].map(
-      n => "examples/studio/" + n,
-    ),
+    ...[
+      "assets",
+      "read",
+      "standalone",
+      "exported",
+      "private",
+      "game",
+      "simulation",
+      "navigation",
+      ...playerFiles,
+    ].map(n => "examples/studio/" + n),
   ])
     add(name + ".js", "dist/" + name + ".js");
+  add("deploy/health.json");
+  add("simwren.svg", "docs/assets/simwren.svg");
+  add("Dockerfile", "examples/studio/Dockerfile");
   add("LICENSE");
   add("player.html", "examples/studio/player.html");
   add("README.md", "examples/studio/PLAY.md");
   add("start.mjs", "examples/studio/start.mjs");
+  files.push(entry(".dockerignore", Buffer.from("**\n" + paths.map(path => "!" + path).join("\n") + "\n")));
   files.push(
     entry(
       "package.json",

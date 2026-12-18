@@ -45,6 +45,19 @@ test("Studio exports only the start scene and a self-contained player", async t 
     for (const path of ["LICENSE", "three-LICENSE", "node_modules/ws/LICENSE"])
       assert.match(readFileSync(join(cwd, path), "utf8"), /Copyright/i);
     assert.match(readFileSync(join(cwd, "README.md"), "utf8"), /node start.mjs/);
+    const manifest = readFileSync(join(cwd, ".dockerignore"), "utf8").split("\n");
+    assert.equal(manifest[0], "**");
+    for (const file of [
+      "level.json",
+      "examples/studio/private.js",
+      "deploy/control.js",
+      "src/client/lobby.js",
+      "simwren.svg",
+    ]) {
+      assert(manifest.includes("!" + file));
+      assert(readFileSync(join(cwd, file)).length);
+    }
+    assert.match(readFileSync(join(cwd, "Dockerfile"), "utf8"), /org.simwren.private-host="project-v1"/);
     const html = await (await fetch(url)).text();
     assert.match(html, /player\.js/);
     assert.doesNotMatch(html, /Playtest|Export|editor/i);
@@ -56,6 +69,9 @@ test("Studio exports only the start scene and a self-contained player", async t 
       "game.js",
       "src/server.js",
       "start.mjs",
+      "Dockerfile",
+      "deploy/control.js",
+      "src/client/rooms.js",
       "runtime.tar",
       "simwren-dev/",
       "simwren-dev/overlay.js",
