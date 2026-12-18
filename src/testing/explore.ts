@@ -1,0 +1,137 @@
+import { acceptsCommand, type Game } from "../game.ts";
+
+type Frame<Input> = readonly (Input | null)[];
+
+export interface Exploration<State, Input> {
+  seed: number;
+  maxActions: number;
+  timeLimitMs: number;
+  objectives: readonly { name: string; progress(state: State): number }[];
+  areas(state: State): readonly string[];
+  candidates(state: State): readonly Frame<Input>[];
+  check?(state: State): string | undefined;
+}
+
+interface Visit<State, Input> {
+  state: State;
+  depth: number;
+  areas: readonly string[];
+  progress: Record<string, number>;
+  score: number;
+  tie: number;
+  via?: { parent: Visit<State, Input>; frame: Frame<Input> };
+}
+
+type Outcome =
+  { status: "defect"; reason: string } | { status: "complete" | "exhausted" | "action-limit" | "time-limit" };
+
+/** Search public game states by depth, then by total objective progress. */
+export function explore<State, Input>(game: Game<State, Input>, plan: Exploration<State, Input>) {
+  const { seed, maxActions, timeLimitMs, objectives } = plan;
+  if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
+    throw new RangeError("Use an unsigned 32-bit exploration seed");
+  if (![maxActions, timeLimitMs].every(n => Number.isSafeInteger(n) && n >= 0))
+    throw new RangeError("Use non-negative integer action and millisecond limits");
+  const names = new Set(objectives.map(o => o.name));
+  if (!names.size || names.size !== objectives.length || objectives.some(o => !o.name.trim()))
+    throw new Error("Give each exploration objective a unique non-empty name");
+
+  const deadline = performance.now() + timeLimitMs;
+  let random = seed;
+  let actions = 0;
+  const seen = new Set<string>();
+  const visited = new Set<string>();
+  const stuck: { depth: number; areas: readonly string[] }[] = [];
+
+  function visit(state: State, depth: number, via?: Visit<State, Input>["via"]): Visit<State, Input> {
+    const areas = plan.areas(state);
+    for (const area of areas) visited.add(area);
+    const progress = Object.fromEntries(
+      objectives.map(o => {
+        const value = o.progress(state);
+        if (!Number.isFinite(value) || value < 0 || value > 1)
+          throw new RangeError(`Return progress from 0 to 1 for ${o.name}`);
+        return [o.name, value];
+      }),
+    );
+    const score = Object.values(progress).reduce((a, b) => a + b, 0);
+    random = (Math.imul(random, 1664525) + 1013904223) >>> 0;
+    return { state, depth, areas, progress, score, tie: random, via };
+  }
+
+  const initial = game.initial();
+  seen.add(JSON.stringify(initial));
+  let best = visit(initial, 0);
+  function report(outcome: Outcome, node = best) {
+    const frames: Frame<Input>[] = [];
+    const { progress } = node;
+    while (node.via) {
+      frames.push(node.via.frame);
+      node = node.via.parent;
+    }
+    return {
+      ...outcome,
+      seed,
+      maxActions,
+      timeLimitMs,
+      actions,
+      states: seen.size,
+      visited: [...visited],
+      stuck,
+      progress,
+      frames: frames.reverse(),
+    };
+  }
+
+  function inspect(node: Visit<State, Input>) {
+    const reason = plan.check?.(node.state);
+    if (reason !== undefined) return report({ status: "defect", reason }, node);
+    if (Object.values(node.progress).every(n => n === 1)) return report({ status: "complete" }, node);
+    if (node.score > best.score) best = node;
+  }
+
+  const start = inspect(best);
+  if (start) return start;
+  let layer = [best];
+  while (layer.length) {
+    const next: Visit<State, Input>[] = [];
+    layer.sort((a, b) => b.score - a.score || a.tie - b.tie);
+    for (const parent of layer) {
+      if (performance.now() >= deadline) return report({ status: "time-limit" });
+      if (actions === maxActions) return report({ status: "action-limit" });
+      const current = JSON.stringify(parent.state);
+      let changed = false;
+      for (const frame of plan.candidates(parent.state)) {
+        if (performance.now() >= deadline) return report({ status: "time-limit" });
+        if (actions === maxActions) return report({ status: "action-limit" });
+        actions++;
+        if (!Array.isArray(frame) || frame.length !== game.slots)
+          throw new Error(`Expected ${game.slots} slots at action ${actions}`);
+        let legal = true;
+        for (let slot = 0; slot < game.slots; slot++) {
+          const input = frame[slot];
+          if (
+            !Object.hasOwn(frame, slot) ||
+            (input !== null && !acceptsCommand(game, parent.state, slot, input))
+          ) {
+            legal = false;
+            break;
+          }
+        }
+        if (!legal) continue;
+        const state = game.step(parent.state, frame);
+        const key = JSON.stringify(state);
+        if (key !== current) changed = true;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const child = visit(state, parent.depth + 1, { parent, frame });
+        const result = inspect(child);
+        if (result) return result;
+        next.push(child);
+      }
+      if (!changed) stuck.push({ depth: parent.depth, areas: parent.areas });
+    }
+    layer = next;
+  }
+  return report({ status: "exhausted" });
+}

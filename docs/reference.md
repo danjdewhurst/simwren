@@ -582,6 +582,18 @@ Use only trusted projects. Playtest and replay import `simwren.ts` with your use
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
 
+## Explore a level
+
+Use `explore(game, plan)` from `simwren/testing` with a deterministic public `Game`. The [Studio example](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/explore.ts) supplies a typed `Exploration<State, Input>`. Run `node examples/studio/playtest.ts` from the checkout for four JSON results. No browser or server is required.
+
+- Set `seed` to an unsigned 32-bit integer. Set `maxActions` and `timeLimitMs` to non-negative safe integers. Zero permits the initial checks only. The runner checks elapsed wall time between expansions and frame attempts. It cannot interrupt synchronous callbacks. Use an ample time limit for repeatable results.
+- Supply a non-empty array of `objectives` with unique nonblank names and a `progress(state)` function for each. Return a finite number from 0 to 1. The runner searches by frame count, then higher total progress, then seeded tie order. It stops when all objectives equal 1 in one state (`complete`) or the optional `check(state)` returns a defect reason instead of undefined (`defect`). Checks take precedence at each state, including the initial state.
+- Return area names from `areas(state)` and an ordered array of possible simultaneous frames from `candidates(state)`. Each attempt costs one action, even a duplicate or rejected frame. Use one command or null per slot. The runner skips frames with missing or rejected commands and checks legality against the pre-step state. Invalid limits, objectives or frame widths throw. Keep callbacks pure, return fresh states and treat frames and area arrays as immutable.
+- The report counts `actions` and distinct `states` by JSON serialization. `visited` lists unique areas in discovery order. `stuck` records depth and areas where no proposed legal frame changed state. A cycle need not have a stuck state. Memory grows with the explored states and retained paths.
+- `frames` and `progress` describe the first terminal route or the best partial route. Replay with `simulate(game, report.frames)` from `simwren` and repeat the same check. A defect route has minimum length among the supplied choices. Only `defect` proves a violated assertion. Neither `action-limit` nor `time-limit` nor an empty frontier (`exhausted`) proves an unreachable goal in the full game.
+
+With seed 138 the solo player toggles a switch. In co-op the second player holds a trigger while the first crosses the door. Both routes reach the checkpoint and turn toward the gem in 30 frames. The fixed bot moves right with the other slot idle for the same action count. Exploration visits 11 versus 8 rounded cells solo and 14 versus 4 in co-op. A mismatched door channel produces a six-frame defect in each mode.
+
 ## Agent workflow
 
 1. Edit [the rules](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.

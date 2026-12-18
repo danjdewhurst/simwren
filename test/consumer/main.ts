@@ -26,7 +26,7 @@ import {
   createLocalSaveStore,
   type SaveStore,
 } from "simwren/server";
-import { createTraceRecorder, runBots, replayTrace, inspectTick } from "simwren/testing";
+import { createTraceRecorder, explore, runBots, replayTrace, inspectTick } from "simwren/testing";
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
@@ -46,7 +46,7 @@ assert(replayTrace(game, trace, "1").ok);
 assert.deepEqual(inspectTick(trace, 1).expectedState, result.state);
 assert.deepEqual(simulate(game, [[1, null]]), result.state);
 assert.equal(playerView(game, result.state, 0), "0");
-for (const helper of [connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
+for (const helper of [explore, connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])
   assert.equal(typeof helper, "function");
 assert.equal(typeof attachRoom, "function");
 // A loaded sprite sheet works with the animation helpers, and its frames are boxes.
