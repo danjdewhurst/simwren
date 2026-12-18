@@ -4,7 +4,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
-## [0.2.0-rc.1] - Pending
+## [0.2.0-rc.1] - 2026-12-18
 
 This candidate targets standalone trials [#208](https://github.com/danjdewhurst/simwren/issues/208). Check npm for availability before installation. The [SDK inventory](docs/release.md#sdk-inventory) covers 36 entry points, up from 13 in 0.1.0. All previous paths remain. Runtime dependencies and supported Node versions are unchanged. The new `simwren-studio-mcp` command ships alongside `simwren`.
 
