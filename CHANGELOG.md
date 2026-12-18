@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- The [SDK inventory](docs/release.md#sdk-inventory) lists public names, stability and retirement rules ([#213](https://github.com/danjdewhurst/simwren/issues/213)).
+
 - [Studio shared sessions](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#share-an-editing-session) add editor and viewer roles, presence, conflict resolution and per-author undo ([#145](https://github.com/danjdewhurst/simwren/issues/145)).
 - The [plugin SDK](docs/plugins.md) adds versioned opt-in hooks for Studio inspectors and game rules, with Model usage and Mirror Dash examples ([#146](https://github.com/danjdewhurst/simwren/issues/146)).
 - [Optional room chat](https://github.com/danjdewhurst/simwren/blob/main/docs/chat.md) adds push-to-talk, text and server moderation for room, team and nearby channels ([#135](https://github.com/danjdewhurst/simwren/issues/135)).
