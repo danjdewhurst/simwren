@@ -192,6 +192,12 @@ try {
       try {
         for (let i = 0; i < 120 && !model.group.getObjectByName("Joint"); i++)
           await new Promise(resolve => requestAnimationFrame(resolve));
+        const threePath = "/three.module.js";
+        const { Group, Raycaster, Vector3 } = await import(threePath);
+        const parent = new Group();
+        parent.position.set(20, 10, 0);
+        parent.scale.setScalar(2);
+        parent.add(model.group);
         model.update(0);
         const start = model.group.getObjectByProperty("isSkinnedMesh", true).boundingSphere.center.y;
         model.update(0.5);
@@ -200,12 +206,13 @@ try {
           model.group.getObjectByName("Joint").position.y,
           mesh.material.map.image.width,
           mesh.boundingSphere.center.y - start,
+          new Raycaster(new Vector3(19.5, 11, 4), new Vector3(0, 0, -1)).intersectObject(model.group).length,
         ];
       } finally {
         model.dispose();
       }
     }, saved.assets.at(-1));
-    assert.deepEqual(result, [0.25, 1, 0.25]);
+    assert.deepEqual(result, [0.25, 1, 0.25, 1]);
   }
   const interactive = await exportLevel(page);
   await page.locator("#new").click();

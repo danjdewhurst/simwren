@@ -42,6 +42,8 @@ The server advances the puzzle every 50 ms. Switches, triggers and lifts use pla
 
 Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf) up to 2 MiB. Export triangles with dense accessors and embedded buffers and PNG or JPEG textures. Studio retains materials and skins and loops the first animation clip. The collider uses the initial dimensions and stays fixed as the skeleton moves. A wireframe orange box indicates that the browser could not decode a saved model.
 
+Keep joints in the scene that uses their skin. The first clip must target nodes in the default scene. Other clips may target nodes in any validated scene. All placed glTF copies share a budget of 250,000 vertices, including secondary scenes.
+
 Use up to 32 images per file, each at most 2048 pixels per side and 4,194,304 pixels combined. External URLs, separate files, compressed geometry and sparse accessors are unsupported. The complete JSON export, including base64 data, must fit in 4 MiB.
 
 ## Import an OBJ model

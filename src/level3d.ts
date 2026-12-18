@@ -1,4 +1,4 @@
-import { validateGLTF } from "./gltf.ts";
+import { measureGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
 
 export type Cell = { x: number; z: number };
@@ -156,7 +156,7 @@ function validate(input: unknown) {
     }),
   );
   const models = new Map<string, Asset>();
-  const counts = new Map<string, number>();
+  const counts = new Map<string, ReturnType<typeof measureGLTF>>();
   let uniqueTriangles = 0,
     gltfTriangles = 0,
     encoded = 0;
@@ -166,8 +166,8 @@ function validate(input: unknown) {
     if (model.gltf) {
       encoded += model.gltf.length;
       if (encoded > 4194304) throw new RangeError("Use up to 4 MiB of encoded models");
-      const count = validateGLTF(model.gltf);
-      gltfTriangles += count;
+      const count = measureGLTF(model.gltf);
+      gltfTriangles += count.triangles;
       if (gltfTriangles > 32768) throw new RangeError("Use up to 32768 glTF triangles");
       counts.set(model.id, count);
     }
@@ -177,14 +177,19 @@ function validate(input: unknown) {
     return model;
   });
   const placements: World["placements"][number][] = [];
-  let placedTriangles = 0;
+  let placedTriangles = 0,
+    placedVertices = 0;
   const objects = Array.from(list(data.objects, "objects", 0, 128), (v, i) => {
     const path = `objects[${i}]`;
     const { x, z } = cell(v, path);
     const id = record(v, path).asset;
     const model = typeof id === "string" && models.get(id);
     if (!model) throw new RangeError(`Unknown asset at ${path}`);
-    placedTriangles += counts.get(model.id) ?? model.vertices.length / 9;
+    const budget = counts.get(model.id);
+    placedVertices += budget?.vertices ?? 0;
+    if (placedVertices > 250000)
+      throw new RangeError("Use at most 250000 glTF vertices across placed copies");
+    placedTriangles += budget?.triangles ?? model.vertices.length / 9;
     if (placedTriangles > 32768)
       throw new RangeError("Use at most 32768 imported triangles across all objects");
     const settings = options(record(v, path), path);
