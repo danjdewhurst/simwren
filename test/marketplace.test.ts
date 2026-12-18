@@ -79,3 +79,8 @@ test("tampering, revocation, incompatible runtimes and stale or unknown copies f
   await assert.rejects(install(db, item, null), /conflict/);
   assert.equal(db.getItem(slot), "unknown");
 });
+
+test("archive bytes distinguish every release of the same pack", () => {
+  const identities = catalogue.map(item => JSON.stringify([item.id, source(item)]));
+  assert.equal(new Set(identities).size, identities.length);
+});

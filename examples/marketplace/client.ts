@@ -11,6 +11,7 @@ const message = required(document.querySelector('[role="status"]'));
 function error(e: unknown) {
   message.textContent = e instanceof Error ? e.message : "Cannot access this library. Check site storage.";
 }
+const visible = new Map<string, () => void>();
 function card(initial: Release) {
   const node = required(document.querySelector("template")).content.cloneNode(true) as DocumentFragment;
   const article = required(node.querySelector("article"));
@@ -27,7 +28,13 @@ function card(initial: Release) {
   function refresh() {
     const item = releases.find(r => r.version === Number(select.value)) ?? initial;
     const slot = key(item.id);
-    const current = localStorage.getItem(slot);
+    let current: string | null = null;
+    let writable = !!navigator.locks;
+    try {
+      current = localStorage.getItem(slot);
+    } catch {
+      writable = false;
+    }
     const operation = plan(item, current);
     const installed = releases.find(r => source(r) === current);
     required(article.querySelector("small")).textContent = `${item.kind} / Simwren ${item.engine}`;
@@ -48,32 +55,40 @@ function card(initial: Release) {
             error(e);
           }
         });
-    report.href = `https://github.com/danjdewhurst/simwren/issues/new?${new URLSearchParams({ title: `Asset report: ${item.id}@${item.version}`, body: `SHA-256 ${item.hash}\nDescribe the issue without private data:\n` })}`;
-    const state =
-      operation === "Conflict"
+    report.href = `https://github.com/danjdewhurst/simwren/issues/new?${new URLSearchParams({ title: `Asset report: ${item.id}@${item.version}`, body: `SHA-256 ${item.hash}\nFor vulnerabilities use https://github.com/danjdewhurst/simwren/security/advisories/new instead.\nDescribe the issue without private data:\n` })}`;
+    const state = !writable
+      ? "Enable site storage and Web Locks to edit this library."
+      : operation === "Conflict"
         ? "Conflict · Remove unknown copy first."
         : installed
           ? `Local v${installed.version} · ${operation === "Installed" ? "Current selection" : "Replaces local copy"}`
           : "No conflicts";
     required(article.querySelector(".state")).textContent = `${state} · Site storage only. No code runs.`;
     action.textContent = item.withdrawn ? "Withdrawn" : operation;
-    action.disabled = !!item.withdrawn || operation === "Conflict" || operation === "Installed";
-    remove.hidden = current === null;
+    action.disabled = !writable || !!item.withdrawn || operation === "Conflict" || operation === "Installed";
+    remove.hidden = !writable || current === null;
     save.hidden = operation !== "Installed" || !!item.withdrawn;
     action.onclick = async () => {
       try {
-        await install(localStorage, item, current);
+        await navigator.locks.request(slot, () => install(localStorage, item, current));
         message.textContent = `${item.title} v${item.version} installed.`;
-        refresh();
+        visible.get(slot)?.();
       } catch (e) {
         error(e);
       }
     };
-    remove.onclick = () => {
-      if (localStorage.getItem(slot) !== current) return refresh();
-      localStorage.removeItem(slot);
-      message.textContent = `${item.title} removed.`;
-      refresh();
+    remove.onclick = async () => {
+      try {
+        await navigator.locks.request(slot, () => {
+          if (localStorage.getItem(slot) !== current)
+            throw new Error("Library conflict. Review the installed copy.");
+          localStorage.removeItem(slot);
+        });
+        message.textContent = `${item.title} removed.`;
+      } catch (e) {
+        error(e);
+      }
+      visible.get(slot)?.();
     };
     save.onclick = async () => {
       try {
@@ -88,6 +103,7 @@ function card(initial: Release) {
       }
     };
   }
+  visible.set(key(initial.id), refresh);
   select.onchange = refresh;
   refresh();
   return article;
@@ -95,6 +111,7 @@ function card(initial: Release) {
 function render() {
   try {
     const results = new Map(search(filter.value).map(item => [item.id, item]));
+    visible.clear();
     main.replaceChildren(...Array.from(results.values(), card));
     message.textContent = results.size ? "" : "No matches. Try a different name or type.";
   } catch (e) {
@@ -102,5 +119,8 @@ function render() {
   }
 }
 filter.oninput = render;
-window.addEventListener("storage", render);
+window.addEventListener("storage", event => {
+  if (event.key === null) for (const refresh of visible.values()) refresh();
+  else visible.get(event.key)?.();
+});
 render();
