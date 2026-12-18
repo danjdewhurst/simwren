@@ -1,4 +1,5 @@
 export { explore, type Exploration } from "./explore.ts";
+export { reviewReplayFix } from "./regression.ts";
 export { inspectTick, replayTrace } from "./replay.ts";
 export { runBots } from "./runner.ts";
 export {
