@@ -4,7 +4,7 @@
 
 Use Node.js 24+ and npm. Run `npm install`, then `npm run dev` and open the printed address.
 Run `npm run check` to compile and check the project. Run `npm run playtest` to play the solution and replay it.
-Run `npm run export` to rebuild and replace `dist/play.html`. Copy that one file and open it directly in a modern browser. It runs the same solo rules locally without a server. Keep the embedded MIT notice.
+Run `npm run export` to rebuild and replace `dist/play.html`. Run one export at a time. If two exports overlap, the last one to finish replaces the file. Copy that one file and open it directly in a modern browser. It runs the same solo rules locally without a server. Keep the embedded MIT notice.
 
 ## Make it yours
 
