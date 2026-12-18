@@ -11,9 +11,17 @@ Keep LICENSE (Simwren), three-LICENSE (Three.js) and node_modules/ws/LICENSE (ws
 Use a trusted export and a local Linux Docker engine with BuildKit. From this empty directory after extraction, build the image. Docker needs the pinned Node 24 base image. No npm install runs inside the image.
 
 ```sh
-IMAGE=$(docker build -q .)
-docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges --name studio-game -p 127.0.0.1:3186:8080 "$IMAGE"
-docker inspect --format '{{.State.Health.Status}}' studio-game
+set -eu
+socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}')
+case "$socket" in unix://*) ;; *) echo "Use a local Docker socket"; exit 1 ;; esac
+config=$(mktemp -d)
+trap 'rmdir "$config"' EXIT
+IMAGE=$(docker --host "$socket" build -q .)
+docker --host "$socket" --config "$config" run -d --init --read-only --cap-drop ALL \
+  --security-opt no-new-privileges --memory=256m --memory-swap=256m --cpus=1 --pids-limit=96 \
+  --log-driver=local --log-opt=max-size=4m --log-opt=max-file=3 \
+  --name studio-game -p 127.0.0.1:3186:8080 "$IMAGE"
+docker --host "$socket" inspect --format '{{.State.Health.Status}}' studio-game
 ```
 
 Wait for `healthy`. The host checks a temporary match before it listens. Docker checks `GET /healthz` for `{"ok":true}`. If startup fails, check `docker logs studio-game` and extract a fresh copy. Keep the Docker network private. Anyone with access can create a room and read the level.

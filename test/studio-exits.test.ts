@@ -346,3 +346,28 @@ test("a burst of snapshots cannot replace a checkpoint command before its tick",
   for (const ack of [0, 0, 0, 1, 1, 2]) transmit(send, true, ack);
   assert.deepEqual(sent, ["restart", "retry", right]);
 });
+
+test("a win and exit on one tick report a single completion without rewarding an early exit", () => {
+  const project = parseProject(course);
+  const game = projectGame(project);
+  const start = game.initial();
+  const player = start.players[1];
+  assert(player);
+  Object.assign(player, { x: 4, z: 4 });
+  const result = simulateFromStart();
+  function simulateFromStart() {
+    let s = start;
+    for (const frame of steps(2, false)) s = game.step(s, [frame[0] ?? null, { x: 0, z: 0 }]);
+    return s;
+  }
+  assert.equal(result.checkpoint?.level, "end");
+  assert.equal(result.completedOnExit, true);
+  assert.equal(game.step(result, [null, null]).completedOnExit, undefined);
+  assert.equal(game.step(result, ["retry", null]).completedOnExit, undefined);
+  const exit = project.levels[0]?.exits?.[0];
+  assert(exit);
+  exit.condition = "touch";
+  const early = projectGame(project).step(start, [null, { x: 0, z: 0 }]);
+  assert.equal(early.checkpoint?.level, "end");
+  assert.equal(early.completedOnExit, undefined);
+});

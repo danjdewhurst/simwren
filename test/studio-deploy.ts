@@ -54,10 +54,42 @@ async function browserCheck(base: string, container: string) {
       await b.locator("#score").filter({ hasText: "P2" }).waitFor();
       for (const page of [a, b]) await page.locator("dialog").waitFor({ state: "hidden" });
     };
+    let interrupted = false;
+    await b.route(
+      "**/level.json",
+      async route => {
+        interrupted = true;
+        await b.evaluate(() => window.dispatchEvent(new Event("offline")));
+        await route.abort("internetdisconnected");
+        await b.evaluate(() => window.dispatchEvent(new Event("online")));
+      },
+      { times: 1 },
+    );
     await pair();
     await ready();
+    assert(interrupted);
+    // A release inside the modal does not reach window.onkeyup.
+    await a.keyboard.down("a");
+    await a.getByRole("button", { name: "Room options" }).click();
+    await a.keyboard.up("a");
+    await a.getByRole("button", { name: "Back to game" }).click();
+    const stuck = await a.evaluate(async () => {
+      const send = WebSocket.prototype.send;
+      let left = false;
+      WebSocket.prototype.send = function (data) {
+        if (typeof data === "string" && JSON.parse(data).input?.x === -1) left = true;
+        send.call(this, data);
+      };
+      try {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        return left;
+      } finally {
+        WebSocket.prototype.send = send;
+      }
+    });
+    assert(!stuck);
     const counts = await manage(container, "drain");
-    assert(counts.ok && counts.playing === 1 && counts.paused === 1);
+    assert(counts.ok && counts.playing === 2 && counts.paused === 0);
     const blocked = peer(base.replace("http:", "ws:") + "/play", { type: "create" });
     assert.equal(await blocked.closed, 4011);
     await b.goto("about:blank");
@@ -75,8 +107,13 @@ async function browserCheck(base: string, container: string) {
     await a.getByRole("button", { name: "End for everyone" }).click();
     await create.waitFor();
     assert((await manage(container, "open")).ok);
+    await a.route("**/level.json", async route => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), name: "Replacement" } });
+    });
     await pair();
     await ready();
+    await a.locator("strong").filter({ hasText: "Replacement" }).waitFor();
     await a.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
     // A fresh room on the same page must restore the effect loop after disconnect.
     const flakes = await a.evaluate(async () => {
@@ -130,10 +167,10 @@ try {
   await a.until(f => f.phase === "playing");
   b.send({ x: 1, z: 0 });
   await a.until(f => f.state.players[1]?.x === 2.25);
+  if (process.env.CHROME_PATH) await browserCheck(live.base, live.container);
   b.socket.terminate();
   const paused = await a.until(f => f.phase === "paused");
-  if (process.env.CHROME_PATH) await browserCheck(live.base, live.container);
-  else {
+  if (!process.env.CHROME_PATH) {
     console.log("Set CHROME_PATH for the browser check.");
     const other = peer<State>(live.url, { type: "create" });
     await other.until(f => f.phase === "waiting");
