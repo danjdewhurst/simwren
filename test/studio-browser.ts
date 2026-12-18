@@ -334,6 +334,42 @@ try {
     await page.close();
   }
   await author(await open(address.port));
+  const prefabs = await open(address.port);
+  const inspectSwitch = () => prefabs.locator("#logic button").first().click();
+  await inspectSwitch();
+  await prefabs.fill("#prefabName", "Gate");
+  await prefabs.click("#savePrefab");
+  await prefabs.click("#copyLevel");
+  await inspectSwitch();
+  await prefabs.fill("#scale", "0.75");
+  await prefabs.click("#saveObject");
+  await prefabs.locator("#levels button").first().click();
+  await inspectSwitch();
+  await prefabs.fill("#scale", "0.5");
+  await prefabs.click("#updatePrefab");
+  const switchScale = async () =>
+    (await exportLevel(prefabs)).level.objects.find(p => p.role === "switch")?.scale;
+  assert.equal(await switchScale(), 0.5);
+  await prefabs.click("#undo");
+  assert.equal(await switchScale(), undefined);
+  await prefabs.click("#redo");
+  assert.equal(await switchScale(), 0.5);
+  const download = prefabs.waitForEvent("download");
+  await prefabs.click("#saveProject");
+  const buffer = await readFile(await (await download).path());
+  await prefabs.click("#deleteLevel");
+  await prefabs
+    .locator("#json")
+    .setInputFiles({ name: "project.json", mimeType: "application/json", buffer });
+  await prefabs.locator("#levels button").nth(1).click();
+  assert.equal(await switchScale(), 0.75);
+  await inspectSwitch();
+  assert.match(await prefabs.innerText("#prefabInfo"), /Gate.*scale/);
+  await prefabs.click("#resetMember");
+  assert.equal(await switchScale(), 0.5);
+  await prefabs.click("#detach");
+  assert(await prefabs.isVisible("#savePrefab"));
+  await prefabs.close();
   const loss = structuredClone(puzzle);
   const bird = gltfFixture(true).toString("base64");
   loss.assets.push({

@@ -1,3 +1,5 @@
+import { prefabPanel } from "./prefab-panel.ts";
+import { selection, editPrefab } from "./prefabs.ts";
 import { connect } from "../../src/client/connection.ts";
 import { type Cell, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
 import { projectLevel, readProject } from "../../src/project3d.ts";
@@ -159,6 +161,26 @@ async function start() {
     input("elevation").value = select("role").value === "lift" ? "2" : "0";
     showRole();
   };
+  const panel = prefabPanel(
+    el,
+    edit => {
+      if (!selected) return;
+      try {
+        record(editPrefab(workspace, selected, edit), "Prefab " + edit.action + " complete");
+        tool = "select";
+        refresh();
+      } catch (error) {
+        fail(error);
+      }
+    },
+    () => {
+      tool = "prefab";
+      selected = undefined;
+      assetId = undefined;
+      refresh();
+    },
+    readObject,
+  );
   function inspect(cell?: Cell) {
     const obj = cell && level.objects.find(p => same(p, cell));
     el("instance").hidden = !obj;
@@ -201,8 +223,15 @@ async function start() {
   function change(from: Cell, to: Cell, action: "rotate" | "move" | "duplicate") {
     try {
       const draft = structuredClone(level);
-      transform(draft, from, to, action);
-      commit(draft, "Transform applied");
+      if (action === "duplicate" && selection(workspace, from).link) {
+        record(
+          editPrefab(workspace, from, { action, to, independent: panel.independent() }),
+          "Instance duplicated",
+        );
+      } else {
+        transform(draft, from, to, action);
+        commit(draft, "Transform applied");
+      }
       selected = to;
       tool = "select";
       assetId = level.objects.find(p => same(p, to))?.asset;
@@ -225,7 +254,7 @@ async function start() {
     refresh();
     notice("Choose an empty destination for the copy");
   };
-  el("saveObject").onclick = () => {
+  function readObject() {
     const cell = selected;
     if (!cell) return;
     const draft = structuredClone(level);
@@ -246,7 +275,14 @@ async function start() {
       obj.bounce = input("bounce").valueAsNumber;
     }
     if (role === "lift" || role === "dynamic") obj.elevation = input("elevation").valueAsNumber;
-    draft.objects[index] = obj;
+    return obj;
+  }
+  el("saveObject").onclick = () => {
+    if (selection(workspace, selected).link) return panel.override();
+    const obj = readObject();
+    if (!obj) return;
+    const draft = structuredClone(level);
+    draft.objects[draft.objects.findIndex(p => same(p, obj))] = obj;
     try {
       commit(draft, "Object updated");
       tool = "select";
@@ -310,6 +346,7 @@ async function start() {
       button.setAttribute("aria-pressed", String(button.dataset.tool === tool));
     const asset = level.assets.find(a => a.id === assetId);
     inspect(selected);
+    panel.show(workspace, selected, tool === "prefab");
     el("properties").hidden = !asset;
     const colorLabel = input("color").parentElement;
     if (colorLabel) colorLabel.hidden = !!asset?.gltf;
@@ -325,9 +362,9 @@ async function start() {
             : "Terrain")) + position;
     if (asset) {
       for (const key of ["width", "depth", "height", "color"] as const) input(key).value = String(asset[key]);
-      el<HTMLButtonElement>("remove").disabled = workspace.project.levels.some(l =>
-        l.objects.some(p => p.asset === asset.id),
-      );
+      el<HTMLButtonElement>("remove").disabled =
+        workspace.project.prefabs?.some(t => t.objects.some(o => o.asset === asset.id)) ||
+        workspace.project.levels.some(l => l.objects.some(p => p.asset === asset.id));
     }
     el("stats").replaceChildren();
     for (const [label, value] of [
@@ -345,24 +382,26 @@ async function start() {
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
     el("help").textContent =
-      tool === "duplicate"
-        ? "Choose a destination for the copy"
-        : tool === "move"
-          ? selected
-            ? "Choose a destination"
-            : "Choose an item to move"
-          : tool === "select"
-            ? "Select or drag an item"
-            : tool === "erase"
-              ? "Click an object or gem to erase it"
-              : "Click the island to " +
-                (tool.startsWith("asset:")
-                  ? "place " + assetId
-                  : tool.startsWith("spawn")
-                    ? "set a start"
-                    : tool === "gem"
-                      ? "place a gem"
-                      : tool + " terrain");
+      tool === "prefab"
+        ? "Choose a destination for the prefab"
+        : tool === "duplicate"
+          ? "Choose a destination for the copy"
+          : tool === "move"
+            ? selected
+              ? "Choose a destination"
+              : "Choose an item to move"
+            : tool === "select"
+              ? "Select or drag an item"
+              : tool === "erase"
+                ? "Click an object or gem to erase it"
+                : "Click the island to " +
+                  (tool.startsWith("asset:")
+                    ? "place " + assetId
+                    : tool.startsWith("spawn")
+                      ? "set a start"
+                      : tool === "gem"
+                        ? "place a gem"
+                        : tool + " terrain");
     viewport.show(level, selected);
   }
   function saveEdit(next: Workspace) {
@@ -417,7 +456,16 @@ async function start() {
       const draft = structuredClone(level);
       const here = (p: Cell) => same(cell, p);
       const object = draft.objects.find(here);
-      if (tool === "select" || (tool === "move" && !selected)) {
+      if (tool === "prefab") {
+        record(editPrefab(workspace, cell, panel.placement()), "Prefab placed");
+        selected = cell;
+        assetId = level.objects.find(here)?.asset;
+        tool = "select";
+      } else if (tool === "erase" && selection(workspace, cell).link) {
+        record(editPrefab(workspace, cell, { action: "erase" }), "Instance erased");
+        selected = undefined;
+        assetId = undefined;
+      } else if (tool === "select" || (tool === "move" && !selected)) {
         if (tool === "move" && !object && !draft.gems.some(here) && !draft.spawns.some(here))
           throw new Error("Select an object, gem or start first.");
         selected = cell;

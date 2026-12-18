@@ -34,6 +34,8 @@ export function createStudioHost(input: unknown = sample) {
     "simulation",
     "transform",
     "workspace",
+    "prefabs",
+    "prefab-panel",
   ])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of [

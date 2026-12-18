@@ -14,6 +14,18 @@ For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set s
 
 **Playtest** runs the active tab. The host runs the starred level. Other tabs remain available to the editor. Automatic travel between levels is separate work in [#105](https://github.com/danjdewhurst/simwren/issues/105).
 
+## Reuse a prefab
+
+Select a switch, enter `gate` under **Group** and choose **Apply to object**. Repeat for a door and pillar. Select any member, enter a prefab name such as `East gate` and choose **Save group**. This links the original group. An ungrouped selection creates a one-object prefab.
+
+On another tab, choose **East gate** under **Prefabs**, click **Place prefab** and select a free cell. The first member in level object order lands there. Drag, rotate or **Duplicate** from any member to use it as the pivot. A duplicate retains the current orientation and overrides. **Detach** keeps the whole arrangement as an ordinary group. **Erase** removes the whole linked instance.
+
+**Free channels** assigns one unused local channel per distinct source circuit on placement or duplication. It reserves channels used by objects and custom rules. Studio records each assignment as an override. If all eight channels are busy, free one or select **Keep channels** to reuse the original numbers. Rules remain local to their level. A transform that breaks a rule reference fails.
+
+Change a member’s scale or behaviour and choose **Apply override** for a local change or **Update template** for a change across levels. Only fields you change in the inspector take effect. An override stays explicit even if the template later has the same value. **Reset object** restores all template fields for that member, including its channel. Detach before you change group membership. Studio rejects the whole edit if any level has an invalid footprint. Undo and redo cover all affected tabs.
+
+**Save project** retains up to 128 flat, uniquely named templates (1–48 characters). Project v1 stores them under `prefabs`. Each level’s optional `instances` links a group to a template by name and lists override keys in member order. Nested references are invalid. A template retains its models even after the last instance disappears. Use a matching Studio client and host. Older editors may discard links. **Export level** and **Export game** include the resolved objects without template metadata.
+
 ## Export a playable game
 
 Choose the starred tab and use **Playtest** to check it. **Export game** downloads `game.tar` from the current project, including committed edits since the last save. It always uses the star, even if another tab is active. The browser adds the level locally. It sends no project or draft to the host.
