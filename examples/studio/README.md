@@ -365,4 +365,4 @@ Use the same repository-relative file path in both commits. The offline report c
 
 The merge matches levels and assets by ID. It matches placements by ID within a level. Separate scene fields merge independently. Competing changes to an asset, placement, rule set or ordered list require a choice. A shared new group name can require a choice for the entire scene. A reorder or missing placement IDs can require a choice for the entire collection. Resolve manually, or append `--ours` (main above) or `--theirs` (orchard) to select that side for **all** conflicts. Invalid references, collisions and broken rules still fail validation. A failed command gives no candidate. Reopen and play a successful candidate in Studio before replacing the original and committing it.
 
-Run `node --test test/studio-history.test.ts` and `CHROME_PATH=/usr/bin/google-chrome node test/history-browser.ts` in the SDK checkout.
+Run `node --test test/studio-history.test.ts` and `npm run build && CHROME_PATH=/usr/bin/google-chrome node test/history-browser.ts` in the SDK checkout.

@@ -28,7 +28,7 @@ export function editProject(workspace: Workspace, action: Action): Workspace {
   if (!item) throw new Error("Choose a level first.");
   if (action === "new" || action === "copyLevel") {
     let i = 1;
-    while (levels.some(p => p.id === "level-" + i)) i++;
+    while (levels.some(p => p.id === "level-" + i || p.name === "Island " + i)) i++;
     // Never reuse a deleted scene's identity on a parallel branch.
     active = Array.from(crypto.getRandomValues(new Uint8Array(16)), n =>
       n.toString(16).padStart(2, "0"),
