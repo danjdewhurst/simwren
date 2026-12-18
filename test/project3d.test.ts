@@ -74,6 +74,8 @@ test("project and standalone formats and versions cannot mix", () => {
     { ...input, version },
     { ...input, projectVersion: 2 },
     { ...input, objects: [] },
+    { ...input, instances: [] },
+    { ...input, levels: [first, { ...second, prefabs: [] }] },
     { ...input, levels: [first, { ...second, assets }] },
     { ...input, levels: [first, { ...second, version }] },
   ])
