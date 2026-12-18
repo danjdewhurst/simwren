@@ -1,5 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
 import { type Placement, type Cell, importOBJ, type Level, parseLevel } from "../../src/level3d.ts";
+import { projectLevel, readProject } from "../../src/project3d.ts";
+import { editProject, editLevel, openWorkspace, type Workspace } from "./workspace.ts";
 import { createGame, type Move, type State } from "./game.ts";
 import { transform } from "./transform.ts";
 import { importGLTF } from "./gltf.ts";
@@ -61,17 +63,18 @@ const same = (a: Cell, b: Cell) => a.x === b.x && a.z === b.z;
 
 async function start() {
   async function readHosted() {
-    const response = await fetch("/level.json", { cache: "no-store" });
+    const response = await fetch("/project.json", { cache: "no-store" });
     if (!response.ok) throw new Error("Could not load the hosted level.");
-    return parseLevel(await response.json());
+    return readProject(await response.text());
   }
-  let level = await readHosted();
+  let workspace = openWorkspace(await readHosted());
+  let level = projectLevel(workspace.project);
   let revision = 0;
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
-  const undo: Level[] = [],
-    redo: Level[] = [];
+  const undo: Workspace[] = [],
+    redo: Workspace[] = [];
   let stop: (() => void) | undefined;
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
@@ -145,7 +148,7 @@ async function start() {
     try {
       const draft = structuredClone(level);
       transform(draft, from, to, action);
-      commit(draft, "Transform applied · Export JSON to save");
+      commit(draft, "Transform applied · Save project to keep changes");
       selected = to;
       tool = "select";
       assetId = level.objects.find(p => same(p, to))?.asset;
@@ -190,14 +193,58 @@ async function start() {
     if (role === "lift" || role === "dynamic") obj.elevation = input("elevation").valueAsNumber;
     draft.objects[index] = obj;
     try {
-      commit(draft, "Object updated · Export JSON to save");
+      commit(draft, "Object updated · Save project to keep changes");
       tool = "select";
       refresh();
     } catch (error) {
       fail(error);
     }
   };
+  function refreshLevels() {
+    const { project, active } = workspace;
+    const { levels, start } = project;
+    const index = levels.findIndex(l => l.id === active);
+    el("levelCount").textContent = "Levels · " + levels.length;
+    el("levels").replaceChildren(
+      ...levels.map((l, i) => {
+        const tab = document.createElement("button");
+        tab.dataset.level = l.id;
+        tab.setAttribute("aria-pressed", String(l.id === active));
+        const number = document.createElement("b");
+        number.textContent = String(i + 1).padStart(2, "0");
+        const title = document.createElement("span");
+        title.textContent = l.name;
+        tab.append(number, title);
+        tab.title = l.name;
+        if (l.id === start) {
+          const star = document.createElement("i");
+          star.textContent = "★";
+          star.setAttribute("aria-label", "Start level");
+          tab.append(star);
+        }
+        tab.onclick = () => {
+          if (stop || workspace.active === l.id) return;
+          restore({ project, active: l.id });
+          notice("Active level · " + l.name);
+        };
+        return tab;
+      }),
+    );
+    el("levels")
+      .querySelector('button[aria-pressed="true"]')
+      ?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    const disable = (key: string, value: boolean) => {
+      el<HTMLButtonElement>(key).disabled = value;
+    };
+    disable("earlier", index === 0);
+    disable("later", index === levels.length - 1);
+    disable("deleteLevel", levels.length === 1);
+    disable("startLevel", start === active);
+    disable("copyLevel", levels.length >= 16);
+    disable("new", levels.length >= 16);
+  }
   function refresh() {
+    refreshLevels();
     input("name").value = level.name;
     el("assets").replaceChildren(
       ...level.assets.map(a => tile(a.id, a.id[0]?.toUpperCase() + a.id.slice(1), "asset:" + a.id)),
@@ -221,7 +268,9 @@ async function start() {
             : "Terrain")) + position;
     if (asset) {
       for (const key of ["width", "depth", "height", "color"] as const) input(key).value = String(asset[key]);
-      el<HTMLButtonElement>("remove").disabled = level.objects.some(p => p.asset === asset.id);
+      el<HTMLButtonElement>("remove").disabled = workspace.project.levels.some(l =>
+        l.objects.some(p => p.asset === asset.id),
+      );
     }
     el("stats").replaceChildren();
     for (const [label, value] of [
@@ -259,18 +308,26 @@ async function start() {
                       : tool + " terrain");
     viewport.show(level, selected);
   }
-  function commit(next: Level, message: string) {
-    const valid = parseLevel(next);
-    undo.push(level);
+  function record(next: Workspace, message: string) {
+    undo.push(workspace);
     if (undo.length > 30) undo.shift();
     redo.length = 0;
-    revision++;
-    level = valid;
+    activate(next);
     notice(message);
   }
-  function restore(next: Level) {
+  function activate(next: Workspace) {
     revision++;
-    level = next;
+    workspace = next;
+    level = projectLevel(next.project, next.active);
+  }
+  function commit(next: Level, message: string) {
+    record(editLevel(workspace, next), message);
+  }
+  function restore(next: Workspace) {
+    activate(next);
+    resetTools();
+  }
+  function resetTools() {
     tool = "select";
     selected = undefined;
     assetId = level.assets[0]?.id;
@@ -302,7 +359,7 @@ async function start() {
         } else if (tool === "gem") draft.gems.push(cell);
         else if (tool.startsWith("spawn")) draft.spawns[Number(tool.slice(-1))] = cell;
         else draft.objects.push({ ...cell, asset: tool.slice(6) });
-        commit(draft, "Edit applied · Export JSON to save");
+        commit(draft, "Edit applied · Save project to keep changes");
         selected = tool === "erase" ? undefined : cell;
 
         assetId = level.objects.find(here)?.asset;
@@ -326,7 +383,7 @@ async function start() {
   el("undo").onclick = () => {
     const prev = undo.pop();
     if (prev) {
-      redo.push(level);
+      redo.push(workspace);
       restore(prev);
       notice("Undone");
     }
@@ -334,7 +391,7 @@ async function start() {
   el("redo").onclick = () => {
     const next = redo.pop();
     if (next) {
-      undo.push(level);
+      undo.push(workspace);
       restore(next);
       notice("Redone");
     }
@@ -363,33 +420,26 @@ async function start() {
   };
   el("remove").onclick = () => {
     commit({ ...level, assets: level.assets.filter(a => a.id !== assetId) }, "Unused model removed");
-    restore(level);
+    resetTools();
   };
-  el("new").onclick = () => {
-    commit(
-      {
-        version: 1,
-        name: "Untitled island",
-        assets: level.assets,
-        heights: Array.from({ length: 17 }, () => Array(21).fill(0)),
-        spawns: [
-          { x: 9, z: 12 },
-          { x: 11, z: 12 },
-        ],
-        gems: [{ x: 10, z: 4 }],
-        objects: [],
-      },
-      "New island · Undo to restore the previous level",
-    );
-    restore(level);
-  };
+  for (const action of ["new", "copyLevel", "earlier", "later", "deleteLevel", "startLevel"] as const) {
+    el(action).onclick = () => {
+      if (stop) return;
+      try {
+        record(editProject(workspace, action), "Project updated · Undo to revert");
+        resetTools();
+      } catch (error) {
+        fail(error);
+      }
+    };
+  }
   el("reset").onclick = async () => {
     const current = revision;
     try {
       const hosted = await readHosted();
       if (stop || current !== revision) return;
-      commit(hosted, "Hosted level restored");
-      restore(level);
+      record(openWorkspace(hosted), "Hosted project restored");
+      resetTools();
     } catch (error) {
       if (!stop && current === revision) fail(error);
     }
@@ -404,15 +454,17 @@ async function start() {
   el("out").onclick = () => viewport.zoom(-1);
   el("left").onclick = () => viewport.rotate(-1);
   el("right").onclick = () => viewport.rotate(1);
-  el("export").onclick = () => {
-    const blob = new Blob([JSON.stringify(parseLevel(level))], { type: "application/json" });
+  el("export").onclick = () => download("level.json", parseLevel(level));
+  el("saveProject").onclick = () => download("project.json", workspace.project);
+  function download(filename: string, data: unknown) {
+    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
-    a.download = "level.json";
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    notice("Exported level.json · npm run start:studio -- level.json");
-  };
+    notice("Exported " + filename + " · npm run start:studio -- " + filename);
+  }
   for (const [id, fileId] of [
     ["open", "json"],
     ["obj", "model"],
@@ -432,8 +484,8 @@ async function start() {
         const text = binary ? "" : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
         if (id === "open") {
-          commit(parseLevel(JSON.parse(text)), "Level opened");
-          restore(level);
+          record(openWorkspace(readProject(text)), "Level opened");
+          resetTools();
         } else {
           const id = file.name
             .replace(/\.(obj|glb|gltf)$/i, "")
@@ -559,7 +611,7 @@ async function start() {
             return readHosted()
               .then(next => {
                 if (stop !== exit || !pending) return;
-                map = next;
+                map = projectLevel(next);
                 viewport.show(map);
                 drawFrame(pending, slot);
                 pending = undefined;

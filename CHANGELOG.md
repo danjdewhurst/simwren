@@ -6,6 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- Studio can save multiple levels in a project with a shared library and start level. The new `simwren/project3d` entry point reads projects and standalone levels ([#102](https://github.com/danjdewhurst/simwren/issues/102)). Update Studio client and host together for `/project.json`.
 - Studio adds animated glTF models, group transforms, channel logic and dynamic bodies ([#100](https://github.com/danjdewhurst/simwren/issues/100)). Update the Studio host and client together for the new state fields. The SDK accepts older levels. Older editors may discard new object settings.
 - [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) adds a visual editor, solo playtest and two-player host. The optional `simwren/level3d` module imports OBJ models, validates self-contained JSON levels and builds collision worlds ([#98](https://github.com/danjdewhurst/simwren/issues/98)).
 - [Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) adds a two-player rescue game. Its optional SDK modules cover heightmaps and scene entry (`simwren/world3d`), push blocks, lifts and triggers (`simwren/dynamics3d`), and directional sound (`simwren/spatial3d`) ([#96](https://github.com/danjdewhurst/simwren/issues/96)).

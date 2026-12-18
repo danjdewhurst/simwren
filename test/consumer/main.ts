@@ -205,3 +205,7 @@ const level3d = parseLevel({
   gems: [{ x: 6, z: 3 }],
 });
 assert.equal(compileLevel(level3d).placements[0]?.kind, "hill");
+
+const { parseProject, readProject, projectLevel } = await import("simwren/project3d");
+const studio = parseProject(level3d);
+assert.deepEqual(projectLevel(readProject(JSON.stringify(studio))), level3d);

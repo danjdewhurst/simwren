@@ -34,7 +34,7 @@ Run `npm run start:valley` from a checkout with development dependencies. Open p
 
 ## Try Studio
 
-Run `npm run start:studio` from a checkout with development dependencies. Open port 3184 in a WebGL 2 browser. Place a model, change the terrain and select **Playtest** to try your edits. Select **Export JSON** to save them. Restart with `npm run start:studio -- level.json` from the checkout, with the path to your export. Open **Join hosted match** in two fresh tabs to collect gems together. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for a sample OBJ file.
+Run `npm run start:studio` from a checkout with development dependencies. Open port 3184 in a WebGL 2 browser. Place a model, change the terrain and select **Playtest** to try your edits. Select **Export level** to save them. Restart with `npm run start:studio -- level.json` from the checkout, with the path to your export. Open **Join hosted match** in two fresh tabs to collect gems together. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for a sample OBJ file.
 
 ## Try Burrow Run
 
@@ -65,6 +65,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
+| `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
 | `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
@@ -141,6 +142,14 @@ const next = enterWorld(world).map(point => travel(world, point, 0.1, 0));
 Each placement has a nonblank `kind` and a `Box` with centre `x`, `z`, positive full `width` and `depth`, and an absolute `top` above the terrain at its centre. Supply at least one walkable spawn clear of placements. Invalid worlds throw `TypeError` or `RangeError`. Keep the world outside snapshots. On a transition, call `enterWorld(destination)` for fresh foot points in spawn order and reset the game’s other level state in the same tick.
 
 `travel(world, point, dx, dz, extra = [])` returns a new point. Supply displacements per tick and optional temporary boxes. Each substep resolves X then Z to allow a slide along an obstacle. The square footprint has half-width `radius` (0.32 m). `overlaps(x, z, box)` checks horizontal overlap only. The highest box under the footprint can support a player above a steep slope. Steps onto boxes allow up to 0.32 m of ascent. Drops settle immediately. A call that requires more than 4096 substeps of 0.32 m throws `RangeError`.
+
+#### Studio projects
+
+`readProject(text)` from `simwren/project3d` validates a UTF-8 JSON string. `parseProject(value)` validates decoded data. Both return an independent project or throw on invalid input. The raw text and normalised project each have a 4 MiB limit. For decoded data only the normalised size can be checked.
+
+A project has `projectVersion: 1`, a shared `assets` array, an ordered `levels` array of 1–16 entries and a `start` level ID. Each entry has the level fields below except `version` and `assets`, plus a unique `id` of 1–32 ASCII letters, digits, underscores or hyphens. Object references use asset IDs. Rename and reorder levels without changing their IDs. Revalidate all levels after a library edit.
+
+A standalone version 1 level becomes a project with start ID `level-1`. Mixed formats and broken references fail. Call `projectLevel(project, id)` on a validated project for a detached standalone level with the shared assets. Omit the ID to select the start. Save with `JSON.stringify(project)`.
 
 #### Studio levels
 

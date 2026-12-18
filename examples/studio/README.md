@@ -2,14 +2,24 @@
 
 Build a 3D island and collect its gems alone or with a friend. Save the terrain, reusable models, placements, gems and player starts in one JSON file.
 
-![Sunrise Grove in the Studio level editor](../../docs/assets/studio-interactive.png)
+![Sunrise Grove in the Studio level editor](../../docs/assets/projects-after.png)
+
+## Manage a project
+
+Each numbered tab holds a level. Select **＋ Level** for a blank island or **Copy level** to duplicate the active tab. Rename a level in the header. Use the arrows to change the order. **Set start** marks the initial level with a star. **Remove** deletes the active level. If it was the start, the next level takes its place, or the previous one at the end of the list. Keep at least one level.
+
+For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set start**. Change the terrain in Moonlit Pass and switch back to Sunrise Grove. The terrain stays separate. Choose a pine and change its height with **Apply across project**. Both levels use the new height. Studio checks every level before it accepts a shared change. A model must have no copies in any level before removal.
+
+**Save project** downloads `project.json` with one library for up to 16 levels. **Open** accepts either a project or an older standalone level. A standalone level becomes a one-tab project. Save a new project file to retain changes. Keep the source file as a backup. Studio checks both input and saved project size against 4 MiB. A level at the old limit may need a smaller model to leave space for project metadata.
+
+**Playtest** runs the active tab. The host runs the starred level. Other tabs remain available to the editor. Automatic travel between levels is separate work in [#105](https://github.com/danjdewhurst/simwren/issues/105).
 
 ## Edit an island
 
-Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:studio`. Open the root page on port 3184 in a WebGL 2 browser. Edit Sunrise Grove or select **New** for a flat island with the current asset library.
+Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:studio`. Open the root page on port 3184 in a WebGL 2 browser. Edit Sunrise Grove or select **＋ Level** for a flat island with the current asset library.
 
 1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
-2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply to all copies**. The dimensions also set each collision box.
+2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
 3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem.
 4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys or the on-screen controls. Collect every gem, then press Escape or select **Exit play**.
 
@@ -19,7 +29,7 @@ The editor checks each change before it applies it. If a box overlaps another, m
 
 Choose **Select** and drag a model or marker to a new cell. On a touch screen you can also use **Move** and tap the source and destination. In the Inspector, **90°** turns a model about its vertical axis. **Duplicate** waits for a destination. Each transform validates every affected footprint before it commits.
 
-Set **Scale** and choose **Apply to object** to resize a single instance and its collider. To link several models, give each one the same **Group** name and apply the change to each. Use up to 24 letters, digits, underscores or hyphens. A move or quarter turn affects the group around the selected member. Duplicate makes an independent group. Scale, behaviour and erase affect only one member. Clear the group name to detach it. Groups affect edits only. **Apply to all copies** changes the underlying model dimensions.
+Set **Scale** and choose **Apply to object** to resize a single instance and its collider. To link several models, give each one the same **Group** name and apply the change to each. Use up to 24 letters, digits, underscores or hyphens. A move or quarter turn affects the group around the selected member. Duplicate makes an independent group. Scale, behaviour and erase affect only one member. Clear the group name to detach it. Groups affect edits only. **Apply across project** changes the underlying model dimensions.
 
 ## Connect a puzzle
 
@@ -67,12 +77,12 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 
 ## Save and host a match
 
-**Export JSON** downloads `level.json`. Save before you reload or close the tab. **Open** loads a saved draft into that tab. **Restore hosted level** returns to the server’s copy. Undo and redo cover up to 30 edits.
+**Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** loads a saved draft into that tab. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
 
-**Join hosted match** always uses the level that the server read at startup. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
+**Join hosted match** uses the start level from the project or the standalone level that the server read at startup. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
 
 ```sh
-npm run start:studio -- level.json
+npm run start:studio -- project.json
 ```
 
 Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets the match. Browser edits stay local.

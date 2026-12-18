@@ -63,6 +63,7 @@ test("studio refuses invalid or oversized exports before it listens", t => {
   const path = fixture(t);
   for (const [content, pattern] of [
     ["{}", /version/],
+    ['{"projectVersion":2}', /version/i],
     ["{unknown_test_value}", /Invalid UTF-8 or JSON/],
     [" ".repeat(4 * 1024 * 1024 + 1), /4 MiB/],
   ] as const) {
@@ -73,10 +74,9 @@ test("studio refuses invalid or oversized exports before it listens", t => {
   }
 });
 
-test("studio host serves and plays the exported level", { timeout: 10000 }, async t => {
+async function startStudio(t: TestContext, input: unknown) {
   const path = fixture(t);
-  const level = { ...sample, name: "One gem", gems: [{ x: 10, z: 12 }] };
-  writeFileSync(path, JSON.stringify({ ...level, ignored: "omit me" }));
+  writeFileSync(path, JSON.stringify(input));
   const child = spawn(process.execPath, [entry, path], {
     env: { ...process.env, PORT: "0" },
     stdio: ["ignore", "pipe", "inherit"],
@@ -89,7 +89,40 @@ test("studio host serves and plays the exported level", { timeout: 10000 }, asyn
   assert(line, "Studio host exited before startup");
   const match = /^Studio ready on port (\d+)$/.exec(line);
   assert(match);
-  const host = `127.0.0.1:${match[1]}`;
+  return `127.0.0.1:${match[1]}`;
+}
+
+test("studio serves the validated project and hosts its second level when selected", {
+  timeout: 10000,
+}, async t => {
+  const { assets, version, ...grove } = sample;
+  const start = { ...grove, name: "One gem", gems: [{ x: 10, z: 12 }] };
+  const project = {
+    projectVersion: 1,
+    assets,
+    start: "one",
+    levels: [
+      { id: "grove", ...grove },
+      { id: "one", ...start },
+    ],
+  };
+  const host = await startStudio(t, { ...project, ignored: "omit me" });
+  assert.deepEqual(await (await fetch(`http://${host}/project.json`)).json(), project);
+  assert.deepEqual(await (await fetch(`http://${host}/level.json`)).json(), { version, assets, ...start });
+  for (const path of ["/src/project3d.js", "/workspace.js"]) {
+    const response = await fetch(`http://${host}${path}`);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type") ?? "", /javascript/);
+  }
+  const socket = new WebSocket(`ws://${host}/play`);
+  t.after(() => socket.terminate());
+  const [bytes] = await once(socket, "message", { signal: t.signal });
+  assert.deepEqual(JSON.parse(bytes.toString()).state.collected, [false]);
+});
+
+test("studio host serves and plays the exported level", { timeout: 10000 }, async t => {
+  const level = { ...sample, name: "One gem", gems: [{ x: 10, z: 12 }] };
+  const host = await startStudio(t, { ...level, ignored: "omit me" });
   const response = await fetch(`http://${host}/level.json`);
   assert.deepEqual(await response.json(), level);
   const socket = new WebSocket(`ws://${host}/play`);
