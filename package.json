@@ -46,6 +46,7 @@
     "playtest": "node examples/seed-dash/playtest.ts",
     "latency": "node examples/seed-dash/latency.ts",
     "benchmark:interest": "node examples/interest/benchmark.ts",
+    "benchmark:studio": "npm run --silent build && node test/study/run.ts",
     "lint": "biome lint --diagnostic-level=warn --error-on-warnings .",
     "format": "biome format --write .",
     "format:check": "biome format .",
