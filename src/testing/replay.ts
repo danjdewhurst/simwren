@@ -87,6 +87,17 @@ export function replayTrace<State, Input>(
   rulesRevision: string,
   initialState?: State,
 ): ReplayResult {
+  return replayFrames(game, trace, rulesRevision, initialState);
+}
+
+/** @internal Observe the actual state immediately before each attempted frame. */
+export function replayFrames<State, Input>(
+  game: Rules<State, Input>,
+  trace: unknown,
+  rulesRevision: string,
+  initialState?: State,
+  beforeFrame?: (state: State) => void,
+): ReplayResult {
   validateTrace(trace);
   const restored = trace.restored === true;
   const revisions = {
@@ -104,6 +115,7 @@ export function replayTrace<State, Input>(
     if (!step) throw new TraceValidationError(`$.steps[${index}]`, "expected a step object");
     const { inputs, expectedState } = step;
     const tick = index + 1;
+    beforeFrame?.(state);
     if (inputs.length !== game.slots) {
       return {
         ok: false,
