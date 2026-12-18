@@ -6,12 +6,12 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
-- The [asset marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) adds a curated local library with verified packs, version selection and script previews ([#148](https://github.com/danjdewhurst/simwren/issues/148)).
 - The [plugin SDK](docs/plugins.md) adds versioned opt-in hooks for Studio inspectors and game rules, with Model usage and Mirror Dash examples ([#146](https://github.com/danjdewhurst/simwren/issues/146)).
 - [Optional room chat](https://github.com/danjdewhurst/simwren/blob/main/docs/chat.md) adds push-to-talk, text and server moderation for room, team and nearby channels ([#135](https://github.com/danjdewhurst/simwren/issues/135)).
 - [Public matchmaking](docs/matchmaking.md) adds opt-in lobbies, whole-party queues and expiring offers ([#132](https://github.com/danjdewhurst/simwren/issues/132)).
 - The optional [spectator host](docs/spectators.md) adds delayed live cameras, replay seeks and highlight exports ([#136](https://github.com/danjdewhurst/simwren/issues/136)).
 - [Studio Git history](https://github.com/danjdewhurst/simwren/tree/main/examples/studio#compare-and-merge-git-revisions) adds stable placement IDs, offline visual comparisons and validated three-way merges ([#150](https://github.com/danjdewhurst/simwren/issues/150)).
+- The [asset marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) adds a curated local library with verified packs, version selection and script previews ([#148](https://github.com/danjdewhurst/simwren/issues/148)).
 - The [Studio MCP server](https://github.com/danjdewhurst/simwren/blob/main/docs/studio-mcp.md#preview-a-natural-language-edit) previews local English requests to place models, move groups and set mechanic channels. Authors can accept, reject or undo edits ([#139](https://github.com/danjdewhurst/simwren/issues/139)).
 - The optional [host SDK](https://github.com/danjdewhurst/simwren/blob/main/docs/host.md) allocates and drains private match servers with bounded capacity and a local load test ([#133](https://github.com/danjdewhurst/simwren/issues/133)).
 - [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#generate-a-model-locally) can preview, optimise and import an original vase locally ([#142](https://github.com/danjdewhurst/simwren/issues/142)).

@@ -54,6 +54,14 @@ try {
   await search.fill("peak");
   await other.evaluate(() => window.dispatchEvent(new Event("unlock")));
   await button("Update").waitFor();
+  await button("Update").focus();
+  await page.keyboard.down("Space");
+  await other.evaluate(() => localStorage.removeItem("simwren:market:v1:summit"));
+  await button("Install").waitFor();
+  await page.keyboard.up("Space");
+  assert.equal(await page.getByRole("status").textContent(), "");
+  assert.ok(await page.evaluate(() => document.activeElement?.tagName !== "BUTTON"));
+  assert.equal(await page.evaluate(() => localStorage.getItem("simwren:market:v1:summit")), null);
   await other.close();
   await page.evaluate(
     raw => localStorage.setItem("simwren:market:v1:legacy", raw),
