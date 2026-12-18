@@ -155,23 +155,24 @@ test("Studio owns custom outcomes and clears them for a new roster", { timeout: 
     t.after(() => socket.terminate());
     return socket;
   }
-  async function read(socket: WebSocket): Promise<State> {
+  async function read(socket: WebSocket): Promise<Snapshot<State>> {
     const [data] = await once(socket, "message", { signal: t.signal });
-    return JSON.parse(data.toString()).state;
+    return JSON.parse(data.toString());
   }
   const first = join();
   await read(first);
   first.send(JSON.stringify({ x: 1, z: 0, won: true }));
-  await read(first);
-  let state = await read(first);
+  let response = await read(first);
+  while (response.ack !== 1) response = await read(first);
+  let state = response.state;
   assert.equal(state.won, false);
   assert.equal(state.players[0]?.x, 2);
   while (!state.custom?.lost) {
     first.send(JSON.stringify({ x: 1, z: 0 }));
-    state = await read(first);
+    state = (await read(first)).state;
   }
   assert.equal(state.custom.variables.count, 1);
-  const reset = await read(join());
+  const reset = (await read(join())).state;
   assert.equal(reset.custom?.lost, false);
   assert.equal(reset.custom?.variables.count, 0);
 });
