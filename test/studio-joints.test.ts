@@ -122,6 +122,7 @@ test("fast projectiles and simultaneous drops shatter once with bounded debris",
   const burst = drops.step(drops.initial(), [null, null]);
   assert(burst.objects.every(o => o.broken));
   assert.equal(burst.debris?.length, 8);
+  assert.equal(burst.debris?.[0]?.y, 0);
   assert.deepEqual(idle.reduce((s, f) => drops.step(s, f), burst).debris, []);
   assert.equal(burst.debris?.[0]?.age, 0);
 });
@@ -195,4 +196,54 @@ test("both sockets and JSON replay agree on the break tick and checkpoint retry"
   }
   assert.equal(replay.debris, undefined);
   assert.equal(replay.players[0]?.x, 2);
+});
+
+test("a swept ball hits a turned hinge away from the midpoint of its path", () => {
+  const game = createGame(
+    level(
+      { ...gate, x: 6, z: 6, impulseX: 1, breakImpulse: 10 },
+      { ...post, x: 6, z: 4 },
+      { ...body, z: 6, scale: 0.25, shape: "ball", mass: 0.25, impulseX: 20 },
+    ),
+  );
+  const result = game.step(game.initial(), [null, null]);
+  assert(result.objects[0]?.broken);
+  assert((result.objects[2]?.x ?? 7) < 6);
+});
+
+test("the hinge arc accounts for small colliders and vertical clearance", () => {
+  const fast = { ...gate, x: 6, z: 8, mass: 0.25, impulseX: 20, limit: 91 };
+  const pivot = { ...post, x: 6, z: 6 };
+  const tiny = createGame({
+    ...level({ ...fast, scale: 0.25 }, pivot, { asset: "crate", x: 8, z: 6, scale: 0.25 }),
+    assets: momentum.assets.map(a => ({ ...a, width: 0.1, depth: 0.1 })),
+  });
+  const stopped = tiny.step(tiny.initial(), [null, null]).objects[0];
+  assert(stopped && stopped.omega === 0 && (stopped.yaw ?? Infinity) < Math.PI / 2);
+  const high = createGame(level({ ...fast, elevation: 2 }, pivot, { ...body, x: 7, z: 8, mass: 1 }));
+  assert((high.step(high.initial(), [null, null]).objects[0]?.yaw ?? 0) > 1);
+});
+
+test("a higher step shields a lower deck from rider load", () => {
+  const game = createGame(
+    level(
+      { ...deck, x: 4, elevation: 0.1, limit: 0.05, breakImpulse: 2 },
+      { ...post, x: 4 },
+      { asset: "crate", x: 3, z: 10, scale: 0.25 },
+    ),
+  );
+  const result = simulate(
+    game,
+    Array.from({ length: 5 }, () => [right, null]),
+  );
+  assert.equal(result.players[0]?.y, 0.25);
+  assert.equal(result.objects[0]?.broken, undefined);
+});
+
+test("a moving obstacle emits debris at impact", () => {
+  const game = createGame(
+    level({ ...body, mass: 0.25, impulseX: 20, breakImpulse: 10 }, { asset: "crate", x: 7, z: 10 }),
+  );
+  const result = game.step(game.initial(), [null, null]);
+  assert(Math.abs((result.debris?.[0]?.x ?? 0) - 6) < 0.00001);
 });

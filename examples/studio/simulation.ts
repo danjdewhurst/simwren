@@ -35,7 +35,40 @@ function intersects(a: Footprint, b: Footprint) {
         s = Math.sin(angle);
       const x = Math.abs(c * dx - s * dz) - first.width / 2;
       const z = Math.abs(s * dx + c * dz) - first.depth / 2;
-      if (second.round) return Math.hypot(Math.max(0, x), Math.max(0, z)) < second.round - 1e-9;
+      if (second.round) {
+        const r = second.round;
+        const hx = Math.max(0, second.width / 2 - r);
+        const hz = Math.max(0, second.depth / 2 - r);
+        if (!hx && !hz) return Math.hypot(Math.max(0, x), Math.max(0, z)) < r - 1e-9;
+        // A swept ball is a capsule. Check the centre segment, its end caps
+        // and the distance from each gate corner to the segment.
+        if (intersects(first, { x: second.x, z: second.z, width: 2 * hx, depth: 2 * hz })) return true;
+        for (const sign of [-1, 1]) {
+          const ex = dx + sign * hx,
+            ez = dz + sign * hz;
+          if (
+            Math.hypot(
+              Math.max(0, Math.abs(c * ex - s * ez) - first.width / 2),
+              Math.max(0, Math.abs(s * ex + c * ez) - first.depth / 2),
+            ) <
+            r - 1e-9
+          )
+            return true;
+          for (const side of [-1, 1]) {
+            const u = (sign * first.width) / 2,
+              v = (side * first.depth) / 2;
+            if (
+              Math.hypot(
+                Math.max(0, Math.abs(c * u + s * v - dx) - hx),
+                Math.max(0, Math.abs(c * v - s * u - dz) - hz),
+              ) <
+              r - 1e-9
+            )
+              return true;
+          }
+        }
+        return false;
+      }
       const relative = angle - (second.yaw ?? 0),
         u = Math.abs(Math.cos(relative)),
         v = Math.abs(Math.sin(relative));
@@ -192,6 +225,11 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     }
     // A hinge projects linear momentum onto its tangent. The pivot is fixed
     // at the static object's centre. Bound arc travel per collision probe.
+    const top = (item: Item) => item.body.y + (item.box.top - item.base);
+    const blocks = (item: Item, other: Item) =>
+      other !== item &&
+      solid(other) &&
+      (!other.momentum || (top(other) > item.body.y + 1e-9 && top(item) > other.body.y + 1e-9));
     function swing(item: Item) {
       const { body, anchor, box, mass, bounce } = item;
       const dx = box.x - anchor.x,
@@ -205,8 +243,10 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const limit = (item.limit * Math.PI) / 180;
       const start = body.yaw ?? 0;
       const end = Math.max(-limit, Math.min(limit, start + dt * speed));
+      // Even the thinnest legal gate must advance by less than half its thickness.
+      const stride = Math.min(0.08, box.width / 3, box.depth / 3);
       const steps = Math.ceil(
-        (Math.abs(end - start) * (radius + Math.hypot(box.width, box.depth) / 2)) / 0.08,
+        (Math.abs(end - start) * (radius + Math.hypot(box.width, box.depth) / 2)) / stride,
       );
       let impact = Math.abs(start + dt * speed) > limit;
       for (let i = 1; i <= steps; i++) {
@@ -227,7 +267,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           terrain.placements.some(p => intersects(pose, p)) ||
           obstacles.some(p => intersects(pose, p)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(pose, feet(p))) ||
-          dynamics.some(p => p !== item && solid(p) && intersects(pose, footprint(p)))
+          dynamics.some(p => blocks(item, p) && intersects(pose, footprint(p)))
         ) {
           impact = true;
           break;
@@ -243,7 +283,6 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         body.vz = -speed * (body.x - anchor.x) || 0;
       } else body.omega = Math.abs(speed) < 0.001 ? 0 : speed * 0.94;
     }
-    const top = (item: Item) => item.body.y + (item.box.top - item.base);
     function slide(item: Item, axis: "x" | "z", velocity: number) {
       if (!velocity) return 0;
       const { body, bounce } = item;
@@ -265,13 +304,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           terrain.placements.some(box => intersects(sweep, box)) ||
           obstacles.some(box => intersects(sweep, box)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(sweep, feet(p))) ||
-          dynamics.some(
-            d =>
-              solid(d) &&
-              d !== item &&
-              (!d.momentum || (top(d) > body.y + 1e-9 && top(item) > d.body.y + 1e-9)) &&
-              intersects(sweep, footprint(d)),
-          )
+          dynamics.some(d => blocks(item, d) && intersects(sweep, footprint(d)))
         )
           return true;
         // Height is linear between grid lines and triangle diagonals (x + z is integral).
@@ -298,6 +331,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         }
         delta = safe;
         const impulse = item.mass * Math.abs(velocity);
+        body[axis] += delta;
         fracture(item, impulse);
         const contact = { ...from, [axis]: from[axis] + delta + Math.sign(velocity) * 0.00001 };
         for (const other of dynamics) {
@@ -311,7 +345,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
             fracture(other, impulse);
         }
       }
-      body[axis] += delta;
+      if (!impact) body[axis] += delta;
       if (from.round) {
         if (axis === "x") body.rollZ = (body.rollZ ?? 0) - delta / from.round;
         else body.rollX = (body.rollX ?? 0) + delta / from.round;
@@ -349,9 +383,9 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       } else {
         // Use the impact speed at the surface, not the end of the tick.
         const speed = Math.sqrt(body.vy ** 2 + 2 * gravity * Math.max(0, distance));
+        body.y = floor;
         fracture(item, item.mass * speed);
         const rebound = bounce * speed;
-        body.y = floor;
         if (momentum) {
           const vx = body.vx ?? 0,
             vz = body.vz ?? 0;
@@ -400,7 +434,9 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     // Each rider adds 1 kg. A snapped support leaves a falling, usable deck.
     for (const deck of decks) {
       const { base, body, box, gravity, mass, limit, elevation = 0 } = deck;
-      const load = players.filter((p, i) => joined[i] && overlaps(p.x, p.z, box)).length;
+      const load = players.filter(
+        (p, i) => joined[i] && Math.abs(p.y - body.y) < 1e-9 && overlaps(p.x, p.z, box),
+      ).length;
       // The guide takes horizontal force. A flatter cable needs greater tension.
       const rise = (deck.mount?.top ?? body.y + 1) - body.y;
       const span = Math.hypot(deck.anchor.x - box.x, deck.anchor.z - box.z, rise);
