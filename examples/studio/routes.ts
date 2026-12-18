@@ -27,7 +27,7 @@ function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compile
   }
   const movable = level.objects.some(o => o.role === "dynamic");
   const locked = (i: number) =>
-    !movable && level.objects[i]?.role === "door" && !power.has(level.objects[i]?.channel ?? 1);
+    level.objects[i]?.role === "door" && !power.has(level.objects[i]?.channel ?? 1);
   const scale = 16,
     w = 20 * scale,
     n = w * 16 * scale;
@@ -107,10 +107,10 @@ function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compile
       if (o.role === "objective" && !accessible(i)) blocked.push(o);
     });
   const winHandlers = handlers?.filter(h => h.actions.some(a => "outcome" in a && a.outcome === "win"));
-  const wins = winHandlers?.map(h => h.source);
+  const wins = winHandlers?.filter(enabled).map(h => h.source);
   const noWin = winHandlers && !winHandlers.some(enabled);
   if (noWin)
-    for (const i of wins ?? []) {
+    for (const { source: i } of winHandlers ?? []) {
       const o = level.objects[i];
       if (o) blocked.push(o);
     }
@@ -122,7 +122,7 @@ type Node = { state: State; parent?: Node; frame: Frame; ticks: number; score: n
 function path(node: Node) {
   const frames: Frame[] = [];
   for (let p: Node | undefined = node; p?.parent; p = p.parent)
-    for (let i = 0; i < p.ticks; i++) frames.push(p.frame);
+    for (let i = 0; i < p.ticks; i++) frames.push(p.frame.map(move => move && { ...move }));
   return frames.reverse();
 }
 const moves: Move[] = [];
@@ -134,6 +134,9 @@ export function analyseRoutes(level: Level, budget = 4000) {
   const world = compileLevel(level);
   const { locks, blocked, noWin, wins } = barriers(level, level.spawns, world);
   const game = createGame(level);
+  // Contact resolution can scan every body for every moving box.
+  const bodies = level.objects.filter(o => o.role === "dynamic").length;
+  const tickLimit = Math.min(budget, Math.floor(500000 / Math.max(1, bodies * level.objects.length)));
   const impossible = !!noWin || blocked.length > 0;
   const targets = level.objects.flatMap((o, i) =>
     o.role === "objective" || o.role === "switch" || o.role === "trigger" ? [{ o, i }] : [],
@@ -142,7 +145,7 @@ export function analyseRoutes(level: Level, budget = 4000) {
     let ticks = 0;
     let trap: { frames: Frame[]; cells: Cell[] } | undefined;
     const proof =
-      slots.length === 1 && !impossible
+      slots.length === 1
         ? barriers(
             level,
             level.spawns.filter((_, i) => slots.includes(i)),
@@ -166,12 +169,12 @@ export function analyseRoutes(level: Level, budget = 4000) {
     frames.push([null, null]);
     const queue: Node[] = [{ state: game.initial(), score: 0, frame: [], ticks: 0 }];
     const seen = new Set<string>();
-    while (queue.length && ticks < budget) {
+    while (queue.length && ticks < tickLimit) {
       const parent = queue.pop();
       if (!parent) break;
       for (const frame of frames) {
         let state = parent.state;
-        for (let t = 1; t <= 4 && ticks < budget; t++) {
+        for (let t = 1; t <= 4 && ticks < tickLimit; t++) {
           state = game.step(state, frame);
           ticks++;
           const node = { state, parent, frame, ticks: t, score: 0 };
@@ -210,6 +213,7 @@ export function analyseRoutes(level: Level, budget = 4000) {
   return {
     status,
     budget,
+    tickLimit,
     locks,
     blocked,
     reason: noWin ? "No reachable win event" : blocked.length ? "Unreachable required cells" : undefined,

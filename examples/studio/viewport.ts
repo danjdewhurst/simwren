@@ -279,14 +279,14 @@ function terrain(level: Level) {
   return { land, grid };
 }
 
-function marker(color: number) {
+function marker(color: number, order = 3) {
   const group = new T.Group();
   for (const sign of [-1, 1]) {
     for (const turn of [false, true]) {
       const line = new T.Mesh(box, new T.MeshBasicMaterial({ color, depthTest: false, transparent: true }));
       line.scale.set(turn ? 0.075 : 1.07, 0.035, turn ? 1.07 : 0.075);
       line.position.set(turn ? sign * 0.5 : 0, 0, turn ? 0 : sign * 0.5);
-      line.renderOrder = 3;
+      line.renderOrder = order;
       group.add(line);
     }
   }
@@ -447,7 +447,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
       return model;
     }
     for (const warning of warnings) {
-      const outline = marker(0xff2351);
+      const outline = marker(0xff2351, 4);
       place(outline, warning);
       peers.add(outline);
     }

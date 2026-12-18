@@ -8,7 +8,7 @@ import { controls, score } from "./controls.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
 import { createGame, type Move, type State } from "./game.ts";
-import { analyseRoutes } from "./routes.ts";
+import type { analyseRoutes } from "./routes.ts";
 import { editRules, inspector } from "./rules.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace, type Workspace } from "./workspace.ts";
@@ -337,7 +337,14 @@ async function start() {
     disable("copyLevel", levels.length >= 16);
     disable("new", levels.length >= 16);
   }
+  let routeWorker: Worker | undefined;
+  function cancelRoutes() {
+    routeWorker?.terminate();
+    routeWorker = undefined;
+    el("routeReport").hidden = true;
+  }
   function refresh() {
+    cancelRoutes();
     refreshLevels();
     input("name").value = level.name;
     el("assets").replaceChildren(
@@ -403,7 +410,6 @@ async function start() {
                       : tool === "gem"
                         ? "place a gem"
                         : tool + " terrain");
-    el("routeReport").hidden = true;
     viewport.show(level, selected);
   }
   function saveEdit(next: Workspace) {
@@ -712,21 +718,40 @@ async function start() {
   const dialog = el<HTMLDialogElement>("ruleEditor");
   el("routes").onclick = () => {
     if (stop) return;
-    const result = analyseRoutes(level, 1200);
+    cancelRoutes();
     const report = el("routeReport");
-    const traps = result.routes.flatMap(r => r.trap?.cells ?? []);
-    const cells = [...result.blocked, ...result.locks, ...traps];
-    const lines = [
-      result.reason ?? "Routes · " + result.status,
-      ...result.routes.map((r, i) => (i === 2 ? "Co-op" : "Spawn " + (i + 1)) + " · " + r.status),
-    ];
-    for (const door of result.locks)
-      lines.push("Locked door · channel " + (door.channel ?? 1) + " at " + door.x + ", " + door.z);
-    if (traps.length) lines.push("Softlock · spent win event");
-    if (result.status === "unknown") lines.push("No proof within search limits");
-    report.textContent = lines.join("\n");
+    const worker = new Worker("/route-worker.js", { type: "module" });
+    routeWorker = worker;
+    report.textContent = "Checking routes…";
     report.hidden = false;
-    viewport.show(level, selected, cells);
+    worker.onerror = () => {
+      if (routeWorker !== worker) return;
+      cancelRoutes();
+      fail(new Error("Could not check routes. Reload Studio and try again."));
+    };
+    worker.onmessage = ({ data: result }: MessageEvent<ReturnType<typeof analyseRoutes>>) => {
+      if (routeWorker !== worker) return;
+      cancelRoutes();
+      const cells = new Map<string, Cell>();
+      const lines = [result.reason ?? "Routes · " + result.status];
+      for (const [i, r] of result.routes.entries()) {
+        lines.push((i === 2 ? "Co-op" : "Spawn " + (i + 1)) + " · " + r.status);
+        const mark = (cell: Cell) => {
+          const key = cell.x + ", " + cell.z;
+          cells.set(key, cell);
+          return key;
+        };
+        for (const door of r.locks ?? [])
+          lines.push("Locked door · channel " + (door.channel ?? 1) + " at " + mark(door));
+        for (const cell of r.blocked ?? []) lines.push("Blocked · " + mark(cell));
+        if (r.trap) lines.push("Softlock · spent win event at " + r.trap.cells.map(mark).join(" / "));
+      }
+      if (result.routes.some(r => r.status === "unknown")) lines.push("No proof within search limits");
+      report.textContent = lines.join("\n");
+      report.hidden = false;
+      viewport.show(level, selected, [...cells.values()]);
+    };
+    worker.postMessage(level);
   };
   el("rules").onclick = () => {
     // Invalidate earlier imports and resets before they can replace the draft source.
@@ -758,6 +783,7 @@ async function start() {
   });
   function play(network: boolean) {
     if (stop) return;
+    cancelRoutes();
     let map = level;
     viewport.fit();
     if (network) canvasStyle.visibility = "hidden";
