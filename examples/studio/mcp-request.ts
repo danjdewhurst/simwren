@@ -4,13 +4,13 @@ import type { Project } from "../../src/project3d.ts";
 export function localRequest(project: Project, request: string) {
   const parts = /^(.*?[0-9]) in (.+)$/i.exec(request.trim());
   const command = parts?.[1] ?? request.trim();
-  const target = parts?.[2];
+  const target = parts?.[2]?.trim();
   const scenes = project.levels.filter(
     level =>
       !target ||
       (target.startsWith("#")
         ? level.id === target.slice(1)
-        : [level.name, level.id].some(value => value.toLowerCase() === target.toLowerCase())),
+        : [level.name, level.id].some(value => value.trim().toLowerCase() === target.toLowerCase())),
   );
   const [level] = scenes;
   if (!level || scenes.length !== 1)

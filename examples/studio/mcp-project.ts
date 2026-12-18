@@ -149,6 +149,13 @@ export function session(file: string, writable: boolean) {
       !spec.required.every(key => Object.hasOwn(args, key) && valid(args[key], spec.properties[key] as Args))
     )
       throw new Error("Unknown tool or invalid arguments.");
+    if (name === "reject") {
+      if (!pending || pending.revision !== args.revision || pending.preview !== args.preview)
+        throw new Error("No matching edit.");
+      const { revision } = pending;
+      pending = undefined;
+      return { revision, rejected: true };
+    }
     const { text, revision, project } = load(file);
     if (args.revision !== undefined && args.revision !== revision) throw new Error("Stale project revision.");
     switch (name) {
@@ -171,11 +178,6 @@ export function session(file: string, writable: boolean) {
             depth,
           })),
         };
-      case "reject":
-        if (pending?.revision !== revision || pending.preview !== args.preview)
-          throw new Error("No matching edit.");
-        pending = undefined;
-        return { revision, rejected: true };
       case "commit":
       case "undo": {
         const change = name === "undo" ? undo : pending;
@@ -235,9 +237,50 @@ export function session(file: string, writable: boolean) {
     if (!before && edit.kind !== "place") throw new Error("Unknown object index.");
     const raw = editable(text);
     const source = raw.version === 1 ? raw : raw.levels[project.levels.findIndex(l => l.id === scene)];
+    let prefabOverride: { group: string; member: number; added: string[] } | undefined;
     if (edit.kind === "place") source.objects.push(edit.object);
     else if (edit.kind === "mechanic") {
-      Object.assign(source.objects[i], { role: edit.role, channel: edit.channel });
+      const target = source.objects[i];
+      const fields: string[] = [];
+      function set(key: string, value: unknown) {
+        if (target[key] === value) return;
+        target[key] = value;
+        fields.push(key);
+      }
+      if (before?.role !== edit.role) {
+        if (before?.role === "dynamic") {
+          for (const key of [
+            "gravity",
+            "shape",
+            "bounce",
+            "mass",
+            "friction",
+            "impulseX",
+            "impulseZ",
+            "joint",
+            "anchorX",
+            "anchorZ",
+            "limit",
+            "breakImpulse",
+          ])
+            set(key, undefined);
+        }
+        set("elevation", edit.role === "lift" ? 2 : undefined);
+      }
+      set("role", edit.role);
+      set("channel", edit.channel);
+      const group = before?.group;
+      if (group && raw.version !== 1) {
+        const sceneIndex = project.levels.findIndex(l => l.id === scene);
+        const instance = project.levels[sceneIndex]?.instances?.findIndex(l => l.group === group) ?? -1;
+        if (instance >= 0) {
+          const member = level.objects.slice(0, i).filter(o => o.group === group).length;
+          const keys: string[] = source.instances[instance].overrides[member];
+          const added = fields.filter(k => !keys.includes(k));
+          keys.push(...added);
+          prefabOverride = { group, member, added };
+        }
+      }
     } else if (before) {
       const draft = structuredClone(level);
       transform(draft, before, { x: edit.x, z: edit.z }, "move");
@@ -265,6 +308,7 @@ export function session(file: string, writable: boolean) {
       after: validated.objects[i],
       changes,
       valid: true,
+      ...(prefabOverride ? { prefabOverride } : {}),
       affectedAssets: [...new Set(changes.map(change => change.after.asset))],
     };
   }
