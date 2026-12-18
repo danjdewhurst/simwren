@@ -26,9 +26,11 @@ if (status && canvas && title) {
           if (!response.ok) throw new Error("Missing level");
           const map: Level = await response.json();
           if (closed) return;
-          level = map;
           title.textContent = document.title = map.name;
           view.show(map);
+          await view.ready();
+          if (closed) return;
+          level = map;
           status.textContent = score(map, pending, slot);
           view.play(pending);
           pending = undefined;
