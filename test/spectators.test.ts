@@ -1,3 +1,4 @@
+import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -14,10 +15,13 @@ test("a mid-match spectator follows player two without changing either player's 
   assert.deepEqual(results[0]?.scores, [2, 3]);
   assert(highlight);
   const { event, replay, clip } = highlight;
+  assert.equal(highlight.live.camera, 1);
   assert.equal(event.camera, 1);
   assert(event.view.last);
   assert.deepEqual(replay, { ...event, type: "replay" });
   assert.equal(clip.frames.length, 2);
+  assert.equal(clip.frames[0]?.view.last, null);
+  assert.equal(event.view.last.round, 1);
   assert.deepEqual(clip.frames[1], { tick: event.tick, camera: 1, view: event.view });
   assert.doesNotMatch(JSON.stringify(highlight), /hand|seed|pending|actions|dealId/);
 });
@@ -146,4 +150,57 @@ test("bound camera payloads, aggregate highlights and repeated requests", { time
   for (let i = 0; i < 32; i++) viewer.send({ type: "seek", tick: -1 });
   assert.equal((await closed)[0], 1008);
   assert.throws(() => capture(data + "x"), /64 KiB/);
+});
+
+test("bind errors reach the HTTP host and shutdown releases paused viewers", { timeout: 5000 }, async t => {
+  const server = createServer();
+  const url = await listen(server);
+  const options = { limit: 1, cameras: 1, history: 3, admit: () => [0], project: () => 1 };
+  const busy = createServer();
+  const failed = attachSpectators(busy, options);
+  const error = once(busy, "error");
+  busy.listen(Number(new URL(url).port), "127.0.0.1");
+  assert.equal((await error)[0].code, "EADDRINUSE");
+  failed.close();
+  const feed = attachSpectators(server, options);
+  t.after(() => {
+    feed.close();
+    server.close();
+  });
+  const match = feed(1);
+  const viewer = client(url + "/watch");
+  await viewer.read();
+  viewer.send({ type: "seek", tick: 0 });
+  assert.equal((await viewer.read()).type, "replay");
+  const closed = once(viewer.socket, "close");
+  feed.close();
+  feed.close();
+  match.record([], 2);
+  await closed;
+});
+
+test("a paused spectator without pong releases the final slot", { timeout: 5000 }, async t => {
+  const server = createServer();
+  const url = (await listen(server)) + "/watch";
+  const feed = attachSpectators(server, {
+    limit: 1,
+    cameras: 1,
+    history: 3,
+    heartbeatMs: 150,
+    admit: () => [0],
+    project: () => 1,
+  });
+  t.after(() => {
+    feed.close();
+    server.close();
+  });
+  feed(1).finish();
+  const lost = new WebSocket(url, { autoPong: false });
+  const closed = once(lost, "close");
+  await once(lost, "message");
+  lost.send(JSON.stringify({ type: "seek", tick: 0 }));
+  await closed;
+  const replacement = client(url);
+  assert.equal((await replacement.read()).tick, 0);
+  replacement.socket.terminate();
 });

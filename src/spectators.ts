@@ -8,6 +8,7 @@ export interface SpectatorOptions<State> {
   cameras: number;
   history: number;
   delayTicks?: number;
+  heartbeatMs?: number;
   /** Return allowed camera indices in preference order, or deny with null. */
   admit(request: IncomingMessage): readonly number[] | null;
   /** Explicit spectator allowlist. Never use a player's private view by default. */
@@ -16,16 +17,40 @@ export interface SpectatorOptions<State> {
 
 /** Attach /watch to a dedicated HTTP server. Supply the result as attachRoom's capture hook. */
 export function attachSpectators<State>(server: Server, options: SpectatorOptions<State>) {
-  const { limit, cameras, history, delayTicks = 0, admit, project } = options;
+  const { limit, cameras, history, delayTicks = 0, heartbeatMs = 30000, admit, project } = options;
   if (
-    ![limit, cameras, history, delayTicks].every(Number.isSafeInteger) ||
+    ![limit, cameras, history, delayTicks, heartbeatMs].every(Number.isSafeInteger) ||
+    heartbeatMs < 1 ||
+    heartbeatMs > 2147483647 ||
     limit < 0 ||
     cameras < 1 ||
     history <= delayTicks ||
     delayTicks < 0
   )
-    throw new RangeError("Use nonnegative integer limits, positive cameras and history above delayTicks.");
-  const sockets = new WebSocketServer({ server, path: "/watch", maxPayload: 1024 });
+    throw new RangeError(
+      "Use heartbeatMs from 1 to 2147483647, nonnegative integer limits, positive cameras and history above delayTicks.",
+    );
+  const sockets: WebSocketServer = new WebSocketServer({
+    server,
+    path: "/watch",
+    maxPayload: 1024,
+    // Bound denied upgrades that have not completed their close handshake.
+    verifyClient: (): boolean => sockets.clients.size < limit + 8,
+  });
+  // ws mirrors HTTP errors. The caller handles them on its own HTTP server.
+  sockets.on("error", () => {});
+  const pending = new WeakSet<WebSocket>();
+  const heartbeat = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (pending.has(socket)) socket.terminate();
+      else if (socket.readyState === WebSocket.OPEN) {
+        pending.add(socket);
+        socket.ping();
+      }
+    }
+  }, heartbeatMs);
+  heartbeat.unref();
+  let stopped = false;
   const viewers = new Map<WebSocket, { allowed: Set<number>; camera: number; live: boolean }>();
   const frames = new Map<number, string[]>();
   let tick = -1;
@@ -47,6 +72,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   }
 
   sockets.on("connection", (socket, request) => {
+    socket.on("pong", () => pending.delete(socket));
     if (!admitSocket(server, socket, request)) return;
     const deny = () => socket.close(1008, "Spectator access denied");
     if (viewers.size >= limit || tick < 0) return deny();
@@ -129,7 +155,8 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
     });
   });
 
-  return (initial: State): RoomCapture<State, unknown> => {
+  function capture(initial: State): RoomCapture<State, unknown> {
+    if (stopped) return { record() {}, finish() {} };
     const match = ++generation;
     function reset() {
       for (const socket of viewers.keys()) socket.close(1000, "Match changed");
@@ -165,5 +192,19 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
         finished = true;
       },
     };
-  };
+  }
+
+  function close() {
+    if (stopped) return;
+    stopped = true;
+    generation++;
+    clearInterval(heartbeat);
+    server.off("close", close);
+    sockets.close();
+    for (const socket of sockets.clients) socket.terminate();
+    viewers.clear();
+    frames.clear();
+  }
+  server.once("close", close);
+  return Object.assign(capture, { close });
 }
