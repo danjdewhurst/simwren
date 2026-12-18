@@ -229,7 +229,11 @@ export function createLocalSaveStore(
     }
   }
 
-  async function claim(temporary: string, depth = 0): Promise<boolean> {
+  async function claim(temporary: string, depth = 0, retries = 2): Promise<boolean> {
+    if (depth > 16)
+      throw new Error(
+        "Too many stale save guards. Stop all hosts and inspect .lock files before manual recovery.",
+      );
     const target = depth === 0 ? lock : `${lock}.${depth}`;
     try {
       // Publish a complete PID without replacing an existing owner.
@@ -240,10 +244,14 @@ export function createLocalSaveStore(
     }
 
     // Keep the descriptor open through the comparison to prevent inode reuse.
-    const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
-      () => undefined,
-    );
-    if (!handle) return false;
+    let handle: FileHandle;
+    try {
+      handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      // A clean shutdown can remove the lock between link and open.
+      if (code(error) === "ENOENT" && retries > 0) return claim(temporary, depth, retries - 1);
+      return false;
+    }
     try {
       const ended = await stale(handle);
       if (!ended) return false;

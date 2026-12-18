@@ -314,6 +314,51 @@ test("a lock that cannot be read stays, and only one of two stores takes over an
   }
 });
 
+test("a contender retries when the previous owner closes between link and open", bounded, async t => {
+  const path = directory(t);
+  const id = profileId(createProfileKey());
+  const owner = createLocalSaveStore(path);
+  const next = createLocalSaveStore(path);
+  const originalOpen = fs.open;
+  try {
+    await owner.read("tally", id);
+    t.mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+      if (args[0] === join(path, ".lock")) await owner.close();
+      return originalOpen(...args);
+    });
+    syncBuiltinESMExports();
+    await next.read("tally", id);
+    assert.equal(readFileSync(join(path, ".lock"), "utf8"), process.pid + "\n");
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await Promise.all([owner.close(), next.close()]);
+  }
+});
+
+test("uncertain owner checks and excessive guard depth preserve every lock", bounded, async t => {
+  const path = directory(t);
+  const id = profileId(createProfileKey());
+  mkdirSync(path, { mode: 0o700 });
+  const store = createLocalSaveStore(path);
+  const files = Array.from({ length: 17 }, (_, i) => join(path, i ? ".lock." + i : ".lock"));
+  for (const file of files) writeFileSync(file, "1234\n", { mode: 0o600 });
+  let reason = "EACCES";
+  t.mock.method(process, "kill", () => {
+    throw Object.assign(new Error(reason), { code: reason });
+  });
+  try {
+    await assert.rejects(store.read("tally", id), /Another host process/);
+    reason = "ESRCH";
+    await assert.rejects(store.read("tally", id), /Too many stale save guards/);
+    assert.equal(readdirSync(path).length, files.length);
+    for (const file of files) assert.equal(readFileSync(file, "utf8"), "1234\n");
+  } finally {
+    t.mock.restoreAll();
+    await store.close();
+  }
+});
+
 test("a late contender cannot move a live lock out of another store's way", bounded, async t => {
   const path = directory(t);
   const lock = join(path, ".lock");
