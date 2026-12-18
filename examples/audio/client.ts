@@ -40,6 +40,8 @@ const defaults = {
   palette: "default",
 } satisfies PlayerPreferences;
 let profile: ReturnType<typeof playerPreferences> | undefined;
+const unsaved = new Map<number, ReturnType<typeof playerPreferences>>();
+let activeSlot = -1;
 let prefs = structuredClone(defaults) as PlayerPreferences;
 let choice = prefs.sound;
 function save() {
@@ -176,9 +178,10 @@ addEventListener("pagehide", event => {
 const room = connect<State, Move>(
   ({ slot, connected, state }) => {
     if (!profile) {
-      profile = playerPreferences("last-light:" + slot, defaults);
+      activeSlot = slot;
+      profile = unsaved.get(slot) ?? playerPreferences("last-light:" + slot, defaults);
       // Only the first local player inherits the former single-player sound choice.
-      if (slot === 0) {
+      if (slot === 0 && !unsaved.has(slot)) {
         try {
           const legacy = localStorage.getItem("last-light-sound");
           if (legacy && !localStorage.getItem("simwren:preferences:last-light:0")) {
@@ -244,6 +247,9 @@ const room = connect<State, Move>(
     panel.disabled = true;
     settings.inert = true;
     generation++;
+    clearTimeout(timer);
+    timer = undefined;
+    note.textContent = "Sound is off.";
     void audio?.close();
   },
 );
@@ -267,6 +273,10 @@ let unbind = () => {};
 function commit(next: PlayerPreferences, reset = false) {
   if (!profile) return;
   const { problem, persisted } = reset ? profile.reset() : profile.save(next);
+  if (!problem) {
+    if (persisted) unsaved.delete(activeSlot);
+    else unsaved.set(activeSlot, profile);
+  }
   feedback.textContent = problem
     ? `Choose a different ${problem.field}. Two actions cannot share it.`
     : persisted

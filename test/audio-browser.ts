@@ -488,6 +488,18 @@ async function checkPreferences(browser: Browser, url: string) {
     await lobby.locator("#reset").click();
     await lobby.evaluate("window.leave();window.admit(0)");
     assert.equal(await lobby.locator("#one-key").inputValue(), "z");
+    await lobby.evaluate(() => {
+      Storage.prototype.setItem = () => {
+        throw new Error("Storage unavailable");
+      };
+    });
+    await lobby.locator("#one-key").selectOption("y");
+    await lobby.evaluate("window.leave()");
+    assert.equal(await lobby.locator("#sound-note").textContent(), "Sound is off.");
+    await lobby.evaluate("window.admit(1)");
+    assert.equal(await lobby.locator("#one-key").inputValue(), "1");
+    await lobby.evaluate("window.leave();window.admit(0)");
+    assert.equal(await lobby.locator("#one-key").inputValue(), "y");
     await lobby.evaluate(() => localStorage.clear());
     await lobby.close();
     const a = await context.newPage();
