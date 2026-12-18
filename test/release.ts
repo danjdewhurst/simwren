@@ -173,7 +173,8 @@ try {
     ].join("\n"),
   );
   assert.equal((await run(consumer, "node", ["imports.js"], "import entry points")).trim(), "imports ok");
-  if (version === "0.2.0-rc.1") {
+  // Earlier registry packages lack the trial APIs. Always exercise the checkout.
+  if (registryVersion === undefined || !/^0\.[01]\./.test(version)) {
     for (const file of ["consumer/game.ts", "consumer/trials.mjs", "fixtures/save-v1.json"]) {
       copyFileSync(join(checkout, "test", file), join(consumer, posix.basename(file)));
     }
@@ -193,14 +194,19 @@ try {
   assert.equal(json(create).ok, true);
   const dependency = JSON.parse(readFileSync(join(game, "package.json"), "utf8")).dependencies[name];
   assert.equal(dependency, registryVersion === undefined ? `file:${realpathSync(installed)}` : `^${version}`);
-  await run(game, "npm", ["install"], "game install");
+  // The generated range may include newer candidates. Match the exact trial pin on the registry path.
+  const pin = registryVersion !== undefined && version.includes("-");
+  await run(game, "npm", pin ? ["install", "--save-exact", spec] : ["install"], "game install");
+  if (pin)
+    assert.equal(JSON.parse(readFileSync(join(game, "package.json"), "utf8")).dependencies[name], version);
   const linked = JSON.parse(readFileSync(join(game, "node_modules", name, "package.json"), "utf8"));
-  // Report a range that silently resolves a different build during prerelease verification.
-  if (version.includes("-")) assert.equal(linked.version, version);
+
   // A registry game depends on ^VERSION, so npm can install a later patch release.
   assert(
-    registryVersion === undefined ? linked.version === version : satisfiesCaret(linked.version, version),
-    `The game installed ${name}@${linked.version}. Expected ${registryVersion === undefined ? "" : "^"}${version}.`,
+    registryVersion === undefined || pin
+      ? linked.version === version
+      : satisfiesCaret(linked.version, version),
+    `The game installed ${name}@${linked.version}. Expected ${registryVersion === undefined || pin ? "" : "^"}${version}.`,
   );
   const check = json(await run(game, "npm", ["run", "--silent", "check"], "check"));
   assert.equal(check.ok, true);

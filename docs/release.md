@@ -130,9 +130,11 @@ Run third-party code only from the lockfile on the machine that holds the publis
 
 Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify both Node jobs on that commit before publication.
 
-Record the current tags with `npm dist-tag ls simwren`. Confirm that `latest` is `0.1.0` and that `next` is absent. Stop and reassess if either changed. For this candidate use **`npm publish --tag next`** instead of the generic publish commands below. Check that only `next` changed and run step 5 with the exact version. Record the merged commit, registry `gitHead`, `dist.integrity` and test results in [#208](https://github.com/danjdewhurst/simwren/issues/208). The local pack hash alone cannot verify a registry release.
+Allow only one publisher at a time, including automation. Hold exclusive access from the first tag check through final verification for both publication and rollback. Stop if you cannot guarantee exclusive access.
 
-In each trial run `npm install --save-exact simwren@0.2.0-rc.1` even after starter creation. Commit the lockfile and verify the exact version with `npm ls simwren`. Never substitute a local archive for the registry trial. To withdraw this candidate, first confirm `next` still points to it, then run `npm dist-tag rm simwren next` and check that `latest` remains unchanged. See [rollback](#roll-back-a-release) for deprecation. Existing pins still install the withdrawn version.
+Record the current tags with `npm dist-tag ls simwren`. Confirm that `latest` is `0.1.0` and that `next` is absent. Stop and reassess if either changed. For this candidate use **`npm publish --tag next`** instead of the generic publish commands below. After the tag push in step 4, replace its GitHub command with `gh release create v0.2.0-rc.1 --verify-tag --prerelease --latest=false --title "simwren 0.2.0-rc.1" --notes-file NOTES.md`. Check that only `next` changed and run step 5 with the exact version. Record the merged commit, registry `gitHead`, `dist.integrity` and test results in [#208](https://github.com/danjdewhurst/simwren/issues/208). The local pack hash alone cannot verify a registry release.
+
+In each trial run `npm install --save-exact simwren@0.2.0-rc.1` even after starter creation. Commit the lockfile and verify the exact version with `npm ls simwren`. Never substitute a local archive for the registry trial. To withdraw this candidate, record both npm tags again under exclusive access. Only if `next` still points to this version, run `npm dist-tag rm simwren next`. Verify with `npm dist-tag ls simwren` that `next` is absent and `latest` retains its previous value. See [rollback](#roll-back-a-release) for deprecation. Existing pins still install the withdrawn version.
 
 ### 1. Prepare the version and the changelog
 
@@ -173,7 +175,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files and `templates/starter`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
+`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files, `templates/starter` and `templates/arcade`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
 
 ### 3. Verify the tarball in a clean project
 
@@ -242,7 +244,7 @@ npm dist-tag ls simwren
 npm run --silent test:release -- --registry-version VERSION
 ```
 
-Repeat the last command with the other Node.js version, as in step 3. With `--registry-version`, the script installs that exact version from npm. It creates the game with `npx simwren@VERSION create`, so the game has no link to the checkout. Record the results in the release issue. Revoke a publish token now. Find its ID with `npm token list`, then run `npm token revoke ID`, or revoke it on npmjs.com. The revoke command needs two-factor authentication, as in step 6.
+Repeat the last command with the other Node.js version, as in step 3. With `--registry-version`, the script installs that exact version from npm. It creates the game with `npx simwren@VERSION create`, so the game has no link to the checkout. For prereleases it checks the generated caret range, then pins the requested version before the first game install. Record the results in the release issue. Revoke a publish token now. Find its ID with `npm token list`, then run `npm token revoke ID`, or revoke it on npmjs.com. The revoke command needs two-factor authentication, as in step 6.
 
 ### 6. Protect the package after the first publication
 
