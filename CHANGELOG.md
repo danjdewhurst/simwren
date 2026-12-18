@@ -6,7 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
-- [Studio workflow benchmarks](docs/benchmark/studio.md) compare cold and warm author tasks and score submitted projects ([#144](https://github.com/danjdewhurst/simwren/issues/144)).
+- [Studio workflow benchmarks](https://github.com/danjdewhurst/simwren/blob/main/docs/benchmark/studio.md) compare cold and warm author tasks and score submitted projects ([#144](https://github.com/danjdewhurst/simwren/issues/144)).
 
 - [Shared worlds](docs/rooms.md#persist-a-shared-world) add optional local checkpoints, recovery and rollback to `simwren/server` ([#131](https://github.com/danjdewhurst/simwren/issues/131)).
 - [Beam Yard](docs/reference.md#try-beam-yard) and `simwren/construction` add snap previews, host checks and partial collapse for modular structures ([#129](https://github.com/danjdewhurst/simwren/issues/129)).

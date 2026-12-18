@@ -69,7 +69,7 @@ async function trial(page: Page, url: string, task: Task, phase: Trial["phase"])
         }),
         20000,
       );
-      const { usedSize: heapBytes } = await cdp.send("Runtime.getHeapUsage");
+      const { usedSize: heapBytes } = await deadline(cdp.send("Runtime.getHeapUsage"), 5000);
       if (pageError) throw new Error("Playtest error");
       return { ...timing, ...result, heapBytes, transferBytes, frameMs };
     } catch {
@@ -78,7 +78,7 @@ async function trial(page: Page, url: string, task: Task, phase: Trial["phase"])
   } catch {
     return { ...(timing ?? base()), failure };
   } finally {
-    await cdp.detach().catch(() => {});
+    await deadline(cdp.detach(), 3000).catch(() => {});
   }
 }
 
@@ -101,7 +101,7 @@ async function pair(task: Task) {
       page.setDefaultTimeout(15000);
       await page.addInitScript(() => localStorage.clear());
       rows.push(await trial(page, url, task, phase));
-      await page.close().catch(() => {});
+      await deadline(page.close(), 3000).catch(() => {});
     }
     return { rows, browser: browser.version() };
   } finally {
@@ -152,10 +152,13 @@ if (mode === "sessions" && arg && !extra.length) {
     rows.push(...run.rows);
   }
 } else throw new Error("Use rename or fork [1–10 pairs], or sessions <file>");
-const fixtures = [...new Set(rows.map(row => row.task))].map(task => ({
-  task,
-  ...tasks[task],
-}));
+const fixtures = [...new Set(rows.map(row => row.task))].map(task => {
+  fixture(task);
+  return {
+    task,
+    ...tasks[task],
+  };
+});
 const machine = {
   cpu: cpus()[0]?.model,
   parallelism: availableParallelism(),
