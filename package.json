@@ -313,6 +313,8 @@
     "dist/src/client/spatial3d.d.ts",
     "dist/src/gltf.js",
     "dist/src/gltf.d.ts",
+    "dist/src/level3d-core.js",
+    "dist/src/level3d-core.d.ts",
     "dist/src/level3d.js",
     "dist/src/level3d.d.ts",
     "dist/src/project3d.js",

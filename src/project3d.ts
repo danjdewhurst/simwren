@@ -1,4 +1,4 @@
-import { type Asset, type Level, projectLibrary } from "./level3d.ts";
+import { type Asset, type Level, projectLibrary } from "./level3d-core.ts";
 
 export type Project = {
   projectVersion: 1;

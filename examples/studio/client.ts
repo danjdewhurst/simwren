@@ -1,7 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
-import { type Placement, type Cell, importOBJ, type Level, parseLevel } from "../../src/level3d.ts";
+import { type Placement, type Cell, importOBJ, type Level } from "../../src/level3d.ts";
 import { projectLevel, readProject } from "../../src/project3d.ts";
-import { editProject, editLevel, openWorkspace, type Workspace } from "./workspace.ts";
+import { editProject, editLevel, openWorkspace, exportStandalone, type Workspace } from "./workspace.ts";
 import { createGame, type Move, type State } from "./game.ts";
 import { transform } from "./transform.ts";
 import { importGLTF } from "./gltf.ts";
@@ -224,7 +224,7 @@ async function start() {
         }
         tab.onclick = () => {
           if (stop || workspace.active === l.id) return;
-          restore({ project, active: l.id });
+          restore({ project: workspace.project, active: l.id });
           notice("Active level · " + l.name);
         };
         return tab;
@@ -396,12 +396,26 @@ async function start() {
       notice("Redone");
     }
   };
+  // Keep the target tab in place between pointerdown, the name change and click.
+  function showName(name: string) {
+    const active = el("levels").querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
+    const title = active?.querySelector("span");
+    if (active && title) {
+      active.title = name;
+      title.textContent = name;
+    }
+  }
+  input("name").oninput = () => showName(input("name").value.trim() || level.name);
   input("name").onchange = () => {
     try {
       commit({ ...level, name: input("name").value.trim() }, "Level renamed");
-      refresh();
+      input("name").value = level.name;
+      showName(level.name);
+      el<HTMLButtonElement>("undo").disabled = false;
+      el<HTMLButtonElement>("redo").disabled = true;
     } catch (error) {
       input("name").value = level.name;
+      showName(level.name);
       fail(error);
     }
   };
@@ -454,7 +468,13 @@ async function start() {
   el("out").onclick = () => viewport.zoom(-1);
   el("left").onclick = () => viewport.rotate(-1);
   el("right").onclick = () => viewport.rotate(1);
-  el("export").onclick = () => download("level.json", parseLevel(level));
+  el("export").onclick = () => {
+    try {
+      download("level.json", exportStandalone(workspace));
+    } catch (error) {
+      fail(error);
+    }
+  };
   el("saveProject").onclick = () => download("project.json", workspace.project);
   function download(filename: string, data: unknown) {
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
