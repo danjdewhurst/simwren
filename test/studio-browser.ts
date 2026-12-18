@@ -213,6 +213,9 @@ try {
     buffer: Buffer.from(JSON.stringify(loss)),
   });
   await lossPage.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+  await lossPage.locator("#logic button").last().click();
+  await lossPage.locator("#role").selectOption("objective");
+  assert.match(await lossPage.locator("#roleHelp").innerText(), /Custom rules/);
   await lossPage.locator("#test").click();
   await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
   await lossPage.keyboard.down("ArrowRight");

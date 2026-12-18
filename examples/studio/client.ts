@@ -138,7 +138,10 @@ async function start() {
   for (let n = 1; n <= 8; n++) select("channel").add(new Option("Channel " + n, String(n)));
   function showRole() {
     const role = select("role").value as Placement["role"];
-    el("roleHelp").textContent = roleHelp[role || "static"];
+    el("roleHelp").textContent =
+      role === "objective" && level.rules
+        ? "First contact activates this objective. Custom rules decide the outcome."
+        : roleHelp[role || "static"];
     el("link").hidden = !role || !["switch", "trigger", "door", "lift"].includes(role);
     el("bodyOptions").hidden = role !== "dynamic";
     el("travel").hidden = role !== "dynamic" && role !== "lift";

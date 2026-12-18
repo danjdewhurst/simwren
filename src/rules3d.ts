@@ -35,7 +35,11 @@ function list(value: unknown, min: number, max: number): unknown[] {
 }
 
 function value(input: unknown): Value {
-  if (typeof input === "boolean" || (typeof input === "number" && Number.isSafeInteger(input))) return input;
+  if (
+    typeof input === "boolean" ||
+    (typeof input === "number" && Number.isSafeInteger(input) && !Object.is(input, -0))
+  )
+    return input;
   throw new TypeError("Expected a boolean or safe integer in rules");
 }
 
