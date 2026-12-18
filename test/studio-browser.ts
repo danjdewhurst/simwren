@@ -1,3 +1,4 @@
+import { WebSocket as PeerSocket } from "ws";
 import { inspectLayout, runLayout, seeds } from "./layout-corpus.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -1094,8 +1095,24 @@ try {
           const complete = player.locator("#score").filter({ hasText: "Level complete!" });
           await complete.waitFor();
           await player.keyboard.up("ArrowUp");
-          await player.goto("about:blank");
-          await join();
+          const observer = new PeerSocket(new URL("/play", url.replace("http:", "ws:")));
+          try {
+            const signal = AbortSignal.timeout(10000);
+            async function roster() {
+              const [data] = await once(observer, "message", { signal });
+              return JSON.parse(data.toString());
+            }
+            const first = await roster();
+            assert.equal(first.slot, 1);
+            assert(first.connected[0]);
+            const released = (async () => {
+              while ((await roster()).connected[0]) continue;
+            })();
+            await Promise.all([released, player.goto("about:blank")]);
+            await join();
+          } finally {
+            observer.terminate();
+          }
           await complete.waitFor();
           assert.equal(await player.locator('[data-kind="Quest"]').count(), 0);
           assert(await player.isVisible("#restart"));
