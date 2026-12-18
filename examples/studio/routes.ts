@@ -222,7 +222,7 @@ function searchRoutes(level: Level, budget: number, game: ReturnType<typeof proj
               return p ? Math.min(...goals.map(g => Math.hypot(g.x - p.x, g.z - p.z))) : 32;
             }),
           );
-          node.score = goals.length * 40 + distance;
+          node.score = (state.checkpoint?.unlocked ? 0 : goals.length * 40) + distance;
           let at = queue.length;
           while (at && (queue[at - 1]?.score ?? 0) < node.score) at--;
           queue.splice(at, 0, node);

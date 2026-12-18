@@ -4,7 +4,7 @@ import { connect } from "../../src/client/connection.ts";
 import { type Cell, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
 import { parseProject, projectLevel, readProject } from "../../src/project3d.ts";
 import { archive } from "./archive.ts";
-import { controls, score } from "./controls.ts";
+import { controls, networkInput, score } from "./controls.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
 import type { analyseRoutes } from "./routes.ts";
@@ -886,8 +886,9 @@ async function start() {
     if (network) {
       let pending: State | undefined;
       let ready = false;
+      const sendInput = networkInput(command);
       const room = connect<State, Command>(
-        ({ state, slot }) => {
+        ({ state, slot, ack }) => {
           if (stop !== exit) return;
           // Fetch after the first snapshot so a restarted host supplies its current map.
           if (!ready) {
@@ -912,8 +913,7 @@ async function start() {
               });
           }
           render(state, slot);
-          const input = command();
-          if (typeof input === "string" || !state.joined[slot] || input.x || input.z) room.send(input);
+          sendInput(room.send, !!state.joined[slot], ack);
         },
         reason => {
           if (stop === exit) {

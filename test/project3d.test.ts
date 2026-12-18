@@ -1,3 +1,9 @@
+import { archive } from "../examples/studio/archive.ts";
+import { runtime } from "../examples/studio/runtime.ts";
+import { withGame } from "./studio-export.ts";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { exportStandalone, openWorkspace } from "../examples/studio/workspace.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -106,7 +112,7 @@ test("the 4 MiB limit applies to UTF-8 bytes before JSON parsing and after migra
   assert.throws(() => readProject(legacy), /Project exceeds 4 MiB/);
 });
 
-test("standalone export checks the size of the project a reader will reconstruct", () => {
+test("standalone export checks the size of the project a reader will reconstruct", async t => {
   const assets = ["one", "two"].map(id => ({
     id,
     width: 1,
@@ -116,11 +122,24 @@ test("standalone export checks the size of the project a reader will reconstruct
     vertices: [],
     gltf: "",
   }));
-  const project = { projectVersion: 1, start: "a", assets, levels: [{ ...fields, id: "a", objects: [] }] };
+  const project = {
+    projectVersion: 1,
+    start: "a",
+    assets,
+    levels: [{ ...fields, id: "a", objects: assets.map((a, i) => ({ asset: a.id, x: 3 + i * 2, z: 3 })) }],
+  };
   const n = 3 * Math.floor((4194304 - Buffer.byteLength(JSON.stringify(project))) / 8);
   for (const model of assets)
     model.gltf = Buffer.from(gltfFixture(false).toString().padEnd(n)).toString("base64");
   const workspace = openWorkspace(parseProject(project));
   assert.throws(() => exportStandalone(workspace), /Save project/);
+  const dir = mkdtempSync(join(tmpdir(), "short-level-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "game.tar");
+  writeFileSync(file, new Uint8Array(await archive(runtime(), workspace.project).arrayBuffer()));
+  await withGame(file, async url => {
+    const response = await fetch(url + "/level.json");
+    assert.equal((await response.json()).objects.length, 2);
+  });
   assert.deepEqual(exportStandalone(openWorkspace(parseProject(sample))), sample);
 });

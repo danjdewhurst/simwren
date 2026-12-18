@@ -57,7 +57,8 @@ footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-hei
 #draft{color:var(--green);font-weight:600}footer{flex-wrap:wrap}#notice{overflow-wrap:anywhere}#notice[data-error=true]{color:#a12e16;font-weight:600}
 [hidden],.playing .edit,.playing aside,.playing #help,.playing #camera{display:none!important}
 .playing main{grid-template-columns:1fr}
-#playbar{gap:15px;flex:1}
+#playbar{gap:15px;flex:1;min-width:0;flex-wrap:wrap}
+#score{overflow-wrap:anywhere}
 #pad{bottom:18px;left:50%;transform:translateX(-50%)}
 #pad button{width:44px;touch-action:none}
 @media(max-width:940px){main{grid-template-columns:172px 1fr 180px}aside{padding:13px 10px}.brand strong{display:none}#help{display:none}#name{width:140px}header{padding:9px;gap:5px}button{padding:7px 9px}}
@@ -123,7 +124,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <div class="group edit"><button id="undo" title="Undo (Ctrl or Command Z)" aria-label="Undo">↶</button><button id="redo" title="Redo" aria-label="Redo">↷</button></div>
 <div class="space edit"></div>
 <button class="edit" id="open">Open</button><button class="edit" id="export" title="Export only the active level">Export level</button><button class="edit" id="saveProject">Save project</button>
-<button class="edit" id="exportGame" title="Download the starred level and standalone server">Export game</button>
+<button class="edit" id="exportGame" title="Download the starred level, all linked levels, their assets and the standalone server">Export game</button>
 <button class="edit" id="rules">Rules</button>
 <button class="edit primary" id="test">▶ Playtest</button>
 <div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="retry" hidden>Retry</button><button id="restart" hidden>Restart</button><button id="stop">Exit play</button></div>

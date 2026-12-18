@@ -1,15 +1,18 @@
 import { readExport } from "./read.ts";
 import { listenHost } from "../../src/server/listen.ts";
+import { parseLevel } from "../../src/level3d.ts";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
 import { retainMatch, requireLocalHost } from "../../src/server.ts";
 import { createHost } from "../../src/server/host.ts";
-import { projectGame } from "./game.ts";
+import { createGame, projectGame } from "./game.ts";
 import { browserFiles } from "./assets.ts";
 
-const project = parseProject(readExport("level.json"));
-const game = projectGame(project);
+const input = readExport("level.json");
+const source =
+  input && typeof input === "object" && "version" in input ? parseLevel(input) : parseProject(input);
+const game = "levels" in source ? projectGame(source) : createGame(source);
 const linked = !!game.initial().checkpoint;
-const level = linked ? project : projectLevel(project);
+const level = "levels" in source && !linked ? projectLevel(source) : source;
 const files: Parameters<typeof createHost>[1] = {
   "/level.json": ["application/json", Buffer.from(JSON.stringify(level))],
 };
