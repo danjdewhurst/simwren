@@ -113,7 +113,7 @@ Use a trusted game and a private project directory. The host reads the files onc
 
 ### Inventory
 
-Run `node examples/inventory/run.ts`. In the [workshop](../examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
+In a checkout, run `node examples/inventory/run.ts`. In the [workshop](https://github.com/danjdewhurst/simwren/blob/main/examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
 
 ```ts
 import { createInventory } from "simwren/inventory";
@@ -132,9 +132,9 @@ const state = game.step(game.initial(), [{ type: "collect", resource: "rock" }, 
 const restored = stock.restore(JSON.parse(JSON.stringify(state)));
 ```
 
-The optional module copies the catalogue. Use 1–256 player slots and 1–1,024 stacks per bag. All counts and stack limits are integers from 1 to 1,000,000. Use 1–64 ASCII letters, digits, underscores or hyphens for IDs and the revision. IDs must be unique within each list. Give each item one equipment slot or `null`. Each recipe needs at least one input and one output. List each ingredient once. Quantities can span stacks. Credits fill earlier stacks first and debits use later stacks first.
+The optional module copies the catalogue. Use 1–256 player slots and 1–1,024 stacks per bag. The [private room host](rooms.md) supports at most 64 players. All counts and stack limits are integers from 1 to 1,000,000. Use 1–64 ASCII letters, digits, underscores or hyphens for IDs and the revision. IDs must be unique within each list. Give each item one equipment slot or `null`. Each recipe needs at least one input and one output. List each ingredient once. Quantities can span stacks. Credits fill earlier stacks first and debits use later stacks first.
 
-Use the rules as a private game or call them from your own rules. The host assigns zero-based frame positions. Send one command or `null` per slot. The host checks exact fields and catalogue references with `accepts`, then checks `legal` against the prior state. Add game-specific checks such as distance or trade permission there.
+Use the rules as a private game or call them from your own rules. The host assigns zero-based frame positions. Send one command or `null` per slot. The host checks exact fields and catalogue references with `accepts`, then checks `legal` against the prior state. Add game-specific checks such as distance or trade permission there. A sender can infer which items fit from the outcome of a transfer. Require prior recipient consent when that information is private.
 
 | Command | Effect |
 | --- | --- |
