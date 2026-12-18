@@ -215,7 +215,7 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
   return { objects, placements };
 }
 
-function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>) {
+function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>, exits: Cell[] = []) {
   const name = data.name;
   if (typeof name !== "string" || !name.trim() || name.length > 64)
     throw new TypeError("Expected a level name of 1–64 characters");
@@ -243,14 +243,16 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
-  for (const [i, { x, z }] of gems.entries()) {
+  for (const [i, { x, z }] of [...gems, ...exits].entries()) {
     // At a grid vertex, world3d uses the triangle towards positive X and Z.
     const y = heights[z]?.[x] ?? 0;
     if (
       Math.hypot((heights[z]?.[x + 1] ?? 0) - y, (heights[z + 1]?.[x] ?? 0) - y) > maxSlope ||
       placements.some(p => overlaps(x, z, p))
     )
-      throw new RangeError(`Expected walkable terrain at gems[${i}]`);
+      throw new RangeError(
+        i < gems.length ? `Expected walkable terrain at gems[${i}]` : "Choose walkable terrain for the exit",
+      );
   }
   return { fields: { name, heights, objects, spawns, gems, ...custom }, world };
 }
@@ -273,8 +275,9 @@ export function projectLibrary(input: unknown) {
       }
       return objects;
     },
-    parse(data: Record<string, unknown>) {
-      return scene(data, shared).fields;
+    cell,
+    parse(data: Record<string, unknown>, exits: Cell[]) {
+      return scene(data, shared, exits).fields;
     },
   };
 }

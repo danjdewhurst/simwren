@@ -1,3 +1,4 @@
+import type { Project } from "../../src/project3d.ts";
 import type { Game } from "../../src/game.ts";
 import { compileLevel, type Level, type Rules } from "../../src/level3d.ts";
 import { enterWorld, type Point } from "../../src/world3d.ts";
@@ -6,6 +7,7 @@ import { type ObjectState, simulation } from "./simulation.ts";
 
 export type Move = { x: number; z: number };
 export type State = {
+  checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
   players: Point[];
   joined: boolean[];
   objects: ObjectState[];
@@ -117,8 +119,10 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
       if (state.custom) next.custom = structuredClone(state.custom);
       if (state.won || state.custom?.lost) return next;
       next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
-      const complete = physics.advance(next, inputs, powered =>
-        applyRules(handlers, state, next, powered, fired),
+      const complete = physics.advance(
+        next,
+        inputs,
+        powered => !state.checkpoint?.unlocked && applyRules(handlers, state, next, powered, fired),
       );
       next.collected = gems.map(
         (gem, i) =>
@@ -126,6 +130,74 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
           next.players.some((p, slot) => next.joined[slot] && Math.hypot(gem.x - p.x, gem.z - p.z) <= 0.55),
       );
       if (!rules) next.won = complete && next.collected.every(Boolean);
+      return next;
+    },
+  };
+}
+
+export type Command = Move | "retry" | "restart";
+
+/** Resolve exits once per frame, in slot order, after movement, pickups and outcomes. */
+export function projectGame(
+  project: Project,
+  solo = false,
+  fired?: (index: number) => void,
+): Game<State, Command> {
+  const scenes = new Map(
+    project.levels.map(({ id, exits, ...level }) => [
+      id,
+      {
+        exits: structuredClone(exits ?? []),
+        game: createGame({ ...level, version: 1, assets: project.assets }, solo, fired),
+      },
+    ]),
+  );
+  function scene(id: string) {
+    const result = scenes.get(id);
+    if (!result) throw new Error("Unknown checkpoint level " + id);
+    return result;
+  }
+  const start = project.start;
+  const first = scene(start);
+  if (!first.exits.length) return first.game;
+  function enter(level: string, spawn: 0 | 1, joined?: boolean[]) {
+    const state = scene(level).game.initial();
+    if (spawn === 1) state.players.reverse();
+    if (joined) state.joined = [...joined];
+    state.checkpoint = { level, spawn, unlocked: false };
+    return state;
+  }
+  return {
+    slots: first.game.slots,
+    tickMs: first.game.tickMs,
+    initial: () => enter(start, 0),
+    accepts(value): value is Command {
+      return value === "retry" || value === "restart" || first.game.accepts(value);
+    },
+    step(state, inputs) {
+      const checkpoint = state.checkpoint;
+      if (!checkpoint) throw new Error("Missing project checkpoint");
+      const { level, spawn, unlocked } = checkpoint;
+      if (inputs.includes("restart")) return enter(start, 0);
+      if (inputs.includes("retry")) return enter(level, spawn, state.joined);
+      const { game, exits } = scene(level);
+      const next = game.step(
+        state,
+        inputs.map(c => (typeof c === "string" ? null : c)),
+      );
+      next.checkpoint = { ...checkpoint };
+      if (!exits.length || next.custom?.lost) return next;
+      next.checkpoint.unlocked = unlocked || next.won;
+      next.won = false;
+      for (const [slot, p] of next.players.entries()) {
+        if (!next.joined[slot]) continue;
+        const exit = exits.find(
+          e =>
+            (e.condition === "touch" || next.checkpoint?.unlocked) &&
+            Math.hypot(p.x - e.x, p.z - e.z) <= 0.45,
+        );
+        if (exit) return enter(exit.destination, exit.spawn, next.joined);
+      }
       return next;
     },
   };

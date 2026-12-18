@@ -533,6 +533,56 @@ try {
   await lossPage.keyboard.down("ArrowRight");
   await lossPage.locator("#score").filter({ hasText: "Level failed" }).waitFor();
   await lossPage.close();
+  // The centre of this flat island is (10,8), directly above P1.
+  const linked = createStudioHost({
+    ...sample,
+    name: "Landing",
+    objects: [],
+    heights: puzzle.heights,
+    spawns: [
+      { x: 10, z: 12 },
+      { x: 11, z: 12 },
+    ],
+    gems: [{ x: 10, z: 10 }],
+  });
+  linked.server.listen(0, "127.0.0.1");
+  await once(linked.server, "listening");
+  try {
+    const bound = linked.server.address();
+    assert(bound && typeof bound === "object");
+    const editor = await open(bound.port);
+    await editor.click("#copyLevel");
+    await editor.click("#startLevel");
+    await editor.click("canvas");
+    await editor.selectOption("#arrival", "1");
+    await editor.click("#setExit");
+    await editor.locator("#notice").filter({ hasText: "Team exit saved" }).waitFor();
+    async function cross(page: Page) {
+      const score = page.locator("#score");
+      await score.filter({ hasText: "Landing copy" }).waitFor();
+      await page.keyboard.down("ArrowUp");
+      await score.filter({ hasText: "Landing ·" }).waitFor();
+      await page.keyboard.up("ArrowUp");
+      await page.click("#restart");
+      await score.filter({ hasText: "Landing copy" }).waitFor();
+    }
+    await editor.click("#test");
+    await cross(editor);
+    await editor.click("#stop");
+    const archive = editor.waitForEvent("download");
+    await editor.click("#exportGame");
+    await withGame(await (await archive).path(), async url => {
+      const player = await browser.newPage();
+      player.on("pageerror", error => errors.push(error.message));
+      await player.goto(url);
+      await cross(player);
+      await player.close();
+    });
+    await editor.close();
+  } finally {
+    linked.sockets.close();
+    linked.server.close();
+  }
   const page = await open(address.port);
   const tabs = page.locator("#levels button");
   assert.equal(await tabs.count(), 1);

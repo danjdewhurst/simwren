@@ -426,7 +426,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
       if (![box, ball, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
     }
   }
-  function show(next: Level, cell?: Cell) {
+  function show(next: Level, cell?: Cell, exits: Cell[] = []) {
     level = next;
     selected = cell;
     cancelAnimationFrame(animation);
@@ -465,6 +465,12 @@ export function createViewport(canvas: HTMLCanvasElement) {
     if (models.length) {
       previous = performance.now();
       animation = requestAnimationFrame(animate);
+    }
+    for (const exit of exits) {
+      const portal = add(new T.Group(), exit);
+      for (const side of [-1, 1]) part(portal, box, 0x6939ad, side * 0.48, 0.85, 0, 0.15, 1.7, 0.22);
+      part(portal, box, 0xbe8bff, 0, 1.7, 0, 1.13, 0.2, 0.24);
+      part(portal, ring, 0xf5bbff, 0, 0.1, 0, 1, 1, 1).rotation.x = Math.PI / 2;
     }
     gems = level.gems.map(g => add(crystal(), g));
     flags.forEach((flag, i) => {

@@ -13,7 +13,7 @@ export function editLevel({ project, active }: Workspace, level: Level): Workspa
   const { assets, version, ...scene } = level;
   if (version !== 1 || !project.levels.some(p => p.id === active)) throw new Error("Unknown project level");
   const levels = project.levels.map(p =>
-    p.id === active ? { ...scene, id: active, instances: p.instances } : p,
+    p.id === active ? { ...scene, id: active, instances: p.instances, exits: p.exits } : p,
   );
   return { project: parseProject({ ...project, levels, assets }), active };
 }

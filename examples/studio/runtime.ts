@@ -50,6 +50,7 @@ export function runtime() {
     "src/server/saves",
     "src/testing/trace",
     "src/client/connection",
+    "src/project3d",
     "src/level3d",
     "src/level3d-core",
     "src/rules3d",

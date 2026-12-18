@@ -6,6 +6,11 @@ import { createMatch, type RoomCapture } from "./server/match.ts";
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
 const localOnly = Symbol.for("simwren.dev.localOnly");
+const persistent = new WeakSet<Server>();
+/** @internal Keep a public local match across seat changes. Empty rooms pause. */
+export function retainMatch(server: Server) {
+  persistent.add(server);
+}
 const stepObserver = Symbol.for("simwren.dev.stepObserver");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
@@ -83,6 +88,11 @@ export function attachRoom<State, Input, View = State>(
   }
 
   function reset() {
+    if (persistent.has(server)) {
+      match.clear();
+      publish();
+      return;
+    }
     match.finish();
     // Pass only the initial state. A single room never restores saved progress.
     match = createMatch(

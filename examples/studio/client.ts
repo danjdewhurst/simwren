@@ -2,13 +2,13 @@ import { prefabPanel } from "./prefab-panel.ts";
 import { selection, editPrefab } from "./prefabs.ts";
 import { connect } from "../../src/client/connection.ts";
 import { type Cell, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
-import { projectLevel, readProject } from "../../src/project3d.ts";
+import { parseProject, projectLevel, readProject } from "../../src/project3d.ts";
 import { archive } from "./archive.ts";
 import { controls, score } from "./controls.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
-import { createGame, type Move, type State } from "./game.ts";
 import type { analyseRoutes } from "./routes.ts";
+import { projectGame, type Command, type State } from "./game.ts";
 import { editRules, inspector } from "./rules.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace, type Workspace } from "./workspace.ts";
@@ -343,8 +343,56 @@ async function start() {
     routeWorker = undefined;
     el("routeReport").hidden = true;
   }
+  function showExits() {
+    const { project, active } = workspace;
+    const cell = selected;
+    el("exitPanel").hidden = !cell || project.levels.length < 2;
+    if (!cell) return;
+    const exit = project.levels.find(l => l.id === active)?.exits?.find(e => same(e, cell));
+    const target = select("destination");
+    target.replaceChildren(
+      ...project.levels.flatMap((l, i) =>
+        l.id === active ? [] : [new Option(i + 1 + " · " + l.name, l.id)],
+      ),
+    );
+    if (exit) target.value = exit.destination;
+    select("arrival").value = String(exit?.spawn ?? 0);
+    select("condition").value = exit?.condition ?? "complete";
+    el("setExit").textContent = exit ? "Update exit" : "Add exit";
+    el("removeExit").hidden = !exit;
+  }
+  function editExit(remove: boolean) {
+    const cell = selected;
+    if (!cell) return;
+    const { project, active } = workspace;
+    const levels = project.levels.map(l => {
+      if (l.id !== active) return l;
+      const exits = l.exits?.filter(e => !same(e, cell)) ?? [];
+      if (!remove)
+        exits.push({
+          x: cell.x,
+          z: cell.z,
+          condition: select("condition").value === "touch" ? "touch" : "complete",
+          destination: select("destination").value,
+          spawn: select("arrival").value === "1" ? 1 : 0,
+        });
+      return { ...l, exits };
+    });
+    try {
+      record(
+        { project: parseProject({ ...project, levels }), active },
+        remove ? "Exit removed" : "Team exit saved",
+      );
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+  el("setExit").onclick = () => editExit(false);
+  el("removeExit").onclick = () => editExit(true);
   function refresh() {
     cancelRoutes();
+    showExits();
     refreshLevels();
     input("name").value = level.name;
     el("assets").replaceChildren(
@@ -410,7 +458,7 @@ async function start() {
                       : tool === "gem"
                         ? "place a gem"
                         : tool + " terrain");
-    viewport.show(level, selected);
+    viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
   }
   function saveEdit(next: Workspace) {
     edited = true;
@@ -751,7 +799,7 @@ async function start() {
       report.hidden = false;
       viewport.warn([...cells.values()]);
     };
-    worker.postMessage(level);
+    worker.postMessage({ ...workspace.project, start: workspace.active });
   };
   el("rules").onclick = () => {
     // Invalidate earlier imports and resets before they can replace the draft source.
@@ -762,7 +810,7 @@ async function start() {
       refresh();
     });
   };
-  const { held, move } = controls(() => !!stop);
+  const { held, command, checkpoint } = controls(() => !!stop);
   window.addEventListener("keydown", e => {
     if (
       !dialog.open &&
@@ -785,9 +833,20 @@ async function start() {
     if (stop) return;
     cancelRoutes();
     let map = level;
+    let project = { ...workspace.project, start: workspace.active };
+    let current = project.start;
+    let live: ReturnType<typeof inspector> | undefined;
+    checkpoint(false);
+    function showMap(id: string) {
+      current = id;
+      map = projectLevel(project, id);
+      viewport.show(map, undefined, project.levels.find(l => l.id === id)?.exits);
+      el("inspector").hidden = true;
+      live = !network && map.rules ? inspector(el("inspector"), map.rules) : undefined;
+    }
     viewport.fit();
     if (network) canvasStyle.visibility = "hidden";
-    else viewport.show(map);
+    else showMap(current);
     document.body.classList.add("playing");
     el("pad").hidden = el("playbar").hidden = false;
     el("mode").textContent = network ? "Hosted match" : "Playtest";
@@ -819,13 +878,15 @@ async function start() {
       queued = state;
     }
     function drawFrame(state: State, slot?: number) {
+      if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
+      checkpoint(!!state.checkpoint);
       el("score").textContent = score(map, state, slot);
       viewport.play(state);
     }
     if (network) {
       let pending: State | undefined;
       let ready = false;
-      const room = connect<State, Move>(
+      const room = connect<State, Command>(
         ({ state, slot }) => {
           if (stop !== exit) return;
           // Fetch after the first snapshot so a restarted host supplies its current map.
@@ -836,8 +897,8 @@ async function start() {
             return readHosted()
               .then(next => {
                 if (stop !== exit || !pending) return;
-                map = projectLevel(next);
-                viewport.show(map);
+                project = next;
+                showMap(pending.checkpoint?.level ?? next.start);
                 drawFrame(pending, slot);
                 pending = undefined;
                 canvasStyle.visibility = "";
@@ -851,8 +912,8 @@ async function start() {
               });
           }
           render(state, slot);
-          const command = move();
-          if (!state.joined[slot] || command.x || command.z) room.send(command);
+          const input = command();
+          if (typeof input === "string" || !state.joined[slot] || input.x || input.z) room.send(input);
         },
         reason => {
           if (stop === exit) {
@@ -863,8 +924,7 @@ async function start() {
       );
       close = room.close;
     } else {
-      const live = map.rules ? inspector(el("inspector"), map.rules) : undefined;
-      const game = createGame(map, true, live?.fired);
+      const game = projectGame(project, true, i => live?.fired(i));
       let state = game.initial();
       const draw = () => {
         live?.draw(state);
@@ -872,7 +932,10 @@ async function start() {
       };
       draw();
       const timer = setInterval(() => {
-        state = game.step(state, [move(), null]);
+        const input = command();
+        state = game.step(state, [input, null]);
+        if (state.checkpoint && (current !== state.checkpoint.level || typeof input === "string"))
+          showMap(state.checkpoint.level);
         draw();
       }, game.tickMs);
       close = () => clearInterval(timer);
