@@ -1,3 +1,4 @@
+import { environmentAt, type Environment } from "../../src/environment.ts";
 import { applyAppearance } from "./appearance.ts";
 import * as T from "three";
 import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
@@ -410,7 +411,35 @@ export function createViewport(canvas: HTMLCanvasElement) {
     group.visible = !!cell;
     if (cell) group.position.set(cell.x, level.heights[cell.z]?.[cell.x] ?? 0, cell.z);
   }
+  let sky: Environment | undefined;
+  function effects(next?: Environment) {
+    stopEffects();
+    sky = next;
+    particles = applyAppearance(
+      scene,
+      sun,
+      renderer,
+      level.appearance,
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+      level.heights,
+      sky,
+    );
+    if (models.length || particles) {
+      previous = performance.now();
+      animation = requestAnimationFrame(animate);
+    }
+  }
   function play(state?: State) {
+    const current = state?.environment;
+    if (
+      current &&
+      (current.phase !== sky?.phase ||
+        current.weather !== sky.weather ||
+        current.season !== sky.season ||
+        current.wind.west !== sky.wind.west ||
+        current.wind.east !== sky.wind.east)
+    )
+      effects(current);
     editing = !state;
     surface.grid.visible = editing && visibleGrid;
     hover.visible = false;
@@ -467,15 +496,6 @@ export function createViewport(canvas: HTMLCanvasElement) {
   function show(next: Level, cell?: Cell, exits: Cell[] = [], segments: Segment[] = []) {
     level = next;
     selected = cell;
-    stopEffects();
-    particles = applyAppearance(
-      scene,
-      sun,
-      renderer,
-      next.appearance,
-      matchMedia("(prefers-reduced-motion: reduce)").matches,
-      next.heights,
-    );
     for (const model of models) {
       model.group.removeFromParent();
       model.dispose();
@@ -566,10 +586,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
         bar.lookAt(a.position);
       });
     });
-    if (models.length || particles) {
-      previous = performance.now();
-      animation = requestAnimationFrame(animate);
-    }
+    effects(next.environment ? environmentAt(next.environment, 0) : undefined);
     for (const exit of exits) {
       const portal = add(new T.Group(), exit);
       for (const side of [-1, 1]) part(portal, box, 0x6939ad, side * 0.48, 0.85, 0, 0.15, 1.7, 0.22);

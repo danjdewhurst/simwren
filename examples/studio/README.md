@@ -20,6 +20,22 @@ Version 1 levels without this field retain the original west light, full shadows
 
 **Reduce effects** sets `reduced` to true for the level. It skips shadows and particles but retains the choices for later use. The browser's reduced-motion preference also suppresses particles when a scene loads. Only the renderer uses these settings.
 
+## Shared environment
+
+Open **Scene appearance** and select **Simulate environment**. The editor previews the first dawn. In **Playtest**, watch the day, season, phase and weather beside the score. With the defaults, each day lasts 400 ticks (20 seconds) and summer starts after 40 seconds. Compare [Before](../../docs/assets/environment-before.png) and [After](../../docs/assets/environment-after.png) in Chrome at 1340 × 870. Both show Sunrise Grove. The second uses the default calendar.
+
+Each level can store this optional field in its JSON.
+
+```json
+"environment": { "ticksPerDay": 400, "daysPerSeason": 2, "weatherTicks": 100, "seed": 42, "westWind": 3, "eastWind": -3 }
+```
+
+Use whole numbers for all six fields. Days take 4–1,000,000 ticks. Seasons take 1–1,000 days. Forecasts last 1–1,000,000 ticks. A seed from 0 to 4,294,967,295 selects clear sky, mist or snow and separate gusts in each half of the island. Consecutive forecasts can match. Set wind limits from −10 to 10 m/s for X below 10 and X at or above 10. Positive values blow east. Gusts use one third, two thirds or all of the signed limit.
+
+Dawn, day, dusk and night each occupy a quarter of a day. Seasons cycle from spring through winter and tint the sun. Dawn and dusk override sun direction. The forecast and phase control fog. Snow replaces the selected particle effect during snowfall. Other forecasts use the selected effect. Wind moves particles. **Reduce effects** leaves the calendar and [gameplay events](../../docs/reference.md#environment) intact. Weather does not move players or NPCs. **Restore daylight** removes both optional fields.
+
+The host keeps a calendar match across seat changes and pauses it while empty. A new player receives the current phase. Level entry, Retry and Restart start at tick zero. A win or loss freezes the phase. A project or game export stores the calendar configuration. To resume a match, save the game state separately and pass it back to the same rules. The Studio host keeps live state in memory only.
+
 ## Connect levels
 
 **Playtest** starts on the active tab. The host starts on the starred tab. To try two levels, copy Sunrise Grove and return to the first tab. Use **Select** on a clear cell above a player start. In **Team exit**, choose **On contact**, the copy, and **Spawn 2**. Select **Add exit**. Test the route with the Up arrow. Either player can take the purple gate. Both arrive together, with player 1 at the selected spawn and player 2 at the other. Select the gate to change or remove it. Remove incoming exits before you delete their destination.

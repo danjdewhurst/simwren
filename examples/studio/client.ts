@@ -446,9 +446,11 @@ async function start() {
   }
   el("setExit").onclick = () => editExit(false);
   el("removeExit").onclick = () => editExit(true);
-  const showAppearance = appearancePanel(appearance => {
+  const showAppearance = appearancePanel((appearance, calendar) => {
     try {
       const next = { ...level };
+      if (calendar) next.environment = calendar;
+      else delete next.environment;
       if (appearance) next.appearance = appearance;
       else delete next.appearance;
       commit(next, "Scene appearance updated");
@@ -456,12 +458,12 @@ async function start() {
       if (entry) entry.appearanceOnly = true;
       refreshAppearance();
     } catch (error) {
-      showAppearance(level.appearance);
+      showAppearance(level.appearance, level.environment);
       fail(error);
     }
   });
   function refreshAppearance() {
-    showAppearance(level.appearance);
+    showAppearance(level.appearance, level.environment);
     cancelRoutes();
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
@@ -534,7 +536,7 @@ async function start() {
     return segments;
   }
   function refresh() {
-    showAppearance(level.appearance);
+    showAppearance(level.appearance, level.environment);
     cancelRoutes();
     showExits();
     refreshLevels();
@@ -1061,7 +1063,7 @@ async function start() {
     }
     function drawFrame(state: State, slot?: number) {
       if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
-      checkpoint(!!state.checkpoint);
+      checkpoint(!!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
       drawUI(current, map.panels, state);
       viewport.play(state);

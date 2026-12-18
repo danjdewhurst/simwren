@@ -156,6 +156,11 @@
       "default": "./dist/src/client/follow3d.js"
     },
     "./package.json": "./package.json",
+    "./environment": {
+      "types": "./dist/src/environment.d.ts",
+      "import": "./dist/src/environment.js",
+      "default": "./dist/src/environment.js"
+    },
     "./world3d": {
       "types": "./dist/src/world3d.d.ts",
       "import": "./dist/src/world3d.js",
@@ -317,6 +322,8 @@
     "templates/starter/responsive/index.html",
     "templates/starter/simwren.ts",
     "templates/starter/tsconfig.json",
+    "dist/src/environment.js",
+    "dist/src/environment.d.ts",
     "dist/src/world3d.js",
     "dist/src/world3d.d.ts",
     "dist/src/dynamics3d.js",

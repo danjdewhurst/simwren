@@ -134,6 +134,7 @@ export function parseProject(input: unknown): Project {
         "rules",
         "appearance",
         "panels",
+        "environment",
         "instances",
       ].some(key => key in data)
     )

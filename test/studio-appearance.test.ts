@@ -1,3 +1,4 @@
+import { environmentAt } from "../src/environment.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as T from "three";
@@ -123,4 +124,43 @@ test("a scene effect cannot change a hinge release or its debris lifetime", () =
   }
   assert.equal(b.objects[1]?.broken, true);
   assert.deepEqual(b.debris, []);
+});
+
+test("the forecast controls sunlight and regional drift even without a base look", () => {
+  const renderer = { domElement: { style: {} }, shadowMap: { enabled: true } } as unknown as T.WebGLRenderer;
+  const scene = new T.Scene();
+  const sun = new T.DirectionalLight();
+  const sky = environmentAt(
+    { ticksPerDay: 8, daysPerSeason: 1, weatherTicks: 8, seed: 42, westWind: 3, eastWind: -3 },
+    6,
+  );
+  const snow = { ...sky, weather: "snow" as const };
+  const effect = applyAppearance(scene, sun, renderer, undefined, false, undefined, snow);
+  assert(effect);
+  assert.equal(sun.intensity, 0.45);
+  const particles = scene.children[0];
+  assert(particles instanceof T.InstancedMesh);
+  effect.update(0.1);
+  const positions = particles.instanceMatrix.array.slice();
+  effect.dispose();
+  const calm = applyAppearance(scene, sun, renderer, undefined, false, undefined, {
+    ...snow,
+    wind: { west: 0, east: 0 },
+  });
+  assert(calm);
+  calm.update(0.1);
+  const still = scene.children[0];
+  assert(still instanceof T.InstancedMesh);
+  for (const i of [2, 1]) {
+    const index = i * 16 + 12;
+    assert.equal(
+      Math.sign(Number(positions[index]) - Number(still.instanceMatrix.array[index])),
+      i === 2 ? 1 : -1,
+    );
+  }
+  calm.dispose();
+  assert.equal(applyAppearance(scene, sun, renderer, undefined, true, undefined, snow), undefined);
+  assert.equal(sun.intensity, 0.45);
+  applyAppearance(scene, sun, renderer, undefined, false);
+  assert.equal(sun.intensity, 2.25);
 });
