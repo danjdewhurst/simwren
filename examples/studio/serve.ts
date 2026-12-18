@@ -1,10 +1,10 @@
 import { fileURLToPath } from "node:url";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
 import { createHost } from "../../src/server/host.ts";
-import { requireLocalHost } from "../../src/server.ts";
+import { requireLocalHost, retainMatch } from "../../src/server.ts";
 import { runHost } from "../host.ts";
 import { addons, threeFiles } from "./assets.ts";
-import { createGame } from "./game.ts";
+import { projectGame } from "./game.ts";
 import { readExport } from "./read.ts";
 import { runtime } from "./runtime.ts";
 import { sample } from "./sample.ts";
@@ -56,7 +56,9 @@ export function createStudioHost(input: unknown = sample) {
       "text/javascript",
       fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
     ];
-  const host = createHost(createGame(level), files);
+  const game = projectGame(project);
+  const host = createHost(game, files);
+  if (game.initial().checkpoint) retainMatch(host.server);
   requireLocalHost(host.server);
   return host;
 }

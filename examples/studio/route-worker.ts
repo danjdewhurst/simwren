@@ -1,6 +1,6 @@
-import type { Level } from "../../src/level3d.ts";
-import { analyseRoutes } from "./routes.ts";
+import type { Project } from "../../src/project3d.ts";
+import { analyseProjectRoutes } from "./routes.ts";
 
-self.onmessage = ({ data }: MessageEvent<Level>) => {
-  self.postMessage(analyseRoutes(data, 1200));
+self.onmessage = ({ data }: MessageEvent<Project>) => {
+  self.postMessage(analyseProjectRoutes(data, 1200));
 };

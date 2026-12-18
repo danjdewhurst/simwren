@@ -1,10 +1,12 @@
 import { type Cell, compileLevel, type Level } from "../../src/level3d.ts";
 import { radius } from "../../src/world3d.ts";
-import { createGame, type Move, type State } from "./game.ts";
+import { projectLevel, type Project } from "../../src/project3d.ts";
+import { projectGame, createGame, type Move, type State } from "./game.ts";
 
 // Overestimate accessible space. Keep every partially walkable square, including
 // edge contacts. This graph may disprove a route but can never certify one.
-function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compileLevel>) {
+type Exits = NonNullable<Project["levels"][number]["exits"]>;
+function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compileLevel>, exits: Exits) {
   const flat = level.heights.every(row => row.every(h => h === level.heights[0]?.[0]));
   const solid =
     flat &&
@@ -114,6 +116,9 @@ function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compile
       const o = level.objects[i];
       if (o) blocked.push(o);
     }
+  const gates = exits.filter(g => reachable(g, 0.45, 0.45));
+  if (gates.some(g => g.condition === "touch")) return { locks, blocked: [], noWin: false, wins: undefined };
+  if (exits.length && !gates.length) blocked.push(...exits);
   return { locks, blocked, noWin, wins };
 }
 
@@ -128,12 +133,22 @@ function path(node: Node) {
 const moves: Move[] = [];
 for (const x of [1, 0, -1]) for (const z of [0, 1, -1]) if (x || z) moves.push({ x, z });
 
+export function analyseProjectRoutes(project: Project, budget = 4000) {
+  const level = projectLevel(project);
+  const exits = project.levels.find(l => l.id === project.start)?.exits;
+  return exits?.length
+    ? searchRoutes(level, budget, projectGame(project), exits)
+    : analyseRoutes(level, budget);
+}
 export function analyseRoutes(level: Level, budget = 4000) {
+  return searchRoutes(level, budget, createGame(level), []);
+}
+function searchRoutes(level: Level, budget: number, game: ReturnType<typeof projectGame>, exits: Exits) {
   if (!Number.isInteger(budget) || budget < 1 || budget > 50000)
     throw new RangeError("Use 1–50000 ticks per search");
   const world = compileLevel(level);
-  const { locks, blocked, noWin, wins } = barriers(level, level.spawns, world);
-  const game = createGame(level);
+  const { locks, blocked, noWin, wins } = barriers(level, level.spawns, world, exits);
+  const first = game.initial();
   // Contact resolution can scan every body for every moving box.
   const bodies = level.objects.filter(o => o.role === "dynamic").length;
   const tickLimit = Math.min(budget, Math.floor(500000 / Math.max(1, bodies * level.objects.length)));
@@ -150,6 +165,7 @@ export function analyseRoutes(level: Level, budget = 4000) {
             level,
             level.spawns.filter((_, i) => slots.includes(i)),
             world,
+            exits,
           )
         : { locks, blocked, noWin };
     if (proof.noWin || proof.blocked.length)
@@ -167,7 +183,7 @@ export function analyseRoutes(level: Level, budget = 4000) {
     );
     if (slots.length === 2) for (const move of moves) frames.push([move, move]);
     frames.push([null, null]);
-    const queue: Node[] = [{ state: game.initial(), score: 0, frame: [], ticks: 0 }];
+    const queue: Node[] = [{ state: first, score: 0, frame: [], ticks: 0 }];
     const seen = new Set<string>();
     while (queue.length && ticks < tickLimit) {
       const parent = queue.pop();
@@ -178,12 +194,15 @@ export function analyseRoutes(level: Level, budget = 4000) {
           state = game.step(state, frame);
           ticks++;
           const node = { state, parent, frame, ticks: t, score: 0 };
-          if (state.won)
+          if (state.won || state.checkpoint?.level !== first.checkpoint?.level)
             return { status: "solved", ticks, slots, frames: path(node), trap, locks: proof.locks };
           if (state.custom?.lost) break;
           // Objective events fire once. If all possible win events have fired
           // without success, no future command (including a second player) can win.
-          if (wins?.every(i => level.objects[i]?.role === "objective" && state.objects[i]?.active)) {
+          if (
+            !state.checkpoint?.unlocked &&
+            wins?.every(i => level.objects[i]?.role === "objective" && state.objects[i]?.active)
+          ) {
             trap ??= { frames: path(node), cells: level.objects.filter((_, i) => wins.includes(i)) };
             break;
           }
@@ -193,6 +212,9 @@ export function analyseRoutes(level: Level, budget = 4000) {
           seen.add(key);
           const goals: Cell[] = level.rules ? [] : level.gems.filter((_, i) => !state.collected[i]);
           for (const { o, i } of targets) if (!state.objects[i]?.active) goals.push(o);
+          if (state.checkpoint?.unlocked) goals.length = 0;
+          for (const exit of exits)
+            if (exit.condition === "touch" || state.checkpoint?.unlocked) goals.push(exit);
           const distance = Math.min(
             32,
             ...slots.map(slot => {

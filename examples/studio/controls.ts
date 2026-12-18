@@ -8,6 +8,27 @@ export function controls(active: () => boolean) {
     ["arrowright", "d"],
     ["arrowleft", "a"],
   ]);
+  let action: "retry" | "restart" | undefined;
+  const buttons = (["retry", "restart"] as const).flatMap(key => {
+    const button = document.getElementById(key);
+    if (!button) return [];
+    button.onclick = () => {
+      if (active()) action = key;
+    };
+    return button;
+  });
+  function checkpoint(enabled: boolean) {
+    for (const button of buttons) button.hidden = !enabled;
+    if (!enabled) action = undefined;
+  }
+  function command() {
+    if (action) {
+      const input = action;
+      action = undefined;
+      return input;
+    }
+    return move();
+  }
   function move() {
     const axis = (p: string, n: string) => Number(held.has(p)) - Number(held.has(n));
     return { x: axis("d", "a"), z: axis("s", "w") };
@@ -30,7 +51,7 @@ export function controls(active: () => boolean) {
     };
     button.onlostpointercapture = () => held.delete(key);
   }
-  return { move, held };
+  return { move, command, held, checkpoint };
 }
 export function score(map: Level, state: State, slot?: number) {
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
@@ -38,6 +59,7 @@ export function score(map: Level, state: State, slot?: number) {
     ? " · " + goals.filter(Boolean).length + "/" + goals.length + " objectives"
     : "";
   return (
+    (state.checkpoint ? map.name + " · " + (state.checkpoint.unlocked ? "Exit open · " : "") : "") +
     (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
     (state.won
       ? "Level complete!"

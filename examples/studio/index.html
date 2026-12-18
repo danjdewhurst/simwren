@@ -126,7 +126,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <button class="edit" id="exportGame" title="Download the starred level and standalone server">Export game</button>
 <button class="edit" id="rules">Rules</button>
 <button class="edit primary" id="test">▶ Playtest</button>
-<div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="stop">Exit play</button></div>
+<div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="retry" hidden>Retry</button><button id="restart" hidden>Restart</button><button id="stop">Exit play</button></div>
 <nav class="edit" id="strip" aria-label="Project levels">
 <span class="tag" id="levelCount"></span><div id="levels"></div>
 <button id="new">＋ Level</button>
@@ -164,6 +164,14 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <h2>Inspector</h2>
 <div id="selection"></div>
 <button id="routes">Check routes</button><div id="routeReport" role="status" hidden></div>
+<div id="exitPanel" hidden>
+<h3>Team exit</h3>
+<label>Open exit<select id="condition"><option value="complete">After level win</option><option value="touch">On contact</option></select></label>
+<label>Destination<select id="destination"></select></label>
+<label>Player 1 starts at<select id="arrival"><option value="0">Spawn 1</option><option value="1">Spawn 2</option></select></label>
+<p>Player 2 uses the other spawn. Both arrive at a new checkpoint.</p>
+<div class="row"><button class="primary" id="setExit">Add exit</button><button id="removeExit">Remove</button></div>
+</div>
 <div id="instance" hidden>
 <div id="createPrefab"><h3>Prefab</h3>
 <div class="row"><input id="prefabName" placeholder="Prefab name" aria-label="Prefab name" maxlength="48"><button id="savePrefab">Save group</button></div></div>

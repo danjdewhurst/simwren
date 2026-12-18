@@ -12,7 +12,15 @@ For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set s
 
 **Save project** downloads `project.json` with one library for up to 16 levels. **Open** accepts either a project or an older standalone level. A standalone level becomes a one-tab project. Save a new project file to retain changes. Keep the source file as a backup. Studio checks both input and saved project size against 4 MiB. A level at the old limit may need a smaller model to leave space for project metadata.
 
-**Playtest** runs the active tab. The host runs the starred level. Other tabs remain available to the editor. Automatic travel between levels is separate work in [#105](https://github.com/danjdewhurst/simwren/issues/105).
+## Connect levels
+
+**Playtest** starts on the active tab. The host starts on the starred tab. To try two levels, copy Sunrise Grove and return to the first tab. Use **Select** on a clear cell above a player start. In **Team exit**, choose **On contact**, the copy, and **Spawn 2**. Select **Add exit**. Test the route with the Up arrow. Either player can take the purple gate. Both arrive together, with player 1 at the selected spawn and player 2 at the other. Select the gate to change or remove it. Remove incoming exits before you delete their destination.
+
+**After level win** requires the normal gems and objectives or a custom win. A win opens all such gates for the rest of the visit. Movement and physics continue, but custom rule actions stop. **On contact** skips this requirement. A loss blocks all gates. The host checks contact within 0.45 m after movement and outcomes. If both players enter different gates on one tick, player 1 decides. Only one transition occurs. A win on a level without exits ends the game.
+
+Each arrival sets the shared checkpoint. **Retry** returns both players to its spawn pair. **Restart** returns to the original start and clears participation flags. Restart takes priority over retry, then movement. No custom variables carry over. Each transition, retry or restart restores declared initial values, clears channel overrides, outcomes and collected gems, and resets objects and motion. Only participation flags survive transitions and retries. Returning through a cycle starts a fresh visit.
+
+When the start has exits, the local host keeps the current match in memory across seat changes. Empty rooms pause. A replacement takes the open seat and its current state. There is no identity check or disk save. Either player can retry or restart. Use a matching host and editor. Older editors can discard exits.
 
 ## Reuse a prefab
 
@@ -47,7 +55,7 @@ node start.mjs
 
 Open the root page on local port 3185. Use WASD, arrows or touch. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
 
-The archive contains the compiled SDK modules, Studio game rules, player, referenced models, Three.js and ws. It excludes other levels, unused models, editor controls, drafts and developer routes. Players can read the level, rules, embedded model data and public state. Check model metadata before release. Keep the supplied licence files and add any credits or licences for your own models. See the included README for paths.
+The archive contains the compiled SDK modules, Studio game rules, player, referenced models, Three.js and ws. It includes every level reachable through exits from the star. It excludes unlinked levels, unused models, editor controls, drafts and developer routes. Players can read the level, rules, embedded model data and public state. Check model metadata before release. Keep the supplied licence files and add any credits or licences for your own models. See the included README for paths.
 
 If Studio reports an unknown asset, restore its library entry or remove its placements. If a runtime file is missing, extract a complete copy again. Rebuild the archive after SDK updates.
 
@@ -126,7 +134,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 
 ## Save and host a match
 
-**Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** replaces all level tabs with the selected file. The standalone export omits other levels. If its migration metadata would exceed 4 MiB, use **Save project** instead. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
+**Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** replaces all level tabs with the selected file. The standalone export omits exits and other levels. If its migration metadata would exceed 4 MiB, use **Save project** instead. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
 
 **Join hosted match** uses the start level from the project or the standalone level that the server read at startup. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
 
@@ -134,7 +142,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 npm run start:studio -- project.json
 ```
 
-Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets the match. Browser edits stay local.
+Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has no exits. Browser edits stay local.
 
 See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
 
@@ -201,9 +209,11 @@ For CI, run this command from the checkout root with a level or project export.
 node examples/studio/check-routes.ts project.json 4000
 ```
 
+For a level with exits, a solution must reach another level. A contact exit can bypass the ordinary goal. Open gates still require a player to reach them. Replay these frames with `projectGame({ ...project, start: id })` and check the checkpoint level. The report checks each level from its own initial state. It does not prove that a route through the whole project exists.
+
 The optional limit is 1–50000 simulated ticks per search (default 4000, Inspector 1200). For levels with dynamic bodies, `tickLimit` also caps each search at 500,000 divided by the product of body count and object count, rounded down. The JSON `reports` array contains one entry per level ID. Exit 0 means every level has a solution and the search found no trap. Exit 1 means an impossible or unknown level or a witnessed trap. Exit 2 returns an `error` for invalid input.
 
-- **solved** means at least one route won. Replay its `frames` from the initial state with `simulate(createGame(level), frames)`. Each frame has two commands in slot order. Slots are zero-based in JSON. The server game keeps the idle player's body in the world. The search tries four-tick runs, waits, independent moves and simultaneous moves in the same direction. It checks every intermediate tick with the actual movement, push, lift and rule code.
+- **solved** means at least one route won. For a level without exits, replay its `frames` from the initial state with `simulate(createGame(level), frames)`. Each frame has two commands in slot order. Slots are zero-based in JSON. The server game keeps the idle player's body in the world. The search tries four-tick runs, waits, independent moves and simultaneous moves in the same direction. It checks every intermediate tick with the actual movement, push, lift and rule code.
 - **impossible** requires a proof. The checker floods an optimistic 1/16 m grid from the permitted starts. It removes only squares wholly outside the playable area or wholly inside a forbidden footprint. Static walls count only on flat maps without lifts or low steps. Movable bodies may activate any trigger, but cannot cross an unpowered closed door. The checker repeatedly admits reachable switches, triggers and possible rule writes until no more channels can activate. It ignores variable tests and negative conditions. A disconnected gem or objective blocks the default win. Custom rules replace those requirements with a reachable win event. See `locks`, `blocked` and each route's slot list. An unused locked door alone does not fail a level.
 - **unknown** means no proof or winning replay within the search limits. The search prioritizes nearby inactive targets and can miss narrow passages, precise timing and other command sequences. It does not certify freedom from softlocks. A route's optional `trap.frames` reproduces a nonterminal state where all possible win events were one-shot objectives and have already fired. A solvable level can still have a trap.
 

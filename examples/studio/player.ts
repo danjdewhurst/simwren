@@ -1,7 +1,8 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Level } from "../../src/level3d.ts";
 import { controls, score } from "./controls.ts";
-import type { Move, State } from "./game.ts";
+import type { Project } from "../../src/project3d.ts";
+import type { Command, State } from "./game.ts";
 import { createViewport } from "./viewport.ts";
 
 const status = document.querySelector("#score");
@@ -10,38 +11,55 @@ const title = document.querySelector("strong");
 if (status && canvas && title) {
   try {
     const view = createViewport(canvas);
-    const { move } = controls(() => true);
+    const { command, checkpoint } = controls(() => true);
     let level: Level | undefined;
+    let source: Level | Project;
+    let current: string | undefined;
+    function show(state: State) {
+      const id = state.checkpoint?.level;
+      if (!level || current !== id) {
+        current = id;
+        const scene = "levels" in source ? source.levels.find(l => l.id === id) : undefined;
+        if ("levels" in source) {
+          if (!scene) throw new Error("Missing checkpoint level");
+          level = { ...scene, version: 1, assets: source.assets };
+        } else level = source;
+        if (title) title.textContent = document.title = level.name;
+        if (title) title.hidden = !!state.checkpoint;
+        view.show(level, undefined, scene?.exits);
+        checkpoint(!!state.checkpoint);
+      }
+      return level;
+    }
     let pending: State | undefined;
     let closed = false;
     let frame = 0;
-    const room = connect<State, Move>(
+    const room = connect<State, Command>(
       async ({ state, slot }) => {
         if (closed) return;
-        if (!level) {
+        if (!source) {
           const loading = !!pending;
           pending = state;
           if (loading) return;
           const response = await fetch("/level.json", { cache: "no-store" });
           if (!response.ok) throw new Error("Missing level");
-          const map: Level = await response.json();
+          const data: Level | Project = await response.json();
           if (closed) return;
-          title.textContent = document.title = map.name;
-          view.show(map);
+          source = data;
+          show(pending);
           await view.ready();
           if (closed) return;
-          level = map;
-          status.textContent = score(map, pending, slot);
+          status.textContent = score(show(pending), pending, slot);
           view.play(pending);
           pending = undefined;
           return;
         }
-        const command = move();
-        if (!state.joined[slot] || command.x || command.z) room.send(command);
+        const input = command();
+        if (typeof input === "string" || !state.joined[slot] || input.x || input.z) room.send(input);
         if (!pending)
           frame = requestAnimationFrame(() => {
             if (!level || !pending || closed) return;
-            status.textContent = score(level, pending, slot);
+            status.textContent = score(show(pending), pending, slot);
             view.play(pending);
             pending = undefined;
           });

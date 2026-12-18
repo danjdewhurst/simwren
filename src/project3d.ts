@@ -17,12 +17,13 @@ type Field = (typeof editable)[number];
 type Prefab = { name: string; objects: Placement[] };
 type Instance = { name: string; group: string; independent?: true; overrides: Field[][] };
 
+type Exit = { x: number; z: number; condition: "touch" | "complete"; destination: string; spawn: 0 | 1 };
 export type Project = {
   prefabs?: Prefab[];
   projectVersion: 1;
   start: string;
   assets: Asset[];
-  levels: (Omit<Level, "assets" | "version"> & { id: string; instances?: Instance[] })[];
+  levels: (Omit<Level, "assets" | "version"> & { id: string; exits?: Exit[]; instances?: Instance[] })[];
 };
 
 const limit = 4 * 1024 * 1024;
@@ -109,6 +110,7 @@ function instances(input: unknown, objects: Placement[], prefabs: Prefab[]): Ins
 /** Validate every level and copy the library once. Migrate a standalone v1 level to level-1. */
 export function parseProject(input: unknown): Project {
   const data = record(input, "project");
+  if ("exits" in data) throw new Error("Put exits inside project levels");
   const legacy = "version" in data;
   if (legacy) {
     if ("projectVersion" in data || "levels" in data || "start" in data)
@@ -160,14 +162,46 @@ export function parseProject(input: unknown): Project {
     if (ids.has(id)) throw new RangeError(`Duplicate level ID at ${path}`);
     ids.add(id);
     try {
-      const scene = library.parse(level);
+      const cells = new Set<number>();
+      const exits =
+        level.exits === undefined
+          ? []
+          : entries(level.exits, path + ".exits").map((item, i): Exit => {
+              const { x, z } = library.cell(item, `exits[${i}]`);
+              const { condition, destination, spawn } = item;
+              if (
+                Object.keys(item).length !== 5 ||
+                (condition !== "touch" && condition !== "complete") ||
+                typeof destination !== "string" ||
+                (spawn !== 0 && spawn !== 1)
+              )
+                throw new TypeError("Choose an exit condition, destination and spawn");
+              const key = z * 21 + x;
+              if (cells.has(key)) throw new Error("Duplicate exit cell");
+              cells.add(key);
+              return { x, z, condition, destination, spawn: spawn === 0 ? 0 : 1 };
+            });
+      const scene = library.parse(level, exits);
+      if (scene.spawns.some(p => cells.has(p.z * 21 + p.x))) throw new Error("Move the exit off the spawn");
       const links = level.instances === undefined ? [] : instances(level.instances, scene.objects, prefabs);
-      return { id, ...scene, ...(links.length ? { instances: links } : {}) };
+      return {
+        id,
+        ...scene,
+        ...(exits.length ? { exits } : {}),
+        ...(links.length ? { instances: links } : {}),
+      };
     } catch (cause) {
       const ErrorType = cause instanceof RangeError ? RangeError : TypeError;
       throw new ErrorType(`${path}: ${cause instanceof Error ? cause.message : "Invalid level"}`, { cause });
     }
   });
+  for (const level of levels)
+    for (const exit of level.exits ?? []) {
+      if (!ids.has(exit.destination) || exit.destination === level.id)
+        throw new RangeError(
+          `Exit at ${level.id} (${exit.x}, ${exit.z}) needs another level. Change or remove the exit first.`,
+        );
+    }
   const start = legacy ? "level-1" : data.start;
   if (typeof start !== "string" || !ids.has(start)) throw new RangeError("Unknown start level");
   const project: Project = {
@@ -192,6 +226,6 @@ export function readProject(text: string): Project {
 export function projectLevel(project: Project, id = project.start): Level {
   const level = project.levels.find(item => item.id === id);
   if (!level) throw new RangeError("Unknown level ID");
-  const { id: _id, instances: _instances, ...scene } = level;
+  const { id: _id, exits: _exits, instances: _instances, ...scene } = level;
   return structuredClone({ version: 1, assets: project.assets, ...scene });
 }
