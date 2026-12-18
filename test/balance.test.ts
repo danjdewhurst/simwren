@@ -174,3 +174,21 @@ test("an unrelated worker can import the public API without dispatch from worker
   });
   assert.equal(code, 0);
 });
+
+test("worker progress messages cannot replace a balance report", async () => {
+  const fixture = new URL(
+    `data:text/javascript,${encodeURIComponent(`
+    import { parentPort } from "node:worker_threads";
+    parentPort.postMessage("ready");
+    parentPort.postMessage({ rows: [] });
+    export function createMatch() {
+      return {
+        game: {slots: 2, initial: () => 0}, bots: [() => null, () => null],
+        done: () => true, outcome: () => ({winner: null, objective: true})
+      };
+    }
+  `)}`,
+  );
+  const report = await runBalance(fixture, { ...config, pairs: 1 });
+  assert.equal(report.results[0]?.draws, 2);
+});

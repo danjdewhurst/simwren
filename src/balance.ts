@@ -30,7 +30,8 @@ export type BalanceMatch<State, Input, View = State> = (
 
 function collect(worker: Worker) {
   return new Promise<Shard>((resolve, reject) => {
-    worker.once("message", (message: { rows: Shard } | { error: string }) => {
+    worker.on("message", (message: { type: string } & ({ rows: Shard } | { error: string })) => {
+      if (message?.type !== "simwren:balance:result") return;
       if ("error" in message) reject(new Error(message.error));
       else resolve(message.rows);
     });
