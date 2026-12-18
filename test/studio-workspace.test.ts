@@ -32,3 +32,10 @@ test("a shared edit validates inactive levels before replacing the workspace", (
   assert.equal(projectLevel(changed.project).assets[0]?.color, "#aaaabb");
   assert.deepEqual(projectLevel(next.project), sample);
 });
+
+test("copy names keep full Unicode characters within the name limit", () => {
+  const prefix = "a".repeat(58);
+  const workspace = openWorkspace(parseProject({ ...sample, name: prefix + "🌳" }));
+  const copy = editProject(workspace, "copyLevel");
+  assert.equal(projectLevel(copy.project, copy.active).name, prefix + " copy");
+});

@@ -1,3 +1,4 @@
+import { exportStandalone, openWorkspace } from "../examples/studio/workspace.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sample } from "../examples/studio/sample.ts";
@@ -101,4 +102,23 @@ test("the 4 MiB limit applies to UTF-8 bytes before JSON parsing and after migra
   const legacy = JSON.stringify(level);
   assert.ok(Buffer.byteLength(legacy) <= limit);
   assert.throws(() => readProject(legacy), /Project exceeds 4 MiB/);
+});
+
+test("standalone export checks the size of the project a reader will reconstruct", () => {
+  const assets = ["one", "two"].map(id => ({
+    id,
+    width: 1,
+    height: 1,
+    depth: 1,
+    color: "#ffffff",
+    vertices: [],
+    gltf: "",
+  }));
+  const project = { projectVersion: 1, start: "a", assets, levels: [{ ...fields, id: "a", objects: [] }] };
+  const n = 3 * Math.floor((4194304 - Buffer.byteLength(JSON.stringify(project))) / 8);
+  for (const model of assets)
+    model.gltf = Buffer.from(gltfFixture(false).toString().padEnd(n)).toString("base64");
+  const workspace = openWorkspace(parseProject(project));
+  assert.throws(() => exportStandalone(workspace), /Save project/);
+  assert.deepEqual(exportStandalone(openWorkspace(parseProject(sample))), sample);
 });

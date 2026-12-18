@@ -77,7 +77,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 
 ## Save and host a match
 
-**Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** loads a saved draft into that tab. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
+**Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** replaces all level tabs with the selected file. The standalone export omits other levels. If its migration metadata would exceed 4 MiB, use **Save project** instead. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
 
 **Join hosted match** uses the start level from the project or the standalone level that the server read at startup. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
 

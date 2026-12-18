@@ -1,5 +1,5 @@
 import type { Level } from "../../src/level3d.ts";
-import { parseProject, type Project } from "../../src/project3d.ts";
+import { parseProject, projectLevel, type Project } from "../../src/project3d.ts";
 
 export type Workspace = { project: Project; active: string };
 export type Action = "new" | "copyLevel" | "earlier" | "later" | "startLevel" | "deleteLevel";
@@ -30,7 +30,7 @@ export function editProject(workspace: Workspace, action: Action): Workspace {
     active = "level-" + i;
     const next =
       action === "copyLevel"
-        ? { ...item, name: item.name.slice(0, 59) + " copy", id: active }
+        ? { ...item, name: item.name.slice(0, 59).replace(/[\uD800-\uDBFF]$/, "") + " copy", id: active }
         : {
             id: active,
             name: "Island " + i,
@@ -57,4 +57,18 @@ export function editProject(workspace: Workspace, action: Action): Workspace {
     levels.splice(dest, 0, item);
   }
   return { project: parseProject({ ...project, levels, start }), active };
+}
+
+/** Standalone files receive a fresh level ID on open. Include its overhead in the size check. */
+export function exportStandalone({ project, active }: Workspace) {
+  const level = projectLevel(project, active);
+  try {
+    parseProject(level);
+  } catch (cause) {
+    throw new RangeError(
+      "Level exceeds the 4 MiB limit on reopen. Use Save project or remove unused assets.",
+      { cause },
+    );
+  }
+  return level;
 }
