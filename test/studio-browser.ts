@@ -202,6 +202,18 @@ try {
     await context.close();
   }
   await draftChecks(address.port);
+  const look = await open(address.port);
+  await look.locator("#appearance summary").click();
+  const settings = { sun: "south", shadows: "low", fog: "mist", particles: "snow" };
+  for (const [key, value] of Object.entries(settings)) await look.selectOption("#" + key, value);
+  await look.check("#reduced");
+  assert(await look.locator("#particles").isDisabled());
+  assert.deepEqual((await exportLevel(look)).level.appearance, { ...settings, reduced: true });
+  await look.click("#undo");
+  assert.equal(await look.locator("#reduced").isChecked(), false);
+  await look.click("#resetAppearance");
+  assert.equal((await exportLevel(look)).level.appearance, undefined);
+  await look.close();
   async function author(page: Page) {
     await page.locator("#routes").click();
     await page.locator("#routeReport").filter({ hasText: "Spawn 1 · solved" }).waitFor();
@@ -606,6 +618,10 @@ try {
     const editor = await open(bound.port);
     await editor.click("#copyLevel");
     await editor.click("#startLevel");
+    await editor.click("#appearance summary");
+    await editor.selectOption("#fog", "dusk");
+    await editor.selectOption("#particles", "fireflies");
+    await editor.click("#appearance summary");
     await editor.click("canvas");
     await editor.selectOption("#arrival", "1");
     await editor.click("#setExit");
@@ -613,11 +629,16 @@ try {
     async function cross(page: Page) {
       const score = page.locator("#score");
       await score.filter({ hasText: "Landing copy" }).waitFor();
+      const sky = () => page.locator("canvas").evaluate(canvas => canvas.style.background);
+      const dusk = await sky();
+      assert.match(dusk, /255, 188, 150/);
       await page.keyboard.down("ArrowUp");
       await score.filter({ hasText: "Landing ·" }).waitFor();
+      assert.notEqual(await sky(), dusk);
       await page.keyboard.up("ArrowUp");
       await page.click("#restart");
       await score.filter({ hasText: "Landing copy" }).waitFor();
+      assert.equal(await sky(), dusk);
     }
     await editor.click("#test");
     await cross(editor);

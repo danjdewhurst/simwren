@@ -32,6 +32,8 @@ export function createStudioHost(input: unknown = sample) {
     "gltf",
     "game",
     "viewport",
+    "appearance",
+    "appearance-panel",
     "sample",
     "simulation",
     "transform",

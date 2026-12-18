@@ -1,3 +1,4 @@
+import { appearancePanel } from "./appearance-panel.ts";
 import { prefabPanel } from "./prefab-panel.ts";
 import { selection, editPrefab } from "./prefabs.ts";
 import { connect } from "../../src/client/connection.ts";
@@ -441,7 +442,20 @@ async function start() {
   }
   el("setExit").onclick = () => editExit(false);
   el("removeExit").onclick = () => editExit(true);
+  const showAppearance = appearancePanel(appearance => {
+    try {
+      const next = { ...level };
+      if (appearance) next.appearance = appearance;
+      else delete next.appearance;
+      commit(next, "Scene appearance updated");
+      refresh();
+    } catch (error) {
+      showAppearance(level.appearance);
+      fail(error);
+    }
+  });
   function refresh() {
+    showAppearance(level.appearance);
     cancelRoutes();
     showExits();
     refreshLevels();

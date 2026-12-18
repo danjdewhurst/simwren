@@ -35,6 +35,31 @@ export type Asset = {
   vertices: number[];
   gltf?: string;
 };
+export type Appearance = {
+  sun: "west" | "east" | "north" | "south";
+  shadows: "off" | "low" | "standard";
+  fog: "clear" | "mist" | "dusk";
+  particles: "none" | "snow" | "fireflies";
+  reduced: boolean;
+};
+
+function parseAppearance(value: unknown): Appearance {
+  const data = record(value, "appearance");
+  function choice<const T extends string>(key: string, options: T[]): T {
+    const item = options.find(option => option === data[key]);
+    if (!item) throw new TypeError(`Expected ${options.join(", ")} at appearance.${key}`);
+    return item;
+  }
+  if (typeof data.reduced !== "boolean") throw new TypeError("Expected a boolean at appearance.reduced");
+  return {
+    sun: choice("sun", ["west", "east", "north", "south"]),
+    shadows: choice("shadows", ["off", "low", "standard"]),
+    fog: choice("fog", ["clear", "mist", "dusk"]),
+    particles: choice("particles", ["none", "snow", "fireflies"]),
+    reduced: data.reduced,
+  };
+}
+
 export type Level = {
   version: 1;
   name: string;
@@ -44,6 +69,7 @@ export type Level = {
   spawns: Cell[];
   gems: Cell[];
   rules?: Rules;
+  appearance?: Appearance;
 };
 
 const builtins = new Set(["pine", "oak", "rock", "crate"]);
@@ -285,6 +311,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
     });
   }
   const spawns = markers("spawns", 2, 2);
+  const look = "appearance" in data ? { appearance: parseAppearance(data.appearance) } : {};
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
@@ -299,7 +326,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
         i < gems.length ? `Expected walkable terrain at gems[${i}]` : "Choose walkable terrain for the exit",
       );
   }
-  return { fields: { name, heights, objects, spawns, gems, ...custom }, world };
+  return { fields: { name, heights, objects, spawns, gems, ...custom, ...look }, world };
 }
 
 /** @internal Validate shared geometry once per project. The project enforces the combined byte limit. */

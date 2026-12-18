@@ -26,6 +26,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
   const project = parseProject(puzzle);
   const first = project.levels[0];
   assert(first);
+  first.appearance = { sun: "east", shadows: "low", fog: "mist", particles: "snow", reduced: false };
   first.objects.push({ asset: "crate", x: 12, z: 10, role: "dynamic", mass: 2, friction: 0, impulseX: 2 });
   project.levels.unshift({ ...first, id: "private", name: "unpublished-tab" });
   const model = puzzle.assets[0];
@@ -61,6 +62,8 @@ test("Studio exports only the start scene and a self-contained player", async t 
       assert.equal((await fetch(url + "/" + path)).status, 404, path);
     const level = await (await fetch(url + "/level.json")).json();
     assert.deepEqual(level.rules, first.rules);
+    assert.deepEqual(level.appearance, first.appearance);
+    assert.equal((await fetch(url + "/appearance.js")).status, 200);
     assert.deepEqual(
       level.assets,
       project.assets.filter(a => a.id === "crate"),

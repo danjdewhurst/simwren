@@ -12,6 +12,14 @@ For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set s
 
 **Save project** downloads `project.json` with one library for up to 16 levels. **Open** accepts either a project or an older standalone level. A standalone level becomes a one-tab project. Save a new project file to retain changes. Keep the source file as a backup. Studio checks both input and saved project size against 4 MiB. A level at the old limit may need a smaller model to leave space for project metadata.
 
+## Scene appearance
+
+Open **Scene appearance** in the Inspector. Try **East**, **Apricot dusk** and **Fireflies**. Each choice updates the active tab and supports Undo. **Restore daylight** removes the optional `appearance` field. Playtest, hosted matches and exported games use each destination's own settings. Older editors can open these files but drop the field on save.
+
+Version 1 levels without this field retain the original west light, full shadows, clear sky and no particles. When present, the object requires all five fields. For example, use `{"sun":"east","shadows":"standard","fog":"dusk","particles":"fireflies","reduced":false}`. Choose a sun direction from `west`, `east`, `north` or `south`. Shadows support `standard` (1024²), `low` (512²) and `off`. Fog accepts `clear`, `mist` or `dusk`. Particles accept `none`, `snow` (240 flakes) or `fireflies` (80 sparks).
+
+**Reduce effects** sets `reduced` to true for the level. It skips shadows and particles but retains the choices for later use. The browser's reduced-motion preference also suppresses particles when a scene loads. Only the renderer uses these settings.
+
 ## Connect levels
 
 **Playtest** starts on the active tab. The host starts on the starred tab. To try two levels, copy Sunrise Grove and return to the first tab. Use **Select** on a clear cell above a player start. In **Team exit**, choose **On contact**, the copy, and **Spawn 2**. Select **Add exit**. Test the route with the Up arrow. Either player can take the purple gate. Both arrive together, with player 1 at the selected spawn and player 2 at the other. Select the gate to change or remove it. Remove incoming exits before you delete their destination.
