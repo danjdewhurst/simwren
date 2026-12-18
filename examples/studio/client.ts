@@ -1,3 +1,4 @@
+import { defaultTree, showTree } from "./behaviour-panel.ts";
 import { appearancePanel } from "./appearance-panel.ts";
 import { navigation } from "./navigation.ts";
 import { prefabPanel } from "./prefab-panel.ts";
@@ -489,6 +490,10 @@ async function start() {
   select("behaviour").onchange = () =>
     editNpc((_, npc) => {
       const mode = select("behaviour").value;
+      if (mode === "tree") {
+        npc.behaviour = mode;
+        npc.tree ??= defaultTree();
+      }
       if (mode === "idle" || mode === "patrol" || mode === "chase") npc.behaviour = mode;
     });
   el("removeNpc").onclick = () =>
@@ -501,8 +506,13 @@ async function start() {
     if (!npc) return [];
     el("npcTitle").textContent = "NPC · X " + npc.x + " Z " + npc.z;
     select("behaviour").value = npc.behaviour;
-    el("patrol").hidden = npc.behaviour !== "patrol";
-    if (npc.behaviour !== "patrol") return [];
+    showTree(el("tree"), npc.behaviour === "tree" ? npc.tree : undefined, tree =>
+      editNpc((_, n) => {
+        n.tree = tree;
+      }),
+    );
+    el("patrol").hidden = npc.behaviour !== "patrol" && npc.behaviour !== "tree";
+    if (el("patrol").hidden) return [];
     const segments = navigation(compileLevel(level), level.objects, npc).preview();
     el("stops").replaceChildren(
       ...npc.waypoints.map((p, i) => {
@@ -1073,6 +1083,19 @@ async function start() {
       checkpoint(!!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
       drawUI(current, map.panels, state);
+      const d = state.npc?.decision;
+      if (d)
+        el("score").textContent +=
+          " · NPC branch " +
+          d.branch +
+          " · " +
+          d.action +
+          " · Target " +
+          (d.target === null ? "none" : "P" + (d.target + 1)) +
+          " · Checks " +
+          d.checked +
+          " · Scores " +
+          d.relationships.join(" / ");
       viewport.play(state);
     }
     if (network) {

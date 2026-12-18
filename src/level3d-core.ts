@@ -61,6 +61,57 @@ function parseAppearance(value: unknown): Appearance {
   };
 }
 
+export type BehaviourTree = {
+  sight: number;
+  hearing: number;
+  memory: number;
+  budget: number;
+  factions: ("red" | "blue")[];
+  red: number;
+  blue: number;
+  branches: {
+    sense: "sight" | "hearing" | "memory";
+    attitude: "any" | "hostile" | "neutral" | "friendly";
+    action: "follow" | "wait" | "patrol";
+    change: number;
+  }[];
+};
+
+function parseTree(value: unknown): BehaviourTree {
+  const data = record(value, "npc.tree");
+  function integer(item: unknown, key: string, min: number, max: number) {
+    const n = bounded(item, "npc.tree." + key, min, max);
+    if (!Number.isInteger(n)) throw new RangeError("Expected an integer at npc.tree." + key);
+    return n;
+  }
+  function choice<const T extends string>(item: unknown, key: string, options: T[]): T {
+    const match = options.find(o => o === item);
+    if (!match) throw new TypeError("Expected " + options.join(", ") + " at npc.tree." + key);
+    return match;
+  }
+  return {
+    sight: integer(data.sight, "sight", 0, 25),
+    hearing: integer(data.hearing, "hearing", 0, 25),
+    memory: integer(data.memory, "memory", 0, 200),
+    budget: integer(data.budget, "budget", 1, 8),
+    red: integer(data.red, "red", -10, 10),
+    blue: integer(data.blue, "blue", -10, 10),
+    factions: Array.from(list(data.factions, "npc.tree.factions", 2, 2), f =>
+      choice(f, "factions", ["red", "blue"]),
+    ),
+    branches: Array.from(list(data.branches, "npc.tree.branches", 1, 8), (v, i) => {
+      const path = "branches[" + i + "]";
+      const b = record(v, "npc.tree." + path);
+      return {
+        sense: choice(b.sense, path + ".sense", ["sight", "hearing", "memory"]),
+        attitude: choice(b.attitude, path + ".attitude", ["any", "hostile", "neutral", "friendly"]),
+        action: choice(b.action, path + ".action", ["follow", "wait", "patrol"]),
+        change: integer(b.change, path + ".change", -10, 10),
+      };
+    }),
+  };
+}
+
 export type Level = {
   version: 1;
   name: string;
@@ -69,7 +120,7 @@ export type Level = {
   objects: Placement[];
   spawns: Cell[];
   gems: Cell[];
-  npc?: Cell & { behaviour: "idle" | "patrol" | "chase"; waypoints: Cell[] };
+  npc?: Cell & { behaviour: "idle" | "patrol" | "chase" | "tree"; tree?: BehaviourTree; waypoints: Cell[] };
   rules?: Rules;
   panels?: Panel[];
   environment?: Calendar;
@@ -324,12 +375,17 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
   if ("npc" in data) {
     const raw = record(data.npc, "npc");
     const { behaviour } = raw;
-    if (behaviour !== "idle" && behaviour !== "patrol" && behaviour !== "chase")
-      throw new TypeError("Choose idle, patrol or chase at npc.behaviour");
+    if (behaviour !== "idle" && behaviour !== "patrol" && behaviour !== "chase" && behaviour !== "tree")
+      throw new TypeError("Choose idle, patrol, chase or tree at npc.behaviour");
     const waypoints = Array.from(list(raw.waypoints, "npc.waypoints", 0, 16), (p, i) =>
       cell(p, "npc.waypoints[" + i + "]"),
     );
-    npc = { ...cell(raw, "npc"), behaviour, waypoints };
+    npc = {
+      ...cell(raw, "npc"),
+      behaviour,
+      waypoints,
+      ...(behaviour === "tree" || "tree" in raw ? { tree: parseTree(raw.tree) } : {}),
+    };
   }
   for (const [i, { x, z }] of [...gems, ...exits, ...(npc ? [npc] : [])].entries()) {
     // At a grid vertex, world3d uses the triangle towards positive X and Z.

@@ -75,6 +75,7 @@ export function runtime() {
       "simulation",
       "navigation",
       "player-game",
+      "behaviour",
       ...playerFiles,
     ].map(n => "examples/studio/" + n),
   ])

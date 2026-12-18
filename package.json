@@ -350,6 +350,7 @@
     "dist/examples/studio/mcp-project.js",
     "dist/examples/studio/game.js",
     "dist/examples/studio/navigation.js",
+    "dist/examples/studio/behaviour.js",
     "dist/examples/studio/transform.js",
     "dist/examples/studio/simulation.js"
   ],

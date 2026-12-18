@@ -1,3 +1,4 @@
+import { defaultTree } from "../examples/studio/behaviour-panel.ts";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import type { Snapshot } from "../src/game.ts";
@@ -35,7 +36,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
     westWind: 3,
     eastWind: -4,
   };
-  first.npc = { x: 5, z: 12, behaviour: "patrol", waypoints: [{ x: 18, z: 12 }] };
+  first.npc = { x: 5, z: 12, behaviour: "tree", tree: defaultTree(), waypoints: [{ x: 18, z: 12 }] };
   first.objects.push({ asset: "crate", x: 12, z: 10, role: "dynamic", mass: 2, friction: 0, impulseX: 2 });
   project.levels.unshift({ ...first, id: "private", name: "unpublished-tab" });
   const model = puzzle.assets[0];
@@ -110,6 +111,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
       const { state } = frame;
       assert.equal(state.environment?.tick, frame.tick);
       assert((state.npc?.x ?? 0) > 5);
+      assert.equal(state.npc?.decision?.branch, "fallback");
       assert.equal(state.won, false);
       assert.equal(state.objects.at(-1)?.vx, 1);
       assert.equal(state.players[0]?.x, 2);

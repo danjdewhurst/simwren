@@ -267,6 +267,32 @@ The optional level field `npc` holds a start, behaviour and up to 16 waypoints. 
 - Each 50 ms tick, the host checks the current target after physics and door updates. It searches at most 285 grid cells plus the current position and moves at most 0.25 m. It retries blocked routes each tick. Clients draw the snapshot. Retry resets the NPC.
 - Routes follow four directions and use the player footprint and terrain slope limit. Props and lifts block travel. The search uses conservative rectangular bounds for balls and rotated bodies. Pushes, slides and swinging gates respect the NPC footprint. The NPC can hold an open door until it clears the doorway. It cannot push objects, collect gems, trigger plates or use exits.
 
+## NPC behaviour trees
+
+Place an NPC and choose **Behaviour tree**. Compare [Before](../../docs/assets/128-before.png) and [After](../../docs/assets/128-after.png) in Chrome at 1340 × 870. Both views use the same Sunrise Grove patrol. The second view scrolls the Inspector to the NPC and selects the tree.
+
+Use **＋ Branch**, **Up** and **Delete** to build a priority selector with 1–8 ordered sequences. Each sequence checks a sense and an attitude, chooses a target, performs an action and adjusts the target's relationship. For example, set the first branch's **Score change** to 1. A red player starts at −2. After two visible ticks the score reaches zero and that branch no longer follows them.
+
+- **Sight** and **Hearing** use whole metres (0–25, zero disables the sense). Each tick after physics, the NPC samples both joined players in the horizontal plane. Sight works in all directions. A ray that touches a navigation obstacle blocks sight, including closed doors and current body bounds. Height and terrain do not affect sight. Footsteps require actual horizontal movement and pass through obstacles.
+- **Memory** retains each last seen or heard position for 0–200 further ticks. Memory branches only match lost contacts. The nearest matching contact wins, with player 1 first on ties. **Follow** routes to its rounded cell. **Wait** holds position. **Patrol** resumes the waypoint loop.
+- Assign red or blue to each slot. The faction attitude sets its initial personal score. Negative means hostile, zero means neutral and positive means friendly. Each match adds **Score change** to that player's score for the next tick. Scores and changes use integers from −10 to 10. Scores saturate at the limits. Retry or level entry resets memory and scores.
+- **Checks / tick** limits branch checks to 1–8. The first match wins. If the budget runs out before the next branch, the NPC waits. If all branches fail, it patrols. Each tick starts at branch 1. Playtest shows the branch, action, target, check count and scores. Snapshots store these in `npc.decision` with a one-based branch number (or `budget` or `fallback`) and a zero-based target slot or `null`.
+
+Set `npc.behaviour` to `"tree"` and supply `npc.tree` in level JSON. Other modes retain the optional tree for later edits. Use the same editor and host version. Older versions reject tree mode and can discard inactive trees.
+
+```json
+{
+  "sight": 8, "hearing": 4, "memory": 30, "budget": 4,
+  "factions": ["red", "blue"], "red": -2, "blue": 2,
+  "branches": [
+    { "sense": "sight", "attitude": "hostile", "action": "follow", "change": 0 },
+    { "sense": "hearing", "attitude": "any", "action": "follow", "change": 0 },
+    { "sense": "memory", "attitude": "hostile", "action": "follow", "change": 0 }
+  ]
+}
+```
+
+
 ## Check routes
 
 Select **Check routes** in the Inspector. Studio checks each spawn separately, then allows both players to move. Red outlines mark unreachable required cells, locked doors and one-shot objectives that can trap the team. The check runs in a dedicated worker. The next editor refresh cancels it and clears the report. The report lists blockers under each affected spawn or team. Compare [Before](../../docs/assets/routes-before.png) and [After](../../docs/assets/routes-after.png) on the same synthetic locked crossing in Chrome at 1340 × 870.

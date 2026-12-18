@@ -121,6 +121,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 #prefabLibrary label{margin-top:7px}
 #appearance{margin:14px 0;border:1px solid var(--line);border-radius:10px;background:#f6faf8;padding:10px}
 #appearance summary{font-weight:650;color:var(--green);cursor:pointer;font-size:13px}
+#tree :is(input,select,button){padding:6px;font-size:12px}#tree strong{font-size:12px;white-space:nowrap}#tree .row:has(button){margin-top:14px}#tree select{text-transform:capitalize}
 #appearance select{padding:6px}
 #appearance input{width:auto;accent-color:var(--green);vertical-align:middle;margin:0 5px 0 0}
 #appearance label{color:#38534b}
@@ -206,7 +207,8 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 </details>
 <div id="npcPanel" hidden>
 <h3 id="npcTitle">NPC</h3>
-<label>Behaviour<select id="behaviour"><option value="idle">Idle</option><option value="patrol">Patrol</option><option value="chase">Chase</option></select></label>
+<label>Behaviour<select id="behaviour"><option value="idle">Idle</option><option value="patrol">Patrol</option><option value="chase">Chase</option><option value="tree">Behaviour tree</option></select></label>
+<div id="tree" hidden></div>
 <div id="patrol">
 <button class="wide" data-tool="waypoint">＋ Waypoint</button>
 <div id="stops"></div><p id="routeStatus" role="status"></p>
