@@ -105,8 +105,16 @@ export function projectInterest<Entity, View extends InterestPoint & { readonly 
       if (region !== undefined && view.region !== region) continue;
       if (distance) {
         const { from, radius } = distance;
-        const separation = Math.hypot(view.x - from.x, view.y - from.y, (view.z ?? 0) - (from.z ?? 0));
-        if (!(separation <= radius)) continue;
+        const dx = view.x - from.x;
+        const dy = view.y - from.y;
+        const dz = (view.z ?? 0) - (from.z ?? 0);
+        const squared = dx * dx + dy * dy + dz * dz;
+        // Preserve exact integer boundaries. Use scaled distance if squares overflow or underflow.
+        const inside =
+          Number.isFinite(squared) && squared >= 2 ** -1022
+            ? squared <= radius * radius
+            : Math.hypot(dx, dy, dz) <= radius;
+        if (!inside) continue;
       }
     }
     result.push(view);

@@ -651,14 +651,30 @@ test(
     assert.deepEqual((await a.until(f => f.ack === 1)).state, [home, edge]);
     a.send(100);
     assert.deepEqual((await a.until(f => f.ack === 2)).state, [away]);
+    function record(client: ReturnType<typeof peer<View>>) {
+      const frames: (typeof client.frame)[] = [];
+      client.socket.on("message", bytes => {
+        const frame = JSON.parse(bytes.toString());
+        if (frame.type === "snapshot") frames.push(frame);
+      });
+      return frames;
+    }
+    const first = record(a);
+    const second = record(b);
     a.send("remove");
-    assert.deepEqual((await a.until(f => f.ack === 3)).state, []);
-    assert.deepEqual((await b.until(f => f.state.length === 1)).state, [beacon]);
+    await a.until(f => f.ack === 3);
+    const removal = first.find(f => f.ack === 3);
+    assert.ok(removal);
+    assert.deepEqual(removal.state, []);
+    await b.until(f => f.tick >= removal.tick);
+    assert.deepEqual(second.find(f => f.tick === removal.tick)?.state, [beacon]);
     const token = b.seat.token;
     b.socket.terminate();
     await a.until(f => f.phase === "paused");
     const resumed = peer<View>(url, { type: "resume", token });
-    assert.deepEqual((await resumed.until(() => true)).state, [beacon]);
+    const resumeFrames = record(resumed);
+    await resumed.until(() => true);
+    assert.deepEqual(resumeFrames[0]?.state, [beacon]);
     assert.deepEqual((await a.until(f => f.phase === "playing")).state, []);
     resumed.send(0);
     assert.deepEqual((await resumed.until(f => f.ack === 1)).state, [home]);
