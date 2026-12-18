@@ -1,3 +1,4 @@
+import { fakeGamepad, gamepad } from "./input-browser.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
@@ -182,7 +183,9 @@ const tap = (page: Page, selector: string) =>
 
 const focused = (page: Page) => page.evaluate(() => document.activeElement?.id ?? null);
 const saved = (page: Page) =>
-  page.evaluate(() => JSON.parse(localStorage.getItem("last-light-sound") ?? "null"));
+  page.evaluate(
+    () => JSON.parse(localStorage.getItem("simwren:preferences:last-light:0") ?? "null")?.value.sound,
+  );
 const off = "Sound is off. Select Sound on to play music and effects.";
 
 /**
@@ -441,6 +444,84 @@ export async function checkAudio(browser: Browser, url: string) {
   }
 }
 
+async function checkPreferences(browser: Browser, url: string) {
+  const context = await browser.newContext({ reducedMotion: "reduce", hasTouch: true });
+  try {
+    const a = await context.newPage();
+    await a.goto(url);
+    await a.getByText("Player 1 · Open a second tab to play.").waitFor();
+    const b = await context.newPage();
+    await b.goto(url);
+    await a.locator("#one:enabled").waitFor();
+    for (const id of ["one", "two", "sound-on", "mute", "music", "effects"]) {
+      await a.keyboard.press("Tab");
+      assert.equal(await focused(a), id);
+    }
+    await a.keyboard.press("Tab");
+    assert(await a.locator("summary:focus").count());
+    await a.keyboard.press("Enter");
+    await a.keyboard.press("Tab");
+    assert.equal(await focused(a), "captions");
+    assert(await a.locator("#reduce").isChecked());
+    await a.locator("#one-key").selectOption("2");
+    assert.equal(await a.locator("#one-key").inputValue(), "1");
+    assert.match(await a.locator("#feedback").innerText(), /different key/);
+    await a.locator("#one-key").selectOption("x");
+    await a.locator("#two-gamepad").selectOption("6");
+    await a.locator("#first").selectOption("two");
+    await a.locator("#palette").selectOption("contrast");
+    await a.locator("#scale").selectOption("2");
+    await a.reload();
+    await a.locator("#two:enabled").waitFor();
+    assert.equal(await a.locator("#moves button").first().getAttribute("id"), "two");
+    assert.equal(await a.locator("#one").getAttribute("aria-keyshortcuts"), "x");
+    assert.equal(await b.locator("#one").getAttribute("aria-keyshortcuts"), "1");
+    assert.equal(await a.locator("#two-gamepad").inputValue(), "6");
+    assert.equal(await a.locator("body").getAttribute("data-palette"), "contrast");
+    await a.setViewportSize({ width: 320, height: 568 });
+    await a.locator("summary").press("Enter");
+    await a.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    assert.equal(await a.locator("#cue").evaluate(n => getComputedStyle(n).fontSize), "64px");
+    assert(await a.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await a.locator("summary").press("Enter");
+    for (let i = 0; i < 11; i++) {
+      const player = i % 2 === 0 ? a : b;
+      await player.locator("#one:enabled").waitFor();
+      await player.keyboard.press(player === a ? "x" : "1");
+      await a
+        .locator("#count")
+        .getByText(new RegExp("^" + (10 - i) + " light"))
+        .waitFor();
+      assert.equal(await a.locator("#lights").evaluate(n => n.getAnimations().length), 0);
+    }
+    await a.getByText("Player 1 · You won!").waitFor();
+    assert.match(await a.locator("#cue").innerText(), /^You: .*Finale/);
+    await b.getByText("Player 2 · Your rival won.").waitFor();
+    assert.match(await b.locator("#cue").innerText(), /^Rival: .*Finale/);
+    assert.equal(await a.locator("#sound-note").innerText(), off);
+    await a.keyboard.press("r");
+    await a.locator("#two:enabled").waitFor();
+    await a.locator("#moves button").first().tap();
+    await b.getByText("9 lights left").waitFor();
+    await b.keyboard.press("1");
+    await a.locator("#two:enabled").waitFor();
+    await a.bringToFront();
+    await fakeGamepad(a);
+    await gamepad(a, 6, true);
+    await gamepad(a, 6, false);
+    await b.getByText("6 lights left").waitFor();
+    await a.locator("summary").press("Enter");
+    await a.locator("#reset").press("Enter");
+    await a.reload();
+    await a.locator('#one[aria-keyshortcuts="1"]').waitFor();
+    assert.equal(await a.locator("#scale").inputValue(), "1");
+  } finally {
+    await context.close();
+  }
+}
+
 /** Generate a game, add the audio example and check it through simwren dev in a fresh Chromium. */
 export async function audioGame(executablePath: string | undefined) {
   const root = mkdtempSync(join(tmpdir(), "simwren audio "));
@@ -480,6 +561,7 @@ export async function audioGame(executablePath: string | undefined) {
         once(lines, "line", { signal: AbortSignal.timeout(45000) }),
         exited.then(() => assert.fail(stderr)),
       ]);
+      await checkPreferences(browser, `http://127.0.0.1:${JSON.parse(line).port}/`);
       await checkAudio(browser, `http://127.0.0.1:${JSON.parse(line).port}/`);
     } finally {
       child.kill("SIGTERM");
