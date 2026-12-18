@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 import { game, fire } from "../examples/combat/game.ts";
 import { createCombat, type CombatState, type Fire, type Weapon } from "../src/combat.ts";
 import { acceptsCommand, simulate, type Snapshot } from "../src/game.ts";
+import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { attachRoom } from "../src/server.ts";
 
 const common = { damage: 3, cooldown: 2, range: 10, mask: 3 };
@@ -72,14 +73,12 @@ test("two live clients match captured replay through delayed fire, duplicates an
   timeout: 5000,
 }, async t => {
   t.mock.timers.enable({ apis: ["setInterval"] });
-  const frames: (Fire | null)[][] = [];
+  let trace = createTraceRecorder<CombatState, Fire>("duel", "1", game.initial());
   const server = createServer();
-  const sockets = attachRoom(server, game, () => ({
-    record(inputs) {
-      frames.push(JSON.parse(JSON.stringify(inputs)));
-    },
-    finish() {},
-  }));
+  const sockets = attachRoom(server, game, initial => {
+    trace = createTraceRecorder<CombatState, Fire>("duel", "1", initial);
+    return { record: trace.record, finish() {} };
+  });
   t.after(async () => {
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
@@ -98,7 +97,8 @@ test("two live clients match captured replay through delayed fire, duplicates an
   async function tick(left: unknown[], right: unknown[], health: number[], owners: number[]) {
     await Promise.all(
       [a, b].map(async socket => {
-        for (const input of socket === a ? left : right) socket.send(JSON.stringify(input));
+        for (const input of socket === a ? left : right)
+          socket.send(typeof input === "string" ? input : JSON.stringify(input));
         socket.ping();
         await once(socket, "pong");
       }),
@@ -107,8 +107,10 @@ test("two live clients match captured replay through delayed fire, duplicates an
     t.mock.timers.tick(game.tickMs);
     const [one, two] = await views;
     assert.deepEqual(one.state, two.state);
-    assert.equal(frames.length, one.tick);
-    assert.deepEqual(simulate(game, frames), one.state);
+    const stored = JSON.parse(JSON.stringify(trace.snapshot()));
+    const replay = replayTrace(game, stored, "1");
+    assert(replay.ok && replay.ticks === one.tick);
+    assert.deepEqual(stored.steps.at(-1).expectedState, one.state);
     assert.deepEqual(
       one.state.fighters.map(f => f.health),
       health,
@@ -118,10 +120,15 @@ test("two live clients match captured replay through delayed fire, duplicates an
       owners,
     );
   }
-  await tick([fire(0, 1), fire(0, 1)], [{ ...fire(0, -1), damage: 999 }], [10, 10], []);
+  await tick(
+    ['{"tick":-0,"aim":{"x":1,"y":-0,"z":0}}', fire(0, 1), fire(0, -1)],
+    [{ ...fire(0, -1), damage: 999 }],
+    [10, 10],
+    [],
+  );
   await tick([fire(1, 1)], [fire(0, -1)], [5, 5], [0, 1]);
   await tick([fire(0, 1)], [], [5, 5], []);
-  assert.deepEqual(frames[2], [null, null]);
+  assert.deepEqual(trace.snapshot().steps[2]?.inputs, [null, null]);
   await tick([fire(2, 1)], [], [5, 5], []);
   await tick([], [fire(4, -1)], [0, 0], [0, 1]);
 });
@@ -152,4 +159,51 @@ test("diagonal shots use the nearest box, then cover and slot order for ties", (
   const frames = [[input, null, null, null]];
   assert.equal(simulate(open, frames).hits[0]?.target, 2);
   assert.deepEqual(simulate(blocked, frames).hits, []);
+});
+
+test("shifted launch points preserve range endpoints and coincident cover faces", () => {
+  const [a, b] = game.initial().fighters;
+  assert(a && b);
+  a.center.x = 64;
+  a.center.y = -0;
+  b.center.x = 65.25;
+  a.weapon = { ...fast, speed: 0.1, range: 1 };
+  const rules = createCombat({ fighters: [a, b], tickMs: 50 });
+  let s = rules.initial();
+  assert.deepEqual(s, JSON.parse(JSON.stringify(s)));
+  for (let i = 0; i < 10; i++) s = rules.step(s, [i ? null : fire(0, 1), null]);
+  assert.equal(s.hits[0]?.target, 1);
+  a.center.x = 0.3;
+  b.center.x = 2.25;
+  a.weapon = fast;
+  const blocked = createCombat({
+    fighters: [a, b],
+    tickMs: 50,
+    cover: [{ center: { x: 2.5, y: 0, z: 0 }, half: { x: 0.5, y: 1, z: 1 }, layer: 1 }],
+  });
+  assert.deepEqual(simulate(blocked, [[fire(0, 1), null]]).hits, []);
+});
+
+test("delayed attacks use the current position and cannot hit behind a projectile", () => {
+  const state = game.step(game.initial(), [null, null]);
+  const target = state.fighters[1];
+  assert(target);
+  target.center.x = 3;
+  assert.equal(game.step(state, [fire(0, 1), null]).hits.length, 1);
+  target.center.x = 8;
+  const flight = game.step(state, [fire(0, 1), null]);
+  const moved = flight.fighters[1];
+  assert(moved);
+  moved.center.x = 3;
+  assert.equal(game.step(flight, [null, null]).hits.length, 0);
+});
+
+test("whole damage units resolve lethal hits exactly and projectile concurrency is bounded", () => {
+  assert.throws(() => duel({ ...fast, damage: 0.1 }), RangeError);
+  assert.throws(() => duel({ ...fast, cooldown: 1, speed: 1, range: 257 }), /256/);
+  const rules = duel({ ...fast, cooldown: 1, damage: 1 });
+  let state = rules.initial();
+  for (let i = 0; i < 10; i++) state = rules.step(state, [fire(i, 1), null]);
+  assert.equal(state.fighters[1]?.health, 0);
+  assert.equal(acceptsCommand(rules, state, 1, fire(10, -1)), false);
 });
