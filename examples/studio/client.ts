@@ -672,7 +672,7 @@ async function start() {
     el("pad").hidden = el("playbar").hidden = false;
     el("mode").textContent = network ? "Hosted match" : "Playtest";
     el("score").textContent = "Connecting…";
-    notice("WASD or arrows to collect every gem · Esc to exit");
+    notice("WASD or arrows to move · Esc to exit");
     let close = () => {};
     const exit = () => {
       stop = undefined;
@@ -706,7 +706,11 @@ async function start() {
         (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
         (state.won
           ? "Level complete!"
-          : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress);
+          : state.custom?.lost
+            ? "Level failed"
+            : state.custom
+              ? "Custom rules" + progress
+              : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress);
       viewport.play(state);
     }
     if (network) {
