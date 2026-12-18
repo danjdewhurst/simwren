@@ -198,7 +198,7 @@ export function parseQuest(input: unknown, rules?: Rules): Quest {
     return {
       id,
       from: text(b.from, "parent", 32),
-      choice: text(b.choice, "choice", 48),
+      choice: text(b.choice, "choice", 48).replace(/[\t\n\f\r ]+/g, " "),
       objective: text(b.objective, "objective", 160),
       when,
       reward: text(b.reward, "reward", 48, true),

@@ -16,7 +16,7 @@ export function editQuest(dialog: HTMLDialogElement, level: Level, save: (next: 
   function field(name: string, value: string, change: (value: string) => void, options?: string[]) {
     const label = node("label", name);
     const input = options ? node("select") : node("input");
-    for (const option of options ?? []) input.append(new Option(option || "Always", option));
+    for (const option of options ?? []) input.append(new Option(option || "No prerequisite", option));
     input.value = value;
     input.oninput = () => change(input.value);
     label.append(input);

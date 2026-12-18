@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { sample } from "../examples/studio/sample.ts";
+import { crossroads, sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { compileLevel, parseLevel } from "../src/level3d.ts";
@@ -1049,11 +1049,70 @@ try {
       await editor.getByText(branch).click();
       const card = editor.locator('[data-kind="Quest"]');
       await card.filter({ hasText: "Sunstone, " + reward }).waitFor();
+      const previousCard = await card.elementHandle();
       await editor.click("#retry");
+      await editor.waitForFunction(node => !node.isConnected, previousCard);
       await card.filter({ hasText: "Sunstone, " + reward }).waitFor();
       await editor.click("#stop");
     }
     await editor.close();
+  }
+  // A retired card must not hide the only way out of a completed anonymous match.
+  {
+    const host = createStudioHost({
+      ...sample,
+      objects: [],
+      heights: puzzle.heights,
+      spawns: [
+        { x: 10, z: 12 },
+        { x: 11, z: 12 },
+      ],
+      gems: [{ x: 10, z: 10 }],
+      quest: crossroads,
+    });
+    host.server.listen(0, "127.0.0.1");
+    await once(host.server, "listening");
+    try {
+      const bound = host.server.address();
+      assert(bound && typeof bound === "object");
+      const source = await open(bound.port);
+      const download = source.waitForEvent("download");
+      await source.click("#exportGame");
+      const file = await download;
+      async function replacement(url: string, studio: boolean) {
+        const player = await browser.newPage();
+        try {
+          async function join() {
+            await player.goto(url);
+            if (studio) await player.click("#join");
+            await player.locator("#score").filter({ hasText: "P1" }).waitFor();
+          }
+          await join();
+          await player.getByText("Follow the lantern").click();
+          await player.locator('[data-kind="Quest"]').filter({ hasText: "Rewards: Lantern" }).waitFor();
+          await player.keyboard.down("ArrowUp");
+          const complete = player.locator("#score").filter({ hasText: "Level complete!" });
+          await complete.waitFor();
+          await player.keyboard.up("ArrowUp");
+          await player.goto("about:blank");
+          await join();
+          await complete.waitFor();
+          assert.equal(await player.locator('[data-kind="Quest"]').count(), 0);
+          assert(await player.isVisible("#restart"));
+          await player.click("#retry");
+          await player.locator("#score").filter({ hasText: "0 / 1 gems" }).waitFor();
+          assert.equal(await player.locator('[data-kind="Quest"]').count(), 0);
+        } finally {
+          await player.close();
+        }
+      }
+      await replacement(source.url(), true);
+      await withGame(await file.path(), url => replacement(url, false));
+      await source.close();
+    } finally {
+      host.sockets.close();
+      host.server.close();
+    }
   }
   const tabs = page.locator("#levels button");
   assert.equal(await tabs.count(), 1);

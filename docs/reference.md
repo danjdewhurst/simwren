@@ -278,7 +278,7 @@ The host reserves panel index 12 for quests. The button index identifies the bra
 
 The optional host-only `journal` array stores level ID, owner (slot or −1 for shared), ordered branch IDs and unique rewards. Use the same project revision and seat identities to restore it. The [quest tests](https://github.com/danjdewhurst/simwren/blob/main/test/studio-quest.test.ts) round-trip the journal with the version 1 save codec and `playerGame(project).acceptsJournal`, then compare each frame with replay. Keep this whole-match data private. Never put it in a player's profile or accept it from a client. Studio holds live progress in memory and does not write it to disk.
 
-Private room resume restores the same seat. Studio and standalone local sockets lack identity proof. They keep shared progress but retire a departed seat's started individual quests for the rest of the match. A replacement cannot inspect those paths or claim those rewards again.
+Private room resume restores the same seat. Studio and standalone local sockets lack identity proof. They keep shared progress but retire a departed seat's started individual quests for the rest of the match. A replacement cannot inspect those paths or claim those rewards again. The absent card reveals that the former player started the quest. If the first choice was unique, its reward is therefore inferable. Use private rooms when this matters.
 
 #### Studio player panels
 
@@ -294,7 +294,7 @@ An optional level field `panels` contains 1–12 panels in display and keyboard 
 
 Use exact case and omit outer spaces. Gems count team pickups. Rule names refer to public level variables. Players send only `{scene, visit, panel, button}` with the current scene ID, host visit token and zero-based indices. The host rejects stale choices and choices after a win or loss. The server resolves the visible action for the sender before movement. A choice takes one input tick. It can change only the sender's page and single inventory slot. A transition, retry or restart takes precedence and resets both interfaces.
 
-Panel definitions, item options and rule values are public. Only the recipient's snapshot includes their current `personal: {page, item}` when panels exist. A seat change clears that seat's private values in linked games and calendar games. Other single-level matches reset for everyone on roster changes. Private Docker rooms preserve the choice on a valid seat resume. Local hosts do not authenticate players or save choices. Older editors drop panels on save. Update both editor and host.
+Panel definitions, item options and rule values are public. Only the recipient's snapshot includes their current `personal: {page, item}` when panels exist. A seat change clears that seat's private values in linked games and games with a calendar or quest on the start level. Other single-level matches reset for everyone on roster changes. Private Docker rooms preserve the choice on a valid seat resume. Local hosts do not authenticate players or save choices. Older editors drop panels on save. Update both editor and host.
 
 #### Custom Studio rules
 

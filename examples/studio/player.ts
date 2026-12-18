@@ -38,7 +38,7 @@ if (status && canvas && title) {
         if (title) title.hidden = !!state.checkpoint;
         view.show(level, undefined, scene?.exits);
         if (view.hasParticles()) view.play(state);
-        checkpoint(!!state.quest || !!state.checkpoint || !!state.environment);
+        checkpoint(!!level.quest || !!state.checkpoint || !!state.environment);
       }
       drawUI(id ?? "level-1", level.panels, state);
       return level;
