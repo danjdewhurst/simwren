@@ -2,7 +2,7 @@
 
 Simwren is published to npm as [`simwren`](https://www.npmjs.com/package/simwren). The package contains the SDK, the `simwren` command, the starter templates and the user guides. The [changelog](../CHANGELOG.md) lists the changes in each version.
 
-[Versions](#version-policy) · [Node.js](#supported-nodejs-versions) · [Upgrade](#upgrade-a-game) · [Traces and saves](#trace-and-save-compatibility) · [Release notes](#release-notes) · [Publish](#publish-a-release) · [Roll back](#roll-back-a-release) · [Recover](#recover-from-a-failed-publication)
+[Versions](#version-policy) · [SDK inventory](#sdk-inventory) · [Node.js](#supported-nodejs-versions) · [Upgrade](#upgrade-a-game) · [Traces and saves](#trace-and-save-compatibility) · [Release notes](#release-notes) · [Publish](#publish-a-release) · [Roll back](#roll-back-a-release) · [Recover](#recover-from-a-failed-publication)
 
 ## Version policy
 
@@ -212,3 +212,74 @@ Run `npm view simwren@VERSION version` first. Wait a few minutes before you trus
 | Network error or a timeout during upload | The upload may be partial | Run `npm view`. npm publishes a version completely or not at all. If the version exists, go to step 5. If not, run only the publish command again. |
 | `npm view` shows the version, but step 5 fails | The package is defective | [Roll back](#roll-back-a-release) with a patch release. |
 | The tag or GitHub release is absent | A step after `npm publish` failed | Tag the commit in `gitHead` from `npm view simwren@VERSION gitHead`. Then create the GitHub release. |
+
+## SDK stability and the path to 1.0
+
+This inventory describes the source revision that contains this guide. For an installed release, consult its own guide. The registry's original 0.1.0 lacks later additions.
+
+- **Stable** identifies the core game, deterministic simulation, project, test and room contracts we plan to carry into 1.0.
+- **Experimental** identifies optional systems that still need standalone use and compatibility evidence. Pin an exact release for trials.
+- **Internal** identifies metadata intended for tools. Read the package version for diagnostics. Avoid dependencies on the build layout.
+
+All three classes remain public under the [version policy](#version-policy). A label grants no exception for a patch. A row applies to every name in it, including types and re-exports. Overloads share one name. The JSON module has a default export. The CLI and wire protocols have separate rules above.
+
+### Migration decisions
+
+These proposals preserve current behaviour. The examples use today's API.
+
+| Concern | Impact and plan | Migration example |
+| --- | --- | --- |
+| Names | Both balance and host export `Assignment` for different jobs. Add descriptive aliases in a patch if needed. Removal of either old name breaks imports. | Use `import type { Assignment as MatchAssignment } from "simwren/host"` beside `import type { Assignment as BalanceAssignment } from "simwren/balance"`. |
+| Defaults | An invite lasts five minutes by default, but a disconnected seat lasts one minute. A common timeout would change admission behaviour and require a minor release. Keep distinct limits. | Pass `{ inviteMs: 300_000, reconnectMs: 60_000 }` in room options to retain these windows. |
+| Errors | Asset failures expose `code` and `asset`. Trace validation exposes `path` and `reason`. An additive code on trace errors can ship in a patch. Replacing the old fields would break handlers. | Narrow with `error instanceof TraceValidationError` and read `error.path` and `error.reason`. Keep a separate `error instanceof AssetError` branch for `error.code`. |
+| Overlap | The single-room and multi-room transports have different admission and close contracts. Keep both pairs. Substitution on just one side breaks the wire protocol. | Move from `createHost` and `connect(draw, closed)` to `createRoomHost` and `connectRoom(request, { seat, draw, closed })` together. Store the seat token synchronously and handle the wider close reasons. |
+
+### Retirement and release gates
+
+1. Before deprecation, ship a tested replacement or document why none is safe. Mark the declaration with `@deprecated` and publish the first affected version, replacement, example and earliest removal in the guide and changelog.
+2. Keep the old API functional throughout at least one complete subsequent non-prerelease minor line. For example, a notice in 0.2.1 permits removal no earlier than 0.4.0. This window covers API availability in new releases. Only the latest minor receives fixes. After 1.0, removal also needs a new major.
+3. Before removal, migrate the starter and examples, test old and new paths during the window and verify the documented migration in a clean consumer. Record the break and upgrade steps. Delay removal if evidence is missing.
+4. Before 1.0, resolve each experimental and internal row by promotion with standalone evidence or completed retirement. Audit signatures, defaults, errors, CLI output, wire compatibility and deterministic results against the last published package. Test historical saves and traces, bot matches, replay and a two-client reconnect. Require a clean starter install, `npm run check` and `npm run test:release` on Node 24 and 26, published migration notes and a rollback rehearsal.
+
+### SDK inventory
+
+The SDK inventory test compares these rows with the package manifest and emitted declarations during `npm test`. Keep paths and names in lexical order. Review signature and behaviour changes separately.
+
+| Import | Status | Public names |
+| --- | --- | --- |
+| `simwren` | stable | Game, PlayerInterest, PrivateGame, Rules, Snapshot, acceptsCommand, playerView, projectInterest, simulate |
+| `simwren/assets` | experimental | AssetError, AssetErrorCode, AssetType, Assets, Frame, SpriteSheet, openAssets |
+| `simwren/audio` | experimental | AudioChannel, AudioOptions, AudioProblem, AudioStatus, GameAudio, createAudio |
+| `simwren/balance` | experimental | Assignment, BalanceConfig, BalanceMatch, runBalance |
+| `simwren/camera3d` | experimental | CameraKey, CameraPose, CameraRig, createCameraDirector |
+| `simwren/character` | experimental | Character, CharacterInput, Surface, createCharacter, stepCharacter |
+| `simwren/client` | stable | connect |
+| `simwren/combat` | experimental | Collider, CombatState, Fighter, Fire, Weapon, createCombat |
+| `simwren/construction` | experimental | Build, Cell, Edit, Part, Structure, construction, footprint, isEdit |
+| `simwren/dynamics3d` | experimental | carry, pushOnTrack, shuttle, triggered |
+| `simwren/environment` | experimental | Calendar, Environment, environmentAt, parseCalendar |
+| `simwren/fair-play` | experimental | FairPlayEvidence, FairPlayLimits, FairPlaySample, createFairPlay |
+| `simwren/follow3d` | experimental | createFollowCamera |
+| `simwren/host` | experimental | AllocationError, Assignment, MatchInstance, createMatchHost |
+| `simwren/inventory` | experimental | Catalogue, InventoryCommand, InventoryState, InventoryView, Stack, createInventory |
+| `simwren/layout` | experimental | LayoutPlan, LayoutResult, generateLayout |
+| `simwren/level` | stable | EnterOptions, Entity, JsonValue, Level, LevelError, LevelErrorCode, Spawn, Tile, World, addEntity, enterLevel, levelFormat, levelVersion, parseLevel, parseLevels, sceneTracker, solid, spawnedId, tileAt |
+| `simwren/level3d` | experimental | Appearance, Asset, BehaviourTree, Cell, Level, Placement, Rules, compileLevel, importOBJ, parseLevel |
+| `simwren/matchmaking` | experimental | PublicLobby, RatedPlayer, createMatchmaker |
+| `simwren/model3d` | experimental | animateCharacter, loadModel |
+| `simwren/package.json` | internal | default |
+| `simwren/physics` | stable | Body, BodyContact, Box, PhysicsOptions, PhysicsStep, Sides, overlaps, physicsLimit, physicsUnit, snap, stepBodies |
+| `simwren/plugins` | experimental | Plugin, PluginError, PluginRequest, enablePlugin |
+| `simwren/predict` | experimental | PredictionOptions, PredictionStats, createPredictor |
+| `simwren/project` | stable | Project, defineProject |
+| `simwren/project3d` | experimental | Project, parseProject, projectLevel, readProject |
+| `simwren/rooms` | stable | Admission, RoomClose, RoomEvents, RoomSnapshot, Seat, connectRoom |
+| `simwren/rpg` | experimental | Character, RpgInput, RpgRules, createRpg |
+| `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createRoomHost, openWorld, roomClientFiles |
+| `simwren/spatial3d` | experimental | spatialMix |
+| `simwren/spectators` | experimental | SpectatorOptions, attachSpectators |
+| `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, validateTrace |
+| `simwren/ui` | experimental | Box, Camera, Clip, Control, Layered, MatchDisplay, PlayerBinding, PlayerPreferences, Sheet, bindControls, canvas2d, follow, frameAt, playerPreferences, preferenceProblem, scoreboard, subtitle |
+| `simwren/vehicles` | experimental | VehicleConfig, VehicleInput, VehicleState, VehicleWorld, createVehicle |
+| `simwren/voice` | experimental | createVoice |
+| `simwren/world3d` | experimental | Box, Point, World, defineWorld, enterWorld, heightAt, overlaps, radius, travel |

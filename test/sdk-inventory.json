@@ -1,0 +1,4 @@
+{
+  "compilerOptions": { "module": "NodeNext", "types": [], "noEmit": true },
+  "include": ["../dist/src/**/*.d.ts"]
+}
