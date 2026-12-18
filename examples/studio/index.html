@@ -146,6 +146,11 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <div id="bodyOptions">
 <div class="row"><label>Shape<select id="shape"><option value="box">Box</option><option value="ball">Ball</option></select></label><label>Gravity (m/s²)<input id="gravity" type="number" min="1" max="30" step=".5"></label></div>
 <label>Bounce<input id="bounce" type="number" min="0" max="1" step=".1"></label>
+<label><input id="momentum" style="width:auto" type="checkbox"> Momentum and stacking</label>
+<div id="motionOptions" hidden>
+<div class="row"><label>Mass (kg)<input id="mass" type="number" min=".25" max="100" step=".25"></label><label>Friction<input id="friction" type="number" min="0" max="1" step=".05"></label></div>
+<div class="row"><label>Initial X (N·s)<input id="impulseX" type="number" min="-20" max="20" step=".1"></label><label>Initial Z (N·s)<input id="impulseZ" type="number" min="-20" max="20" step=".1"></label></div>
+</div>
 </div>
 <label id="travel"><span id="distance"></span><input id="elevation" type="number" min="0" max="5" step=".25"></label>
 <button id="saveObject" class="wide primary">Apply to object</button>

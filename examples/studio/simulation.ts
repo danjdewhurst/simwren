@@ -3,7 +3,15 @@ import { type Box, heightAt, overlaps, type Point, radius, travel, type World } 
 import type { Move, State } from "./game.ts";
 
 /** In placement order. Absolute base Y (deck Y for lifts), vertical velocity in m/s. */
-export type ObjectState = Point & { vy: number; active: boolean; pressed: boolean };
+export type ObjectState = Point & {
+  vy: number;
+  vx?: number;
+  vz?: number;
+  rollX?: number;
+  rollZ?: number;
+  active: boolean;
+  pressed: boolean;
+};
 type Footprint = Cell & { width: number; depth: number; round?: number };
 const dt = 0.05;
 
@@ -23,12 +31,29 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
   const specs = world.placements.map((box, i) => {
     const { role, channel = 1, shape, bounce = 0, gravity = 10, elevation } = objects[i] ?? {};
     const base = heightAt(world, box.x, box.z);
-    return { box, base, role, channel, shape, bounce, gravity, elevation };
+    const { mass, friction, impulseX, impulseZ } = objects[i] ?? {};
+    const momentum = role === "dynamic" && [mass, friction, impulseX, impulseZ].some(v => v !== undefined);
+    return {
+      box,
+      base,
+      momentum,
+      mass: mass ?? 1,
+      friction: friction ?? 0.4,
+      impulseX: impulseX ?? 0,
+      impulseZ: impulseZ ?? 0,
+      role,
+      channel,
+      shape,
+      bounce,
+      gravity,
+      elevation,
+    };
   });
   const terrain = { ...world, placements: world.placements.filter((_, i) => !specs[i]?.role) };
 
   function initial(): ObjectState[] {
-    return specs.map(({ box, base, role, elevation }) => ({
+    return specs.map(({ box, base, role, elevation, momentum, mass, impulseX, impulseZ }) => ({
+      ...(momentum ? { vx: impulseX / mass, vz: impulseZ / mass } : {}),
       x: box.x,
       z: box.z,
       y: base + (role === "dynamic" ? (elevation ?? 0) : 0),
@@ -61,8 +86,18 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const target = travel(terrain, player, dx, dz, obstacles);
       if (target.x === player.x && target.z === player.z) return player;
       const hits = dynamics.filter(item => intersects(footprint(item), feet(target)));
-      const hit = hits[0];
+      // At a stack, push the lowest body in reach.
+      const hit = hits.sort((a, b) => a.body.y - b.body.y)[0];
       if (!hit) return target;
+      if (hit.momentum) {
+        // Players are kinematic. A push adds momentum but never steps inside the body.
+        const kick = 5 / hit.mass;
+        if (dx)
+          hit.body.vx = Math.sign(dx) * Math.min(5, Math.max(0, (hit.body.vx ?? 0) * Math.sign(dx)) + kick);
+        if (dz)
+          hit.body.vz = Math.sign(dz) * Math.min(5, Math.max(0, (hit.body.vz ?? 0) * Math.sign(dz)) + kick);
+        return player;
+      }
       if (hits.length > 1) return player;
       const from = footprint(hit);
       const to = { ...from, x: from.x + dx, z: from.z + dz };
@@ -96,8 +131,73 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const alongX = move.x ? walk(player, slot, scale * move.x, 0) : player;
       players[slot] = move.z ? walk(alongX, slot, 0, scale * move.z) : alongX;
     }
-    for (const { body, gravity, bounce } of dynamics) {
-      const floor = heightAt(world, body.x, body.z);
+    type Item = (typeof dynamics)[number];
+    const top = (item: Item) => item.body.y + (item.box.top - item.base);
+    function slide(item: Item, axis: "x" | "z", velocity: number) {
+      if (!velocity) return 0;
+      const { body, bounce } = item;
+      const from: Footprint = footprint(item);
+      const extent = axis === "x" ? "width" : "depth";
+      function blocked(delta: number) {
+        const centre = from[axis] + delta;
+        const edge = from[extent] / 2;
+        if (centre < edge || centre > (axis === "x" ? 20 : 16) - edge) return true;
+        const sweep = { ...from, [axis]: from[axis] + delta / 2, [extent]: from[extent] + Math.abs(delta) };
+        if (
+          terrain.placements.some(box => intersects(sweep, box)) ||
+          obstacles.some(box => intersects(sweep, box)) ||
+          players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(sweep, feet(p))) ||
+          dynamics.some(
+            d =>
+              d !== item &&
+              (!d.momentum || (top(d) > body.y + 1e-9 && top(item) > d.body.y + 1e-9)) &&
+              intersects(sweep, footprint(d)),
+          )
+        )
+          return true;
+        // Sample the height field along long sweeps as well as at the endpoint.
+        const steps = Math.ceil(Math.abs(delta) / 0.1);
+        for (let i = 1; i <= steps; i++) {
+          const at = { ...from, [axis]: from[axis] + (delta * i) / steps };
+          if (heightAt(world, at.x, at.z) > body.y + 0.32) return true;
+        }
+        return false;
+      }
+      let delta = velocity * dt;
+      const impact = blocked(delta);
+      if (impact) {
+        let safe = 0;
+        for (let i = 0; i < 20; i++) {
+          const mid = (safe + delta) / 2;
+          if (blocked(mid)) delta = mid;
+          else safe = mid;
+        }
+        delta = safe;
+      }
+      body[axis] += delta;
+      if (from.round) {
+        if (axis === "x") body.rollZ = (body.rollZ ?? 0) - delta / from.round;
+        else body.rollX = (body.rollX ?? 0) + delta / from.round;
+      }
+      return impact ? -velocity * bounce || 0 : velocity;
+    }
+    for (const item of dynamics) {
+      if (!item.momentum) continue;
+      const { body } = item;
+      body.vx = slide(item, "x", body.vx ?? 0);
+      body.vz = slide(item, "z", body.vz ?? 0);
+    }
+    // Resolve supports bottom first, independent of placement order.
+    for (const item of dynamics.sort((a, b) => a.body.y - b.body.y)) {
+      const { body, gravity, bounce, friction, momentum } = item;
+      let floor = heightAt(world, body.x, body.z);
+      if (momentum) {
+        for (const lower of dynamics) {
+          if (lower === item) break;
+          if (lower.momentum && intersects(footprint(item), footprint(lower)))
+            floor = Math.max(floor, top(lower));
+        }
+      }
       const distance = body.y - floor;
       const fall = dt * ((gravity * dt) / 2 - body.vy);
       if (distance > fall) {
@@ -107,6 +207,14 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         // Use the impact speed at the surface, not the end of the tick.
         const rebound = bounce * Math.sqrt(body.vy ** 2 + 2 * gravity * Math.max(0, distance));
         body.y = floor;
+        if (momentum) {
+          const vx = body.vx ?? 0,
+            vz = body.vz ?? 0;
+          const speed = Math.hypot(vx, vz);
+          const factor = speed ? Math.max(0, 1 - (friction * gravity * dt) / speed) : 0;
+          body.vx = vx * factor || 0;
+          body.vz = vz * factor || 0;
+        }
         body.vy = rebound > gravity * dt ? rebound : 0;
       }
     }

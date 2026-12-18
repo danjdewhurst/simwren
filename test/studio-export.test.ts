@@ -26,6 +26,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
   const project = parseProject(puzzle);
   const first = project.levels[0];
   assert(first);
+  first.objects.push({ asset: "crate", x: 12, z: 10, role: "dynamic", mass: 2, friction: 0, impulseX: 2 });
   project.levels.unshift({ ...first, id: "private", name: "unpublished-tab" });
   const model = puzzle.assets[0];
   assert(model);
@@ -77,6 +78,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
       while (frame.ack !== 1) frame = await read();
       const { state } = frame;
       assert.equal(state.won, false);
+      assert.equal(state.objects.at(-1)?.vx, 1);
       assert.equal(state.players[0]?.x, 2);
       socket.send(JSON.stringify({ x: 1, z: 0 }));
       do frame = await read();

@@ -438,6 +438,9 @@ try {
   await page.locator("#group").fill("team");
   await page.locator("#role").selectOption("dynamic");
   await page.locator("#shape").selectOption("ball");
+  await page.locator("#momentum").check();
+  await page.locator("#mass").fill("2");
+  await page.locator("#impulseX").fill("-4");
   await page.locator("#bounce").fill("0.65");
   await page.locator("#elevation").fill("2");
   await page.locator("#saveObject").click();
@@ -467,6 +470,10 @@ try {
     group: "team",
     scale: 1.25,
     bounce: 0.65,
+    mass: 2,
+    friction: 0.4,
+    impulseX: -4,
+    impulseZ: 0,
     gravity: 10,
     elevation: 2,
     rotation: 90,

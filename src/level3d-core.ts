@@ -14,6 +14,10 @@ export type Placement = Cell & {
   shape?: "box" | "ball";
   gravity?: number;
   bounce?: number;
+  mass?: number;
+  friction?: number;
+  impulseX?: number;
+  impulseZ?: number;
   elevation?: number;
 };
 /** Full collider dimensions in metres. Triangle positions are relative to the base centre. */
@@ -120,6 +124,10 @@ function options(data: Record<string, unknown>, path: string) {
     ["channel", 1, 8],
     ["gravity", 1, 30],
     ["bounce", 0, 1],
+    ["mass", 0.25, 100],
+    ["friction", 0, 1],
+    ["impulseX", -20, 20],
+    ["impulseZ", -20, 20],
     ["elevation", 0, 5],
   ] as const) {
     if (data[key] !== undefined) result[key] = bounded(data[key], path + "." + key, min, max);

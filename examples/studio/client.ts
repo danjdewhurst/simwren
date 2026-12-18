@@ -137,6 +137,12 @@ async function start() {
     objective: "Visit this point and collect every gem to win.",
   };
   for (let n = 1; n <= 8; n++) select("channel").add(new Option("Channel " + n, String(n)));
+  const motion = { mass: 1, friction: 0.4, impulseX: 0, impulseZ: 0 };
+  const fields = Object.keys(motion) as (keyof typeof motion)[];
+  const momentum = input("momentum");
+  momentum.onchange = () => {
+    el("motionOptions").hidden = !momentum.checked;
+  };
   function showRole() {
     const role = select("role").value as Placement["role"];
     el("roleHelp").textContent =
@@ -164,6 +170,9 @@ async function start() {
       select("shape").value = obj.shape ?? "box";
       select("channel").value = String(obj.channel ?? 1);
       input("gravity").value = String(obj.gravity ?? 10);
+      momentum.checked = fields.some(key => obj[key] !== undefined);
+      el("motionOptions").hidden = !momentum.checked;
+      for (const key of fields) input(key).value = String(obj[key] ?? motion[key]);
       input("bounce").value = String(obj.bounce ?? 0);
       input("elevation").value = String(obj.elevation ?? (obj.role === "lift" ? 2 : 0));
       showRole();
@@ -232,6 +241,7 @@ async function start() {
     if (role === "dynamic") {
       obj.shape = select("shape").value === "ball" ? "ball" : "box";
       obj.gravity = input("gravity").valueAsNumber;
+      if (momentum.checked) for (const key of fields) obj[key] = input(key).valueAsNumber;
       obj.bounce = input("bounce").valueAsNumber;
     }
     if (role === "lift" || role === "dynamic") obj.elevation = input("elevation").valueAsNumber;
