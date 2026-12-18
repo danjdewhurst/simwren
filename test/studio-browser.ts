@@ -254,6 +254,11 @@ try {
     assert.equal(await field("Counter").inputValue(), "count");
     await field("Amount").fill("1");
     await editor.getByRole("button", { name: "Remove" }).last().click();
+    // Simulate engines that preserve the sign of zero in number inputs.
+    await field("Initial").evaluate(input => {
+      Object.defineProperty(input, "valueAsNumber", { value: -0 });
+      input.dispatchEvent(new Event("change"));
+    });
     await click("+ Equals");
     assert.equal(await field("Variable").inputValue(), "count");
     await editor.getByRole("button", { name: "Remove" }).first().click();
