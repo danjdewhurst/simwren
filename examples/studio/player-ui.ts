@@ -27,8 +27,9 @@ function preventRepeat(event: KeyboardEvent) {
 export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
   root.classList.add("playerUI");
   root.setAttribute("aria-live", "polite");
-  let last = "";
-  let texts: Text[] = [];
+  const group = document.createElement("div");
+  group.className = "cards";
+  const entries = new Map<number, { key: string; article: HTMLElement; text: Text }>();
   const drawer = document.createElement("details");
   drawer.open = true;
   const toggle = document.createElement("summary");
@@ -56,23 +57,29 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
       : undefined;
     const visit = state.visit ?? "preview";
     const ended = !!(state.won || state.custom?.lost);
-    // A text update between pointerdown and pointerup must not replace the click target.
-    const signature = JSON.stringify([scene, visit, ended, cards?.map(c => [c.index, c.layout, c.buttons])]);
-    if (signature === last && root.hasChildNodes()) {
-      cards?.forEach((card, index) => {
-        const text = texts[index];
-        if (text && text.data !== card.text) text.data = card.text;
-      });
-      return;
-    }
-    last = signature;
-    texts = [];
     const active = document.activeElement;
     const focus =
       active instanceof HTMLButtonElement && root.contains(active) ? active.dataset.choice : undefined;
-    const group = document.createElement("div");
-    group.className = "cards";
+    // A HUD change between pointerdown and pointerup must not detach a stable button.
+    const indices = new Set(cards?.map(card => card.index));
+    for (const [index, entry] of entries) {
+      if (indices.has(index)) continue;
+      entry.article.remove();
+      entries.delete(index);
+    }
+    let cursor = group.firstChild;
     for (const card of cards ?? []) {
+      const key = JSON.stringify([scene, visit, ended, card.layout, card.buttons]);
+      const entry = entries.get(card.index);
+      if (entry?.key === key) {
+        if (entry.text.data !== card.text) entry.text.data = card.text;
+        cursor = entry.article.nextSibling;
+        continue;
+      }
+      if (entry) {
+        cursor = entry.article.nextSibling;
+        entry.article.remove();
+      }
       const article = document.createElement("article");
       article.dataset.kind = card.layout;
       const heading = document.createElement("h4");
@@ -88,16 +95,15 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
         actions.append(node);
       });
       const text = document.createTextNode(card.text);
-      texts.push(text);
+      entries.set(card.index, { key, article, text });
       article.append(heading, text, actions);
-      group.append(article);
+      group.insertBefore(article, cursor);
     }
     if (root.classList.contains("live") && cards?.length) {
-      drawer.querySelector(".cards")?.remove();
-      drawer.append(group);
+      if (!drawer.contains(group)) drawer.append(group);
       if (!root.contains(drawer)) root.replaceChildren(drawer);
-    } else root.replaceChildren(group);
-    if (focus)
+    } else if (group.parentElement !== root) root.replaceChildren(group);
+    if (focus && !active?.isConnected)
       (
         group.querySelector<HTMLButtonElement>('[data-choice="' + focus + '"]') ??
         group.querySelector("button")
