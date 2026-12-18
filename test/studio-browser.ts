@@ -204,7 +204,8 @@ try {
   await draftChecks(address.port);
   async function author(page: Page) {
     await page.locator("#routes").click();
-    assert.match(await page.locator("#routeReport").innerText(), /Spawn 1 · solved/);
+    await page.locator("#routeReport").filter({ hasText: "Spawn 1 · solved" }).waitFor();
+    await page.locator("#routes").click();
     await page.locator("#new").click();
     assert(await page.locator("#routeReport").isHidden());
     await page.locator("#startLevel").click();
@@ -336,6 +337,60 @@ try {
     await page.close();
   }
   await author(await open(address.port));
+  async function splitRoutes(page: Page) {
+    const split = {
+      ...sample,
+      name: "Split crossing",
+      heights: sample.heights.map(row => row.map(() => 0)),
+      spawns: [
+        { x: 4, z: 8 },
+        { x: 12, z: 8 },
+      ],
+      gems: [{ x: 13, z: 8 }],
+      objects: [
+        ...Array.from({ length: 15 }, (_, i) => ({
+          asset: "crate",
+          x: 10,
+          z: i + 1,
+          ...(i === 7 ? { role: "door", channel: 2 } : {}),
+        })),
+        { asset: "crate", role: "switch", channel: 2, x: 14, z: 8 },
+      ],
+    };
+    await page.locator("#json").setInputFiles({
+      name: "split.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(split)),
+    });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    const report = page.locator("#routeReport");
+    await page.locator("#routes").click();
+    await report.filter({ hasText: "Spawn 1 · impossible" }).waitFor();
+    assert.match(
+      await report.innerText(),
+      /Locked door · channel 2 at 10, 8\nBlocked · 13, 8\nSpawn 2 · solved/,
+    );
+    async function outlines() {
+      const png = await page.locator("canvas").screenshot();
+      return page.evaluate(async data => {
+        const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        if (!ctx) throw new Error("Missing 2D context");
+        ctx.drawImage(image, 0, 0);
+        const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4)
+          if (pixels[i] === 255 && pixels[i + 1] === 35 && pixels[i + 2] === 81) count++;
+        return count;
+      }, png.toString("base64"));
+    }
+    assert((await outlines()) > 20);
+    await page.locator("#new").click();
+    assert(await report.isHidden());
+    assert.equal(await outlines(), 0);
+    await page.close();
+  }
+  await splitRoutes(await open(address.port));
   const prefabs = await open(address.port);
   const inspectSwitch = () => prefabs.locator("#logic button").first().click();
   await inspectSwitch();

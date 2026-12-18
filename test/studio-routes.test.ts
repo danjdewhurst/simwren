@@ -163,3 +163,69 @@ test("an optional locked door does not replace custom win rules", () => {
   const state = simulate(createGame(level), solution.frames);
   assert(state.won && !state.collected[0]);
 });
+
+test("an unrelated movable crate cannot power or cross a sealed door", () => {
+  const report = analyseRoutes(
+    { ...locked, objects: [...locked.objects, { asset: "crate", x: 2, z: 2, role: "dynamic" }] },
+    1,
+  );
+  assert.equal(report.status, "impossible");
+  assert.equal(report.locks[0]?.channel, 2);
+});
+
+test("CI still fails for a solvable second level with a trap and an unreachable fallback", t => {
+  const level = structuredClone(trap);
+  level.rules?.handlers.push({
+    on: { role: "switch", x: 6, z: 10, active: true },
+    conditions: [{ channel: 8, active: true }],
+    actions: [{ outcome: "win" }],
+  });
+  const dir = mkdtempSync(join(tmpdir(), "routes-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "project.json");
+  const levels = [flat, level].map(({ assets, version, ...fields }, i) => ({ ...fields, id: "level-" + i }));
+  writeFileSync(file, JSON.stringify({ projectVersion: 1, start: "level-0", assets: flat.assets, levels }));
+  const child = spawnSync(process.execPath, ["examples/studio/check-routes.ts", file], { encoding: "utf8" });
+  assert.equal(child.status, 1);
+  const { reports } = JSON.parse(child.stdout);
+  assert.deepEqual(
+    reports.map((r: { id: string; status: string }) => [r.id, r.status]),
+    [
+      ["level-0", "solved"],
+      ["level-1", "solved"],
+    ],
+  );
+  const state = simulate(createGame(level), reports[1].routes[0].trap.frames);
+  assert(state.objects[0]?.active && !state.won && !state.custom?.lost);
+});
+
+test("editing a witness cannot corrupt repeated commands or later searches", () => {
+  const route = analyseRoutes(flat).routes[0];
+  const first = route?.frames[0]?.[0];
+  assert(first);
+  const x = first.x;
+  first.x = 3;
+  assert.equal(route?.frames[1]?.[0]?.x, x);
+  assert(simulate(createGame(flat), analyseRoutes(flat).routes[0]?.frames ?? []).won);
+});
+
+test("dense physics uses a smaller tick limit and reports exhaustion", () => {
+  const level: Level = {
+    ...flat,
+    objects: Array.from({ length: 100 }, (_, i) => ({
+      asset: "crate",
+      role: "dynamic",
+      mass: 1,
+      x: 1 + (i % 10),
+      z: 1 + Math.floor(i / 10),
+    })),
+    spawns: [
+      { x: 18, z: 12 },
+      { x: 18, z: 14 },
+    ],
+    gems: [{ x: 2, z: 14 }],
+  };
+  const report = analyseRoutes(level, 50000);
+  assert.equal(report.tickLimit, 50);
+  assert(report.routes.every(r => r.ticks === 50 && r.status === "unknown"));
+});
