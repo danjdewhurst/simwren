@@ -149,3 +149,20 @@ test("a full pool admits 16 groups of 16 players and releases capacity on depart
   assert(q.leave("p0", q.status("p0")?.revision ?? 0));
   assert(q.create([{ id: "extra", skill: 120 }]));
 });
+
+test("invalid lobby entries fail before registration", () => {
+  for (const invalid of [null, [null], Array(1)])
+    assert.throws(() => createMatchmaker(invalid as (typeof pool)[]), RangeError);
+});
+
+test("two disconnects after expiry use the current party revision for each departure", () => {
+  const { q, add } = setup();
+  add("ab");
+  q.advance(0);
+  q.advance(10);
+  for (const id of ["a", "b"]) {
+    const status = q.status(id);
+    assert(status && q.leave(id, status.revision));
+  }
+  add("ab");
+});

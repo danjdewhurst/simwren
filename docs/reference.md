@@ -974,7 +974,7 @@ A [public or private game](https://github.com/danjdewhurst/simwren/blob/main/ARC
 
 ## Scope
 
-The default local host serves one in-memory room. The optional `rooms` command serves independent private rooms. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Public deployment, accounts, persistent storage and matchmaking remain outside this prototype. For [local live capture](capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
+The default local host serves one in-memory room. The optional `rooms` command serves independent private rooms. Each Seed Dash client sees the entire field. Private games supply a per-slot view for clients and bots. Neither built-in host enables [public matchmaking](matchmaking.md). A custom host can use the optional SDK. For [local live capture](capture.md), start the host with `SIMWREN_CAPTURE=1 npm start`. Close a client to save the completed roster. Use the same replay and inspection commands with that private trace.
 
 ## Further reading
 
