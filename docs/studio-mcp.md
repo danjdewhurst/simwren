@@ -43,7 +43,7 @@ The deterministic local provider accepts one English instruction per call (up to
 | --- | --- |
 | `Place a pine at 4,3` or `Add an oak at 4,3` | Append a copy of a library model at grid cell x,z. |
 | `Move the pine at 2,3 to 4,3` | Move the object and its whole group by the same offset. |
-| `Make the pine at 2,3 a switch on channel 2` | Set the object's role and channel. Roles include switch, trigger, door, lift and objective. Channels range from 1 to 8. |
+| `Make the pine at 2,3 a switch on channel 2` | Set the object's role and channel. Roles include switch, trigger, door and lift. Objectives have no channel. Channels range from 1 to 8. |
 
 Append `in Sunrise Grove` for a unique scene name or `in #level-1` for an exact scene ID. Omit the scene only for a single scene. Omit the source cell only for a unique object. If the tool lists several matches, choose a scene ID or source cell and resubmit. Unknown models, unsupported instructions and invalid drafts such as collisions return a tool error without a new token.
 

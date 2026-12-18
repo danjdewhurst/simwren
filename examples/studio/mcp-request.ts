@@ -22,7 +22,7 @@ export function localRequest(project: Project, request: string) {
   const place = /^(?:place|add) (?:an? )?([\w-]+) at (\d+), *(\d+)$/i.exec(command);
   const move = /^move (?:the )?([\w-]+)(?: at (\d+), *(\d+))? to (\d+), *(\d+)$/i.exec(command);
   const mechanic =
-    /^make (?:the )?([\w-]+)(?: at (\d+), *(\d+))? (?:an? )?(switch|trigger|door|lift|objective) on channel (\d+)$/i.exec(
+    /^make (?:the )?([\w-]+)(?: at (\d+), *(\d+))? (?:an? )?(switch|trigger|door|lift) on channel (\d+)$/i.exec(
       command,
     );
   const match = place ?? move ?? mechanic;
