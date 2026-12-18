@@ -11,7 +11,7 @@ import { puzzle } from "../examples/studio/two-switch.ts";
 import { projectGame } from "../examples/studio/game.ts";
 import { editPrefab } from "../examples/studio/prefabs.ts";
 import { transform } from "../examples/studio/transform.ts";
-import { openWorkspace } from "../examples/studio/workspace.ts";
+import { editProject, openWorkspace } from "../examples/studio/workspace.ts";
 import { projectLevel, readProject, type Project } from "../src/project3d.ts";
 import { simulate } from "../src/game.ts";
 
@@ -146,4 +146,30 @@ test("revision reports escape project and branch text", () => {
   const html = report(a, b, "<script>", "other");
   assert(!html.includes("<script>"));
   assert(html.includes("&lt;script&gt;"));
+});
+
+test("new levels never inherit deleted scene identities", () => {
+  const saved = editProject(openWorkspace(identify(sample)), "new");
+  const recreated = editProject(editProject(saved, "deleteLevel"), "new");
+  assert.notEqual(recreated.active, saved.active);
+});
+test("two independent copies cannot silently share groups or reverse appended order", () => {
+  const base = identify(sample);
+  const left = structuredClone(base),
+    right = structuredClone(base);
+  const a = left.levels[0],
+    b = right.levels[0];
+  assert(a && b);
+  const x = { objectId: "extra1", x: 1, z: 1, asset: "pine", group: "copy_1" };
+  const y = { ...x, objectId: "extra2", x: 2 };
+  a.objects.push(x);
+  b.objects.push(y);
+  assert.throws(() => merge(base, left, right), /group\/copy_1/);
+  assert.deepEqual(merge(base, left, right, "theirs"), right);
+  x.group = "first";
+  y.group = "second";
+  a.objects.push(y);
+  b.objects.push(x);
+  assert.throws(() => merge(base, left, right), /order/);
+  assert.deepEqual(merge(base, left, right, "theirs"), right);
 });

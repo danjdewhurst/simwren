@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { parseProject, readProject, type Project } from "../../src/project3d.ts";
@@ -73,6 +74,18 @@ export function merge(base: Project, ours: Project, theirs: Project, side?: Side
       const value = combine && prior && x && y ? combine(name, prior, x, y) : field(name, prior, x, y);
       if (value !== undefined) items.push(value);
     }
+    // The union must preserve the order of every surviving branch subsequence.
+    const order = items.map(key);
+    const kept = new Set(order);
+    for (const branch of [left, right]) {
+      if (
+        !equal(
+          order.filter(id => id && branch.has(id)),
+          [...branch.keys()].filter(id => kept.has(id)),
+        )
+      )
+        return choose(path + " (order)", a, b);
+    }
     return items;
   }
   const levels = collection(
@@ -82,6 +95,15 @@ export function merge(base: Project, ours: Project, theirs: Project, side?: Side
     theirs.levels,
     l => l.id,
     (path, o, a, b) => {
+      // Two editors can independently allocate the same group label.
+      const groups = new Set(o.objects.map(p => p.group));
+      for (const group of new Set(a.objects.map(p => p.group))) {
+        if (!group || groups.has(group)) continue;
+        const members = (scene: typeof o) =>
+          scene.objects.filter(p => p.group === group).map(p => p.objectId);
+        if (members(b).length && !equal(members(a), members(b)))
+          return choose(path + "/group/" + group, a, b);
+      }
       const result = { ...o };
       const keys = new Set([...Object.keys(o), ...Object.keys(a), ...Object.keys(b)] as (keyof typeof o)[]);
       for (const key of keys) {
@@ -140,11 +162,15 @@ export function history([command, path, ...args]: string[]) {
   }
   throw new Error("Use format FILE, diff FILE LEFT RIGHT or merge FILE BASE LEFT RIGHT [--ours|--theirs]");
 }
-if (import.meta.main) {
+const main = process.argv[1];
+if (import.meta.main ?? (main && existsSync(main) && import.meta.filename === realpathSync(main))) {
   try {
     process.stdout.write(history(process.argv.slice(2)));
   } catch (error) {
-    console.error(error instanceof Error ? error.message : "Cannot compare projects");
+    const message = error instanceof Error ? error.message : "Cannot compare projects";
+    console.error(
+      message.replace(/[\p{Cc}\p{Cf}]/gu, ch => "\\u" + ch.charCodeAt(0).toString(16).padStart(4, "0")),
+    );
     process.exitCode = 1;
   }
 }

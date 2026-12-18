@@ -342,7 +342,7 @@ The [fixtures](../../test/studio-routes.test.ts) cover each outcome. These check
 
 ## Compare and merge Git revisions
 
-Use Node 24.2+ from the game repository root. The examples below assume a Simwren checkout in the current directory. Otherwise set `tool` to the absolute path of the same script in that checkout. Use a trusted local Git repository. The tool writes only to standard output. Redirect to a **new** file each time. A shell can truncate an existing file before Node starts.
+Use Node 24+ from the game repository root. The examples below assume a Simwren checkout in the current directory. Otherwise set `tool` to the absolute path of the same script in that checkout. Use a trusted local Git repository. The tool writes only to standard output. Redirect to a **new** file each time. A shell can truncate an existing file before Node starts.
 
 ```sh
 tool=examples/studio/history.ts
@@ -354,13 +354,15 @@ git commit -m "Track the grove"
 Open the formatted project in Studio on each branch. Format each new download before commit. The formatter uses the Studio schema and omits unsupported metadata. It retains meaningful order and assigns a stable `objectId` to each new placement. Moves retain IDs. Duplicates get their own IDs at the next format. Near the 4 MiB limit, the formatter uses compact JSON if indentation would exceed the limit. Older versions of Studio can strip IDs.
 
 ```sh
-node "$tool" diff grove.json main orchard > review.html
-base=$(git merge-base main orchard)
-node "$tool" merge grove.json "$base" main orchard > candidate.json
+left=$(git rev-parse main)
+right=$(git rev-parse orchard)
+node "$tool" diff grove.json "$left" "$right" > review.html
+base=$(git merge-base "$left" "$right")
+node "$tool" merge grove.json "$base" "$left" "$right" > candidate.json
 ```
 
 Use the same repository-relative file path in both commits. The offline report compares overhead maps and changed fields, including rule sets and asset geometry hashes. It can contain private project text. Keep it with the source. The tool does not check out branches, stage changes or alter the Git index.
 
-The merge matches levels and assets by ID. It matches placements by ID within a level. Separate scene fields merge independently. Competing changes to an asset, placement, rule set or ordered list require a choice. A reorder or missing placement IDs can require a choice for the entire collection. Resolve manually, or append `--ours` (main above) or `--theirs` (orchard) to select that side for **all** conflicts. Invalid references, collisions and broken rules still fail validation. A failed command gives no candidate. Reopen and play a successful candidate in Studio before replacing the original and committing it.
+The merge matches levels and assets by ID. It matches placements by ID within a level. Separate scene fields merge independently. Competing changes to an asset, placement, rule set or ordered list require a choice. A shared new group name can require a choice for the entire scene. A reorder or missing placement IDs can require a choice for the entire collection. Resolve manually, or append `--ours` (main above) or `--theirs` (orchard) to select that side for **all** conflicts. Invalid references, collisions and broken rules still fail validation. A failed command gives no candidate. Reopen and play a successful candidate in Studio before replacing the original and committing it.
 
 Run `node --test test/studio-history.test.ts` and `CHROME_PATH=/usr/bin/google-chrome node test/history-browser.ts` in the SDK checkout.

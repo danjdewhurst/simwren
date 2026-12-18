@@ -29,7 +29,10 @@ export function editProject(workspace: Workspace, action: Action): Workspace {
   if (action === "new" || action === "copyLevel") {
     let i = 1;
     while (levels.some(p => p.id === "level-" + i)) i++;
-    active = "level-" + i;
+    // Never reuse a deleted scene's identity on a parallel branch.
+    active = Array.from(crypto.getRandomValues(new Uint8Array(16)), n =>
+      n.toString(16).padStart(2, "0"),
+    ).join("");
     const next =
       action === "copyLevel"
         ? { ...item, name: item.name.slice(0, 59).replace(/[\uD800-\uDBFF]$/, "") + " copy", id: active }

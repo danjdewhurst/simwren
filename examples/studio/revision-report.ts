@@ -45,7 +45,7 @@ function map(project: Project, scene: Scene | undefined, other: Scene | undefine
   scene.objects.forEach((p, i) => {
     const prior = p.objectId ? other?.objects.find(o => o.objectId === p.objectId) : other?.objects[i];
     const changed = JSON.stringify(prior) !== JSON.stringify(p);
-    marks.push(`<g transform="translate(${p.x * 20 + 10} ${p.z * 20 + 10}) rotate(${p.rotation ?? 0})"><title>${escapeHtml(JSON.stringify(p))}</title>
+    marks.push(`<g transform="translate(${p.x * 20 + 10} ${p.z * 20 + 10}) rotate(${-(p.rotation ?? 0)})"><title>${escapeHtml(JSON.stringify(p))}</title>
     ${changed ? '<circle r="12" fill="none" stroke="#b94118" stroke-width="3"/>' : ""}
     <rect x="-7" y="-7" width="14" height="14" rx="3" fill="${escapeHtml(colors.get(p.asset) ?? "#123")}"/><path d="M0 -6V0" stroke="white" stroke-width="2"/></g>`);
   });

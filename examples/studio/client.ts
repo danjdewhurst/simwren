@@ -316,6 +316,7 @@ async function start() {
     const old = draft.objects[index];
     if (!old) return;
     const obj: Placement = { x: old.x, z: old.z, asset: old.asset, scale: input("scale").valueAsNumber };
+    if (old.objectId) obj.objectId = old.objectId;
     if (old.rotation) obj.rotation = old.rotation;
     const group = input("group").value.trim();
     if (group) obj.group = group;
