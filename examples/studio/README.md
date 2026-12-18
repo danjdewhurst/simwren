@@ -108,4 +108,4 @@ node --input-type=module -e 'import { puzzle } from "./examples/studio/two-switc
 npm run start:studio -- puzzle.json
 ```
 
-Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Edit [custom rules](../../docs/reference.md#custom-studio-rules) in JSON. Studio preserves them through project and level exports. The score display has no custom loss message yet.
+Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Edit [custom rules](../../docs/reference.md#custom-studio-rules) in JSON. Studio preserves them through project and level exports. A custom outcome ends play. The score shows **Level complete!** or **Level failed**.

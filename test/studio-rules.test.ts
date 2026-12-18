@@ -104,3 +104,15 @@ test("reject broken references, executable fields, invalid types and excessive w
     assert.throws(() => parseLevel({ ...puzzle, rules }), /rules/);
   }
 });
+
+test("switches that trade power on one tick cannot win", () => {
+  const game = createGame(puzzle);
+  // Both players approach the pads, with the second switch already on.
+  const approach = game.initial();
+  assert(approach.custom && approach.objects[1]);
+  approach.custom.variables.count = 1;
+  approach.objects[1].active = true;
+  const end = frames.reduce((s, frame) => game.step(s, frame), approach);
+  assert.equal(end.custom?.variables.count, 1);
+  assert(!end.won);
+});

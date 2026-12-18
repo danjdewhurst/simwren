@@ -18,17 +18,20 @@ export const puzzle: Level = {
   ],
   rules: {
     variables: [{ name: "count", initial: 0 }],
-    handlers: [4, 8].flatMap(z => {
-      const on = { role: "switch" as const, x: 4, z, active: true };
-      return [
-        { on, conditions: [], actions: [{ add: "count", amount: 1 }] },
-        { on: { ...on, active: false }, conditions: [], actions: [{ add: "count", amount: -1 }] },
-        {
-          on,
-          conditions: [{ variable: "count", equals: 2 }],
-          actions: [{ channel: 2, active: true }, { outcome: "win" as const }],
-        },
-      ];
-    }),
+    handlers: [
+      ...[4, 8].flatMap(z => {
+        const on = { role: "switch" as const, x: 4, z, active: true };
+        return [
+          { on, conditions: [], actions: [{ add: "count", amount: 1 }] },
+          { on: { ...on, active: false }, conditions: [], actions: [{ add: "count", amount: -1 }] },
+        ];
+      }),
+      // Apply both switch changes before testing the final count.
+      ...[4, 8].map(z => ({
+        on: { role: "switch" as const, x: 4, z, active: true },
+        conditions: [{ variable: "count", equals: 2 }],
+        actions: [{ channel: 2, active: true }, { outcome: "win" as const }],
+      })),
+    ],
   },
 };

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
+import { puzzle } from "../examples/studio/two-switch.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { compileLevel, parseLevel } from "../src/level3d.ts";
@@ -201,6 +202,22 @@ try {
     await context.close();
   }
   await draftChecks(address.port);
+  const loss = structuredClone(puzzle);
+  const handler = loss.rules?.handlers[0];
+  assert(handler);
+  handler.actions = [{ outcome: "loss" }];
+  const lossPage = await open(address.port);
+  await lossPage.locator("#json").setInputFiles({
+    name: "loss.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify(loss)),
+  });
+  await lossPage.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+  await lossPage.locator("#test").click();
+  await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+  await lossPage.keyboard.down("ArrowRight");
+  await lossPage.locator("#score").filter({ hasText: "Level failed" }).waitFor();
+  await lossPage.close();
   const page = await open(address.port);
   const tabs = page.locator("#levels button");
   assert.equal(await tabs.count(), 1);
