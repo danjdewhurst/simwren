@@ -42,14 +42,18 @@ test("only newer runs for the same PR cancel earlier CI runs", () => {
   const expressions = [group, cancel].map(source =>
     new Parser(new Lexer(source).lex().tokens, ["github"], []).parse(),
   );
-  function policy(event_name: string, ref: string, run_id: string) {
-    const context = JSON.parse(JSON.stringify({ github: { event_name, ref, run_id } }), data.reviver);
+  function policy(event_name: string, ref: string, run_id: string, run_attempt = "1") {
+    const context = JSON.parse(
+      JSON.stringify({ github: { event_name, ref, run_id, run_attempt } }),
+      data.reviver,
+    );
     return expressions.map(expression => new Evaluator(expression, context).evaluate().coerceString());
   }
   const pr = "refs/pull/1/merge";
   assert.deepEqual(policy("pull_request", pr, "1"), [pr, "true"]);
   assert.deepEqual(policy("pull_request", pr, "2"), [pr, "true"]);
   assert.deepEqual(policy("pull_request", "refs/pull/2/merge", "3"), ["refs/pull/2/merge", "true"]);
+  assert.deepEqual(policy("pull_request", pr, "1", "2"), ["1", "false"]);
   for (const event of ["push", "workflow_dispatch"]) {
     assert.deepEqual(policy(event, "refs/heads/main", "4"), ["4", "false"]);
     assert.deepEqual(policy(event, "refs/heads/main", "5"), ["5", "false"]);
