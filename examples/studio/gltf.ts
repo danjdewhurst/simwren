@@ -122,7 +122,9 @@ export function createModel(asset: Asset) {
     update(seconds: number) {
       if (!mixer) return;
       mixer.update(seconds);
-      group.updateWorldMatrix(true, true);
+      // SkinnedMesh refreshes its inverse bind matrix in updateMatrixWorld.
+      group.updateWorldMatrix(true, false);
+      group.updateMatrixWorld(true);
       for (const mesh of skins) {
         mesh.computeBoundingSphere();
         if (mesh.boundingBox) mesh.computeBoundingBox();

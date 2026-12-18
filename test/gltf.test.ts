@@ -95,3 +95,43 @@ test("a viewport refresh reuses a pending glTF decode", async t => {
   await delayed;
   assert.equal(parse.mock.callCount(), 1);
 });
+
+test("secondary clips may target another validated scene", () => {
+  const model = JSON.parse(gltfFixture(false).toString());
+  model.nodes.push({ name: "Secondary" });
+  model.scenes.push({ nodes: [2] });
+  const clip = structuredClone(model.animations[0]);
+  clip.channels[0].target.node = 2;
+  model.animations.push(clip);
+  assert.equal(validateGLTF(encode(model)), 1);
+  model.animations.reverse();
+  assert.throws(() => validateGLTF(encode(model)), /default scene/);
+});
+
+test("indexed geometry shares a level-wide vertex budget across placements", () => {
+  const vertices = 90000;
+  const bytes = Buffer.alloc(vertices * 12 + 3);
+  bytes.set([0, 1, 2], vertices * 12);
+  const data = encode({
+    asset: { version: "2.0" },
+    scenes: [{ nodes: [0] }],
+    nodes: [{ mesh: 0 }],
+    buffers: [
+      { byteLength: bytes.length, uri: "data:application/octet-stream;base64," + bytes.toString("base64") },
+    ],
+    bufferViews: [
+      { buffer: 0, byteLength: vertices * 12 },
+      { buffer: 0, byteOffset: vertices * 12, byteLength: 3 },
+    ],
+    accessors: [
+      { bufferView: 0, componentType: 5126, type: "VEC3", count: vertices },
+      { bufferView: 1, componentType: 5121, type: "SCALAR", count: 3 },
+    ],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1 }] }],
+  });
+  assert.equal(validateGLTF(data), 1);
+  assert.throws(
+    () => parseLevel({ ...withModel(data), objects: [8, 10, 12].map(x => ({ x, z: 8, asset: "demo" })) }),
+    /vertices/,
+  );
+});

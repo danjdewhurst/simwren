@@ -145,6 +145,10 @@ function pixels(bytes: Uint8Array) {
 
 /** Validate the embedded resources and scene graph. Return the rendered triangle count. */
 export function validateGLTF(data: string): number {
+  return measureGLTF(data).triangles;
+}
+
+export function measureGLTF(data: string) {
   const { root, bin } = unpack(decodeGLTF(data));
   check(entry(root.asset).version === "2.0", "Use glTF 2.0.");
   const entries = (key: string, max = 1024) => list(root[key] === undefined ? [] : root[key], max).map(entry);
@@ -309,14 +313,15 @@ export function validateGLTF(data: string): number {
       check(matrices.type === "MAT4" && matrices.count === joints.length, "Match skin matrices to joints.");
     }
   }
-  const targets = new Set<Entry>();
+  const targets = new Set<Entry>(),
+    otherTargets = new Set<Entry>();
   let tracks = 0;
-  for (const animation of entries("animations", 32)) {
+  for (const [clip, animation] of entries("animations", 32).entries()) {
     check(animation.parameters === undefined, "Use glTF 2 animation samplers.");
     const samplers = list(animation.samplers, 512).map(entry);
     for (const channel of list(animation.channels, 512).map(entry)) {
       const target = entry(channel.target);
-      targets.add(at(nodes, target.node));
+      (clip === 0 ? targets : otherTargets).add(at(nodes, target.node));
       check(
         ["rotation", "translation", "scale", "weights"].includes(String(target.path)),
         "Check animation target.",
@@ -369,6 +374,7 @@ export function validateGLTF(data: string): number {
     }
     for (const node of list(scene.nodes, 512)) visit(node, 0);
     for (const node of visited) {
+      otherTargets.delete(node);
       if (node.skin === undefined) continue;
       for (const joint of list(at(skins, node.skin).joints, 256))
         check(visited.has(at(nodes, joint)), "Keep skin joints in the same scene as the mesh.");
@@ -378,5 +384,6 @@ export function validateGLTF(data: string): number {
         check(visited.has(target), "Keep animation targets in the default scene.");
   }
   check(rendered && total <= 32768, "Use 1–32768 triangles and a nonempty default scene.");
-  return rendered;
+  check(!otherTargets.size, "Keep secondary animation targets in a validated scene.");
+  return { triangles: rendered, vertices };
 }
