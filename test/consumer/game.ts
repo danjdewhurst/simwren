@@ -10,3 +10,12 @@ export const game: PrivateGame<{ hidden: number }, number, string> = {
   view: (_state, slot) => String(slot),
   step: (s, inputs) => ({ hidden: s.hidden + (inputs[0] ?? 0) }),
 };
+
+export function createMatch(): import("simwren/balance").BalanceMatch<{ hidden: number }, number, string> {
+  return {
+    game,
+    bots: [(view: string) => (view === "0" ? 1 : null), () => null],
+    done: s => s.hidden === 1,
+    outcome: () => ({ winner: 0, objective: true }),
+  };
+}

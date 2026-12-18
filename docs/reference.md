@@ -58,6 +58,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/level` | Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
+| `simwren/balance` | Compare [seeded two-player batches](balance.md) in Node workers and replay sample matches. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
