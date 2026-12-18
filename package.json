@@ -205,6 +205,11 @@
       "types": "./dist/src/rpg.d.ts",
       "import": "./dist/src/rpg.js",
       "default": "./dist/src/rpg.js"
+    },
+    "./fair-play": {
+      "types": "./dist/src/fair-play.d.ts",
+      "import": "./dist/src/fair-play.js",
+      "default": "./dist/src/fair-play.js"
     }
   },
   "files": [
@@ -374,7 +379,10 @@
     "dist/src/combat.d.ts",
     "dist/src/rpg.js",
     "dist/src/rpg.d.ts",
-    "docs/rpg.md"
+    "docs/rpg.md",
+    "dist/src/fair-play.js",
+    "dist/src/fair-play.d.ts",
+    "docs/fair-play.md"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",

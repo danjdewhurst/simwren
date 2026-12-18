@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- [Fair-play diagnostics](docs/fair-play.md) add optional server checks and bounded private evidence for human review ([#134](https://github.com/danjdewhurst/simwren/issues/134)).
+
 - [Combat](docs/reference.md#combat) adds optional host rules for melee, hitscan and projectile weapons through `simwren/combat` ([#123](https://github.com/danjdewhurst/simwren/issues/123)).
 - [Character progression](docs/rpg.md) adds optional `simwren/rpg` rules for attributes, abilities, skill choices and host rewards ([#124](https://github.com/danjdewhurst/simwren/issues/124)).
 
