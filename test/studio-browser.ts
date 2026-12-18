@@ -236,9 +236,16 @@ try {
     }
     await editor.click("#test");
     await editor.click("#stop");
+    await editor.fill("#name", "Old fort");
+    await editor.locator("#name").blur();
+    assert.equal((await exportLevel(editor)).level.layoutSeed, seeds.at(-1));
+    await editor.click("#layouts");
+    await editor.fill("#layoutSeed", "1");
+    await editor.click("#cancelLayout");
     await editor.click("#layouts");
     assert.equal(await editor.inputValue("#layoutSeed"), String(seeds.at(-1)));
     await editor.click("#cancelLayout");
+    await editor.click("#undo");
     await editor.click("#undo");
     assert.equal(await editor.inputValue("#name"), "Expedition · " + seeds.at(-2));
     await editor.close();

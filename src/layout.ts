@@ -121,6 +121,7 @@ export function generateLayout(plan: LayoutPlan, assets: readonly Asset[]): Layo
     const level = parseLevel({
       version: 1,
       name: "Expedition · " + seed,
+      layoutSeed: seed,
       assets,
       objects,
       gems,

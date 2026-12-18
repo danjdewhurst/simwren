@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { sample } from "../examples/studio/sample.ts";
 import { generateLayout, type LayoutPlan } from "../src/layout.ts";
+import { parseLevel } from "../src/level3d.ts";
+import { parseProject, projectLevel } from "../src/project3d.ts";
 import { inspectLayout, plan, runLayout, seeds } from "./layout-corpus.ts";
 
 test("layout corpus replays to victory with stable level hashes", () => {
@@ -19,12 +21,12 @@ test("layout corpus replays to victory with stable level hashes", () => {
     return hash.slice(0, 12);
   });
   assert.deepEqual(hashes, [
-    "ad5e08c33dc6",
-    "9f8039e544b3",
-    "fda6d65b74de",
-    "819c063ef367",
-    "4a79466c555e",
-    "14b641627e7e",
+    "46284deeb261",
+    "2f5a5f369c67",
+    "82b8935fbc2f",
+    "6086c43fe588",
+    "456594640964",
+    "86ee5e498ea7",
   ]);
 });
 
@@ -64,4 +66,15 @@ test("unsatisfied constraints identify the seed and cause without retries", () =
   );
   assert(!large.ok);
   assert.match(large.constraint, /rock/);
+});
+
+test("a layout seed survives rename and project reload only as valid level metadata", () => {
+  const level = { ...runLayout(0).result.level, name: "Old fort" };
+  const project = parseProject(JSON.parse(JSON.stringify(parseProject(level))));
+  assert.equal(projectLevel(project).layoutSeed, 0);
+  assert.equal(projectLevel(project).name, "Old fort");
+  assert(!("layoutSeed" in parseLevel(sample)));
+  for (const layoutSeed of [-1, 0.5, 2 ** 32])
+    assert.throws(() => parseLevel({ ...level, layoutSeed }), /layoutSeed/);
+  assert.throws(() => parseProject({ ...project, layoutSeed: 42 }), /level fields/);
 });
