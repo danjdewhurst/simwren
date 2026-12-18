@@ -39,6 +39,8 @@ If checks queue, inspect repository Actions runners and `systemctl status simwre
 
 Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The npm playtest checks the final state. The [CLI regression](../test/cli.test.ts) compares each tick. The [capture tests](../test/capture.test.ts) also replay a two-client match after the host stops.
 
+Run `npm run --silent regression` for a [replay fix review](regression.md) with a temporary score defect and an unaffected match.
+
 ## Choose coverage by change
 
 | Change | Evidence to add |

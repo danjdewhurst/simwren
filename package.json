@@ -60,6 +60,7 @@
     "test:valley": "npm run build && node test/valley-browser.ts",
     "start:studio": "npm run build && node dist/examples/studio/serve.js",
     "test:studio": "npm run build && node test/studio-browser.ts",
+    "regression": "node examples/regression/run.ts",
     "balance": "node examples/balance/run.ts"
   },
   "dependencies": {
@@ -256,6 +257,8 @@
     "dist/src/testing/explore.js",
     "dist/src/testing/explore.d.ts",
     "dist/src/testing/index.d.ts",
+    "dist/src/testing/regression.js",
+    "dist/src/testing/regression.d.ts",
     "dist/src/testing/replay.js",
     "dist/src/testing/replay.d.ts",
     "dist/src/testing/runner.js",

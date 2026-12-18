@@ -26,7 +26,14 @@ import {
   createLocalSaveStore,
   type SaveStore,
 } from "simwren/server";
-import { createTraceRecorder, explore, runBots, replayTrace, inspectTick } from "simwren/testing";
+import {
+  createTraceRecorder,
+  explore,
+  runBots,
+  replayTrace,
+  inspectTick,
+  reviewReplayFix,
+} from "simwren/testing";
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
@@ -43,6 +50,16 @@ const result = runBots(game, {
 const trace = recorder.snapshot();
 assert(result.ok);
 assert(replayTrace(game, trace, "1").ok);
+assert.equal(
+  reviewReplayFix({
+    trace,
+    expected: [result.state],
+    current: { rules: game, revision: "1" },
+    proposed: { rules: game, revision: "2", patch: "unchanged" },
+    controls: [trace],
+  }).report.verified,
+  false,
+);
 assert.deepEqual(inspectTick(trace, 1).expectedState, result.state);
 assert.deepEqual(simulate(game, [[1, null]]), result.state);
 assert.equal(playerView(game, result.state, 0), "0");

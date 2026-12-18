@@ -19,7 +19,7 @@ interface Difference {
   missing?: "expected" | "actual";
 }
 
-type ReplayResult = {
+export type ReplayResult = {
   recordedRulesRevision: string;
   rulesRevision: string;
   /** Present when the trace started from restored saved progress. Tick 0 then comes from the trace. */
