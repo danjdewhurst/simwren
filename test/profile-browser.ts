@@ -49,6 +49,15 @@ try {
       context.fillText = text => labels.push(text);
       slider.value = "0";
       slider.dispatchEvent(new Event("input"));
+      const resume = root?.querySelector<HTMLButtonElement>("button:nth-of-type(2)");
+      resume?.click();
+      const chart = root?.querySelector("canvas");
+      if (!chart) throw new Error("Missing chart");
+      const box = chart.getBoundingClientRect();
+      chart.dispatchEvent(
+        new PointerEvent("pointerdown", { clientX: box.left + 120, clientY: box.top + 10 }),
+      );
+      if (resume?.textContent !== "Resume") throw new Error("Pointer press did not freeze the chart");
       profile.end();
       const stopped = root?.querySelector("button:disabled");
       const canvas = root?.querySelector("canvas");
@@ -97,14 +106,24 @@ try {
   await profiler.locator("select").selectOption("CPU");
   assert.equal(await profiler.locator("canvas").getAttribute("height"), "156");
   await profiler.getByText("Resume").click();
-  await page.evaluate(() => {
-    const until = performance.now() + 180;
-    while (performance.now() < until) Math.sqrt(performance.now());
-  });
   await page.evaluate(
-    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    () =>
+      new Promise<void>(resolve =>
+        requestAnimationFrame(() => {
+          const until = performance.now() + 180;
+          while (performance.now() < until) Math.sqrt(performance.now());
+          requestAnimationFrame(() => {
+            const pause = document
+              .querySelector("#profiler")
+              ?.shadowRoot?.querySelector<HTMLButtonElement>("button:nth-of-type(2)");
+            if (pause?.textContent === "Pause") pause.click();
+            resolve();
+          });
+        }),
+      ),
   );
-  assert((await download()).some(s => s.frameMs >= 175));
+  assert(((await download()).at(-1)?.frameMs ?? 0) >= 175);
+  await profiler.getByText("Resume").click();
   await page.evaluate(() => {
     for (let i = 0; i < 6; i++) document.getElementById("fit")?.click();
   });
@@ -126,6 +145,11 @@ try {
     await (await archive).path(),
     async url => {
       await page.goto(url);
+      await page.setViewportSize({ width: 390, height: 844 });
+      await profiler.getByText("Hide profiler").click();
+      await page.locator('[data-dir="d"]').click({ trial: true });
+      await profiler.getByText("Show profiler").click();
+      await page.setViewportSize({ width: 1280, height: 800 });
       await page.keyboard.down("d");
       await page.waitForTimeout(1800);
       const frames = await download();
