@@ -375,6 +375,25 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
             floor = Math.max(floor, top(lower));
         }
       }
+      // A gate can swing above a bouncing crate between ground contacts.
+      if (momentum && body.vy > 0) {
+        const peakTime = Math.min(dt, body.vy / gravity);
+        const rise = peakTime * (body.vy - (gravity * peakTime) / 2);
+        let clearance = Infinity;
+        for (const gate of dynamics) {
+          if (!hinged(gate)) continue;
+          const gap = gate.body.y - top(item);
+          if (gap >= -1e-9 && gap <= rise && intersects(footprint(item), footprint(gate)))
+            clearance = Math.min(clearance, Math.max(0, gap));
+        }
+        if (Number.isFinite(clearance)) {
+          const speed = Math.sqrt(Math.max(0, body.vy ** 2 - 2 * gravity * clearance));
+          body.y += clearance;
+          body.vy = -speed * bounce;
+          fracture(item, item.mass * speed);
+          continue;
+        }
+      }
       const distance = body.y - floor;
       const fall = dt * ((gravity * dt) / 2 - body.vy);
       if (distance > fall) {
