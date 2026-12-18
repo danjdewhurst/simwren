@@ -3,6 +3,7 @@ import test from "node:test";
 import * as T from "three";
 import { applyAppearance } from "../examples/studio/appearance.ts";
 import { sample } from "../examples/studio/sample.ts";
+import { momentum } from "../examples/studio/momentum.ts";
 import { createGame } from "../examples/studio/game.ts";
 import { parseLevel, type Appearance } from "../src/level3d.ts";
 import { parseProject, projectLevel } from "../src/project3d.ts";
@@ -81,4 +82,37 @@ test("weather is bounded and disposable and reduced scenes release shadows", () 
   assert.deepEqual(sun.position.toArray(), [-2, 21, 15]);
   assert.equal(scene.fog, null);
   assert.equal(sun.shadow.mapSize.x, 1024);
+});
+
+test("a scene effect cannot change a hinge release or its debris lifetime", () => {
+  const yard = parseLevel({
+    ...momentum,
+    objects: [
+      { asset: "crate", x: 3, z: 8 },
+      {
+        asset: "crate",
+        x: 3,
+        z: 10,
+        role: "dynamic",
+        joint: "hinge",
+        anchorX: 0,
+        anchorZ: -2,
+        limit: 35,
+        breakImpulse: 5,
+      },
+    ],
+  });
+  const clear = createGame(yard);
+  const snow = createGame(parseLevel({ ...yard, appearance }));
+  let a = clear.initial(),
+    b = snow.initial();
+  for (let tick = 0; tick < 20; tick++) {
+    const inputs = [tick === 0 ? { x: 1, z: 0 } : null, null];
+    a = clear.step(a, inputs);
+    b = snow.step(b, inputs);
+    assert.deepEqual(b, a);
+    if (!tick) assert.equal(b.debris?.length, 1);
+  }
+  assert.equal(b.objects[1]?.broken, true);
+  assert.deepEqual(b.debris, []);
 });
