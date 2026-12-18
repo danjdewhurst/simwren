@@ -202,16 +202,58 @@ try {
     await context.close();
   }
   await draftChecks(address.port);
+  async function trackParticles(page: Page) {
+    await page.evaluate(async () => {
+      const { InstancedMesh } = await import("three");
+      const original = InstancedMesh.prototype.dispose;
+      document.body.dataset.released = "0";
+      InstancedMesh.prototype.dispose = function () {
+        document.body.dataset.released = String(Number(document.body.dataset.released) + 1);
+        return original.call(this);
+      };
+    });
+  }
   const look = await open(address.port);
   await look.locator("#appearance summary").click();
+  await look.fill("#width", "1.4");
   const settings = { sun: "south", shadows: "low", fog: "mist", particles: "snow" };
   for (const [key, value] of Object.entries(settings)) await look.selectOption("#" + key, value);
+  assert.equal(await look.inputValue("#width"), "1.4");
   await look.check("#reduced");
   assert(await look.locator("#particles").isDisabled());
   assert.deepEqual((await exportLevel(look)).level.appearance, { ...settings, reduced: true });
-  await look.click("#undo");
+  await look.locator("#reduced").press("Control+z");
   assert.equal(await look.locator("#reduced").isChecked(), false);
+  await look.click("#test");
+  await look.locator("#score").filter({ hasText: /./ }).waitFor();
+  const draws = await look.evaluate(async () => {
+    const gl = document.querySelector("canvas")?.getContext("webgl2");
+    if (!gl) throw new Error("Missing WebGL");
+    const clear = gl.clear;
+    let count = 0;
+    gl.clear = mask => {
+      if (!gl.getParameter(gl.FRAMEBUFFER_BINDING) && mask & gl.COLOR_BUFFER_BIT) count++;
+      clear.call(gl, mask);
+    };
+    const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    try {
+      await frame();
+      const frames = [];
+      for (let i = 0; i < 10; i++) {
+        count = 0;
+        await frame();
+        frames.push(count);
+      }
+      return frames;
+    } finally {
+      gl.clear = clear;
+    }
+  });
+  assert.deepEqual(draws, Array(10).fill(1));
+  await look.click("#stop");
+  await trackParticles(look);
   await look.click("#resetAppearance");
+  assert.equal(await look.locator("body").getAttribute("data-released"), "1");
   assert.equal((await exportLevel(look)).level.appearance, undefined);
   await look.close();
   async function author(page: Page) {
@@ -630,11 +672,13 @@ try {
       const score = page.locator("#score");
       await score.filter({ hasText: "Landing copy" }).waitFor();
       const sky = () => page.locator("canvas").evaluate(canvas => canvas.style.background);
+      await trackParticles(page);
       const dusk = await sky();
       assert.match(dusk, /255, 188, 150/);
       await page.keyboard.down("ArrowUp");
       await score.filter({ hasText: "Landing ·" }).waitFor();
       assert.notEqual(await sky(), dusk);
+      assert.equal(await page.locator("body").getAttribute("data-released"), "1");
       await page.keyboard.up("ArrowUp");
       await page.click("#restart");
       await score.filter({ hasText: "Landing copy" }).waitFor();

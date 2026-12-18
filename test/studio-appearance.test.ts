@@ -51,7 +51,8 @@ test("weather is bounded and disposable and reduced scenes release shadows", () 
   const scene = new T.Scene();
   const sun = new T.DirectionalLight();
   for (const particles of ["snow", "fireflies"] as const) {
-    const effect = applyAppearance(scene, sun, renderer, { ...appearance, particles }, false);
+    const plateau = sample.heights.map(row => row.map(() => 3));
+    const effect = applyAppearance(scene, sun, renderer, { ...appearance, particles }, false, plateau);
     assert(effect);
     assert.equal(sun.shadow.mapSize.x, 512);
     const mesh = scene.children[0];
@@ -60,6 +61,13 @@ test("weather is bounded and disposable and reduced scenes release shadows", () 
     const start = mesh.instanceMatrix.array.slice();
     effect.update(0.1);
     assert.notDeepEqual(mesh.instanceMatrix.array, start);
+    if (particles === "fireflies") {
+      const pose = new T.Matrix4();
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, pose);
+        assert(new T.Vector3().setFromMatrixPosition(pose).y > 3);
+      }
+    }
     let releases = 0;
     for (const item of [mesh, mesh.geometry, mesh.material])
       item.addEventListener("dispose", () => releases++);
