@@ -31,6 +31,18 @@ test("guide examples use the packed SDK or a clean checkout fixture", async t =>
       ]),
     /missingGame/,
   );
+  assert.throws(
+    () =>
+      checkSdk(directory, [
+        {
+          source: "missing-js",
+          language: "ts",
+          kind: "project",
+          code: 'import { game } from "./game.js"; game.initial();',
+        },
+      ]),
+    /ERR_MODULE_NOT_FOUND[\s\S]*game\.js/,
+  );
   const index = scan(
     "docs/examples.md",
     readFileSync(join(directory, "node_modules/simwren/docs/examples.md"), "utf8"),

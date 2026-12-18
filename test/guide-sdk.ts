@@ -75,7 +75,8 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
     [
       resolve("node_modules/typescript/bin/tsc"),
       "--ignoreConfig",
-      "--rewriteRelativeImportExtensions",
+      "--noEmit",
+      "--allowImportingTsExtensions",
       "--module",
       "NodeNext",
       "--target",
@@ -91,5 +92,6 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
   );
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  for (const cwd of runs) execFileSync(process.execPath, ["example.ts"], { cwd, timeout: 15000 });
+  for (const cwd of runs)
+    execFileSync(process.execPath, ["example.ts"], { cwd, timeout: 15000, stdio: "pipe" });
 }

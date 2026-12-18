@@ -23,13 +23,13 @@ The control has equal seat rates despite Burst winning 73.8% of matches. With th
 
 ## Use your own rules
 
-Import the optional Node entry in a driver separate from your game module.
+Save the game module as `match.ts`. Import the optional Node entry in a separate driver.
 
 <!-- guide: balance -->
 ```ts
 import { runBalance } from "simwren/balance";
 
-const report = await runBalance(new URL("./match.js", import.meta.url), {
+const report = await runBalance(new URL("./match.ts", import.meta.url), {
   gameId: "race", rulesRevision: "1",
   variants: ["control", "head-start"], strategies: ["steady", "burst"],
   firstSeed: 1, pairs: 1000, maxTicks: 16,
@@ -56,7 +56,7 @@ Each variant retains both first-seed traces in samples. Keep reports private bec
 <!-- guide: replay -->
 ```ts
 import { replayTrace } from "simwren/testing";
-import { createMatch } from "./match.js";
+import { createMatch } from "./match.ts";
 
 for (const { samples } of report.results) {
   for (const { assignment, trace } of samples) {
