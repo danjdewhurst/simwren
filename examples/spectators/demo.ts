@@ -90,20 +90,30 @@ export async function play(watch: boolean) {
         live = await spectator.read();
       } while (live.camera !== 1 || !live.view.last);
       // A slow join can see the same round for several idle ticks.
-      spectator.send({ type: "highlight", from: 0, to: live.tick });
-      let history: { type: string; frames?: Omit<EventFrame, "type">[] };
-      do {
-        history = await spectator.read();
-      } while (history.type === "live");
-      const event = history.frames?.find((f: Omit<EventFrame, "type">) => f.view.last);
-      if (!event) throw new Error("First score fell outside the replay buffer.");
-      spectator.send({ type: "seek", tick: event.tick });
-      let replay: EventFrame;
-      do {
-        replay = await spectator.read();
-      } while (replay.type === "live");
+      // Seek the first retained score. Older ticks can expire during a slow join.
+      let low = Math.max(0, live.tick - 254),
+        high = live.tick;
+      async function seek(tick: number): Promise<EventFrame | undefined> {
+        if (!spectator) throw new Error("Spectator disconnected");
+        spectator.send({ type: "seek", tick });
+        for (;;) {
+          const response = await spectator.read();
+          if (response.type !== "live") return response.type === "replay" ? response : undefined;
+        }
+      }
+      while (low < high) {
+        const middle = Math.floor((low + high) / 2);
+        if ((await seek(middle))?.view.last) high = middle;
+        else low = middle + 1;
+      }
+      const replay = await seek(low);
+      if (replay?.view.last?.round !== 1) throw new Error("First score unavailable.");
+      const event = { tick: replay.tick, camera: replay.camera, view: replay.view };
       spectator.send({ type: "highlight", from: event.tick - 1, to: event.tick });
-      highlight = { live, event, replay, clip: await spectator.read() };
+      const clip = await spectator.read();
+      if (clip.type !== "highlight" || clip.frames[0]?.view.last !== null)
+        throw new Error("Score transition expired.");
+      highlight = { live, event, replay, clip };
     }
     for (let round = 3; round <= 5; round++) await turn(round);
     const results = (await turn(6)).map(({ winner, scores, last }) => ({ winner, scores, last }));

@@ -1,7 +1,7 @@
 import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { createServer } from "node:http";
+import { createServer, get } from "node:http";
 import test from "node:test";
 import { client, listen, play } from "../examples/spectators/demo.ts";
 import { attachSpectators } from "../src/spectators.ts";
@@ -109,7 +109,14 @@ test("admission, commands, replay and highlights share one delayed camera policy
 });
 
 test("reject unsafe delay and capacity settings before attaching sockets", () => {
-  for (const changes of [{ delayTicks: 2 }, { delayTicks: -1 }, { limit: 0.5 }, { cameras: 0 }]) {
+  for (const changes of [
+    { heartbeatMs: 0 },
+    { heartbeatMs: 2147483648 },
+    { delayTicks: 2 },
+    { delayTicks: -1 },
+    { limit: 0.5 },
+    { cameras: 0 },
+  ]) {
     assert.throws(
       () =>
         attachSpectators(createServer(), {
@@ -202,5 +209,46 @@ test("a paused spectator without pong releases the final slot", { timeout: 5000 
   await closed;
   const replacement = client(url);
   assert.equal((await replacement.read()).tick, 0);
+  await once(replacement.socket, "ping");
+  await once(replacement.socket, "ping");
+  replacement.send({ type: "seek", tick: 0 });
+  assert.equal((await replacement.read()).type, "replay");
   replacement.socket.terminate();
+});
+
+test("cap incomplete denial handshakes before upgrade", { timeout: 5000 }, async t => {
+  const server = createServer();
+  const url = (await listen(server)).replace("ws:", "http:") + "/watch";
+  const feed = attachSpectators(server, {
+    limit: 0,
+    cameras: 1,
+    history: 1,
+    admit: () => null,
+    project: () => null,
+  });
+  t.after(() => {
+    feed.close();
+    server.close();
+  });
+  for (let i = 0; i <= 8; i++) {
+    const request = get(url, {
+      headers: {
+        Connection: "Upgrade",
+        Upgrade: "websocket",
+        "Sec-WebSocket-Version": "13",
+        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+      },
+    });
+    if (i === 8) {
+      const [response] = await once(request, "response");
+      assert.equal(response.statusCode, 401);
+      response.resume();
+    } else {
+      const [, socket] = await once(request, "upgrade");
+      socket.pause();
+      t.after(() => {
+        socket.destroy();
+      });
+    }
+  }
 });
