@@ -41,7 +41,17 @@ export function createStudioHost(input: unknown = sample) {
     "/level.json": ["application/json", Buffer.from(JSON.stringify(level))],
     "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
   };
-  for (const name of ["client", "gltf", "game", "viewport", "sample", "simulation", "transform", "workspace"])
+  for (const name of [
+    "client",
+    "drafts",
+    "gltf",
+    "game",
+    "viewport",
+    "sample",
+    "simulation",
+    "transform",
+    "workspace",
+  ])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of ["level3d", "level3d-core", "project3d", "gltf", "world3d", "client/connection"])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];

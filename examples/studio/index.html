@@ -53,7 +53,7 @@ input[type=color]{height:36px;padding:4px}
 dl{display:grid;grid-template-columns:1fr auto;row-gap:10px;font-size:13px}dt{color:var(--muted)}dd{margin:0;font-weight:600}
 #check{color:var(--green);font-size:12px;font-weight:600;background:#e9f6ee;padding:9px;border-radius:8px}
 footer{background:#fff;border-top:1px solid var(--line);padding:8px 16px;min-height:34px;font-size:12px;color:var(--muted)}
-#notice{overflow-wrap:anywhere}#notice[data-error=true]{color:#a12e16;font-weight:600}
+#draft{color:var(--green);font-weight:600}footer{flex-wrap:wrap}#notice{overflow-wrap:anywhere}#notice[data-error=true]{color:#a12e16;font-weight:600}
 [hidden],.playing .edit,.playing aside,.playing #help,.playing #camera{display:none!important}
 .playing main{grid-template-columns:1fr}
 #playbar{gap:15px;flex:1}
@@ -163,7 +163,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <button id="reset" class="wide">Restore hosted project</button>
 </aside>
 </main>
-<footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small></footer>
+<footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small><span class="edit" role="status" id="draft"></span><button class="edit" id="recover" hidden>Recover draft</button><button class="edit" id="discard" hidden>Discard draft</button></footer>
 <input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj,.gltf,.glb" hidden>
 <script type="module" src="/client.js"></script>
 </html>
