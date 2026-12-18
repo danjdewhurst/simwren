@@ -52,7 +52,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Fixed
 
-- Only one [local save store](docs/rooms.md) can take over a lock after a host exits, even if several stores start at once ([#181](https://github.com/danjdewhurst/simwren/issues/181)).
+- Only one [local save store](docs/rooms.md) can take over a lock after a host exits, even if several stores start at once. Stop all hosts and disable automatic restarts before upgrades or rollbacks. All contenders must use the new protocol ([#181](https://github.com/danjdewhurst/simwren/issues/181)).
 
 ## [0.1.0] - 2026-12-16
 
