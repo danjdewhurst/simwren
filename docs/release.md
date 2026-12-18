@@ -82,23 +82,31 @@ cp -p "$file" "$work/original.json"
 cmp "$file" "$work/original.json"
 
 node --input-type=module - "$work/saves" "$id" <<'JS'
-import { createLocalSaveStore, upgradeSave } from "simwren/server"
+import { createLocalSaveStore, SaveError, upgradeSave } from "simwren/server"
 import { tallySaves } from "./test/save-game.ts"
-const store = createLocalSaveStore(process.argv[2])
-try {
-  const saves = tallySaves(store)
-  console.log(await upgradeSave(saves, process.argv[3], 2)) // upgraded
-  console.log(await upgradeSave(saves, process.argv[3], 2)) // unchanged
-} finally {
-  await store.close()
+async function convert() {
+  const store = createLocalSaveStore(process.argv[2])
+  try {
+    const saves = tallySaves(store)
+    console.log(await upgradeSave(saves, process.argv[3], 2)) // upgraded
+    console.log(await upgradeSave(saves, process.argv[3], 2)) // unchanged
+  } finally {
+    await store.close()
+  }
 }
+convert().catch(error => {
+  console.error("Save upgrade failed", error instanceof SaveError ? error.code : "storage or game error")
+  process.exitCode = 1
+})
 JS
 ```
 
 After interruption the local store retains the last complete file and ignores temporary files. Retry the Node command to validate or finish the upgrade. If validation fails, inspect the cause before restart. To restore v1 for rollback, keep hosts stopped and use the verified backup. This discards later progress, so retain the current file too.
 
 ```sh
-cp -p "$file" "$work/before-recovery.json"
+backup=$(mktemp "$work/before-recovery.XXXXXX")
+cp "$file" "$backup"
+cmp "$file" "$backup"
 tmp=$(mktemp "$file.XXXXXX")
 cp "$work/original.json" "$tmp"
 cmp "$work/original.json" "$tmp"

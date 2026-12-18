@@ -218,6 +218,15 @@ test("an interrupted upgrade preserves v1 and a retry upgrades once", bounded, a
   );
 });
 
+test("upgrade rejects non-text saves before a custom store can overwrite them", async () => {
+  const store: SaveStore = {
+    // @ts-expect-error A JavaScript store can return bytes instead of decoded text.
+    read: async () => Buffer.from(v1),
+    write: async () => assert.fail("unexpected write"),
+  };
+  await assert.rejects(upgradeSave(tallySaves(store), fixtureId, 2), { code: "corrupt" });
+});
+
 test("upgrade refuses invalid sources and oversized results before any write", async () => {
   const old = JSON.parse(v1);
   const current = JSON.parse(v2);

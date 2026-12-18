@@ -113,6 +113,7 @@ export function readSave<Progress>(
   profile: string,
   accepts: (value: unknown) => value is Progress,
 ) {
+  if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
   if (Buffer.byteLength(text) > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
   let value: unknown;
   try {
