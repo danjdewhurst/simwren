@@ -42,3 +42,24 @@ export const sample: Level = {
     { x: 15, z: 12 },
   ],
 };
+export const starter: NonNullable<Level["panels"]> = [
+  { layout: "HUD", text: "Gems · {gems}", page: "", when: "", buttons: [] },
+  { layout: "Inventory", text: "{item}", page: "", when: "item", buttons: [] },
+  {
+    layout: "Menu",
+    text: "Forest outpost",
+    page: "start",
+    when: "",
+    buttons: [{ label: "Talk to the ranger", page: "gifts", item: "" }],
+  },
+  {
+    layout: "Dialogue",
+    text: "Choose a gift for the trail.",
+    page: "gifts",
+    when: "",
+    buttons: [
+      { label: "Take a lantern", page: "start", item: "Brass lantern" },
+      { label: "Take a map", page: "start", item: "Trail map" },
+    ],
+  },
+];

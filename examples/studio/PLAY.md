@@ -4,7 +4,7 @@ Use Node.js 24 or later and a WebGL 2 browser. Extract the entire archive into a
 
 Move with WASD, arrow keys or touch. Open a second tab for cooperative play. In a linked game, enter a purple gate to move both players to the next level. Some gates require a level win. Retry restores the latest arrival and Restart returns to the first level. Both reset local variables and objects for both players. Rejoin to take an open seat. The server pauses an empty linked game until someone returns. In a single level game a join or departure resets the match. This server accepts local connections only.
 
-Keep LICENSE (Simwren), three-LICENSE (Three.js) and node_modules/ws/LICENSE (ws) with the game. The creator must supply any additional model licences before distribution. The level, embedded models, rules and game state are public to players.
+Keep LICENSE (Simwren), three-LICENSE (Three.js) and node_modules/ws/LICENSE (ws) with the game. The creator must supply any additional model licences before distribution. The level, embedded models, rules and possible rewards are public. Use Tab and Enter or tap a panel button. Select Panels to hide or show the controls. Only you receive your current page and inventory item. They reset on departure, level changes, retry or restart.
 
 ## Private rooms with local Docker
 

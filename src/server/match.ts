@@ -47,7 +47,8 @@ export function createMatch<State, Input, View>(
       }
       if (acceptsCommand(game, state, slot, input)) pending[slot] = input;
     },
-    clear(slot?: number) {
+    clear(slot?: number, resetSeat?: (state: State, slot: number) => State) {
+      if (slot !== undefined && resetSeat) state = resetSeat(state, slot);
       if (slot === undefined) pending.fill(null);
       else pending[slot] = null;
     },

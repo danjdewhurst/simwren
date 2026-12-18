@@ -1,8 +1,8 @@
 import { readExport } from "./read.ts";
 import { parseLevel } from "../../src/level3d.ts";
-import { parseProject, projectLevel } from "../../src/project3d.ts";
+import { parseProject, projectLevel, type Project } from "../../src/project3d.ts";
 import type { createHost } from "../../src/server/host.ts";
-import { createGame, projectGame } from "./game.ts";
+import { playerGame } from "./player-game.ts";
 import { browserFiles } from "./assets.ts";
 
 const input = readExport("level.json");
@@ -15,9 +15,15 @@ if (
   throw new TypeError("Mixed Studio level and project fields");
 const source =
   input && typeof input === "object" && "version" in input ? parseLevel(input) : parseProject(input);
-const game = "levels" in source ? projectGame(source) : createGame(source);
-const linked = !!game.initial().checkpoint;
+const linked = "levels" in source && !!source.levels.find(l => l.id === source.start)?.exits?.length;
 const level = "levels" in source && !linked ? projectLevel(source) : source;
+// A validated standalone level can fit the file limit without the editor project envelope.
+function playable(): Project {
+  if ("levels" in level) return level;
+  const { assets, version: _, ...scene } = level;
+  return { projectVersion: 1, start: "level-1", assets, levels: [{ ...scene, id: "level-1" }] };
+}
+const game = playerGame(playable());
 const files: Parameters<typeof createHost>[1] = {
   "/level.json": ["application/json", Buffer.from(JSON.stringify(level))],
 };

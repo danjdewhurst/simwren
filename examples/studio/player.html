@@ -16,7 +16,8 @@ button:active{background:#c4dfd6}
 header button{width:auto;height:auto;font:inherit;padding:6px}
 </style>
 <header><strong></strong><span id="score">Connecting…</span><button hidden id="retry">Retry</button><button hidden id="restart">Restart</button></header>
-<canvas aria-label="Game"></canvas>
+<div style="position:relative;min-height:0"><div id="playerUI" class="live"></div>
+<canvas aria-label="Game"></canvas></div>
 <nav aria-label="Move">
 <button data-dir="a" aria-label="Left">◀</button><button data-dir="w" aria-label="Up">▲</button>
 <button data-dir="s" aria-label="Down">▼</button><button data-dir="d" aria-label="Right">▶</button>
