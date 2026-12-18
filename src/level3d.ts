@@ -141,26 +141,13 @@ function options(data: Record<string, unknown>, path: string) {
   return result;
 }
 
-function validate(input: unknown) {
-  const data = record(input, "level");
-  if (data.version !== 1) throw new TypeError("Expected level version 1");
-  const name = data.name;
-  if (typeof name !== "string" || !name.trim() || name.length > 64)
-    throw new TypeError("Expected a level name of 1–64 characters");
-  const heights = Array.from(list(data.heights, "heights", 17, 17), (row, z) =>
-    Array.from(list(row, `heights[${z}]`, 21, 21), (n, x) => {
-      const path = `heights[${z}][${x}]`;
-      const y = bounded(n, path, 0, 3);
-      if (!Number.isInteger(4 * y)) throw new RangeError(`Use 0.25 m steps at ${path}`);
-      return y;
-    }),
-  );
+function library(input: unknown) {
   const models = new Map<string, Asset>();
   const counts = new Map<string, ReturnType<typeof measureGLTF>>();
   let uniqueTriangles = 0,
     gltfTriangles = 0,
     encoded = 0;
-  const assets = Array.from(list(data.assets, "assets", 0, 16), (v, i) => {
+  const assets = Array.from(list(input, "assets", 0, 16), (v, i) => {
     const model = asset(v, `assets[${i}]`);
     if (models.has(model.id)) throw new RangeError(`Duplicate asset ID at assets[${i}]`);
     if (model.gltf) {
@@ -176,6 +163,21 @@ function validate(input: unknown) {
     models.set(model.id, model);
     return model;
   });
+  return { models, counts, assets, encoded };
+}
+
+function scene(data: Record<string, unknown>, { models, counts }: ReturnType<typeof library>) {
+  const name = data.name;
+  if (typeof name !== "string" || !name.trim() || name.length > 64)
+    throw new TypeError("Expected a level name of 1–64 characters");
+  const heights = Array.from(list(data.heights, "heights", 17, 17), (row, z) =>
+    Array.from(list(row, `heights[${z}]`, 21, 21), (n, x) => {
+      const path = `heights[${z}][${x}]`;
+      const y = bounded(n, path, 0, 3);
+      if (!Number.isInteger(4 * y)) throw new RangeError(`Use 0.25 m steps at ${path}`);
+      return y;
+    }),
+  );
   const placements: World["placements"][number][] = [];
   let placedTriangles = 0,
     placedVertices = 0;
@@ -234,8 +236,28 @@ function validate(input: unknown) {
     )
       throw new RangeError(`Expected walkable terrain at gems[${i}]`);
   }
-  const level: Level = { version: 1, name, heights, assets, objects, spawns, gems };
-  if (encoded && new TextEncoder().encode(JSON.stringify(level)).length > 4194304)
+  return { fields: { name, heights, objects, spawns, gems }, world };
+}
+
+/** @internal Validate shared geometry once per project. The project enforces the combined byte limit. */
+export function projectLibrary(input: unknown) {
+  const shared = library(input);
+  return {
+    assets: shared.assets,
+    parse(data: Record<string, unknown>) {
+      return scene(data, shared).fields;
+    },
+  };
+}
+
+function validate(input: unknown) {
+  const data = record(input, "level");
+  if (data.version !== 1) throw new TypeError("Expected level version 1");
+  const shared = library(data.assets);
+  const { fields, world } = scene(data, shared);
+  const { name, heights, objects, spawns, gems } = fields;
+  const level: Level = { version: 1, name, heights, assets: shared.assets, objects, spawns, gems };
+  if (shared.encoded && new TextEncoder().encode(JSON.stringify(level)).length > 4194304)
     throw new RangeError("Level exceeds 4 MiB. Remove an unused asset.");
   return { level, world };
 }

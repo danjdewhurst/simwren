@@ -40,6 +40,56 @@ try {
     return page;
   }
   const page = await open(address.port);
+  const tabs = page.locator("#levels button");
+  assert.equal(await tabs.count(), 1);
+  await page.locator("#copyLevel").click();
+  await page.locator("#name").fill("North ridge");
+  await page.locator("#name").blur();
+  await page.locator("#startLevel").click();
+  await page.locator("#earlier").click();
+  assert.match(await tabs.first().innerText(), /North ridge/);
+  await page.locator("#later").click();
+  await page.locator("#new").click();
+  await page.locator('[data-tool="asset:pine"]').click();
+  assert(await page.locator("#remove").isDisabled());
+  await page.locator("#height").fill("3");
+  await page.locator("#apply").click();
+  await page.locator("#deleteLevel").click();
+  assert.equal(await tabs.count(), 2);
+  await page.locator("#undo").click();
+  assert.equal(await tabs.count(), 3);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.locator("#redo").click();
+  const projectDownload = page.waitForEvent("download");
+  await page.locator("#saveProject").click();
+  const savedProject = await projectDownload;
+  assert.equal(savedProject.suggestedFilename(), "project.json");
+  const fileBytes = await readFile(await savedProject.path());
+  const saved = JSON.parse(fileBytes.toString());
+  assert.equal(saved.start, saved.levels[1].id);
+  assert.equal(saved.assets[0].height, 3);
+  assert(!("assets" in saved.levels[0]));
+  await page.locator("#deleteLevel").click();
+  assert.equal(await tabs.count(), 1);
+  await page
+    .locator("#json")
+    .setInputFiles({ name: "project.json", mimeType: "application/json", buffer: fileBytes });
+  await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+  assert.equal(await page.locator("#name").inputValue(), "North ridge");
+  await page.locator("#json").setInputFiles({
+    name: "broken.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ ...saved, start: "absent" })),
+  });
+  await page.locator('#notice[data-error="true"]').waitFor();
+  assert.equal(await page.locator("#name").inputValue(), "North ridge");
+  assert.equal(await tabs.count(), 2);
+  await tabs.first().click();
+  assert.equal((await exportLevel(page)).level.assets[0]?.height, 3);
+  await page.locator("#reset").click();
+  await page.locator("#notice").filter({ hasText: "Hosted project restored" }).waitFor();
   const model = page.locator('[data-tool="asset:tent"]');
   const choose = page.waitForEvent("filechooser");
   await page.locator("#obj").click();
@@ -50,17 +100,17 @@ try {
   });
   await model.waitFor();
   assert.equal(await model.getAttribute("aria-pressed"), "true");
-  await page.locator("canvas").click();
-  assert.match(await page.locator("#selection").innerText(), /tent.*X 10\s+Z 8/);
   const canvas = page.locator("canvas");
   const bounds = await canvas.boundingBox();
   assert(bounds);
   const click = (dx: number, dy: number) =>
     canvas.click({ position: { x: bounds.width / 2 + dx, y: bounds.height / 2 + dy } });
+  await click(0, 7);
+  assert.match(await page.locator("#selection").innerText(), /tent.*X 10\s+Z 8/);
   await click(-46, 17);
   assert.match(await page.locator("#selection").innerText(), /tent.*X 8\s+Z 9/);
   await page.locator('[data-tool="move"]').click();
-  await canvas.click();
+  await click(0, 7);
   assert.match(await page.locator("#selection").innerText(), /tent.*X 10\s+Z 8/);
   await click(-72, 40);
   const moved = (await exportLevel(page)).level.objects.slice(-2);
@@ -97,19 +147,19 @@ try {
     resume = resolve;
   });
   await page.route(
-    "**/level.json",
+    "**/project.json",
     async route => {
       await delayed;
       await route.continue();
     },
     { times: 1 },
   );
-  const request = page.waitForRequest("**/level.json");
+  const request = page.waitForRequest("**/project.json");
   await page.locator("#reset").click();
   await request;
   await page.locator("#new").click();
   await page.locator("#undo").click();
-  const response = page.waitForResponse("**/level.json");
+  const response = page.waitForResponse("**/project.json");
   resume();
   await (await response).finished();
   await page.evaluate(
@@ -118,7 +168,7 @@ try {
   assert(await page.locator("#redo").isEnabled());
   await page.locator("#new").click();
   await page.locator('[data-tool="asset:crate"]').click();
-  await canvas.click();
+  await click(0, 7);
   await page.locator("#scale").fill("1.25");
   await page.locator("#group").fill("team");
   await page.locator("#role").selectOption("dynamic");
@@ -128,7 +178,7 @@ try {
   await page.locator("#saveObject").click();
   await page.locator("#rotate").click();
   // Replacing the draft during a drag must not move the item restored by undo.
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 7);
   await page.mouse.down();
   await page.keyboard.press("Control+z");
   await page.mouse.move(bounds.x + bounds.width / 2 - 72, bounds.y + bounds.height / 2 + 40);
@@ -138,7 +188,7 @@ try {
   await page.locator("#logic button").filter({ hasText: "body" }).click();
   await page.locator("#duplicate").click();
   await click(-46, 17);
-  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 7);
   await page.mouse.down();
   await page.mouse.move(bounds.x + bounds.width / 2 - 72, bounds.y + bounds.height / 2 + 40, { steps: 4 });
   await page.mouse.up();
@@ -180,7 +230,7 @@ try {
       buffer: bytes,
     });
     await page.locator('[data-tool="asset:bird_' + ext + '"]').waitFor();
-    if (binary) await canvas.click();
+    if (binary) await click(0, 7);
     else await click(70, 0);
     const saved = (await exportLevel(page)).level;
     assert.equal(saved.assets.at(-1)?.gltf, bytes.toString("base64"));
@@ -222,7 +272,7 @@ try {
   await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
   assert.deepEqual((await exportLevel(page)).level, interactive.level);
   await page.locator("#reset").click();
-  await page.locator("#notice").filter({ hasText: "Hosted level restored" }).waitFor();
+  await page.locator("#notice").filter({ hasText: "Hosted project restored" }).waitFor();
   const invalid = Buffer.from(bytes);
   invalid[invalid.indexOf(level.name)] = 255;
   await page

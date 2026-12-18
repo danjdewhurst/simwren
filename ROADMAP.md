@@ -144,6 +144,8 @@ Wildwood now predicts local movement and interpolates the other player. The [lat
 
 Studio also supports glTF and GLB models with materials and skeletal animation, group transforms, channel-based puzzles and dynamic boxes and balls ([#100](https://github.com/danjdewhurst/simwren/issues/100)). The host and local playtest run the same fixed-step rules.
 
+Studio projects share one asset library across up to 16 levels ([#102](https://github.com/danjdewhurst/simwren/issues/102)). Playtest the active tab or host the start level.
+
 ## What comes later
 
 Use benchmark and playtest reports to decide whether to extend the engine further.
