@@ -340,6 +340,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     hover = marker(0xffffff);
   const map = new T.Group();
   const peers = new T.Group();
+  const warnings = new T.Group();
   const models: ReturnType<typeof createModel>[] = [];
   let instances: ReturnType<typeof instance>[] = [];
   let animation = 0;
@@ -415,7 +416,17 @@ export function createViewport(canvas: HTMLCanvasElement) {
     });
     render();
   }
-  function show(next: Level, cell?: Cell, warnings: Cell[] = []) {
+  function dispose(node: T.Object3D) {
+    if (node instanceof T.Sprite) {
+      node.material.map?.dispose();
+      node.material.dispose();
+    }
+    if (node instanceof T.Mesh || node instanceof T.LineSegments) {
+      node.material.dispose();
+      if (![box, ball, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
+    }
+  }
+  function show(next: Level, cell?: Cell) {
     level = next;
     selected = cell;
     cancelAnimationFrame(animation);
@@ -424,18 +435,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
       model.dispose();
     }
     models.length = 0;
-    function dispose(node: T.Object3D) {
-      if (node instanceof T.Sprite) {
-        node.material.map?.dispose();
-        node.material.dispose();
-      }
-      if (node instanceof T.Mesh || node instanceof T.LineSegments) {
-        node.material.dispose();
-        if (![box, ball, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
-      }
-    }
     peers.traverse(dispose);
     peers.clear();
+    warnings.clear();
+    peers.add(warnings);
     map.traverse(dispose);
     map.clear();
     surface = terrain(level);
@@ -445,11 +448,6 @@ export function createViewport(canvas: HTMLCanvasElement) {
       model.userData.cell = cell;
       map.add(model);
       return model;
-    }
-    for (const warning of warnings) {
-      const outline = marker(0xff2351, 4);
-      place(outline, warning);
-      peers.add(outline);
     }
     const group = level.objects.find(o => o.x === cell?.x && o.z === cell.z)?.group;
     instances = level.objects.map(object => {
@@ -502,6 +500,16 @@ export function createViewport(canvas: HTMLCanvasElement) {
   frame();
   return {
     show,
+    warn(cells: Cell[]) {
+      warnings.traverse(dispose);
+      warnings.clear();
+      for (const cell of cells) {
+        const outline = marker(0xff2351, 4);
+        place(outline, cell);
+        warnings.add(outline);
+      }
+      render();
+    },
     ready: () => Promise.all(models.map(model => model.ready)),
     pick,
     highlight(cell?: Cell) {

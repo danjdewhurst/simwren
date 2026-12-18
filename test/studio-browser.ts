@@ -388,6 +388,21 @@ try {
     await page.locator("#new").click();
     assert(await report.isHidden());
     assert.equal(await outlines(), 0);
+    const optional = {
+      ...split,
+      name: "Optional door",
+      objects: [{ asset: "crate", role: "door", channel: 8, x: 7, z: 6 }],
+    };
+    await page.locator("#json").setInputFiles({
+      name: "optional.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(optional)),
+    });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    await page.locator("#routes").click();
+    await report.filter({ hasText: "Spawn 1 · solved" }).waitFor();
+    assert.match(await report.innerText(), /Locked door · channel 8/);
+    assert((await outlines()) > 20);
     await page.close();
   }
   await splitRoutes(await open(address.port));
@@ -695,6 +710,9 @@ try {
   await click(-46, 17);
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2 + 7);
   await page.mouse.down();
+  // A completed check must not replace the scene or cancel an active drag.
+  await page.locator("#routes").evaluate(button => (button as HTMLButtonElement).click());
+  await page.locator("#routeReport").filter({ hasText: "Spawn 1" }).waitFor();
   await page.mouse.move(bounds.x + bounds.width / 2 - 72, bounds.y + bounds.height / 2 + 40, { steps: 4 });
   await page.mouse.up();
   const edited = (await exportLevel(page)).level;

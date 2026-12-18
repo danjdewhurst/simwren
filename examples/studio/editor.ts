@@ -51,13 +51,13 @@ export function editorViewport(
   });
   return {
     ...view,
-    show(next: Level, cell?: Cell, warnings?: Cell[]) {
+    show(next: Level, cell?: Cell) {
       if (drag) {
         drag = undefined;
         suppressClick = true;
       }
       level = next;
-      view.show(next, cell, warnings);
+      view.show(next, cell);
     },
   };
 }

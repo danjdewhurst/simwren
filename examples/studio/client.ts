@@ -741,7 +741,7 @@ async function start() {
           cells.set(key, cell);
           return key;
         };
-        for (const door of r.locks ?? [])
+        for (const door of r.locks)
           lines.push("Locked door · channel " + (door.channel ?? 1) + " at " + mark(door));
         for (const cell of r.blocked ?? []) lines.push("Blocked · " + mark(cell));
         if (r.trap) lines.push("Softlock · spent win event at " + r.trap.cells.map(mark).join(" / "));
@@ -749,7 +749,7 @@ async function start() {
       if (result.routes.some(r => r.status === "unknown")) lines.push("No proof within search limits");
       report.textContent = lines.join("\n");
       report.hidden = false;
-      viewport.show(level, selected, [...cells.values()]);
+      viewport.warn([...cells.values()]);
     };
     worker.postMessage(level);
   };

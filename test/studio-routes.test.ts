@@ -157,6 +157,7 @@ test("an optional locked door does not replace custom win rules", () => {
   };
   const result = analyseRoutes(level);
   assert.equal(result.locks.length, 1);
+  assert(result.routes.every(route => route.locks.length === 1));
   assert.equal(result.status, "solved");
   const solution = result.routes.find(r => r.status === "solved");
   assert(solution);
