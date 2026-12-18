@@ -1,7 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
-import { type Cell, type Edit, footprint, type Structure } from "../../src/construction.ts";
+import { type Cell, type Edit, footprint } from "../../src/construction.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { height, limit, site, width } from "./game.ts";
+import { height, limit, site, width, type Yard, type Request } from "./game.ts";
 
 const board = document.querySelector("#board");
 const tools = document.querySelector("nav");
@@ -10,7 +10,8 @@ const output = document.querySelector("output");
 const confirm = document.querySelector<HTMLButtonElement>("#confirm");
 if (!board || !tools || !player || !output || !confirm) throw new Error("Check Beam Yard HTML controls");
 
-let snapshot: Snapshot<Structure> | undefined;
+let pending = 0;
+let snapshot: Snapshot<Yard> | undefined;
 let kind: Edit["kind"] = "floor";
 let vertical = false;
 let selected = true;
@@ -90,15 +91,20 @@ function render() {
   const message = result.error
     ? reasons[result.error]
     : edit.kind === "remove"
-      ? `Remove · Collapse count: ${result.collapsed}`
+      ? `Remove · Estimated collapse count: ${result.collapsed}`
       : "Ready to build";
   const text = !selected ? "Select a snap point" : `${label(anchor)} · ${message}`;
   if (output.textContent !== text) output.textContent = text;
   output.className = selected && result.error ? "bad" : "";
-  confirm.disabled = !selected || !!result.error;
+  confirm.disabled = pending > 0 || !selected || !!result.error;
 }
-const room = connect<Structure, Edit>(
+const room = connect<Yard, Request>(
   frame => {
+    if (snapshot && snapshot.state.match !== frame.state.match) {
+      selected = false;
+      pending = 0;
+    }
+    if ((frame.ack ?? 0) >= pending) pending = 0;
     snapshot = frame;
     render();
   },
@@ -109,6 +115,11 @@ const room = connect<Structure, Edit>(
   },
 );
 confirm.onclick = () => {
-  if (room.send(command(anchor))) selected = false;
+  if (!snapshot || pending || !selected) return;
+  const sequence = room.send({ match: snapshot.state.match, edit: command(anchor) });
+  if (sequence) {
+    pending = sequence;
+    selected = false;
+  }
   render();
 };

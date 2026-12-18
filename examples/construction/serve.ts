@@ -1,9 +1,9 @@
 import { createHost } from "../../src/server/host.ts";
 import { runHost } from "../host.ts";
-import { game } from "./game.ts";
+import { hostedYard } from "./game.ts";
 
 export function createConstructionHost() {
-  return createHost(game, {
+  return createHost(hostedYard(), {
     "/": ["text/html", "examples/construction/index.html"],
     "/client.js": ["text/javascript", "dist/examples/construction/client.js"],
     "/game.js": ["text/javascript", "dist/examples/construction/game.js"],
