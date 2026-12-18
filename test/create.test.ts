@@ -460,3 +460,24 @@ test("create refuses to link a starter to an SDK in the npx cache", t => {
   assert.match(result.reason, /npx/);
   assert(!existsSync(target));
 });
+
+test("the solo picker accepts a menu number and rejects invalid combinations before creation", t => {
+  const cwd = join(workspace(t), "picked");
+  for (const args of [
+    ["--template", "../starter"],
+    ["--template", "rpg", "--layout", "responsive"],
+    ["--template", "rpg", "--template", "shooter"],
+  ]) {
+    command(["create", cwd, ...args], 2);
+    assert(!existsSync(cwd));
+  }
+  const child = spawnSync(
+    process.execPath,
+    ["dist/src/cli/bin.js", "create", cwd, "--template", "pick", "--json"],
+    { input: "2\n", encoding: "utf8", timeout: 5000 },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(JSON.parse(child.stdout).directory, realpathSync(cwd));
+  assert.match(child.stderr, /platformer.*rpg.*shooter.*survival/s);
+  assert.match(readFileSync(join(cwd, "index.html"), "utf8"), /Vault of Thorns/);
+});
