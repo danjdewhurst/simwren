@@ -1063,6 +1063,9 @@ try {
   await page.locator("#role").selectOption("dynamic");
   await page.locator("#shape").selectOption("ball");
   await page.locator("#momentum").check();
+  await page.locator("#momentum").press("Control+z");
+  assert(await page.locator("#momentum").isChecked());
+  assert.equal(await page.locator("#group").inputValue(), "team");
   await page.locator("#mass").fill("2");
   await page.locator("#impulseX").fill("-4");
   await page.locator("#bounce").fill("0.65");
