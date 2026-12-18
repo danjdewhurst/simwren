@@ -1,6 +1,9 @@
 import type { BehaviourTree, Cell } from "../../src/level3d.ts";
 import type { State } from "./game.ts";
 
+// Symmetric diagonal movement can differ by a few floating-point steps.
+const tolerance = 1e-10;
+
 type Branch = BehaviourTree["branches"][number];
 type Contact = Cell & { age: number };
 export type Decision = {
@@ -57,11 +60,11 @@ export function decide(
     const old = decision.memory[i],
       before = previous[i];
     const d = distance(p);
-    const sight = !!state.joined[i] && tree.sight > 0 && d <= tree.sight && visible(p);
+    const sight = !!state.joined[i] && tree.sight > 0 && d <= tree.sight + tolerance && visible(p);
     const hearing =
       !!state.joined[i] &&
       tree.hearing > 0 &&
-      d <= tree.hearing &&
+      d <= tree.hearing + tolerance &&
       !!before &&
       (before.x !== p.x || before.z !== p.z);
     decision.memory[i] =
@@ -89,7 +92,7 @@ export function decide(
       const attitude = score < 0 ? "hostile" : score > 0 ? "friendly" : "neutral";
       if (branch.attitude !== "any" && branch.attitude !== attitude) continue;
       const d = distance(contact);
-      if (d < best) {
+      if (d < best - tolerance) {
         best = d;
         decision.target = i;
       }

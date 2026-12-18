@@ -123,7 +123,7 @@ async function start() {
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
-  type Entry = { workspace: Workspace; source: string; edited: boolean; appearanceOnly?: boolean };
+  type Entry = { workspace: Workspace; source: string; edited: boolean; preserveInspector?: boolean };
   const undo: Entry[] = [],
     redo: Entry[] = [];
   let stop: (() => void) | undefined;
@@ -456,7 +456,7 @@ async function start() {
       else delete next.appearance;
       commit(next, "Scene appearance updated");
       const entry = undo.at(-1);
-      if (entry) entry.appearanceOnly = true;
+      if (entry) entry.preserveInspector = true;
       refreshAppearance();
     } catch (error) {
       showAppearance(level.appearance, level.environment);
@@ -506,11 +506,21 @@ async function start() {
     if (!npc) return [];
     el("npcTitle").textContent = "NPC · X " + npc.x + " Z " + npc.z;
     select("behaviour").value = npc.behaviour;
-    showTree(el("tree"), npc.behaviour === "tree" ? npc.tree : undefined, tree =>
-      editNpc((_, n) => {
-        n.tree = tree;
-      }),
-    );
+    showTree(el("tree"), npc.behaviour === "tree" ? npc.tree : undefined, tree => {
+      if (!level.npc) return false;
+      try {
+        commit({ ...level, npc: { ...level.npc, tree } }, "NPC updated");
+      } catch (error) {
+        fail(error);
+        return false;
+      }
+      const entry = undo.at(-1);
+      if (entry) entry.preserveInspector = true;
+      cancelRoutes();
+      el<HTMLButtonElement>("undo").disabled = false;
+      el<HTMLButtonElement>("redo").disabled = true;
+      return true;
+    });
     el("patrol").hidden = npc.behaviour !== "patrol" && npc.behaviour !== "tree";
     if (el("patrol").hidden) return [];
     const segments = navigation(compileLevel(level), level.objects, npc).preview();
@@ -736,7 +746,7 @@ async function start() {
   function restoreHistory(entry: Entry) {
     const crossProject = source !== entry.source;
     if (crossProject) switchSource(entry.source);
-    if (entry.appearanceOnly && !crossProject && workspace.active === entry.workspace.active) {
+    if (entry.preserveInspector && !crossProject && workspace.active === entry.workspace.active) {
       activate(entry.workspace);
       refreshAppearance();
     } else restore(entry.workspace);
@@ -746,7 +756,7 @@ async function start() {
   el("undo").onclick = () => {
     const prev = undo.pop();
     if (prev) {
-      redo.push({ workspace, source, edited, appearanceOnly: prev.appearanceOnly });
+      redo.push({ workspace, source, edited, preserveInspector: prev.preserveInspector });
       restoreHistory(prev);
       notice("Undone");
     }
@@ -754,7 +764,7 @@ async function start() {
   el("redo").onclick = () => {
     const next = redo.pop();
     if (next) {
-      undo.push({ workspace, source, edited, appearanceOnly: next.appearanceOnly });
+      undo.push({ workspace, source, edited, preserveInspector: next.preserveInspector });
       restoreHistory(next);
       notice("Redone");
     }

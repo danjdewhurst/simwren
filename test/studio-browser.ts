@@ -387,14 +387,50 @@ try {
     await editor.locator("#behaviour").selectOption("chase");
     assert.equal((await exportLevel(editor)).level.npc?.behaviour, "chase");
     await editor.locator("#behaviour").selectOption("tree");
+    await editor.locator("#logic button").first().click();
+    await editor.fill("#group", "draft");
+    const sight = editor.locator("#tree").getByLabel(/Sight ·/);
+    await sight.fill("20");
+    await sight.press("Tab");
+    await editor.click("#undo");
+    assert.equal(await sight.inputValue(), "8");
+    assert.equal(await editor.inputValue("#group"), "draft");
+    await editor.click("#redo");
+    assert.equal(await sight.inputValue(), "20");
     await editor
       .locator("#tree")
       .getByLabel(/Player 1/)
       .selectOption("blue");
+    assert.equal(await editor.inputValue("#group"), "draft");
+    await editor.locator("#tree").getByLabel("Score change").last().fill("3");
     await editor.locator("#tree").getByText("＋ Branch").click();
     const tree = (await exportLevel(editor)).level.npc?.tree;
     assert.equal(tree?.factions[0], "blue");
     assert.equal(tree?.branches.length, 4);
+    assert.equal(tree?.branches[2]?.change, 3);
+    assert.equal(
+      await editor.evaluate(async () => {
+        const path = "/behaviour-panel.js";
+        const { defaultTree, showTree }: typeof import("../examples/studio/behaviour-panel.ts") =
+          await import(path);
+        const panel = document.createElement("div");
+        let saved = defaultTree();
+        showTree(panel, saved, next => {
+          if (next.branches.length > 3) return false;
+          saved = next;
+          return true;
+        });
+        function click(text: string) {
+          Array.from(panel.querySelectorAll("button"))
+            .find(b => b.textContent === text)
+            ?.click();
+        }
+        click("＋ Branch");
+        click("Delete");
+        return saved.branches.length;
+      }),
+      2,
+    );
     await editor.click("#test");
     await editor
       .locator("#score")
