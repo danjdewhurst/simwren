@@ -92,6 +92,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
+| `simwren/host` | Allocate and drain [private match servers](host.md) with a fixed capacity. |
 | `simwren/inventory` | Manage [private bags, equipment and recipes](#inventory) with shared resources. |
 | `simwren/vehicles` | Simulate [cars, boats and aircraft](vehicles.md) with host seat and exit checks. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |

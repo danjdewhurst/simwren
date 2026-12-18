@@ -335,3 +335,14 @@ const car = createVehicle(
 );
 const parked = car.initial({ x: 0, y: 0.75, z: 0 });
 assert.deepEqual(car.step(parked, [parked], [{ type: "seat", seat: 0 }]).seats, [0, null]);
+
+const { createMatchHost } = await import("simwren/host");
+const pool = createMatchHost({
+  capacity: 1,
+  timeoutMs: 1000,
+  launch: () => {
+    throw new Error("offline");
+  },
+});
+await pool.drain();
+await assert.rejects(pool.allocate("match"), { code: "draining" });
