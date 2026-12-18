@@ -1,0 +1,90 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { chromium, type Page } from "playwright-core";
+import { createStudioHost } from "../examples/studio/serve.ts";
+import { readProject } from "../src/project3d.ts";
+
+const members = ["Ada", "Bo", "Cy"].map((name, i) => ({
+  name,
+  role: i === 2 ? "viewer" : "editor",
+  token: name.repeat(16),
+}));
+const { server, sockets } = createStudioHost(undefined, members);
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH,
+  args: ["--enable-unsafe-swiftshader"],
+});
+try {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const port = address.port;
+  const errors: string[] = [];
+  async function open(index: number) {
+    const page = await browser.newPage({ viewport: { width: 1340, height: 870 } });
+    page.setDefaultTimeout(60000);
+    page.on("pageerror", e => errors.push(e.message));
+    await page.goto("http://127.0.0.1:" + port + "/#share=" + members[index]?.token);
+    await page.locator("#notice").filter({ hasText: "Ready" }).waitFor();
+    return page;
+  }
+  const a = await open(0),
+    b = await open(1),
+    v = await open(2);
+  const status = (p: Page, text: string) => p.locator("#sync").filter({ hasText: text }).waitFor();
+  const pick = async (p: Page, tool: string) => {
+    await p.locator('[data-tool="' + tool + '"]').click();
+    await p.locator("canvas").click();
+  };
+  await pick(b, "select");
+  await a
+    .locator("#authors")
+    .filter({ hasText: /Bo · editor Sunrise Grove · X 10 Z 8.*Cy · viewer/ })
+    .waitFor();
+  if (process.env.STUDIO_SCREENSHOT) await a.screenshot({ path: process.env.STUDIO_SCREENSHOT });
+  await pick(a, "asset:crate");
+  await Promise.all([a, b, v].map(p => status(p, "Last edit by Ada")));
+  await b.context().setOffline(true);
+  await status(b, "Offline");
+  await pick(b, "select");
+  await b.locator("#rotate").click();
+  await pick(a, "erase");
+  await status(a, "Last edit by Ada");
+  await status(v, "Last edit by Ada");
+  await b.context().setOffline(false);
+  await status(b, "Conflict with Ada");
+  await b.locator("#latest").click();
+  assert(await v.locator("#name").evaluate(el => (el as HTMLInputElement).readOnly));
+  await pick(v, "asset:pine");
+  await v.locator("#notice").filter({ hasText: "Viewer access only" }).waitFor();
+  async function save(p: Page) {
+    const file = p.waitForEvent("download");
+    await p.locator("#saveProject").click();
+    return readProject(await readFile(await (await file).path(), "utf8"));
+  }
+  const expected = await save(a);
+  assert(!expected.levels[0]?.objects.some(o => o.x === 10 && o.z === 8));
+  assert.deepEqual(await save(b), expected);
+  assert.deepEqual(await save(v), expected);
+  await b.context().setOffline(true);
+  await status(b, "Offline");
+  await b.locator("#name").fill("New Grove");
+  await b.locator("#name").blur();
+  await b.context().setOffline(false);
+  await Promise.all([a, b, v].map(p => status(p, "Last edit by Bo")));
+  assert.equal((await save(a)).levels[0]?.name, "New Grove");
+  await a.locator("#undo").click();
+  await Promise.all([a, b, v].map(p => status(p, "Last edit by Ada")));
+  const restored = await save(v);
+  assert.equal(restored.levels[0]?.name, "New Grove");
+  assert(restored.levels[0]?.objects.some(o => o.x === 10 && o.z === 8));
+  assert.deepEqual(await save(a), restored);
+  assert.deepEqual(await save(b), restored);
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  sockets.close();
+  server.close();
+}

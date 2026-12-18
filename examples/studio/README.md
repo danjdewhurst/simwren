@@ -14,6 +14,35 @@ Select **Model usage** in the Inspector to count distinct models and placements 
 
 Choose **Export game** to try your edits with two players. **Export level** saves only the active map. The [test report](https://github.com/danjdewhurst/lantern-crossing/blob/main/TEST.md) explains how to verify the private Docker host, recover a seat and replay the solution.
 
+## Share an editing session
+
+Use one local Studio host and one private invitation per author. For remote colleagues, use a trusted SSH tunnel that preserves the host port. Keep the development server private. The original project and static files are accessible to anyone with access to the port. Only the collaboration endpoint checks membership.
+
+Create a private JSON file outside the repository. For example, this command creates two editors and a viewer with separate random tokens. Change the names before use.
+
+```sh
+node --input-type=module <<'JS'
+import { randomBytes } from "node:crypto";
+import { writeFileSync } from "node:fs";
+const members = ["Ada", "Bo", "Cy"].map((name, i) => ({
+  name, role: i === 2 ? "viewer" : "editor", token: randomBytes(32).toString("hex")
+}));
+writeFileSync(process.env.HOME + "/studio-members.json", JSON.stringify(members, null, 2),
+  { flag: "wx", mode: 0o600 });
+JS
+SIMWREN_STUDIO_MEMBERS="$HOME/studio-members.json" npm run start:studio
+```
+
+Append `-- project.json` to start from a saved project. The host supports 1–16 members. Give each person only their own token via a private channel. Append `#share=TOKEN` to the Studio address before opening it. Anyone with this fragment can act as that author. Keep the address out of screenshots, logs and shared browser history. To revoke access, save the project, update the file and restart the host. Without the fragment Studio opens the original local workspace.
+
+The green strip shows each person's role, level and selected grid cell. It identifies the last author to change the project and any selected placement changed during this session. Selections are advisory. Viewers can inspect and export. Only editors can commit changes. Clients poll every 600 ms when idle. Presence expires after eight seconds without contact. Finish text edits, close dialogs and exit playtest to see deferred changes. Hosted multiplayer uses the original launch project.
+
+Each edit submits a complete project against its observed revision. A stale revision, even on another level, requires an explicit choice. **Save project** first to keep your local copy. **Use shared version** drops pending edits. **Replace shared version** asks for confirmation before replacing the entire project. A further concurrent change requires another decision. To combine edits manually, take the shared version and reapply changes from your saved copy.
+
+The tab retries up to 30 queued edits after a disconnect. Keep it open until the strip confirms the edit. Shared sessions bypass local draft recovery. The host keeps the latest 30 undo entries per author in memory. Undo and redo preserve changes to other placements and unrelated level fields. Overlapping changes, structural edits or invalid results can block history. No change is applied in that case. Save before shutdown. Restarting loses session history and unsaved work.
+
+After a build, run `node --test test/studio-shared.test.ts` and `CHROME_PATH=/path/to/chrome node test/studio-shared-browser.ts`. The browser test uses three isolated contexts, a disconnected rotation, a concurrent deletion, recovery, per-author undo and validated downloads.
+
 ## Manage a project
 
 Choose **Generate** to [build a seeded layout](../../docs/layout.md) from the project models. **Add level** opens the result in a new tab. Use **Playtest** to explore it or **Undo** to remove it.

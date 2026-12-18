@@ -1,3 +1,4 @@
+import { sharedHost, roster } from "./shared-host.ts";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
@@ -10,7 +11,7 @@ import { readExport } from "./read.ts";
 import { runtime } from "./runtime.ts";
 import { sample } from "./sample.ts";
 
-export function createStudioHost(input: unknown = sample) {
+export function createStudioHost(input: unknown = sample, members?: unknown) {
   const project = parseProject(input);
   const level = projectLevel(project);
   const three = import.meta.resolve("three");
@@ -26,6 +27,7 @@ export function createStudioHost(input: unknown = sample) {
     "model-usage",
     "timeline",
     "client",
+    "shared",
     "asset-review",
     "pottery",
     "panels",
@@ -87,8 +89,10 @@ export function createStudioHost(input: unknown = sample) {
         ),
       ),
     ];
+  const authors = members === undefined ? undefined : roster(members);
   const host = createHost(game, files);
   if (level.quest || level.environment || game.initial().world.checkpoint) retainMatch(host.server);
+  if (authors) return { ...host, server: sharedHost(host.server, project, authors) };
   requireLocalHost(host.server);
   return host;
 }
@@ -97,7 +101,11 @@ runHost(
   import.meta,
   () => {
     const path = process.argv[2];
-    return createStudioHost(path === undefined ? sample : readExport(path));
+    const config = process.env.SIMWREN_STUDIO_MEMBERS;
+    return createStudioHost(
+      path === undefined ? sample : readExport(path),
+      config ? JSON.parse(readFileSync(config, "utf8")) : undefined,
+    );
   },
   "Studio",
   3184,
