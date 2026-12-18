@@ -160,7 +160,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         // Height is linear between grid lines and triangle diagonals (x + z is integral).
         const tooHigh = (distance: number) =>
           heightAt(world, from.x + (axis === "x" ? distance : 0), from.z + (axis === "z" ? distance : 0)) >
-          body.y + 0.32;
+          body.y + 0.32 + 1e-9;
         if (tooHigh(delta)) return true;
         for (const start of [from[axis], from.x + from.z]) {
           const stop = start + delta;
