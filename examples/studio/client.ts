@@ -992,7 +992,9 @@ async function start() {
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
-      (!(e.target instanceof HTMLInputElement) || e.target.type === "checkbox")
+      (!(e.target instanceof HTMLInputElement) ||
+        e.target === input("reduced") ||
+        e.target === input("calendar"))
     ) {
       e.preventDefault();
       el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();
