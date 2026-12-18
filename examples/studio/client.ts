@@ -1170,7 +1170,7 @@ async function start() {
     }
     function drawFrame(state: State, slot?: number) {
       if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
-      checkpoint(!!state.quest || !!state.checkpoint || !!state.environment);
+      checkpoint(!!map.quest || !!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
       drawUI(current, map.panels, state);
       const d = state.npc?.decision;

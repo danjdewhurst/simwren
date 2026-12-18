@@ -20,6 +20,7 @@ test("quest editor rejects unreachable paths, missing references and duplicate c
     [{ when: "typo" }, /Unknown rules variable/],
     [{ id: "ridge" }, /Duplicate quest branch/],
     [{ from: "trail", choice: "Plant on the ridge" }, /Duplicate choice/],
+    [{ from: "trail", choice: "Plant  on the ridge" }, /Duplicate choice/],
     [{ owner: 0 }, /Expected rules fields/],
   ] as const) {
     const quest = structuredClone(crossroads);
