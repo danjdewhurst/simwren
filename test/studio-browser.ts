@@ -544,7 +544,8 @@ try {
   const linked = createStudioHost({
     ...sample,
     name: "Landing",
-    objects: [],
+    assets: loss.assets,
+    objects: [{ asset: "bird", x: 3, z: 3 }],
     heights: puzzle.heights,
     spawns: [
       { x: 10, z: 12 },
@@ -592,13 +593,45 @@ try {
     await editor.setViewportSize({ width: 1100, height: 800 });
     await editor.fill("#name", "Landing copy");
     await editor.locator("#name").blur();
+    // Only the destination uses the model. A shared model would stay in the viewport cache.
+    const localProject = editor.waitForEvent("download");
+    await editor.click("#saveProject");
+    const course = JSON.parse(await readFile(await (await localProject).path(), "utf8"));
+    course.levels.find((l: { id: string }) => l.id === course.start).objects = [];
+    await editor.locator("#json").setInputFiles({
+      name: "gates.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(course)),
+    });
+    await editor.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
     const archive = editor.waitForEvent("download");
     await editor.click("#exportGame");
     await withGame(await (await archive).path(), async url => {
       const player = await browser.newPage();
       player.on("pageerror", error => errors.push(error.message));
+      await player.addInitScript(() => {
+        let decoding = false;
+        let decodes = 0;
+        window.createImageBitmap = new Proxy(window.createImageBitmap, {
+          async apply(target, receiver, args) {
+            decoding = true;
+            await new Promise(resolve => setTimeout(resolve, 250));
+            const result = await Reflect.apply(target, receiver, args);
+            decoding = false;
+            document.body.dataset.decodes = String(++decodes);
+            return result;
+          },
+        });
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (decoding) document.body.dataset.early = "yes";
+          return send.call(this, data);
+        };
+      });
       await player.goto(url);
       await cross(player);
+      assert(Number(await player.locator("body").getAttribute("data-decodes")) >= 1);
+      assert.equal(await player.locator("body").getAttribute("data-early"), null);
       await player.close();
     });
     await editor.close();
