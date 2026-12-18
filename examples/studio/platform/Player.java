@@ -36,6 +36,7 @@ public final class Player extends Activity {
             // Load the whole paired client from the host so its level and rules always match.
             @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 if (request.getUrl().toString().startsWith(DESKTOP)) return null;
+                if (!request.isForMainFrame() && "data".equals(request.getUrl().getScheme())) return null;
                 String path = request.getUrl().getPath();
                 if (path != null && path.matches("/[a-zA-Z0-9_./-]*") && !path.contains("..")
                         && request.getUrl().toString().startsWith(LOCAL)) {

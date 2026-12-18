@@ -53,7 +53,8 @@ async function browserCheck(base: string, container: string) {
     const ready = async () => {
       await a.locator("#score").filter({ hasText: "P1" }).waitFor();
       await b.locator("#score").filter({ hasText: "P2" }).waitFor();
-      for (const page of [a, b]) await page.locator("dialog").waitFor({ state: "hidden" });
+      for (const page of [a, b])
+        await page.locator('dialog[aria-labelledby="title"]').waitFor({ state: "hidden" });
     };
     let loads = 0;
     await a.evaluate(() => {

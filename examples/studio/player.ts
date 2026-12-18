@@ -143,7 +143,6 @@ if (status && canvas && title) {
       },
       profile?.traffic,
     );
-    if (!("leave" in room)) window.addEventListener("offline", () => room.close?.());
   } catch {
     status.textContent = "Cannot load game. Check WebGL 2 and reload.";
   }
