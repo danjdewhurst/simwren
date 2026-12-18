@@ -25,6 +25,7 @@ import type { Admission } from "../src/room.ts";
 import { WebSocket } from "ws";
 import { defineProject } from "../src/project.ts";
 import { createRoomHost } from "../src/server/host.ts";
+import { upgradeSave } from "../src/server/index.ts";
 import { storage } from "../src/server/rooms.ts";
 import {
   createLocalSaveStore,
@@ -157,7 +158,8 @@ test("the save format records the game, owner and progress and rejects other dat
   rejects("[]", "corrupt");
   rejects("null", "corrupt");
   rejects(edit({ format: "other" }), "corrupt");
-  rejects(edit({ version: 2 }), "unsupported");
+  rejects(edit({ version: 2 }), "corrupt");
+  rejects(edit({ version: 3 }), "unsupported");
   rejects(edit({ version: "1" }), "unsupported");
   rejects(edit({ extra: true }), "corrupt");
   rejects(text, "unsupported", id, "other-game");
@@ -168,6 +170,78 @@ test("the save format records the game, owner and progress and rejects other dat
   assert.throws(() => encodeSave("tally", id, { points: Number.NaN }));
   assert.throws(() => encodeSave("tally", id, { blob: "x".repeat(1024 * 1024) }), { code: "size" });
   assert.throws(() => encodeSave("tally", "../escape", { points: 1 }), RangeError);
+});
+
+const fixtureId = profileId("A".repeat(43));
+const v1 = readFileSync(new URL("./fixtures/save-v1.json", import.meta.url), "utf8");
+const v2 = readFileSync(new URL("./fixtures/save-v2.json", import.meta.url), "utf8");
+
+test("an interrupted upgrade preserves v1 and a retry upgrades once", bounded, async t => {
+  const path = directory(t);
+  const store = createLocalSaveStore(path);
+  t.after(() => store.close());
+  const saves = tallySaves(store);
+  await store.write("tally", fixtureId, v1);
+  try {
+    t.mock.method(fs, "rename", () => {
+      throw new Error("Interrupted before replacement");
+    });
+    syncBuiltinESMExports();
+    await assert.rejects(upgradeSave(saves, fixtureId, 2), /Interrupted/);
+    assert.equal(await store.read("tally", fixtureId), v1);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+  }
+  assert.equal(await upgradeSave(saves, fixtureId, 2), "upgraded");
+  assert.deepEqual(JSON.parse((await store.read("tally", fixtureId)) ?? ""), JSON.parse(v2));
+  const write = t.mock.method(store, "write");
+  assert.equal(await upgradeSave(saves, fixtureId, 2), "unchanged");
+  // @ts-expect-error JavaScript callers can request a downgrade.
+  await assert.rejects(upgradeSave(saves, fixtureId, 1), { code: "unsupported" });
+  assert.equal(write.mock.callCount(), 0);
+  await store.close();
+
+  const host = await hostProcess(t, path);
+  const { a, b } = await pair(host.url, "A".repeat(43));
+  assert.deepEqual(a.frame.state.points, [3, 0]);
+  await score(a, 4);
+  await score(b, 1);
+  await host.stop();
+  const saved = readFileSync(join(path, "tally", fixtureId + ".json"), "utf8");
+  assert.equal(JSON.parse(saved).version, 2);
+  assert.deepEqual(decodeSave(saved, "tally", fixtureId, accepts), { points: 4 });
+  assert(b.seat.profile);
+  assert.equal(
+    JSON.parse(readFileSync(join(path, "tally", profileId(b.seat.profile) + ".json"), "utf8")).version,
+    1,
+  );
+});
+
+test("upgrade refuses invalid sources and oversized results before any write", async () => {
+  const old = JSON.parse(v1);
+  const current = JSON.parse(v2);
+  const large = JSON.stringify({ ...old, progress: "x".repeat(1024 * 1024 - 180) });
+  assert(Buffer.byteLength(large) <= 1024 * 1024);
+  for (const [source, code] of [
+    [undefined, "corrupt"],
+    ["{", "corrupt"],
+    [JSON.stringify({ ...old, gameId: "other" }), "unsupported"],
+    [JSON.stringify({ ...old, profile: "b".repeat(64) }), "owner"],
+    [JSON.stringify({ ...old, version: 3 }), "unsupported"],
+    [JSON.stringify({ ...old, progress: { points: -1 } }), "progress"],
+    [JSON.stringify({ ...current, progress: { points: 5 } }), "corrupt"],
+    [JSON.stringify({ ...current, extra: true }), "corrupt"],
+    [large, "size"],
+  ] as const) {
+    const store: SaveStore = { read: async () => source, write: async () => assert.fail("unexpected write") };
+    const options = {
+      store,
+      gameId: "tally",
+      accepts: (value: unknown): value is unknown => accepts(value) || typeof value === "string",
+    };
+    await assert.rejects(upgradeSave(options, fixtureId, 2), { name: "SaveError", code });
+  }
 });
 
 test("the local store writes private files atomically and keeps the last valid save", async t => {
@@ -681,7 +755,7 @@ test("rejected saves stay untouched and other profiles cannot load them", bounde
   // Copy the owner's file under another profile ID. The recorded owner must match.
   copyFileSync(join(folder, profileId(owner) + ".json"), join(folder, profileId(thief) + ".json"));
   writeFileSync(join(folder, profileId(broken) + ".json"), "{not json", { mode: 0o600 });
-  const futureText = JSON.stringify({ ...JSON.parse(ownerText), version: 2, profile: profileId(future) });
+  const futureText = JSON.stringify({ ...JSON.parse(ownerText), version: 3, profile: profileId(future) });
   writeFileSync(join(folder, profileId(future) + ".json"), futureText, { mode: 0o600 });
 
   const errors: string[] = [];

@@ -7,11 +7,11 @@ import { admitSocket } from "../server.ts";
 import { createMatch, type RoomCapture } from "./match.ts";
 import {
   createProfileKey,
-  decodeSave,
   encodeSave,
   isProfileKey,
   isSaveGameId,
   profileId,
+  readSave,
   SaveError,
   type SaveOptions,
 } from "./saves.ts";
@@ -79,6 +79,7 @@ interface SeatProfile<Progress> {
   issued?: string;
   /** Validated progress to apply when the seat joins. */
   saved?: { progress: Progress };
+  version?: 1 | 2;
   /** False after a rejected save, so the host never replaces that file. */
   writable: boolean;
   /** The encoded progress after the latest observed step. */
@@ -327,8 +328,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         if (text === undefined) profile = { id, writable: true, generation };
         else {
           if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
-          const progress = decodeSave(text, saves.gameId, id, saves.accepts);
-          profile = { id, saved: { progress }, writable: true, generation };
+          const { progress, version } = readSave(text, saves.gameId, id, saves.accepts);
+          profile = { id, version, saved: { progress }, writable: true, generation };
         }
       } catch (error) {
         if (!(error instanceof SaveError)) throw error;
@@ -388,7 +389,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     function encoded(profile: SeatProfile<Progress>, state: State, slot: number) {
       if (!progress) return;
       try {
-        return encodeSave(progress.gameId, profile.id, progress.progress(state, slot));
+        return encodeSave(progress.gameId, profile.id, progress.progress(state, slot), profile.version);
       } catch (error) {
         // A faulty progress function stops saves for this seat, never the match.
         profile.writable = false;

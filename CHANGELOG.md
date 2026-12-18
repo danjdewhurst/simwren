@@ -82,6 +82,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 - Only one [local save store](docs/rooms.md) can take over a lock after a host exits, even if several stores start at once. Stop all hosts and disable automatic restarts before upgrades or rollbacks. All contenders must use the new protocol ([#181](https://github.com/danjdewhurst/simwren/issues/181)).
 
+### Upgrade
+
+- **Breaking format addition.** Hosts read v1 and v2 player saves. New saves still use v1. Update all hosts and [back up each save](docs/release.md#upgrade-a-player-save) before the optional `upgradeSave` call. Older hosts reject v2 ([#214](https://github.com/danjdewhurst/simwren/issues/214)).
+
 ## [0.1.0] - 2026-12-16
 
 The first public release. Install it with `npm install simwren` or start a game with `npx simwren create my-game`. Node.js 24 and 26 are supported.

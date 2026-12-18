@@ -51,9 +51,60 @@ A trace has a format `version`, a `gameId`, a `rulesRevision`, the initial state
 - **Trace format.** Every 0.x and 1.x release reads trace format version 1. A new format comes only in a minor or major release. The changelog then says which versions read it. A reader rejects a version it does not know with `TraceValidationError`. It never guesses. A trace reader ignores top-level fields that it does not know.
 - **Rules.** `rulesRevision` is the game author's label for the rules. Simwren does not interpret it. `replay` reports the recorded and the current revision. A different revision alone is not an error. Replay compares each state and reports the first difference.
 - **Across SDK versions.** A trace from any 0.1.x release replays on every later 0.1.x release with the same game rules. A minor release can change deterministic results only with a note in **Upgrade**.
-- **Saves.** Save files use format `simwren-save` version 1. A save reader is strict: it rejects a save with any field outside the exact set. The [room guide](rooms.md#save-format-and-storage) lists the checks on load. A new save field therefore needs a new save version and a minor release.
+- **Saves.** The [room host](rooms.md#save-format-and-storage) reads strict `simwren-save` versions 1 and 2. Each new field requires a new version.
 
 Keep traces and saves private. They contain game state.
+
+### Upgrade a player save
+
+Version 2 is an opt-in **breaking format addition**. Release it in a new 0.x minor or, after 1.0, a major. A patch must not introduce it or change the default writer. Upgrade every reader before the first conversion.
+
+| Host | New profile | v1 on disk | v2 on disk | Future version |
+| --- | --- | --- | --- | --- |
+| v1 only | Writes v1 | Reads and writes v1 | Refuses | Refuses |
+| v1 and v2 | Writes v1 | Reads and writes v1 | Reads and writes v2 | Refuses |
+
+Both versions require a UTF-8 JSON object of at most 1 MiB with exactly the specified fields. Version 1 has `format` (`"simwren-save"`), numeric `version` (1), `gameId` (1–64 ASCII letters, digits, dots, underscores or hyphens, first character alphanumeric), `profile` (64 lowercase hex digits) and `progress` (game-approved JSON). Version 2 changes `version` to 2 and adds `sha256`, the lowercase hex SHA-256 digest of the UTF-8 bytes of `JSON.stringify([gameId, profile, progress])` after parsing. Preserve object key order in progress. The checksum detects accidental changes. Anyone who can rewrite the file can recompute it.
+
+Call `await upgradeSave({ store, gameId, accepts }, profile, 2)` from `simwren/server` with exclusive store access and the public profile ID from the filename. The caller closes the store. The SDK checks the source and encoded result against the expected game, profile, format, size and pure game predicate before one atomic write. It returns `"upgraded"` or, for valid v2, `"unchanged"` without a write. Missing or invalid saves and unsupported targets (including downgrades) reject with `SaveError`. Invalid ID arguments throw `RangeError`. Storage failures propagate. Custom stores must guarantee atomic replacement. The SDK preserves progress. For game schema changes, accept old progress in `accepts` and convert it in `restore` separately.
+
+Disable automatic restarts and stop every host that uses the directory. Keep a private backup outside the save root. Try this example from a built checkout in one shell. For a real game use its store, ID, profile and predicate in place of Tally's.
+
+```sh
+set -eu
+umask 077
+work=$(mktemp -d)
+mkdir -p "$work/saves/tally"
+id=$(node -p 'require("./test/fixtures/save-v1.json").profile')
+file="$work/saves/tally/$id.json"
+cp test/fixtures/save-v1.json "$file"
+cp -p "$file" "$work/original.json"
+cmp "$file" "$work/original.json"
+
+node --input-type=module - "$work/saves" "$id" <<'JS'
+import { createLocalSaveStore, upgradeSave } from "simwren/server"
+import { tallySaves } from "./test/save-game.ts"
+const store = createLocalSaveStore(process.argv[2])
+try {
+  const saves = tallySaves(store)
+  console.log(await upgradeSave(saves, process.argv[3], 2)) // upgraded
+  console.log(await upgradeSave(saves, process.argv[3], 2)) // unchanged
+} finally {
+  await store.close()
+}
+JS
+```
+
+After interruption the local store retains the last complete file and ignores temporary files. Retry the Node command to validate or finish the upgrade. If validation fails, inspect the cause before restart. To restore v1 for rollback, keep hosts stopped and use the verified backup. This discards later progress, so retain the current file too.
+
+```sh
+cp -p "$file" "$work/before-recovery.json"
+tmp=$(mktemp "$file.XXXXXX")
+cp "$work/original.json" "$tmp"
+cmp "$work/original.json" "$tmp"
+mv "$tmp" "$file"
+cmp "$work/original.json" "$file"
+```
 
 ## Release notes
 
@@ -275,7 +326,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/project3d` | experimental | Project, parseProject, projectLevel, readProject |
 | `simwren/rooms` | stable | Admission, RoomClose, RoomEvents, RoomSnapshot, Seat, connectRoom |
 | `simwren/rpg` | experimental | Character, RpgInput, RpgRules, createRpg |
-| `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createRoomHost, openWorld, roomClientFiles |
+| `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, SaveError, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createRoomHost, openWorld, roomClientFiles, upgradeSave |
 | `simwren/spatial3d` | experimental | spatialMix |
 | `simwren/spectators` | experimental | SpectatorOptions, attachSpectators |
 | `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, validateTrace |

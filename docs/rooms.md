@@ -157,13 +157,13 @@ A profile can hold one seat on a host at a time. While that seat has a live conn
 
 #### Save format and storage
 
-Each save is UTF-8 JSON of at most 1 MiB.
+Each save is UTF-8 JSON of at most 1 MiB. New profiles use v1. The host preserves the loaded version on each write. Only an explicit upgrade changes v1 to v2.
 
 ```json
 {"format":"simwren-save","version":1,"gameId":"my-game","profile":"<64 hex characters>","progress":{"wins":3}}
 ```
 
-The host restores a save only if every check passes: valid UTF-8 JSON, exactly these fields, version 1, the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration.
+The host restores a save only if every check passes: valid UTF-8 JSON, the exact v1 fields above or the [v2 fields and valid checksum](release.md#upgrade-a-player-save), the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration.
 
 A storage error closes the admission with 4013, so the player can retry. So does a load that takes more than five seconds. This limit covers both the wait for earlier writes of that profile and the read. A link in place of a save file is a storage error, so that admission also closes with 4013 until you remove the link. The host checks invites, room capacity and paused creation before it reads a save. An invalid request never reads storage.
 

@@ -64,15 +64,6 @@ export class SaveError extends Error {
   }
 }
 
-/** Version 1 holds one player's progress for one game. `profile` is the public profile ID, never the key. */
-export interface SaveFile<Progress = unknown> {
-  readonly format: "simwren-save";
-  readonly version: 1;
-  readonly gameId: string;
-  readonly profile: string;
-  readonly progress: Progress;
-}
-
 const keyPattern = /^[A-Za-z0-9_-]{43}$/;
 const idPattern = /^[a-f0-9]{64}$/;
 
@@ -91,10 +82,23 @@ export function profileId(key: string) {
   return createHash("sha256").update(key).digest("hex");
 }
 
-export function encodeSave(gameId: string, profile: string, progress: unknown) {
+function checksum(gameId: string, profile: string, progress: unknown) {
+  return createHash("sha256")
+    .update(JSON.stringify([gameId, profile, progress]))
+    .digest("hex");
+}
+
+export function encodeSave(gameId: string, profile: string, progress: unknown, version: 1 | 2 = 1) {
   if (!idPattern.test(profile)) throw new RangeError("Use a 64-character hex profile ID.");
   validateJson(progress, "$.progress");
-  const save: SaveFile = { format: "simwren-save", version: 1, gameId, profile, progress };
+  const save = {
+    format: "simwren-save",
+    version,
+    gameId,
+    profile,
+    progress,
+    sha256: version === 2 ? checksum(gameId, profile, progress) : undefined,
+  };
   const text = JSON.stringify(save) + "\n";
   if (Buffer.byteLength(text) > maxSaveBytes) {
     throw new SaveError("size", "Saved progress exceeds 1 MiB. Store less data per player.");
@@ -103,12 +107,12 @@ export function encodeSave(gameId: string, profile: string, progress: unknown) {
 }
 
 /** Validate untrusted stored text for the expected game and owner. Throws SaveError. */
-export function decodeSave<Progress>(
+export function readSave<Progress>(
   text: string,
   gameId: string,
   profile: string,
   accepts: (value: unknown) => value is Progress,
-): Progress {
+) {
   if (Buffer.byteLength(text) > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
   let value: unknown;
   try {
@@ -121,15 +125,14 @@ export function decodeSave<Progress>(
   }
   const save = value as Record<string, unknown>;
   if (save.format !== "simwren-save") throw new SaveError("corrupt", "Save has no simwren-save format.");
-  if (save.version !== 1) {
-    throw new SaveError(
-      "unsupported",
-      `Unsupported save version ${JSON.stringify(save.version)}. Expected 1.`,
-    );
+  const version = save.version;
+  if (version !== 1 && version !== 2) {
+    throw new SaveError("unsupported", "Unsupported save version. Expected 1 or 2.");
   }
-  const keys = Object.keys(save).sort().join();
-  if (keys !== "format,gameId,profile,progress,version") {
-    throw new SaveError("corrupt", "Save version 1 has missing or extra fields.");
+  const fields = ["format", "version", "gameId", "profile", "progress"];
+  if (version === 2) fields.push("sha256");
+  if (Object.keys(save).length !== fields.length || fields.some(field => !Object.hasOwn(save, field))) {
+    throw new SaveError("corrupt", `Save version ${version} has missing or extra fields.`);
   }
   if (save.gameId !== gameId) throw new SaveError("unsupported", "Save belongs to another game.");
   if (save.profile !== profile) throw new SaveError("owner", "Save belongs to another profile.");
@@ -138,8 +141,40 @@ export function decodeSave<Progress>(
   } catch (cause) {
     throw new SaveError("progress", "Saved progress is not plain JSON data.", { cause });
   }
+  if (version === 2 && save.sha256 !== checksum(gameId, profile, save.progress)) {
+    throw new SaveError("corrupt", "Save checksum mismatch. Recover from a backup.");
+  }
   if (!accepts(save.progress)) throw new SaveError("progress", "The game rejected the saved progress.");
-  return save.progress;
+  return { version, progress: save.progress } as const;
+}
+
+export function decodeSave<Progress>(
+  text: string,
+  gameId: string,
+  profile: string,
+  accepts: (value: unknown) => value is Progress,
+): Progress {
+  return readSave(text, gameId, profile, accepts).progress;
+}
+
+/** With exclusive access to the store, upgrade one profile atomically. The caller closes the store. */
+export async function upgradeSave<Progress>(
+  { store, gameId, accepts }: Pick<SaveOptions<unknown, Progress>, "store" | "gameId" | "accepts">,
+  profile: string,
+  target: 2,
+): Promise<"upgraded" | "unchanged"> {
+  if (target !== 2) throw new SaveError("unsupported", "Only upgrades to save version 2 are supported.");
+  if (!isSaveGameId(gameId) || typeof profile !== "string" || !idPattern.test(profile)) {
+    throw new RangeError("Use a valid game ID and a 64-character lowercase hex profile ID.");
+  }
+  const source = await store.read(gameId, profile);
+  if (source === undefined) throw new SaveError("corrupt", "Save not found. Check the game and profile IDs.");
+  const save = readSave(source, gameId, profile, accepts);
+  if (save.version === target) return "unchanged";
+  const result = encodeSave(gameId, profile, save.progress, target);
+  readSave(result, gameId, profile, accepts);
+  await store.write(gameId, profile, result);
+  return "upgraded";
 }
 
 function code(error: unknown) {
