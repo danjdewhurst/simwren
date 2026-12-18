@@ -126,6 +126,14 @@ Publish from an up-to-date `main` after both CI jobs pass. Use an npm account wi
 
 Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
 
+### Standalone trial candidate
+
+Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify both Node jobs on that commit before publication.
+
+Record the current tags with `npm dist-tag ls simwren`. Confirm that `latest` is `0.1.0` and that `next` is absent. Stop and reassess if either changed. For this candidate use **`npm publish --tag next`** instead of the generic publish commands below. Check that only `next` changed and run step 5 with the exact version. Record the merged commit, registry `gitHead`, `dist.integrity` and test results in [#208](https://github.com/danjdewhurst/simwren/issues/208). The local pack hash alone cannot verify a registry release.
+
+In each trial run `npm install --save-exact simwren@0.2.0-rc.1` even after starter creation. Commit the lockfile and verify the exact version with `npm ls simwren`. Never substitute a local archive for the registry trial. To withdraw this candidate, first confirm `next` still points to it, then run `npm dist-tag rm simwren next` and check that `latest` remains unchanged. See [rollback](#roll-back-a-release) for deprecation. Existing pins still install the withdrawn version.
+
 ### 1. Prepare the version and the changelog
 
 <!-- guide: privileged -->

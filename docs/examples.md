@@ -20,7 +20,7 @@ Expect a win for player 0 after seven ticks. Open the root page on the reported 
 
 ## Use the SDK without a checkout
 
-**Package** means the exact Simwren package that contains this guide. For an unreleased guide, use the matching development archive from the author. The development build still carries the last release number. New modules such as inventory and RPG require that build. Do not assume the registry has them.
+**Package** means the exact Simwren package that contains this guide. For an unreleased guide, use the matching development archive from the author. New modules such as inventory and RPG require 0.2.0-rc.1 or a matching development archive. Do not assume the registry has them.
 
 In a fresh folder run `npm init -y`, `npm pkg set type=module` and `npm install /path/to/simwren.tgz` with your archive path. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
 

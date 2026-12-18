@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import {
+  copyFileSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -119,7 +120,9 @@ try {
 
   // 1. Choose the package source.
   let spec = `${name}@${version}`;
-  let archive: { filename: string; size: number; unpackedSize: number; entryCount: number } | undefined;
+  let archive:
+    | { filename: string; integrity: string; size: number; unpackedSize: number; entryCount: number }
+    | undefined;
   if (registryVersion === undefined) {
     await run(checkout, "npm", ["run", "--silent", "build"], "build");
     const [packed] = JSON.parse(
@@ -127,6 +130,7 @@ try {
     );
     archive = {
       filename: packed.filename,
+      integrity: packed.integrity,
       size: packed.size,
       unpackedSize: packed.unpackedSize,
       entryCount: packed.entryCount,
@@ -169,6 +173,12 @@ try {
     ].join("\n"),
   );
   assert.equal((await run(consumer, "node", ["imports.js"], "import entry points")).trim(), "imports ok");
+  if (version === "0.2.0-rc.1") {
+    for (const file of ["consumer/game.ts", "consumer/trials.mjs", "fixtures/save-v1.json"]) {
+      copyFileSync(join(checkout, "test", file), join(consumer, posix.basename(file)));
+    }
+    await run(consumer, "node", ["trials.mjs"], "vehicles, balance and save upgrade");
+  }
   const help = json(
     await run(consumer, join(consumer, "node_modules/.bin/simwren"), ["--help", "--json"], "help"),
   );
@@ -185,6 +195,8 @@ try {
   assert.equal(dependency, registryVersion === undefined ? `file:${realpathSync(installed)}` : `^${version}`);
   await run(game, "npm", ["install"], "game install");
   const linked = JSON.parse(readFileSync(join(game, "node_modules", name, "package.json"), "utf8"));
+  // Report a range that silently resolves a different build during prerelease verification.
+  if (version.includes("-")) assert.equal(linked.version, version);
   // A registry game depends on ^VERSION, so npm can install a later patch release.
   assert(
     registryVersion === undefined ? linked.version === version : satisfiesCaret(linked.version, version),
@@ -215,6 +227,7 @@ try {
         node: process.version,
         npm: npmVersion,
         archive,
+        starterVersion: linked.version,
         entryPoints: entries.length,
         ticks: playtest.ticks,
         steps,
