@@ -94,7 +94,7 @@ const games = [
     genre: "rpg",
     title: "Vault of Thorns",
     accent: "#88e3ba",
-    goal: "Defeat both guardians. Guard against heavy attacks. Your tonic restores 6 HP before the foe hits.",
+    goal: "Defeat both guardians. Guard against heavy attacks. Your tonic restores up to 6 HP before the foe hits.",
     edit: "Change the guardian HP and the attack cycle.",
   },
   {
@@ -230,7 +230,7 @@ export const createCommand: Command = {
           dev: "simwren dev",
           check: "simwren check --json",
           playtest: "simwren playtest --json",
-          export: "tsc && node export.mjs",
+          export: "node export.mjs",
         };
       }
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");

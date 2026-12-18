@@ -25,6 +25,7 @@ export const game: Game<State, Move> = {
   tickMs: 100,
   initial,
   accepts: (value): value is Move => moves.some(move => move === value),
+  legal: (s, _slot, move) => move !== "stoke" || s.wood > 0,
   step(state, [move]) {
     if (move === "reset") return initial();
     const s = { ...state };

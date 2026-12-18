@@ -29,6 +29,11 @@ play(
     }
     box(461, 89, 3, 61, "#fff5cd");
     sprite(437, 89, ["..rrrrrr", ".rrrrrrr", "rrrrrrrr", ".rrrrrrr", "..rrrrrr"], { r: "#ff5f57" });
+    ctx.save();
+    if (s.direction === -1) {
+      ctx.translate(s.x * 64 + 32, 0);
+      ctx.scale(-1, 1);
+    }
     sprite(
       s.x * 32 + 1,
       123 - (s.air ? 48 : 0),
@@ -45,6 +50,7 @@ play(
       ],
       { r: "#ff7545", w: "#fff2bf", b: "#221938" },
     );
+    ctx.restore();
     return `Tile ${s.x + 1} / 15 · Facing ${s.direction === 1 ? "right" : "left"}`;
   },
 );

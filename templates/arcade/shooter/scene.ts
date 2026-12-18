@@ -13,7 +13,7 @@ play(
     for (const lane of s.targets) {
       sprite(
         lane * 96 + 28,
-        10 + s.turn * 9,
+        10 + Math.round((s.turn * 126) / s.budget),
         [".p......p.", "..pppppp..", ".pppppppp.", "ppwwppwwpp", "pppppppppp", ".p..pp..p.", "p........p"],
         { p: "#ff7397", w: "#ffecbc" },
         4,
@@ -40,6 +40,6 @@ play(
       { w: "#befaff", p: "#f875ad", b: "#5877ef", y: "#ffde9c" },
       4,
     );
-    return `Lane ${s.lane + 1} · ${s.targets.length} drones · ${14 - s.turn} moves left`;
+    return `Lane ${s.lane + 1} · ${s.targets.length} drones · ${s.budget - s.turn} moves left`;
   },
 );

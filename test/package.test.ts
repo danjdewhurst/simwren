@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
+  linkSync,
+  renameSync,
   mkdirSync,
   readdirSync,
   symlinkSync,
@@ -286,7 +288,20 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     assert.equal(check.repeatable, true);
     assert.equal(check.report.result, "won");
     assert.deepEqual(JSON.parse(execFileSync(bin, ["playtest", "--json"], options)), check);
+    const target = join(cwd, "dist/play.html");
+    const original = join(cwd, "previous.html");
+    writeFileSync(original, "previous");
+    linkSync(original, target);
+    const html = join(cwd, "index.html");
+    writeFileSync(html, readFileSync(html, "utf8").replace("</body>", "</BODY>"));
     execFileSync(process.execPath, ["export.mjs"], options);
+    assert.equal(readFileSync(original, "utf8"), "previous");
+    if (genre === "platformer") {
+      const saved = readFileSync(target);
+      renameSync(join(cwd, "client.ts"), join(cwd, "scene.ts"));
+      assert.notEqual(spawnSync(process.execPath, ["export.mjs"], options).status, 0);
+      assert.deepEqual(readFileSync(target), saved);
+    }
     const standalone = readFileSync(join(cwd, "dist/play.html"), "utf8");
     assert.match(standalone, /data:text\/javascript;base64,/);
     assert.doesNotMatch(standalone, /\/client\.js|\/simwren-client\.js|\{\{/);

@@ -51,12 +51,12 @@ play(
         9,
       );
     for (const [x, value, max, color] of [
-      [60, s.hp, 9, "#7de1ad"],
-      [288, s.foe, s.rank === 1 ? 5 : 11, "#ff8585"],
+      [60, s.hp, s.maxHp, "#7de1ad"],
+      [288, s.foe, s.maxFoe, "#ff8585"],
     ] as const) {
       box(x, 32, 132, 10, "#12172c");
       box(x, 32, Math.round((value * 132) / max), 10, color);
     }
-    return `Lv ${s.rank} · HP ${s.hp} · Tonics ${s.tonics} · Foe ${s.foe} HP · Attack ${s.turn % 3 === 1 ? 6 : 2}`;
+    return `Lv ${s.rank} · HP ${s.hp} · Tonics ${s.tonics} · Foe ${s.foe} HP · Attack ${s.attack}`;
   },
 );

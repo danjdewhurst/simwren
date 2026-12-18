@@ -46,8 +46,11 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
       if (status.textContent !== message) status.textContent = message;
       for (const button of controls.querySelectorAll("button")) button.disabled = state.result !== "play";
     },
-    () => {
-      status.textContent = "Disconnected. Reload to play.";
+    reason => {
+      status.textContent =
+        reason === "full"
+          ? "Solo seat in use. Close the other tab, then reload."
+          : "Disconnected. Reload to play.";
       for (const button of document.querySelectorAll("button")) button.disabled = true;
     },
   );
