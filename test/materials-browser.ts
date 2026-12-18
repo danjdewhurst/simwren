@@ -20,7 +20,8 @@ try {
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address === "object");
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
   page.setDefaultTimeout(60000);
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
@@ -37,11 +38,23 @@ try {
   assert.match(await page.innerText("#status"), /Surface.normal/);
   assert(await page.isDisabled("#save"));
   assert.deepEqual(await canvas.screenshot(), before);
+  await page.selectOption("#library", "Ripple water");
+  await page.click("#undo");
+  assert(await page.isDisabled("#save"));
+  assert.deepEqual(await canvas.screenshot(), before);
   await page.click("#undo");
   await page.selectOption("#texture", "checker");
   assert(!(await canvas.screenshot()).equals(before));
+  const stale = await page.context().newPage();
+  await stale.goto(page.url());
+  await stale.locator("canvas").waitFor();
   await page.fill("#name", "Test gloss");
   await page.click("#save");
+  await page.getByText("Saved Test gloss").waitFor();
+  await stale.fill("#name", "Second");
+  await stale.click("#save");
+  await stale.getByText(/Library changed/).waitFor();
+  await stale.close();
   const saved = await canvas.screenshot();
   await page.selectOption("#to-roughness", "metalness");
   assert(!(await canvas.screenshot()).equals(saved));
@@ -62,6 +75,10 @@ try {
   assert(!(await canvas.screenshot()).equals(water));
   await page.click("#pause");
   await page.setInputFiles("#file", path);
+  await page.waitForFunction(
+    () => document.querySelector<HTMLSelectElement>("#texture")?.value === "checker",
+  );
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
   await page.selectOption("#mesh", "Sphere");
   assert.deepEqual(await canvas.screenshot(), saved);
   await page.selectOption("#renderer", "WebGPU");
@@ -98,6 +115,40 @@ try {
   await canvas.waitFor();
   await page.selectOption("#renderer", "WebGPU");
   await page.locator("#backend").filter({ hasText: "WebGL 2 fallback" }).waitFor();
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = async function () {
+      const text = await read.call(this);
+      document.body.dataset.wait = "true";
+      await new Promise<void>(resolve => window.addEventListener("release", () => resolve(), { once: true }));
+      return text;
+    };
+  });
+  await page.setInputFiles("#file", path);
+  await page.waitForFunction(() => document.body.dataset.wait === "true");
+  await page.selectOption("#library", "Ripple water");
+  await page.evaluate(() => window.dispatchEvent(new Event("release")));
+  assert.equal(await page.inputValue("#library"), "Ripple water");
+  const stored = await page.evaluate(() => {
+    const key = "simwren.materials.v1";
+    const data = JSON.parse(localStorage.getItem(key) ?? "");
+    data.entries.unshift(["Invalid", {}]);
+    const value = JSON.stringify(data);
+    localStorage.setItem(key, value);
+    return value;
+  });
+  await page.reload();
+  await page.getByText(/Library unavailable/).waitFor();
+  await page.click("#save");
+  await page.getByText(/Cannot save safely/).waitFor();
+  assert.equal(await page.evaluate(() => localStorage.getItem("simwren.materials.v1")), stored);
+  await canvas.waitFor();
+  await page.evaluate(() =>
+    document.querySelector("canvas")?.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext(),
+  );
+  await page.getByText(/Preview stopped/).waitFor();
+  await page.selectOption("#renderer", "WebGPU");
+  await canvas.waitFor();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

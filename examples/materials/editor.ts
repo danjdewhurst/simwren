@@ -1,5 +1,5 @@
 import * as T from "three/webgpu";
-import { type Graph, mirror, water, parseGraph, ports, types } from "./graph.ts";
+import { type Graph, GraphError, mirror, water, parseGraph, ports, types } from "./graph.ts";
 import { createMaterial } from "./material.ts";
 
 function get<E extends HTMLElement = HTMLButtonElement>(id: string) {
@@ -48,19 +48,43 @@ mesh.onchange = () => {
 };
 const choice = get<HTMLSelectElement>("renderer");
 let renderer: T.WebGPURenderer | undefined;
+function release(value: T.WebGPURenderer | undefined) {
+  try {
+    value?.dispose();
+  } catch {
+    /* A lost device may already have released its resources. */
+  }
+}
+function failed(value: T.WebGPURenderer) {
+  if (value !== renderer) return;
+  renderer = undefined;
+  get("stage").replaceChildren();
+  get("backend").textContent = "Preview stopped · switch renderer to retry";
+  release(value);
+}
 async function start() {
+  let next: T.WebGPURenderer | undefined;
   choice.disabled = true;
   try {
-    const next = new T.WebGPURenderer({ alpha: true, antialias: true, forceWebGL: !choice.selectedIndex });
+    next = new T.WebGPURenderer({ alpha: true, antialias: true, forceWebGL: !choice.selectedIndex });
+    const candidate = next;
+    let lost = false;
+    next.onDeviceLost = () => {
+      lost = true;
+      failed(candidate);
+    };
     next.setSize(640, 640, false);
     await next.init();
     next.render(scene, camera);
-    renderer?.dispose();
+    if (lost) throw new Error("Device lost");
+    const previous = renderer;
     renderer = next;
+    release(previous);
     get("stage").replaceChildren(next.domElement);
     const gpu = "isWebGPUBackend" in next.backend;
     get("backend").textContent = gpu ? "WebGPU" : choice.selectedIndex ? "WebGL 2 fallback" : "WebGL 2";
   } catch {
+    release(next);
     get("backend").textContent = renderer
       ? "Switch failed · previous renderer active"
       : "Preview unavailable · try WebGL 2";
@@ -76,7 +100,13 @@ function frame(now: number) {
   if (!paused) seconds += (now - last) / 1000;
   last = now;
   surface.update(seconds);
-  renderer?.render(scene, camera);
+  const current = renderer;
+  if (current)
+    try {
+      current.render(scene, camera);
+    } catch {
+      failed(current);
+    }
   requestAnimationFrame(frame);
 }
 function motion() {
@@ -97,9 +127,16 @@ const samples = new Map<string, Graph>([
 const key = "simwren.materials.v1";
 let graph = structuredClone(mirror);
 let selection = library.value;
-const history: { graph: Graph; name: string; selection: string }[] = [];
+let revision = 0;
+let baseline: string | null | undefined;
+let preview = structuredClone(mirror);
+name.oninput = () => {
+  revision++;
+};
+const history: { preview: Graph; graph: Graph; name: string; selection: string }[] = [];
 function remember() {
-  history.push({ graph: structuredClone(graph), name: name.value, selection });
+  revision++;
+  history.push({ preview, graph: structuredClone(graph), name: name.value, selection });
   if (history.length > 80) history.shift();
 }
 function draw() {
@@ -128,6 +165,13 @@ function draw() {
     svg.append(path);
   }
 }
+function show(data: Graph) {
+  const next = createMaterial(data);
+  model.material = next.material;
+  surface.dispose();
+  surface = next;
+  preview = structuredClone(data);
+}
 function refresh() {
   get("undo").disabled = !history.length;
   for (const port of ports) {
@@ -137,10 +181,7 @@ function refresh() {
   }
   draw();
   try {
-    const next = createMaterial(graph);
-    model.material = next.material;
-    surface.dispose();
-    surface = next;
+    show(graph);
     get("save").disabled = get("export").disabled = false;
     message("Valid graph · Select a Surface input to change its source.");
   } catch (error) {
@@ -199,6 +240,8 @@ library.onchange = () => openGraph(library.value, samples.get(library.value));
 get("undo").onclick = () => {
   const previous = history.pop();
   if (!previous) return;
+  revision++;
+  show(previous.preview);
   graph = previous.graph;
   name.value = previous.name;
   selection = library.value = previous.selection;
@@ -208,17 +251,28 @@ function add(title: string, data: Graph) {
   if (!samples.has(title)) library.add(new Option(title, title));
   samples.set(title, data);
 }
-get("save").onclick = () => {
+get("save").onclick = async () => {
   const title = name.value.trim();
-  if (!title || title === "Polished teal" || title === "Ripple water")
-    return message("Choose a new name for this copy.", true);
+  if (!title || title.length > 48 || title === "Polished teal" || title === "Ripple water")
+    return message("Choose a new name of 1–48 characters.", true);
+  if (baseline === undefined || !navigator.locks)
+    return message("Cannot save safely · Export JSON instead.", true);
+  if (samples.has(title) && !confirm("Replace " + title + "? Undo cannot restore the saved copy.")) return;
+  const request = ++revision;
   try {
-    const saved = new Map(Array.from(samples).slice(2));
-    saved.set(title, parseGraph(graph));
-    localStorage.setItem(key, JSON.stringify({ active: title, entries: [...saved] }));
-    add(title, structuredClone(graph));
-    selection = library.value = name.value = title;
-    message("Saved " + title);
+    await navigator.locks.request(key, () => {
+      if (request !== revision) return;
+      if (localStorage.getItem(key) !== baseline)
+        return message("Library changed · Export JSON and reload before saving.", true);
+      const saved = new Map(Array.from(samples).slice(2));
+      saved.set(title, parseGraph(graph));
+      const data = JSON.stringify({ active: title, entries: [...saved] });
+      localStorage.setItem(key, data);
+      baseline = data;
+      add(title, structuredClone(graph));
+      selection = library.value = name.value = title;
+      message("Saved " + title);
+    });
   } catch {
     message("Cannot save locally · Export JSON instead.", true);
   }
@@ -238,30 +292,44 @@ file.onchange = async () => {
   const item = file.files?.[0];
   if (!item) return;
   file.value = "";
+  const request = ++revision;
   try {
     if (item.size > 16384) throw new Error("Graph exceeds 16 KiB");
-    openGraph(item.name.replace(/\.json$/i, ""), JSON.parse(await item.text()));
+    const text = await item.text();
+    if (request !== revision) return;
+    openGraph(item.name.replace(/\.json$/i, ""), JSON.parse(text));
   } catch (error) {
-    message(String(error) + " · Import rejected", true);
+    if (request === revision)
+      message(
+        error instanceof GraphError
+          ? error.message + " · Import rejected"
+          : "Import rejected · Check the graph JSON.",
+        true,
+      );
   }
 };
 name.value = "Teal copy";
 refresh();
 try {
   const saved = localStorage.getItem(key);
-  if (saved) {
+  if (saved !== null) {
+    const validated = new Map<string, Graph>();
     const { entries, active } = JSON.parse(saved);
+    if (!Array.isArray(entries)) throw new Error("Invalid library");
     for (const [title, input] of entries) {
-      if (typeof title !== "string" || !title.trim() || samples.has(title))
+      if (typeof title !== "string" || !title.trim() || samples.has(title) || validated.has(title))
         throw new Error("Invalid material name");
-      add(title, parseGraph(input));
+      validated.set(title, parseGraph(input));
     }
+    if (!validated.has(active)) throw new Error("Invalid active material");
+    for (const [title, input] of validated) add(title, input);
     openGraph(active, samples.get(active));
     history.length = 0;
     get("undo").disabled = true;
   }
-} catch (error) {
-  message("Library unavailable · " + String(error), true);
+  baseline = saved;
+} catch {
+  message("Library unavailable · Export JSON instead.", true);
 }
 await start();
 requestAnimationFrame(frame);
