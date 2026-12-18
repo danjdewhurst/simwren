@@ -506,6 +506,7 @@ async function start() {
         row.className = "row";
         const move = document.createElement("button");
         move.dataset.tool = "stop:" + i;
+        move.setAttribute("aria-pressed", String(tool === move.dataset.tool));
         move.textContent = i + 1 + " · X " + p.x + " Z " + p.z;
         move.title = "Move waypoint " + (i + 1);
         button.textContent = "×";

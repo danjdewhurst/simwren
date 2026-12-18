@@ -155,3 +155,46 @@ test("a patrol respects a released hinge until the body clears its path, even in
   route.advance(state);
   assert.equal(state.npc?.x, 4.25);
 });
+
+test("pushed, sliding and swinging bodies cannot trap a patrol", () => {
+  const crate = { asset: "crate", role: "dynamic", x: 3, z: 10 } as const;
+  const patrol = { ...npc, z: 10, waypoints: [{ x: 8, z: 10 }] };
+  for (const objects of [
+    [crate],
+    [{ ...crate, mass: 1, impulseX: 10 }],
+    [
+      { ...crate, joint: "hinge" as const, anchorX: 0, anchorZ: -2, limit: 90, impulseX: 10 },
+      { asset: "crate", x: 3, z: 8 },
+    ],
+  ]) {
+    const game = createGame({ ...flat, npc: patrol, objects });
+    const result = game.step(game.initial(), [right, null]);
+    assert.equal(result.npc?.x, 4.25);
+    assert((result.objects[0]?.x ?? 4) <= 3.180001);
+  }
+});
+
+test("both legs of an invalid waypoint and a duplicate stop are blocked", () => {
+  for (const terrain of [
+    { heights: flat.heights.map(row => row.map((_, x) => (x === 7 ? 1 : 0))) },
+    { objects: [{ asset: "crate", x: 6, z: 6 }] },
+  ]) {
+    const stop = { x: 6, z: 6 };
+    const course = { ...flat, ...terrain };
+    const paths = navigation(compileLevel(course), course.objects, {
+      ...npc,
+      waypoints: [stop, stop, { x: 4, z: 7 }],
+    }).preview();
+    assert.deepEqual(
+      paths.map(p => p.path.length > 0),
+      [false, false, false, true],
+    );
+  }
+});
+
+test("chase chooses the nearer player and breaks equal distances by slot", () => {
+  const game = createGame({ ...flat, npc: { ...npc, x: 2, z: 9, behaviour: "chase" } });
+  const still = { x: 0, z: 0 };
+  assert.equal(game.step(game.initial(), [still, still]).npc?.z, 9.25);
+  assert.equal(game.step(game.initial(), [right, still]).npc?.z, 8.75);
+});
