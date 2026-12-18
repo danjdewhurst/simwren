@@ -36,6 +36,7 @@ export function createStudioHost(input: unknown = sample) {
     "appearance-panel",
     "sample",
     "simulation",
+    "navigation",
     "transform",
     "workspace",
     "prefabs",

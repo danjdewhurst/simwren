@@ -124,7 +124,7 @@ export function parseProject(input: unknown): Project {
   } else {
     if (data.projectVersion !== 1) throw new TypeError("Expected project version 1");
     if (
-      ["name", "objects", "heights", "spawns", "gems", "rules", "appearance", "instances"].some(
+      ["name", "objects", "heights", "spawns", "gems", "npc", "rules", "appearance", "instances"].some(
         key => key in data,
       )
     )

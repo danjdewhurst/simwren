@@ -261,6 +261,28 @@ try {
   assert.equal(await look.locator("body").getAttribute("data-released"), "1");
   assert.equal((await exportLevel(look)).level.appearance, undefined);
   await look.close();
+  {
+    const editor = await open(address.port);
+    const canvas = editor.locator("canvas");
+    const bounds = await canvas.boundingBox();
+    assert(bounds);
+    await editor.locator('[data-tool="npc"]').click();
+    await canvas.click();
+    await editor.locator('[data-tool="waypoint"]').click();
+    await canvas.click({ position: { x: bounds.width / 2 + 60, y: bounds.height / 2 } });
+    assert.equal((await exportLevel(editor)).level.npc?.waypoints.length, 1);
+    await editor.locator('[data-tool="stop:0"]').click();
+    await canvas.click();
+    const moved = (await exportLevel(editor)).level.npc;
+    assert(moved);
+    assert.deepEqual(moved.waypoints, [{ x: moved.x, z: moved.z }]);
+    await editor.getByRole("button", { name: "Remove waypoint 1" }).click();
+    await editor.locator("#behaviour").selectOption("chase");
+    assert.equal((await exportLevel(editor)).level.npc?.behaviour, "chase");
+    await editor.locator("#removeNpc").click();
+    assert.equal((await exportLevel(editor)).level.npc, undefined);
+    await editor.close();
+  }
   async function author(page: Page) {
     await page.locator("#routes").click();
     await page.locator("#routeReport").filter({ hasText: "Spawn 1 · solved" }).waitFor();

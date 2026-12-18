@@ -221,6 +221,23 @@ Try these setups on a flat level. Use a crate at X 8 Z 12 beside the first start
 
 Leave the threshold blank to disable breaks. Each break occurs once per attempt. Up to eight simultaneous bursts show four harmless fragments each for 15 simulation ticks. Retry, restart or re-entry restores intact objects and clears the fragments. For a standalone level, stop and start Playtest again.
 
+## NPC routes
+
+Select **Place NPC** under **Gameplay**, then click a clear cell. Repeat to move the purple explorer. Each level supports one NPC. Choose **Patrol** and select **＋ Waypoint**. Click each stop in order, then **Select**. Click a coordinate in the Inspector and choose a new cell to move that stop. Use **×** to delete it. **Remove NPC** also removes its stops.
+
+The teal line shows the patrol loop back to the start with doors closed. Red lines mark unreachable segments. The Inspector lists their destinations, including **home** for the return trip. Compare [Before](../../docs/assets/navigation-before.png) and [After](../../docs/assets/navigation-after.png) in Chrome at 1340 × 870. The second view adds an NPC and four stops to Sunrise Grove. The third stop lies inside a crate.
+
+The optional level field `npc` holds a start, behaviour and up to 16 waypoints. All coordinates use integer cells (X 1–19, Z 1–15). For example, add this field to Sunrise Grove.
+
+```json
+"npc": { "x": 8, "z": 10, "behaviour": "patrol", "waypoints": [{ "x": 5, "z": 5 }, { "x": 12, "z": 5 }] }
+```
+
+- **Idle** stays at the start. **Patrol** loops through the stops and back home. An empty patrol waits.
+- **Chase** targets the nearest joined player's rounded cell within the grid. The lower slot wins ties. Without a target or route the NPC waits.
+- Each 50 ms tick, the host checks the current target after physics and door updates. It searches at most 285 grid cells plus the current position and moves at most 0.25 m. It retries blocked routes each tick. Clients draw the snapshot. Retry resets the NPC.
+- Routes follow four directions and use the player footprint and terrain slope limit. Props and lifts block travel. The search uses conservative rectangular bounds for balls and rotated bodies. The NPC can hold an open door until it clears the doorway. It cannot push objects, collect gems, trigger plates or use exits.
+
 ## Check routes
 
 Select **Check routes** in the Inspector. Studio checks each spawn separately, then allows both players to move. Red outlines mark unreachable required cells, locked doors and one-shot objectives that can trap the team. The check runs in a dedicated worker. The next editor refresh cancels it and clears the report. The report lists blockers under each affected spawn or team. Compare [Before](../../docs/assets/routes-before.png) and [After](../../docs/assets/routes-after.png) on the same synthetic locked crossing in Chrome at 1340 × 870.

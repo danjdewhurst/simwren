@@ -1,8 +1,9 @@
 import { appearancePanel } from "./appearance-panel.ts";
+import { navigation } from "./navigation.ts";
 import { prefabPanel } from "./prefab-panel.ts";
 import { selection, editPrefab } from "./prefabs.ts";
 import { connect } from "../../src/client/connection.ts";
-import { type Cell, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
+import { type Cell, compileLevel, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
 import { parseProject, projectLevel, readProject } from "../../src/project3d.ts";
 import { archive } from "./archive.ts";
 import { controls, networkInput, score } from "./controls.ts";
@@ -461,7 +462,72 @@ async function start() {
     cancelRoutes();
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
-    viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
+    viewport.show(
+      level,
+      selected,
+      workspace.project.levels.find(l => l.id === workspace.active)?.exits,
+      showNpc(),
+    );
+  }
+  function editNpc(change: (draft: Level, npc: NonNullable<Level["npc"]>) => void) {
+    const draft = structuredClone(level);
+    if (!draft.npc) return;
+    change(draft, draft.npc);
+    try {
+      commit(draft, "NPC updated");
+      tool = "select";
+      refresh();
+    } catch (error) {
+      fail(error);
+    }
+  }
+  select("behaviour").onchange = () =>
+    editNpc((_, npc) => {
+      const mode = select("behaviour").value;
+      if (mode === "idle" || mode === "patrol" || mode === "chase") npc.behaviour = mode;
+    });
+  el("removeNpc").onclick = () =>
+    editNpc(draft => {
+      delete draft.npc;
+    });
+  function showNpc() {
+    const npc = level.npc;
+    el("npcPanel").hidden = !npc;
+    if (!npc) return [];
+    el("npcTitle").textContent = "NPC · X " + npc.x + " Z " + npc.z;
+    select("behaviour").value = npc.behaviour;
+    el("patrol").hidden = npc.behaviour !== "patrol";
+    if (npc.behaviour !== "patrol") return [];
+    const segments = navigation(compileLevel(level), level.objects, npc).preview();
+    el("stops").replaceChildren(
+      ...npc.waypoints.map((p, i) => {
+        const button = document.createElement("button");
+        const row = document.createElement("div");
+        row.className = "row";
+        const move = document.createElement("button");
+        move.dataset.tool = "stop:" + i;
+        move.textContent = i + 1 + " · X " + p.x + " Z " + p.z;
+        move.title = "Move waypoint " + (i + 1);
+        button.textContent = "×";
+        button.setAttribute("aria-label", "Remove waypoint " + (i + 1));
+        button.title = "Remove waypoint " + (i + 1);
+        button.onclick = () =>
+          editNpc((_, n) => {
+            n.waypoints.splice(i, 1);
+          });
+        row.append(move, button);
+        return row;
+      }),
+    );
+    const blocked = segments.flatMap((s, i) =>
+      s.path.length ? [] : [i === npc.waypoints.length ? "home" : String(i + 1)],
+    );
+    el("routeStatus").textContent = blocked.length
+      ? "Unreachable in red · " + blocked.join(", ")
+      : npc.waypoints.length
+        ? "Loop clear · doors closed"
+        : "Choose Waypoint, then click the map.";
+    return segments;
   }
   function refresh() {
     showAppearance(level.appearance);
@@ -532,7 +598,16 @@ async function start() {
                       : tool === "gem"
                         ? "place a gem"
                         : tool + " terrain");
-    viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
+    if (tool.startsWith("stop:"))
+      el("help").textContent = "Choose a new cell for waypoint " + (Number(tool.slice(5)) + 1);
+    if (tool === "npc") el("help").textContent = "Choose a clear cell for the NPC";
+    if (tool === "waypoint") el("help").textContent = "Click to add a stop · Select to finish";
+    viewport.show(
+      level,
+      selected,
+      workspace.project.levels.find(l => l.id === workspace.active)?.exits,
+      showNpc(),
+    );
   }
   function saveEdit(next: Workspace) {
     edited = true;
@@ -602,7 +677,13 @@ async function start() {
         assetId = object?.asset;
         notice("X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m");
       } else {
-        if (tool === "erase") {
+        if (tool === "npc") {
+          draft.npc = { behaviour: "patrol", waypoints: [], ...draft.npc, ...cell };
+        } else if (tool.startsWith("stop:") && draft.npc) {
+          draft.npc.waypoints[Number(tool.slice(5))] = cell;
+        } else if (tool === "waypoint" && draft.npc) {
+          draft.npc.waypoints.push(cell);
+        } else if (tool === "erase") {
           if (!object && !draft.gems.some(here))
             throw new Error("Choose an object or gem. Move starts with the spawn tools.");
           draft.objects = draft.objects.filter(p => !here(p));
@@ -615,6 +696,7 @@ async function start() {
         else if (tool.startsWith("spawn")) draft.spawns[Number(tool.slice(-1))] = cell;
         else draft.objects.push({ ...cell, asset: tool.slice(6) });
         commit(draft, "Edit applied");
+        if (tool === "npc" || tool.startsWith("stop:")) tool = "select";
         selected = tool === "erase" ? undefined : cell;
 
         assetId = level.objects.find(here)?.asset;
