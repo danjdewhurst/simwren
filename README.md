@@ -8,6 +8,7 @@ Simwren is an open-source **TypeScript game engine** for solo and multiplayer ga
 
 <p align="center">
   <a href="#make-your-first-game"><strong>Make your first game</strong></a> ·
+  <a href="docs/examples.md">Examples by task</a> ·
   <a href="docs/agent-guide.md">Agent guide</a> ·
   <a href="docs/reference.md">SDK &amp; CLI</a> ·
   <a href="https://www.npmjs.com/package/simwren">npm</a> ·
@@ -27,6 +28,7 @@ Simwren is an open-source **TypeScript game engine** for solo and multiplayer ga
 
 With Node.js 24 or 26 and npm, create **Last Light**, a two-player game with touch controls, a WebSocket server and two bots.
 
+<!-- guide: create -->
 ```sh
 npx simwren create my-game --layout responsive
 cd my-game
@@ -51,6 +53,7 @@ The project is yours to edit. Change the rules in `game.ts`, the controls and vi
 
 Run these commands in a second terminal inside `my-game`. Use a fresh filename for each match and keep recordings private.
 
+<!-- guide: starter -->
 ```sh
 npm run --silent playtest -- --record match.json
 npx simwren replay match.json --json
@@ -59,6 +62,7 @@ npx simwren inspect match.json --tick 1 --json
 
 The original game returns this playtest result. Player 0 wins in seven ticks.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"gameId":"last-light","ticks":7,"repeatable":true,"report":{"winner":0}}
 ```
@@ -69,6 +73,7 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 **“Did that fix break another turn?”** In the [Seed Dash regression test](https://github.com/danjdewhurst/simwren/blob/main/test/cli.test.ts), a player gains an extra point at tick 12. It disappears at tick 13. The final score looks right. Replay checks every tick and pinpoints the first difference.
 
+<!-- guide: output -->
 ```diff
   tick 12 · $.birds[0].score
 - expected 1
@@ -89,6 +94,7 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 The solo templates, balance tools and Studio are in this repository. The npm 0.1.0 release includes the two-player starter.
 
+<!-- guide: privileged -->
 ```sh
 git clone https://github.com/danjdewhurst/simwren.git
 cd simwren

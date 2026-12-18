@@ -21,6 +21,7 @@ The gold pointer marks your courier. Try walking straight ahead with W to push a
 
 From the checkout root, choose a new file for each recording.
 
+<!-- guide: checkout -->
 ```sh
 npm run --silent simwren -- playtest --game lantern-yard --record match.json --json
 npm run --silent simwren -- replay match.json --json

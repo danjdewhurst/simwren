@@ -21,6 +21,8 @@ import test from "node:test";
 import { sample } from "../examples/studio/sample.ts";
 import { writeMedia } from "../examples/assets/media.ts";
 import { publishProblems } from "./prepublish.ts";
+import { inventory } from "./guides.ts";
+import { npm } from "./guide-npm.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -122,41 +124,7 @@ test("the publish guard needs a dated changelog entry for the version and a buil
 test("each relative link in a shipped markdown file names a shipped file and heading", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   const shipped = new Set(["LICENSE", "README.md", "package.json", ...manifest.files]);
-  const markdown = [...shipped].filter(file => file.endsWith(".md"));
-  const anchors = (file: string) =>
-    new Set(
-      [
-        ...readFileSync(file, "utf8")
-          .replace(/```[\s\S]*?```/g, "")
-          .matchAll(/^#{1,6} (.+)$/gm),
-      ].map(([, title = ""]) =>
-        title
-          .trim()
-          .toLowerCase()
-          .replace(/[^\p{L}\p{N} _-]/gu, "")
-          .replaceAll(" ", "-"),
-      ),
-    );
-  const failures: string[] = [];
-  for (const file of markdown) {
-    const text = readFileSync(file, "utf8").replace(/```[\s\S]*?```/g, "");
-    const links = [
-      ...[...text.matchAll(/\]\(([^)\s]+)(?: "[^"]*")?\)/g)].map(match => match[1] ?? ""),
-      ...[...text.matchAll(/(?:href|src)="([^"]+)"/g)].map(match => match[1] ?? ""),
-    ];
-    for (const link of links) {
-      if (/^[a-z][a-z+.-]*:/i.test(link)) continue;
-      const [path = "", anchor] = link.split("#");
-      const target = path === "" ? file : posix.normalize(posix.join(posix.dirname(file), path));
-      if (!shipped.has(target)) {
-        failures.push(`${file}: ${link} names an unshipped file`);
-        continue;
-      }
-      if (anchor && target.endsWith(".md") && !anchors(target).has(anchor))
-        failures.push(`${file}: ${link} names a missing heading`);
-    }
-  }
-  assert.deepEqual(failures, []);
+  inventory(shipped);
 });
 
 test("a separate game compiles and runs against only the SDK tarball", t => {
@@ -164,23 +132,6 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   const options = { encoding: "utf8", timeout: 30000 } as const;
-  const npm = (cwd: string, ...args: string[]) => {
-    const cli = process.env.npm_execpath;
-    // --dry-run=false keeps pack working when an outer npm command sets npm_config_dry_run.
-    const flags = [
-      "--offline",
-      "--ignore-scripts",
-      "--no-audit",
-      "--no-fund",
-      "--no-update-notifier",
-      "--dry-run=false",
-    ];
-    return execFileSync(cli ? process.execPath : "npm", [...(cli ? [cli] : []), ...args, ...flags], {
-      ...options,
-      cwd,
-    });
-  };
-
   // npm test has already built the package. Avoid a second compiler writing to dist during parallel tests.
   const [archive] = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"));
   assert.deepEqual(
@@ -189,6 +140,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   );
   const docs = [
     "docs/agent-guide.md",
+    "docs/examples.md",
     "docs/dev.md",
     "docs/assets/simwren.svg",
     "docs/reference.md",

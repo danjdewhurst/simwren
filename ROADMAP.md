@@ -32,6 +32,7 @@ The [milestone 1 issues](https://github.com/danjdewhurst/simwren/milestone/1) de
 
 Record the baseline before a rule edit. Replay the same file after the edit. Inspect the first affected tick, such as tick 12.
 
+<!-- guide: checkout -->
 ```sh
 npm run --silent simwren -- playtest --record match.json --json
 npm run --silent simwren -- replay match.json --json

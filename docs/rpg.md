@@ -2,6 +2,7 @@
 
 Use the optional `simwren/rpg` module in deterministic game rules. It has no server imports or runtime dependencies.
 
+<!-- guide: sdk -->
 ```ts
 import { createRpg } from "simwren/rpg";
 

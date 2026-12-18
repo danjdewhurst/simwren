@@ -14,6 +14,7 @@ Run `SIMWREN_PROFILE=1 node start.mjs` for the local frame timeline. Choose **Pe
 
 Use a trusted export and a local Linux Docker engine with BuildKit. From this empty directory after extraction, build the image. Docker needs the pinned Node 24 base image. No npm install runs inside the image.
 
+<!-- guide: privileged -->
 ```sh
 set -eu
 socket=$(docker context inspect --format '{{.Endpoints.docker.Host}}')

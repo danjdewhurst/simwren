@@ -70,6 +70,7 @@ Call `await upgradeSave({ store, gameId, accepts }, profile, 2)` from `simwren/s
 
 Disable automatic restarts and stop every host that uses the directory. Keep a private backup outside the save root. Try this example from a built checkout in one shell. For a real game use its store, ID, profile and predicate in place of Tally's.
 
+<!-- guide: upgrade -->
 ```sh
 set -eu
 umask 077
@@ -103,6 +104,7 @@ JS
 
 After interruption the local store retains the last complete file and ignores temporary files. Retry the Node command to validate or finish the upgrade. If validation fails, inspect the cause before restart. To restore v1 for rollback, keep hosts stopped and use the verified backup. This discards later progress, so retain the current file too.
 
+<!-- guide: recover -->
 ```sh
 backup=$(mktemp "$work/before-recovery.XXXXXX")
 cp "$file" "$backup"
@@ -126,6 +128,7 @@ Run third-party code only from the lockfile on the machine that holds the publis
 
 ### 1. Prepare the version and the changelog
 
+<!-- guide: privileged -->
 ```sh
 git switch main && git pull --ff-only
 git status --short            # expect no output
@@ -137,6 +140,7 @@ Choose the next version from the [policy](#version-policy). It must not exist on
 
 Compare the changelog with the changes since the last release. For the first release, compare it with the closed issues and merged pull requests instead.
 
+<!-- guide: privileged -->
 ```sh
 git log --oneline vPREVIOUS..HEAD
 gh pr list --state merged --base main --limit 200   # first release only
@@ -145,6 +149,7 @@ gh issue list --state closed --limit 200            # first release only
 
 The last commit before publication sets the release date. Use the UTC day of publication.
 
+<!-- guide: manual -->
 ```sh
 date -u +%F
 ```
@@ -153,6 +158,7 @@ Put that date in the `## [VERSION] - YYYY-MM-DD` heading, commit it and merge it
 
 ### 2. Check the package
 
+<!-- guide: manual -->
 ```sh
 npm ci
 npm run check
@@ -165,6 +171,7 @@ npm pack --dry-run
 
 Run the release check on Node.js 24 and on Node.js 26.
 
+<!-- guide: manual -->
 ```sh
 npm run --silent test:release
 ```
@@ -173,6 +180,7 @@ The script runs on POSIX systems. It packs the checkout and installs the tarball
 
 For the second Node.js version, use an official build. Install it with nvm, fnm or Volta, or download the archive from [nodejs.org](https://nodejs.org/en/download) and check it against `SHASUMS256.txt`. Then put its `bin` directory first in `PATH` for one run:
 
+<!-- guide: manual -->
 ```sh
 PATH="/path/to/node-v26/bin:$PATH" node test/release.ts
 ```
@@ -185,12 +193,14 @@ Choose one way to authenticate. Prereleases such as `0.2.0-rc.1` need `--tag nex
 
 **Interactive.** Log in with `npm login` and run the command below. When npm asks, enter a code from your authenticator or approve the request in the browser.
 
+<!-- guide: privileged -->
 ```sh
 npm publish
 ```
 
 **Granular access token.** Use this path only when an interactive login is not possible. On npmjs.com, create a granular access token with read and write access to `simwren` only. Select **Bypass two-factor authentication** and the shortest expiry. Never put the token in a repository file or in your normal `~/.npmrc`. The commands below give it to the publish command only, through a temporary user configuration that refers to an environment variable.
 
+<!-- guide: privileged -->
 ```sh
 NPMRC="$(mktemp)"
 printf '%s\n' '//registry.npmjs.org/:_authToken=${SIMWREN_NPM_TOKEN}' > "$NPMRC"
@@ -204,6 +214,7 @@ rm -f "$NPMRC"
 
 Then tag the published commit and create the GitHub release.
 
+<!-- guide: privileged -->
 ```sh
 git tag -a vVERSION -m "simwren VERSION"
 git push origin vVERSION
@@ -216,6 +227,7 @@ Put the changelog entry for that version in `NOTES.md`.
 
 The registry can take a few minutes to serve a new version.
 
+<!-- guide: privileged -->
 ```sh
 npm view simwren@VERSION name version dist.tarball dist.integrity gitHead
 npm dist-tag ls simwren
@@ -228,6 +240,7 @@ Repeat the last command with the other Node.js version, as in step 3. With `--re
 
 Do this once, after the first version is public. Run the commands in a terminal after `npm login`. The second command needs two-factor authentication. npm asks for a code from your authenticator, or it shows a link to approve in the browser. If stdin or stdout is not a TTY, for example in a script or an agent shell, npm does not ask. It fails with `EOTP` and hides the link. Then add `--otp CODE`, or run the command again in an interactive terminal and approve the link. Use the terminal if your account has only a security key.
 
+<!-- guide: privileged -->
 ```sh
 npm owner ls simwren                 # expect only the maintainer account
 npm access set mfa=publish simwren
@@ -244,6 +257,7 @@ You cannot replace a published version. Prefer a fix and a deprecation.
 1. Fix the defect on `main`. Publish the next patch version with the procedure above.
 2. Deprecate the bad version, so that npm shows a warning on each install:
 
+   <!-- guide: privileged -->
    ```sh
    npm deprecate simwren@VERSION "Defect DESCRIPTION. Use FIXED_VERSION."
    ```

@@ -6,6 +6,7 @@ In a checkout, run `npm run start:studio`. Choose **Generate** in Sunrise Grove,
 
 Pass the shared Studio asset library from a parsed level or project. No landscape, clock or I/O enters the generator.
 
+<!-- guide: sdk -->
 ```ts
 import { generateLayout } from "simwren/layout";
 import type { Asset } from "simwren/level3d";

@@ -1,0 +1,65 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { inventory, scan, checkLinks } from "./guides.ts";
+import { checkSdk } from "./guide-sdk.ts";
+import { checkCommands } from "./guide-cli.ts";
+import { npm } from "./guide-npm.ts";
+
+test("guide examples use the packed SDK or a clean checkout fixture", async t => {
+  const blocks = inventory();
+  const directory = mkdtempSync(join(tmpdir(), "simwren-guides-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const manifest = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"))[0];
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ private: true, type: "module" }));
+  npm(
+    directory,
+    "install",
+    join(directory, manifest.filename),
+    ...[
+      "three",
+      "@types/three",
+      ...Object.keys(JSON.parse(readFileSync("package.json", "utf8")).dependencies),
+    ].map(name => resolve("node_modules", name)),
+  );
+  assert.throws(
+    () =>
+      checkSdk(directory, [
+        { source: "broken", language: "ts", kind: "sdk", code: 'import { missingGame } from "simwren";' },
+      ]),
+    /missingGame/,
+  );
+  const index = scan(
+    "docs/examples.md",
+    readFileSync(join(directory, "node_modules/simwren/docs/examples.md"), "utf8"),
+  );
+  assert(
+    index.snippets.some(
+      block =>
+        block.kind === "create" &&
+        block.code.includes("playtest") &&
+        block.code.includes("replay") &&
+        block.code.includes("npm run dev"),
+    ),
+  );
+  await checkCommands(directory, blocks);
+  checkSdk(directory, blocks);
+});
+
+test("new fences require a classification, also in lists", () => {
+  assert.throws(() => scan("guide.md", "- Example\n\n  ~~~ts\n  throw Error()\n  ~~~"), /valid guide marker/);
+  assert.throws(
+    () => scan("guide.md", "<!-- guide: output -->\n```sh\nnpm publish\n```"),
+    /valid guide marker/,
+  );
+});
+
+test("guide links must resolve to real files and headings", () => {
+  for (const link of ["missing.md", "README.md#absent-heading"]) {
+    const file = "guide.md";
+    const page = scan(file, "[example](" + link + ")");
+    assert.throws(() => checkLinks(new Map([[file, page]])), /broken link/);
+  }
+});

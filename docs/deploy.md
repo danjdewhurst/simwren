@@ -10,6 +10,7 @@ This alpha assumes trusted game code, a trusted operator and a private route to 
 
 Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.
 
+<!-- guide: privileged -->
 ```sh
 npm ci
 npm run check
@@ -34,6 +35,7 @@ The command returns after Docker reports a healthy container and the CLI reads `
 
 Use **Export game** or the [Studio export command](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md). Extract a trusted archive into a fresh directory. The [bundled instructions](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/PLAY.md#private-rooms-with-local-docker) cover Docker alone, invites and recovery. For the managed host, run these commands in a built checkout with the archive at its root.
 
+<!-- guide: privileged -->
 ```sh
 mkdir game
 tar -xf game.tar -C game
@@ -49,6 +51,7 @@ Test each update on a free port while the previous host stays live. On failure, 
 
 Use the locally installed command from a project you created with `simwren create`. Keep the SDK installation at its original path. The project command uses the current game and rejects `--game`. The other flags work as above. The result has `"game":"project"`. A project image and an example image have different labels. The CLI rejects an image from the wrong family.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent check
 ./node_modules/.bin/simwren deploy --port 0 --max-rooms 4 --json
@@ -60,6 +63,7 @@ The generated layouts work as supplied. For custom games, keep client code and C
 
 Export the result of `defineProject` from `simwren.ts`. If you override its host factory, forward both arguments to preserve the origin policy, limits and event log.
 
+<!-- guide: fragment -->
 ```ts
 createRoomHost: (files, options) => createRoomHost(live, files, options)
 ```
@@ -70,6 +74,7 @@ To restore the project from a saved local image, run `./node_modules/.bin/simwre
 
 Substitute the IDs from the readiness object for the shell variables below. The port binding must show IPv4 loopback. From the same machine, open the root page on that port. With `--origin`, use the configured proxy.
 
+<!-- guide: privileged -->
 ```sh
 docker inspect --format '{{.State.Health.Status}}' "$CONTAINER"
 docker port "$CONTAINER" 8080/tcp
@@ -81,6 +86,7 @@ docker logs --tail 30 "$CONTAINER"
 3. End the match. Check the `closed` event for that room. Record the image ID and configuration as verified.
 4. To run the other game alongside it, use the same image with another free port.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- deploy --game seed-dash --image "$IMAGE" --port 0 --json
 ```
@@ -93,6 +99,7 @@ Use a container from this version of `deploy`. For two devices, set its HTTPS or
 
 Run the check on the Docker host. Use the full container ID from the deployment result.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- verify "$CONTAINER" --json
 ```
@@ -112,6 +119,7 @@ A terminal shows the QR code and room code on standard error. Keep that terminal
 
 With `--json`, standard output contains one final object. Progress goes to standard error. A successful report looks like this.
 
+<!-- guide: output -->
 ```json
 {
   "ok": true,
@@ -135,6 +143,7 @@ Exit 0 means success. Exit 2 means invalid usage. Exit 1 includes `code`, `reaso
 
 The examples and new starters include a score predicate. To support verification in an existing two-player project, supply `verifyScore` in the live room factory. This example counts a newly declared winner.
 
+<!-- guide: fragment -->
 ```ts
 createRoomHost: (files, options) => createRoomHost(live, files, {
   ...options,
@@ -148,6 +157,7 @@ Use a pure synchronous predicate. It receives the authoritative states before an
 
 Keep the container's port on loopback. Run a trusted TLS reverse proxy on the same host and restrict access to your players. Choose a separate origin for each live game. Start the container with the exact external origin.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- deploy --game tide-call --origin https://games.example.org --max-rooms 8 --json
 ```
@@ -167,6 +177,7 @@ After startup, the health endpoint returns `{"ok":true}` when the HTTP server ca
 1. Keep the current instance live. Start a candidate on a free port with the same game and origin. For verification, route the CLI and both test devices to the candidate through a private proxy rule. Preserve Host and Origin, bypass caches and leave other players on the old instance. Verify the candidate before you drain the old instance. A failed start or health check triggers cleanup of the new container only.
 2. Pause new rooms on the old instance. Replace `$CURRENT` with the full container ID from the old release. In a standalone game, replace `npm run --silent simwren --` with `./node_modules/.bin/simwren`.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- host "$CURRENT" --action drain --json
 npm run --silent simwren -- host "$CURRENT" --json
@@ -179,6 +190,7 @@ The second command defaults to `--action status`. Both commands return `ok`, `co
 
 If the old instance still runs, reopen it and check its status before the switch.
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- host "$OLD_CONTAINER" --action open --json
 npm run --silent simwren -- host "$OLD_CONTAINER" --json
@@ -186,12 +198,14 @@ npm run --silent simwren -- host "$OLD_CONTAINER" --json
 
 If the old container stopped, restore its saved image on a free port. Repeat the original game, origin and room limit. For the proxy example above, run
 
+<!-- guide: privileged -->
 ```sh
 npm run --silent simwren -- deploy --game tide-call --image "$VERIFIED_IMAGE" --port 0 --max-rooms 8 --origin https://games.example.org --json
 ```
 
 5. After verification, stop and remove only the retired container. Retain the known-good image until the next release passes verification.
 
+<!-- guide: privileged -->
 ```sh
 docker stop --time 5 "$RETIRED_CONTAINER"
 docker rm "$RETIRED_CONTAINER"

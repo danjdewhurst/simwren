@@ -1,0 +1,61 @@
+# Find an example by task
+
+Use Find in your browser or editor. All examples need Node.js 24 or 26 and npm.
+
+## Play a standalone game
+
+Start in an empty directory. Last Light needs only the published package (first available in **simwren 0.1.0**). The [starter source](../templates/starter/game.ts) defines the rules. Two bots play a complete match before you open a browser.
+
+<!-- guide: create -->
+```sh
+npx simwren create last-light
+cd last-light
+npm install
+npm run --silent playtest -- --record match.json
+./node_modules/.bin/simwren replay match.json --json
+npm run dev
+```
+
+Expect a win for player 0 after seven ticks. Open the root page on the reported port in two tabs. Take one or two lights per turn. Stop the server with Ctrl+C. Keep the trace private and use a fresh filename for another run.
+
+## Use the SDK without a checkout
+
+**Package** means the exact Simwren package that contains this guide. For an unreleased guide, use the matching development archive from the author. The development build still carries the last release number. New modules such as inventory and RPG require that build. Do not assume the registry has them.
+
+In a fresh folder run `npm init -y`, `npm pkg set type=module` and `npm install /path/to/simwren.tgz` with your archive path. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
+
+| Task and source | Version | Launch or input |
+| --- | --- | --- |
+| [Create a game and check the rules](agent-guide.md) | Package | Run the first block, then change the bots. |
+| [Inspect the first turn](reference.md#create-a-standalone-game) | Package | Run the full Last Light block in a new directory. |
+| [Serve a private room](rooms.md#play-locally) | Package | Run the standalone command in Last Light. |
+| [Check the client and reload edits](dev.md) | Package | Run the first block in Last Light. |
+| [Move a crate under gravity](physics.md) | Package | Append `console.log(game.step(game.initial(), [{ push: 1 }]))`. |
+| [Collect and restore items](reference.md#inventory) | Package | Print `restored`. |
+| [Filter objects per player](reference.md#player-interest) | Package | Call `view` with your items, players and slot. |
+| [Unlock a skill](rpg.md) or [queue a party](matchmaking.md) | Package | Run either block to print the result. |
+| [Move on a ramp](reference.md#character-movement), [enter terrain](reference.md#terrain-and-scene-entry) or [drive](vehicles.md) | Package | Print `next`. |
+| [Define weapons](reference.md#combat) or [advance the calendar](reference.md#environment) | Package | Print `game.initial()` or `sky`. |
+| [Load a level](reference.md#studio-levels) or [generate a layout](layout.md) | Package | Supply a Studio level as `level.json` or call `expedition` with its assets. |
+| [Review movement](fair-play.md), [allocate matches](host.md) or [enable a plugin](plugins.md) | Package | Print `evidence`, supply a worker to `coordinator` or call `enableCount()`. |
+| [Connect an MCP client](studio-mcp.md) | Package | Pass a local Studio export to the command. |
+
+## Checkout-only examples
+
+Use the repository revision that contains this guide. Run `npm ci` and `npm run build` at the root first. For a browser game open the host in two tabs. The links below lead to source or to recipes with extra files.
+
+| Task | Checkout source | Start at the root |
+| --- | --- | --- |
+| Upgrade and recover a player save | [Tally](release.md#upgrade-a-player-save) | Run the two blocks in order in one shell. |
+| Predict movement or play cards | [Seed Dash](reference.md#try-seed-dash), [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md) | `npm start` or `npm run start:tide-call` |
+| Switch levels or solve a dungeon | [Burrow Run](reference.md#try-burrow-run), [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | `npm run start:burrow` or `npm run start:burrowbound` |
+| Build a structure or throw balls | [Beam Yard](reference.md#try-beam-yard), [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) | `npm run start:construction` or `npm run start:yard` |
+| Orbit a camera or hear directional sound | [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md), [Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) | `npm run start:wildwood` or `npm run start:valley` |
+| Create a level or export a game | [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) | `npm run start:studio` |
+| Edit a landscape or walk a trail | [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md), [Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) | `npm run start:terrain` or `npm run start:trail` |
+| Add sprites or music | [Assets](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md), [Audio](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) | Run the first block to generate media and start a game. |
+| Edit a material or import a pack | [Materials](https://github.com/danjdewhurst/simwren/blob/main/examples/materials/README.md), [Marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) | Run `node dist/examples/materials/serve.js` or follow the local Python server instructions. |
+| Export a solo game | [Platformer, RPG, shooter and survival](reference.md#solo-game-templates) | Run the template block with the chosen genre. |
+| Compare strategies or replay a defect | [Race](balance.md), [replay review](https://github.com/danjdewhurst/simwren/blob/main/docs/regression.md) | `npm run --silent balance -- 1` or `npm run --silent regression` |
+
+See the [guide checks](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#guide-examples) for the full block inventory and the limits of automated tests.

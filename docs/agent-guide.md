@@ -1,7 +1,10 @@
 # Build a two-player game with Simwren
 
+See [examples by task](examples.md) for required versions and a standalone game.
+
 Use Node.js 24 or 26 and npm. Choose an unused game directory. Use these commands in a shell that stops on errors.
 
+<!-- guide: create -->
 ```sh
 set -e
 npx simwren create game --json
@@ -36,6 +39,7 @@ For several independent matches, use `./node_modules/.bin/simwren rooms --port 0
 
 ## Prove the result
 
+<!-- guide: starter -->
 ```sh
 npm run --silent check
 trace_dir=$(mktemp -d)

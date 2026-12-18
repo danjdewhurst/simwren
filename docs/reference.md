@@ -8,6 +8,7 @@
 
 From the repository root, run the following commands.
 
+<!-- guide: checkout -->
 ```sh
 npm ci
 npm run check
@@ -64,6 +65,7 @@ After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in t
 
 Install the [npm package](https://www.npmjs.com/package/simwren) in an ESM project with Node.js 24 or 26.
 
+<!-- guide: install -->
 ```sh
 npm install simwren
 ```
@@ -110,6 +112,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
 | `simwren/predict` | Smooth real-time movement in the browser with interpolation and local prediction. The room stays authoritative. See [prediction and smoothing](prediction.md). |
 
+<!-- guide: host -->
 ```ts
 import { createHost } from "simwren/server";
 import { game } from "./game.ts";
@@ -127,6 +130,7 @@ Use a trusted game and a private project directory. The host reads the files onc
 
 In a checkout, run `node examples/inventory/run.ts`. In the [workshop](https://github.com/danjdewhurst/simwren/blob/main/examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
 
+<!-- guide: sdk -->
 ```ts
 import { createInventory } from "simwren/inventory";
 
@@ -164,6 +168,7 @@ Only send `view(state, slot)` to the assigned player. It copies that player's ba
 
 Call `projectInterest` from `PrivateGame.view(state, slot)` to limit a large scene for each browser and bot. Derive the observer and permissions from host state. For example, this view hides other players' private objects and always includes the permitted quest target.
 
+<!-- guide: sdk -->
 ```ts
 import { projectInterest } from "simwren";
 
@@ -210,6 +215,7 @@ These entry points are unreleased. [Install a local archive](#use-the-sdk) to tr
 
 #### Character movement
 
+<!-- guide: sdk -->
 ```ts
 import { createCharacter, stepCharacter } from "simwren/character";
 
@@ -224,6 +230,7 @@ Use finite values in metres with Y up. Each `Surface` extends down from its top.
 
 #### Terrain and scene entry
 
+<!-- guide: sdk -->
 ```ts
 import { defineWorld, enterWorld, heightAt, travel } from "simwren/world3d";
 
@@ -261,6 +268,7 @@ A standalone version 1 level becomes a project with start ID `level-1`. Mixed fo
 
 `createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. A game with movement can pass a fresh state with updated centers to the combat step before each tick.
 
+<!-- guide: sdk -->
 ```ts
 import { createCombat } from "simwren/combat";
 
@@ -290,6 +298,7 @@ Run `node examples/combat/run.ts` in the checkout for a headless duel. Run `node
 
 Use the optional `simwren/environment` entry in game rules, a replay or a renderer. It has no runtime dependencies. Supply all six integer fields. Use 4–1,000,000 ticks per day, 1–1,000 days per season, 1–1,000,000 ticks per forecast, an unsigned 32-bit seed and signed wind limits from −10 to 10 m/s. Studio uses the west limit below X = 10 and the east limit elsewhere. Positive wind blows east.
 
+<!-- guide: sdk -->
 ```ts
 import { environmentAt, parseCalendar } from "simwren/environment";
 
@@ -311,6 +320,7 @@ The optional `Level.appearance` field uses the exported `Appearance` type. Suppl
 
 The optional `simwren/level3d` module works in Node.js and the browser without Three.js. For example, load a Studio export in Node.js and inspect the player starts.
 
+<!-- guide: sdk -->
 ```ts
 import { readFileSync } from "node:fs";
 import { compileLevel, parseLevel } from "simwren/level3d";
@@ -397,6 +407,7 @@ Add an optional `rules` object to a level. Its TypeScript type is `Rules` from `
 
 For a trigger at (4, 4), this example awards a win on the second activation.
 
+<!-- guide: fragment -->
 ```json
 {
   "variables": [{ "name": "visits", "initial": 0 }],
@@ -438,6 +449,7 @@ The helper needs no graphics or audio library. The [browser example](https://git
 
 #### Models and cameras
 
+<!-- guide: fragment -->
 ```ts
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -458,6 +470,7 @@ Use a scene-root perspective camera. Call `follow.orbit(yawDelta, pitchDelta)` i
 
 Use one director per scene-root perspective camera. It starts in follow mode. Supply Three.js as above. The module has no runtime import of Three.js.
 
+<!-- guide: fragment -->
 ```ts
 import { createCameraDirector } from "simwren/camera3d";
 
@@ -486,6 +499,7 @@ Both starter import maps include `simwren/ui`. The responsive layout uses the sc
 
 This example expects a canvas, a score container, a status paragraph and a button with ID `boost`. The server supplies each player's scores, turn and result. Keep command validation in the game rules.
 
+<!-- guide: fragment -->
 ```ts
 import { connect } from "simwren/client";
 import { bindControls, canvas2d, scoreboard, type MatchDisplay } from "simwren/ui";
@@ -529,6 +543,7 @@ Browsers expose gamepads only in a secure context, such as HTTPS or `localhost`.
 
 For a control with `run`, native Enter and Space activation runs the action without a hold. A control with only `hold` has no click action. While it has focus, Enter or Space holds it from keydown until keyup or blur. A click without a pointer or key, for example from assistive technology or `button.click()`, toggles its hold. The first click starts the hold and the next click ends it. Enter and Space with Ctrl, Alt or Meta neither hold the control nor activate it natively, so they cannot toggle the hold. A modifier pressed during a key hold does not keep the hold, and a keyup outside the button still ends it, for example after `hold(true)` disables the button. If the button becomes disabled, hidden or removed during a toggled hold, the hold ends at the next key or pointer press in the document. If the binding has gamepad buttons and a gamepad is connected, the next gamepad poll also ends it. Without such an event, it ends at focus loss, a hidden page, `pagehide` or `unbind()`. Show the held state in the game so that assistive technology users can follow it.
 
+<!-- guide: fragment -->
 ```ts
 const thrust = document.querySelector<HTMLButtonElement>("#thrust")!;
 const unbindThrust = bindControls([
@@ -540,6 +555,7 @@ const unbindThrust = bindControls([
 
 **Player preferences.** Import `playerPreferences`, `preferenceProblem`, `subtitle` and the `PlayerPreferences` type from `simwren/ui`. The [Last Light audio example](https://github.com/danjdewhurst/simwren/tree/main/examples/audio) shows a complete editor and game.
 
+<!-- guide: fragment -->
 ```ts
 const profile = playerPreferences("my-game:player-a", {
   controls: { boost: { key: "b", gamepad: 0, touch: "left" } },
@@ -577,12 +593,14 @@ A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite frac
 
 **Sprites, layers and camera.** Animation time and the camera are display state. Keep them in the browser and out of game state, so the same inputs give the same states with or without graphics. Draw the world through `camera`, then fixed overlays such as edge markers after it in canvas pixels. Keep scores and other text in HTML beside the canvas, so zoom, text size and forced colors apply to them. Give the canvas `role="img"` and point `aria-describedby` at that text.
 
+<!-- guide: fragment -->
 ```html
 <div id="scores"></div>
 <canvas width="320" height="240" role="img" aria-label="Level" aria-describedby="scores"></canvas>
 <p id="status"></p>
 ```
 
+<!-- guide: fragment -->
 ```ts
 import { openAssets } from "simwren/assets";
 import { connect } from "simwren/client";
@@ -637,6 +655,7 @@ See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/
 
 `simwren/level` describes a world as JSON data. It has no Node or browser imports, so rules, bots, replay and clients can share it. Game state refers to a level by ID. The level data stays outside state and never changes.
 
+<!-- guide: data -->
 ```json
 {
   "format": "simwren-level",
@@ -671,6 +690,7 @@ A live room has no recovery from an exception in `step`. Check every possible tr
 
 Declare images, sprite sheets, fonts and audio once in `assets.json` beside `simwren.ts`. `dev`, `rooms`, `screenshot` and `deploy` serve each file at `/assets/NAME` and nothing else. In the browser, `openAssets()` from `simwren/assets` loads each asset by name and `release()` frees it. New starters include `"simwren/assets": "/simwren-assets.js"` in the import map. Add it to an older game. The [asset example](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md) in the full repository adds an image, a sheet, a font and a clip to the starter.
 
+<!-- guide: data -->
 ```json
 {
   "version": 1,
@@ -705,6 +725,7 @@ The host opens each declared file once at startup without a link in the final se
 
 `check`, `dev`, `rooms`, `screenshot` and `deploy` stop before a host starts when the list is invalid, a file is missing or unreadable, or a limit fails. They exit 1. With `--json` they return `code: "assets"`, a `reason`, a `nextStep` and, for a field, the JSON `path`:
 
+<!-- guide: output -->
 ```json
 {"ok":false,"code":"assets","reason":"Duplicate asset name \"wren\" at $.assets[0] and $.assets[4].","nextStep":"Give each asset a unique name.","path":"$.assets[4].name"}
 ```
@@ -732,6 +753,7 @@ Release on `pagehide` only when `event.persisted` is false. A page in the back-f
 
 For a custom host, spread `assetFiles(root)` from `simwren/server` into the files for `createHost` or `createRoomHost`. Also serve `/simwren-assets.js` from `simwren/assets`. The function reads every declared file and returns its bytes. Call it once and pass the same result to each host that serves the game. The hosts serve those bytes without a copy, so do not change a returned or custom `Uint8Array` after you pass it to a host. It throws `AssetListError` with `code: "assets"`, `reason`, `nextStep` and `path` for an invalid list or file.
 
+<!-- guide: fragment -->
 ```ts
 import { assetFiles, createRoomHost } from "simwren/server";
 
@@ -742,6 +764,7 @@ createRoomHost(game, { ...files, ...assetFiles(".") }, options);
 
 `createAudio(assets, options)` from `simwren/audio` plays declared `audio` assets in the browser. It uses the loader from `openAssets()`. Playback stays outside the rules, state and inputs. Keep one player per page. New starters include `"simwren/audio": "/simwren-audio.js"` in the import map. Add it to an older game. `dev`, `rooms`, `screenshot` and `deploy` serve the module. A custom host must also serve `/simwren-audio.js` from `simwren/audio`. The [audio example](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) in the full repository adds music, a chime and volume controls to the starter.
 
+<!-- guide: fragment -->
 ```ts
 import { openAssets } from "simwren/assets";
 import { createAudio } from "simwren/audio";
@@ -799,6 +822,7 @@ Sound must not surprise or exclude players. Start with sound off, or ask the pla
 
 Use Node.js 24 or 26 and npm. Run these commands in the directory that will contain the new game. No Simwren checkout or global installation is necessary.
 
+<!-- guide: create -->
 ```sh
 (
   set -e
@@ -830,6 +854,7 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 The npm 0.1.0 release lacks solo templates. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
+<!-- guide: checkout -->
 ```sh
 npm run simwren -- create ../my-game --template platformer
 cd ../my-game
@@ -856,6 +881,7 @@ Change the rules and solution in `game.ts`, increment the rules revision in `sim
 
 In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
 
+<!-- guide: project -->
 ```ts
 import { defineProject } from "simwren/project";
 import { game } from "./game.ts";
@@ -872,6 +898,7 @@ export default defineProject(game, {
 
 Use the locally installed executable from the game directory. These commands take the game from the project. The checkout's separate example CLI still accepts `--game` and `--seed`.
 
+<!-- guide: starter -->
 ```sh
 ./node_modules/.bin/simwren --help
 ./node_modules/.bin/simwren playtest --record match.json --json
@@ -903,6 +930,7 @@ With seed 138 the solo player toggles a switch. In co-op the second player holds
 
 The default bots produce this result. Slots start at zero.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"repeatable":true,"ticks":51,"winner":0,"scores":[5,1]}
 ```
@@ -913,6 +941,7 @@ After `npm ci`, run `npm run --silent simwren -- --help` from the repository roo
 
 Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `COMMAND --help` for its syntax.
 
+<!-- guide: checkout -->
 ```sh
 npm run --silent simwren -- playtest --record match.json --json
 npm run --silent simwren -- replay match.json --json
@@ -923,6 +952,7 @@ Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run th
 
 For [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
 
+<!-- guide: checkout -->
 ```sh
 (umask 077 && mkdir -p .simwren/traces)
 npm run --silent simwren -- playtest --game tide-call --seed port --record .simwren/traces/port.json --json
@@ -932,6 +962,7 @@ npm run --silent simwren -- inspect .simwren/traces/port.json --tick 2 --json
 
 Tide Call bots play five rounds in five ticks. The optional `--seed` takes 1–64 case-sensitive ASCII letters, digits, underscores or hyphens. Use `--seed=-port` for a seed that starts with a dash. The default is `harbour`. The same seed reproduces the deal. The summary includes the seed, and `repeatable` checks every tick. The seed `port` gives this result.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"repeatable":true,"seed":"port","ticks":5,"scores":[3,2],"winner":0}
 ```

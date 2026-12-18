@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
+import { copyFileSync, globSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { basename, join, resolve } from "node:path";
+import { createInterface } from "node:readline";
+import { puzzle } from "../examples/studio/two-switch.ts";
+import { npm } from "./guide-npm.ts";
+import type { Snippet } from "./guides.ts";
+
+async function serve(cwd: string, args: string[], capture = false) {
+  const child = spawn(process.execPath, args, {
+    cwd,
+    env: { ...process.env, PORT: "0", SIMWREN_CAPTURE: capture ? "1" : "0" },
+    stdio: ["ignore", "pipe", "inherit"],
+    timeout: 30000,
+  });
+  const closed = once(child, "close");
+  try {
+    for await (const line of createInterface({ input: child.stdout })) {
+      const port = Number(line.match(/ready on port (\d+)/)?.[1] ?? JSON.parse(line).port);
+      assert(port > 0);
+      const page = await fetch("http://127.0.0.1:" + port + "/", {
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      assert.equal(page.status, 200);
+      assert.match(await page.text(), /<html/i);
+      return;
+    }
+    assert.fail("Host exited before readiness");
+  } finally {
+    child.kill();
+    await closed;
+  }
+}
+
+// Interpret the supported commands as argv. Never evaluate guide text in a shell.
+export async function checkCommands(directory: string, blocks: Snippet[]) {
+  checkSave(directory, blocks);
+  blocks = blocks.filter(block => block.kind !== "upgrade" && block.kind !== "recover");
+  const bin = join(directory, "node_modules/.bin/simwren");
+  for (const { source, kind, code, language } of blocks) {
+    if (language !== "sh" || ["manual", "privileged", "fragment"].includes(kind)) continue;
+
+    // Parse only. The command adapters below control what actually runs.
+    execFileSync("sh", ["-n"], { input: code, timeout: 5000 });
+    const root = mkdtempSync(join(directory, "guide-"));
+    let cwd = join(root, "repo");
+    mkdirSync(cwd);
+    const run = (...args: string[]) =>
+      execFileSync(process.execPath, args, {
+        cwd,
+        encoding: "utf8",
+        timeout: 30000,
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      });
+    const install = () =>
+      npm(
+        cwd,
+        "install",
+        "--no-save",
+        resolve("node_modules/typescript"),
+        resolve("node_modules/@types/node"),
+      );
+    if (kind === "checkout") {
+      for (const file of [
+        "src",
+        "examples",
+        "dist",
+        "docs",
+        "test",
+        "deploy",
+        "LICENSE",
+        "package.json",
+        "node_modules",
+      ])
+        symlinkSync(resolve(file), join(cwd, file));
+      writeFileSync(join(cwd, "project.json"), JSON.stringify(puzzle));
+    } else if (kind === "export") {
+      assert.equal(code, "mkdir game\ntar -xf game.tar -C game\ncd game\nnode start.mjs");
+      writeFileSync(join(cwd, "project.json"), JSON.stringify(puzzle));
+      execFileSync(
+        process.execPath,
+        ["dist/examples/studio/export.js", join(cwd, "project.json"), join(cwd, "game.tar")],
+        { timeout: 15000 },
+      );
+      mkdirSync(join(cwd, "game"));
+      execFileSync("tar", ["-xf", "game.tar", "-C", "game"], { cwd, timeout: 15000 });
+      await serve(join(cwd, "game"), ["start.mjs"]);
+      continue;
+    } else if (kind === "starter") {
+      run(bin, "create", "game", "--json");
+      cwd = join(cwd, "game");
+      if (!code.startsWith("npm install")) install();
+    } else if (kind === "install") {
+      assert.equal(code, "npm install simwren");
+      // The parent fixture installed this archive offline.
+      assert.equal(run("-p", "require('simwren/package.json').name").trim(), "simwren");
+      continue;
+    } else if (kind === "mcp") {
+      assert.equal(code, "./node_modules/.bin/simwren-studio-mcp /path/to/project.json");
+      writeFileSync(join(cwd, "project.json"), JSON.stringify(puzzle));
+      const ping = execFileSync(join(directory, "node_modules/.bin/simwren-studio-mcp"), ["project.json"], {
+        cwd,
+        encoding: "utf8",
+        timeout: 5000,
+        input: '{"jsonrpc":"2.0","method":"ping","id":1}\n',
+      });
+      assert.deepEqual(JSON.parse(ping).result, {});
+      continue;
+    } else assert.equal(kind, "create");
+    for (const raw of code.split("\n")) {
+      const line = raw.trim();
+      try {
+        // CI has already installed, built and entered check. Never recurse into it.
+        if (
+          ["(", ")", "set -e", "umask 077", "npm ci", "npm run build", "trace_dir=$(mktemp -d)"].includes(
+            line,
+          ) ||
+          (line === "npm run check" && cwd === join(root, "repo"))
+        )
+          continue;
+        if (line === "npm install") {
+          install();
+          continue;
+        }
+        if (line === "mkdir -p .simwren/traces" || line === "(umask 077 && mkdir -p .simwren/traces)") {
+          mkdirSync(join(cwd, ".simwren/traces"), { recursive: true });
+          continue;
+        }
+        if (line.startsWith("cd ")) {
+          cwd = resolve(cwd, line.slice(3));
+          assert(cwd.startsWith(root + "/"));
+          continue;
+        }
+        if (line.startsWith("cp examples/")) {
+          const files = line.split(" ").slice(1);
+          const dest = resolve(cwd, files.pop() ?? "");
+          assert(dest.startsWith(root + "/"));
+          for (const file of files) copyFileSync(join(cwd, file), join(dest, basename(file)));
+          continue;
+        }
+        const scene = line.match(
+          /^node --input-type=module -e 'import \{ (puzzle|momentum) \} from "(\.\/examples\/studio\/[\w-]+\.ts)"; console\.log\(JSON\.stringify\(\1\)\)' > (\w+\.json)$/,
+        );
+        if (scene) {
+          writeFileSync(
+            join(cwd, scene[3] ?? ""),
+            run("--input-type=module", "-e", line.split("'")[1] ?? ""),
+          );
+          continue;
+        }
+        if (
+          line === "npm start" ||
+          line === "SIMWREN_CAPTURE=1 npm start" ||
+          line === "npm run start:tide-call"
+        ) {
+          await serve(
+            cwd,
+            ["dist/examples/" + (line.includes("tide-call") ? "tide-call" : "seed-dash") + "/serve.js"],
+            line.startsWith("SIMWREN_CAPTURE"),
+          );
+          continue;
+        }
+        if (/^npm run (start|export):studio -- /.test(line)) {
+          const args = line.split(" ").slice(4);
+          if (line.includes("start:")) await serve(cwd, ["dist/examples/studio/serve.js", ...args]);
+          else run("dist/examples/studio/export.js", ...args);
+          continue;
+        }
+        if (/^npm run --silent balance -- [13] > /.test(line)) {
+          const balance = line.match(/-- (\d) > (\.simwren\/traces\/\w+.json)$/);
+          assert(balance?.[1] && balance[2]);
+          writeFileSync(join(cwd, balance[2]), run("examples/balance/run.ts", balance[1]));
+          continue;
+        }
+        if (line.startsWith("node --test docs/benchmark/")) {
+          run(
+            "--test",
+            ...line
+              .split(" ")
+              .slice(2)
+              .flatMap(pattern => globSync(pattern, { cwd })),
+          );
+          continue;
+        }
+        if (
+          /^node (examples\/(shared-world\/run|studio\/check-routes|assets\/media|audio\/media)\.ts|docs\/benchmark\/(reuse|layout)\/analyze\.mjs)\b/.test(
+            line,
+          )
+        ) {
+          run(...line.split(" ").slice(1));
+          continue;
+        }
+        if (/^npm run (?:--silent )?(?:check|playtest|export)\b/.test(line)) {
+          const output = npm(cwd, ...line.split(" ").slice(1));
+          if (source.startsWith("docs/examples.md")) {
+            const result = JSON.parse(output);
+            assert.equal(result.ticks, 7);
+            assert.equal(result.report.winner, 0);
+          }
+          continue;
+        }
+        const cli = line
+          .replace('"$trace_dir/proof.json"', "proof.json")
+          .replace('"$(mktemp -u)"', join(root, "trace.json"))
+          .match(
+            /^(npm run (?:--silent )?simwren --|npx simwren|\.\/node_modules\/\.bin\/simwren|node \.\.\/\.\.\/\.\.\/src\/cli\/bin.ts|npm run (?:--silent )?dev)(?: (.*))?$/,
+          );
+        assert(cli?.[1], "Unsupported guide command");
+        const command = cli[1];
+        const executable =
+          command.startsWith("npm run") && command.includes("simwren")
+            ? "examples/cli.ts"
+            : command.startsWith("node ")
+              ? command.slice(5)
+              : command.startsWith("./")
+                ? command
+                : bin;
+        if (command.endsWith("dev")) assert([undefined, "-- --port 0 --json"].includes(cli[2]));
+        const args = command.endsWith("dev") ? ["dev", "--port", "0", "--json"] : (cli[2] ?? "").split(" ");
+        assert(
+          ["create", "check", "--help", "playtest", "replay", "inspect", "dev", "rooms"].includes(
+            args[0] ?? "",
+          ),
+        );
+        if (["dev", "rooms"].includes(args[0] ?? "")) await serve(cwd, [executable, ...args]);
+        else run(executable, ...args);
+      } catch (cause) {
+        throw new Error(source + ": " + line, { cause });
+      }
+    }
+  }
+}
+// Keep the shell recipe fixed. Run the documented JS as a separate module from a file.
+function checkSave(directory: string, blocks: Snippet[]) {
+  const pair = blocks.filter(block => block.kind === "upgrade" || block.kind === "recover");
+  const [upgrade, recovery] = pair;
+  assert(upgrade && recovery && pair.length === 2);
+  const setup = `set -eu
+umask 077
+work=$(mktemp -d)
+mkdir -p "$work/saves/tally"
+id=$(node -p 'require("./test/fixtures/save-v1.json").profile')
+file="$work/saves/tally/$id.json"
+cp test/fixtures/save-v1.json "$file"
+cp -p "$file" "$work/original.json"
+cmp "$file" "$work/original.json"`;
+  const prefix = setup + `\n\nnode --input-type=module - "$work/saves" "$id" <<'JS'\n`;
+  assert(upgrade.code.startsWith(prefix) && upgrade.code.endsWith("\nJS"));
+  const script = upgrade.code.slice(prefix.length, -3);
+  const restore = `backup=$(mktemp "$work/before-recovery.XXXXXX")
+cp "$file" "$backup"
+cmp "$file" "$backup"
+tmp=$(mktemp "$file.XXXXXX")
+cp "$work/original.json" "$tmp"
+cmp "$work/original.json" "$tmp"
+mv "$tmp" "$file"
+cmp "$work/original.json" "$file"`;
+  assert.equal(recovery.code, restore);
+  const cwd = mkdtempSync(join(directory, "save-"));
+  mkdirSync(join(cwd, "test/fixtures"), { recursive: true });
+  for (const file of ["test/fixtures/save-v1.json", "test/save-game.ts"]) copyFileSync(file, join(cwd, file));
+  writeFileSync(join(cwd, "convert.mjs"), script);
+  const output = execFileSync(
+    "sh",
+    [
+      "-c",
+      `${setup}
+node convert.mjs "$work/saves" "$id"
+cp "$file" "$work/upgraded"
+${restore}
+first="$backup"
+${restore}
+cmp "$work/upgraded" "$first"
+cmp "$file" "$work/original.json"`,
+    ],
+    { cwd, encoding: "utf8", timeout: 15000, env: { ...process.env, TMPDIR: cwd } },
+  );
+  assert.equal(output, "upgraded\nunchanged\n");
+}

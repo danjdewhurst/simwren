@@ -66,6 +66,7 @@ The earlier text comparison could miss CSS in pages with multiple style elements
 
 Run the comparison and regressions from the checkout after `npm ci`.
 
+<!-- guide: checkout -->
 ```sh
 node docs/benchmark/layout/analyze.mjs
 node --test docs/benchmark/effort/*.test.mjs docs/benchmark/layout/*.test.mjs

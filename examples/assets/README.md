@@ -6,6 +6,7 @@ This example adds a wren image, a lamp sprite sheet, an icon font and a chime to
 
 From the checkout root, build the SDK and create a starter. Copy the example files into the new game. [media.ts](media.ts) writes four small synthetic files to the declared paths.
 
+<!-- guide: checkout -->
 ```sh
 npm ci
 npm run build
@@ -23,6 +24,7 @@ Open the root page on port 3177 in two tabs. The canvas shows the wren and one l
 
 Put `assets.json` beside `simwren.ts`. Each name must be unique. A game without this file has no assets and works as before.
 
+<!-- guide: data -->
 ```json
 {
   "version": 1,
@@ -41,6 +43,7 @@ The [game assets reference](../../docs/reference.md#game-assets) lists the field
 
 Add `"simwren/assets": "/simwren-assets.js"` to the import map. New starters include it. Keep asset loading in the browser. Game rules, state and inputs stay free of files.
 
+<!-- guide: fragment -->
 ```ts
 import { openAssets } from "simwren/assets";
 

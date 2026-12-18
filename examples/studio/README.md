@@ -20,6 +20,7 @@ Use one local Studio host and one private invitation per author. For remote coll
 
 Create a private JSON file outside the repository. For example, this command creates two editors and a viewer with separate random tokens. Change the names before use.
 
+<!-- guide: privileged -->
 ```sh
 node --input-type=module <<'JS'
 import { randomBytes } from "node:crypto";
@@ -67,6 +68,7 @@ Open **Scene appearance** and select **Simulate environment**. The editor previe
 
 Each level can store this optional field in its JSON.
 
+<!-- guide: fragment -->
 ```json
 "environment": { "ticksPerDay": 400, "daysPerSeason": 2, "weatherTicks": 100, "seed": 42, "westWind": 3, "eastWind": -3 }
 ```
@@ -105,12 +107,14 @@ Choose the starred tab and use **Playtest** to check it. **Export game** downloa
 
 For the same result from a saved project or standalone level, run this command in a checkout after `npm ci`. Choose a new output path.
 
+<!-- guide: checkout -->
 ```sh
 npm run export:studio -- project.json game.tar
 ```
 
 Copy the archive to a machine with Node.js 24 or later and a WebGL 2 browser. No checkout, npm install or internet connection is necessary. Extract into a new directory and start the server there.
 
+<!-- guide: export -->
 ```sh
 mkdir game
 tar -xf game.tar -C game
@@ -178,6 +182,7 @@ Choose **Generate model** in the asset library to preview an original vase. Sele
 
 Expand **Use a custom or AI-generated profile** to load a JSON file up to 16 KiB. You can ask a model for a radial cross-section like this one. Verify the source and rights yourself before approval. Studio sends no project data or credentials.
 
+<!-- guide: data -->
 ```json
 {"source":"Example bowl","permissions":"CC0","profile":[[0,0],[0.25,0],[0.6,0.4],[0.55,0.4],[0,0.1]]}
 ```
@@ -208,6 +213,7 @@ Use up to 32 images per file, each at most 2048 pixels per side and 4,194,304 pi
 
 Save this example as `pyramid.obj` and choose **Import model**. Select an empty point to place the pyramid. Choose another point to reuse the same model.
 
+<!-- guide: data -->
 ```obj
 v -1 0 -1
 v 1 0 -1
@@ -229,6 +235,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 
 **Join hosted match** uses the start level from the project or the standalone level that the server read at startup. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
 
+<!-- guide: checkout -->
 ```sh
 npm run start:studio -- project.json
 ```
@@ -278,6 +285,7 @@ Only local Playtest records this history. The standalone player still receives t
 
 From the repository root, export the [example](two-switch.ts) and launch it.
 
+<!-- guide: checkout -->
 ```sh
 node --input-type=module -e 'import { puzzle } from "./examples/studio/two-switch.ts"; console.log(JSON.stringify(puzzle))' > puzzle.json
 npm run start:studio -- puzzle.json
@@ -291,6 +299,7 @@ Move both players east to the switches. The second activation opens the door and
 
 Export the [five-body example](momentum.ts) from the repository root and start Studio.
 
+<!-- guide: checkout -->
 ```sh
 node --input-type=module -e 'import { momentum } from "./examples/studio/momentum.ts"; console.log(JSON.stringify(momentum))' > momentum.json
 npm run start:studio -- momentum.json
@@ -332,6 +341,7 @@ The teal line shows the patrol loop back to the start with doors closed. Red lin
 
 The optional level field `npc` holds a start, behaviour and up to 16 waypoints. All coordinates use integer cells (X 1–19, Z 1–15). For example, add this field to Sunrise Grove.
 
+<!-- guide: fragment -->
 ```json
 "npc": { "x": 8, "z": 10, "behaviour": "patrol", "waypoints": [{ "x": 5, "z": 5 }, { "x": 12, "z": 5 }] }
 ```
@@ -354,6 +364,7 @@ Use **＋ Branch**, **Up** and **Delete** to build a priority selector with 1–
 
 Set `npc.behaviour` to `"tree"` and supply `npc.tree` in level JSON. Other modes retain the optional tree for later edits. Use the same editor and host version. Older versions reject tree mode and can discard inactive trees.
 
+<!-- guide: data -->
 ```json
 {
   "sight": 8, "hearing": 4, "memory": 30, "budget": 4,
@@ -373,6 +384,7 @@ Select **Check routes** in the Inspector. Studio checks each spawn separately, t
 
 For CI, run this command from the checkout root with a level or project export.
 
+<!-- guide: checkout -->
 ```sh
 node examples/studio/check-routes.ts project.json 4000
 ```
@@ -391,6 +403,7 @@ The [fixtures](../../test/studio-routes.test.ts) cover each outcome. These check
 
 Use Node 24+ from the game repository root. The examples below assume a Simwren checkout in the current directory. Otherwise set `tool` to the absolute path of the same script in that checkout. Use a trusted local Git repository. The tool writes only to standard output. Redirect to a **new** file each time. A shell can truncate an existing file before Node starts.
 
+<!-- guide: privileged -->
 ```sh
 tool=examples/studio/history.ts
 node "$tool" format download.json > grove.json
@@ -400,6 +413,7 @@ git commit -m "Track the grove"
 
 Open the formatted project in Studio on each branch. Format each new download before commit. The formatter uses the Studio schema and omits unsupported metadata. It retains meaningful order and assigns a stable `objectId` to each new placement. Moves retain IDs. Duplicates get their own IDs at the next format. Near the 4 MiB limit, the formatter uses compact JSON if indentation would exceed the limit. Older versions of Studio can strip IDs.
 
+<!-- guide: privileged -->
 ```sh
 left=$(git rev-parse main)
 right=$(git rev-parse orchard)

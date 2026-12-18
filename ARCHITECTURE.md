@@ -12,6 +12,7 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 
 The [Seed Dash](examples/seed-dash/serve.ts) and [Tide Call](examples/tide-call/serve.ts) hosts supply rules and explicit browser assets to the same [host helper](src/server/host.ts) and [room](src/server.ts). Both browsers use the [typed connection](src/client/connection.ts) for snapshots and commands. Seed Dash draws a canvas. Tide Call uses HTML buttons. Each example chooses its renderer and controls. The optional [browser UI module](src/client/ui.ts) shares Canvas helpers between Seed Dash and the responsive starter. It also binds native controls and displays a scoreboard from the local snapshot. It owns no network connection or game state. The engine accepts a public `Game<State, Input>` or a `PrivateGame<State, Input, View>`. Both implement the same [rules](src/game.ts). Code in `src/` stays independent of individual games.
 
+<!-- guide: fragment -->
 ```text
 Browser taps ──► WebSocket room ──► input frame ──► game.step ──► snapshot to each browser
 Bot choices ──► headless test ───► input frame ──► game.step ──► state for assertions

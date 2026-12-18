@@ -4,6 +4,7 @@ Run `npm run --silent regression` in the checkout. The [bonus example](../exampl
 
 The command prints this report and exits with status 1 if verification fails.
 
+<!-- guide: output -->
 ```json
 {
   "verified": true,
@@ -21,6 +22,7 @@ The command prints this report and exits with status 1 if verification fails.
 
 Use trusted, deterministic rules for the same game. Validate decoded traces with `validateTrace` and check their game ID and state schema before use. Supply independent expected states for **every** step, including steps after the defect. A capture records what happened, which can include the bug. Tick zero uses the recorded initial state. For restored matches that state is the starting point.
 
+<!-- guide: fragment -->
 ```ts
 import { reviewReplayFix, replayTrace } from "simwren/testing";
 import assert from "node:assert/strict";

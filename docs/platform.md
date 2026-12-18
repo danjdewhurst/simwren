@@ -2,6 +2,7 @@
 
 Use a Linux build host with Node 24 or 26, npm and GNU tar. Run `npm ci` in the checkout. Save a Studio project or level as JSON. The following commands use the Two switches example and fresh output directories. Substitute your JSON file for the example as needed.
 
+<!-- guide: manual -->
 ```sh
 node --input-type=module -e 'import {puzzle} from "./examples/studio/two-switch.ts"; console.log(JSON.stringify(puzzle))' > two-switch.json
 npm run package:studio -- two-switch.json desktop linux
@@ -13,6 +14,7 @@ Both builds start with the [standalone export](../examples/studio/PLAY.md). They
 
 Install by extraction into an empty directory. The target needs Node 24+ and Google Chrome or Chromium with WebGL 2. No checkout, npm install or Internet access is needed there.
 
+<!-- guide: manual -->
 ```sh
 mkdir installed
 tar -xzf desktop/linux.tar.gz -C installed
@@ -25,6 +27,7 @@ Set `CHROME_PATH` to an alternative Chromium executable. The launcher starts the
 
 Use JDK 21, Android SDK Platform 35 and Build Tools 35.0.0 on the build host. The APK targets API 35 and requires API 28+, an up-to-date Android System WebView with import maps, structuredClone and WebGL 2. It uses the fixed test identity `org.simwren.player`. Install one game at a time. Use a dedicated test device without a previous installation.
 
+<!-- guide: manual -->
 ```sh
 export ANDROID_BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
 export ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
@@ -33,6 +36,7 @@ npm run package:studio -- two-switch.json mobile android
 
 Sign outside the checkout. Supply a private test keystore path in `TEST_KEYSTORE`. If necessary, create one with the first command. Let the tools prompt for passwords. Keep keys, passwords and signed builds outside the source tree.
 
+<!-- guide: privileged -->
 ```sh
 keytool -genkeypair -keystore "$TEST_KEYSTORE" -alias player -keyalg RSA -validity 30
 "$ANDROID_BUILD_TOOLS/apksigner" sign --ks "$TEST_KEYSTORE" --ks-key-alias player --out "$HOME/player.apk" mobile/android-unsigned.apk

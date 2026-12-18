@@ -2,6 +2,7 @@
 
 Capture is off by default. After `npm ci`, start the demo from the repository root.
 
+<!-- guide: checkout -->
 ```sh
 SIMWREN_CAPTURE=1 npm start
 ```
@@ -20,6 +21,7 @@ In a private match, open **Room options** and select **Match reference**. **Copy
 
 After the match ends, find `.simwren/traces/seed-dash-<roomId>.json`. Set `ROOM_ID` and `TICK` to the values in the report. Use the same game revision for the replay.
 
+<!-- guide: fragment -->
 ```sh
 FILE=".simwren/traces/seed-dash-$ROOM_ID.json"
 npm run --silent simwren -- replay "$FILE" --json
@@ -40,6 +42,7 @@ Use one host per capture directory. Two concurrent hosts can exceed the file lim
 
 Pass an existing temporary directory or a path under it to the same [capture factory](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/capture.ts) as the demo.
 
+<!-- guide: fragment -->
 ```ts
 attachRoom(server, game, createCapture(directory));
 ```

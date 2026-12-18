@@ -49,6 +49,7 @@ The [post-trial review](../layout/README.md#checks-added-after-the-trials) expla
 
 Run the analysis and tests from the checkout after `npm ci`.
 
+<!-- guide: checkout -->
 ```sh
 node docs/benchmark/reuse/analyze.mjs
 node --test docs/benchmark/effort/*.test.mjs docs/benchmark/layout/*.test.mjs docs/benchmark/reuse/*.test.mjs

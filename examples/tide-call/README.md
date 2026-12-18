@@ -8,6 +8,7 @@ Choose one card in secret each round. The higher card wins on the flood (rounds 
 
 Use Node.js 24 or 26. Run these commands from the repository root.
 
+<!-- guide: checkout -->
 ```sh
 npm ci
 npm run start:tide-call
