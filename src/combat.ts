@@ -63,22 +63,31 @@ function distance(shot: Shot, box: Collider, start: number, end: number) {
   let near = start,
     far = end;
   for (const k of axes) {
-    const extent = box.half[k] + radius;
+    const origin = shot.origin[k];
     // Coincident faces must compare equally even when the box sizes differ.
-    const lo = box.center[k] - extent - shot.origin[k];
-    const hi = box.center[k] + extent - shot.origin[k];
+    const lo = box.center[k] - box.half[k] - radius;
+    const hi = box.center[k] + box.half[k] + radius;
     const d = shot.direction[k];
     if (d === 0) {
-      if (lo > 0 || hi < 0) return Infinity;
+      if (lo > origin || hi < origin) return Infinity;
       continue;
     }
-    const a = lo / d,
-      b = hi / d;
-    near = Math.max(near, Math.min(a, b));
-    far = Math.min(far, Math.max(a, b));
+    const entry = d > 0 ? lo : hi;
+    const exit = d > 0 ? hi : lo;
+    let a = (entry - origin) / d;
+    let b = (exit - origin) / d;
+    // Subtracting a nonzero origin can round a face beyond a coincident endpoint.
+    if (a > end && origin + d * end === entry) a = end;
+    if (b < start && origin + d * start === exit) b = start;
+    near = Math.max(near, a);
+    far = Math.min(far, b);
     if (near > far) return Infinity;
   }
   return near;
+}
+
+function lifetime(range: number, speed: number) {
+  return Math.max(1, Math.ceil(range / speed));
 }
 
 function positive(n: number) {
@@ -126,13 +135,12 @@ export function createCombat(options: {
       !(
         w.kind === "hitscan" ||
         (w.kind === "melee" && positive(w.radius)) ||
-        (w.kind === "projectile" && positive(w.speed) && Number.isSafeInteger(Math.ceil(w.range / w.speed)))
+        (w.kind === "projectile" && positive(w.speed) && Number.isSafeInteger(lifetime(w.range, w.speed)))
       )
     )
       throw new RangeError(`Invalid health or weapon at slot ${slot}`);
     if (w.kind === "projectile") {
-      const lifetime = Math.ceil(w.range / w.speed);
-      capacity += Math.ceil(lifetime / w.cooldown);
+      capacity += Math.ceil(lifetime(w.range, w.speed) / w.cooldown);
       if (capacity > 256) throw new RangeError("Combat permits up to 256 concurrent projectiles");
     }
   }
@@ -197,7 +205,8 @@ export function createCombat(options: {
         const { weapon, owner, age } = shot;
         // Compute travel from the launch tick to avoid an extra tick after fractional speeds.
         const speed = weapon.kind === "projectile" ? weapon.speed : weapon.range;
-        const end = Math.min(weapon.range, (age + 1) * speed);
+        const final = age + 1 >= lifetime(weapon.range, speed);
+        const end = final ? weapon.range : Math.min(weapon.range, (age + 1) * speed);
         const start = age * speed;
         let nearest = Infinity,
           target = -1;
@@ -214,7 +223,7 @@ export function createCombat(options: {
         if (victim) {
           victim.health = Math.max(0, victim.health - weapon.damage);
           next.hits.push({ owner, target, damage: weapon.damage, kind: weapon.kind });
-        } else if (nearest === Infinity && end < weapon.range) {
+        } else if (nearest === Infinity && !final && end < weapon.range) {
           next.projectiles.push({ ...shot, age: age + 1 });
         }
       }
