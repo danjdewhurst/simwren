@@ -85,8 +85,8 @@ export async function demo() {
   const sizes = [];
   for (let wave = 0; wave < 3; wave++) {
     const batch = Array.from({ length: capacity }, (_, i) => host.allocate(`${wave}-${i}`));
-    await assert.rejects(host.allocate("overflow"), { code: "capacity" });
     try {
+      await assert.rejects(host.allocate("overflow"), { code: "capacity" });
       const leases = await Promise.all(batch);
       assert.equal(new Set(leases.map(item => item.endpoint)).size, capacity);
       sizes.push(host.size);
@@ -106,6 +106,8 @@ export async function demo() {
           ),
         ),
       );
+      // A rejected launch may still own a child until its exit event.
+      if (host.size) await host.drain();
     }
     assert.equal(host.size, 0);
     sizes.push(host.size);
