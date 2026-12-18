@@ -484,12 +484,21 @@ test("publication preserves parent traversal after a directory link", {
 }, t => {
   const root = mkdtempSync(join(tmpdir(), "simwren-path-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const volume = existsSync("/dev/shm") && process.platform === "linux" ? "/dev/shm" : root;
-  const parent = mkdtempSync(join(volume, "simwren-parent-"));
+  // Prefer another filesystem to exercise cross-device staging. Some isolated workers
+  // expose /dev/shm but deny access. Still exercise link/.. traversal on those workers.
+  let parent: string;
+  try {
+    parent = mkdtempSync(join(process.platform === "linux" ? "/dev/shm" : root, "simwren-parent-"));
+  } catch (error) {
+    if (!["EACCES", "EPERM", "EROFS", "ENOENT"].includes((error as NodeJS.ErrnoException).code ?? ""))
+      throw error;
+    parent = mkdtempSync(join(root, "simwren-parent-"));
+  }
   t.after(() => rmSync(parent, { recursive: true, force: true }));
   const target = mkdtempSync(join(parent, "child-"));
   symlinkSync(target, join(root, "link"), "dir");
   const output = root + "/link/../match.json";
   publishTrace(output, baseline);
   assert.deepEqual(JSON.parse(readFileSync(join(parent, "match.json"), "utf8")), baseline);
+  assert(!existsSync(join(root, "match.json")));
 });

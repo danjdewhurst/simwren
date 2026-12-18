@@ -18,11 +18,12 @@ Keep **Require approval for all external contributors** enabled in Actions setti
 
 The two persistent workers on `gh-runner` have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and 2.5 CPUs. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
-To check a run, replace `RUN_ID` below. Confirm the event, head repository and both job results. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Compare each start and finish time with the run creation time to separate queue delay from job duration.
+To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and both job results. For a PR, replace PR_NUMBER with its number. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
 ```sh
-gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID --jq '[.event, .head_repository.full_name, .created_at]'
-gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .started_at, .completed_at, .conclusion]'
+gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID --jq '[.event, .head_repository.full_name, .run_attempt, .created_at, .run_started_at]'
+gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .user.login]'
+gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .labels, .started_at, .completed_at, .conclusion]'
 ```
 
 If checks queue, inspect repository Actions runners and `systemctl status simwren-worker@{1,2}` on the host. Check the affected unit's journal. To restore hosted CI, set `runs-on: ubuntu-latest` and submit a new commit. A rerun uses the original workflow. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Obtain host approval before any runner stop. Verify service restrictions and network filters before registration, then confirm both jobs on a fresh trusted run.
