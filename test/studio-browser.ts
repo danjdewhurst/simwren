@@ -224,6 +224,11 @@ try {
   assert.deepEqual((await exportLevel(look)).level.appearance, { ...settings, reduced: true });
   await look.locator("#reduced").press("Control+z");
   assert.equal(await look.locator("#reduced").isChecked(), false);
+  assert.equal(await look.inputValue("#width"), "1.4");
+  await look.locator("#reduced").press("Control+Shift+z");
+  assert(await look.isChecked("#reduced"));
+  assert.equal(await look.inputValue("#width"), "1.4");
+  await look.locator("#reduced").press("Control+z");
   await look.click("#test");
   await look.locator("#score").filter({ hasText: /./ }).waitFor();
   const draws = await look.evaluate(async () => {
@@ -680,9 +685,26 @@ try {
       assert.notEqual(await sky(), dusk);
       assert.equal(await page.locator("body").getAttribute("data-released"), "1");
       await page.keyboard.up("ArrowUp");
+      await page.evaluate(async () => {
+        const { Scene } = await import("three");
+        const original = Scene.prototype.onBeforeRender;
+        Scene.prototype.onBeforeRender = function (...args) {
+          if (this.fog) {
+            document.body.dataset.firstDusk = this.children.some(
+              child => child.visible && child.userData.cell,
+            )
+              ? "flags"
+              : "play";
+            Scene.prototype.onBeforeRender = original;
+          }
+          original.apply(this, args);
+        };
+      });
       await page.click("#restart");
       await score.filter({ hasText: "Landing copy" }).waitFor();
       assert.equal(await sky(), dusk);
+      await page.waitForFunction(() => !!document.body.dataset.firstDusk);
+      assert.equal(await page.locator("body").getAttribute("data-first-dusk"), "play");
     }
     await editor.click("#test");
     await cross(editor);

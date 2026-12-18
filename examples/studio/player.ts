@@ -27,6 +27,7 @@ if (status && canvas && title) {
         if (title) title.textContent = document.title = level.name;
         if (title) title.hidden = !!state.checkpoint;
         view.show(level, undefined, scene?.exits);
+        if (view.hasParticles()) view.play(state);
         checkpoint(!!state.checkpoint);
       }
       return level;
@@ -63,6 +64,11 @@ if (status && canvas && title) {
           return;
         }
         sendInput(room.send, !!state.joined[slot], ack);
+        if (view.hasParticles()) {
+          status.textContent = score(level, state, slot);
+          view.play(state);
+          return;
+        }
         if (!pending)
           frame = requestAnimationFrame(() => {
             if (!level || !pending || closed) return;

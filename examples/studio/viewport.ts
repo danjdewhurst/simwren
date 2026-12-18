@@ -583,6 +583,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   return {
     show,
     stopEffects,
+    hasParticles: () => !!particles,
     warn(cells: Cell[]) {
       warnings.traverse(dispose);
       warnings.clear();

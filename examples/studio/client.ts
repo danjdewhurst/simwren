@@ -118,7 +118,7 @@ async function start() {
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
-  type Entry = { workspace: Workspace; source: string; edited: boolean };
+  type Entry = { workspace: Workspace; source: string; edited: boolean; appearanceOnly?: boolean };
   const undo: Entry[] = [],
     redo: Entry[] = [];
   let stop: (() => void) | undefined;
@@ -448,16 +448,21 @@ async function start() {
       if (appearance) next.appearance = appearance;
       else delete next.appearance;
       commit(next, "Scene appearance updated");
-      showAppearance(level.appearance);
-      cancelRoutes();
-      el<HTMLButtonElement>("undo").disabled = !undo.length;
-      el<HTMLButtonElement>("redo").disabled = !redo.length;
-      viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
+      const entry = undo.at(-1);
+      if (entry) entry.appearanceOnly = true;
+      refreshAppearance();
     } catch (error) {
       showAppearance(level.appearance);
       fail(error);
     }
   });
+  function refreshAppearance() {
+    showAppearance(level.appearance);
+    cancelRoutes();
+    el<HTMLButtonElement>("undo").disabled = !undo.length;
+    el<HTMLButtonElement>("redo").disabled = !redo.length;
+    viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
+  }
   function refresh() {
     showAppearance(level.appearance);
     cancelRoutes();
@@ -633,14 +638,17 @@ async function start() {
   function restoreHistory(entry: Entry) {
     const crossProject = source !== entry.source;
     if (crossProject) switchSource(entry.source);
-    restore(entry.workspace);
+    if (entry.appearanceOnly && !crossProject && workspace.active === entry.workspace.active) {
+      activate(entry.workspace);
+      refreshAppearance();
+    } else restore(entry.workspace);
     if (source === drafts.key && drafts.matchesPending(entry.workspace)) edited = false;
     else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
   el("undo").onclick = () => {
     const prev = undo.pop();
     if (prev) {
-      redo.push({ workspace, source, edited });
+      redo.push({ workspace, source, edited, appearanceOnly: prev.appearanceOnly });
       restoreHistory(prev);
       notice("Undone");
     }
@@ -648,7 +656,7 @@ async function start() {
   el("redo").onclick = () => {
     const next = redo.pop();
     if (next) {
-      undo.push({ workspace, source, edited });
+      undo.push({ workspace, source, edited, appearanceOnly: next.appearanceOnly });
       restoreHistory(next);
       notice("Redone");
     }
@@ -937,6 +945,12 @@ async function start() {
     stop = exit;
     let queued: State | undefined;
     function render(state: State, slot?: number) {
+      // The particle loop already owns the next draw. Stage its pose before that callback.
+      if (viewport.hasParticles()) {
+        queued = undefined;
+        drawFrame(state, slot);
+        return;
+      }
       // Keep input and acknowledgements at room cadence, but draw only the latest pose.
       if (!queued)
         requestAnimationFrame(() => {
