@@ -221,3 +221,6 @@ const batch = await runBalance(new URL("./game.js", import.meta.url), {
   maxTicks: 1,
 });
 assert.equal(batch.results[0].objectives, 2);
+assert.equal(batch.results[0].timeouts, 0);
+assert.equal(batch.results[0].seats[0].wins, 2);
+assert.deepEqual(batch.results[0].samples[0].trace.steps[0].inputs, [1, null]);

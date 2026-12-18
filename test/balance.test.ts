@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
 import { createMatch } from "../examples/balance/race.ts";
-import { runBalance, type BalanceConfig } from "../src/balance.ts";
+import { type BalanceConfig, runBalance } from "../src/balance.ts";
 import { replayTrace } from "../src/testing/index.ts";
 
 const race = new URL("../examples/balance/race.ts", import.meta.url);
@@ -89,16 +90,11 @@ test("timeouts are separate from draws and objectives, with bounded traces", asy
 });
 
 test("bad assignments and invalid bounds reject the batch", async () => {
-  for (const invalid of [
-    { pairs: 0 },
-    { pairs: 1.1 },
-    { firstSeed: 2 ** 32 - 1 },
-    { maxTicks: 0 },
-    { variants: ["a", "a"] },
-    { strategies: ["", "b"] as const },
-  ]) {
+  for (const invalid of [{ pairs: 0 }, { pairs: 1.1 }, { firstSeed: 2 ** 32 - 1 }, { maxTicks: 0 }]) {
     await assert.rejects(runBalance(race, { ...config, ...invalid }));
   }
+  await assert.rejects(runBalance(race, { ...config, variants: ["control", "control"] }), TypeError);
+  await assert.rejects(runBalance(race, { ...config, strategies: ["", "steady"] }), TypeError);
   await assert.rejects(runBalance(race, config, 0), RangeError);
   await assert.rejects(
     runBalance(race, { ...config, strategies: ["unknown", "steady"] }, 2),
@@ -119,4 +115,62 @@ test("a rejected bot command aborts the batch before the step", async () => {
  `),
   );
   await assert.rejects(runBalance(fixture, config), /Tick 1: Check the invalid command from bot in slot 1/);
+});
+
+function factory(body: string) {
+  return new URL(`data:text/javascript,${encodeURIComponent(`export function createMatch(job) {${body}}`)}`);
+}
+
+test("match methods retain their receiver and the report retains the original assignment", async () => {
+  const fixture = factory(`
+    const start = job.seed++;
+    job.seats.reverse();
+    return {
+      limit: start + 1,
+      game: {slots: 2, initial: () => start, accepts: () => true, step: n => n + 1},
+      bots: [() => null, () => null],
+      done(n) { return n === this.limit },
+      outcome(n) { return {winner: 1, objective: this.done(n)} }
+    };
+  `);
+  const report = await runBalance(fixture, { ...config, pairs: 1 });
+  const row = report.results[0];
+  assert.ok(row);
+  assert.equal(row.meanTicks, 1);
+  assert.equal(row.objectives, 2);
+  assert.deepEqual(row.samples[0]?.assignment, { variant: "control", seed: 1, seats: config.strategies });
+});
+
+test("worker failures reach the caller even with a rejection listener and live timer", async () => {
+  const fixture = factory(`
+    process.on("unhandledRejection", () => {});
+    setTimeout(() => {}, 1000);
+    throw new Error("match refused");
+  `);
+  await assert.rejects(runBalance(fixture, config), /seed.*match refused/);
+});
+
+test("an async done callback cannot silently end matches at tick zero", async () => {
+  const fixture = factory(`
+    return {
+      game: {slots: 2, initial: () => 0}, bots: [() => null, () => null],
+      async done() { return false }, outcome: () => ({winner: 0, objective: true})
+    };
+  `);
+  await assert.rejects(runBalance(fixture, { ...config, pairs: 1 }), /boolean.*done/);
+});
+
+test("an unrelated worker can import the public API without dispatch from worker data", async () => {
+  const entry = new URL("../src/balance.ts", import.meta.url).href;
+  const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(`import "${entry}";`)}`), {
+    workerData: {
+      simwrenBalance: entry,
+      moduleUrl: "data:text/javascript,throw new Error('unexpected dispatch')",
+    },
+  });
+  const code = await new Promise<number>((resolve, reject) => {
+    worker.once("error", reject);
+    worker.once("exit", resolve);
+  });
+  assert.equal(code, 0);
 });
