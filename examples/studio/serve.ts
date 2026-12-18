@@ -97,6 +97,14 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
   return host;
 }
 
+export function parseMembers(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error("Invalid JSON in SIMWREN_STUDIO_MEMBERS file.");
+  }
+}
+
 runHost(
   import.meta,
   () => {
@@ -104,7 +112,7 @@ runHost(
     const config = process.env.SIMWREN_STUDIO_MEMBERS;
     return createStudioHost(
       path === undefined ? sample : readExport(path),
-      config ? JSON.parse(readFileSync(config, "utf8")) : undefined,
+      config ? parseMembers(readFileSync(config, "utf8")) : undefined,
     );
   },
   "Studio",
