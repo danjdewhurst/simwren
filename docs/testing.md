@@ -10,7 +10,7 @@ Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI
 
 CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
-A new PR run cancels older runs for the same PR. Pushes to main and manual runs each have a unique concurrency group. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
+A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
 
 ### CI runners
 

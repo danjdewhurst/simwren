@@ -522,14 +522,17 @@ test("an unconfirmed arrival cannot retire an invite, start play or hold a room"
 
 test("a late admission can retry the reserved seat", bounded, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = performance.now();
+  t.mock.method(performance, "now", () => now);
   const host = createRoomHost(counter, {});
   const url = await serve(t, host);
   const { a, b } = await pair(url);
   a.socket.terminate();
   await b.until(f => f.phase === "paused");
   const late = new WebSocket(url);
-  const closed = once(late, "close");
   await once(late, "open");
+  const closed = once(late, "close");
+  now += 5000;
   t.mock.timers.tick(5000);
   assert.equal((await closed)[0], 4000);
   const resumed = peer(url, { type: "resume", token: a.seat.token });
