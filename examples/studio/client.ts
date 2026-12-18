@@ -1,3 +1,4 @@
+import { reviewAsset } from "./asset-review.ts";
 import { timeline } from "./timeline.ts";
 import { editQuest } from "./quest-editor.ts";
 import { generateLayout } from "../../src/layout.ts";
@@ -1019,6 +1020,23 @@ async function start() {
       }
     };
   }
+  const review = el<HTMLDialogElement>("assetReview");
+  el("generateAsset").onclick = () => {
+    const current = ++revision;
+    let index = 1;
+    while (level.assets.some(a => a.id === "vase" + index)) index++;
+    reviewAsset(review, "vase" + index, model => {
+      if (stop || current !== revision) throw new Error("Workspace changed. Reopen the preview.");
+      commit(
+        { ...level, assets: [...level.assets, model] },
+        "Imported " + model.id + " · Select a cell to place it",
+      );
+      tool = "asset:" + model.id;
+      assetId = model.id;
+      selected = undefined;
+      refresh();
+    });
+  };
   const dialog = el<HTMLDialogElement>("ruleEditor");
   const panelDialog = el<HTMLDialogElement>("panelEditor");
   const questDialog = el<HTMLDialogElement>("questEditor");
@@ -1088,6 +1106,7 @@ async function start() {
   window.addEventListener("keydown", e => {
     if (
       !dialog.open &&
+      !review.open &&
       !layoutForm.open &&
       !panelDialog.open &&
       !questDialog.open &&

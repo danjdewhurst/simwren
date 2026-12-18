@@ -1,3 +1,4 @@
+import { validateGLTF } from "../src/gltf.ts";
 import { WebSocket as PeerSocket } from "ws";
 import { inspectLayout, runLayout, seeds } from "./layout-corpus.ts";
 import assert from "node:assert/strict";
@@ -1028,6 +1029,40 @@ try {
     linked.server.close();
   }
   const page = await open(address.port);
+  {
+    const editor = await open(address.port);
+    const review = editor.locator("#assetReview");
+    const initial = (await exportLevel(editor)).level;
+    await editor.click("#generateAsset");
+    await review.getByText("Cancel").click();
+    assert.deepEqual((await exportLevel(editor)).level, initial);
+    await editor.click("#generateAsset");
+    await review.locator("img").waitFor();
+    const first = await review.locator("img").getAttribute("src");
+    assert(first?.startsWith("data:image/png"));
+    await review.locator("select").selectOption("#345394");
+    await review.locator("#reduceMesh").uncheck();
+    await review.locator("#reduceTexture").uncheck();
+    await review.locator("output").filter({ hasText: "256 × 256 → 256 × 256" }).waitFor();
+    assert.match(await review.locator("output").innerText(), /1344 → 1344/);
+    assert.notEqual(await review.locator("img").getAttribute("src"), first);
+    await review.locator("#reduceMesh").check();
+    await review.locator("#reduceTexture").check();
+    await review.locator("output").filter({ hasText: "256 × 256 → 64 × 64" }).waitFor();
+    await editor.click("#approveAsset");
+    const asset = (await exportLevel(editor)).level.assets.at(-1);
+    assert.equal(asset?.id, "vase1");
+    assert(asset?.gltf);
+    assert.equal(validateGLTF(asset.gltf), 336);
+    const bytes = Buffer.from(asset.gltf, "base64");
+    const png = bytes.indexOf(Buffer.from("89504e470d0a1a0a", "hex"));
+    assert(png > 0);
+    assert.equal(bytes.readUInt32BE(png + 16), 64);
+    assert.equal(bytes.readUInt32BE(png + 20), 64);
+    await editor.click("#undo");
+    assert.deepEqual((await exportLevel(editor)).level, initial);
+    await editor.close();
+  }
   {
     const editor = await open(address.port);
     await editor.click("#quests");
