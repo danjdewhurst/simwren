@@ -3,6 +3,7 @@ import {
   closeSync,
   constants,
   fstatSync,
+  fsyncSync,
   openSync,
   readSync,
   renameSync,
@@ -40,17 +41,20 @@ function load(file: string) {
 }
 
 function replace(file: string, expected: string, text: string) {
-  const lock = ".simwren-" + digest(file) + ".lock";
+  const lock = ".simwren-studio.lock";
   const fd = openSync(lock, "wx", 0o600);
   try {
-    writeFileSync(fd, text);
+    try {
+      writeFileSync(fd, text);
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
     if (load(file).revision !== expected) throw new Error("Stale project revision.");
     renameSync(lock, file);
   } catch (error) {
     unlinkSync(lock);
     throw error;
-  } finally {
-    closeSync(fd);
   }
 }
 

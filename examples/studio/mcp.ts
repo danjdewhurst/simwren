@@ -43,7 +43,7 @@ function protocol(project: ReturnType<typeof session>) {
       )
         return invalid;
       phase = "initializing";
-      const versions = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"];
+      const versions = ["2024-11-05", "2025-06-18", "2025-11-25"];
       return {
         id,
         result: {
@@ -63,6 +63,8 @@ function protocol(project: ReturnType<typeof session>) {
       Object.keys(params).some(key => !["name", "arguments", "_meta"].includes(key))
     )
       return invalid;
+    if (!project.tools.some(tool => tool.name === name))
+      return { id, error: { code: -32602, message: "Unknown tool" } };
     try {
       const result = project.call(name, args);
       return {
@@ -83,9 +85,11 @@ async function main() {
   const [path, flag, ...rest] = process.argv.slice(2);
   if (!path?.endsWith(".json") || (flag !== undefined && flag !== "--write") || rest.length)
     throw new Error("Usage: simwren-studio-mcp project.json [--write]");
+  if (path.split("/").includes("..")) throw new Error("Use a project path without parent components.");
   const target = resolve(path);
   if (realpathSync(target) !== target) throw new Error("Use the real project path without symbolic links.");
   process.chdir(dirname(target));
+  if (process.cwd() !== dirname(target)) throw new Error("Project directory changed.");
   const respond = protocol(session(basename(target), flag === "--write"));
   const line = Buffer.alloc(65536);
   let size = 0;

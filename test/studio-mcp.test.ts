@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import {
   realpathSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
@@ -11,7 +12,7 @@ import {
   linkSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { sample } from "../examples/studio/sample.ts";
@@ -45,6 +46,8 @@ async function client(t: TestContext, file: string, ...flags: string[]) {
   t.after(() => {
     child.kill();
   });
+  const deadline = setTimeout(() => child.kill(), 15000);
+  t.after(() => clearTimeout(deadline));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;
   async function request(method: string, params: unknown = {}) {
@@ -105,10 +108,8 @@ test("Studio MCP rejects malformed arguments and defaults to read-only", async t
   const file = fixture(t);
   const { call, request, names } = await client(t, file);
   assert.deepEqual(names, ["list_scenes", "list_assets", "inspect_entity", "validate_project", "playtest"]);
-  const { revision } = (await call("list_scenes")).structuredContent;
-  assert.equal((await call("preview_move", { revision, ...move })).isError, true);
-  assert.equal((await call("commit", { revision, preview: "0".repeat(36) })).isError, true);
-  assert.equal((await call("undo", { revision })).isError, true);
+  for (const name of ["preview_move", "commit", "undo", "unknown"])
+    assert.equal((await request("tools/call", { name, arguments: {} })).error.code, -32602);
   assert.equal((await request("tools/call", { name: "list_assets", arguments: [] })).error.code, -32602);
   for (const args of [
     { ...entity, index: "0" },
@@ -140,7 +141,7 @@ test("Studio MCP rejects collisions, stale previews, ambiguous data and file sub
     link(outside, file);
     assert.equal((await call("list_scenes")).isError, true);
     assert.equal((await call("commit", { preview, revision })).isError, true);
-    assert.equal(spawnSync(process.execPath, [bin, file]).status, 1);
+    assert.equal(spawnSync(process.execPath, [bin, file], { timeout: 5000 }).status, 1);
     rmSync(file);
   }
   assert.equal(readFileSync(outside, "utf8"), original);
@@ -213,4 +214,72 @@ test("MCP follows contact gates and previews the whole group without losing exit
   assert.deepEqual(actual.levels[0].exits, first.exits);
   assert.equal(actual.levels[0].objects[1].z, 3);
   assert.equal(actual.levels[1].objects[1].z, 2);
+});
+
+test("a parent component after a symlink cannot redirect project selection", t => {
+  const file = fixture(t);
+  const root = dirname(file);
+  const other = join(root, "other");
+  mkdirSync(join(other, "sub"), { recursive: true });
+  writeFileSync(join(other, "project.json"), JSON.stringify(sample));
+  symlinkSync(join(other, "sub"), join(root, "link"));
+  const child = spawnSync(process.execPath, [bin, root + "/link/../project.json", "--write"], {
+    input: "",
+    timeout: 5000,
+  });
+  assert.equal(child.status, 1);
+});
+
+test("a directory lock prevents commits without consuming a preview", async t => {
+  const file = fixture(t);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
+  const lock = join(dirname(file), ".simwren-studio.lock");
+  writeFileSync(lock, "owned");
+  assert((await call("commit", { revision, preview })).isError);
+  assert.equal(readFileSync(lock, "utf8"), "owned");
+  assert.equal(readFileSync(file, "utf8"), original);
+  rmSync(lock);
+  assert((await call("commit", { revision, preview })).structuredContent.revision !== revision);
+});
+
+test("a protocol revision that requires batch support negotiates a supported alternative", t => {
+  const file = fixture(t);
+  const message = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1" }, capabilities: {} },
+  };
+  const result = spawnSync(process.execPath, [bin, file], {
+    input: JSON.stringify(message) + "\n",
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.equal(JSON.parse(result.stdout).result.protocolVersion, "2025-11-25");
+});
+
+test("a failed flush leaves the project intact and releases the lock", t => {
+  const file = fixture(t);
+  const script = `
+ import fs from 'node:fs';
+ import {syncBuiltinESMExports} from 'node:module';
+ import {session} from './dist/examples/studio/mcp-project.js';
+ import assert from 'node:assert/strict';
+ process.chdir(process.argv[1]);
+ fs.fsyncSync=()=>{throw new Error("simulated flush failure")};
+ syncBuiltinESMExports();
+ const api=session("project.json",true);
+ const {revision}=api.call("list_scenes",{});
+ const {preview}=api.call("preview_move",{scene:"level-1",index:0,x:4,z:3,revision});
+ assert.throws(()=>api.call("commit",{revision,preview}),/simulated flush failure/);
+ assert(!fs.existsSync(".simwren-studio.lock"));
+ `;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, dirname(file)], {
+    timeout: 5000,
+    encoding: "utf8",
+  });
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(readFileSync(file, "utf8"), original);
 });
