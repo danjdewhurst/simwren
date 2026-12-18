@@ -188,7 +188,7 @@ export function projectGame(
   const first = scene(start);
   if (!first.exits.length) {
     const game = first.game;
-    if (!game.initial().environment) return game;
+    if (!game.initial().environment && !levels.find(l => l.id === start)?.quest) return game;
     return {
       ...game,
       accepts(value): value is Command {

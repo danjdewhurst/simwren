@@ -170,3 +170,49 @@ export function parsePanels(input: unknown, rules?: Rules): Panel[] {
       if (!pages.has(button.page)) throw new TypeError("Unknown destination page: " + button.page);
   return panels;
 }
+
+export type Quest = {
+  scope: "shared" | "individual";
+  objective: string;
+  branches: { id: string; from: string; choice: string; objective: string; when: string; reward: string }[];
+};
+
+export function parseQuest(input: unknown, rules?: Rules): Quest {
+  const q = fields(input, "scope", "objective", "branches");
+  if (q.scope !== "shared" && q.scope !== "individual")
+    throw new TypeError("Choose shared or individual quest progress.");
+  function text(v: unknown, key: string, max: number, optional = false) {
+    if (typeof v !== "string" || v.trim() !== v || (!optional && !v) || v.length > max)
+      throw new TypeError("Check quest " + key + " (up to " + max + " characters, no outer spaces).");
+    return v;
+  }
+  const ids = new Set(["start"]);
+  const branches = Array.from(list(q.branches, 1, 32), entry => {
+    const b = fields(entry, "id", "from", "choice", "objective", "when", "reward");
+    const id = text(b.id, "branch ID", 32);
+    if (ids.has(id)) throw new Error("Duplicate quest branch: " + id);
+    ids.add(id);
+    const when = text(b.when, "prerequisite", 32, true);
+    if (when && !rules?.variables.some(v => v.name === when))
+      throw new Error("Unknown rules variable on " + id + ": " + when);
+    return {
+      id,
+      from: text(b.from, "parent", 32),
+      choice: text(b.choice, "choice", 48),
+      objective: text(b.objective, "objective", 160),
+      when,
+      reward: text(b.reward, "reward", 48, true),
+    };
+  });
+  for (const b of branches) {
+    if (!ids.has(b.from)) throw new Error("Unknown parent on " + b.id + ": " + b.from);
+    if (branches.some(other => other !== b && other.from === b.from && other.choice === b.choice))
+      throw new Error("Duplicate choice from " + b.from + ": " + b.choice);
+  }
+  const reachable = new Set(["start"]);
+  for (let i = 0; i < branches.length; i++)
+    for (const b of branches) if (reachable.has(b.from)) reachable.add(b.id);
+  const missing = branches.filter(b => !reachable.has(b.id));
+  if (missing.length) throw new Error("Unreachable quest branches: " + missing.map(b => b.id).join(", "));
+  return { scope: q.scope, objective: text(q.objective, "objective", 160), branches };
+}

@@ -63,3 +63,34 @@ export const starter: NonNullable<Level["panels"]> = [
     ],
   },
 ];
+
+export const crossroads: NonNullable<Level["quest"]> = {
+  scope: "individual",
+  objective: "The grove needs a keeper. Will you answer the call?",
+  branches: [
+    {
+      id: "trail",
+      from: "start",
+      choice: "Follow the lantern",
+      objective: "Choose a home for the last seed.",
+      when: "",
+      reward: "Lantern",
+    },
+    {
+      id: "ridge",
+      from: "trail",
+      choice: "Plant on the ridge",
+      objective: "The pine shelters the valley.",
+      when: "",
+      reward: "Pine badge",
+    },
+    {
+      id: "brook",
+      from: "trail",
+      choice: "Plant by the brook",
+      objective: "The willow shades the water.",
+      when: "",
+      reward: "Willow badge",
+    },
+  ],
+};

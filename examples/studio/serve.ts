@@ -26,6 +26,7 @@ export function createStudioHost(input: unknown = sample) {
     "player-ui",
     "player-game",
     "panel-editor",
+    "quest-editor",
     "editor",
     "rules",
     "routes",
@@ -69,7 +70,7 @@ export function createStudioHost(input: unknown = sample) {
     ];
   const game = hostedPlayerGame(project);
   const host = createHost(game, files);
-  if (level.environment || game.initial().world.checkpoint) retainMatch(host.server);
+  if (level.quest || level.environment || game.initial().world.checkpoint) retainMatch(host.server);
   requireLocalHost(host.server);
   return host;
 }

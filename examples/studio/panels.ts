@@ -1,9 +1,15 @@
 import type { Level } from "../../src/level3d.ts";
 import type { State } from "./game.ts";
 
+// User panels occupy indices 0–11. The host reserves the next index for quest choices.
+export const questPanel = 12;
 export type Panels = NonNullable<Level["panels"]>;
 export type Personal = { page: string; item: string };
-export type PlayerState = State & { personal?: Personal; visit?: string };
+export type PlayerState = State & {
+  personal?: Personal;
+  visit?: string;
+  quest?: { text: string; buttons: { label: string; index: number; locked: boolean }[] };
+};
 export type Choice = { scene: string; visit: string; panel: number; button: number };
 export function startPage(): Personal {
   return { page: "start", item: "" };

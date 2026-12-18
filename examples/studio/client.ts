@@ -1,3 +1,4 @@
+import { editQuest } from "./quest-editor.ts";
 import { generateLayout } from "../../src/layout.ts";
 import { defaultTree, showTree } from "./behaviour-panel.ts";
 import { appearancePanel } from "./appearance-panel.ts";
@@ -1018,6 +1019,15 @@ async function start() {
   }
   const dialog = el<HTMLDialogElement>("ruleEditor");
   const panelDialog = el<HTMLDialogElement>("panelEditor");
+  const questDialog = el<HTMLDialogElement>("questEditor");
+  el("quests").onclick = () => {
+    const current = ++revision;
+    editQuest(questDialog, level, next => {
+      if (current !== revision) throw new Error("Level changed. Reopen Quests.");
+      commit(next, "Quest updated");
+      refresh();
+    });
+  };
   el("interface").onclick = () => {
     const current = ++revision;
     editPanels(panelDialog, level, next => {
@@ -1078,6 +1088,7 @@ async function start() {
       !dialog.open &&
       !layoutForm.open &&
       !panelDialog.open &&
+      !questDialog.open &&
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
@@ -1159,7 +1170,7 @@ async function start() {
     }
     function drawFrame(state: State, slot?: number) {
       if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
-      checkpoint(!!state.checkpoint || !!state.environment);
+      checkpoint(!!state.quest || !!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
       drawUI(current, map.panels, state);
       const d = state.npc?.decision;
