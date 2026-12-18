@@ -7,10 +7,10 @@ index 0000000000000000000000000000000000000000..c2658d7d1b31848c3b71960543cb0368
 +node_modules/
 diff --git a/README.md b/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..ba58ccd13655299c1b4e913188547b55e06c9aa6
+index 0000000000000000000000000000000000000000..c810090cfed07bf4fff384dd01157c9ccdb4aa79
 --- /dev/null
 +++ b/README.md
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,32 @@
 +# Switchback Race
 +
 +A headless, two-car time trial on a flat ring. Use Node 24+ and npm.
@@ -39,6 +39,10 @@ index 0000000000000000000000000000000000000000..ba58ccd13655299c1b4e913188547b55
 +on the XZ plane. Constant controls often need no correction. Timers, host load
 +and tick phase affect the results. Replay checks each JSON trace against fresh
 +rules through the first tick with two finishes. Traces remain in memory.
++
++A command still unacknowledged on the first snapshot of its car's finish
++counts as excluded. A command acknowledged on the finish tick counts as a
++sample. Each client's last sampled tick must lie within the replay.
 diff --git a/balance.js b/balance.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..ed28aec4b4e85c635b279335f6896ff011e2bf30
@@ -62,6 +66,46 @@ index 0000000000000000000000000000000000000000..ed28aec4b4e85c635b279335f6896ff0
 +  assert.equal(result.timeouts, 0);
 +  console.log(JSON.stringify(result));
 +}
+diff --git a/corrected.txt b/corrected.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..39585768347bca4ba924a8031c523212aa2e8843
+--- /dev/null
++++ b/corrected.txt
+@@ -0,0 +1,34 @@
++
++> check
++> npm test && npm run balance && npm run measure
++
++
++> test
++> node --test
++
++✔ exclude outstanding controls at the first finish snapshot (0.736568ms)
++✔ ordinary HTTP and unfinished requests cannot hold the race open (22.133893ms)
++✔ only valid controls enter the room (1.518905ms)
++✔ gate edges count, reverse and wide passes do not (0.218981ms)
++✔ finish without all three checkpoints does not score (4.94955ms)
++✔ first across within one tick wins, finish stays final (0.502595ms)
++✔ both cars pass all gates in sequence on seed 17 (4.382964ms)
++ℹ tests 7
++ℹ suites 0
++ℹ pass 7
++ℹ fail 0
++ℹ cancelled 0
++ℹ skipped 0
++ℹ todo 0
++ℹ duration_ms 119.86948
++
++> balance
++> node balance.js
++
++{"variant":"ring","matches":200,"seats":[{"wins":100,"rate":0.5,"interval95":[0.36418984842593805,0.635810151574062]},{"wins":100,"rate":0.5,"interval95":[0.36418984842593805,0.635810151574062]}],"strategies":[{"wins":114,"rate":0.57,"interval95":[0.434189848425938,0.7058101515740619]},{"wins":86,"rate":0.43,"interval95":[0.29418984842593804,0.5658101515740619]}],"draws":0,"timeouts":0,"objectives":200,"objectiveRate":1,"meanTicks":140.43}
++
++> measure
++> node measure.js
++
++{"seed":17,"seats":["steady","boost"],"delay":0,"order":[0,1],"secondsBySlot":[6.909410352259163,7.037791560158352],"clients":[{"slot":0,"order":[0,1],"samples":139,"excluded":0,"lastAckTick":139,"ackMs":{"mean":50.350942,"p95":51.124516,"max":51.493152},"correctionM":{"mean":0,"p95":0,"max":0}},{"slot":1,"order":[0,1],"samples":141,"excluded":0,"lastAckTick":141,"ackMs":{"mean":50.361402,"p95":51.128886,"max":53.34598},"correctionM":{"mean":0,"p95":0,"max":0}}],"replay":{"ok":true,"ticks":141,"recordedRulesRevision":"1","rulesRevision":"1"}}
++{"seed":17,"seats":["steady","boost"],"delay":75,"order":[0,1],"secondsBySlot":[7.059410352259163,7.1799180421507875],"clients":[{"slot":0,"order":[0,1],"samples":37,"excluded":0,"lastAckTick":142,"ackMs":{"mean":192.808987,"p95":203.13678,"max":203.31246},"correctionM":{"mean":0.015806,"p95":0,"max":0.584823}},{"slot":1,"order":[0,1],"samples":37,"excluded":1,"lastAckTick":142,"ackMs":{"mean":192.836318,"p95":203.13707,"max":203.334389},"correctionM":{"mean":0.019098,"p95":0.084553,"max":0.622073}}],"replay":{"ok":true,"ticks":144,"recordedRulesRevision":"1","rulesRevision":"1"}}
 diff --git a/evidence.txt b/evidence.txt
 new file mode 100644
 index 0000000000000000000000000000000000000000..d00c13ccb00f478d6d642dca3838fcb482b14b17
@@ -100,6 +144,63 @@ index 0000000000000000000000000000000000000000..d00c13ccb00f478d6d642dca3838fcb4
 +
 +{"seed":17,"seats":["steady","boost"],"delay":0,"order":[0,1],"secondsBySlot":[6.909410352259163,7.037791560158352],"clients":[{"slot":0,"order":[0,1],"samples":139,"ackMs":{"mean":49.988658,"p95":50.919175,"max":54.390969},"correctionM":{"mean":0,"p95":0,"max":0}},{"slot":1,"order":[0,1],"samples":141,"ackMs":{"mean":49.997467,"p95":50.940705,"max":54.379378},"correctionM":{"mean":0,"p95":0,"max":0}}],"replay":{"ok":true,"ticks":141,"recordedRulesRevision":"1","rulesRevision":"1"}}
 +{"seed":17,"seats":["steady","boost"],"delay":75,"order":[0,1],"secondsBySlot":[7.059410352259163,7.17195958361764],"clients":[{"slot":0,"order":[0,1],"samples":37,"ackMs":{"mean":194.933423,"p95":202.03671,"max":202.545999},"correctionM":{"mean":0.015806,"p95":0,"max":0.584823}},{"slot":1,"order":[0,1],"samples":37,"ackMs":{"mean":194.953023,"p95":202.127717,"max":202.542278},"correctionM":{"mean":0.019098,"p95":0.084553,"max":0.622073}}],"replay":{"ok":true,"ticks":144,"recordedRulesRevision":"1","rulesRevision":"1"}}
+diff --git a/harness.js b/harness.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..51d88c026a5e1915fc0c82561b04234f8d35793f
+--- /dev/null
++++ b/harness.js
+@@ -0,0 +1,16 @@
++import { createServer } from "node:http";
++
++export function raceServer() {
++  return createServer((_, response) => response.writeHead(404).end());
++}
++
++export function stopServer(server) {
++  server.close();
++  server.closeAllConnections();
++}
++
++// The first snapshot with a finish still includes controls applied on that tick.
++export function sampleStatus(sequence, ack, racer) {
++  if (ack >= sequence) return "record";
++  return racer.finish === undefined ? "wait" : "exclude";
++}
+diff --git a/harness.test.js b/harness.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..e87b61883a2ca522b794f137bea41f462bc9bf42
+--- /dev/null
++++ b/harness.test.js
+@@ -0,0 +1,29 @@
++import assert from "node:assert/strict";
++import { once } from "node:events";
++import { connect } from "node:net";
++import test from "node:test";
++import { raceServer, stopServer, sampleStatus } from "./harness.js";
++
++test("exclude outstanding controls at the first finish snapshot", () => {
++  assert.equal(sampleStatus(4, 3, {}), "wait");
++  assert.equal(sampleStatus(4, 3, { finish: 7 }), "exclude");
++  assert.equal(sampleStatus(4, 4, { finish: 7 }), "record");
++});
++
++test("ordinary HTTP and unfinished requests cannot hold the race open", { timeout: 3000 }, async () => {
++  const server = raceServer();
++  server.listen(0, "127.0.0.1");
++  await once(server, "listening");
++  const port = server.address().port;
++  const partial = connect(port, "127.0.0.1");
++  try {
++    await once(partial, "connect");
++    partial.write("GET / HTTP/1.1\r\n");
++    assert.equal((await fetch("http://127.0.0.1:" + port)).status, 404);
++  } finally {
++    const closed = once(server, "close");
++    stopServer(server);
++    await closed;
++    partial.destroy();
++  }
++});
 diff --git a/match.js b/match.js
 new file mode 100644
 index 0000000000000000000000000000000000000000..efc0f9b7f6ddfcfc01dc40d6e6e221deee6e28bc
@@ -251,12 +352,12 @@ index 0000000000000000000000000000000000000000..79a517dc78d0856da9e787f5d399976e
 +});
 diff --git a/measure.js b/measure.js
 new file mode 100644
-index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3366e369d
+index 0000000000000000000000000000000000000000..58d45683f58572b4bb5195a89ced8576c27e0291
 --- /dev/null
 +++ b/measure.js
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,115 @@
 +import assert from "node:assert/strict";
-+import { createServer } from "node:http";
++import { raceServer, stopServer, sampleStatus } from "./harness.js";
 +import { once } from "node:events";
 +import { attachRoom } from "simwren/server";
 +import { createTraceRecorder, replayTrace } from "simwren/testing";
@@ -278,7 +379,7 @@ index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3
 +function drive(socket, delay) {
 +  return new Promise((resolve, reject) => {
 +    const times = [], distances = [];
-+    let pending;
++    let pending, sendTimer, lastAckTick, excluded = 0;
 +    const timeout = setTimeout(() => reject(Error("Race timeout")), 15000);
 +    socket.onerror = () => reject(Error("WebSocket error"));
 +    socket.onmessage = event => {
@@ -287,7 +388,16 @@ index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3
 +          const { connected, state, slot, ack } = JSON.parse(event.data);
 +          if (!connected.every(Boolean)) return;
 +          if (pending) {
-+            if (ack < pending.sequence) return;
++            const status = sampleStatus(pending.sequence, ack, state.racers[slot]);
++            if (status === "wait") return;
++            if (status === "exclude") {
++              clearTimeout(sendTimer);
++              pending = undefined;
++              excluded++;
++            }
++          }
++          if (pending) {
++            lastAckTick = state.tick;
 +            times.push(performance.now() - pending.start);
 +            assert.equal(ack, pending.sequence);
 +            // Project immediate local control through the server's ack tick.
@@ -303,14 +413,14 @@ index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3
 +          if (done(state)) {
 +            clearTimeout(timeout);
 +            socket.onmessage = null;
-+            resolve({ slot, order: state.order, samples: times.length,
++            resolve({ slot, order: state.order, samples: times.length, excluded, lastAckTick,
 +              ackMs: stats(times), correctionM: stats(distances) });
 +          } else if (state.racers[slot].finish === undefined) {
 +            const frame = [null, null];
 +            frame[slot] = bots[slot](state);
 +            pending = { state, frame, start: performance.now(), sequence: ack + 1 };
 +            const send = () => socket.send(JSON.stringify(frame[slot]));
-+            if (delay) setTimeout(send, delay);
++            if (delay) sendTimer = setTimeout(send, delay);
 +            else send();
 +          }
 +        } catch (error) {
@@ -325,7 +435,7 @@ index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3
 +}
 +
 +async function race(delay) {
-+  const server = createServer();
++  const server = raceServer();
 +  let trace;
 +  const room = attachRoom(server, game, initial => {
 +    const recorder = createTraceRecorder("switchback", "1", initial);
@@ -347,13 +457,16 @@ index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3
 +    const replay = replayTrace(createMatch(assignment).game, saved, "1");
 +    assert.ok(replay.ok, JSON.stringify(replay));
 +    const { order, racers } = saved.steps.at(-1).expectedState;
-+    for (const client of clients) assert.deepEqual(client.order, order);
++    for (const client of clients) {
++      assert.deepEqual(client.order, order);
++      assert.ok(client.lastAckTick <= replay.ticks);
++    }
 +    console.log(JSON.stringify({ ...assignment, delay, order,
 +      secondsBySlot: racers.map(r => r.finish), clients, replay }));
 +  } finally {
 +    for (const socket of sockets) socket.close();
 +    room.close();
-+    server.close();
++    stopServer(server);
 +  }
 +}
 +
