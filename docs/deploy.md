@@ -1,5 +1,7 @@
 # Self-host a private game
 
+For per-match allocation and a local multi-process load test, see the [host SDK](host.md).
+
 Use `deploy` to start a new local Docker container. The checkout builds one image for Seed Dash and Tide Call. The installed SDK can build a separate image for a [standalone game](#deploy-a-standalone-game). Each container runs one game with independent [private rooms](rooms.md). A new release gets a new container. You control which one receives traffic.
 
 This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. Keep the Docker socket private. Trust every container on the default Docker bridge. Peers there can contact the game directly and bypass proxy access controls. Use a dedicated host or an isolated network if you cannot trust those peers.

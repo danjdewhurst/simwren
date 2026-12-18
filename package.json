@@ -70,7 +70,8 @@
     "start:terrain": "npm run build && node dist/examples/terrain/serve.js",
     "test:terrain": "npm run build && node test/terrain-browser.ts",
     "start:trail": "npm run build && node dist/examples/trail/serve.js",
-    "test:trail": "npm run build && node test/trail-browser.ts"
+    "test:trail": "npm run build && node test/trail-browser.ts",
+    "demo:host": "npm run --silent build && node dist/examples/host/demo.js"
   },
   "dependencies": {
     "@types/node": ">=24",
@@ -238,6 +239,11 @@
       "types": "./dist/src/vehicles.d.ts",
       "import": "./dist/src/vehicles.js",
       "default": "./dist/src/vehicles.js"
+    },
+    "./host": {
+      "types": "./dist/src/host.d.ts",
+      "import": "./dist/src/host.js",
+      "default": "./dist/src/host.js"
     }
   },
   "files": [
@@ -436,7 +442,10 @@
     "docs/layout.md",
     "dist/src/vehicles.js",
     "dist/src/vehicles.d.ts",
-    "docs/vehicles.md"
+    "docs/vehicles.md",
+    "dist/src/host.js",
+    "dist/src/host.d.ts",
+    "docs/host.md"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",
