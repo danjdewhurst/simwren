@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { Cache, nearest, owner, type Region } from "../examples/trail/regions.ts";
+import { Cache, load, nearest, owner, type Region } from "../examples/trail/regions.ts";
 import { hikers } from "../examples/trail/serve.ts";
 import { generate, paint } from "../examples/terrain/landscape.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
@@ -58,4 +58,23 @@ test("host validates the destination pair, ownership and Studio walk rules", () 
   ]) {
     assert(!acceptsCommand(hikers(blocked, keys), state, 0, west));
   }
+});
+
+test("a failed tile releases its error stream before the request slot", async t => {
+  let cancelled = false;
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { status: 404 },
+      ),
+  );
+  await assert.rejects(load(1, new AbortController().signal), /ground/);
+  assert(cancelled);
 });

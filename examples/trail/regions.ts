@@ -30,7 +30,10 @@ export function nearest(p: Site, limit: number, target = p) {
 export type Region = { ground: DataView; image: ImageData; receipt: string };
 async function part(path: string, length: number, signal: AbortSignal) {
   const response = await fetch(path, { signal, cache: "no-store" });
-  if (!response.ok || !response.body) throw new Error(path);
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new Error(path);
+  }
   const reader = response.body.getReader();
   const bytes = new ArrayBuffer(length + 16);
   let offset = 0;
