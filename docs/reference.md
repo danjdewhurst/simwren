@@ -60,6 +60,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/balance` | Compare [seeded two-player batches](balance.md) in Node workers and replay sample matches. |
 | `simwren/rpg` | Define [character progression](rpg.md), abilities and skill trees for host rules. |
+| `simwren/fair-play` | Review [private server diagnostics](fair-play.md) for movement, command rates and action timing. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |

@@ -286,3 +286,8 @@ const arena = createCombat({
   ],
 });
 assert.equal(simulate(arena, [[{ tick: 0, aim: { x: 1, y: 0, z: 0 } }]]).fighters[0]?.readyAt, 2);
+
+const { createFairPlay } = await import("simwren/fair-play");
+const monitor = createFairPlay({ maxCommandsPerTick: 1 });
+monitor.observe({ tick: 1, validCommands: 2, invalidCommands: 0, distance: 0, acted: false });
+assert.equal(monitor.snapshot().evidence[0]?.rule, "command-rate");
