@@ -1,5 +1,6 @@
 import { once } from "node:events";
 import { WebSocket } from "ws";
+import type { Snapshot } from "../src/game.ts";
 import type { State } from "../examples/studio/game.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -66,18 +67,21 @@ test("Studio exports only the start scene and a self-contained player", async t 
     const socket = new WebSocket(url.replace("http:", "ws:") + "/play");
     try {
       const signal = AbortSignal.timeout(5000);
-      async function read(): Promise<State> {
+      async function read(): Promise<Snapshot<State>> {
         const [data] = await once(socket, "message", { signal });
-        return JSON.parse(data.toString()).state;
+        return JSON.parse(data.toString());
       }
       await read();
       socket.send(JSON.stringify({ x: 1, z: 0, won: true }));
-      await read();
-      const state = await read();
+      let frame = await read();
+      while (frame.ack !== 1) frame = await read();
+      const { state } = frame;
       assert.equal(state.won, false);
       assert.equal(state.players[0]?.x, 2);
       socket.send(JSON.stringify({ x: 1, z: 0 }));
-      while ((await read()).players[0]?.x === 2) {}
+      do frame = await read();
+      while (frame.ack !== 2);
+      assert.equal(frame.state.players[0]?.x, 2.25);
     } finally {
       socket.terminate();
     }
