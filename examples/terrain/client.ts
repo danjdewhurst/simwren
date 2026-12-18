@@ -201,6 +201,7 @@ canvas.onpointerdown = e => {
   draw();
 };
 canvas.onpointermove = e => {
+  if (pointer === e.pointerId && !(e.buttons & 1)) pointer = last = undefined;
   if (!e.isPrimary || (pointer !== undefined && pointer !== e.pointerId)) return;
   cursor = point(e);
   if (last && !player) {
