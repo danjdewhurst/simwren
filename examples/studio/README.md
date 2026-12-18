@@ -14,6 +14,16 @@ For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set s
 
 **Playtest** runs the active tab. The host runs the starred level. Other tabs remain available to the editor. Automatic travel between levels is separate work in [#105](https://github.com/danjdewhurst/simwren/issues/105).
 
+## Recover a draft
+
+After a valid edit, Undo or Redo, check the footer for **Draft saved locally**. Studio saves the whole project and active level in this browser profile on this origin. It does not save uncommitted form fields, undo history or player progress. The key uses a SHA-256 hash of the validated original project. Identical projects share a draft. Changed files get separate drafts, even with the same filename.
+
+Reload the tab or open the original file again after a crash. The original stays on screen until you choose **Recover draft**. On reload after a file import, the hosted project appears first and the footer identifies the imported draft. If the server project changed or the browser lost its tab history, reopen the original file. **Discard draft** removes that local copy only. Autosave pauses until you decide. Undo can reverse recovery. An unreadable draft allows discard only.
+
+**Save project** starts a download and, when autosave is available, keeps a local copy marked **Download copy**. Verify the file before you discard that copy. **Export level** leaves the project draft intact. Studio never writes back to a file. Keep backups outside the browser.
+
+If another tab changes the draft, save your work to a separate file before you reload. Studio checks each replacement or discard under a Web Lock. If storage fills up or a write stops, the previous complete copy remains. Use **Save project** if the footer reports a failure. Autosave needs local storage, Web Crypto and Web Locks in a secure context. Browser data cleanup can erase drafts.
+
 ## Edit an island
 
 Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:studio`. Open the root page on port 3184 in a WebGL 2 browser. Edit Sunrise Grove or select **＋ Level** for a flat island with the current asset library.

@@ -1,3 +1,4 @@
+import { openDraft, sourceKey } from "./drafts.ts";
 import { connect } from "../../src/client/connection.ts";
 import { type Placement, type Cell, importOBJ, type Level } from "../../src/level3d.ts";
 import { projectLevel, readProject } from "../../src/project3d.ts";
@@ -68,13 +69,52 @@ async function start() {
     return readProject(await response.text());
   }
   let workspace = openWorkspace(await readHosted());
+  const hostedKey = await sourceKey(workspace.project);
+  let source = hostedKey;
+  let session = 0;
+  let edited = false;
+  function connectDraft(key: string) {
+    const id = ++session;
+    return openDraft(key, (message, recover, discard) => {
+      if (id !== session) return;
+      el("draft").textContent = (discard && key !== source ? "Imported project · " : "") + message;
+      el("recover").hidden = !recover;
+      el("discard").hidden = !discard;
+    });
+  }
+  // A tab can reload an imported draft even though the server still serves another project.
+  const state = history.state;
+  const resume =
+    hostedKey &&
+    state?.host === hostedKey &&
+    typeof state.source === "string" &&
+    /^simwren\.studio\.[a-f0-9]{64}$/.test(state.source)
+      ? state.source
+      : hostedKey;
+  let drafts = connectDraft(resume);
+  if (drafts.key !== source && !drafts.hasDraft()) drafts = connectDraft(source);
+  function switchSource(key: string) {
+    edited = false;
+    source = key;
+    drafts = connectDraft(key);
+    try {
+      history.replaceState({ host: hostedKey, source: key }, "");
+    } catch {
+      /* Reopen the source file to recover. */
+    }
+  }
+  window.addEventListener("storage", event => {
+    if (event.key === null || event.key === drafts.key) drafts.check();
+  });
+  window.addEventListener("pageshow", () => drafts.check());
   let level = projectLevel(workspace.project);
   let revision = 0;
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
-  const undo: Workspace[] = [],
-    redo: Workspace[] = [];
+  type Entry = { workspace: Workspace; source: string };
+  const undo: Entry[] = [],
+    redo: Entry[] = [];
   let stop: (() => void) | undefined;
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
@@ -148,7 +188,7 @@ async function start() {
     try {
       const draft = structuredClone(level);
       transform(draft, from, to, action);
-      commit(draft, "Transform applied · Save project to keep changes");
+      commit(draft, "Transform applied");
       selected = to;
       tool = "select";
       assetId = level.objects.find(p => same(p, to))?.asset;
@@ -193,7 +233,7 @@ async function start() {
     if (role === "lift" || role === "dynamic") obj.elevation = input("elevation").valueAsNumber;
     draft.objects[index] = obj;
     try {
-      commit(draft, "Object updated · Save project to keep changes");
+      commit(draft, "Object updated");
       tool = "select";
       refresh();
     } catch (error) {
@@ -225,6 +265,7 @@ async function start() {
         tab.onclick = () => {
           if (stop || workspace.active === l.id) return;
           restore({ project: workspace.project, active: l.id });
+          if (edited) drafts.save(workspace);
           notice("Active level · " + l.name);
         };
         return tab;
@@ -308,11 +349,17 @@ async function start() {
                       : tool + " terrain");
     viewport.show(level, selected);
   }
-  function record(next: Workspace, message: string) {
-    undo.push(workspace);
+  function saveEdit(next: Workspace) {
+    edited = true;
+    drafts.save(next);
+  }
+  function record(next: Workspace, message: string, key?: string) {
+    undo.push({ workspace, source });
     if (undo.length > 30) undo.shift();
     redo.length = 0;
+    if (key !== undefined) switchSource(key);
     activate(next);
+    if (key === undefined) saveEdit(next);
     notice(message);
   }
   function activate(next: Workspace) {
@@ -359,7 +406,7 @@ async function start() {
         } else if (tool === "gem") draft.gems.push(cell);
         else if (tool.startsWith("spawn")) draft.spawns[Number(tool.slice(-1))] = cell;
         else draft.objects.push({ ...cell, asset: tool.slice(6) });
-        commit(draft, "Edit applied · Save project to keep changes");
+        commit(draft, "Edit applied");
         selected = tool === "erase" ? undefined : cell;
 
         assetId = level.objects.find(here)?.asset;
@@ -383,16 +430,20 @@ async function start() {
   el("undo").onclick = () => {
     const prev = undo.pop();
     if (prev) {
-      redo.push(workspace);
-      restore(prev);
+      redo.push({ workspace, source });
+      if (source !== prev.source) switchSource(prev.source);
+      else saveEdit(prev.workspace);
+      restore(prev.workspace);
       notice("Undone");
     }
   };
   el("redo").onclick = () => {
     const next = redo.pop();
     if (next) {
-      undo.push(workspace);
-      restore(next);
+      undo.push({ workspace, source });
+      if (source !== next.source) switchSource(next.source);
+      else saveEdit(next.workspace);
+      restore(next.workspace);
       notice("Redone");
     }
   };
@@ -450,12 +501,33 @@ async function start() {
       }
     };
   }
+  el("recover").onclick = () => {
+    const draft = drafts.recover();
+    if (!draft) return;
+    undo.push({ workspace, source });
+    if (undo.length > 30) undo.shift();
+    redo.length = 0;
+    source = drafts.key;
+    edited = true;
+    restore(draft);
+    notice("Draft recovered · Undo to revert");
+  };
+  el("discard").onclick = () => {
+    const current = drafts;
+    drafts.discard(() => {
+      if (current !== drafts) return;
+      const keepEdits = edited;
+      if (current.key !== source) switchSource(source);
+      if (keepEdits) saveEdit(workspace);
+    });
+  };
   el("reset").onclick = async () => {
     const current = revision;
     try {
       const hosted = await readHosted();
+      const key = await sourceKey(hosted);
       if (stop || current !== revision) return;
-      record(openWorkspace(hosted), "Hosted project restored");
+      record(openWorkspace(hosted), "Hosted project restored", key);
       resetTools();
     } catch (error) {
       if (!stop && current === revision) fail(error);
@@ -478,7 +550,14 @@ async function start() {
       fail(error);
     }
   };
-  el("saveProject").onclick = () => download("project.json", workspace.project);
+  el("saveProject").onclick = () => {
+    try {
+      download("project.json", workspace.project);
+      drafts.save(workspace, true);
+    } catch (error) {
+      fail(error);
+    }
+  };
   function download(filename: string, data: unknown) {
     const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
     const a = document.createElement("a");
@@ -507,7 +586,10 @@ async function start() {
         const text = binary ? "" : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
         if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
         if (id === "open") {
-          record(openWorkspace(readProject(text)), "Level opened");
+          const project = readProject(text);
+          const key = await sourceKey(project);
+          if (stop || current !== revision) throw new Error("Workspace changed. Choose the file again.");
+          record(openWorkspace(project), "Level opened", key);
           resetTools();
         } else {
           const id = file.name
