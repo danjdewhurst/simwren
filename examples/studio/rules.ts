@@ -66,6 +66,7 @@ function describe(on: Handler["on"]) {
 }
 
 export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: Level) => void) {
+  const panels = structuredClone(level.panels);
   const rules: Rules = structuredClone(level.rules ?? { variables: [], handlers: [] });
   const { variables, handlers } = rules;
   const sources: Handler["on"][] = [];
@@ -82,6 +83,7 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
     if (!valid()) return;
     try {
       const next = { ...level };
+      if (panels) next.panels = panels;
       if (handlers.length) next.rules = rules;
       else if (variables.length)
         return error("Add a rule or remove all variables to restore the default goal.");
@@ -372,6 +374,11 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
           ) {
             option.value = option.text = v;
           }
+        }
+        for (const card of panels ?? []) {
+          const key = "rule." + variable.name;
+          if (card.when === key) card.when = "rule." + v;
+          card.text = card.text.replaceAll("{" + key + "}", "{rule." + v + "}");
         }
         variable.name = v;
         error("");

@@ -202,6 +202,48 @@ try {
     await context.close();
   }
   await draftChecks(address.port);
+  {
+    const editor = await open(address.port);
+    await editor.click("#interface");
+    const dialog = editor.locator("#panelEditor");
+    await dialog.getByLabel("Text", { exact: true }).fill("Choose a reward · {gems}");
+    await dialog.getByText("Phone", { exact: true }).click();
+    const lantern = dialog.getByText("Take a lantern", { exact: true });
+    const map = dialog.getByText("Take a map", { exact: true });
+    const top = async (locator: typeof map) => locator.evaluate(el => el.getBoundingClientRect().top);
+    assert((await top(map)) > (await top(lantern)));
+    await dialog.getByText("Desktop", { exact: true }).click();
+    assert.equal(await top(map), await top(lantern));
+    await map.click();
+    await dialog.getByText("Trail map", { exact: false }).first().waitFor();
+    await dialog.getByText("Apply", { exact: true }).click();
+    await editor.click("#test");
+    const ui = editor.locator("#playerUI");
+    await ui.getByText("Talk to the ranger").press("Enter");
+    await ui.getByText("Choose a reward · 0").waitFor();
+    await editor.waitForFunction(() => document.activeElement?.textContent === "Take a lantern");
+    await editor.keyboard.press("Tab");
+    await editor.keyboard.press("Enter");
+    await ui.getByText("Trail map").waitFor();
+    await editor.click("#stop");
+    const download = editor.waitForEvent("download");
+    await editor.click("#exportGame");
+    await withGame(await (await download).path(), async url => {
+      const phone = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
+      phone.on("pageerror", e => errors.push(e.message));
+      await phone.goto(url);
+      await phone.getByText("Talk to the ranger").tap();
+      const gift = phone.getByText("Take a lantern");
+      await gift.waitFor();
+      assert(await gift.evaluate(el => el.clientHeight >= 44 && document.body.scrollWidth <= innerWidth));
+      await gift.tap();
+      await phone.getByText("Brass lantern").waitFor();
+      await phone.getByText("Panels", { exact: true }).tap();
+      assert(await phone.getByText("Brass lantern").isHidden());
+      await phone.close();
+    });
+    await editor.close();
+  }
   async function trackParticles(page: Page) {
     await page.evaluate(async () => {
       const { InstancedMesh } = await import("three");

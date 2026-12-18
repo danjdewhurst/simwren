@@ -1,4 +1,4 @@
-import { parseRules, type Rules } from "./rules3d.ts";
+import { parsePanels, type Panel, parseRules, type Rules } from "./rules3d.ts";
 import { measureGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
 
@@ -70,6 +70,7 @@ export type Level = {
   gems: Cell[];
   npc?: Cell & { behaviour: "idle" | "patrol" | "chase"; waypoints: Cell[] };
   rules?: Rules;
+  panels?: Panel[];
   appearance?: Appearance;
 };
 
@@ -314,6 +315,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
   const spawns = markers("spawns", 2, 2);
   const look = "appearance" in data ? { appearance: parseAppearance(data.appearance) } : {};
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
+  const ui = "panels" in data ? { panels: parsePanels(data.panels, custom.rules) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
   let npc: Level["npc"];
@@ -343,7 +345,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
       );
   }
   return {
-    fields: { name, heights, objects, spawns, gems, ...(npc ? { npc } : {}), ...custom, ...look },
+    fields: { name, heights, objects, spawns, gems, ...(npc ? { npc } : {}), ...custom, ...look, ...ui },
     world,
   };
 }

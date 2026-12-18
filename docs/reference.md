@@ -208,6 +208,22 @@ Any of the four momentum fields enables [momentum and stacking](https://github.c
 
 `importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles, ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
 
+#### Studio player panels
+
+An optional level field `panels` contains 1–12 panels in display and keyboard order. Each panel has five required fields. The [sample](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/sample.ts) includes a ranger who offers two items.
+
+| Field | Value |
+| --- | --- |
+| `layout` | `Menu`, `HUD`, `Inventory` or `Dialogue` |
+| `text` | 1–180 characters of plain text. Insert `{page}`, `{item}`, `{gems}` or `{rule.NAME}`. Braces mark bindings only. |
+| `page` | Up to 32 characters. Empty matches all pages. Players start on `start`. |
+| `when` | Empty or one binding name without braces. Empty means no extra condition. Zero, false and empty values hide the panel. |
+| `buttons` | Up to four objects with `label` (1–48 characters), `page` (1–32 characters, a defined page or `start`) and `item` (up to 32 characters). Empty item retains the current item. |
+
+Use exact case and omit outer spaces. Gems count team pickups. Rule names refer to public level variables. Players send only `{scene, panel, button}` with the current scene ID and zero-based indices. The server resolves the visible action for the sender before movement. A choice takes one input tick. It can change only the sender's page and single inventory slot. A transition, retry or restart takes precedence and resets both interfaces.
+
+Panel definitions, item options and rule values are public. Only the recipient's snapshot includes their current `personal: {page, item}` when panels exist. A seat change clears that seat's private values in linked games. Single-level matches reset for everyone on roster changes. Neither game mode authenticates players or saves their choices. Older editors drop panels on save. Update both editor and host.
+
 #### Custom Studio rules
 
 Add an optional `rules` object to a level. Its TypeScript type is `Rules` from `simwren/level3d`. With rules, only an explicit outcome ends play. Without rules, collect every gem and reach every objective as before. Use a current host and editor together. Older versions can discard rules.

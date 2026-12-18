@@ -126,6 +126,11 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 #appearance label{color:#38534b}
 #appearance .row{gap:5px}
 #appearance button{padding:6px}
+#panelEditor{width:min(960px,96vw);border:0;border-radius:16px;padding:0;color:inherit}#panelEditor::backdrop{background:#102f32a6}
+#panelEditor .row{flex-wrap:wrap}#panelEditor .row>button,#panelEditor .row>b{flex:none;min-height:44px}#panelEditor .fields .row>button{flex:auto}#panelEditor .bar{padding:14px 18px}#panelEditor .design{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);border-block:1px solid var(--line)}
+#panelEditor .fields{padding:18px;max-height:65dvh;overflow:auto}#panelEditor label{flex:1;min-width:100px;font-weight:600}#panelEditor input,#panelEditor select{display:block;width:100%;margin:4px 0 0;font-weight:400}#panelEditor fieldset{border:1px solid var(--line);margin:16px 0;border-radius:10px;min-width:0}
+#panelEditor .preview{background:#edf3ef;padding:18px;min-width:0}#panelEditor .playerUI{box-sizing:border-box;margin:16px auto;background:#c8e2e3;border:4px solid #23453f;border-radius:20px;padding:14px;min-height:300px;max-height:50dvh}#panelEditor p{color:#44635c;overflow-wrap:anywhere}#panelEditor [role=alert]{color:#a33721;flex:1;overflow-wrap:anywhere}
+@media(max-width:720px){#panelEditor .design{display:block}#panelEditor .fields{max-height:44dvh}#panelEditor .playerUI{min-height:180px}#inspector:has(~#pad){top:auto;bottom:80px;max-height:22%}section:has(.playerUI article) #inspector:not([hidden]){max-width:44%}section:has(#inspector:not([hidden])) .playerUI.live{max-height:calc(75% - 100px)}}
 </style>
 <header>
 <div class="group brand"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#086b53"/><path fill="#b4f3ba" d="M5 20 18 12 31 20 18 28Z"/><path fill="#fff" stroke="#086b53" stroke-width="2" d="M4 15 18 6 32 15 18 23Z"/></svg><strong>Simwren Studio</strong></div>
@@ -135,6 +140,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <button class="edit" id="open">Open</button><button class="edit" id="export" title="Export only the active level">Export level</button><button class="edit" id="saveProject">Save project</button>
 <button class="edit" id="exportGame" title="Download the starred level, all linked levels, their assets and the standalone server">Export game</button>
 <button class="edit" id="rules">Rules</button>
+<button class="edit" id="interface">Player UI</button>
 <button class="edit primary" id="test">▶ Playtest</button>
 <div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="retry" hidden>Retry</button><button id="restart" hidden>Restart</button><button id="stop">Exit play</button></div>
 <nav class="edit" id="strip" aria-label="Project levels">
@@ -164,6 +170,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <p>Adjust a vertex by 0.25 m.</p>
 </aside>
 <section>
+<div id="playerUI" class="live"></div>
 <canvas aria-label="3D level workspace"></canvas>
 <div class="floating edit" id="tools"><button data-tool="select">Select</button><button data-tool="move">Move</button><button data-tool="erase">Erase</button></div>
 <div id="camera" class="floating"><button id="grid" aria-pressed="true">Grid</button><button id="left" aria-label="Rotate left">↶</button><button id="right" aria-label="Rotate right">↷</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">＋</button><button id="fit">Fit</button></div>
@@ -251,6 +258,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 </aside>
 </main>
 <dialog id="ruleEditor" aria-label="Level rules"></dialog>
+<dialog id="panelEditor" aria-label="Player interface"></dialog>
 <footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small><span class="edit" role="status" id="draft"></span><button class="edit" id="recover" hidden>Recover draft</button><button class="edit" id="discard" hidden>Discard draft</button></footer>
 <input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj,.gltf,.glb" hidden>
 <script type="module" src="/client.js"></script>

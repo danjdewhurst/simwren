@@ -28,7 +28,7 @@ Version 1 levels without this field retain the original west light, full shadows
 
 Each arrival sets the shared checkpoint. **Retry** returns both players to its spawn pair. **Restart** returns to the original start and clears participation flags. Restart takes priority over retry, then movement. No custom variables carry over. Each transition, retry or restart restores declared initial values, clears channel overrides, outcomes and collected gems, and resets objects and motion. Only participation flags survive transitions and retries. Returning through a cycle starts a fresh visit.
 
-When the start has exits, the local host keeps the current match in memory across seat changes. Empty rooms pause. A replacement takes the open seat and its current state. There is no identity check or disk save. Either player can retry or restart. Use a matching host and editor. Older editors can discard exits.
+When the start has exits, the local host keeps the current match in memory across seat changes. Empty rooms pause. A replacement takes the open seat and its public state. Private panel choices reset for that seat. There is no identity check or disk save. Either player can retry or restart. Use a matching host and editor. Older editors can discard exits.
 
 ## Reuse a prefab
 
@@ -155,6 +155,17 @@ npm run start:studio -- project.json
 Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has no exits. Browser edits stay local.
 
 See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
+
+## Player interface
+
+Open **Player UI** on the active level. **Load sample** replaces the panel draft with a forest outpost. Choose **Desktop** or **Phone** to preview the same controls at different widths. The preview starts on the selected panel's page and uses initial rule values. **Reset** starts the preview from the menu with an empty inventory.
+
+1. Select **Dialogue** in the panel list. Edit the prompt and the two button labels. Set **Give item** to the reward for each choice.
+2. Select **Inventory**. Keep `{item}` in **Text** and select `item` for **Show when set**. The panel appears after a choice. The HUD counts team gems. For custom rules, insert a variable such as `{rule.count}` or select it as a visibility condition.
+3. Choose **Apply**, then **Playtest**. Use Tab and Enter or tap **Talk to the ranger**. Choose a gift. The inventory shows the new item. Collapse **Panels** to see the map. Exit play and undo to revert the whole edit.
+4. Use **Set start** if necessary, then **Export game**. Extract the archive and run `node start.mjs`. Open two tabs before either player chooses. Take different gifts and compare inventories.
+
+The host validates each action and sends each player only their own current page and item. The level file lists all possible choices and rewards. Keep secrets out of panel text and game rules. See [panel fields and reset behavior](../../docs/reference.md#studio-player-panels).
 
 ## Level rules
 

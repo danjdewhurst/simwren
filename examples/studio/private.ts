@@ -15,7 +15,7 @@ await runImage("project", async (config, report) => {
     },
     {
       ...hostOptions(config, report),
-      verifyScore: (before, after) =>
+      verifyScore: ({ world: before }, { world: after }) =>
         after.completedOnExit === true ||
         (!before.won && after.won) ||
         (!before.checkpoint?.unlocked && after.checkpoint?.unlocked === true),

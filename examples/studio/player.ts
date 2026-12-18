@@ -2,7 +2,9 @@ import { connect } from "../../src/client/connection.ts";
 import type { Level } from "../../src/level3d.ts";
 import { controls, networkInput, score } from "./controls.ts";
 import type { Project } from "../../src/project3d.ts";
-import type { Command, State } from "./game.ts";
+import type { PlayerCommand as Command } from "./player-game.ts";
+import type { PlayerState as State } from "./panels.ts";
+import { playerUI } from "./player-ui.ts";
 import { createViewport } from "./viewport.ts";
 
 const status = document.querySelector("#score");
@@ -11,7 +13,10 @@ const title = document.querySelector("strong");
 if (status && canvas && title) {
   try {
     const view = createViewport(canvas);
-    const { command, checkpoint, resetInput } = controls(() => true);
+    const { command, checkpoint, resetInput, select } = controls(() => true);
+    const ui = document.getElementById("playerUI");
+    if (!ui) throw new Error("Missing player interface");
+    const drawUI = playerUI(ui, select);
     let level: Level | undefined;
     let source: Level | Project | undefined;
     window.addEventListener("focusin", event => {
@@ -35,6 +40,7 @@ if (status && canvas && title) {
         if (view.hasParticles()) view.play(state);
         checkpoint(!!state.checkpoint);
       }
+      drawUI(id ?? "level-1", level.panels, state);
       return level;
     }
     let pending: State | undefined;
@@ -81,7 +87,7 @@ if (status && canvas && title) {
         }
         sendInput(room.send, !!state.joined[slot], ack);
         if (view.hasParticles()) {
-          status.textContent = score(level, state, slot);
+          status.textContent = score(show(state), state, slot);
           view.play(state);
           return;
         }
@@ -96,6 +102,7 @@ if (status && canvas && title) {
       },
       reason => {
         closed = true;
+        ui.replaceChildren();
         view.stopEffects();
         level = undefined;
         source = undefined;

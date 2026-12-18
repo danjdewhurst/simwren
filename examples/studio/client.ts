@@ -10,7 +10,10 @@ import { controls, networkInput, score } from "./controls.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
 import type { analyseRoutes } from "./routes.ts";
-import { projectGame, type Command, type State } from "./game.ts";
+import { playerGame, type PlayerCommand as Command } from "./player-game.ts";
+import type { PlayerState as State } from "./panels.ts";
+import { playerUI } from "./player-ui.ts";
+import { editPanels } from "./panel-editor.ts";
 import { editRules, inspector } from "./rules.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace, type Workspace } from "./workspace.ts";
@@ -924,6 +927,15 @@ async function start() {
     };
   }
   const dialog = el<HTMLDialogElement>("ruleEditor");
+  const panelDialog = el<HTMLDialogElement>("panelEditor");
+  el("interface").onclick = () => {
+    const current = ++revision;
+    editPanels(panelDialog, level, next => {
+      if (current !== revision) throw new Error("Level changed. Reopen Player UI.");
+      commit(next, "Player interface updated");
+      refresh();
+    });
+  };
   el("routes").onclick = () => {
     if (stop) return;
     cancelRoutes();
@@ -970,10 +982,11 @@ async function start() {
       refresh();
     });
   };
-  const { held, command, checkpoint } = controls(() => !!stop);
+  const { held, command, checkpoint, select: choose } = controls(() => !!stop);
   window.addEventListener("keydown", e => {
     if (
       !dialog.open &&
+      !panelDialog.open &&
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
@@ -992,6 +1005,7 @@ async function start() {
   function play(network: boolean) {
     if (stop) return;
     cancelRoutes();
+    const drawUI = playerUI(el("playerUI"), choose);
     let map = level;
     let project = { ...workspace.project, start: workspace.active };
     let current = project.start;
@@ -1015,6 +1029,8 @@ async function start() {
     let close = () => {};
     const exit = () => {
       el("inspector").hidden = true;
+      el("playerUI").replaceChildren();
+      choose();
       stop = undefined;
       close();
       held.clear();
@@ -1047,6 +1063,7 @@ async function start() {
       if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
       checkpoint(!!state.checkpoint);
       el("score").textContent = score(map, state, slot);
+      drawUI(current, map.panels, state);
       viewport.play(state);
     }
     if (network) {
@@ -1090,18 +1107,19 @@ async function start() {
       );
       close = room.close;
     } else {
-      const game = projectGame(project, true, i => live?.fired(i));
+      const game = playerGame(project, true, i => live?.fired(i));
       let state = game.initial();
       const draw = () => {
-        live?.draw(state);
-        render({ ...state, players: state.players.slice(0, 1) });
+        live?.draw(state.world);
+        render({ ...game.view(state, 0), players: state.world.players.slice(0, 1) });
       };
       draw();
       const timer = setInterval(() => {
         const input = command();
         state = game.step(state, [input, null]);
-        if (state.checkpoint && (current !== state.checkpoint.level || typeof input === "string"))
-          showMap(state.checkpoint.level);
+        const checkpoint = state.world.checkpoint;
+        if (checkpoint && (current !== checkpoint.level || typeof input === "string"))
+          showMap(checkpoint.level);
         draw();
       }, game.tickMs);
       close = () => clearInterval(timer);

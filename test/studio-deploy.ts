@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { deploy, manage } from "../deploy/docker.ts";
 import type { State } from "../examples/studio/game.ts";
+import { starter } from "../examples/studio/sample.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { peer } from "./room-peer.ts";
 
@@ -114,6 +115,14 @@ async function browserCheck(base: string, container: string) {
       });
       assert(!stuck);
     }
+    await a.getByText("Talk to the ranger").click();
+    await a.getByText("Take a lantern").click();
+    await a.getByText("Brass lantern").waitFor();
+    await b.getByText("Talk to the ranger").tap();
+    await b.getByText("Take a map").tap();
+    await b.getByText("Trail map").waitFor();
+    assert(await a.getByText("Trail map").isHidden());
+    assert(await b.getByText("Brass lantern").isHidden());
     const counts = await manage(container, "drain");
     assert(counts.ok && counts.playing === 2 && counts.paused === 0);
     const blocked = peer(base.replace("http:", "ws:") + "/play", { type: "create" });
@@ -124,6 +133,8 @@ async function browserCheck(base: string, container: string) {
     await ready();
     await b.reload();
     await ready();
+    await b.getByText("Trail map").waitFor();
+    await a.getByText("Brass lantern").waitFor();
     await Promise.all([a.keyboard.down("d"), b.keyboard.down("d")]);
     for (const page of [a, b])
       await page.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 5000 });
@@ -141,6 +152,9 @@ async function browserCheck(base: string, container: string) {
     await ready();
     await a.locator("strong").filter({ hasText: "Replacement" }).waitFor();
     await a.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+    await a.getByText("Talk to the ranger").waitFor();
+    assert(await a.getByText("Brass lantern").isHidden());
+    assert(await b.getByText("Trail map").isHidden());
     // A fresh room on the same page must restore the effect loop after disconnect.
     const flakes = await a.evaluate(async () => {
       const gl = document.querySelector("canvas")?.getContext("webgl2");
@@ -172,6 +186,7 @@ try {
     source,
     JSON.stringify({
       ...puzzle,
+      panels: starter,
       appearance: { sun: "west", shadows: "off", fog: "clear", particles: "snow", reduced: false },
     }),
   );

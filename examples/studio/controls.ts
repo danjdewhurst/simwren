@@ -1,5 +1,7 @@
+import type { PlayerCommand as Command } from "./player-game.ts";
+import type { Choice } from "./panels.ts";
 import type { Level } from "../../src/level3d.ts";
-import type { Command, State } from "./game.ts";
+import type { State } from "./game.ts";
 export function controls(active: () => boolean) {
   const held = new Set<string>();
   const keys = new Map([
@@ -8,7 +10,7 @@ export function controls(active: () => boolean) {
     ["arrowright", "d"],
     ["arrowleft", "a"],
   ]);
-  let action: "retry" | "restart" | undefined;
+  let action: "retry" | "restart" | Choice | undefined;
   const buttons = (["retry", "restart"] as const).flatMap(key => {
     const button = document.getElementById(key);
     if (!button) return [];
@@ -19,7 +21,7 @@ export function controls(active: () => boolean) {
   });
   function checkpoint(enabled: boolean) {
     for (const button of buttons) button.hidden = !enabled;
-    if (!enabled) action = undefined;
+    if (!enabled && typeof action === "string") action = undefined;
   }
   function command() {
     if (action) {
@@ -55,7 +57,16 @@ export function controls(active: () => boolean) {
     held.clear();
     action = undefined;
   }
-  return { move, command, held, checkpoint, resetInput };
+  return {
+    move,
+    resetInput,
+    command,
+    held,
+    checkpoint,
+    select(value?: Choice) {
+      action = value;
+    },
+  };
 }
 export function score(map: Level, state: State, slot?: number) {
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
@@ -75,13 +86,14 @@ export function score(map: Level, state: State, slot?: number) {
   );
 }
 
-// Wait for the checkpoint action to reach a simulation tick before sending movement.
-export function networkInput(command: () => Command) {
+// Wait for a panel or checkpoint action to reach a simulation tick before sending movement.
+export function networkInput<T extends Command>(command: () => T) {
   let pending = 0;
-  return (send: (input: Command) => number | false, joined: boolean, ack = 0) => {
+  return (send: (input: T) => number | false, joined: boolean, ack = 0) => {
     if (ack < pending) return;
     const input = command();
-    if (typeof input === "string") pending = send(input) || 0;
+    if (typeof input === "string" || (typeof input === "object" && "scene" in input))
+      pending = send(input) || 0;
     else if (!joined || input.x || input.z) send(input);
   };
 }

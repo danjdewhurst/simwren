@@ -7,7 +7,7 @@ import { createMatch, type RoomCapture } from "./server/match.ts";
 // Resolve the same key even if a local SDK link loads two module instances.
 const localOnly = Symbol.for("simwren.dev.localOnly");
 const persistent = new WeakSet<Server>();
-/** @internal Keep a public local match across seat changes. Empty rooms pause. */
+/** @internal Keep a local match across seat changes. Private games must reset the changed seat. Empty rooms pause. */
 export function retainMatch(server: Server) {
   persistent.add(server);
 }
@@ -64,7 +64,9 @@ export function admitSocket(server: Server, socket: WebSocket, request: Incoming
  */
 export function attachRoom<State, Input, View = State>(
   server: Server,
-  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  game: (Game<State, Input> | PrivateGame<State, Input, View>) & {
+    resetSeat?: (state: State, slot: number) => State;
+  },
   startCapture?: (initialState: State) => RoomCapture<State, Input>,
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
@@ -98,7 +100,7 @@ export function attachRoom<State, Input, View = State>(
 
   function reset(slot: number) {
     if (persistent.has(server)) {
-      match.clear(slot);
+      match.clear(slot, game.resetSeat);
       applied[slot] = 0;
       publish();
       return;

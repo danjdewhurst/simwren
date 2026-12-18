@@ -120,3 +120,53 @@ export function parseRules(input: unknown, objects: Placement[]): Rules {
   });
   return { variables, handlers };
 }
+
+export type Panel = {
+  layout: "Menu" | "HUD" | "Dialogue" | "Inventory";
+  text: string;
+  page: string;
+  when: string;
+  buttons: { label: string; page: string; item: string }[];
+};
+
+export function parsePanels(input: unknown, rules?: Rules): Panel[] {
+  const names = new Set(["item", "page", "gems", ...(rules?.variables.map(v => "rule." + v.name) ?? [])]);
+  function text(value: unknown, max = 32, optional = false) {
+    if (
+      typeof value !== "string" ||
+      value.length > max ||
+      (!optional && !value.trim()) ||
+      value.trim() !== value
+    )
+      throw new TypeError("Use player interface text up to " + max + " characters without outer spaces.");
+    return value;
+  }
+  function binding(key: string) {
+    if (!names.has(key)) throw new TypeError("Unknown interface variable: " + key);
+    return key;
+  }
+  const panels = Array.from(list(input, 1, 12), entry => {
+    const p = fields(entry, "layout", "text", "page", "when", "buttons");
+    const layout = (["Menu", "HUD", "Dialogue", "Inventory"] as const).find(k => k === p.layout);
+    if (!layout) throw new TypeError("Unknown player layout");
+    const template = text(p.text, 180);
+    if (/[{}]/.test(template.replace(/\{([^{}]*)\}/g, (_, key) => binding(key))))
+      throw new TypeError("Use {variable} in player text.");
+    const buttons = Array.from(list(p.buttons, 0, 4), entry => {
+      const b = fields(entry, "label", "page", "item");
+      return { label: text(b.label, 48), page: text(b.page), item: text(b.item, 32, true) };
+    });
+    return {
+      layout,
+      text: template,
+      page: text(p.page, 32, true),
+      when: p.when === "" ? "" : binding(text(p.when, 40)),
+      buttons,
+    };
+  });
+  const pages = new Set(["start", ...panels.map(p => p.page).filter(Boolean)]);
+  for (const panel of panels)
+    for (const button of panel.buttons)
+      if (!pages.has(button.page)) throw new TypeError("Unknown destination page: " + button.page);
+  return panels;
+}

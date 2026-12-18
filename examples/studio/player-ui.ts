@@ -1,0 +1,92 @@
+import { type Choice, type Panels, type PlayerState, variables, visible } from "./panels.ts";
+
+const style = document.createElement("style");
+style.textContent = `
+.playerUI{container-type:inline-size;font:1rem/1.45 system-ui;color:#173d35;overflow:auto;overscroll-behavior:contain}
+.playerUI.live{position:absolute;top:12px;left:12px;max-height:calc(100% - 100px);width:min(480px,calc(100% - 24px))}
+.playerUI summary{box-sizing:border-box;width:fit-content;padding:10px 14px;min-height:44px;cursor:pointer;border-radius:12px;background:#123f38;color:white;font-weight:600;margin-bottom:6px}
+.playerUI.live{font-size:max(1rem,16px)}.playerUI.live button{font-size:inherit}
+.playerUI .cards{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.playerUI article{background:#fffef9;border-radius:14px;padding:14px;overflow-wrap:anywhere;align-self:start}
+.playerUI article[data-kind=Dialogue],.playerUI article[data-kind=Menu]{grid-column:1/-1}
+.playerUI article[data-kind=HUD]{background:#123f38;color:white}
+.playerUI article[data-kind=Inventory]{background:#fff1c7}
+.playerUI h4{margin:0 0 5px;font:700 .8rem system-ui;letter-spacing:.08em;text-transform:uppercase}
+.playerUI .choices{display:flex;gap:8px;flex-wrap:wrap}
+.playerUI button{flex:1;cursor:pointer;font:600 1rem system-ui;color:white;background:#086b53;border-radius:9px;border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:44px;width:auto;height:auto;padding:8px;margin-top:10px;touch-action:manipulation}
+.playerUI button:hover:not(:disabled){background:#064937}
+.playerUI button:focus-visible{outline:3px solid #ef9136;outline-offset:2px}
+.playerUI [data-kind=Menu] button{flex-basis:100%}
+@container (max-width:399px){.playerUI .cards{grid-template-columns:minmax(0,1fr)}.playerUI button{flex-basis:100%}}
+`;
+document.head.append(style);
+
+function preventRepeat(event: KeyboardEvent) {
+  if (event.repeat && event.key === "Enter") event.preventDefault();
+}
+export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
+  root.classList.add("playerUI");
+  root.setAttribute("aria-live", "polite");
+  let last = "";
+  const drawer = document.createElement("details");
+  drawer.open = true;
+  const toggle = document.createElement("summary");
+  toggle.textContent = "Panels";
+  drawer.append(toggle);
+  root.addEventListener("keydown", preventRepeat);
+  return (
+    scene: string,
+    panels: Panels | undefined,
+    state: Pick<PlayerState, "personal" | "custom" | "collected">,
+  ) => {
+    const values = state.personal && variables(state, state.personal);
+    const cards = values
+      ? panels?.flatMap((panel, index) =>
+          visible(panel, values)
+            ? [
+                {
+                  ...panel,
+                  index,
+                  text: panel.text.replace(/\{([^{}]+)\}/g, (_, key) => String(values[key] ?? "")),
+                },
+              ]
+            : [],
+        )
+      : undefined;
+    const signature = JSON.stringify([scene, cards]);
+    if (signature === last && root.hasChildNodes()) return;
+    last = signature;
+    const active = document.activeElement;
+    const focus =
+      active instanceof HTMLButtonElement && root.contains(active) ? active.dataset.choice : undefined;
+    const group = document.createElement("div");
+    group.className = "cards";
+    for (const card of cards ?? []) {
+      const article = document.createElement("article");
+      article.dataset.kind = card.layout;
+      const heading = document.createElement("h4");
+      heading.textContent = card.layout;
+      const actions = document.createElement("div");
+      actions.className = "choices";
+      card.buttons.forEach(({ label }, button) => {
+        const node = document.createElement("button");
+        node.textContent = label;
+        node.dataset.choice = card.index + "-" + button;
+        node.onclick = () => send({ scene, panel: card.index, button });
+        actions.append(node);
+      });
+      article.append(heading, card.text, actions);
+      group.append(article);
+    }
+    if (root.classList.contains("live") && cards?.length) {
+      drawer.querySelector(".cards")?.remove();
+      drawer.append(group);
+      if (!root.contains(drawer)) root.replaceChildren(drawer);
+    } else root.replaceChildren(group);
+    if (focus)
+      (
+        group.querySelector<HTMLButtonElement>('[data-choice="' + focus + '"]') ??
+        group.querySelector("button")
+      )?.focus();
+  };
+}
