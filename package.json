@@ -65,7 +65,9 @@
     "export:studio": "npm run build && node dist/examples/studio/export.js",
     "test:studio": "npm run build && node test/studio-browser.ts",
     "regression": "node examples/regression/run.ts",
-    "balance": "node examples/balance/run.ts"
+    "balance": "node examples/balance/run.ts",
+    "start:terrain": "npm run build && node dist/examples/terrain/serve.js",
+    "test:terrain": "npm run build && node test/terrain-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",

@@ -46,6 +46,10 @@ From a checkout with development dependencies, run `npm run start:wildwood`. Ope
 
 Run `npm run start:valley` from a checkout with development dependencies. Open port 3183 in one or two WebGL 2 tabs. Push the crate onto the gold plate and ride the lift beyond the gate. Select **Sound off** to hear the bird or look for its yellow feathers. See the [Echo Valley guide](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) for both rescues and the [world helpers](#terrain-and-scene-entry) for the SDK.
 
+## Try Terrain Studio
+
+Run `npm run start:terrain` and open port 3196. Paint a river across tiles, add trees and test a route. Save the landscape and restart with `npm run start:terrain -- landscape.json`. See the [terrain example](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) for the file format and movement rules.
+
 ## Try Studio
 
 Run `npm run start:studio` from a checkout with development dependencies. Open port 3184 in a WebGL 2 browser. Place a model, change the terrain and select **Playtest** to try your edits. Select **Export level** to save them. Restart with `npm run start:studio -- level.json` from the checkout, with the path to your export. Open **Join hosted match** in two fresh tabs to collect gems together. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for a sample OBJ file.

@@ -1,0 +1,91 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { test } from "node:test";
+import { WebSocket } from "ws";
+import { generate, parseLandscape, sample, paint, tile } from "../examples/terrain/landscape.ts";
+import { route, walker, canStep } from "../examples/terrain/game.ts";
+import { terrainHost } from "../examples/terrain/serve.ts";
+import { simulate } from "../src/game.ts";
+import { heightAt } from "../src/world3d.ts";
+
+const center = { x: 64, z: 48 },
+  east = { x: 65, z: 48 };
+test("seed, edits and shared tile edges survive JSON", () => {
+  const base = generate(116);
+  assert.deepEqual(generate(116), base);
+  assert.notDeepEqual(generate(117).heights, base.heights);
+  const raised = paint(base, "Raise", center, 4);
+  assert.equal(sample(raised, center), Math.round((sample(base, center) + 1) * 100) / 100);
+  const trees = paint(raised, "Forest", center, 8);
+  assert.deepEqual(trees, paint(raised, "Forest", center, 8));
+  assert.ok(trees.cover.flat().includes("pine"));
+  const map = paint(trees, "River", center, 2);
+  assert.deepEqual(map, paint(map, "River", center, 2));
+  assert.equal(sample(map, center), Math.round((sample(raised, center) - 2) * 100) / 100);
+  assert.deepEqual(parseLandscape(JSON.parse(JSON.stringify(map))), map);
+  for (const col of [3, 4])
+    for (const row of [2, 3]) {
+      const t = tile(map, col, row);
+      for (let i = 0; i <= 32; i++) {
+        const z = row * 16 + i / 2,
+          x = col * 16 + i / 2;
+        assert.equal(heightAt(t.world, 64, z), sample(map, { x: 64, z }));
+        assert.equal(heightAt(t.world, x, 48), sample(map, { x, z: 48 }));
+      }
+      assert.equal(t.cover[48 - row * 16]?.[64 - col * 16], "river");
+    }
+  assert.throws(() => tile(map, 8, 0));
+  assert.throws(() => generate(-1));
+  for (const bad of [{ version: 2 }, { heights: [] }, { cover: [[]] }, { seed: 0.5 }])
+    assert.throws(() => parseLandscape({ ...map, ...bad }));
+  map.heights[0]?.splice(0, 1, Infinity);
+  assert.throws(() => parseLandscape(map));
+});
+test("path and collision agree after edits", () => {
+  const map = generate(116);
+  assert.deepEqual(route(map, center, east), [east]);
+  const blocked = paint(map, "River", east, 1);
+  const start = { x: 63, z: 48 };
+  assert.deepEqual(route(blocked, start, center), []);
+  assert.equal(canStep(blocked, start, center), false);
+  const clear = paint(blocked, "Clear", east, 1);
+  assert.equal(canStep(clear, start, center), false);
+  const trees = paint(map, "Forest", center, 8);
+  const z = trees.cover.findIndex(row => row.includes("pine"));
+  const x = trees.cover[z]?.indexOf("pine") ?? 0;
+  assert.equal(canStep(trees, { x: x - 1, z }, { x, z }), false);
+  assert.equal(canStep(paint(trees, "Clear", { x, z }, 1), { x: x - 1, z }, { x, z }), true);
+  const game = walker(map);
+  assert.equal(game.accepts({ x: 1.1, z: 1 }), false);
+  assert.deepEqual(game.step(game.initial(), [{ x: 70, z: 48 }]), game.initial());
+});
+test("host and replay follow the edited Studio samples across a seam", { timeout: 5000 }, async t => {
+  const original = paint(generate(116), "Raise", center, 5);
+  const json = JSON.stringify(original);
+  const { server, sockets } = terrainHost(JSON.parse(json));
+  t.after(() => {
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const socket = new WebSocket("ws://127.0.0.1:" + address.port + "/play");
+  const game = walker(parseLandscape(JSON.parse(json)));
+  const frames: (typeof center)[][] = [];
+  for (const [i, p] of [center, east, center, { x: 63, z: 48 }].entries()) {
+    if (i > 0) {
+      socket.send(JSON.stringify(p));
+      frames.push([p]);
+    }
+    let state: ReturnType<typeof game.initial>;
+    do {
+      const [raw] = await once(socket, "message");
+      state = JSON.parse(raw.toString()).state;
+    } while (state.x !== p.x);
+    assert.deepEqual(state, simulate(game, frames));
+    assert.equal(state.y, sample(original, p));
+  }
+});

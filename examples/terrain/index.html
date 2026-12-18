@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terrain · Simwren Studio</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2ee;color:#193c34;font:15px/1.5 system-ui}
+header,section,footer,.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header{background:white;padding:14px 3vw;border-bottom:1px solid #cddbd5}
+strong{font-size:18px;margin-right:auto}
+main{max-width:1280px;margin:auto;padding:2vw 3vw;display:grid;grid-template-columns:245px 1fr;gap:2vw}
+aside{display:flex;flex-direction:column;gap:18px}
+section{padding:16px;background:white;border:1px solid #d6e1da;border-radius:12px}
+h1,h2,p{margin:0}
+h1{font-size:26px;letter-spacing:-1px}
+h2{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;width:100%;color:#47665b}
+button,input{font:inherit;color:inherit;border-radius:7px;border:1px solid #c4d3cb;background:white;padding:8px;min-width:0}
+button{cursor:pointer;font-weight:600;padding-inline:13px}
+button:hover{background:#e1efe6}
+button[aria-pressed=true],#walk{background:#07624e;color:white;border-color:#07624e}
+button:disabled{opacity:.5}
+input{width:100%;accent-color:#07624e}
+#brushes{display:grid;grid-template-columns:1fr 1fr;gap:6px;width:100%}
+article{min-width:0;text-align:center}
+canvas{width:100%;max-width:calc((100vh - 165px)*1.33);touch-action:none;cursor:crosshair;border-radius:10px;box-shadow:0 2px 8px #17372724}
+footer{justify-content:center;font:14px monospace;margin-top:9px}
+#notice{color:#3e6155}
+@media(max-width:760px){main{display:flex;flex-direction:column;padding:12px}aside{gap:8px;display:contents}article{order:-1}section{padding:10px}h1{display:none}header{padding:10px}strong{width:100%}#brushes{display:flex;flex-wrap:wrap}button{padding:7px}}
+</style>
+<header><strong>Simwren Studio &nbsp; / &nbsp; Terrain</strong>
+<button id="open">Open</button><input type="file" id="file" accept=".json" hidden>
+<button id="save">Save map</button><button id="undo">Undo</button><button id="walk">▶ Playtest</button></header>
+<main>
+<aside>
+<h1>Landscape</h1>
+<section><h2>Terrain tools</h2><div id="brushes"></div>
+<label for="radius">Radius · <span id="meters">3</span> m</label><input type="range" id="radius" min="1" max="12" value="3">
+<p id="notice" role="status">Drag across the map to sculpt. Dark lines mark contours.</p></section>
+<section><h2>Generation</h2><label for="seed">World seed</label><input type="number" min="0" max="4294967295" required id="seed">
+<button id="generate">Generate</button></section>
+<section><h2>View</h2><label class="row"><input style="width:auto" type="checkbox" id="grid" checked> Tile boundaries</label>
+<p>8 × 6 tiles · 16 m each</p></section>
+</aside>
+<article><canvas width="1032" height="776" aria-label="Landscape, north up"></canvas>
+<footer id="readout"></footer></article>
+</main>
+<script type="module" src="/client.js"></script>
+</html>
