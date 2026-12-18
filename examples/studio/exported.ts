@@ -2,7 +2,7 @@ import { readExport } from "./read.ts";
 import { parseLevel } from "../../src/level3d.ts";
 import { parseProject, projectLevel, type Project } from "../../src/project3d.ts";
 import type { createHost } from "../../src/server/host.ts";
-import { playerGame } from "./player-game.ts";
+import { hostedPlayerGame } from "./player-game.ts";
 import { browserFiles } from "./assets.ts";
 
 const input = readExport("level.json");
@@ -23,7 +23,7 @@ function playable(): Project {
   const { assets, version: _, ...scene } = level;
   return { projectVersion: 1, start: "level-1", assets, levels: [{ ...scene, id: "level-1" }] };
 }
-const game = playerGame(playable());
+const game = hostedPlayerGame(playable());
 const files: Parameters<typeof createHost>[1] = {
   "/level.json": ["application/json", Buffer.from(JSON.stringify(level))],
 };
