@@ -247,3 +247,17 @@ test("a moving obstacle emits debris at impact", () => {
   const result = game.step(game.initial(), [null, null]);
   assert(Math.abs((result.debris?.[0]?.x ?? 0) - 6) < 0.00001);
 });
+
+test("a rebounding crate stops at the underside of a moving hinge", () => {
+  const game = createGame(
+    level(
+      { ...post, x: 6, z: 6 },
+      { ...gate, x: 6, z: 8, elevation: 2, mass: 1, impulseX: 4, limit: 90 },
+      { ...body, x: 8, z: 6, elevation: 1.8, mass: 1, bounce: 1 },
+    ),
+  );
+  const result = simulate(game, idle.slice(0, 18));
+  const [, hinge, crate] = result.objects;
+  assert(hinge && crate && crate.y + 1 <= hinge.y);
+  assert(crate.vy < 0 && (hinge.omega ?? 0) > 0);
+});
