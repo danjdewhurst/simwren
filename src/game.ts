@@ -105,19 +105,42 @@ export function projectInterest<Entity, View extends InterestPoint & { readonly 
       if (region !== undefined && view.region !== region) continue;
       if (distance) {
         const { from, radius } = distance;
-        const dx = view.x - from.x;
-        const dy = view.y - from.y;
-        const dz = (view.z ?? 0) - (from.z ?? 0);
-        const squared = dx * dx + dy * dy + dz * dz;
-        // Preserve exact integer boundaries. Use scaled distance if squares overflow or underflow.
-        const inside =
-          Number.isFinite(squared) && squared >= 2 ** -1022
-            ? squared <= radius * radius
-            : Math.hypot(dx, dy, dz) <= radius;
-        if (!inside) continue;
+        if (!withinRadius(view, from, radius)) continue;
       }
     }
     result.push(view);
   }
   return result;
+}
+
+// Most comparisons are far enough apart that rounding cannot change the result.
+function withinRadius(point: InterestPoint, from: InterestPoint, radius: number) {
+  const dx = point.x - from.x;
+  const dy = point.y - from.y;
+  const dz = (point.z ?? 0) - (from.z ?? 0);
+  if (radius === 0) return dx === 0 && dy === 0 && dz === 0;
+  const squared = dx * dx + dy * dy + dz * dz;
+  const limit = radius * radius;
+  const scale = Math.max(squared, limit);
+  if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz)) return false;
+  // Allow for subtraction, squaring and two additions before trusting the sign.
+  if (scale >= 2 ** -1022 && Math.abs(squared - limit) > 16 * Number.EPSILON * scale) {
+    return squared < limit;
+  }
+
+  // Near ties, overflow and underflow need exact arithmetic. Every finite binary64
+  // value is an integer multiple of 2^-1074. Subtract only after conversion.
+  const bits = new DataView(new ArrayBuffer(8));
+  function units(value: number) {
+    bits.setFloat64(0, Math.abs(value));
+    const exponent = bits.getUint16(0) >> 4;
+    const fraction = bits.getBigUint64(0) & ((1n << 52n) - 1n);
+    const magnitude = exponent === 0 ? fraction : ((1n << 52n) | fraction) << BigInt(exponent - 1);
+    return value < 0 ? -magnitude : magnitude;
+  }
+  const x = units(point.x) - units(from.x);
+  const y = units(point.y) - units(from.y);
+  const z = units(point.z ?? 0) - units(from.z ?? 0);
+  const r = units(radius);
+  return x * x + y * y + z * z <= r * r;
 }

@@ -56,3 +56,22 @@ test("interest includes exact boundaries and handles extreme distances", () => {
   assert.deepEqual(select(1e199), select(41));
   assert.equal(select(1e200).length, 3);
 });
+
+test("near ties compare the original coordinates before subtraction rounds them", () => {
+  for (const k of [2 ** 28 + 5, 1 + 5 / 2 ** 28, 2 ** -600, 2 ** 600]) {
+    const edge = { x: 3 * k, y: 4 * k };
+    const outside = { ...edge, z: Number.MIN_VALUE };
+    assert.deepEqual(
+      projectInterest([edge, outside], e => e, {
+        distance: { from: { x: 0, y: 0 }, radius: 5 * k },
+      }),
+      [edge],
+    );
+  }
+  assert.deepEqual(
+    projectInterest([{ x: 1, y: 0 }], e => e, {
+      distance: { from: { x: -Number.MIN_VALUE, y: 0 }, radius: 1 },
+    }),
+    [],
+  );
+});
