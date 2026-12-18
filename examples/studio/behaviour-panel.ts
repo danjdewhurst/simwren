@@ -20,12 +20,19 @@ export function defaultTree(): BehaviourTree {
 export function showTree(
   panel: HTMLElement,
   value: BehaviourTree | undefined,
-  save: (tree: BehaviourTree) => void,
+  save: (tree: BehaviourTree) => boolean,
 ) {
   panel.hidden = !value;
   panel.replaceChildren();
   if (!value) return;
   const tree = structuredClone(value);
+  let committed = value;
+  function submit(structural = false) {
+    const next = structuredClone(tree);
+    if (!save(next)) return showTree(panel, committed, save);
+    committed = next;
+    if (structural) showTree(panel, next, save);
+  }
   function row(...items: HTMLElement[]) {
     const line = document.createElement("div");
     line.className = "row";
@@ -42,15 +49,16 @@ export function showTree(
     field.type = "number";
     field.min = String(min);
     field.max = String(max);
-    field.value = String(n);
+    field.defaultValue = String(n);
     field.required = true;
     field.onchange = () => {
       if (!field.reportValidity()) {
-        field.value = String(n);
+        field.value = field.defaultValue;
         return;
       }
+      field.defaultValue = field.value;
       set(field.valueAsNumber);
-      save(tree);
+      submit();
     };
     return label(name, field);
   }
@@ -62,7 +70,7 @@ export function showTree(
       const next = options[field.selectedIndex];
       if (next) {
         set(next);
-        save(tree);
+        submit();
       }
     };
     return label(name, field);
@@ -73,7 +81,7 @@ export function showTree(
     b.disabled = disabled;
     b.onclick = () => {
       edit();
-      save(tree);
+      submit(true);
     };
     return b;
   }

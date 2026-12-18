@@ -36,7 +36,11 @@ test("Studio exports only the start scene and a self-contained player", async t 
     westWind: 3,
     eastWind: -4,
   };
-  first.npc = { x: 5, z: 12, behaviour: "tree", tree: defaultTree(), waypoints: [{ x: 18, z: 12 }] };
+  const tree = defaultTree();
+  tree.sight = 0;
+  tree.hearing = 25;
+  tree.branches = [{ sense: "hearing", attitude: "any", action: "wait", change: 1 }];
+  first.npc = { x: 5, z: 12, behaviour: "tree", tree, waypoints: [{ x: 18, z: 12 }] };
   first.objects.push({ asset: "crate", x: 12, z: 10, role: "dynamic", mass: 2, friction: 0, impulseX: 2 });
   project.levels.unshift({ ...first, id: "private", name: "unpublished-tab" });
   const model = puzzle.assets[0];
@@ -119,6 +123,9 @@ test("Studio exports only the start scene and a self-contained player", async t 
       do frame = await read();
       while (frame.ack !== 2);
       assert.equal(frame.state.players[0]?.x, 2.25);
+      assert.equal(frame.state.npc?.decision?.branch, 1);
+      assert.equal(frame.state.npc?.decision?.target, 0);
+      assert.deepEqual(frame.state.npc?.decision?.relationships, [-1, 2]);
     } finally {
       socket.terminate();
     }

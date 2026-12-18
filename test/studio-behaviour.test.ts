@@ -157,3 +157,22 @@ test("the sight branch reacts on the tick a trigger opens a door and loses conta
   assert.equal(lost.npc?.decision?.branch, 3);
   assert.equal(lost.npc?.decision?.memory[0]?.x, 2.25);
 });
+
+test("symmetric diagonal movement retains player one priority", () => {
+  const level = course({ branches: [{ ...sight, attitude: "any", action: "wait" }] });
+  level.spawns = [
+    { x: 9, z: 4 },
+    { x: 3, z: 4 },
+  ];
+  assert(level.npc);
+  level.npc.z = 4;
+  const game = createGame(level);
+  let state = game.initial();
+  for (let i = 0; i < 4; i++) {
+    state = game.step(state, [
+      { x: -1, z: 1 },
+      { x: 1, z: 1 },
+    ]);
+    assert.equal(state.npc?.decision?.target, 0);
+  }
+});
