@@ -1,3 +1,4 @@
+import { join } from "./shared.ts";
 import { enableUsage } from "./model-usage.ts";
 import { reviewAsset } from "./asset-review.ts";
 import { timeline } from "./timeline.ts";
@@ -84,15 +85,17 @@ async function start() {
     if (!response.ok) throw new Error("Could not load the hosted level.");
     return readProject(await response.text());
   }
-  let workspace = openWorkspace(await readHosted());
-  let hostedKey = await sourceKey(workspace.project);
+  const token = new URLSearchParams(location.hash.slice(1)).get("share");
+  const shared = token === null ? undefined : await join(token, el);
+  let workspace = openWorkspace(shared?.project ?? (await readHosted()));
+  let hostedKey = shared ? "" : await sourceKey(workspace.project);
   let source = hostedKey;
   let session = 0;
   let edited = false;
   function connectDraft(key: string) {
     const id = ++session;
     return openDraft(key, (message, recover, discard) => {
-      if (id !== session) return;
+      if (shared || id !== session) return;
       el("draft").textContent = (discard && key !== source ? "Imported project · " : "") + message;
       el("recover").hidden = !recover;
       el("discard").hidden = !discard;
@@ -381,7 +384,7 @@ async function start() {
           if (stop || workspace.active === l.id) return;
           restore({ project: workspace.project, active: l.id });
           edited = true;
-          drafts.select(workspace);
+          if (!shared) drafts.select(workspace);
           notice("Active level · " + l.name);
         };
         return tab;
@@ -475,6 +478,7 @@ async function start() {
     cancelRoutes();
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
+    shared?.buttons();
     viewport.show(
       level,
       selected,
@@ -527,6 +531,7 @@ async function start() {
       viewport.warn([]);
       el<HTMLButtonElement>("undo").disabled = false;
       el<HTMLButtonElement>("redo").disabled = true;
+      shared?.buttons();
       return true;
     });
     el("patrol").hidden = npc.behaviour !== "patrol" && npc.behaviour !== "tree";
@@ -631,6 +636,7 @@ async function start() {
     }
     el<HTMLButtonElement>("undo").disabled = !undo.length;
     el<HTMLButtonElement>("redo").disabled = !redo.length;
+    shared?.buttons();
     el("help").textContent =
       tool === "prefab"
         ? "Choose a destination for the prefab"
@@ -668,6 +674,12 @@ async function start() {
     drafts.save(next);
   }
   function record(next: Workspace, message: string, key?: string) {
+    if (shared) {
+      shared.edit(next.project);
+      activate(next);
+      notice(message);
+      return;
+    }
     undo.push({ workspace, source, edited });
     if (undo.length > 30) undo.shift();
     redo.length = 0;
@@ -782,6 +794,7 @@ async function start() {
     else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
   el("undo").onclick = () => {
+    if (shared) return shared.history("undo");
     const prev = undo.pop();
     if (prev) {
       redo.push({ workspace, source, edited, preserveInspector: prev.preserveInspector });
@@ -790,6 +803,7 @@ async function start() {
     }
   };
   el("redo").onclick = () => {
+    if (shared) return shared.history("redo");
     const next = redo.pop();
     if (next) {
       undo.push({ workspace, source, edited, preserveInspector: next.preserveInspector });
@@ -817,6 +831,7 @@ async function start() {
       showName(level.name);
       el<HTMLButtonElement>("undo").disabled = false;
       el<HTMLButtonElement>("redo").disabled = true;
+      shared?.buttons();
     } catch (error) {
       input("name").value = level.name;
       showName(level.name);
@@ -981,7 +996,7 @@ async function start() {
   el("saveProject").onclick = () => {
     try {
       download("project.json", workspace.project);
-      drafts.save(workspace, true);
+      if (!shared) drafts.save(workspace, true);
     } catch (error) {
       fail(error);
     }
@@ -1300,6 +1315,24 @@ async function start() {
   el("join").onclick = () => play(true);
   el("stop").onclick = () => stop?.();
   refresh();
-  notice("Ready · Open a level or edit this island");
+  if (shared) {
+    for (const id of ["draft", "reset", "open", "discard", "recover"]) el(id).hidden = true;
+    input("name").readOnly = shared.viewer;
+    shared.start(
+      () => ({ level: workspace.active, x: selected?.x, z: selected?.z }),
+      () =>
+        !!stop ||
+        !!document.querySelector("dialog[open]") ||
+        (document.activeElement instanceof HTMLInputElement &&
+          document.activeElement.matches(":focus") &&
+          document.activeElement.value !== document.activeElement.defaultValue),
+      project => {
+        const active = project.levels.some(l => l.id === workspace.active) ? workspace.active : project.start;
+        restore({ project, active });
+      },
+      () => workspace.project,
+    );
+  }
+  notice(shared ? "Ready · Shared project" : "Ready · Open a level or edit this island");
 }
 start().catch(fail);
