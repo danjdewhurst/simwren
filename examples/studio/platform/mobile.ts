@@ -30,18 +30,21 @@ export function connect(
     let state = game.initial();
     let tick = 0;
     const connected = Array.from({ length: game.slots }, (_, i) => i === 0);
+    const active = () => !document.hidden && !document.querySelector("#break[open]");
     async function frame() {
-      if (!document.hidden && !document.querySelector("#break[open]")) {
+      if (active()) {
         await draw({ state: game.view(state, 0), slot: 0, connected, ack: sequence, tick });
-        const command = input;
-        input = null;
-        const valid =
-          command !== null && game.accepts(command) && (!game.legal || game.legal(state, 0, command));
-        state = game.step(
-          state,
-          connected.map(local => (local && valid ? command : null)),
-        );
-        tick++;
+        if (active()) {
+          const command = input;
+          input = null;
+          const valid =
+            command !== null && game.accepts(command) && (!game.legal || game.legal(state, 0, command));
+          state = game.step(
+            state,
+            connected.map(local => (local && valid ? command : null)),
+          );
+          tick++;
+        } else input = null;
       }
       window.setTimeout(() => frame().catch(fail), game.tickMs);
     }

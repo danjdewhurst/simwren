@@ -19,6 +19,7 @@ dialog::backdrop{background:#102d2c9c}
 dialog button{width:100%;font:600 16px system-ui;margin-top:6px}
 #resume{color:white;background:#086b53}
 #pause{background:#086b53;color:white;font-weight:bold}
+@media(max-width:400px){:root{--simwren-room-inset:auto auto calc(84px + env(safe-area-inset-bottom)) max(6px,env(safe-area-inset-left))}}
 </style>
 <header><strong></strong><span id="score">Connecting…</span><button hidden id="retry">Retry</button><button hidden id="restart">Restart</button></header>
 <div style="position:relative;min-height:0"><div id="playerUI" class="live"></div>

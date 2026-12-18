@@ -40,22 +40,22 @@ keytool -genkeypair -keystore "$TEST_KEYSTORE" -alias player -keyalg RSA -validi
 adb install "$HOME/player.apk"
 ```
 
-Open **Simwren Player**. Offline play uses the bundled level and the same Studio rules with a local solo seat. The phone needs no server for solo play. Some puzzles, including Two switches, need a second player to win. Pause stops offline ticks. Background the app and resume to check that no movement persists.
+Open **Simwren Player**. Offline play uses the bundled level and the same Studio rules with a local solo seat. The phone needs no server for solo play. To solve Two switches solo, move right to the first switch and down to the second. Pause stops offline ticks. Background the app and resume to check that no movement persists.
 
-For multiplayer, start the desktop app and use an authorised USB debug connection to that trusted machine. Run `adb reverse tcp:3185 tcp:3185` there. If the desktop uses a different port, change only the second port. Select **Pause → Join USB game** on the phone. This replaces the offline game with the host's full client and level. The WebSocket uses the standard local room protocol. Cleartext traffic is limited to loopback. The desktop owns both seats and the score. No Internet matchmaking or public host is required.
+For multiplayer, start the desktop app and use an authorised USB debug connection to that trusted machine. Run `adb reverse tcp:3185 tcp:3185` there. USB requires desktop port 3185 because the host validates the port. Use only a trusted test device with this mapping active. The WebView trusts the local service on that port. Select **Pause → Join USB game** on the phone. This replaces the offline game with the host's full client and level. The WebSocket uses the standard local room protocol. Cleartext traffic is limited to loopback. The desktop owns both seats and the score. No Internet matchmaking or public host is required.
 
 Hold Right on the phone and the right arrow on desktop together until both players reach the switches. Check for **Level complete!** on both. Pause stops local commands while the shared world continues. Check the controls in both orientations, including near cutouts. Disconnect USB, restore the reverse mapping and choose **Rejoin** after disconnect. This requests an available public seat. The usual export reset rules apply. Android Back returns to a fresh offline game. Remove the mapping with `adb reverse --remove tcp:3185` after play.
 
 ## Evidence and limits
 
-Run `CHROME_PATH=/path/to/chrome node test/platform-browser.ts desktop/linux.tar.gz mobile/android-unsigned.apk` with unzip installed. The test serves extracted APK assets through Playwright, redirects the USB destination to an ephemeral host, solves the puzzle with keyboard and emulated touch, and checks rejoin after an offline event.
+Run `CHROME_PATH=/path/to/chrome node test/platform-browser.ts desktop/linux.tar.gz mobile/android-unsigned.apk` with unzip installed. The test serves extracted APK assets through Playwright, uses the actual desktop port and checks offline ticks across a delayed draw, solves the puzzle with keyboard and emulated touch, and checks that a network status change preserves a healthy socket and that rejoin works after socket closure.
 
 One Linux x64 test used Node 26.15.1, Chrome under Xvfb and software WebGL. Times measure launch or navigation to the first player score, including browser automation overhead. Archive sizes can vary.
 
 | Target | Package bytes | First score | Evidence |
 | --- | ---: | ---: | --- |
-| Linux | 590,315 | 2.59 s | Extracted game, launched window, moved, paused, resumed and closed |
-| Android | 533,211 unsigned, 543,677 test signed | Unknown on device | APK compiled, aligned, signed and verified |
-| APK web assets in Chrome | Same unsigned archive | 2.57 s | 390 × 844 touch emulation, offline start, pause, resume, paired win and rejoin |
+| Linux | 590,322 | 2.85 s | Extracted game, launched window, moved, paused, resumed and closed |
+| Android | 533,293 unsigned, 543,677 test signed | Unknown on device | APK compiled, aligned, signed and verified |
+| APK web assets in Chrome | Same unsigned archive | 1.00 s | 390 × 844 touch emulation, offline start, pause, resume, paired win and rejoin |
 
 No physical phone was available. Android installation, native lifecycle, device performance, WebView rendering, cutouts and USB recovery remain open under [#149](https://github.com/danjdewhurst/simwren/issues/149). iOS, macOS, Windows and store distribution are outside these builds.

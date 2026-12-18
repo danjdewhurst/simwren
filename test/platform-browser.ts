@@ -20,51 +20,81 @@ try {
     args: ["--enable-unsafe-swiftshader"],
   });
   try {
-    await withGame(archive, async url => {
-      const desktop = await browser.newPage();
-      const mobile = await browser.newPage({
-        viewport: { width: 390, height: 844 },
-        hasTouch: true,
-        isMobile: true,
-      });
-      const errors: string[] = [];
-      for (const page of [desktop, mobile]) page.on("pageerror", e => errors.push(e.message));
-      await mobile.route("https://player.invalid/**", route => {
-        const path = new URL(route.request().url()).pathname;
-        return route.fulfill({ path: join(dir, "assets", path === "/" ? "index.html" : path) });
-      });
-      const start = performance.now();
-      await mobile.route("http://127.0.0.1:3185/", route =>
-        route.fulfill({ status: 302, headers: { location: url } }),
-      );
-      await mobile.goto("https://player.invalid/");
-      await mobile.locator("#score").filter({ hasText: "P1" }).waitFor({ timeout: 10000 });
-      console.log("APK assets, first score (ms)", Math.round(performance.now() - start));
-      await mobile.tap("#pause");
-      await mobile.getByText(/Offline game paused/).waitFor();
-      await mobile.tap("#resume");
-      await desktop.goto(url);
-      await desktop.locator("#score").filter({ hasText: "P1" }).waitFor();
-      await mobile.tap("#pause");
-      await mobile.tap("#mode");
-      await mobile.locator("#score").filter({ hasText: "P2" }).waitFor();
-      const right = await mobile.getByLabel("Right", { exact: true }).boundingBox();
-      assert(right);
-      const session = await mobile.context().newCDPSession(mobile);
-      await session.send("Input.dispatchTouchEvent", {
-        type: "touchStart",
-        touchPoints: [{ x: right.x + 10, y: right.y + 10 }],
-      });
-      await desktop.keyboard.down("ArrowRight");
-      for (const page of [desktop, mobile])
-        await page.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 10000 });
-      await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await desktop.keyboard.up("ArrowRight");
-      await mobile.evaluate(() => dispatchEvent(new Event("offline")));
-      await mobile.getByRole("button", { name: "Rejoin" }).click({ timeout: 5000 });
-      await mobile.locator("#score").filter({ hasText: "P2" }).waitFor();
-      assert.deepEqual(errors, []);
-    });
+    await withGame(
+      archive,
+      async url => {
+        const desktop = await browser.newPage();
+        const mobile = await browser.newPage({
+          viewport: { width: 390, height: 844 },
+          hasTouch: true,
+          isMobile: true,
+        });
+        const errors: string[] = [];
+        for (const page of [desktop, mobile]) page.on("pageerror", e => errors.push(e.message));
+        await mobile.route("https://player.invalid/**", route => {
+          const path = new URL(route.request().url()).pathname;
+          return route.fulfill({ path: join(dir, "assets", path === "/" ? "index.html" : path) });
+        });
+        const start = performance.now();
+        await mobile.addInitScript(() => {
+          const Native = WebSocket;
+          window.WebSocket = class extends Native {
+            constructor(url: string | URL) {
+              super(url);
+              window.addEventListener("drop-test-socket", () => this.close(), { once: true });
+            }
+          };
+        });
+        await mobile.goto("https://player.invalid/");
+        await mobile.locator("#score").filter({ hasText: "P1" }).waitFor({ timeout: 10000 });
+        console.log("APK assets, first score (ms)", Math.round(performance.now() - start));
+        await mobile.tap("#pause");
+        await mobile.getByText(/Offline game paused/).waitFor();
+        await mobile.tap("#resume");
+        // Pause inside an outstanding draw. Only the next active frame may consume a command.
+        const ticks = await mobile.evaluate(async () => {
+          const path = "/examples/studio/platform/mobile.js";
+          const { connect } = await import(path);
+          return new Promise<number[]>((resolve, reject) => {
+            const seen: number[] = [];
+            const room = connect(async ({ tick }: { tick: number }) => {
+              seen.push(tick);
+              if (seen.length === 1) {
+                room.send({ x: 1, z: 0 });
+                document.querySelector<HTMLButtonElement>("#pause")?.click();
+                setTimeout(() => document.querySelector<HTMLButtonElement>("#resume")?.click(), 150);
+              }
+              if (seen.length === 3) resolve(seen);
+            }, reject);
+          });
+        });
+        assert.deepEqual(ticks, [0, 0, 1]);
+        await desktop.goto(url);
+        await desktop.locator("#score").filter({ hasText: "P1" }).waitFor();
+        await mobile.tap("#pause");
+        await mobile.tap("#mode");
+        await mobile.locator("#score").filter({ hasText: "P2" }).waitFor();
+        await mobile.evaluate(() => dispatchEvent(new Event("offline")));
+        const right = await mobile.getByLabel("Right", { exact: true }).boundingBox();
+        assert(right);
+        const session = await mobile.context().newCDPSession(mobile);
+        await session.send("Input.dispatchTouchEvent", {
+          type: "touchStart",
+          touchPoints: [{ x: right.x + 10, y: right.y + 10 }],
+        });
+        await desktop.keyboard.down("ArrowRight");
+        for (const page of [desktop, mobile])
+          await page.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 10000 });
+        await session.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        await desktop.keyboard.up("ArrowRight");
+        await mobile.evaluate(() => dispatchEvent(new Event("drop-test-socket")));
+        await mobile.getByRole("button", { name: "Rejoin" }).click({ timeout: 5000 });
+        await mobile.locator("#score").filter({ hasText: "P2" }).waitFor();
+        assert.deepEqual(errors, []);
+      },
+      false,
+      3185,
+    );
   } finally {
     await browser.close();
   }
