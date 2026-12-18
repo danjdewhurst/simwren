@@ -26,15 +26,16 @@ function choice(label: string, options: string[], current: string, change: (valu
   select.ariaLabel = label;
   for (const option of options) select.add(new Option(option, option));
   select.value = current;
+  let accepted = select.selectedIndex;
   select.onchange = () => {
     const invalid = select.closest("dialog")?.querySelector<HTMLInputElement>("input:invalid");
     if (invalid) {
-      select.value = current;
+      select.selectedIndex = accepted;
       invalid.reportValidity();
       return;
     }
-    current = select.value;
-    change(current);
+    accepted = select.selectedIndex;
+    change(select.value);
   };
   return select;
 }
@@ -196,6 +197,8 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
             h.on.active ? "On" : "Off",
             v => {
               h.on.active = v === "On";
+              const selected = list.querySelector("[aria-pressed=true]");
+              if (selected) selected.textContent = index + 1 + ". " + describe(h.on);
             },
           ),
         ),
