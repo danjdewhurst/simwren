@@ -28,6 +28,12 @@ Omit any threshold to disable that check. Equality passes. Set `exempt.commandRa
 
 Ticks, counts and tick or count limits must be non-negative safe integers. Ticks must strictly increase. Gaps affect action intervals, but distance and counts always describe one step. Distances and their limits must be finite and non-negative. Invalid numbers raise RangeError. A non-boolean acted value raises TypeError. Correct the sample before retry. Keep diagnostics outside game rules and handle errors separately from match outcomes.
 
+## Delayed commands
+
+Use `burstAllowance` with `maxCommandsPerTick` to carry unused capacity into the next observed tick. The balance starts at zero. Its cap defaults to zero, so the strict limit remains the default. Both the cap and the combined limit must be non-negative safe integers. A gap clears old credit. A command-rate exemption clears credit and earns none. The evidence limit includes the credit available for that tick. Invalid commands never consume credit and always produce evidence.
+
+With a limit of three and an allowance of one, an idle tick permits four valid arrivals on the next tick. A second consecutive batch of four triggers review. This setting removes the one false positive across the four legal fixtures. It also tolerates a short excess after a quiet tick regardless of its cause. Compare the strict `falsePositives` and `withAllowance` lists before you select a policy.
+
 ## Retention
 
 Each snapshot copies the most recent records in table order within each tick, oldest tick first. Each record contains only tick, rule, decision, observed and limit. Capacity defaults to 64 records per monitor (integer 1–4096). Each overwrite increments dropped. The monitor retains no player IDs, commands, positions or credentials. It writes no files and has no time expiry. Release the monitor and all copies at match end. Keep snapshots out of client views, public logs and analytics. Restrict any separate export to authorized reviewers and delete it after review.

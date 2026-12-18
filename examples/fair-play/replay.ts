@@ -30,8 +30,13 @@ export const fixtures: Record<string, Frame[]> = {
   invalid: [{ arrivals: ["portal"] }, { arrivals: ["portal", { slot: 3 }] }],
 };
 
-export function replay(frames: Frame[]) {
-  const monitor = createFairPlay({ maxCommandsPerTick: 3, maxDistancePerTick: 1, minActionTicks: 3 });
+export function replay(frames: Frame[], burstAllowance = 0) {
+  const monitor = createFairPlay({
+    maxCommandsPerTick: 3,
+    burstAllowance,
+    maxDistancePerTick: 1,
+    minActionTicks: 3,
+  });
   let state = game.initial();
   for (const [index, frame] of frames.entries()) {
     let validCommands = 0;

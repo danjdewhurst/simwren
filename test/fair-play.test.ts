@@ -14,6 +14,7 @@ test("revision 1 replays classify legal cases, faults and invalid commands", () 
   assert.equal(result.revision, 1);
   assert.deepEqual(result.falsePositives, ["latency"]);
   assert.equal(result.legalCases, 4);
+  assert.deepEqual(result.withAllowance, []);
   assert.deepEqual(
     result.cases,
     Object.entries(fixtures).map(([name, frames]) => ({
@@ -78,6 +79,9 @@ test("bounded private records wrap in order and snapshots cannot modify them", (
 test("invalid limits and samples fail before the monitor advances", () => {
   for (const options of [
     { capacity: 0 },
+    { burstAllowance: 1 },
+    { maxCommandsPerTick: 1, burstAllowance: -1 },
+    { maxCommandsPerTick: Number.MAX_SAFE_INTEGER, burstAllowance: 1 },
     { capacity: 4097 },
     { maxDistancePerTick: Infinity },
     { maxCommandsPerTick: 0.5 },
@@ -96,4 +100,34 @@ test("invalid limits and samples fail before the monitor advances", () => {
   m.observe(sample);
   assert.throws(() => m.observe(sample), RangeError);
   assert.deepEqual(m.snapshot().evidence, []);
+});
+
+test("only observed spare capacity offsets bursts and repeated excess still triggers review", () => {
+  const m = createFairPlay({ maxCommandsPerTick: 3, burstAllowance: 1 });
+  const send = (tick: number, validCommands: number, commandRate = false) =>
+    m.observe({ ...sample, tick, validCommands, exempt: { commandRate } });
+  send(0, 4);
+  send(1, 0);
+  send(2, 4);
+  send(3, 4);
+  send(4, 0);
+  send(6, 4);
+  send(7, 0);
+  send(8, 0, true);
+  send(9, 4);
+  send(10, 0);
+  send(11, 5);
+  assert.deepEqual(
+    m.snapshot().evidence.map(e => [e.tick, e.limit]),
+    [
+      [0, 3],
+      [3, 3],
+      [6, 3],
+      [9, 3],
+      [11, 4],
+    ],
+  );
+  for (const [name, frames] of Object.entries(fixtures)) {
+    if (name !== "latency") assert.deepEqual(replay(frames, 1), replay(frames));
+  }
 });
