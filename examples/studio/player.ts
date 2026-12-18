@@ -15,7 +15,8 @@ if (status && canvas && title) {
     let level: Level | undefined;
     let source: Level | Project | undefined;
     window.addEventListener("focusin", event => {
-      if (event.composedPath().some(node => node instanceof HTMLDialogElement)) resetInput();
+      if (event.composedPath().some(node => node instanceof ShadowRoot || node instanceof HTMLDialogElement))
+        resetInput();
     });
     let current: string | undefined;
     function show(state: State) {
@@ -61,28 +62,7 @@ if (status && canvas && title) {
           cancelAnimationFrame(frame);
           try {
             if (!source) {
-              let data: Level | Project;
-              try {
-                const response = await fetch("/level.json", {
-                  cache: "no-store",
-                  signal: AbortSignal.timeout(5000),
-                });
-                if (!response.ok) throw new Error("Missing level");
-                data = await response.json();
-              } catch (error) {
-                if (
-                  !(
-                    error instanceof TypeError ||
-                    (error instanceof DOMException && error.name === "TimeoutError")
-                  )
-                )
-                  throw error;
-                // A dropped connection can interrupt the first fetch. Keep the seat
-                // and let the next snapshot retry after a short backoff.
-                status.textContent = "Connection interrupted. Retrying level…";
-                await new Promise(resolve => setTimeout(resolve, 500));
-                return;
-              }
+              const data = await loadLevel();
               if (closed || generation !== started) return;
               source = data;
             }
@@ -129,5 +109,35 @@ if (status && canvas && title) {
     );
   } catch {
     status.textContent = "Cannot load game. Check WebGL 2 and reload.";
+  }
+}
+
+// Keep the initial draw pending until the level arrives. Only idle time counts
+// against the deadline so a large export can load over a slow connection.
+async function loadLevel(): Promise<Level | Project> {
+  for (let attempt = 0; ; attempt++) {
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    let timer = setTimeout(abort, 10000);
+    try {
+      const response = await fetch("/level.json", { cache: "no-store", signal: controller.signal });
+      if (!response.ok || !response.body) throw new Error("Missing level");
+      const body = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, stream) {
+            clearTimeout(timer);
+            timer = setTimeout(abort, 10000);
+            stream.enqueue(chunk);
+          },
+        }),
+      );
+      return await new Response(body).json();
+    } catch (error) {
+      if (attempt >= 2 || !(error instanceof TypeError || controller.signal.aborted)) throw error;
+      if (status) status.textContent = "Connection interrupted. Retrying level…";
+    } finally {
+      clearTimeout(timer);
+    }
+    await new Promise(resolve => setTimeout(resolve, 500));
   }
 }

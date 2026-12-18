@@ -54,6 +54,25 @@ async function browserCheck(base: string, container: string) {
       await b.locator("#score").filter({ hasText: "P2" }).waitFor();
       for (const page of [a, b]) await page.locator("dialog").waitFor({ state: "hidden" });
     };
+    let loads = 0;
+    await a.evaluate(() => {
+      window.addEventListener(
+        "simwren:draw",
+        () => {
+          document.body.dataset.firstDraw = document.querySelector("#score")?.textContent ?? "";
+        },
+        { once: true },
+      );
+    });
+    await a.route(
+      "**/level.json",
+      async route => {
+        if (++loads === 1) return route.abort("connectionreset");
+        await new Promise(resolve => setTimeout(resolve, 5500));
+        await route.continue();
+      },
+      { times: 2 },
+    );
     let interrupted = false;
     await b.route(
       "**/level.json",
@@ -68,26 +87,33 @@ async function browserCheck(base: string, container: string) {
     await pair();
     await ready();
     assert(interrupted);
-    // A release inside the modal does not reach window.onkeyup.
-    await a.keyboard.down("a");
-    await a.getByRole("button", { name: "Room options" }).click();
-    await a.keyboard.up("a");
-    await a.getByRole("button", { name: "Back to game" }).click();
-    const stuck = await a.evaluate(async () => {
-      const send = WebSocket.prototype.send;
-      let left = false;
-      WebSocket.prototype.send = function (data) {
-        if (typeof data === "string" && JSON.parse(data).input?.x === -1) left = true;
-        send.call(this, data);
-      };
-      try {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        return left;
-      } finally {
-        WebSocket.prototype.send = send;
-      }
-    });
-    assert(!stuck);
+    assert.equal(loads, 2);
+    assert.match((await a.locator("body").getAttribute("data-first-draw")) ?? "", /P1/);
+    for (const modal of [false, true]) {
+      // A release inside the modal does not reach window.onkeyup.
+      await a.keyboard.down("a");
+      const options = a.getByRole("button", { name: "Room options" });
+      if (modal) await options.click();
+      else await options.focus();
+      await a.keyboard.up("a");
+      if (modal) await a.getByRole("button", { name: "Back to game" }).click();
+      else await options.blur();
+      const stuck = await a.evaluate(async () => {
+        const send = WebSocket.prototype.send;
+        let left = false;
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === "string" && JSON.parse(data).input?.x === -1) left = true;
+          send.call(this, data);
+        };
+        try {
+          await new Promise(resolve => setTimeout(resolve, 300));
+          return left;
+        } finally {
+          WebSocket.prototype.send = send;
+        }
+      });
+      assert(!stuck);
+    }
     const counts = await manage(container, "drain");
     assert(counts.ok && counts.playing === 2 && counts.paused === 0);
     const blocked = peer(base.replace("http:", "ws:") + "/play", { type: "create" });
