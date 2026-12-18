@@ -73,6 +73,7 @@ export function attachRoom<State, Input, View = State>(
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
+  let chatRevision = 0;
   const chat = policy && createChat(policy, players);
   // Each connection numbers its commands from 1. The room handles them in order.
   const handled = Array<number>(game.slots).fill(0);
@@ -94,6 +95,7 @@ export function attachRoom<State, Input, View = State>(
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
       const frame = {
         ...match.snapshot(slot, connected),
+        ...(chat && { chatRevision }),
         tick: match.tick,
         ack: persistent.has(server) ? applied[slot] : handled[slot],
       };
@@ -102,6 +104,7 @@ export function attachRoom<State, Input, View = State>(
   }
 
   function reset(slot: number) {
+    chatRevision++;
     if (persistent.has(server)) {
       match.clear(slot, game.resetSeat);
       applied[slot] = 0;
@@ -127,7 +130,8 @@ export function attachRoom<State, Input, View = State>(
 
     socket.on("message", (data, binary) => {
       if (binary && chat) {
-        if (players[slot] === socket && isOpen(socket)) chat.receive(match.state, slot, data.toString());
+        if (players[slot] === socket && isOpen(socket))
+          chat.receive(match.state, slot, data.toString(), chatRevision);
         return;
       }
       if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;

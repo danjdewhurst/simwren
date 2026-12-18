@@ -95,6 +95,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
 | `simwren/host` | Allocate and drain [private match servers](host.md) with a fixed capacity. |
 | `simwren/inventory` | Manage [private bags, equipment and recipes](#inventory) with shared resources. |
+| `simwren/voice` | Use [push-to-talk and text chat](chat.md) with an opt-in single-room host. |
 | `simwren/vehicles` | Simulate [cars, boats and aircraft](vehicles.md) with host seat and exit checks. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |

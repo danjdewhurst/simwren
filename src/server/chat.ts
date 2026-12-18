@@ -28,7 +28,7 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       peer.muted.delete(slot);
     }
   }
-  function receive(state: State, slot: number, payload: string) {
+  function receive(state: State, slot: number, payload: string, revision: number) {
     let message: unknown;
     try {
       message = JSON.parse(payload);
@@ -36,6 +36,7 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       return;
     }
     if (!message || typeof message !== "object") return;
+    if (!("revision" in message) || message.revision !== revision) return;
     const { action, target, enabled, channel, text, voice } = message as Record<string, unknown>;
     const now = performance.now();
     if (action === "join" && !members.has(slot)) {
@@ -75,7 +76,15 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       )
         return;
     } else return;
-    const from = policy.member(state, slot);
+    function member(id: number) {
+      try {
+        return policy.member(state, id);
+      } catch {
+        // A failed policy lookup must not admit a sender or recipient.
+        return undefined;
+      }
+    }
+    const from = member(slot);
     if (!from || from.silenced) return;
     const packet = Buffer.from(
       JSON.stringify({ slot, channel, action, ...(action === "text" ? { text } : { voice }) }),
@@ -92,7 +101,7 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
         (action === "voice" && peer.muted.has(slot))
       )
         continue;
-      const to = policy.member(state, other);
+      const to = member(other);
       if (!to) continue;
       if (channel === "team" && (!from.team || from.team !== to.team)) continue;
       if (channel === "nearby") {

@@ -14,19 +14,24 @@ const mute = element<HTMLInputElement>("#mute");
 const block = element<HTMLInputElement>("#block");
 const input = element<HTMLInputElement>("#chat input[type=text]");
 let other: number | undefined;
-let present = false;
+let revision: number | undefined;
+function send(packet: object) {
+  connection.sendChat(packet, revision);
+}
 const voice = createVoice(
-  data => connection.sendChat({ action: "voice", channel: channel.value, voice: data }),
+  data => send({ action: "voice", channel: channel.value, voice: data }),
   message => (mic.textContent = message),
 );
 const connection = start({
-  roster({ slot, connected }) {
+  roster({ slot, connected, chatRevision }) {
     if (other === undefined) {
       other = 1 - slot;
-      connection.sendChat({ action: "join" });
     }
-    if (present !== connected[other]) {
-      present = !!connected[other];
+    const present = !!connected[other];
+    if (revision !== chatRevision) {
+      revision = chatRevision;
+      send({ action: "join" });
+      input.value = "";
       mute.checked = block.checked = false;
       voice.clear(other);
       voice.stop();
@@ -54,14 +59,14 @@ const connection = start({
 });
 element<HTMLFormElement>("#chat form").onsubmit = event => {
   event.preventDefault();
-  if (input.value.trim()) connection.sendChat({ action: "text", channel: channel.value, text: input.value });
+  if (input.value.trim()) send({ action: "text", channel: channel.value, text: input.value });
   input.value = "";
 };
 for (const control of [mute, block])
   control.onchange = () => {
     if (other === undefined) return;
     voice.clear(other);
-    connection.sendChat({ action: control.id, target: other, enabled: control.checked });
+    send({ action: control.id, target: other, enabled: control.checked });
   };
 element("#listen").onclick = () => voice.listen();
 talk.onpointerdown = e => {
@@ -69,9 +74,18 @@ talk.onpointerdown = e => {
   talk.setPointerCapture(e.pointerId);
   void voice.start();
 };
+talk.onpointermove = e => {
+  if (talk.hasPointerCapture(e.pointerId) && !(e.buttons & 1)) voice.stop();
+};
 talk.onlostpointercapture = talk.onpointercancel = talk.onpointerup = voice.stop;
 talk.oncontextmenu = e => e.preventDefault();
+function cancelMeta(e: KeyboardEvent) {
+  if (e.key === "Meta") voice.stop();
+}
+window.addEventListener("keydown", cancelMeta, true);
+window.addEventListener("keyup", cancelMeta, true);
 talk.onkeydown = e => {
+  if (e.isComposing || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   if (e.key === " " || e.key === "Enter") {
     e.preventDefault();
     if (!e.repeat) void voice.start();

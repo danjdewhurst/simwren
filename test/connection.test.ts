@@ -36,16 +36,18 @@ test("the browser connection closes on invalid envelopes without logging the pri
       if (dir === "tx" && counts.length === 1) nested = observed.send("next");
       throw new Error("observer failure");
     },
+    () => {},
   );
   const [remote] = await ready;
   const notice = once(remote, "message", { signal: t.signal });
   remote.send(JSON.stringify(frame));
   await once(drawn, "draw", { signal: t.signal });
   assert.equal(counts.pop(), JSON.stringify(frame).length);
+  observed.sendChat({ action: "join" }, undefined);
   assert.equal(observed.send("é"), 1);
   assert.equal(nested, 2);
   assert.deepEqual(counts, [4, 6]);
-  await notice;
+  assert.equal((await notice)[0].toString(), JSON.stringify("é"));
   observed.close();
   for (const bad of [
     "secret",

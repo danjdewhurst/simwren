@@ -91,6 +91,8 @@ try {
     document.body.dataset.defer = "yes";
   });
   await a.locator("#talk").focus();
+  await a.keyboard.press("Meta+Space");
+  assert.equal(await a.getAttribute("body", "data-pending"), null);
   await a.keyboard.down("Space");
   await a.locator("body[data-pending=yes]").waitFor();
   await a.keyboard.up("Space");
@@ -99,6 +101,12 @@ try {
     window.dispatchEvent(new Event("grant"));
   });
   await ended();
+  await a.keyboard.down("Space");
+  await a.getByText("Mic live").waitFor();
+  await a.keyboard.down("Meta");
+  await ended();
+  await a.keyboard.up("Meta");
+  await a.keyboard.up("Space");
   await a.keyboard.down("Space");
   await a.getByText("Mic live").waitFor();
   for (const socket of sockets.clients) socket.terminate();

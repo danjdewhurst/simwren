@@ -441,6 +441,7 @@ export function connect<View, Input>(
   return {
     send: (input: Input) => current?.send(input) ?? false,
     close,
+    sendChat(_packet: object, _roster: number | undefined) {},
     leave: confirmEnd,
   };
 }
