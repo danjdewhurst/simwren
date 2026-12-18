@@ -19,6 +19,7 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   page.setDefaultTimeout(5000);
   await page.goto("http://127.0.0.1:" + address.port);
+  await page.locator("#readout").filter({ hasText: "Height" }).waitFor();
   const box = await page.locator("canvas").boundingBox();
   assert(box);
   const click = (name: string) => page.getByRole("button", { name }).click();
@@ -144,6 +145,14 @@ try {
   await click("Save map");
   const latest = parseLandscape(JSON.parse(await readFile(await (await check).path(), "utf8")));
   assert.equal(sample(latest, { x: 64, z: 48 }), -100);
+  await click("Stop");
+  await page.mouse.move(box.x + 50, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.up();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.up({ button: "middle" });
+  assert((await page.innerText("#readout")).includes("-100.00 m"));
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   assert.deepEqual(errors, []);

@@ -136,6 +136,8 @@ export function tile(map: Landscape, column: number, row: number) {
   return { world, cover: map.cover.slice(z, z + size + 1).map(line => line.slice(x, x + size + 1)) };
 }
 export function sample(map: Landscape, { x, z }: Site) {
+  const vertex = map.heights[z]?.[x];
+  if (vertex !== undefined) return vertex;
   return heightAt(
     { id: "terrain", origin: { x: 0, z: 0 }, heights: map.heights, placements: [], spawns: [], maxSlope: 1 },
     x,

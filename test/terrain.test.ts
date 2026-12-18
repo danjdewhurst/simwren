@@ -112,3 +112,15 @@ test("a metre step works both ways and an illegal target cannot displace a queue
   assert(!canStep(map, center, east));
   assert(!canStep(map, east, center));
 });
+
+test("outer vertices retain exact heights even with steep neighbouring cells", () => {
+  const map = generate(116);
+  map.heights[12]?.splice(127, 2, -100, 90.01);
+  map.heights[13]?.splice(127, 2, -99.97, 91.01);
+  const a = { x: 128, z: 12 },
+    b = { x: 128, z: 13 };
+  assert.equal(sample(map, a), 90.01);
+  assert.equal(sample(map, b), 91.01);
+  assert(canStep(map, a, b));
+  assert(canStep(map, b, a));
+});
