@@ -1,12 +1,12 @@
-import { readExport } from "./read.ts";
-import { runtime } from "./runtime.ts";
-import { addons, threeFiles } from "./assets.ts";
 import { fileURLToPath } from "node:url";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
-import { requireLocalHost } from "../../src/server.ts";
 import { createHost } from "../../src/server/host.ts";
+import { requireLocalHost } from "../../src/server.ts";
 import { runHost } from "../host.ts";
+import { addons, threeFiles } from "./assets.ts";
 import { createGame } from "./game.ts";
+import { readExport } from "./read.ts";
+import { runtime } from "./runtime.ts";
 import { sample } from "./sample.ts";
 
 export function createStudioHost(input: unknown = sample) {
@@ -23,6 +23,7 @@ export function createStudioHost(input: unknown = sample) {
   for (const name of [
     "client",
     "editor",
+    "rules",
     "archive",
     "controls",
     "drafts",

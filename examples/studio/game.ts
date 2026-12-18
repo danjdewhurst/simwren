@@ -23,12 +23,13 @@ function applyRules(
   previous: State,
   next: State,
   powered: Set<number>,
+  fired?: (index: number) => void,
 ) {
   const custom = next.custom;
   if (!custom) return;
   const { variables, channels } = custom;
   // Sample every source before any action. Writes never dispatch another event.
-  for (const { source, on, conditions, actions } of handlers) {
+  for (const [index, { source, on, conditions, actions }] of handlers.entries()) {
     if (previous.objects[source]?.active === on.active || next.objects[source]?.active !== on.active)
       continue;
     if (
@@ -39,6 +40,7 @@ function applyRules(
       )
     )
       continue;
+    fired?.(index);
     for (const action of actions) {
       if ("outcome" in action) {
         next.won = action.outcome === "win";
@@ -59,7 +61,7 @@ function axis(value: unknown) {
   return value === -1 || value === 0 || value === 1;
 }
 
-export function createGame(level: Level, solo = false): Game<State, Move> {
+export function createGame(level: Level, solo = false, fired?: (index: number) => void): Game<State, Move> {
   const world = compileLevel(level);
   const rules = structuredClone(level.rules);
   const handlers =
@@ -115,7 +117,9 @@ export function createGame(level: Level, solo = false): Game<State, Move> {
       if (state.custom) next.custom = structuredClone(state.custom);
       if (state.won || state.custom?.lost) return next;
       next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
-      const complete = physics.advance(next, inputs, powered => applyRules(handlers, state, next, powered));
+      const complete = physics.advance(next, inputs, powered =>
+        applyRules(handlers, state, next, powered, fired),
+      );
       next.collected = gems.map(
         (gem, i) =>
           state.collected[i] ||

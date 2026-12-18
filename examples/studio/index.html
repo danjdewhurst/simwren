@@ -95,6 +95,23 @@ header{padding-bottom:0}
 button#saveProject{border-color:#86b6a9;color:var(--green)}
 @media(max-width:940px){#strip .tag{display:none}#strip{flex-wrap:wrap;gap:4px}#strip button{padding:5px 7px}#levels{flex-basis:50%}}
 @media(max-width:720px){#levels{flex-basis:70%}#levelActions{width:100%;flex-wrap:wrap;justify-content:space-between}#strip{padding:4px 0}header{padding-bottom:0}#strip button{padding:4px 6px}#levels button span{max-width:100px}}
+#ruleEditor{width:min(790px,96vw);padding:0;border:1px solid var(--line);border-radius:15px;color:inherit;box-shadow:0 16px 64px #13292340}
+#ruleEditor::backdrop{background:#13292366}
+#ruleEditor>.group{padding:15px 20px}
+#ruleEditor [role=alert],#ruleEditor b{flex:1}
+#ruleEditor [role=alert]{color:#a33721;font-size:13px;overflow-wrap:anywhere}
+.rulePanel{display:grid;grid-template-columns:210px minmax(0,1fr);border-block:1px solid var(--line)}
+.rulePanel>div{padding:18px;max-height:65dvh;overflow:auto}
+.rulePanel>div:first-child{background:#f5f8f6;border-right:1px solid var(--line)}
+.rulePanel button[aria-pressed]{width:100%;margin-top:7px;justify-content:start}
+.rulePanel .group{flex-wrap:wrap;margin-bottom:9px}
+.rulePanel :is(input,select){flex:1 1 80px;margin:0;width:0;font-size:13px}
+.rulePanel h3{margin:18px 0 7px;color:var(--green)}
+.rulePanel hr{margin:15px 0}
+#inspector{position:absolute;right:14px;top:14px;max-height:55%;overflow:auto;padding:14px 18px;background:#fffffff2;border-radius:12px;box-shadow:0 3px 16px #183a3322;font-size:12px;line-height:1.8;max-width:min(300px,90%)}
+#inspector b{color:var(--green)}
+#inspector dl{overflow-wrap:anywhere;gap:6px 16px;margin:5px 0 12px}
+@media(max-width:650px){.rulePanel{display:block}.rulePanel>div:first-child{max-height:19dvh}.rulePanel>div{padding:10px;max-height:48dvh}#ruleEditor>.group{padding:9px}}
 </style>
 <header>
 <div class="group brand"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#086b53"/><path fill="#b4f3ba" d="M5 20 18 12 31 20 18 28Z"/><path fill="#fff" stroke="#086b53" stroke-width="2" d="M4 15 18 6 32 15 18 23Z"/></svg><strong>Simwren Studio</strong></div>
@@ -103,6 +120,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <div class="space edit"></div>
 <button class="edit" id="open">Open</button><button class="edit" id="export" title="Export only the active level">Export level</button><button class="edit" id="saveProject">Save project</button>
 <button class="edit" id="exportGame" title="Download the starred level and standalone server">Export game</button>
+<button class="edit" id="rules">Rules</button>
 <button class="edit primary" id="test">▶ Playtest</button>
 <div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="stop">Exit play</button></div>
 <nav class="edit" id="strip" aria-label="Project levels">
@@ -128,6 +146,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <canvas aria-label="3D level workspace"></canvas>
 <div class="floating edit" id="tools"><button data-tool="select">Select</button><button data-tool="move">Move</button><button data-tool="erase">Erase</button></div>
 <div id="camera" class="floating"><button id="grid" aria-pressed="true">Grid</button><button id="left" aria-label="Rotate left">↶</button><button id="right" aria-label="Rotate right">↷</button><button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">＋</button><button id="fit">Fit</button></div>
+<div hidden id="inspector"></div>
 <div id="pad" class="floating" hidden><button data-dir="a">◀</button><button data-dir="w">▲</button><button data-dir="s">▼</button><button data-dir="d">▶</button></div>
 <div id="help"></div>
 </section>
@@ -169,6 +188,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <button id="reset" class="wide">Restore hosted project</button>
 </aside>
 </main>
+<dialog id="ruleEditor" aria-label="Level rules"></dialog>
 <footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small><span class="edit" role="status" id="draft"></span><button class="edit" id="recover" hidden>Recover draft</button><button class="edit" id="discard" hidden>Discard draft</button></footer>
 <input id="json" type="file" accept=".json" hidden><input id="model" type="file" accept=".obj,.gltf,.glb" hidden>
 <script type="module" src="/client.js"></script>
