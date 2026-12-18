@@ -9,7 +9,7 @@ index 7b70a43e6d3f0272d4fc521a6131bebcebd8bbde..43e919b1fba4d9e6c12e1922957e1fdb
 -The generated host serves the client entry point. Additional game modules need explicit paths in both host factories. The private lobby uses one persistent profile per browser storage area. Two ordinary tabs share that identity, so use separate profiles for private play. The SDK saves per-player progress. A shared world checkpoint would need its own restore policy.
 +The generated host serves the client entry point. Additional game modules need explicit paths in both host factories. The private lobby uses one persistent profile per browser storage area. Two ordinary tabs share that identity, so use separate profiles for private play. The SDK saves per-player progress. The browser test also saves the first dawn with `openWorld`, reopens it and compares both seats before and after reconnect. This test uses the restored camp to predict the remaining turns. Live rooms still resume from memory.
 diff --git a/browser.mjs b/browser.mjs
-index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..dfb70f39e168e0ead6a90154c91edb5f2939ddd0 100644
+index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..d3b32811fe22bd3155332a86926f8ec1a4ec6017 100644
 --- a/browser.mjs
 +++ b/browser.mjs
 @@ -8 +8,2 @@ import { chromium } from "playwright-core";
@@ -18,13 +18,23 @@ index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..dfb70f39e168e0ead6a90154c91edb5f
 +import { openWorld, roomClientFiles } from "simwren/server";
 @@ -20,0 +22 @@ const pages = [fox, sage];
 +const snapshots = new Map();
-@@ -21,0 +24,4 @@ for (const p of pages) {
+@@ -21,0 +24,6 @@ for (const p of pages) {
 +  p.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
 +    const frame = JSON.parse(payload.toString());
-+    if (frame.type === "snapshot") snapshots.set(p, frame);
++    if (frame.type !== "snapshot") return;
++    if (process.env.DELAY_SAGE && p === sage) setTimeout(() => snapshots.set(p, frame), 150);
++    else snapshots.set(p, frame);
 +  }));
-@@ -53,0 +60,35 @@ async function enter(url) {
-+function checkSeats(expected) {
+@@ -53,0 +62,43 @@ async function enter(url) {
++async function checkSeats(expected) {
++  const deadline = performance.now() + 5000;
++  while (pages.some(page => {
++    const frame = snapshots.get(page);
++    return !frame || frame.state.turn < expected.turn || !frame.connected.every(Boolean);
++  })) {
++    assert(performance.now() < deadline, "Missing connected snapshots for turn " + expected.turn);
++    await new Promise(resolve => setTimeout(resolve, 10));
++  }
 +  for (const [slot, page] of pages.entries()) {
 +    const frame = snapshots.get(page);
 +    assert.equal(frame.slot, slot);
@@ -59,13 +69,13 @@ index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..dfb70f39e168e0ead6a90154c91edb5f
 +    await reopened.close();
 +  }
 +}
-@@ -81,0 +123,3 @@ try {
+@@ -81,0 +133,3 @@ try {
 +    if (n === 0) {
 +      assert.deepEqual(moves.map((move) => move.action), ["stone", "food"]);
 +    }
-@@ -83,0 +128 @@ try {
-+    checkSeats(s);
-@@ -85 +130,6 @@ try {
+@@ -83,0 +138 @@ try {
++    await checkSeats(s);
+@@ -85 +140,6 @@ try {
 -      await sage.reload();
 +      s = await checkpoint(s);
 +      await sage.goto("about:blank");
@@ -73,11 +83,11 @@ index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..dfb70f39e168e0ead6a90154c91edb5f
 +      assert.deepEqual(snapshots.get(fox).state, s);
 +      snapshots.delete(sage);
 +      await sage.goto(url);
-@@ -87,0 +138,3 @@ try {
+@@ -87,0 +148,3 @@ try {
 +      await fox.locator('[data-action="wood"]:enabled').waitFor();
-+      checkSeats(s);
++      await checkSeats(s);
 +      console.log("Restored camp and resumed both seats", JSON.stringify(s));
-@@ -101 +154 @@ try {
+@@ -101 +164 @@ try {
 -  console.log("Two players survived, resumed after reload and kept their wins across a host restart.");
 +  console.log("Two players survived, resumed after disconnect and kept their wins across a host restart.");
 diff --git a/package-lock.json b/package-lock.json
