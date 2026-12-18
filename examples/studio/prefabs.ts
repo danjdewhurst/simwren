@@ -30,8 +30,8 @@ function circuit(p: Placement) {
     ? (p.channel ?? 1)
     : undefined;
 }
-function usedChannels(scene: Scene) {
-  const used = new Set(scene.objects.map(circuit));
+function usedChannels(scene: Scene, pending = new Set<Placement>()) {
+  const used = new Set(scene.objects.filter(o => !pending.has(o)).map(o => circuit(o) ?? o.channel));
   for (const handler of scene.rules?.handlers ?? [])
     for (const item of [...handler.conditions, ...handler.actions])
       if ("channel" in item) used.add(item.channel);
@@ -43,13 +43,21 @@ function freeChannel(used: Set<number | undefined>) {
   used.add(channel);
   return channel;
 }
-function isolate(scene: Scene, objects: Placement[], link: Link) {
+function isolate(scene: Scene, objects: Placement[], link: Link, template: Placement[]) {
   link.independent = true;
   const used = usedChannels(scene);
   const mapping = new Map<number, number>();
   objects.forEach((obj, i) => {
     const source = circuit(obj);
-    if (!source) return;
+    if (!source) {
+      // Duplicates must not revive a dormant local override on the original circuit.
+      const keys = link.overrides[i];
+      if (keys?.includes("channel")) {
+        keys.splice(keys.indexOf("channel"), 1);
+        Object.assign(obj, { channel: template[i]?.channel });
+      }
+      return;
+    }
     let channel = mapping.get(source);
     if (!channel) {
       channel = freeChannel(used);
@@ -91,7 +99,7 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
       group,
       overrides: copy && link ? structuredClone(link.overrides) : objects.map(() => []),
     };
-    if (edit.independent) isolate(scene, objects, instance);
+    if (edit.independent) isolate(scene, objects, instance, prefab.objects);
     scene.objects.push(...objects);
     scene.instances ??= [];
     scene.instances.push(instance);
@@ -128,6 +136,7 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
       const source = circuit(base);
       if (edit.action === "update" && source && !previousCircuit) {
         for (const level of project.levels) {
+          const pending = new Map<Placement, { overrides: Field[]; localChannel: number | undefined }>();
           for (const instance of level.instances ?? []) {
             const overrides = instance.overrides[index];
             if (
@@ -148,7 +157,11 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
             });
             if (channels.size > 1)
               throw new Error("Ambiguous prefab circuit. Set an explicit channel first.");
-            member.channel = channels.values().next().value ?? freeChannel(usedChannels(level));
+            pending.set(member, { overrides, localChannel: channels.values().next().value });
+          }
+          const used = usedChannels(level, new Set(pending.keys()));
+          for (const [member, { overrides, localChannel }] of pending) {
+            member.channel = localChannel ?? freeChannel(used);
             overrides.push("channel");
           }
         }

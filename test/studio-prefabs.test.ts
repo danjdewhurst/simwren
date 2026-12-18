@@ -165,3 +165,56 @@ test("a reset member keeps its template channel through unrelated template edits
   assert.equal(selection(resized, target).object?.channel, undefined);
   assert.deepEqual(selection(resized, target).link?.overrides[0], []);
 });
+
+function singleSwitch() {
+  const level = structuredClone(puzzle);
+  delete level.rules;
+  level.gems = [{ x: 12, z: 10 }];
+  level.objects = [{ asset: "crate", ...anchor, role: "switch", channel: 1 }];
+  return editPrefab(openWorkspace(parseProject(level)), anchor, { action: "save", name });
+}
+
+test("an independent duplicate does not copy a dormant channel assignment", () => {
+  const placed = editPrefab(singleSwitch(), target, { action: "place", name, independent: true });
+  const inactive = editPrefab(placed, anchor, {
+    action: "update",
+    changes: { role: undefined, channel: undefined },
+  });
+  const other = { x: 11, z: 4 };
+  const copy = editPrefab(inactive, target, { action: "duplicate", to: other, independent: true });
+  const active = editPrefab(copy, anchor, { action: "update", changes: { role: "switch", channel: 1 } });
+  assert.deepEqual(
+    exportStandalone(active).objects.map(o => o.channel),
+    [1, 2, 3],
+  );
+});
+
+test("an independent copy can take the last free channel in another level", () => {
+  const inactive = editPrefab(singleSwitch(), anchor, {
+    action: "update",
+    changes: { role: undefined, channel: undefined },
+  });
+  const next = editProject(inactive, "new");
+  const level = exportStandalone(next);
+  level.objects = Array.from({ length: 7 }, (_, i) => ({
+    asset: "crate",
+    role: "switch",
+    channel: i + 1,
+    x: i + 1,
+    z: 2,
+  }));
+  const placed = editPrefab(editLevel(next, level), target, { action: "place", name, independent: true });
+  const changed = editPrefab({ ...placed, active: inactive.active }, anchor, {
+    action: "update",
+    changes: { role: "door", channel: 8 },
+  });
+  assert.equal(selection({ ...changed, active: next.active }, target).object?.channel, 8);
+});
+
+test("unused templates must fit somewhere on the grid", () => {
+  const project = singleSwitch().project;
+  const assets = project.assets.map(a => (a.id === "crate" ? { ...a, width: 8, depth: 8 } : a));
+  const prefabs = [{ name, objects: [{ asset: "crate", ...target, scale: 4 }] }];
+  const levels = project.levels.map(l => ({ ...l, objects: [], instances: [] }));
+  assert.throws(() => parseProject({ ...project, assets, prefabs, levels }), /fit/);
+});
