@@ -390,8 +390,11 @@ try {
     await editor.locator("#logic button").first().click();
     await editor.fill("#group", "draft");
     const sight = editor.locator("#tree").getByLabel(/Sight ·/);
+    await editor.click("#routes");
+    await editor.locator("#routeReport").filter({ hasText: "Spawn 1" }).waitFor();
     await sight.fill("20");
     await sight.press("Tab");
+    assert(await editor.locator("#routeReport").isHidden());
     await editor.click("#undo");
     assert.equal(await sight.inputValue(), "8");
     assert.equal(await editor.inputValue("#group"), "draft");
