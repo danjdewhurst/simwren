@@ -65,26 +65,26 @@ export function merge(base: Project, ours: Project, theirs: Project, side?: Side
       if (!equal([...branch.keys()].slice(0, expected.length), expected))
         return choose(path + " (order)", a, b);
     }
+    // Interleave both append lists at their common IDs. Opposite relative orders form a cycle.
+    const added = (branch: Map<string, T>) => [...branch.keys()].filter(id => !original.has(id));
+    const order = [...original.keys()];
+    const other = added(right);
+    for (const id of added(left)) {
+      if (right.has(id)) {
+        while (other.length && !left.has(other[0] ?? "")) order.push(...other.splice(0, 1));
+        if (other.shift() !== id) return choose(path + " (order)", a, b);
+      }
+      order.push(id);
+    }
+    order.push(...other);
     const items: T[] = [];
-    for (const id of new Set([...original.keys(), ...left.keys(), ...right.keys()])) {
+    for (const id of order) {
       const prior = original.get(id),
         x = left.get(id),
         y = right.get(id);
       const name = path + "/" + id;
       const value = combine && prior && x && y ? combine(name, prior, x, y) : field(name, prior, x, y);
       if (value !== undefined) items.push(value);
-    }
-    // The union must preserve the order of every surviving branch subsequence.
-    const order = items.map(key);
-    const kept = new Set(order);
-    for (const branch of [left, right]) {
-      if (
-        !equal(
-          order.filter(id => id && branch.has(id)),
-          [...branch.keys()].filter(id => kept.has(id)),
-        )
-      )
-        return choose(path + " (order)", a, b);
     }
     return items;
   }
@@ -96,12 +96,16 @@ export function merge(base: Project, ours: Project, theirs: Project, side?: Side
     l => l.id,
     (path, o, a, b) => {
       // Two editors can independently allocate the same group label.
-      const groups = new Set(o.objects.map(p => p.group));
+
       for (const group of new Set(a.objects.map(p => p.group))) {
-        if (!group || groups.has(group)) continue;
+        if (!group) continue;
         const members = (scene: typeof o) =>
           scene.objects.filter(p => p.group === group).map(p => p.objectId);
-        if (members(b).length && !equal(members(a), members(b)))
+        const old = members(o),
+          left = members(a),
+          right = members(b);
+        if (old.some(id => left.includes(id) && right.includes(id))) continue;
+        if (right.length && !equal(left, right) && !equal(old, left) && !equal(old, right))
           return choose(path + "/group/" + group, a, b);
       }
       const result = { ...o };

@@ -152,6 +152,8 @@ test("new levels never inherit deleted scene identities", () => {
   const saved = editProject(openWorkspace(identify(sample)), "new");
   const recreated = editProject(editProject(saved, "deleteLevel"), "new");
   assert.notEqual(recreated.active, saved.active);
+  const twice = editProject(saved, "new");
+  assert.equal(new Set(twice.project.levels.map(l => l.name)).size, 3);
 });
 test("two independent copies cannot silently share groups or reverse appended order", () => {
   const base = identify(sample);
@@ -166,10 +168,15 @@ test("two independent copies cannot silently share groups or reverse appended or
   b.objects.push(y);
   assert.throws(() => merge(base, left, right), /group\/copy_1/);
   assert.deepEqual(merge(base, left, right, "theirs"), right);
+  const prior = structuredClone(base);
+  prior.levels[0]?.objects.push({ ...x, objectId: "original" });
+  assert.throws(() => merge(prior, left, right), /group\/copy_1/);
   x.group = "first";
   y.group = "second";
-  a.objects.push(y);
   b.objects.push(x);
+  assert.deepEqual(merge(base, left, right), right);
+  assert.deepEqual(merge(base, right, left), right);
+  a.objects.push(y);
   assert.throws(() => merge(base, left, right), /order/);
   assert.deepEqual(merge(base, left, right, "theirs"), right);
 });
