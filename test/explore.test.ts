@@ -99,3 +99,11 @@ test("the seed breaks ties between routes without changing shortest distance", (
   assert.deepEqual(search(1).frames, [[1], [4]]);
   assert.deepEqual(search(2).frames, [[2], [4]]);
 });
+
+test("private games cannot expose hidden state to exploration callbacks at runtime", () => {
+  const privateGame = { ...game, view: () => "hidden" };
+  assert.throws(
+    () => explore(privateGame as unknown as Game<number, number>, { ...plan, areas: () => assert.fail() }),
+    /public game/,
+  );
+});
