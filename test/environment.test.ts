@@ -146,3 +146,32 @@ test("two clients, a replacement and headless replay agree through season change
       .ok,
   );
 });
+
+test("wind and tick zero round trip through JSON and traces", () => {
+  const config = { ...calendar, westWind: -0, eastWind: -0, seed: -0 };
+  const sky = environmentAt(config, -0);
+  assert.deepEqual(sky, JSON.parse(JSON.stringify(sky)));
+  const game = projectGame(parseProject({ ...level, environment: config }));
+  const state = game.initial();
+  const trace = createTraceRecorder<State, Command>("studio", "zero", state);
+  trace.record([null, null], game.step(state, [null, null]));
+  assert(replayTrace(game, JSON.parse(JSON.stringify(trace.snapshot())), "zero").ok);
+});
+
+test("forecast seeds control weather and frozen outcomes emit no further events", () => {
+  const forecast = (seed: number) =>
+    Array.from({ length: 6 }, (_, i) => environmentAt({ ...calendar, seed }, i * 3).weather);
+  assert.deepEqual(forecast(42), ["mist", "snow", "snow", "mist", "snow", "clear"]);
+  assert.deepEqual(forecast(0), ["clear", "clear", "mist", "clear", "mist", "mist"]);
+  assert(environmentAt(calendar, 3).events.includes("weather"));
+  assert(!environmentAt(calendar, 6).events.includes("weather"));
+  const game = projectGame(parseProject(level));
+  for (const won of [false, true]) {
+    const state = game.initial();
+    state.won = won;
+    if (!won) state.custom = { variables: {}, channels: {}, lost: true };
+    state.environment = environmentAt(calendar, 8);
+    const next = game.step(state, [null, null]);
+    assert.deepEqual(next.environment, { ...state.environment, events: [] });
+  }
+});

@@ -164,3 +164,38 @@ test("the forecast controls sunlight and regional drift even without a base look
   applyAppearance(scene, sun, renderer, undefined, false);
   assert.equal(sun.intensity, 2.25);
 });
+
+test("snow keeps its position and elapsed time across phase and wind changes", () => {
+  const renderer = { domElement: { style: {} }, shadowMap: { enabled: true } } as unknown as T.WebGLRenderer;
+  const scene = new T.Scene();
+  const sun = new T.DirectionalLight();
+  const sky = {
+    ...environmentAt(
+      { ticksPerDay: 4, daysPerSeason: 1, weatherTicks: 100, seed: 42, westWind: 3, eastWind: -3 },
+      0,
+    ),
+    weather: "snow" as const,
+  };
+  const effect = applyAppearance(scene, sun, renderer, undefined, false, undefined, sky);
+  assert(effect);
+  effect.update(0.1);
+  const mesh = scene.children[0];
+  assert(mesh instanceof T.InstancedMesh);
+  const before = mesh.instanceMatrix.array.slice();
+  const next = applyAppearance(
+    scene,
+    sun,
+    renderer,
+    undefined,
+    false,
+    undefined,
+    { ...sky, phase: "night", wind: { west: 0, east: 0 } },
+    effect,
+  );
+  assert.equal(next, effect);
+  effect.update(0);
+  assert.deepEqual(mesh.instanceMatrix.array, before);
+  effect.update(0.1);
+  assert(Number(mesh.instanceMatrix.array[13]) < Number(before[13]));
+  effect.dispose();
+});

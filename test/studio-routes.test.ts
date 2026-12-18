@@ -230,3 +230,18 @@ test("dense physics uses a smaller tick limit and reports exhaustion", () => {
   assert.equal(report.tickLimit, 50);
   assert(report.routes.every(r => r.ticks === 50 && r.status === "unknown"));
 });
+
+test("a calendar cannot turn a solvable detour into endless waits", () => {
+  const detour = { ...flat, objects: [{ asset: "crate", x: 10, z: 8 }] };
+  const environment = {
+    ticksPerDay: 8,
+    daysPerSeason: 1,
+    weatherTicks: 3,
+    seed: 42,
+    westWind: 3,
+    eastWind: -6,
+  };
+  const plain = analyseRoutes(detour).routes[0];
+  assert.equal(plain?.status, "solved");
+  assert.deepEqual(analyseRoutes({ ...detour, environment }).routes[0], plain);
+});

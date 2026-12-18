@@ -208,7 +208,8 @@ function searchRoutes(level: Level, budget: number, game: ReturnType<typeof proj
             break;
           }
           if (t !== 4) continue;
-          const key = JSON.stringify(state);
+          // The calendar cannot affect movement or objectives. A wait must not create a new route.
+          const key = JSON.stringify(state.environment ? { ...state, environment: undefined } : state);
           if (seen.has(key)) continue;
           seen.add(key);
           const goals: Cell[] = level.rules ? [] : level.gems.filter((_, i) => !state.collected[i]);

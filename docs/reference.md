@@ -242,7 +242,7 @@ An optional level field `panels` contains 1–12 panels in display and keyboard 
 
 Use exact case and omit outer spaces. Gems count team pickups. Rule names refer to public level variables. Players send only `{scene, visit, panel, button}` with the current scene ID, host visit token and zero-based indices. The host rejects stale choices and choices after a win or loss. The server resolves the visible action for the sender before movement. A choice takes one input tick. It can change only the sender's page and single inventory slot. A transition, retry or restart takes precedence and resets both interfaces.
 
-Panel definitions, item options and rule values are public. Only the recipient's snapshot includes their current `personal: {page, item}` when panels exist. A seat change clears that seat's private values in linked games. Single-level matches reset for everyone on roster changes. Private Docker rooms preserve the choice on a valid seat resume. Local hosts do not authenticate players or save choices. Older editors drop panels on save. Update both editor and host.
+Panel definitions, item options and rule values are public. Only the recipient's snapshot includes their current `personal: {page, item}` when panels exist. A seat change clears that seat's private values in linked games and calendar games. Other single-level matches reset for everyone on roster changes. Private Docker rooms preserve the choice on a valid seat resume. Local hosts do not authenticate players or save choices. Older editors drop panels on save. Update both editor and host.
 
 #### Custom Studio rules
 

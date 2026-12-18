@@ -44,7 +44,7 @@ The host keeps a calendar match across seat changes and pauses it while empty. A
 
 Each arrival sets the shared checkpoint. **Retry** returns both players to its spawn pair. **Restart** returns to the original start and clears participation flags. Restart takes priority over retry, then movement. No custom variables carry over. Each transition, retry or restart restores declared initial values, clears channel overrides, outcomes and collected gems, and resets objects and motion. Only participation flags survive transitions and retries. Returning through a cycle starts a fresh visit.
 
-When the start has exits, the local host keeps the current match in memory across seat changes. Empty rooms pause. A replacement takes the open seat and its public state. Private panel choices reset for that seat. There is no identity check or disk save. Either player can retry or restart. Use a matching host and editor. Older editors can discard exits.
+When the start has exits or a calendar, the local host keeps the current match in memory across seat changes. Empty rooms pause. A replacement takes the open seat and its public state. Private panel choices reset for that seat. There is no identity check or disk save. Either player can retry or restart. Use a matching host and editor. Older editors can discard exits.
 
 ## Reuse a prefab
 
@@ -168,7 +168,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 npm run start:studio -- project.json
 ```
 
-Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has no exits. Browser edits stay local.
+Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has neither exits nor a calendar. Browser edits stay local.
 
 See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
 

@@ -413,7 +413,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   }
   let sky: Environment | undefined;
   function effects(next?: Environment) {
-    stopEffects();
+    const prior = particles;
     sky = next;
     particles = applyAppearance(
       scene,
@@ -423,8 +423,13 @@ export function createViewport(canvas: HTMLCanvasElement) {
       matchMedia("(prefers-reduced-motion: reduce)").matches,
       level.heights,
       sky,
+      prior,
     );
-    if (models.length || particles) {
+    if (particles !== prior) prior?.dispose();
+    if (!models.length && !particles) {
+      cancelAnimationFrame(animation);
+      animation = 0;
+    } else if (!animation) {
       previous = performance.now();
       animation = requestAnimationFrame(animate);
     }
@@ -490,6 +495,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   }
   function stopEffects() {
     cancelAnimationFrame(animation);
+    animation = 0;
     particles?.dispose();
     particles = undefined;
   }
@@ -586,6 +592,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
         bar.lookAt(a.position);
       });
     });
+    stopEffects();
     effects(next.environment ? environmentAt(next.environment, 0) : undefined);
     for (const exit of exits) {
       const portal = add(new T.Group(), exit);

@@ -992,7 +992,7 @@ async function start() {
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
-      (!(e.target instanceof HTMLInputElement) || e.target === input("reduced"))
+      (!(e.target instanceof HTMLInputElement) || e.target.type === "checkbox")
     ) {
       e.preventDefault();
       el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();
@@ -1122,6 +1122,7 @@ async function start() {
         const checkpoint = state.world.checkpoint;
         if (checkpoint && (current !== checkpoint.level || typeof input === "string"))
           showMap(checkpoint.level);
+        else if (!checkpoint && typeof input === "string") showMap(current);
         draw();
       }, game.tickMs);
       close = () => clearInterval(timer);

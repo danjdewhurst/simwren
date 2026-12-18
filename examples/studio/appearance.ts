@@ -4,6 +4,13 @@ import type { Appearance } from "../../src/level3d.ts";
 
 const directions = { west: [-12, 7], east: [12, -7], north: [-7, -12], south: [7, 12] } as const;
 
+type Particles = {
+  snow: boolean;
+  setSky: (next?: Environment) => void;
+  update: (delta: number) => void;
+  dispose: () => void;
+};
+
 export function applyAppearance(
   scene: T.Scene,
   sun: T.DirectionalLight,
@@ -12,7 +19,8 @@ export function applyAppearance(
   reducedMotion: boolean,
   heights?: number[][],
   sky?: Environment,
-) {
+  existing?: Particles,
+): Particles | undefined {
   sun.intensity = sky?.phase === "night" ? 0.45 : sky?.phase === "dawn" || sky?.phase === "dusk" ? 1.5 : 2.25;
   if (sky) {
     look = {
@@ -55,6 +63,10 @@ export function applyAppearance(
 
   // A single instanced draw, independent of camera zoom and display pixel ratio.
   const snow = look.particles === "snow";
+  if (existing?.snow === snow) {
+    existing.setSky(sky);
+    return existing;
+  }
   const count = snow ? 240 : 80;
   const geometry = new T.OctahedronGeometry(1);
   const material = new T.MeshBasicMaterial({ color: snow ? 0xffffff : 0xfffd82, fog: false });
@@ -76,15 +88,19 @@ export function applyAppearance(
       d = heights[j + 1]?.[i + 1] ?? 0;
     return dx + dz <= 1 ? a + dx * (b - a) + dz * (c - a) : d + (1 - dx) * (c - d) + (1 - dz) * (b - d);
   }
-  let time = 0;
+  let time = 0,
+    west = 0,
+    east = 0;
   function update(delta: number) {
     time += delta;
+    west += delta * (sky?.wind.west ?? 0);
+    east += delta * (sky?.wind.east ?? 0);
     for (let i = 0; i < count; i++) {
       const phase = i * 2.39996;
       const origin = (((i * 137) % 251) / 251) * 26 - 3;
-      const wind = sky ? (origin < 10 ? sky.wind.west : sky.wind.east) : 0;
+      const distance = origin < 10 ? west : east;
       const edge = origin < 10 ? -3 : 10;
-      const drift = wind ? edge + ((((origin - edge + time * wind) % 13) + 13) % 13) : origin;
+      const drift = distance ? edge + ((((origin - edge + distance) % 13) + 13) % 13) : origin;
       const x = drift + Math.sin(time + phase);
       const z = (((i * 89) % 241) / 241) * 21 - 2 + 0.6 * Math.cos(time * 0.7 + phase);
       const y = snow
@@ -99,6 +115,10 @@ export function applyAppearance(
   update(0);
   scene.add(swarm);
   return {
+    snow,
+    setSky(next) {
+      sky = next;
+    },
     update,
     dispose() {
       swarm.removeFromParent();

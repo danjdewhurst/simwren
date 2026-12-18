@@ -15,7 +15,7 @@ export function parseCalendar(value: unknown): Calendar {
     const n = data[key];
     if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max)
       throw new RangeError(`Expected environment.${key} from ${min} to ${max} (integer)`);
-    return n;
+    return n || 0;
   }
   return {
     ticksPerDay: integer("ticksPerDay", 4, 1000000),
@@ -66,7 +66,7 @@ export function environmentAt(calendar: Calendar, tick: number): Environment {
   if (!Number.isSafeInteger(tick) || tick < 0)
     throw new RangeError("Expected a non-negative safe environment tick");
   const config = parseCalendar(calendar);
-  const now = sample(config, tick);
+  const now = sample(config, tick || 0);
   const prior = tick ? sample(config, tick - 1) : now;
   const events = transitions.filter(key =>
     key === "wind"

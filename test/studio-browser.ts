@@ -350,6 +350,10 @@ try {
   assert.equal(await look.locator("body").getAttribute("data-released"), "1");
   assert.equal((await exportLevel(look)).level.appearance, undefined);
   await look.check("#calendar");
+  await look.locator("#calendar").press("Control+z");
+  assert(!(await look.isChecked("#calendar")));
+  await look.locator("#calendar").press("Control+Shift+z");
+  assert(await look.isChecked("#calendar"));
   await look.fill("#ticksPerDay", "12");
   await look.locator("#ticksPerDay").press("Tab");
   await look.check("#reduced");
@@ -490,13 +494,18 @@ try {
       await player.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 12000 });
       await player.keyboard.up("ArrowUp");
     }
+    await page.locator("#appearance summary").click();
+    await page.check("#calendar");
     await page.locator("#test").click();
     await solve(page);
     const log = page.locator("#inspector");
     assert.equal(await log.locator("dd").innerText(), "2");
     assert.match(await log.innerText(), /#6 .*tick .*\n#3 .*tick .*\n#1 /);
+    await page.click("#retry");
+    await log.getByText("No events yet").waitFor();
     await page.locator("#stop").click();
     assert(await log.isHidden());
+    await page.uncheck("#calendar");
     const archive = page.waitForEvent("download");
     await page.locator("#exportGame").click();
     await withGame(await (await archive).path(), async url => {
