@@ -195,6 +195,11 @@
       "types": "./dist/src/balance.d.ts",
       "import": "./dist/src/balance.js",
       "default": "./dist/src/balance.js"
+    },
+    "./combat": {
+      "types": "./dist/src/combat.d.ts",
+      "import": "./dist/src/combat.js",
+      "default": "./dist/src/combat.js"
     }
   },
   "files": [
@@ -359,7 +364,9 @@
     "dist/examples/studio/navigation.js",
     "dist/examples/studio/behaviour.js",
     "dist/examples/studio/transform.js",
-    "dist/examples/studio/simulation.js"
+    "dist/examples/studio/simulation.js",
+    "dist/src/combat.js",
+    "dist/src/combat.d.ts"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",

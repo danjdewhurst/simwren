@@ -257,3 +257,18 @@ assert.equal(batch.results[0].objectives, 2);
 assert.equal(batch.results[0].timeouts, 0);
 assert.equal(batch.results[0].seats[0].wins, 2);
 assert.deepEqual(batch.results[0].samples[0].trace.steps[0].inputs, [1, null]);
+
+const { createCombat } = await import("simwren/combat");
+const arena = createCombat({
+  tickMs: 50,
+  fighters: [
+    {
+      center: { x: 0, y: 0, z: 0 },
+      half: { x: 1, y: 1, z: 1 },
+      layer: 1,
+      health: 10,
+      weapon: { kind: "hitscan", damage: 1, cooldown: 2, range: 10, mask: 1 },
+    },
+  ],
+});
+assert.equal(simulate(arena, [[{ tick: 0, aim: { x: 1, y: 0, z: 0 } }]]).fighters[0]?.readyAt, 2);

@@ -67,6 +67,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
+| `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
@@ -157,6 +158,35 @@ Optional `prefabs` holds up to 128 flat templates. Each has a unique trimmed `na
 A project level can declare up to 128 `exits`, for example `[{"x":10,"z":8,"condition":"complete","destination":"level-2","spawn":1}]`. Use distinct walkable interior cells away from spawn points. Each destination must name another level ID. Cycles are valid. The zero-based spawn index (0 or 1) selects the first player's start. Use `touch` for immediate travel or `complete` to require a level win first. The [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#connect-levels) describes shared checkpoints. Standalone levels omit exits.
 
 A standalone version 1 level becomes a project with start ID `level-1`. Mixed formats and broken references fail. Call `projectLevel(project, id)` on a validated project for a detached standalone level with the shared assets. Omit the ID to select the start. Save with `JSON.stringify(project)`.
+
+#### Combat
+
+`createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. A game with movement can pass a fresh state with updated centers to the combat step before each tick.
+
+```ts
+import { createCombat } from "simwren/combat";
+
+const body = { half: { x: 0.25, y: 1, z: 0.25 }, layer: 1, health: 10 };
+const weapon = { cooldown: 2, damage: 5, range: 12, mask: 3 };
+const game = createCombat({
+  tickMs: 50,
+  maxDelay: 2,
+  fighters: [
+    { ...body, center: { x: 0, y: 0, z: 0 }, weapon: { ...weapon, kind: "projectile", speed: 5 } },
+    { ...body, center: { x: 8, y: 0, z: 0 }, weapon: { ...weapon, kind: "hitscan" } },
+  ],
+});
+```
+
+Use at least one fighter and a positive integer tick duration in milliseconds. Optional `cover` defaults to an empty array. Fighters and cover use axis-aligned boxes with finite centers and positive half extents in world units. A shot tests a box when its weapon mask and the box layer share a bit. Both use nonzero unsigned 32-bit integers. Invalid numeric settings throw `RangeError`.
+
+Health, damage and range must be finite and positive. Cooldown counts whole ticks between shots, minimum one. Hitscan tests a ray segment up to range. Melee sweeps a cube of positive half width `radius` along that segment. A projectile travels at positive `speed` in units per tick from the launch tick. Its lifetime in ticks must fit a safe integer. Each tick tests the full path up to range against the current boxes. Shots start at the fighter center and ignore their owner and dead fighters. The nearest contact wins. Cover wins ties, then the lowest fighter slot.
+
+Send only `{ tick: 0, aim: { x: 1, y: 0, z: 0 } }` with the latest observed state tick and a direction. Each component must be in [−1, 1] and the vector length must be at least 0.000001. The host normalizes it. A null frame entry means no fire. The room takes the first valid command per slot. It rejects extra fields, dead shooters, cooldown violations, future ticks and ticks at or before the last accepted shot from that slot. The nonnegative integer `maxDelay` defaults to zero. Delayed fire within that many ticks uses current positions and starts cooldown on acceptance. Tick numbers start at zero per match. Use a match identifier in a wrapper if commands can cross resets.
+
+The latest step replaces `hits`. Each event records owner slot, target slot, weapon kind and nominal damage before health clamps at zero. Older projectiles resolve first, then new shots in slot order. All use the same pre-step targets, so both fighters can die together.
+
+Run `node examples/combat/run.ts` in the checkout for a headless duel. Run `node --test test/combat.test.ts` to compare both WebSocket clients with replay after every tick.
 
 #### Environment
 
