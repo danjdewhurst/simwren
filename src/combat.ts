@@ -1,0 +1,210 @@
+import type { Game } from "./game.ts";
+import type { Point } from "./world3d.ts";
+
+export type Weapon = {
+  cooldown: number;
+  damage: number;
+  range: number;
+  mask: number;
+} & ({ kind: "hitscan" } | { kind: "melee"; radius: number } | { kind: "projectile"; speed: number });
+
+export interface Collider {
+  center: Point;
+  half: Point;
+  layer: number;
+}
+export interface Fighter extends Collider {
+  health: number;
+  weapon: Weapon;
+}
+export interface Fire {
+  tick: number;
+  aim: Point;
+}
+interface Shot {
+  owner: number;
+  origin: Point;
+  direction: Point;
+  weapon: Weapon;
+  age: number;
+}
+export interface CombatState {
+  tick: number;
+  fighters: (Fighter & { lastFire: number; readyAt: number })[];
+  cover: Collider[];
+  projectiles: Shot[];
+  hits: { owner: number; target: number; damage: number; kind: Weapon["kind"] }[];
+}
+
+const axes = ["x", "y", "z"] as const;
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+function accepts(value: unknown): value is Fire {
+  if (
+    !record(value) ||
+    Object.keys(value).length !== 2 ||
+    !Number.isSafeInteger(value.tick) ||
+    Number(value.tick) < 0
+  )
+    return false;
+  const aim = value.aim;
+  if (!record(aim) || Object.keys(aim).length !== 3) return false;
+  return (
+    axes.every(k => typeof aim[k] === "number" && Math.abs(aim[k]) <= 1) &&
+    Math.hypot(Number(aim.x), Number(aim.y), Number(aim.z)) >= 1e-6
+  );
+}
+
+// Intersect the shot segment with all three slabs. Expand each face for a box melee sweep.
+function distance(shot: Shot, box: Collider, length: number) {
+  if (!(shot.weapon.mask & box.layer)) return Infinity;
+  const radius = shot.weapon.kind === "melee" ? shot.weapon.radius : 0;
+  let near = 0,
+    far = length;
+  for (const k of axes) {
+    const delta = box.center[k] - shot.origin[k];
+    const extent = box.half[k] + radius;
+    const d = shot.direction[k];
+    if (d === 0) {
+      if (Math.abs(delta) > extent) return Infinity;
+      continue;
+    }
+    const a = (delta - extent) / d,
+      b = (delta + extent) / d;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+    if (near > far) return Infinity;
+  }
+  return near;
+}
+
+function positive(n: number) {
+  return Number.isFinite(n) && n > 0;
+}
+function bits(n: number) {
+  return Number.isInteger(n) && n > 0 && n <= 0xffffffff;
+}
+
+export function createCombat(options: {
+  fighters: readonly Fighter[];
+  cover?: readonly Collider[];
+  tickMs: number;
+  maxDelay?: number;
+}): Game<CombatState, Fire> {
+  const { tickMs, maxDelay = 0 } = options;
+  const fighters = structuredClone([...options.fighters]);
+  const cover = structuredClone([...(options.cover ?? [])]);
+  if (
+    !fighters.length ||
+    !Number.isSafeInteger(tickMs) ||
+    tickMs < 1 ||
+    !Number.isSafeInteger(maxDelay) ||
+    maxDelay < 0
+  )
+    throw new RangeError("Combat needs fighters, positive integer tickMs and nonnegative integer maxDelay");
+  for (const [index, box] of [...fighters, ...cover].entries()) {
+    if (!bits(box.layer) || !axes.every(k => Number.isFinite(box.center[k]) && positive(box.half[k])))
+      throw new RangeError(`Invalid combat collider ${index}: check layer, center and half extents`);
+  }
+  for (const [slot, { health, weapon: w }] of fighters.entries()) {
+    if (
+      !positive(health) ||
+      !positive(w.damage) ||
+      !positive(w.range) ||
+      !bits(w.mask) ||
+      !Number.isSafeInteger(w.cooldown) ||
+      w.cooldown < 1 ||
+      !(
+        w.kind === "hitscan" ||
+        (w.kind === "melee" && positive(w.radius)) ||
+        (w.kind === "projectile" && positive(w.speed) && Number.isSafeInteger(Math.ceil(w.range / w.speed)))
+      )
+    )
+      throw new RangeError(`Invalid health or weapon at slot ${slot}`);
+  }
+
+  function legal(state: CombatState, slot: number, input: Fire) {
+    const fighter = state.fighters[slot];
+    return (
+      !!fighter &&
+      fighter.health > 0 &&
+      fighter.readyAt <= state.tick &&
+      input.tick > fighter.lastFire &&
+      input.tick <= state.tick &&
+      state.tick - input.tick <= maxDelay
+    );
+  }
+
+  return {
+    slots: fighters.length,
+    tickMs,
+    inputPolicy: "first",
+    initial: () => ({
+      tick: 0,
+      fighters: structuredClone(fighters).map(f => ({ ...f, lastFire: -1, readyAt: 0 })),
+      cover: structuredClone(cover),
+      projectiles: [],
+      hits: [],
+    }),
+    accepts,
+    legal,
+    step(state, inputs) {
+      const next: CombatState = {
+        ...state,
+        tick: state.tick + 1,
+        fighters: state.fighters.map(f => ({ ...f })),
+        projectiles: [],
+        hits: [],
+      };
+      const shots = [...state.projectiles];
+      for (const [owner, input] of inputs.entries()) {
+        if (input === null) continue;
+        const f = next.fighters[owner];
+        if (!f || !accepts(input) || !legal(state, owner, input))
+          throw new RangeError(`Illegal fire at slot ${owner}`);
+        f.lastFire = input.tick;
+        f.readyAt = state.tick + f.weapon.cooldown;
+        const { x, y, z } = input.aim;
+        const norm = Math.hypot(x, y, z);
+        shots.push({
+          owner,
+          origin: f.center,
+          direction: { x: x / norm, y: y / norm, z: z / norm },
+          weapon: { ...f.weapon },
+          age: 0,
+        });
+      }
+
+      // Read collisions from the original frame so lethal hits cannot cancel a simultaneous attack.
+      for (const shot of shots) {
+        const { weapon, owner, age, origin, direction } = shot;
+        // Compute travel from the launch tick to avoid an extra tick after fractional speeds.
+        const speed = weapon.kind === "projectile" ? weapon.speed : weapon.range;
+        const end = Math.min(weapon.range, (age + 1) * speed);
+        const length = end - age * speed;
+        let nearest = Infinity,
+          target = -1;
+        for (const box of state.cover) nearest = Math.min(nearest, distance(shot, box, length));
+        for (const [slot, f] of state.fighters.entries()) {
+          if (slot === owner || f.health <= 0) continue;
+          const hit = distance(shot, f, length);
+          if (hit < nearest) {
+            nearest = hit;
+            target = slot;
+          }
+        }
+        const victim = next.fighters[target];
+        if (victim) {
+          victim.health = Math.max(0, victim.health - weapon.damage);
+          next.hits.push({ owner, target, damage: weapon.damage, kind: weapon.kind });
+        } else if (nearest === Infinity && end < weapon.range) {
+          const center = { ...origin };
+          for (const k of axes) center[k] += direction[k] * length;
+          next.projectiles.push({ ...shot, origin: center, age: age + 1 });
+        }
+      }
+      return next;
+    },
+  };
+}
