@@ -33,9 +33,11 @@ export class PluginError extends Error {
 }
 
 // JavaScript extensions can bypass the synchronous TypeScript contract.
-function synchronous<T>(value: T): T {
+function synchronous<T>(value: T, onLate?: (result: T) => void): T {
   if (typeof (value as { then?: unknown } | null)?.then === "function") {
-    void Promise.resolve(value).catch(() => {});
+    void Promise.resolve(value)
+      .then(onLate)
+      .catch(() => {});
     throw new TypeError("Plugin hooks must complete synchronously.");
   }
   return value;
@@ -69,7 +71,7 @@ export function enablePlugin<Input, Output>(
 
   let instance: ReturnType<typeof plugin.activate> | undefined;
   try {
-    instance = synchronous(plugin.activate());
+    instance = synchronous(plugin.activate(), late => late?.dispose?.());
     if (
       typeof instance?.run !== "function" ||
       (instance.dispose !== undefined && typeof instance.dispose !== "function")

@@ -40,7 +40,7 @@ See the [inspector](https://github.com/danjdewhurst/simwren/blob/main/examples/s
 
 ## Lifecycle and errors
 
-IDs start with a lowercase ASCII letter and contain lowercase letters, digits, dots or hyphens. Versions use three decimal integers without leading zeros. The SDK checks the exact ID and version, API 1 and capability before it calls `activate()`. Supply a synchronous `run(input)` and optional synchronous `dispose()`. Return no value from cleanup. The SDK rejects promises from any hook. If the factory throws, it must release its own resources. If it returns an invalid instance, the SDK calls any valid disposer once and preserves the validation error. Each enable call creates a separate instance.
+IDs start with a lowercase ASCII letter and contain lowercase letters, digits, dots or hyphens. Versions use three decimal integers without leading zeros. The SDK checks the exact ID and version, API 1 and capability before it calls `activate()`. Supply a synchronous `run(input)` and optional synchronous `dispose()`. Return no value from cleanup. The SDK rejects promises from any hook. If the factory throws, it must release its own resources. If a rejected async factory later resolves, the SDK attempts cleanup at that point. If a factory returns an invalid instance, the SDK calls any valid disposer once and preserves the validation error. Each enable call creates a separate instance.
 
 Branch on `PluginError.code`. Hook failures retain their original `cause`. Keep private diagnostics out of player messages.
 
