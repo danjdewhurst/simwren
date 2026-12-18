@@ -7,6 +7,32 @@ export interface AssetProvider {
   generate(glaze: string, signal: AbortSignal): Promise<unknown>;
 }
 
+// Accept only a local data description. Never execute provider code from a file.
+export function fileProvider(text: string): AssetProvider {
+  const data: unknown = JSON.parse(text);
+  const label = (v: unknown) =>
+    typeof v === "string" && v.trim() && v.length <= 160 && !/[\p{Cc}\p{Cf}]/u.test(v);
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("source" in data) ||
+    !("permissions" in data) ||
+    !("profile" in data) ||
+    !label(data.source) ||
+    !label(data.permissions)
+  )
+    throw new Error("Expected source, permissions and profile.");
+  const { profile } = data;
+  return {
+    source: "File · " + data.source,
+    permissions: "Declared permissions · " + data.permissions,
+    async generate(glaze, signal) {
+      signal.throwIfAborted();
+      return { profile, glaze };
+    },
+  };
+}
+
 // The provider supplies a radial profile and glaze only. Studio owns the exported document.
 export const pottery: AssetProvider = {
   source: "Local pottery wheel · original design",
@@ -60,6 +86,14 @@ export async function requestDesign(provider: AssetProvider, glaze: string, sign
       throw new Error("Invalid pottery profile.");
     return new T.Vector2(point[0], point[1]);
   });
+  const radii = profile.map(p => p.x),
+    heights = profile.map(p => p.y);
+  if (
+    Math.max(...radii) < 0.01 ||
+    Math.max(...heights) - Math.min(...heights) < 0.01 ||
+    profile.some((p, i) => i > 0 && p.equals(profile[i - 1] as T.Vector2))
+  )
+    throw new Error("Invalid pottery dimensions.");
   return { glaze, profile };
 }
 

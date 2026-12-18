@@ -145,6 +145,14 @@ The server advances the puzzle every 50 ms. Switches, triggers and lifts use pla
 
 Choose **Generate model** in the asset library to preview an original vase. Select a glaze and compare triangle counts, texture dimensions and GLB bytes. The geometry option rebuilds the profile with 12 sides instead of 48. The texture option redraws the pattern at 64 × 64 instead of 256 × 256. Each change replaces the preview.
 
+Expand **Use a custom or AI-generated profile** to load a JSON file up to 16 KiB. You can ask a model for a radial cross-section like this one. Verify the source and rights yourself before approval. Studio sends no project data or credentials.
+
+```json
+{"source":"Example bowl","permissions":"CC0","profile":[[0,0],[0.25,0],[0.6,0.4],[0.55,0.4],[0,0.1]]}
+```
+
+Supply 3–128 consecutive points as `[radius,height]` pairs. Values must be between 0 and 4. Adjacent points must differ. Maximum radius and total height must each reach 0.01. Both labels require 1–160 characters, with no control characters or blank labels.
+
 **Approve and import** adds the reviewed model to the shared library. Select a cell to place it. **Undo** reverses one edit at a time. **Cancel** or Escape discards the preview. Manual **Import model** remains available separately.
 
 The [local provider](pottery.ts) receives only the glaze and an abort signal. It needs no AI service, account or network access. Studio builds the GLB from validated profile points and the selected colour, then uses the manual glTF importer and project limits. Provider metadata and credentials stay out of exports. Do not send project files to another provider without explicit consent.

@@ -1031,6 +1031,7 @@ try {
   const page = await open(address.port);
   {
     const editor = await open(address.port);
+    await editor.setViewportSize({ width: 1280, height: 860 });
     const review = editor.locator("#assetReview");
     const initial = (await exportLevel(editor)).level;
     await editor.click("#generateAsset");
@@ -1049,6 +1050,7 @@ try {
     await review.locator("#reduceMesh").check();
     await review.locator("#reduceTexture").check();
     await review.locator("output").filter({ hasText: "256 × 256 → 64 × 64" }).waitFor();
+    if (process.env.ASSET_SCREENSHOT) await editor.screenshot({ path: "docs/assets/asset-review-after.png" });
     await editor.click("#approveAsset");
     const asset = (await exportLevel(editor)).level.assets.at(-1);
     assert.equal(asset?.id, "vase1");
@@ -1059,6 +1061,37 @@ try {
     assert(png > 0);
     assert.equal(bytes.readUInt32BE(png + 16), 64);
     assert.equal(bytes.readUInt32BE(png + 20), 64);
+    await editor.click("#undo");
+    await editor.click("#generateAsset");
+    await review.locator("summary").click();
+    const profile = (data: unknown) =>
+      review.getByLabel("Profile JSON").setInputFiles({
+        name: "design.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(data)),
+      });
+    await profile({});
+    await review.getByText(/Invalid profile/).waitFor();
+    assert(await editor.isDisabled("#approveAsset"));
+    await profile({
+      source: "Studio test",
+      permissions: "Test use only",
+      profile: [
+        [0, 0],
+        [0.4, 0],
+        [0.5, 1],
+        [0.3, 1.2],
+        [0, 1],
+      ],
+    });
+    await review.getByText(/Declared permissions · Test use only/).waitFor();
+    await review.locator("output").filter({ hasText: "384 → 96" }).waitFor();
+    await editor.click("#approveAsset");
+    const custom = await exportLevel(editor);
+    assert(!custom.bytes.includes("Test use only"));
+    const model = custom.level.assets.at(-1);
+    assert(model?.gltf);
+    assert.equal(validateGLTF(model.gltf), 96);
     await editor.click("#undo");
     assert.deepEqual((await exportLevel(editor)).level, initial);
     await editor.close();
