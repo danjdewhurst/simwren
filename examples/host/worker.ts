@@ -1,3 +1,5 @@
+import { hostOptions, health } from "../../deploy/runtime.ts";
+import { createSeedDashRooms } from "../seed-dash/serve.ts";
 import { settings } from "../../deploy/config.ts";
 import { probe } from "../../deploy/probe.ts";
 import { createAlphaHost } from "../../deploy/serve.ts";
@@ -10,13 +12,15 @@ await probe(
   createAlphaHost(config, () => {}),
   config,
 );
-const host = createAlphaHost(config, event => {
+const options = hostOptions(config, event => {
   if (event.type === "joined") {
     clearTimeout(idle);
     host.rooms.setDraining(true);
   }
-  if (event.type === "closed") finish();
+  // Let the room send its terminal code before server shutdown closes all sockets.
+  if (event.type === "closed") queueMicrotask(finish);
 });
+const host = createSeedDashRooms({ ...options, inviteMs: Number(process.argv[3]) }, health);
 host.server.maxConnections = 8;
 const { port, close } = await listenHost(host, 0, "127.0.0.1");
 let closing = false;

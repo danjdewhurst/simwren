@@ -72,6 +72,7 @@ export function createMatchHost<T>(options: {
       done.resolve();
     }
 
+    const deadline = performance.now() + timeoutMs;
     let worker: MatchInstance<T>;
     try {
       worker = launch(match);
@@ -93,7 +94,12 @@ export function createMatchHost<T>(options: {
       result.reject(error);
       release();
     }
-    const timer = setTimeout(() => fail(new AllocationError("timeout")), timeoutMs);
+    function expire() {
+      const remaining = deadline - performance.now();
+      if (remaining > 0) timer = setTimeout(expire, Math.ceil(remaining));
+      else fail(new AllocationError("timeout"));
+    }
+    let timer = setTimeout(expire, Math.max(1, Math.ceil(deadline - performance.now())));
     void worker.exited.then(() => {
       clearTimeout(timer);
       entry.stopping = true;
@@ -102,6 +108,7 @@ export function createMatchHost<T>(options: {
     });
     void worker.ready.then(
       endpoint => {
+        if (performance.now() >= deadline) return fail(new AllocationError("timeout"));
         clearTimeout(timer);
         result.resolve(Object.freeze({ endpoint, exited: entry.done, release }));
       },
