@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
 import { inspectLayout, runLayout } from "../layout-corpus.ts";
@@ -6,11 +7,13 @@ import { createGame } from "../../examples/studio/game.ts";
 export const tasks = {
   rename: {
     seed: 42,
+    hash: "2f5a5f369c67afadf0cae7334045647edc1a3d0ee29e0ff8679ab7ea5212db18",
     name: "Reed Hollow",
     brief: "Rename the starting level to Reed Hollow and save the complete project.",
   },
   fork: {
     seed: 127,
+    hash: "82b8935fbc2f69e17f399db6a21cab81871c17aa10bf46e07258278621f3cab7",
     name: "North Pier",
     brief:
       "Keep the original level. Copy it, name the copy North Pier, set it as start and save the complete project.",
@@ -33,7 +36,8 @@ export type Trial = {
     | "load"
     | "edit"
     | "download"
-    | "measure";
+    | "route";
+  measurementFailed?: boolean;
   tickUs?: number;
   frameMs?: number;
   heapBytes?: number;
@@ -41,12 +45,27 @@ export type Trial = {
 };
 export function fixture(task: Task) {
   const { result } = runLayout(tasks[task].seed);
-  return parseProject(result.level);
+  const project = parseProject(result.level);
+  if (
+    createHash("sha256")
+      .update(JSON.stringify(projectLevel(project)))
+      .digest("hex") !== tasks[task].hash
+  )
+    throw new Error("Fixture changed. Version the protocol before use.");
+  return project;
 }
 
 export function evaluate(task: Task, input: unknown): Pick<Trial, "failure" | "tickUs"> {
   let project: ReturnType<typeof parseProject>;
   try {
+    if (
+      !input ||
+      typeof input !== "object" ||
+      !("projectVersion" in input) ||
+      input.projectVersion !== 1 ||
+      "version" in input
+    )
+      return { failure: "invalid project" };
     project = parseProject(input);
   } catch {
     return { failure: "invalid project" };
@@ -64,14 +83,18 @@ export function evaluate(task: Task, input: unknown): Pick<Trial, "failure" | "t
       ))
   )
     return { failure: "wrong edit" };
-  const { commands } = inspectLayout(edited);
-  const game = createGame(edited, true);
-  let state = game.initial();
-  const start = performance.now();
-  for (const command of commands) state = game.step(state, [command, null]);
-  const tickUs = (1000 * (performance.now() - start)) / commands.length;
-  if (!state.won) throw new Error("Fixture route failed");
-  return { failure: null, tickUs };
+  try {
+    const { commands } = inspectLayout(edited);
+    const game = createGame(edited, true);
+    let state = game.initial();
+    const start = performance.now();
+    for (const command of commands) state = game.step(state, [command, null]);
+    const tickUs = (1000 * (performance.now() - start)) / commands.length;
+    if (!state.won) throw new Error("Fixture route failed");
+    return { failure: null, tickUs };
+  } catch {
+    return { failure: "route" };
+  }
 }
 
 export function scoreSession(value: unknown): Trial {
@@ -115,6 +138,7 @@ export function compare(rows: Trial[]) {
         phase,
         attempts: group.length,
         completed: passed.length,
+        measurementFailures: group.filter(row => row.measurementFailed).length,
         failures,
         authorMs: stats(group.map(t => t.authorMs)),
         interventions: stats(group.map(t => t.interventions)),
@@ -125,4 +149,18 @@ export function compare(rows: Trial[]) {
       };
     }),
   );
+}
+
+export async function deadline<T>(operation: Promise<T>, ms: number) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      operation,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error("No render progress")), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

@@ -5,6 +5,7 @@ import { execFileSync } from "node:child_process";
 import { chromium, type Page } from "playwright-core";
 import { createStudioHost } from "../../examples/studio/serve.ts";
 import {
+  deadline,
   compare,
   evaluate,
   fixture,
@@ -14,10 +15,13 @@ import {
   type Task,
   type Trial,
 } from "./protocol.ts";
-import { inspectLayout } from "../layout-corpus.ts";
-import { projectLevel } from "../../src/project3d.ts";
+import { readExport } from "../../examples/studio/read.ts";
 
 async function trial(page: Page, url: string, task: Task, phase: Trial["phase"]): Promise<Trial> {
+  let pageError = false;
+  page.on("pageerror", () => {
+    pageError = true;
+  });
   const cdp = await page.context().newCDPSession(page);
   await cdp.send("Network.enable");
   let transferBytes = 0;
@@ -40,30 +44,41 @@ async function trial(page: Page, url: string, task: Task, phase: Trial["phase"])
     const [file] = await Promise.all([page.waitForEvent("download"), page.click("#saveProject")]);
     const saved = JSON.parse(await readFile(await file.path(), "utf8"));
     timing = base();
-    failure = "measure";
+
     const result = evaluate(task, saved);
-    await page.click("#test");
-    await page.locator("#stop").waitFor();
-    const frameMs = await page.evaluate(async () => {
-      const frame = () =>
-        new Promise<number>((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error("No animation frame")), 3000);
-          requestAnimationFrame(time => {
-            clearTimeout(timeout);
-            resolve(time);
+    if (result.failure) return { ...timing, ...result };
+    try {
+      await page.click("#test");
+      await page.locator("#stop").waitFor();
+      const frameMs = await deadline(
+        page.evaluate(async () => {
+          const { Scene } = await import("three");
+          // This fresh page closes after the sample. Count actual Three passes, even on slow displays.
+          return new Promise<number>(resolve => {
+            let start = 0,
+              total = 0,
+              count = 0;
+            Scene.prototype.onBeforeRender = () => {
+              start = performance.now();
+            };
+            Scene.prototype.onAfterRender = () => {
+              total += performance.now() - start;
+              if (++count === 30) resolve(total / count);
+            };
           });
-        });
-      const first = await frame();
-      let last = first;
-      for (let i = 0; i < 30; i++) last = await frame();
-      return (last - first) / 30;
-    });
-    const { usedSize: heapBytes } = await cdp.send("Runtime.getHeapUsage");
-    return { ...timing, ...result, heapBytes, transferBytes, frameMs };
+        }),
+        20000,
+      );
+      const { usedSize: heapBytes } = await cdp.send("Runtime.getHeapUsage");
+      if (pageError) throw new Error("Playtest error");
+      return { ...timing, ...result, heapBytes, transferBytes, frameMs };
+    } catch {
+      return { ...timing, ...result, measurementFailed: true };
+    }
   } catch {
     return { ...(timing ?? base()), failure };
   } finally {
-    await cdp.detach();
+    await cdp.detach().catch(() => {});
   }
 }
 
@@ -86,7 +101,7 @@ async function pair(task: Task) {
       page.setDefaultTimeout(15000);
       await page.addInitScript(() => localStorage.clear());
       rows.push(await trial(page, url, task, phase));
-      await page.close();
+      await page.close().catch(() => {});
     }
     return { rows, browser: browser.version() };
   } finally {
@@ -105,7 +120,21 @@ if (mode === "fixture" && (arg === "rename" || arg === "fork") && !extra.length)
   process.exit(0);
 }
 if (mode === "sessions" && arg && !extra.length) {
-  const data = JSON.parse(await readFile(arg, "utf8"));
+  let data: unknown;
+  try {
+    data = readExport(arg);
+  } catch {
+    throw new Error("Expected valid session JSON up to 4 MiB");
+  }
+  if (
+    !data ||
+    typeof data !== "object" ||
+    !("version" in data) ||
+    !("cohort" in data) ||
+    !("rows" in data) ||
+    typeof data.cohort !== "string"
+  )
+    throw new Error("Invalid session envelope");
   if (
     data?.version !== 1 ||
     !["agent", "human"].includes(data.cohort) ||
@@ -126,7 +155,6 @@ if (mode === "sessions" && arg && !extra.length) {
 const fixtures = [...new Set(rows.map(row => row.task))].map(task => ({
   task,
   ...tasks[task],
-  hash: inspectLayout(projectLevel(fixture(task))).hash,
 }));
 const machine = {
   cpu: cpus()[0]?.model,
@@ -153,4 +181,4 @@ console.log(
     2,
   ),
 );
-if (cohort === "script" && rows.some(t => t.failure)) process.exitCode = 1;
+if (cohort === "script" && rows.some(t => t.failure || t.measurementFailed)) process.exitCode = 1;

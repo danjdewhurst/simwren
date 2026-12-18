@@ -29,7 +29,7 @@ Measure integer milliseconds from brief delivery until submission or abandonment
 {"version":1,"cohort":"agent","rows":[{"task":"rename","phase":"cold","authorMs":540000,"interventions":0,"failure":"timeout"}]}
 ```
 
-Use `agent` or `human` and 1–500 rows. Run `node test/study/run.ts sessions /tmp/sessions.json`. The output omits submissions. Recorded author time and intervention counts depend on the observer. Script timings and zero interventions describe automation only. Never pool them with participant results.
+Use `agent` or `human` and 1–500 rows within 4 MiB. Run `node test/study/run.ts sessions /tmp/sessions.json`. The output omits submissions. Recorded author time and intervention counts depend on the observer. Script timings and zero interventions describe automation only. Never pool them with participant results.
 
 ## Read the comparison
 
@@ -37,6 +37,6 @@ The JSON groups attempts by task and phase. Each metric gives the sample size, a
 
 - Script author time spans navigation through download and parse. It excludes the separate evaluation and Playtest on a successful save.
 - Tick cost is mean microseconds per command in a headless replay after route discovery.
-- Frame cost is mean wall milliseconds across 30 animation intervals in Playtest, including scheduling. It cannot isolate GPU time.
+- Frame cost is mean CPU-side wall time between Three.js scene callbacks across 30 Playtest renders. It excludes browser idle time and cannot isolate GPU time. A measurement failure preserves the edit score and fails the script command.
 - Heap bytes are a single Chrome JS heap sample after Playtest. Network bytes sum Chrome's encoded lengths for completed page requests through the sample. They exclude WebSocket traffic and transport overhead.
 - Imported sessions have no automatic browser counters. The [synthetic tests](../../test/study.test.ts) check failure accounting, variance, missing measurements and the held-out edit.
