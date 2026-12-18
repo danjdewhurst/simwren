@@ -1,3 +1,4 @@
+import { enableUsage } from "./model-usage.ts";
 import { reviewAsset } from "./asset-review.ts";
 import { timeline } from "./timeline.ts";
 import { editQuest } from "./quest-editor.ts";
@@ -562,7 +563,27 @@ async function start() {
         : "Choose Waypoint, then click the map.";
     return segments;
   }
+  let usage: ReturnType<typeof enableUsage> | undefined;
+  function showUsage() {
+    const report = el("usageReport");
+    el("usage").setAttribute("aria-pressed", String(!!usage));
+    report.hidden = !usage;
+    report.textContent =
+      usage?.run({
+        models: level.assets.length,
+        placements: level.objects.map(object => object.asset),
+      }) ?? "";
+  }
+  el("usage").onclick = () => {
+    if (usage) {
+      usage.unload();
+      usage = undefined;
+    } else usage = enableUsage();
+    showUsage();
+  };
+
   function refresh() {
+    showUsage();
     showAppearance(level.appearance, level.environment);
     cancelRoutes();
     showExits();

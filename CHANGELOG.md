@@ -6,6 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- The [plugin SDK](docs/plugins.md) adds versioned opt-in hooks for Studio inspectors and game rules, with Model usage and Mirror Dash examples ([#146](https://github.com/danjdewhurst/simwren/issues/146)).
 - [Optional room chat](https://github.com/danjdewhurst/simwren/blob/main/docs/chat.md) adds push-to-talk, text and server moderation for room, team and nearby channels ([#135](https://github.com/danjdewhurst/simwren/issues/135)).
 - [Public matchmaking](docs/matchmaking.md) adds opt-in lobbies, whole-party queues and expiring offers ([#132](https://github.com/danjdewhurst/simwren/issues/132)).
 - The optional [spectator host](docs/spectators.md) adds delayed live cameras, replay seeks and highlight exports ([#136](https://github.com/danjdewhurst/simwren/issues/136)).

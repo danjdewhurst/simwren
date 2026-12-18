@@ -23,6 +23,7 @@ export function createStudioHost(input: unknown = sample) {
   };
   for (const name of [
     "profile",
+    "model-usage",
     "timeline",
     "client",
     "asset-review",
@@ -58,6 +59,7 @@ export function createStudioHost(input: unknown = sample) {
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of [
     "environment",
+    "plugins",
     "layout",
     "level3d",
     "level3d-core",

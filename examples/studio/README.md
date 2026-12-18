@@ -6,6 +6,8 @@ Build a 3D island and collect its gems alone or with a friend. Save the terrain,
 
 See the [frame profiler](../../docs/studio-profiler.md) to inspect slow frames in Studio or an exported development game.
 
+Select **Model usage** in the Inspector to count distinct models and placements in the active level. Select it again to unload the [plugin](../../docs/plugins.md).
+
 ## Try a complete two-player game
 
 [Lantern Crossing](https://github.com/danjdewhurst/lantern-crossing) connects two puzzles with a shared checkpoint. [Download the project](https://raw.githubusercontent.com/danjdewhurst/lantern-crossing/main/lantern.json) and choose **Open** in Studio. Inspect the gate on Lantern Pass and the trigger conditions on The Last Beacon. Each plate can complete the puzzle if the other two already have weight.

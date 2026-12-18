@@ -52,7 +52,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
   assert.equal(run().status, 1);
   assert.doesNotMatch(
     readFileSync(target, "utf8"),
-    /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts)\.js/,
+    /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts|model-usage)\.js/,
   );
   await withGame(target, async (url, cwd) => {
     for (const path of ["LICENSE", "three-LICENSE", "node_modules/ws/LICENSE"])
@@ -77,6 +77,8 @@ test("Studio exports only the start scene and a self-contained player", async t 
     for (const path of [
       "project.json",
       "editor.js",
+      "model-usage.js",
+      "src/plugins.js",
       "drafts.js",
       "workspace.js",
       "game.js",
