@@ -264,6 +264,8 @@
     "dist/src/server/rooms.d.ts",
     "dist/src/server/saves.js",
     "dist/src/server/saves.d.ts",
+    "dist/src/server/world.js",
+    "dist/src/server/world.d.ts",
     "dist/src/server/match.js",
     "dist/src/server/match.d.ts",
     "dist/src/server/listen.js",

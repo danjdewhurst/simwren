@@ -5,3 +5,4 @@ export type { RoomCapture } from "./match.ts";
 export { roomClientFiles } from "./client-files.ts";
 export { AssetListError, assetFiles, type AssetDeclaration } from "./assets.ts";
 export { createLocalSaveStore, type SaveOptions, type SaveStore } from "./saves.ts";
+export { openWorld, WorldConflict, type WorldRules } from "./world.ts";
