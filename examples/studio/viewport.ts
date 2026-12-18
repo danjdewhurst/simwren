@@ -1,3 +1,4 @@
+import { applyAppearance } from "./appearance.ts";
 import * as T from "three";
 import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
 
@@ -353,11 +354,13 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const warnings = new T.Group();
   const models: ReturnType<typeof createModel>[] = [];
   let instances: ReturnType<typeof instance>[] = [];
+  let particles: ReturnType<typeof applyAppearance>;
   let animation = 0;
   let previous = 0;
   function animate(now: number) {
     const delta = Math.min(0.1, (now - previous) / 1000);
     previous = now;
+    particles?.update(delta);
     for (const model of models) model.update(delta);
     render();
     animation = requestAnimationFrame(animate);
@@ -449,10 +452,22 @@ export function createViewport(canvas: HTMLCanvasElement) {
       if (![box, ball, crown, stone, pole, diamond, ring].includes(node.geometry)) node.geometry.dispose();
     }
   }
+  function stopEffects() {
+    cancelAnimationFrame(animation);
+    particles?.dispose();
+    particles = undefined;
+  }
   function show(next: Level, cell?: Cell, exits: Cell[] = []) {
     level = next;
     selected = cell;
-    cancelAnimationFrame(animation);
+    stopEffects();
+    particles = applyAppearance(
+      scene,
+      sun,
+      renderer,
+      next.appearance,
+      matchMedia("(prefers-reduced-motion: reduce)").matches,
+    );
     for (const model of models) {
       model.group.removeFromParent();
       model.dispose();
@@ -522,7 +537,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
         bar.lookAt(a.position);
       });
     });
-    if (models.length) {
+    if (models.length || particles) {
       previous = performance.now();
       animation = requestAnimationFrame(animate);
     }
@@ -566,6 +581,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   frame();
   return {
     show,
+    stopEffects,
     warn(cells: Cell[]) {
       warnings.traverse(dispose);
       warnings.clear();

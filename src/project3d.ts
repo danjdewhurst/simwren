@@ -123,7 +123,11 @@ export function parseProject(input: unknown): Project {
     if (data.version !== 1) throw new TypeError("Expected level version 1");
   } else {
     if (data.projectVersion !== 1) throw new TypeError("Expected project version 1");
-    if (["name", "objects", "heights", "spawns", "gems", "rules", "instances"].some(key => key in data))
+    if (
+      ["name", "objects", "heights", "spawns", "gems", "rules", "appearance", "instances"].some(
+        key => key in data,
+      )
+    )
       throw new TypeError("Put level fields inside levels");
   }
   const raw = legacy ? [data] : data.levels;

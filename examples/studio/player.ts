@@ -74,6 +74,7 @@ if (status && canvas && title) {
       },
       reason => {
         closed = true;
+        view.stopEffects();
         cancelAnimationFrame(frame);
         status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
       },

@@ -182,3 +182,11 @@ For a manual check, follow the [Studio guide](../examples/studio/README.md) and 
 ### Standalone Studio export
 
 After a build, run `node --test test/studio-export.test.ts`. The test uses system `tar` to extract the command output outside the checkout. It checks the selected level, model references, licence files, private routes, missing files and a simulated Node 22 runtime. The Chrome Studio test also downloads **Export game**, starts it in a fresh directory and moves right onto the same loss switch in Playtest and the exported client. Both must show **Level failed**.
+
+### Studio scene appearance
+
+The [appearance tests](../test/studio-appearance.test.ts) check malformed data, linked scenes, 96 identical replay ticks, particle limits, disposal and reduced effects. The Studio browser suite edits the controls, exports, undoes and resets the scene. It checks the sky across a gate and a restart in Playtest and the exported player.
+
+For #112, [Before](assets/appearance-before.png) and [After](assets/appearance-after.png) show Sunrise Grove at the home camera, 1340 × 870, in headless Chrome 156 on Linux. The second view opens the Inspector section and selects east light, apricot dusk and fireflies.
+
+A separate SwiftShader check used the same camera on a 900 × 720 canvas at pixel ratio 1. With east light, clear sky, shadows off and no particles, two runs had median frame times of 31.0 and 29.3 ms. Full shadows, dusk fog and 240 snowflakes took 49.2 and 57.5 ms. The order was off, on, on, off. Each run discarded five warmup frames and timed 20 draws from before the viewport update through a synchronous one-pixel WebGL readback. This includes the cost of the graphics sync and excludes the browser frame wait. These figures do not predict hardware GPU performance.
