@@ -37,6 +37,7 @@ import {
 import { physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
+import { enablePlugin, type Plugin } from "simwren/plugins";
 
 import { game } from "./game.ts";
 
@@ -348,3 +349,12 @@ const pool = createMatchHost({
 });
 await pool.drain();
 await assert.rejects(pool.allocate("match"), { code: "draining" });
+
+const request = { id: "double", version: "1.0.0", capability: "game.step" } as const;
+const double: Plugin<number, number> = {
+  manifest: { ...request, api: 1 },
+  activate: () => ({ run: value => value * 2 }),
+};
+const plugin = enablePlugin(request, [double]);
+assert.equal(plugin.run(3), 6);
+plugin.unload();

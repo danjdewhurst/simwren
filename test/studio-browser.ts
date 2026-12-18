@@ -372,6 +372,12 @@ try {
     });
   }
   const look = await open(address.port);
+  const usage = look.locator("#usageReport");
+  assert(await usage.isHidden());
+  await look.click("#usage");
+  assert.match(await usage.innerText(), /models in this level/);
+  await look.click("#usage");
+  assert(await usage.isHidden());
   await look.locator("#appearance summary").click();
   await look.fill("#width", "1.4");
   const settings = { sun: "south", shadows: "low", fog: "mist", particles: "snow" };
