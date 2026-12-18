@@ -40,15 +40,24 @@ function publicNames() {
   }
 }
 
-test("the release guide classifies every SDK entry point and symbol", () => {
-  const guide = readFileSync("docs/release.md", "utf8");
-  const rows = guide
-    .split("\n")
+function inventoryRows(guide: string) {
+  return guide
+    .split(/\r?\n/)
     .filter(line => line.startsWith("| `simwren"))
     .map(line => {
       const match = /^\| `(simwren[^`]*)` \| (stable|experimental|internal) \| (.+) \|$/.exec(line);
       assert(match, line);
       return [match[1], match[3]];
     });
+}
+
+test("the inventory accepts Windows line endings", () => {
+  assert.deepEqual(inventoryRows("| `simwren/client` | stable | connect |\r\n"), [
+    ["simwren/client", "connect"],
+  ]);
+});
+
+test("the release guide classifies every SDK entry point and symbol", () => {
+  const rows = inventoryRows(readFileSync("docs/release.md", "utf8"));
   assert.deepEqual(rows, publicNames(), "Update the SDK inventory in docs/release.md");
 });
