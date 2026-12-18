@@ -70,7 +70,12 @@ function axis(value: unknown) {
   return value === -1 || value === 0 || value === 1;
 }
 
-export function createGame(level: Level, solo = false, fired?: (index: number) => void): Game<State, Move> {
+export function createGame(
+  level: Level,
+  solo = false,
+  fired?: (index: number) => void,
+  physicsBoundary?: (active: boolean) => void,
+): Game<State, Move> {
   const world = compileLevel(level);
   const rules = structuredClone(level.rules);
   const handlers =
@@ -142,11 +147,13 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
       if (state.custom) next.custom = structuredClone(state.custom);
       if (state.won || state.custom?.lost) return next;
       next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
-      const complete = physics.advance(
-        next,
-        inputs,
-        powered => !state.checkpoint?.unlocked && applyRules(handlers, state, next, powered, fired),
-      );
+      physicsBoundary?.(true);
+      const complete = physics.advance(next, inputs, powered => {
+        physicsBoundary?.(false);
+        if (!state.checkpoint?.unlocked) applyRules(handlers, state, next, powered, fired);
+        physicsBoundary?.(true);
+      });
+      physicsBoundary?.(false);
       navigator?.advance(next, state.players);
       next.collected = gems.map(
         (gem, i) =>
@@ -166,6 +173,7 @@ export function projectGame(
   project: Project,
   solo = false,
   fired?: (index: number) => void,
+  physicsBoundary?: (active: boolean) => void,
 ): Game<State, Command> {
   const { assets, levels } = structuredClone(project);
   const scenes = new Map<
@@ -179,7 +187,7 @@ export function projectGame(
     if (!level) throw new Error("Unknown checkpoint level " + id);
     const result = {
       exits: level.exits ?? [],
-      game: createGame({ ...level, version: 1, assets }, solo, fired),
+      game: createGame({ ...level, version: 1, assets }, solo, fired, physicsBoundary),
     };
     scenes.set(id, result);
     return result;

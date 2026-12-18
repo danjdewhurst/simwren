@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { parseProject, projectLevel } from "../../src/project3d.ts";
 import { createHost } from "../../src/server/host.ts";
@@ -21,6 +22,8 @@ export function createStudioHost(input: unknown = sample) {
     "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
   };
   for (const name of [
+    "profile",
+    "timeline",
     "client",
     "panels",
     "player-ui",
@@ -69,7 +72,17 @@ export function createStudioHost(input: unknown = sample) {
       "text/javascript",
       fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
     ];
-  const game = hostedPlayerGame(project);
+  const game = hostedPlayerGame(project, process.env.SIMWREN_PROFILE === "1");
+  if (process.env.SIMWREN_PROFILE === "1")
+    files["/"] = [
+      "text/html",
+      Buffer.from(
+        readFileSync("examples/studio/index.html", "utf8").replace(
+          "<title>",
+          '<meta name="simwren-profile"><title>',
+        ),
+      ),
+    ];
   const host = createHost(game, files);
   if (level.quest || level.environment || game.initial().world.checkpoint) retainMatch(host.server);
   requireLocalHost(host.server);

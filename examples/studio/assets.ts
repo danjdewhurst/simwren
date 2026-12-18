@@ -1,6 +1,8 @@
 export const addons = ["loaders/GLTFLoader", "utils/BufferGeometryUtils", "utils/SkeletonUtils"];
 export const threeFiles = ["three.module.js", "three.core.js"];
 export const playerFiles = [
+  "profile",
+  "timeline",
   "player",
   "panels",
   "player-ui",

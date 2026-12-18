@@ -9,6 +9,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - The [material editor](https://github.com/danjdewhurst/simwren/tree/main/examples/materials) previews reusable surface graphs on WebGL 2 and WebGPU ([#119](https://github.com/danjdewhurst/simwren/issues/119)).
 - [Studio workflow benchmarks](https://github.com/danjdewhurst/simwren/blob/main/docs/benchmark/studio.md) compare cold and warm author tasks and score submitted projects ([#144](https://github.com/danjdewhurst/simwren/issues/144)).
 - [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#import-animated-models) and exported games support speed blends, facial morphs, hand targets and recoverable ragdolls on skinned glTF models ([#118](https://github.com/danjdewhurst/simwren/issues/118)).
+- The optional [Studio profiler](https://github.com/danjdewhurst/simwren/blob/main/docs/studio-profiler.md) correlates frame, simulation, physics, graphics, memory and network activity in Studio and exported development games ([#147](https://github.com/danjdewhurst/simwren/issues/147)).
 
 - [Terrain Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) streams nearby terrain and textures within a per-player budget and restores both walkers after reconnect ([#117](https://github.com/danjdewhurst/simwren/issues/117)).
 - [Shared worlds](docs/rooms.md#persist-a-shared-world) add optional local checkpoints, recovery and rollback to `simwren/server` ([#131](https://github.com/danjdewhurst/simwren/issues/131)).

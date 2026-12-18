@@ -4,7 +4,7 @@ import { createRoomHost } from "../../src/server/host.ts";
 await runImage("project", async (config, report) => {
   const { files, game } = await import("./exported.ts");
   return createRoomHost(
-    game,
+    game(),
     {
       ...files,
       ...health,

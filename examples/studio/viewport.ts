@@ -398,8 +398,14 @@ export function createViewport(canvas: HTMLCanvasElement) {
     visibleGrid = true;
   let level: Level, selected: Cell | undefined;
 
+  let observer: ((gl: WebGL2RenderingContext, draw: () => number) => void) | undefined;
   function render() {
-    renderer.render(scene, camera);
+    if (observer)
+      observer(renderer.getContext() as WebGL2RenderingContext, () => {
+        renderer.render(scene, camera);
+        return renderer.info.render.calls;
+      });
+    else renderer.render(scene, camera);
   }
   function frame() {
     const { clientWidth: w, clientHeight: h } = canvas;
@@ -662,6 +668,9 @@ export function createViewport(canvas: HTMLCanvasElement) {
   new ResizeObserver(frame).observe(canvas);
   frame();
   return {
+    observeRender(next?: typeof observer) {
+      observer = next;
+    },
     show,
     stopEffects,
     hasParticles: () => !!particles,

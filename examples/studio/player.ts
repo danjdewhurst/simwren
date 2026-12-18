@@ -1,3 +1,4 @@
+import { timeline } from "./timeline.ts";
 import { connect } from "../../src/client/connection.ts";
 import type { Level } from "../../src/level3d.ts";
 import { controls, networkInput, score } from "./controls.ts";
@@ -13,6 +14,7 @@ const title = document.querySelector("strong");
 if (status && canvas && title) {
   try {
     const view = createViewport(canvas);
+    const profile = timeline(view, true);
     const { command, checkpoint, resetInput, select } = controls(() => true);
     const ui = document.getElementById("playerUI");
     if (!ui) throw new Error("Missing player interface");
@@ -53,6 +55,7 @@ if (status && canvas && title) {
     const room = connect<State, Command>(
       async snapshot => {
         const { state, slot, ack } = snapshot;
+        profile?.snapshot(snapshot.tick, state);
         // Private seats reset their command sequence after a reconnect.
         if ("epoch" in snapshot && epoch !== snapshot.epoch) {
           epoch = snapshot.epoch;
@@ -113,6 +116,7 @@ if (status && canvas && title) {
         cancelAnimationFrame(frame);
         status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
       },
+      profile?.traffic,
     );
   } catch {
     status.textContent = "Cannot load game. Check WebGL 2 and reload.";

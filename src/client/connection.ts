@@ -4,13 +4,16 @@ import type { Snapshot } from "../game.ts";
 export function connect<View, Input>(
   draw: (snapshot: Snapshot<View>) => void,
   closed: (reason: "full" | "disconnected") => void,
+  traffic?: (direction: "rx" | "tx", bytes: number) => void,
 ) {
   const socket = new WebSocket(new URL("/play", location.href));
+  const encoder = traffic ? new TextEncoder() : undefined;
   let first = true;
   let sequence = 0;
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
+      if (encoder) traffic?.("rx", encoder.encode(event.data).length);
       const frame: unknown = JSON.parse(event.data);
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
       // The paired host owns the game-specific view type.
@@ -29,7 +32,9 @@ export function connect<View, Input>(
     /** Return the command's sequence on this connection, from 1, or false if the socket is closed. */
     send(command: Input): number | false {
       if (socket.readyState !== WebSocket.OPEN) return false;
-      socket.send(JSON.stringify(command));
+      const payload = JSON.stringify(command);
+      socket.send(payload);
+      if (encoder) traffic?.("tx", encoder.encode(payload).length);
       return ++sequence;
     },
     close: () => socket.close(),
