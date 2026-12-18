@@ -17,3 +17,5 @@ In [landscape.ts](landscape.ts), `tile(map, column, row)` returns a detached 17 
 Run `node --test test/terrain.test.ts` after a build for seed, seam, import, path, WebSocket and replay checks. Run `CHROME_PATH=/usr/bin/google-chrome npm run test:terrain` for the browser flow. Chrome 156 at 1280 × 800 drew a forest and river, raised a corner, saved and reopened the map, then walked east. The page also fit a 390 × 844 viewport. Physical touch remains unverified.
 
 The editor rounds sculpted heights to centimetres. Imported samples retain their precision. Step comparisons allow 100 times JavaScript machine epsilon in metres to account for decimal rounding. A blocked or distant command cannot replace a legal move in the same tick.
+
+Use [Terrain Trail](../trail/README.md) for two players and on-demand terrain and texture requests from the same saved map.

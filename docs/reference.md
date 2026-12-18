@@ -50,6 +50,8 @@ Run `npm run start:valley` from a checkout with development dependencies. Open p
 
 Run `npm run start:terrain` and open port 3196. Paint a river across tiles, add trees and test a route. Save the landscape and restart with `npm run start:terrain -- landscape.json`. See the [terrain example](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) for the file format and movement rules.
 
+Run `npm run start:trail` on port 3197 for a two-player walk with streamed terrain and textures. See [Terrain Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) for room setup, memory budgets and measurements.
+
 ## Try Studio
 
 Run `npm run start:studio` from a checkout with development dependencies. Open port 3184 in a WebGL 2 browser. Place a model, change the terrain and select **Playtest** to try your edits. Select **Export level** to save them. Restart with `npm run start:studio -- level.json` from the checkout, with the path to your export. Open **Join hosted match** in two fresh tabs to collect gems together. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) for a sample OBJ file.
