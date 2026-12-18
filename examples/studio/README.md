@@ -141,9 +141,17 @@ The server advances the puzzle every 50 ms. Switches, triggers and lifts use pla
 
 ## Import animated models
 
-Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf) up to 2 MiB. Export triangles with dense accessors and embedded buffers and PNG or JPEG textures. Studio retains materials and skins and loops the first animation clip. The collider uses the initial dimensions and stays fixed as the skeleton moves. A wireframe orange box indicates that the browser could not decode a saved model.
+Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf) up to 2 MiB. Export triangles with dense accessors and embedded buffers and PNG or JPEG textures. Studio retains materials and skins and loops the first animation clip unless the model supports the character controls below. The collider uses the initial dimensions and stays fixed as the skeleton moves. A wireframe orange box indicates that the browser could not decode a saved model.
 
 Keep joints in the scene that uses their skin. The first clip must target nodes in the default scene. Other clips may target nodes in any validated scene. All placed glTF copies share a budget of 250,000 vertices, including secondary scenes.
+
+**Character controls.** Import the original [robot](../../test/fixtures/robot.gltf) and place it on the map. The controls affect all compatible placements in this viewport. Each exported player can try a different pose. A scene rebuild resets the preview. Poses never change hit tests in the game rules, scores or network data.
+
+- Supply one clip each named idle, walk and run (case insensitive), 2–128 bones and a bone named `Hips`. Tracks must bind to the default scene and match their property widths. Missing clips, duplicate names or incompatible tracks leave the normal first-clip player in place.
+- Set **Speed** from 0 (idle) through 1 (walk) to 2 (run). Adjacent clips share weight linearly, including facial morph weights. The slider controls the pose, not travel across the map.
+- **Reach** requires the direct bone chain `Shoulder → Elbow → Hand`. The solver turns the elbow and shoulder toward a point above, ahead and to the right of the shoulder. It uses model axes and scales the offset by model height.
+- **Ragdoll** starts a local gravity simulation at the current pose. It constrains joint distances and contacts the model's initial floor plane. It does not simulate collisions with other objects or joint angle limits. **Recover** blends back to the current animation over 0.4 seconds.
+
 
 Use up to 32 images per file, each at most 2048 pixels per side and 4,194,304 pixels combined. External URLs, separate files, compressed geometry and sparse accessors are unsupported. The complete JSON export, including base64 data, must fit in 4 MiB.
 

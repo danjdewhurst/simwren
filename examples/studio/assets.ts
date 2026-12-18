@@ -1,6 +1,15 @@
 export const addons = ["loaders/GLTFLoader", "utils/BufferGeometryUtils", "utils/SkeletonUtils"];
 export const threeFiles = ["three.module.js", "three.core.js"];
-export const playerFiles = ["player", "panels", "player-ui", "controls", "viewport", "appearance", "gltf"];
+export const playerFiles = [
+  "player",
+  "panels",
+  "player-ui",
+  "controls",
+  "viewport",
+  "appearance",
+  "gltf",
+  "pose",
+];
 export const browserFiles: Record<string, string> = {
   "/": "player.html",
   "/three-license": "three-LICENSE",

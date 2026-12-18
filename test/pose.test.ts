@@ -1,0 +1,81 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+import * as T from "three";
+import { createModel, load, release } from "../examples/studio/gltf.ts";
+import { character } from "../examples/studio/pose.ts";
+
+if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: Event });
+const asset = {
+  id: "robot",
+  width: 2.69,
+  height: 3,
+  depth: 0.9,
+  color: "#ffffff",
+  vertices: [],
+  gltf: readFileSync("test/fixtures/robot.gltf").toString("base64"),
+};
+
+test("Studio blends the skin and face, solves a hand target and recovers independently", async () => {
+  const a = createModel(asset),
+    b = createModel(asset);
+  try {
+    await Promise.all([a.ready, b.ready]);
+    assert(a.rig?.canReach);
+    const mesh = a.group.getObjectByName("Robot");
+    assert(mesh instanceof T.SkinnedMesh);
+    const bone = (name: string) => {
+      const node = a.group.getObjectByName(name);
+      assert(node instanceof T.Bone);
+      return node;
+    };
+    const hips = bone("Hips"),
+      leg = bone("Left");
+    for (const speed of [0, 0.5, 1, 1.5, 2]) {
+      a.update(speed === 0 ? 0.5 : 0, speed);
+      assert(Math.abs(leg.rotation.z + 0.03 + 0.43 * speed) < 0.001);
+      assert.equal(mesh.morphTargetInfluences?.[0], speed / 2);
+    }
+    a.update(0, 2, true);
+    const target = bone("Shoulder")
+      .getWorldPosition(new T.Vector3())
+      .add(new T.Vector3(0.17, 0.21, 0.08).multiplyScalar(2.96).multiply(a.group.scale));
+    assert(bone("Hand").getWorldPosition(new T.Vector3()).distanceTo(target) < 0.01);
+    const y = hips.position.y;
+    for (let i = 0; i < 90; i++) a.update(1 / 60, 2, true, true);
+    assert(hips.position.y < y * 0.4);
+    assert.equal(b.group.getObjectByName("Hips")?.position.y, y);
+    a.update(0.2);
+    assert(hips.position.y > y * 0.4 && hips.position.y < y);
+    a.update(0.2);
+    assert.equal(hips.position.y, y);
+    assert.equal(Math.abs(bone("Elbow").rotation.z), 0);
+  } finally {
+    a.dispose();
+    b.dispose();
+  }
+});
+test("Studio skips missing bones and incompatible tracks", async () => {
+  const { model } = await load(asset.gltf);
+  try {
+    const { scene, animations } = model;
+    const build = () => character(scene, animations, new T.AnimationMixer(scene), 0, 3);
+    const hand = scene.getObjectByName("Hand"),
+      hips = scene.getObjectByName("Hips"),
+      run = animations[2];
+    assert(hand && hips && run);
+    hand.name = "Other";
+    assert.equal(build()?.canReach, false);
+    hips.name = "OtherRoot";
+    assert.equal(build(), undefined);
+    hips.name = "Hips";
+    run.tracks = [new T.NumberKeyframeTrack("Robot.morphTargetInfluences", [0, 1], [1, 1, 1, 1])];
+    assert.equal(build(), undefined);
+    run.tracks = [new T.NumberKeyframeTrack("Absent.position", [0, 1], [1, 1])];
+    assert.equal(build(), undefined);
+    animations.pop();
+    assert.equal(build(), undefined);
+  } finally {
+    release(model);
+  }
+});
