@@ -126,6 +126,23 @@ Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The serv
 
 See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
 
+## Level rules
+
+Choose **Rules** for the active level. Each rule listens to one switch, pressure trigger or objective at the X, Z coordinates shown. **On** means activation. Switches and triggers also support **Off**. All conditions must match. Actions run in order. Channel writes persist until another action changes them. **Set** accepts a matching integer or boolean. **Add** accepts integers only.
+
+**Duplicate** appends a copy. Use the arrows to change execution order. Rename a variable to update its references. Remove references before you delete a variable, change its type or move a source. **Apply rules** records one undo step. **Cancel** or Escape discards the draft. Custom rules replace the default goal, so include an outcome. To restore the default, keep at least one gem and delete all rules and variables.
+
+### Make a two-switch puzzle
+
+1. Choose **＋ Level** and **Set start**. Place crates at (9, 10) and (9, 8). For each crate choose **Toggle switch** and **Apply to object**.
+2. Open **Rules**. Add an integer variable named `count` with initial value 0.
+3. Choose **+ Rule**. For the first switch, select **On** and change **Outcome** to **Add** with amount 1. Duplicate the rule for **Off** with amount −1.
+4. Repeat both rules for the second switch. Place all four updates before any outcome.
+5. Add a rule for the first switch **On**. Choose **+ Equals**, set `count` to 2 in the condition and leave **Outcome** at **win**. Duplicate this rule and select the second switch.
+6. Choose **Apply rules**, then **Playtest**. Hold Up. The inspector shows `count` rise to 2 and the last six rule matches, newest first. Rule 6 wins. Exit and restart to reset the values and history.
+
+Only local Playtest records this history. The standalone player still receives the public game state, including variable values. See the [rule limits and execution order](../../docs/reference.md#custom-studio-rules).
+
 ## Two-switch puzzle
 
 From the repository root, export the [example](two-switch.ts) and launch it.
@@ -135,7 +152,7 @@ node --input-type=module -e 'import { puzzle } from "./examples/studio/two-switc
 npm run start:studio -- puzzle.json
 ```
 
-Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Edit [custom rules](../../docs/reference.md#custom-studio-rules) in JSON. Studio preserves them through project and level exports. A custom outcome ends play. The score shows **Level complete!** or **Level failed**.
+Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Choose **Rules** to edit this example. Studio preserves them through project and level exports. A custom outcome ends play. The score shows **Level complete!** or **Level failed**.
 
 ## Momentum yard
 

@@ -1,13 +1,14 @@
-import { controls, score } from "./controls.ts";
-import { archive } from "./archive.ts";
-import { openDraft, sourceKey } from "./drafts.ts";
 import { connect } from "../../src/client/connection.ts";
-import { type Placement, type Cell, importOBJ, type Level } from "../../src/level3d.ts";
+import { type Cell, importOBJ, type Level, type Placement } from "../../src/level3d.ts";
 import { projectLevel, readProject } from "../../src/project3d.ts";
-import { editProject, editLevel, openWorkspace, exportStandalone, type Workspace } from "./workspace.ts";
-import { createGame, type Move, type State } from "./game.ts";
-import { transform } from "./transform.ts";
+import { archive } from "./archive.ts";
+import { controls, score } from "./controls.ts";
+import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
+import { createGame, type Move, type State } from "./game.ts";
+import { editRules, inspector } from "./rules.ts";
+import { transform } from "./transform.ts";
+import { editLevel, editProject, exportStandalone, openWorkspace, type Workspace } from "./workspace.ts";
 
 function el<T extends HTMLElement = HTMLElement>(id: string) {
   const node = document.getElementById(id);
@@ -383,6 +384,20 @@ async function start() {
     level = projectLevel(next.project, next.active);
   }
   function commit(next: Level, message: string) {
+    next.rules?.handlers.forEach(({ on }, i) => {
+      if (!next.objects.some(p => same(p, on) && p.role === on.role))
+        throw new Error(
+          "Rule " +
+            (i + 1) +
+            " needs the " +
+            on.role +
+            " at " +
+            on.x +
+            ", " +
+            on.z +
+            ". Change its source in Rules first.",
+        );
+    });
     record(editLevel(workspace, next), message);
   }
   function restore(next: Workspace) {
@@ -644,9 +659,19 @@ async function start() {
       }
     };
   }
+  const dialog = el<HTMLDialogElement>("ruleEditor");
+  el("rules").onclick = () => {
+    const current = revision;
+    editRules(dialog, level, next => {
+      if (current !== revision) throw new Error("Level changed. Reopen Rules.");
+      commit(next, "Rules updated");
+      refresh();
+    });
+  };
   const { held, move } = controls(() => !!stop);
   window.addEventListener("keydown", e => {
     if (
+      !dialog.open &&
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
@@ -675,6 +700,7 @@ async function start() {
     notice("WASD or arrows to move · Esc to exit");
     let close = () => {};
     const exit = () => {
+      el("inspector").hidden = true;
       stop = undefined;
       close();
       held.clear();
@@ -742,9 +768,13 @@ async function start() {
       );
       close = room.close;
     } else {
-      const game = createGame(map, true);
+      const live = map.rules ? inspector(el("inspector"), map.rules) : undefined;
+      const game = createGame(map, true, live?.fired);
       let state = game.initial();
-      const draw = () => render({ ...state, players: state.players.slice(0, 1) });
+      const draw = () => {
+        live?.draw(state);
+        render({ ...state, players: state.players.slice(0, 1) });
+      };
       draw();
       const timer = setInterval(() => {
         state = game.step(state, [move(), null]);

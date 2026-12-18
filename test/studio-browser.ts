@@ -203,6 +203,101 @@ try {
     await context.close();
   }
   await draftChecks(address.port);
+  async function author(page: Page) {
+    await page.locator("#new").click();
+    await page.locator("#startLevel").click();
+    const canvas = page.locator("canvas");
+    const bounds = await canvas.boundingBox();
+    assert(bounds);
+    // Two cells north of the first spawn, then two more.
+    for (const [dx, dy] of [
+      [-40, 31],
+      [-22, 2],
+    ] as const) {
+      await page.locator('[data-tool="asset:crate"]').click();
+      await canvas.click({ position: { x: bounds.width / 2 + dx, y: bounds.height / 2 + dy } });
+      await page.locator("#role").selectOption("switch");
+      await page.locator("#saveObject").click();
+    }
+    assert.deepEqual(
+      (await exportLevel(page)).level.objects.map(({ x, z }) => [x, z]),
+      [
+        [9, 10],
+        [9, 8],
+      ],
+    );
+    await page.locator("#rules").click();
+    const editor = page.getByRole("dialog");
+    const click = (name: string) => editor.getByRole("button", { name, exact: true }).click();
+    const field = (label: string) => editor.getByLabel(label, { exact: true });
+    await click("+ Variable");
+    await click("+ Rule");
+    await field("Action").selectOption("Add");
+    await field("Name").fill("count");
+    await field("Name").blur();
+    await click("+ Equals");
+    assert.equal(await field("Variable").inputValue(), "count");
+    await editor.getByRole("button", { name: "Remove" }).first().click();
+    await editor.getByRole("button", { name: "Remove" }).last().click();
+    assert.match(await editor.innerText(), /Rule 1 uses count/);
+    await click("Duplicate");
+    await click("Delete");
+    for (const z of [10, 8]) {
+      if (z === 8) {
+        await click("Duplicate");
+        await field("Source").selectOption("switch · 9, 8");
+        await field("Event").selectOption("On");
+        await field("Amount").fill("1");
+      }
+      await click("Duplicate");
+      await field("Event").selectOption("Off");
+      await field("Amount").fill("-1");
+    }
+    await click("+ Rule");
+    await click("+ Equals");
+    await field("Equals").fill("2");
+    await click("Duplicate");
+    await field("Source").selectOption("switch · 9, 8");
+    await click("Apply rules");
+    await page.locator("#undo").click();
+    assert.equal((await exportLevel(page)).level.rules, undefined);
+    await page.locator("#redo").click();
+    const saved = page.waitForEvent("download");
+    await page.locator("#saveProject").click();
+    await page.locator("#json").setInputFiles(await (await saved).path());
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    const level = (await exportLevel(page)).level;
+    assert.equal(level.rules?.handlers.length, 6);
+    await page.locator("#logic button").first().click();
+    await page.locator("#role").selectOption("objective");
+    await page.locator("#saveObject").click();
+    assert.match(await page.locator("#notice").innerText(), /Rule 1 needs the switch/);
+    async function solve(player: Page) {
+      await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+      await player.keyboard.down("ArrowUp");
+      await player.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 12000 });
+      await player.keyboard.up("ArrowUp");
+    }
+    await page.locator("#test").click();
+    await solve(page);
+    const log = page.locator("#inspector");
+    assert.equal(await log.locator("dd").innerText(), "2");
+    assert.match(await log.innerText(), /#6 .*tick .*\n#3 .*tick .*\n#1 /);
+    await page.locator("#stop").click();
+    assert(await log.isHidden());
+    const archive = page.waitForEvent("download");
+    await page.locator("#exportGame").click();
+    await withGame(await (await archive).path(), async url => {
+      assert.equal((await fetch(url + "/rules.js")).status, 404);
+      const player = await browser.newPage();
+      await player.goto(url);
+      await solve(player);
+      assert.equal(await player.locator("#inspector").count(), 0);
+      await player.close();
+    });
+    await page.close();
+  }
+  await author(await open(address.port));
   const loss = structuredClone(puzzle);
   const bird = gltfFixture(true).toString("base64");
   loss.assets.push({

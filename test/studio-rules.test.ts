@@ -9,6 +9,13 @@ import { parseProject, readProject } from "../src/project3d.ts";
 
 const right = { x: 1, z: 0 };
 const frames = Array.from({ length: 8 }, () => [right, right]);
+test("Playtest observes only matched rules in order without changing snapshots", () => {
+  const log: number[] = [];
+  const observed = createGame(puzzle, false, index => log.push(index));
+  assert.deepEqual(simulate(observed, frames), simulate(createGame(puzzle), frames));
+  assert.deepEqual(log, [0, 2, 4]);
+});
+
 test("two simultaneous switches replay after project copy and standalone export", () => {
   const project = readProject(JSON.stringify(parseProject(puzzle)));
   const copy = exportStandalone(editProject(openWorkspace(project), "copyLevel"));

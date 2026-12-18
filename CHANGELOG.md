@@ -7,6 +7,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 ### Added
 
 - Studio dynamic bodies can slide, roll and stack with optional mass, friction and initial impulses ([#110](https://github.com/danjdewhurst/simwren/issues/110)). Existing levels retain direct pushes. Use a matching editor and host to preserve the new fields.
+- Studio adds a visual level rule editor and a local Playtest inspector for live variables and recent rule matches ([#109](https://github.com/danjdewhurst/simwren/issues/109)). Update the Studio host and client together for the editor module.
 
 - Studio adds **Export game** and `npm run export:studio -- project.json game.tar` for a standalone local player and authoritative server ([#106](https://github.com/danjdewhurst/simwren/issues/106)). Update the Studio client and host together for the runtime archive and shared controls.
 
