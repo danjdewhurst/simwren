@@ -6,7 +6,41 @@ import { acceptsHost, requireLocalHost } from "../../src/server.ts";
 import { parseProject, type Project } from "../../src/project3d.ts";
 import type { Placement } from "../../src/level3d.ts";
 
-type Change = { from: Project; to: Project };
+type Change = { from: Project; to: Project; touches: Set<string>; blocked?: boolean };
+const key = (p: Placement) => p.x + "," + p.z;
+const index = (items: Placement[]) => new Map(items.map(p => [key(p), p]));
+
+// Remember overlaps even if another author later restores identical values.
+function touches(from: Project, to: Project) {
+  const result = new Set<string>();
+  function fields(a: object, b: object, prefix: string, skip: string) {
+    for (const field of new Set([...Object.keys(a), ...Object.keys(b)]))
+      if (field !== skip && !equal(Reflect.get(a, field), Reflect.get(b, field))) result.add(prefix + field);
+  }
+  fields(from, to, "", "levels");
+  if (
+    !equal(
+      from.levels.map(l => l.id),
+      to.levels.map(l => l.id),
+    )
+  )
+    result.add("levels");
+  else
+    from.levels.forEach((scene, i) => {
+      const next = to.levels[i];
+      if (!next || equal(scene, next)) return;
+      const prefix = i + "/";
+      fields(scene, next, prefix, "objects");
+      const a = index(scene.objects),
+        b = index(next.objects);
+      for (const id of new Set([...a.keys(), ...b.keys()]))
+        if (!equal(a.get(id), b.get(id))) result.add(prefix + id);
+      const common = (items: Placement[]) => items.map(key).filter(k => a.has(k) && b.has(k));
+      if (!equal(common(scene.objects), common(next.objects)))
+        for (const id of common(scene.objects)) result.add(prefix + id);
+    });
+  return result;
+}
 type Member = {
   name: string;
   role: "editor" | "viewer";
@@ -24,8 +58,6 @@ function overlap(): never {
 // Apply only the author's changes. Treat each placement as one unit, even when
 // different properties changed. Preserve the order of surviving placements.
 function placements(from: Placement[], to: Placement[], current: Placement[]) {
-  const key = (p: Placement) => p.x + "," + p.z;
-  const index = (items: Placement[]) => new Map(items.map(p => [key(p), p]));
   const before = index(from),
     after = index(to),
     result = index(current);
@@ -36,6 +68,22 @@ function placements(from: Placement[], to: Placement[], current: Placement[]) {
     if (next) result.set(id, next);
     else result.delete(id);
   }
+  // Restore deleted items in their original slots. A concurrent insertion
+  // or reorder makes the relative order ambiguous.
+  if (to.some(item => !before.has(key(item)))) {
+    const surviving = [...result.keys()].filter(id => before.has(id));
+    if (
+      !equal(
+        surviving,
+        to.map(key).filter(id => before.has(id)),
+      ) ||
+      result.size !== to.length
+    )
+      overlap();
+    return to.map(item => result.get(key(item)));
+  }
+  const common = (items: Placement[]) => items.map(key).filter(id => before.has(id) && after.has(id));
+  if (!equal(common(from), common(to))) overlap();
   return [...result.values()];
 }
 
@@ -143,14 +191,15 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
                 : {}),
             }
           : undefined;
-      let conflict = false,
+      let superseded = false,
+        conflict = false,
         blocked = false;
       if (action !== undefined || "project" in data) {
         if (member.role !== "editor") return void res.writeHead(403).end();
         if (!["edit", "undo", "redo"].includes(action) || typeof id !== "string" || !id || id.length > 64)
           throw Error();
         if (member.last?.id === id) {
-          conflict = member.last.revision !== revision;
+          superseded = member.last.revision !== revision;
         } else if (base !== revision) conflict = true;
         else {
           let next: Project | undefined;
@@ -159,7 +208,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
           if (action === "edit") next = parseProject(data.project);
           else {
             const change = source.at(-1);
-            if (change)
+            if (change && !change.blocked)
               try {
                 next = apply(change, project);
               } catch {
@@ -170,7 +219,18 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
           if (next) {
             if (action === "edit") member.redo.length = 0;
             else source.pop();
-            target.push({ from: next, to: project });
+            const changed = touches(project, next);
+            for (const other of members.values()) {
+              if (other === member) continue;
+              for (const entry of [...other.undo, ...other.redo])
+                if (
+                  changed.has("levels") ||
+                  entry.touches.has("levels") ||
+                  [...changed].some(key => entry.touches.has(key))
+                )
+                  entry.blocked = true;
+            }
+            target.push({ from: next, to: project, touches: changed });
             if (target.length > 30) target.shift();
             const old = objects(project),
               updated = objects(next);
@@ -194,6 +254,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
           revision,
           owner,
           people,
+          superseded,
           conflict,
           blocked,
           undo: !!member.undo.length,

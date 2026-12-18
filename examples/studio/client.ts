@@ -587,7 +587,9 @@ async function start() {
     showUsage();
   };
 
+  let inspectorDirty = false;
   function refresh() {
+    inspectorDirty = false;
     showUsage();
     showAppearance(level.appearance, level.environment);
     cancelRoutes();
@@ -1318,10 +1320,15 @@ async function start() {
   if (shared) {
     for (const id of ["draft", "reset", "open", "discard", "recover"]) el(id).hidden = true;
     input("name").readOnly = shared.viewer;
+    for (const id of ["instance", "properties"])
+      el(id).addEventListener("input", () => {
+        inspectorDirty = true;
+      });
     shared.start(
       () => ({ level: workspace.active, x: selected?.x, z: selected?.z }),
       () =>
         !!stop ||
+        inspectorDirty ||
         !!document.querySelector("dialog[open]") ||
         (document.activeElement instanceof HTMLInputElement &&
           document.activeElement.matches(":focus") &&

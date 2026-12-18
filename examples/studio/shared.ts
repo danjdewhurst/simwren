@@ -10,9 +10,12 @@ type Snapshot = Person & {
   undo: boolean;
   redo: boolean;
   conflict: boolean;
+  superseded: boolean;
   blocked: boolean;
 };
 type Action = { action: "edit" | "undo" | "redo"; project?: Project; id: string };
+
+class PermanentError extends Error {}
 
 export async function join(token: string, el: (id: string) => HTMLElement) {
   async function request(base?: string, selection?: Selection, action?: Action) {
@@ -22,7 +25,14 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
       body: JSON.stringify({ base, selection, ...action }),
       signal: AbortSignal.timeout(5000),
     });
-    if (!response.ok) throw new Error("Cannot join shared Studio. Check the host and invitation.");
+    if (!response.ok) {
+      if (response.status >= 500 || [408, 429].includes(response.status)) throw new Error("Host unavailable");
+      throw new PermanentError(
+        response.status === 403 || response.status === 401
+          ? "Access denied · Save project and check your invitation"
+          : "Sync rejected (" + response.status + ") · Save project and check the host",
+      );
+    }
     return (await response.json()) as Snapshot;
   }
   let state = await request();
@@ -35,11 +45,13 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
   const queue: Action[] = [];
   let conflict: Snapshot | undefined;
   let warning = "";
+  let stopped = false;
+  let deferred: Snapshot | undefined;
   bar.hidden = false;
   function buttons() {
     for (const action of ["undo", "redo"] as const) {
       const button = document.getElementById(action) as HTMLButtonElement;
-      button.disabled = viewer || !!queue.length || !!conflict || !state[action];
+      button.disabled = viewer || stopped || !!deferred || !!queue.length || !!conflict || !state[action];
     }
   }
   function display(snapshot: Snapshot) {
@@ -55,11 +67,12 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
         : queue.length
           ? "Local edits pending"
           : "Shared · Last edit by " + snapshot.owner);
-    latest.hidden = replace.hidden = !conflict;
+    latest.hidden = replace.hidden = stopped || !conflict;
     buttons();
   }
   display(state);
   function enqueue(action: Action["action"], project?: Project) {
+    if (stopped) throw new Error(warning);
     if (viewer) throw new Error("Viewer access only. Ask the host for an editor invitation.");
     if (queue[0] && queue[0].action !== "edit") throw new Error("Wait for shared history to update.");
     if (queue.length >= 30) throw new Error("30 edits pending. Reconnect before further edits.");
@@ -106,30 +119,59 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
         queue.length = 0;
         enqueue("edit", local());
       };
+      let backoff = 0;
       async function poll() {
         const action = conflict ? undefined : queue[0];
-        const base = conflict?.revision ?? state.revision;
+        // A deferred revision only validates reads. Writes still use the
+        // revision of the workspace the author actually edited.
+        const base = conflict?.revision ?? (action ? state.revision : (deferred?.revision ?? state.revision));
         const pending = conflict;
         try {
           const snapshot = await request(base, selection(), action);
+          backoff = 0;
           if (pending !== conflict) return;
           if (snapshot.blocked) warning = "History overlaps a later edit. No changes applied.";
-          if (conflict && snapshot.project) conflict = snapshot;
-          if (snapshot.conflict && action?.action === "edit") conflict = snapshot;
-          else if (!conflict) {
+          if (conflict) {
+            if (snapshot.project) conflict = snapshot;
+          } else if (action?.action === "edit" && snapshot.conflict) {
+            conflict = snapshot;
+            deferred = undefined;
+          } else {
             if (action) queue.shift();
             if (snapshot.conflict) warning = "Project changed. Retry Undo or Redo.";
-            // A local edit may have arrived during a read. Retain its original base.
-            if (action || (!queue.length && !busy())) {
+            if (action?.action === "edit" && !snapshot.superseded) {
               state = snapshot;
-              if (snapshot.project && action?.action !== "edit") restore(parseProject(snapshot.project));
+              deferred = undefined;
+            } else {
+              if (snapshot.project) deferred = snapshot;
+              // A history click can race a read. It has no local edits to
+              // resolve, and must never offer to replace the remote project.
+              if (deferred && queue[0] && queue[0].action !== "edit") {
+                queue.shift();
+                warning = "Project changed. Retry Undo or Redo.";
+              }
+              if (deferred && queue.length) {
+                conflict = deferred;
+                deferred = undefined;
+              } else if (deferred && !busy()) {
+                state = deferred;
+                deferred = undefined;
+                restore(parseProject(state.project));
+              } else if (!deferred) state = snapshot;
             }
           }
           display(snapshot);
-        } catch {
-          status.textContent = "Offline · Will retry · Save project before leaving";
+        } catch (error) {
+          if (error instanceof PermanentError) {
+            stopped = true;
+            warning = error.message;
+            display(state);
+          } else {
+            backoff = Math.min(30000, backoff ? backoff * 2 : 1000);
+            status.textContent = "Offline · Will retry · Save project before leaving";
+          }
         } finally {
-          setTimeout(poll, queue.length && !conflict ? 100 : 600);
+          if (!stopped) setTimeout(poll, backoff || (queue.length && !conflict ? 100 : 600));
         }
       }
       void poll();

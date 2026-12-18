@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
-import { createStudioHost } from "../examples/studio/serve.ts";
+import { createStudioHost, parseMembers } from "../examples/studio/serve.ts";
 import { parseProject, type Project } from "../src/project3d.ts";
 
 test("shared Studio authenticates edits, detects stale deletes and isolates author history", async t => {
@@ -51,13 +51,16 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   assert(first);
   first.scale = 1.5;
   const write = edit(start.revision, a);
+  assert.equal((await fetch(url, { method: "POST", body: "{}" })).status, 403);
   assert.equal((await send("X", {})).status, 403);
   assert.equal((await send("A", write, "https://example.org")).status, 403);
   assert.equal((await send("V", { ...write, role: "editor" })).status, 403);
   assert.equal((await send("V", history(start.revision))).status, 403);
   assert.equal((await send("A", { ...write, project: {} })).status, 400);
   const one = await sync("A", write);
-  assert.equal((await sync("A", write)).revision, one.revision);
+  const duplicate = await sync("A", write);
+  assert.equal(duplicate.revision, one.revision);
+  assert.equal(duplicate.conflict, false);
   const b = parseProject(start.project);
   b.levels[0]?.objects.shift();
   const stale = await sync("B", edit(start.revision, b));
@@ -69,14 +72,48 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   assert.equal(two.owner, "B");
   const view = await sync("V", { selection: { level: "level-1", x: 2, z: 3 } });
   assert.match(view.people.find(p => p.name === "V")?.selection ?? "", /edited by A/);
-  const undo = await sync("A", history(two.revision));
+  const request = history(two.revision);
+  const undo = await sync("A", request);
   assert.equal(undo.project.levels[0]?.objects[0]?.scale, undefined);
   assert.equal(undo.project.levels[0]?.objects.length, scene.objects.length - 1);
-  const redo = await sync("A", history(undo.revision, "redo"));
+  const renamed = parseProject(undo.project);
+  const level = renamed.levels[0];
+  assert(level);
+  level.name = "Renamed";
+  const newer = await sync("B", edit(undo.revision, renamed));
+  const retry = await sync("A", request);
+  assert.equal(retry.conflict, false);
+  assert.equal(retry.revision, newer.revision);
+  assert.deepEqual(retry.project, renamed);
+  const reset = await sync("B", history(newer.revision));
+  const redo = await sync("A", history(reset.revision, "redo"));
   assert.deepEqual(redo.project, two.project);
-  const restored = await sync("B", history(redo.revision));
+  const changed = parseProject(redo.project);
+  const obj = changed.levels[0]?.objects[0];
+  assert(obj);
+  obj.scale = 1.25;
+  const scaled = await sync("A", edit(redo.revision, changed));
+  const ordered = await sync("B", history(scaled.revision));
+  assert.deepEqual(ordered.project.levels[0]?.objects, [obj, ...scene.objects.slice(1)]);
+  const restored = await sync("A", history(ordered.revision));
   assert.deepEqual(restored.project, one.project);
   const deleted = await sync("B", edit(restored.revision, b));
   assert((await sync("A", history(deleted.revision))).blocked);
   for (const name of ["A", "B", "V"]) assert.deepEqual(parseProject((await sync(name)).project), b);
+  const replaced = await sync("B", edit(deleted.revision, one.project));
+  assert((await sync("A", history(replaced.revision))).blocked);
+  const named = parseProject(one.project);
+  const firstLevel = named.levels[0];
+  assert(firstLevel);
+  firstLevel.name = "Another";
+  const rename = await sync("A", edit(replaced.revision, named));
+  const revert = await sync("B", edit(rename.revision, one.project));
+  const again = await sync("B", edit(revert.revision, named));
+  assert((await sync("A", history(again.revision))).blocked);
+});
+
+test("membership errors omit file contents", () => {
+  assert.throws(() => parseMembers('{"token":"PRIVATE" bad}'), {
+    message: "Invalid JSON in SIMWREN_STUDIO_MEMBERS file.",
+  });
 });

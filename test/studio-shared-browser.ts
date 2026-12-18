@@ -82,6 +82,58 @@ try {
   assert(restored.levels[0]?.objects.some(o => o.x === 10 && o.z === 8));
   assert.deepEqual(await save(a), restored);
   assert.deepEqual(await save(b), restored);
+  // Hold the history reply until a rename starts.
+  let downloads = 0,
+    reads = 0;
+  await a.route("**/sync", async route => {
+    const reply = await route.fetch();
+    if ((await reply.json()).project) downloads++;
+    else reads++;
+    if (route.request().postDataJSON().action === "redo") await a.locator("#name").fill("Draft name");
+    await route.fulfill({ response: reply });
+  });
+  await a.locator("#redo").click();
+  await status(a, "Last edit by Ada");
+  await a.waitForFunction(() => document.activeElement?.id === "name");
+  await status(v, "Last edit by Ada");
+  await a.waitForTimeout(1500);
+  assert.equal(await a.locator("#name").inputValue(), "Draft name");
+  assert.equal(downloads, 1);
+  assert(reads >= 1);
+  await a.locator("#name").fill("New Grove");
+  await a.locator("#name").blur();
+
+  await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
+  await status(b, "Last edit by Ada");
+  await pick(a, "asset:crate");
+  await status(a, "Last edit by Ada");
+  await pick(a, "select");
+  await a.locator("#role").selectOption("lift");
+  await a.locator("#elevation").fill("3");
+  await a.locator("#elevation").blur();
+  await b.waitForTimeout(1200);
+  await b.locator("#name").fill("Bo's Grove");
+  await b.locator("#name").blur();
+  await status(a, "Last edit by Bo");
+  assert.equal(await a.locator("#role").inputValue(), "lift");
+  assert.equal(await a.locator("#elevation").inputValue(), "3");
+  await a.locator("#saveObject").click();
+  await status(a, "Conflict with Bo");
+  await a.locator("#latest").click();
+  const attempts: number[] = [];
+  await b.route("**/sync", async route => {
+    if (!route.request().postDataJSON().action && !attempts.length) return route.continue();
+    attempts.push(Date.now());
+    await route.fulfill({ status: attempts.length < 3 ? 503 : 403 });
+  });
+  await b.locator("#name").fill("Local copy");
+  await b.locator("#name").blur();
+  await status(b, "Access denied");
+  assert.equal((await save(b)).levels[0]?.name, "Local copy");
+  await b.waitForTimeout(1300);
+  assert.equal(attempts.length, 3);
+  assert((attempts[1] ?? 0) - (attempts[0] ?? 0) >= 900);
+  assert((attempts[2] ?? 0) - (attempts[1] ?? 0) >= 1900);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
