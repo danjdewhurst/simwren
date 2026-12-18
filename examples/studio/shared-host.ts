@@ -75,12 +75,12 @@ function placements(from: Placement[], to: Placement[], current: Placement[]) {
     if (
       !equal(
         surviving,
-        to.map(key).filter(id => before.has(id)),
+        to.map(key).filter(id => before.has(id) && result.has(id)),
       ) ||
-      result.size !== to.length
+      [...result.keys()].some(id => !after.has(id))
     )
       overlap();
-    return to.map(item => result.get(key(item)));
+    return to.flatMap(item => result.get(key(item)) ?? []);
   }
   const common = (items: Placement[]) => items.map(key).filter(id => before.has(id) && after.has(id));
   if (!equal(common(from), common(to))) overlap();
