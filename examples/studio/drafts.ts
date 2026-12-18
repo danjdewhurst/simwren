@@ -120,6 +120,8 @@ export function openDraft(key: string, view: View) {
   return {
     key,
     hasDraft: () => expected !== null,
+    matchesPending: (next: Workspace) =>
+      pending?.active === next.active && JSON.stringify(pending.project) === JSON.stringify(next.project),
     check,
     save(next: Workspace, exported = false) {
       if (paused) return;

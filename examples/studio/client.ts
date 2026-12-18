@@ -432,7 +432,8 @@ async function start() {
     const crossProject = source !== entry.source;
     if (crossProject) switchSource(entry.source);
     restore(entry.workspace);
-    if (!crossProject || entry.edited) saveEdit(entry.workspace);
+    if (source === drafts.key && drafts.matchesPending(entry.workspace)) edited = false;
+    else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
   el("undo").onclick = () => {
     const prev = undo.pop();
@@ -513,7 +514,7 @@ async function start() {
     source = drafts.key;
     edited = true;
     restore(draft);
-    input("name").focus();
+    el("undo").focus();
     notice("Draft recovered · Undo to revert");
   };
   el("discard").onclick = () => {

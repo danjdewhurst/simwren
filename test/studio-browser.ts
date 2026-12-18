@@ -531,13 +531,11 @@ try {
     assert.deepEqual((await exportLevel(page)).level, level);
     await page.locator("#reset").click();
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#name")?.value === "Hosted");
-    await page
-      .locator("#json")
-      .setInputFiles({
-        name: "fresh.json",
-        mimeType: "application/json",
-        buffer: Buffer.from(JSON.stringify({ ...sample, name: "Imported source" })),
-      });
+    await page.locator("#json").setInputFiles({
+      name: "fresh.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...sample, name: "Imported source" })),
+    });
     await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
     await page.locator("#name").fill("Imported draft");
     await page.locator("#name").blur();
@@ -548,11 +546,22 @@ try {
     await page.locator("#name").blur();
     await page.locator("#recover").click();
     assert.equal(await page.locator("#name").inputValue(), "Imported draft");
-    await page.locator("#undo").click();
+    await page.keyboard.press("Control+z");
     await page.locator("#draft").filter({ hasText: "Draft saved" }).waitFor();
     await page.reload();
     await page.locator("#recover").click();
     assert.equal(await page.locator("#name").inputValue(), "Hosted edit");
+    await page.locator("#json").setInputFiles({
+      name: "other.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({ ...sample, name: "Other source" })),
+    });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    await page.locator("#undo").click();
+    await page.locator("#discard").click();
+    await page.locator("#draft").filter({ hasText: "Draft discarded" }).waitFor({ timeout: 5000 });
+    await page.reload();
+    await page.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
     assert.deepEqual(errors, []);
   } finally {
     for (const socket of replacement.sockets.clients) socket.terminate();
