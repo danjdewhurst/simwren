@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { chromium, type Page } from "playwright-core";
 import { trailHost } from "../examples/trail/serve.ts";
-import type { Site } from "../examples/terrain/landscape.ts";
+import { generate, type Site } from "../examples/terrain/landscape.ts";
 
 declare global {
   interface Window {
@@ -18,7 +18,13 @@ declare global {
     };
   }
 }
-const { server, rooms } = trailHost();
+const map = generate(116);
+const row = map.heights[0];
+assert(row);
+row[0] = 1.24;
+row[1] = 2.24;
+row[2] = 3.25;
+const { server, rooms } = trailHost(map);
 const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
 const errors: string[] = [];
 async function position(page: Page, x: number, slot = 0) {
@@ -109,8 +115,38 @@ try {
       await position(first, 63);
       await position(first, 1, 1);
       assert.equal(await first.evaluate(() => window.trailMetrics.slot), 0);
+      await first.waitForFunction(() => window.trailMetrics.resident.includes(28));
       await first.keyboard.press("ArrowRight");
       await position(guest, 64);
+    }
+    if (mode === "eager") {
+      await position(guest, 1, 1);
+      await guest.keyboard.press("ArrowRight");
+      await guest.getByText("Trail blocked").waitFor();
+      await guest.keyboard.press("ArrowLeft");
+      await position(guest, 0, 1);
+      // Lose the last input before the other player ends the match.
+      await guest.evaluate(() => {
+        const send = WebSocket.prototype.send;
+        WebSocket.prototype.send = function (data) {
+          if (typeof data === "string" && JSON.parse(data).type === "input") {
+            WebSocket.prototype.send = send;
+            return;
+          }
+          send.call(this, data);
+        };
+      });
+      await guest.keyboard.press("ArrowRight");
+      await first.getByRole("button", { name: "Room options" }).click();
+      await first.getByText("End match").click();
+      await first.getByText("End for everyone").click();
+      await first.getByText("Create room").click();
+      const next = await first.getByLabel("Invite code", { exact: true }).inputValue();
+      await guest.locator("#invite").fill(next);
+      await guest.getByText("Join room").click();
+      await guest.waitForFunction(() => window.trailMetrics.cold > 0);
+      await guest.keyboard.press("ArrowRight");
+      await position(first, 1, 1);
     }
     await first.close();
     await guest.close();

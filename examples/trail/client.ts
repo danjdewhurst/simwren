@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/lobby.ts";
-import { isSite, type Site, width, depth } from "../terrain/landscape.ts";
+import { isSite, stepLimit, type Site, width, depth } from "../terrain/landscape.ts";
 import { Cache, nearest, count, origin, owner, side, tileBytes } from "./regions.ts";
 import type { Move } from "./serve.ts";
 
@@ -54,13 +54,19 @@ const room = connect<Site[], Move>(
     slot = frame.slot;
     players = frame.state;
     if (!player || player.x !== next.x || player.z !== next.z) {
-      if (!start) start = last = performance.now();
+      if (!player) last = performance.now();
+      if (!start) start = last;
       player = next;
       cache.focus(nearest(next, limit));
       status = "Ready";
     }
   },
   () => {
+    pending = start = cold = stalls = worst = cache.peak = 0;
+    epoch = -1;
+    waiting = undefined;
+    players = [];
+    previous = "";
     player = undefined;
     cache.focus([]);
   },
@@ -98,7 +104,7 @@ function step(delta: Site) {
     status = "Wait for terrain, then retry";
     return;
   }
-  if (b.cover || Math.abs(a.height - b.height) > 1) {
+  if (b.cover || Math.abs(a.height - b.height) > stepLimit) {
     status = "Trail blocked";
     return;
   }

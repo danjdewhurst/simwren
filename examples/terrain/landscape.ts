@@ -1,5 +1,7 @@
 import { heightAt, type World } from "../../src/world3d.ts";
 
+// At ±100 m, decimal samples can round a one-metre step slightly above one.
+export const stepLimit = 1 + 100 * Number.EPSILON;
 export const size = 16,
   width = 128,
   depth = 96;

@@ -15,9 +15,9 @@ Dark regions lack data or lie outside the map. A tile becomes available only aft
 
 ## Reproduce the comparison
 
-Run `CHROME_PATH=/usr/bin/google-chrome npm run test:trail` after the main checks. The [browser test](../../test/trail-browser.ts) uses fresh contexts, seed 116 and a local private host. The first player moves west from (64,48) across a seam. The second moves east from (0,0) with the default budget. A third run delays a shade request, returns 404 and checks retry at 150 KiB. The [Node tests](../../test/trail.test.ts) also force a cancelled request to complete after a change of direction.
+Run `CHROME_PATH=/usr/bin/google-chrome npm run test:trail` after the main checks. The [browser test](../../test/trail-browser.ts) uses fresh contexts, seed 116 with a one-metre step and cliff near player two, and a local private host. The first player moves west from (64,48) across a seam. The second moves east from (0,0) with the default budget. A third run delays a shade request, returns 404 and checks retry at 150 KiB. The [Node tests](../../test/trail.test.ts) also force a cancelled request to complete after a change of direction.
 
-Cold time starts at the first full-roster snapshot and ends after the first playable canvas draw. It excludes page and lobby time. Peak counts retained tile buffers. It excludes browser overhead, garbage awaiting collection, network buffers and the shared canvas. Frame stalls count animation frame gaps above 50 ms through the two moves. Inspect `window.trailMetrics` for live values. One Linux Chrome 156 run gave these results.
+Cold time starts at the first full-roster snapshot and ends after the first playable canvas draw. It excludes page and lobby time. Peak counts retained buffers for completed tile pairs. It excludes partial downloads. It excludes browser overhead, garbage awaiting collection, network buffers and the shared canvas. Frame stalls count animation frame gaps above 50 ms through the two moves. Inspect `window.trailMetrics` for live values. One Linux Chrome 156 run gave these results.
 
 | First player | Cold (ms) | Peak bytes | Worst gap (ms) | Stalls |
 | --- | ---: | ---: | ---: | ---: |

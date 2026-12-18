@@ -1,5 +1,5 @@
 import type { Game } from "../../src/game.ts";
-import { type Landscape, type Site, isSite, sample, width, depth } from "./landscape.ts";
+import { type Landscape, type Site, isSite, sample, stepLimit, width, depth } from "./landscape.ts";
 
 export function canStep(map: Landscape, a: Site, b: Site) {
   return (
@@ -9,7 +9,7 @@ export function canStep(map: Landscape, a: Site, b: Site) {
     map.cover[a.z]?.[a.x] === "grass" &&
     map.cover[b.z]?.[b.x] === "grass" &&
     // Imported heights span ±100 m. Allow for subtraction of rounded decimal samples.
-    Math.abs(sample(map, a) - sample(map, b)) <= 1 + 100 * Number.EPSILON
+    Math.abs(sample(map, a) - sample(map, b)) <= stepLimit
   );
 }
 export function route(map: Landscape, start: Site, end: Site) {
