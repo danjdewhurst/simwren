@@ -20,7 +20,7 @@ export interface VehicleWorld {
   /** Road, waterline or runway elevation in metres. */
   surface(x: number, z: number): number;
   /** Return a walkable foot height with clear passage, or null for an unsafe exit. */
-  exitHeight(x: number, z: number, slot: number): number | null;
+  exitHeight(x: number, z: number, slot: number, origin: Readonly<Point>): number | null;
 }
 
 export interface VehicleState extends Point {
@@ -33,7 +33,7 @@ export interface VehicleState extends Point {
 }
 
 function axis(value: unknown): value is number {
-  return typeof value === "number" && value >= -1 && value <= 1;
+  return typeof value === "number" && !Object.is(value, -0) && value >= -1 && value <= 1;
 }
 
 function validInput(value: unknown): value is VehicleInput {
@@ -42,7 +42,13 @@ function validInput(value: unknown): value is VehicleInput {
   const size = Object.keys(input).length;
   switch (input.type) {
     case "seat":
-      return size === 2 && typeof input.seat === "number" && Number.isInteger(input.seat) && input.seat >= 0;
+      return (
+        size === 2 &&
+        typeof input.seat === "number" &&
+        Number.isInteger(input.seat) &&
+        !Object.is(input.seat, -0) &&
+        input.seat >= 0
+      );
     case "exit":
       return size === 1;
     case "drive":
@@ -69,6 +75,7 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
     throw new RangeError("Expected 1 to 32 whole seats");
   bounded("acceleration", config.acceleration, 100);
   bounded("drag", config.drag, 10);
+  if (config.drag < 0.1) throw new RangeError("Expected drag of at least 0.1 for safe coasting");
   switch (config.kind) {
     case "car":
       bounded("suspension", config.suspension, 400);
@@ -125,7 +132,8 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
     } else {
       const spring = config.kind === "car" ? config.suspension : config.buoyancy;
       const depth = (config.kind === "car" ? 1 : 0) - gap;
-      if (depth > 0) support = Math.max(0, spring * depth - 1.4 * Math.sqrt(spring) * state.verticalSpeed);
+      if (spring > 0 && depth > 0)
+        support = Math.max(0, spring * depth - 1.4 * Math.sqrt(spring) * state.verticalSpeed);
     }
     state.verticalSpeed += (support - gravity) * dt;
     state.verticalSpeed = Math.max(-50, Math.min(50, state.verticalSpeed));
@@ -170,7 +178,7 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
         for (const side of [-2, 2]) {
           const x = state.x - side * Math.sin(state.heading);
           const z = state.z + side * Math.cos(state.heading);
-          const y = world.exitHeight(x, z, slot);
+          const y = world.exitHeight(x, z, slot, { x: state.x, y: state.y, z: state.z });
           if (y === null || !Number.isFinite(y) || Math.abs(state.y - y) > 1) continue;
           const position = { x, y, z };
           const footprint = { x, z, width: 2 * radius, depth: 2 * radius, top: y };

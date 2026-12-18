@@ -35,7 +35,11 @@ test("disconnect drops queued commands and frees the seat without automatic prom
   const switched = host.step(moving, [null, here], [drive, seat(0)]);
   assert.deepEqual(switched.seats, [1, null, null]);
   assert.equal(switched.speed, coast.speed);
-  assert.ok(host.step(switched, players, [drive, drive]).speed > coast.speed);
+  assert.equal(
+    host.step(switched, players, [drive, null]).speed,
+    host.step(switched, players, [null, null]).speed,
+  );
+  assert.ok(host.step(switched, players, [null, drive]).speed > coast.speed);
   assert.deepEqual(host.step(full, [here, null], [null, seat(2)]).seats, [0, null, null]);
 });
 
@@ -63,6 +67,8 @@ test("reject malformed controls, spoofed authority, invalid tuning and mismatche
     null,
     [],
     seat(-1),
+    seat(-0),
+    { ...drive, steer: -0 },
     seat(0.5),
     seat(3),
     { ...exit, position: here },
@@ -123,3 +129,34 @@ for (const config of courses)
     if (config.kind === "boat") assert.ok(Math.min(...heights) < -0.5 && Math.max(...heights) > -0.1);
     if (config.kind === "aircraft") assert.ok(state.y > 10);
   });
+
+test("an abandoned car coasts to a safe passenger exit before slot reuse", () => {
+  for (const drag of [0, Number.MIN_VALUE, 0.09])
+    assert.throws(() => createVehicle({ ...car, drag }, flat), /drag/);
+  const slow = createVehicle({ ...car, drag: 0.1 }, flat);
+  let state = slow.step({ ...full, speed: 1 }, [null, here], [drive, exit]);
+  assert.deepEqual(state.seats, [null, 1, null]);
+  const stranger = { ...here, x: 100 };
+  for (let i = 0; i < 480 && !state.exits.length; i++)
+    state = slow.step(state, [stranger, here], [drive, exit]);
+  assert.equal(state.exits[0]?.slot, 1);
+  assert.deepEqual(state.seats, [null, null, null]);
+});
+
+test("a host can veto one approach to the same exit point", () => {
+  const vehicle = createVehicle(car, {
+    ...flat,
+    exitHeight: (_, z, _slot, origin) => (z === 0 && origin.z < 0 ? 0 : null),
+  });
+  assert.equal(vehicle.step({ ...full, z: 2 }, players, [exit, null]).exits.length, 0);
+  assert.equal(vehicle.step({ ...full, z: -2 }, players, [exit, null]).exits[0]?.position.z, 0);
+});
+
+test("a zero spring never multiplies an overflowing depth", () => {
+  const boat = createVehicle(
+    { ...car, kind: "boat", buoyancy: 0 },
+    { ...flat, surface: () => Number.MAX_VALUE },
+  );
+  const next = boat.step({ ...full, y: -Number.MAX_VALUE }, players, [null, null]);
+  assert(Number.isFinite(next.verticalSpeed) && Number.isFinite(next.y));
+});
