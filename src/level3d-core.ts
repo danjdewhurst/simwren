@@ -176,22 +176,11 @@ function library(input: unknown) {
   return { models, counts, assets, encoded };
 }
 
-function scene(data: Record<string, unknown>, { models, counts }: ReturnType<typeof library>) {
-  const name = data.name;
-  if (typeof name !== "string" || !name.trim() || name.length > 64)
-    throw new TypeError("Expected a level name of 1–64 characters");
-  const heights = Array.from(list(data.heights, "heights", 17, 17), (row, z) =>
-    Array.from(list(row, `heights[${z}]`, 21, 21), (n, x) => {
-      const path = `heights[${z}][${x}]`;
-      const y = bounded(n, path, 0, 3);
-      if (!Number.isInteger(4 * y)) throw new RangeError(`Use 0.25 m steps at ${path}`);
-      return y;
-    }),
-  );
+function geometry(input: unknown, { models, counts }: ReturnType<typeof library>, heights: number[][]) {
   const placements: World["placements"][number][] = [];
   let placedTriangles = 0,
     placedVertices = 0;
-  const objects = Array.from(list(data.objects, "objects", 0, 128), (v, i) => {
+  const objects = Array.from(list(input, "objects", 0, 128), (v, i) => {
     const path = `objects[${i}]`;
     const { x, z } = cell(v, path);
     const id = record(v, path).asset;
@@ -223,6 +212,22 @@ function scene(data: Record<string, unknown>, { models, counts }: ReturnType<typ
     placements.push({ x, z, width, depth, kind: model.id, top: (heights[z]?.[x] ?? 0) + height });
     return { x, z, asset: model.id, ...settings };
   });
+  return { objects, placements };
+}
+
+function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>) {
+  const name = data.name;
+  if (typeof name !== "string" || !name.trim() || name.length > 64)
+    throw new TypeError("Expected a level name of 1–64 characters");
+  const heights = Array.from(list(data.heights, "heights", 17, 17), (row, z) =>
+    Array.from(list(row, `heights[${z}]`, 21, 21), (n, x) => {
+      const path = `heights[${z}][${x}]`;
+      const y = bounded(n, path, 0, 3);
+      if (!Number.isInteger(4 * y)) throw new RangeError(`Use 0.25 m steps at ${path}`);
+      return y;
+    }),
+  );
+  const { objects, placements } = geometry(data.objects, shared, heights);
   const used = new Set<number>();
   function markers(key: "spawns" | "gems", min: number, max: number) {
     return Array.from(list(data[key], key, min, max), (v, i) => {
@@ -255,6 +260,9 @@ export function projectLibrary(input: unknown) {
   const shared = library(input);
   return {
     assets: shared.assets,
+    template(input: unknown) {
+      return geometry(input, shared, []).objects;
+    },
     parse(data: Record<string, unknown>) {
       return scene(data, shared).fields;
     },
