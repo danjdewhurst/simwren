@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { chromium, type Page } from "playwright-core";
-import type { State } from "../examples/wildwood/game.ts";
+import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
+import { game, type Move, type State } from "../examples/wildwood/game.ts";
 import { createWildwoodHost } from "../examples/wildwood/serve.ts";
 import type { Snapshot } from "../src/game.ts";
 
@@ -30,7 +31,16 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? process.env.CHROME_PATH,
   args: ["--enable-unsafe-swiftshader"],
 });
-const { server, sockets } = createWildwoodHost();
+let trace = createTraceRecorder<State, Move>("wildwood", "1", game.initial());
+const { server, sockets } = createWildwoodHost(initial => {
+  trace = createTraceRecorder<State, Move>("wildwood", "1", initial);
+  return {
+    record(inputs, state) {
+      trace.record(inputs, state);
+    },
+    finish() {},
+  };
+});
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -42,7 +52,9 @@ try {
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const errors: string[] = [];
   const updates = new EventEmitter();
+  let sent = 0;
   function monitor(page: Page) {
+    if (page === desktop) page.on("websocket", s => s.on("framesent", () => sent++));
     const frames = new Map<number, Snapshot<State>>();
     page.setDefaultTimeout(45000);
     page.on("pageerror", error => errors.push(error.message));
@@ -52,6 +64,7 @@ try {
     page.on("websocket", socket =>
       socket.on("framereceived", ({ payload }) => {
         const frame: Snapshot<State> = JSON.parse(String(payload));
+        if (page === desktop && !frame.connected[1]) updates.emit("solo");
         if (frame.connected.every(Boolean) && frame.tick !== undefined) frames.set(frame.tick, frame);
         updates.emit("snapshot");
       }),
@@ -128,7 +141,18 @@ try {
   await desktop.mouse.up();
   const turned = await scene(desktop, before);
   await desktop.mouse.wheel(0, -240);
-  await scene(desktop, turned);
+  const zoomed = await scene(desktop, turned);
+
+  // After Escape, an old pointer must not take control of Follow again.
+  await desktop.locator("#tour").click();
+  await desktop.mouse.move(420, 400);
+  await desktop.mouse.down();
+  await desktop.keyboard.press("Escape");
+  const restored = await scene(desktop);
+  await desktop.mouse.move(690, 400, { steps: 3 });
+  await desktop.mouse.up();
+  const released = await scene(desktop);
+  assert(released.filter((v, i) => v !== restored[i]).length < 150, "Tour retained a canvas drag");
 
   const forward = await scene(phone);
   await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 90, y: 400 }] });
@@ -137,17 +161,22 @@ try {
   await scene(phone, forward);
   // Local views must survive another player's reconnect. A reload starts fresh.
   await desktop.locator("#view").click();
-  await scene(desktop, turned);
+  const fixed = await scene(desktop, zoomed);
   await desktop.getByText("Fixed", { exact: true }).waitFor();
   await phone.locator("#tour").tap();
   await phone.getByText("Skip").waitFor();
-  await phone.reload();
-  await desktop.getByText(/Solo/).waitFor();
+  const leftRoom = once(updates, "solo", { signal: AbortSignal.timeout(45000) });
+  await Promise.all([phone.reload(), leftRoom]);
   first.clear();
   second.clear();
   await shared("rejoin", () => true);
   await phone.getByText("Follow", { exact: true }).waitFor();
   await desktop.getByText("Fixed", { exact: true }).waitFor();
+  async function checkFixed() {
+    const frame = await scene(desktop);
+    assert(frame.filter((v, i) => v !== fixed[i]).length < 150, "Fixed view changed");
+  }
+  await checkFixed();
   // Keep the tour open across slow software frames and partner actions.
   // The host and the phone still use real time.
   await desktop.evaluate(() => {
@@ -155,13 +184,18 @@ try {
     Object.defineProperty(performance, "now", { configurable: true, value: () => now });
   });
   await desktop.locator("#tour").click();
-  await desktop.keyboard.press("w");
+  const prior = sent;
+  await desktop.keyboard.down("w");
   await phone.locator("[data-key=jump]").tap();
   await shared(
     "partner can jump on tour",
     s => s.players[1]?.motion === "jump" && s.players[0]?.motion === "idle",
   );
+  assert.equal(sent, prior);
   await desktop.getByText("Skip").click();
+  await checkFixed();
+  assert.equal(sent, prior);
+  await desktop.keyboard.up("w");
   await desktop.getByText("Fixed", { exact: true }).waitFor();
   await desktop.locator("#view").click();
   await desktop.getByText("Orbit", { exact: true }).waitFor();
@@ -174,6 +208,9 @@ try {
   await desktop.keyboard.down("w");
   await shared("movement after interruption", s => s.players[0]?.motion === "walk");
   await desktop.keyboard.up("w");
+  const recorded = trace.snapshot();
+  const replay = replayTrace(game, JSON.parse(JSON.stringify(recorded)), "1");
+  assert(replay.ok && replay.ticks === recorded.steps.length);
   await phone.close();
   await desktop.getByText(/Solo/).waitFor();
   await scene(desktop);

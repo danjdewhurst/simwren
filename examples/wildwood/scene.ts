@@ -149,6 +149,20 @@ export function forest(scene: T.Scene) {
   return obstacles;
 }
 
+export const orbitRig = {
+  mode: "orbit",
+  center: { x: 0, y: 1, z: -10 },
+  radius: 37,
+  pitch: 1,
+  yaw: 0,
+  radiansPerSecond: 0.18,
+  fov: 64,
+} as const;
+
+export function orbitZoom(aspect: number) {
+  return Math.min(1, aspect / 1.05);
+}
+
 export async function createScene(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
@@ -206,7 +220,7 @@ export async function createScene(canvas: HTMLCanvasElement) {
     }),
   );
   let last = performance.now();
-  function draw(state: State, slot: number, connected: boolean[]) {
+  function draw(state: State, slot: number, connected: boolean[], orbit: boolean) {
     const now = performance.now(),
       elapsed = (now - last) / 1000,
       dt = Math.min(0.1, elapsed);
@@ -226,9 +240,14 @@ export async function createScene(canvas: HTMLCanvasElement) {
     });
     const player = state.players[slot];
     if (player) director.update(player, obstacles, elapsed);
+    // Keep the full trail in the horizontal field of view on portrait displays.
+    const zoom = orbit && !director.playing ? orbitZoom(camera.aspect) : 1;
+    if (camera.zoom !== zoom) {
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+    }
     fog.density = camera.position.y > 15 ? 0.012 : 0.037;
     renderer.render(scene, camera);
-    return camera.rotation.y;
   }
-  return { director, draw };
+  return { director, draw, yaw: () => camera.rotation.y };
 }

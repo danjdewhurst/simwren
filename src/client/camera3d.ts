@@ -98,7 +98,8 @@ export function createCameraDirector(camera: T.PerspectiveCamera, THREE: typeof 
     if (keys.length < 2 || keys[0]?.seconds !== 0)
       throw new RangeError("Start with a camera key at zero and add at least one later key");
     let previous = -1;
-    const shots = keys.map(key => {
+    const shots = Array.from(keys, key => {
+      if (!key) throw new RangeError("Supply every camera key");
       finite(key.seconds);
       if (key.seconds <= previous)
         throw new RangeError("Place camera keys in strictly increasing time order");
@@ -110,7 +111,7 @@ export function createCameraDirector(camera: T.PerspectiveCamera, THREE: typeof 
     restore ??= { position: camera.position.clone(), quaternion: camera.quaternion.clone(), fov: camera.fov };
     advance = dt => {
       time += dt;
-      while (time >= (shots[index]?.seconds ?? Infinity)) index++;
+      while (index < shots.length && time >= (shots[index]?.seconds ?? Infinity)) index++;
       const a = shots[index - 1],
         b = shots[index];
       if (!a || !b) return stop();

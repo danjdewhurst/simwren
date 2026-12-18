@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as T from "three";
 import { createCameraDirector, type CameraKey } from "../src/client/camera3d.ts";
-import { game, type State, type Move } from "../examples/wildwood/game.ts";
+import { orbitRig, orbitZoom } from "../examples/wildwood/scene.ts";
+import { game, gems, type State, type Move } from "../examples/wildwood/game.ts";
 import { createTraceRecorder } from "../src/testing/trace.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 
@@ -23,7 +24,8 @@ function rig() {
 
 test("ease, hold, cut and linear interpolation restore the fixed shot on completion", () => {
   const { camera, director, tick } = rig();
-  director.select({ mode: "fixed", pose: end });
+  director.select({ mode: "fixed", pose: { ...start, position: { ...origin, x: 12 }, yaw: 0.7 } });
+  const saved = camera.clone();
   const projection = camera.projectionMatrix.clone();
   director.play(keys);
   tick(1);
@@ -39,7 +41,9 @@ test("ease, hold, cut and linear interpolation restore the fixed shot on complet
   assert.equal(camera.position.x, 16);
   tick(2);
   assert(!director.playing);
-  assert.equal(camera.position.x, 32);
+  assert(camera.position.equals(saved.position));
+  assert(camera.quaternion.equals(saved.quaternion));
+  assert.equal(camera.fov, saved.fov);
   assert(projection.equals(camera.projectionMatrix));
 });
 
@@ -90,6 +94,9 @@ test("invalid replacements preserve an active timeline", () => {
   ]) {
     assert.throws(() => director.play(bad), RangeError);
   }
+  const sparse = [start];
+  sparse.length = 2;
+  assert.throws(() => director.play(sparse), RangeError);
   assert.throws(() => tick(-1), RangeError);
   assert(director.playing);
 });
@@ -115,4 +122,31 @@ test("two local views and a fresh director mid-tour leave Wildwood replay unchan
     assert(!a.camera.position.equals(b.camera.position));
   }
   assert.equal(replayTrace(game, trace.snapshot(), "1").ok, true);
+});
+
+test("overflow of accumulated finite deltas ends playback", () => {
+  const { director, tick } = rig();
+  director.play([start, { ...end, seconds: 1.5e308 }]);
+  tick(1e308);
+  assert(director.playing);
+  tick(1e308);
+  assert(!director.playing);
+});
+
+test("portrait Orbit keeps the players and gems in frame through a full turn", () => {
+  const { camera, director, tick } = rig();
+  director.select(orbitRig);
+  for (const aspect of [390 / 844, 1100 / 800]) {
+    camera.aspect = aspect;
+    camera.zoom = orbitZoom(aspect);
+    camera.updateProjectionMatrix();
+    for (let i = 0; i < 32; i++) {
+      tick(Math.PI / 16 / orbitRig.radiansPerSecond);
+      camera.updateMatrixWorld();
+      for (const p of [...game.initial().players, ...gems]) {
+        const point = new T.Vector3(p.x, p.y, p.z).project(camera);
+        assert(Math.abs(point.x) < 1 && Math.abs(point.y) < 1 && Math.abs(point.z) < 1);
+      }
+    }
+  }
 });
