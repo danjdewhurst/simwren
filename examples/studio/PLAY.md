@@ -6,6 +6,10 @@ Move with WASD, arrow keys or touch. Open a second tab for cooperative play. In 
 
 Keep LICENSE (Simwren), three-LICENSE (Three.js) and node_modules/ws/LICENSE (ws) with the game. The creator must supply any additional model licences before distribution. The level, embedded models, rules and possible rewards are public. Use Tab and Enter or tap a panel button. Select Panels to hide or show the controls. Only you receive your current page and inventory item. They reset on departure, level changes, retry or restart.
 
+## Development profiler
+
+Run `SIMWREN_PROFILE=1 node start.mjs` for the local frame timeline. Choose **Peak frame** or click a column to pause capture. Filter by subsystem or choose **Export JSON** for up to 240 intervals of numeric counters. Unavailable counters use null. Restart without the variable to disable it.
+
 ## Private rooms with local Docker
 
 Use a trusted export and a local Linux Docker engine with BuildKit. From this empty directory after extraction, build the image. Docker needs the pinned Node 24 base image. No npm install runs inside the image.

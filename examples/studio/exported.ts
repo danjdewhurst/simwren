@@ -23,7 +23,7 @@ function playable(): Project {
   const { assets, version: _, ...scene } = level;
   return { projectVersion: 1, start: "level-1", assets, levels: [{ ...scene, id: "level-1" }] };
 }
-const game = hostedPlayerGame(playable());
+const game = (profile = false) => hostedPlayerGame(playable(), profile);
 const files: Parameters<typeof createHost>[1] = {
   "/level.json": ["application/json", Buffer.from(JSON.stringify(level))],
 };
@@ -32,4 +32,4 @@ for (const [route, path] of Object.entries(browserFiles)) {
   files[route] = [mime, path];
 }
 
-export { game, files, linked };
+export { files, game, linked };

@@ -1,3 +1,4 @@
+import { timeline } from "./timeline.ts";
 import { editQuest } from "./quest-editor.ts";
 import { generateLayout } from "../../src/layout.ts";
 import { defaultTree, showTree } from "./behaviour-panel.ts";
@@ -1114,6 +1115,7 @@ async function start() {
   function play(network: boolean) {
     if (stop) return;
     cancelRoutes();
+    const profile = timeline(viewport, network);
     const drawUI = playerUI(el("playerUI"), choose);
     let map = level;
     let project = { ...workspace.project, start: workspace.active };
@@ -1137,6 +1139,7 @@ async function start() {
     notice("WASD or arrows to move · Esc to exit");
     let close = () => {};
     const exit = () => {
+      profile?.close();
       el("inspector").hidden = true;
       el("playerUI").replaceChildren();
       choose();
@@ -1193,7 +1196,8 @@ async function start() {
       let ready = false;
       const sendInput = networkInput(command);
       const room = connect<State, Command>(
-        ({ state, slot, ack }) => {
+        ({ state, slot, ack, tick }) => {
+          profile?.snapshot(tick, state);
           if (stop !== exit) return;
           // Fetch after the first snapshot so a restarted host supplies its current map.
           if (!ready) {
@@ -1226,10 +1230,11 @@ async function start() {
             fail(new Error(reason === "full" ? "Room full" : "Host disconnected"));
           }
         },
+        profile?.traffic,
       );
       close = room.close;
     } else {
-      const game = playerGame(project, true, i => live?.fired(i));
+      const game = playerGame(project, true, i => live?.fired(i), profile?.physics);
       let state = game.initial();
       const draw = () => {
         live?.draw(state.world);
@@ -1238,7 +1243,9 @@ async function start() {
       draw();
       const timer = setInterval(() => {
         const input = command();
-        state = game.step(state, [input, null]);
+        state = profile
+          ? profile.step(() => game.step(state, [input, null]))
+          : game.step(state, [input, null]);
         const checkpoint = state.world.checkpoint;
         if (checkpoint && (current !== checkpoint.level || typeof input === "string"))
           showMap(checkpoint.level);

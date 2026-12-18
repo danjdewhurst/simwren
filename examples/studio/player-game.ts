@@ -1,3 +1,4 @@
+import { tickTimer, type Timing } from "./profile.ts";
 import type { PrivateGame } from "../../src/game.ts";
 import type { Project } from "../../src/project3d.ts";
 import { projectGame, type Command, type State } from "./game.ts";
@@ -20,11 +21,12 @@ export function playerGame(
   project: Project,
   solo = false,
   fired?: (index: number) => void,
+  physicsBoundary?: (active: boolean) => void,
 ): PrivateGame<Session, PlayerCommand, PlayerState> & {
   acceptsJournal: (value: unknown) => value is Progress[];
   resetSeat: (state: Session, slot: number) => Session;
 } {
-  const game = projectGame(project, solo, fired);
+  const game = projectGame(project, solo, fired, physicsBoundary);
   const panels = new Map(project.levels.map(l => [l.id, structuredClone(l.panels)]));
   const quests = new Map(project.levels.filter(l => l.quest).map(l => [l.id, structuredClone(l.quest)]));
   const start = project.start;
@@ -203,8 +205,24 @@ export function playerGame(
 
 // Assign a new match number outside the deterministic rules on each host reset.
 // A socket cannot outlive its host, so this counter only needs host-local scope.
-export function hostedPlayerGame(project: Project) {
-  const game = playerGame(project);
+export function hostedPlayerGame(project: Project, profile = false) {
+  const timer = profile ? tickTimer() : undefined;
+  const game = playerGame(project, false, undefined, timer?.physics);
   let match = 0;
+  if (timer) {
+    const { step, view } = game;
+    const times = new WeakMap<Session, Timing>();
+    game.step = (state, inputs) => {
+      const { result, timing } = timer.measure(() => step.call(game, state, inputs));
+      times.set(result, timing);
+      return result;
+    };
+    return {
+      ...game,
+      initial: () => ({ ...game.initial(), match: ++match }),
+      view: (state: Session, slot: number) => ({ ...view.call(game, state, slot), timing: times.get(state) }),
+    };
+  }
+
   return { ...game, initial: () => ({ ...game.initial(), match: ++match }) };
 }
