@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import { acceptsCommand } from "../../src/game.ts";
 import type { Character, RpgInput } from "../../src/rpg.ts";
 import { encodeSave, decodeSave } from "../../src/server/saves.ts";
@@ -31,4 +32,6 @@ export function runCamp() {
   });
 }
 
-if (import.meta.main) console.log(JSON.stringify(runCamp()));
+const main = process.argv[1];
+if (import.meta.main ?? (main && existsSync(main) && import.meta.filename === realpathSync(main)))
+  console.log(JSON.stringify(runCamp()));

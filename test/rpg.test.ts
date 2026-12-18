@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { game, rpg, saves } from "../examples/rpg/game.ts";
@@ -85,6 +86,11 @@ test("compile checks cycles, references and integer bounds", () => {
     abilities: {},
   };
   assert.throws(() => createRpg(rules), /cyclic/);
+  assert.throws(() => createRpg({ ...rules, thresholds: JSON.parse('""') }), /thresholds/);
+  assert.throws(
+    () => createRpg({ ...rules, skills: { a: { cost: 1, modifiers: JSON.parse("[]") } } }),
+    /skill/,
+  );
   assert.throws(() => createRpg({ ...rules, skills: { a: { cost: 1, requires: ["b"] } } }), /prerequisite/);
   assert.throws(() => createRpg({ ...rules, thresholds: [1, 1] }), /thresholds/);
   assert.throws(
@@ -116,4 +122,44 @@ test("two restored traces share a level-up and diverge on the skill choice", () 
     required(changed.steps[1]).expectedState.energy = 0;
     assert.equal(replayTrace(game, changed, "camp-1").ok, false);
   }
+});
+
+test("save validation checks paid uses, unlock order and cooldown ages", () => {
+  const built = {
+    ...rpg.initial(),
+    rewards: ["arrival", "trial", "peak"],
+    skills: ["shield"],
+    energy: 1,
+    paidUses: { train: 1, parry: 1 },
+  };
+  assert(rpg.acceptsProgress({ ...built, cooldowns: { train: 1, parry: 1 } }));
+  for (const patch of [
+    { skills: ["shield", "shield"] },
+    { skills: ["counter", "shield"] },
+    { cooldowns: { train: 1, parry: 2 } },
+    { paidUses: { train: 1 } },
+    { paidUses: { train: 1, parry: 1, unknown: 1 } },
+    { energy: 5 },
+  ])
+    assert(!rpg.acceptsProgress({ ...built, ...patch }));
+  assert(!rpg.acceptsProgress({ ...rpg.initial(), energy: 5 }));
+});
+
+test("a large save validates each reward and unlock without replaying every prefix", () => {
+  const ids = Array.from({ length: 10000 }, (_, i) => String(i));
+  const rules = createRpg({
+    revision: "large",
+    attributes: {},
+    energy: 0,
+    thresholds: ids.map((_, i) => i + 1),
+    rewards: Object.fromEntries(ids.map(id => [id, 1])),
+    skills: Object.fromEntries(ids.map(id => [id, { cost: 1 }])),
+    abilities: {},
+  });
+  assert(rules.acceptsProgress({ ...rules.initial(), rewards: ids, skills: ids }));
+});
+
+test("direct execution prints both restored branches", () => {
+  const result = JSON.parse(execFileSync(process.execPath, ["examples/rpg/run.ts"], { encoding: "utf8" }));
+  assert.deepEqual(result, runCamp());
 });

@@ -23,12 +23,17 @@ export interface Character {
   skills: string[];
   energy: number;
   cooldowns: Record<string, number>;
+  paidUses: Record<string, number>;
 }
 
 export type RpgInput = { kind: "unlock" | "use"; id: string };
 
 function record(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null)
+  );
 }
 
 function amount(value: unknown, min = 0): value is number {
@@ -50,6 +55,7 @@ export function createRpg(rules: RpgRules) {
   const { revision, attributes, energy, thresholds, rewards, skills, abilities } = structuredClone(rules);
   check(typeof revision === "string" && !!revision.trim(), "revision");
   check(amount(energy), "energy");
+  check(Array.isArray(thresholds), "thresholds");
   let previous = 0;
   for (const xp of thresholds) {
     check(amount(xp, previous + 1), "thresholds");
@@ -72,7 +78,13 @@ export function createRpg(rules: RpgRules) {
     check(!visiting.has(id), `cyclic prerequisite ${id}`);
     visiting.add(id);
     const skill = lookup(skills, id);
-    check(amount(skill.cost, 1) && Array.isArray(skill.requires ?? []), `skill ${id}`);
+    check(
+      record(skill) &&
+        amount(skill.cost, 1) &&
+        (skill.requires === undefined || Array.isArray(skill.requires)) &&
+        (skill.modifiers === undefined || record(skill.modifiers)),
+      `skill ${id}`,
+    );
     for (const prerequisite of skill.requires ?? []) visit(prerequisite);
     visiting.delete(id);
     complete.add(id);
@@ -96,7 +108,8 @@ export function createRpg(rules: RpgRules) {
   }
   for (const [id, a] of Object.entries(abilities)) {
     check(
-      amount(a.cost) &&
+      record(a) &&
+        amount(a.cost) &&
         amount(a.cooldown) &&
         (a.skill === undefined || (typeof a.skill === "string" && Object.hasOwn(skills, a.skill))),
       `ability ${id}`,
@@ -104,7 +117,7 @@ export function createRpg(rules: RpgRules) {
   }
 
   function initial(): Character {
-    return { revision, rewards: [], skills: [], energy, cooldowns: {} };
+    return { revision, rewards: [], skills: [], energy, cooldowns: {}, paidUses: {} };
   }
 
   function stats(c: Character) {
@@ -164,6 +177,10 @@ export function createRpg(rules: RpgRules) {
     if (input?.kind === "use") {
       const a = lookup(abilities, input.id);
       next.energy -= a.cost;
+      if (a.cost) {
+        const count = Object.hasOwn(c.paidUses, input.id) ? lookup(c.paidUses, input.id) : 0;
+        next.paidUses = { ...c.paidUses, [input.id]: count + 1 };
+      }
       if (a.cooldown) next.cooldowns = { ...cooldowns, [input.id]: a.cooldown };
     }
     return next;
@@ -172,34 +189,50 @@ export function createRpg(rules: RpgRules) {
   function acceptsProgress(value: unknown): value is Character {
     if (
       !record(value) ||
-      Object.keys(value).length !== 5 ||
+      Object.keys(value).length !== 6 ||
       value.revision !== revision ||
       !amount(value.energy) ||
       value.energy > energy ||
       !record(value.cooldowns) ||
+      !record(value.paidUses) ||
       !Array.isArray(value.rewards) ||
       !Array.isArray(value.skills)
     )
       return false;
-    let c = initial();
+    // Validate each history once. Replaying grant and step would copy every prefix.
+    const claimed = new Set<string>();
+    let xp = 0;
     for (const id of value.rewards) {
-      const next = grant(c, id);
-      if (!next) return false;
-      c = next;
+      if (typeof id !== "string" || claimed.has(id) || !Object.hasOwn(rewards, id)) return false;
+      claimed.add(id);
+      xp += lookup(rewards, id);
     }
+    let points = thresholds.filter(n => xp >= n).length;
+    const unlocked = new Set<string>();
     for (const id of value.skills) {
-      if (!legal(c, { kind: "unlock", id })) return false;
-      c.skills.push(id);
+      if (typeof id !== "string" || unlocked.has(id) || !Object.hasOwn(skills, id)) return false;
+      const skill = lookup(skills, id);
+      if (skill.cost > points || (skill.requires ?? []).some(key => !unlocked.has(key))) return false;
+      points -= skill.cost;
+      unlocked.add(id);
     }
-    let spent = energy - value.energy;
+    const paid = value.paidUses;
+    let remaining = energy;
+    for (const [id, count] of Object.entries(paid)) {
+      if (!amount(count, 1) || !Object.hasOwn(abilities, id)) return false;
+      const a = lookup(abilities, id);
+      if (!a.cost || (a.skill !== undefined && !unlocked.has(a.skill))) return false;
+      remaining -= a.cost * count;
+      if (remaining < 0) return false;
+    }
+    if (remaining !== value.energy) return false;
     const ages = new Set<number>();
     return Object.entries(value.cooldowns).every(([id, n]) => {
       if (!Object.hasOwn(abilities, id)) return false;
       const a = lookup(abilities, id);
       if (!amount(n, 1) || n > a.cooldown || ages.has(a.cooldown - n)) return false;
       ages.add(a.cooldown - n);
-      spent -= a.cost;
-      return spent >= 0 && (a.skill === undefined || c.skills.includes(a.skill));
+      return (!a.cost || Object.hasOwn(paid, id)) && (a.skill === undefined || unlocked.has(a.skill));
     });
   }
 
