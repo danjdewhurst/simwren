@@ -68,6 +68,7 @@ export type Level = {
   objects: Placement[];
   spawns: Cell[];
   gems: Cell[];
+  npc?: Cell & { behaviour: "idle" | "patrol" | "chase"; waypoints: Cell[] };
   rules?: Rules;
   appearance?: Appearance;
 };
@@ -315,7 +316,18 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
-  for (const [i, { x, z }] of [...gems, ...exits].entries()) {
+  let npc: Level["npc"];
+  if ("npc" in data) {
+    const raw = record(data.npc, "npc");
+    const { behaviour } = raw;
+    if (behaviour !== "idle" && behaviour !== "patrol" && behaviour !== "chase")
+      throw new TypeError("Choose idle, patrol or chase at npc.behaviour");
+    const waypoints = Array.from(list(raw.waypoints, "npc.waypoints", 0, 16), (p, i) =>
+      cell(p, "npc.waypoints[" + i + "]"),
+    );
+    npc = { ...cell(raw, "npc"), behaviour, waypoints };
+  }
+  for (const [i, { x, z }] of [...gems, ...exits, ...(npc ? [npc] : [])].entries()) {
     // At a grid vertex, world3d uses the triangle towards positive X and Z.
     const y = heights[z]?.[x] ?? 0;
     if (
@@ -323,10 +335,17 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
       placements.some(p => overlaps(x, z, p))
     )
       throw new RangeError(
-        i < gems.length ? `Expected walkable terrain at gems[${i}]` : "Choose walkable terrain for the exit",
+        i < gems.length
+          ? `Expected walkable terrain at gems[${i}]`
+          : i < gems.length + exits.length
+            ? "Choose walkable terrain for the exit"
+            : "Choose walkable terrain for the NPC",
       );
   }
-  return { fields: { name, heights, objects, spawns, gems, ...custom, ...look }, world };
+  return {
+    fields: { name, heights, objects, spawns, gems, ...(npc ? { npc } : {}), ...custom, ...look },
+    world,
+  };
 }
 
 /** @internal Validate shared geometry once per project. The project enforces the combined byte limit. */

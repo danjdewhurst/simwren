@@ -442,7 +442,10 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     const active = (channel: number) => next.custom?.channels[channel] ?? powered.has(channel);
     for (const { body, box, channel } of doors) {
       body.active =
-        active(channel) || occupied(box) || dynamics.some(d => solid(d) && intersects(footprint(d), box));
+        active(channel) ||
+        occupied(box) ||
+        (body.active && !!next.npc && overlaps(next.npc.x, next.npc.z, box)) ||
+        dynamics.some(d => solid(d) && intersects(footprint(d), box));
     }
     for (const { body, channel, base, elevation } of lifts) {
       body.active = active(channel);

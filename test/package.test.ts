@@ -206,7 +206,10 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     if (docs.includes(file)) continue;
     if (file === "docker/Dockerfile" || file === "deploy/health.json") continue;
     if (file.startsWith("dist/examples/studio/")) {
-      assert.match(file, /^dist\/examples\/studio\/(mcp|mcp-project|game|transform|simulation)\.js$/);
+      assert.match(
+        file,
+        /^dist\/examples\/studio\/(mcp|mcp-project|game|navigation|transform|simulation)\.js$/,
+      );
     } else if (file.startsWith("dist/deploy/")) {
       assert.match(
         file,

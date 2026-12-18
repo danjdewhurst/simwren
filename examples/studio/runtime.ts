@@ -56,7 +56,7 @@ export function runtime() {
     "src/rules3d",
     "src/world3d",
     "src/gltf",
-    ...["assets", "read", "standalone", "game", "simulation", ...playerFiles].map(
+    ...["assets", "read", "standalone", "game", "simulation", "navigation", ...playerFiles].map(
       n => "examples/studio/" + n,
     ),
   ])

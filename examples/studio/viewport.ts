@@ -2,6 +2,7 @@ import { applyAppearance } from "./appearance.ts";
 import * as T from "three";
 import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
 
+import type { Segment } from "./navigation.ts";
 import type { State } from "./game.ts";
 import { createModel } from "./gltf.ts";
 
@@ -368,7 +369,8 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const colors = [0x276aff, 0xff5436];
   const players = colors.map(explorer);
   const flags = colors.map(flag);
-  scene.add(map, peers, selection, hover, ...players, ...flags);
+  const npc = explorer(0x8e37d6);
+  scene.add(map, npc, peers, selection, hover, ...players, ...flags);
   let surface: ReturnType<typeof terrain>;
   let gems: T.Group[] = [];
   let angle = home,
@@ -400,6 +402,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     camera.lookAt(10, 0.45, 8);
     camera.updateProjectionMatrix();
     for (const flag of flags) flag.rotation.y = angle;
+    npc.rotation.y = angle;
     for (const player of players) player.rotation.y = angle;
     render();
   }
@@ -413,6 +416,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
     hover.visible = false;
     place(selection, editing ? selected : undefined);
     peers.visible = editing;
+    if (state?.npc) {
+      npc.visible = true;
+      npc.position.set(state.npc.x, state.npc.y, state.npc.z);
+    } else place(npc, level.npc);
     level.objects.forEach((object, i) => {
       instances[i]?.update(state?.objects[i], level.heights[object.z]?.[object.x] ?? 0);
     });
@@ -457,7 +464,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     particles?.dispose();
     particles = undefined;
   }
-  function show(next: Level, cell?: Cell, exits: Cell[] = []) {
+  function show(next: Level, cell?: Cell, exits: Cell[] = [], segments: Segment[] = []) {
     level = next;
     selected = cell;
     stopEffects();
@@ -478,6 +485,27 @@ export function createViewport(canvas: HTMLCanvasElement) {
     peers.clear();
     warnings.clear();
     peers.add(warnings);
+    for (const { from, to, path } of segments) {
+      const color = path.length ? 0x00706b : 0xe12246;
+      const stop = marker(color);
+      place(stop, to);
+      peers.add(stop);
+      const points = path.length ? path : [from, to];
+      const position = ({ x, z }: Cell) => new T.Vector3(x, (level.heights[z]?.[x] ?? 0) + 0.08, z);
+      for (let i = 1; i < points.length; i++) {
+        const a = points[i - 1],
+          b = points[i];
+        if (!a || !b) continue;
+        const start = position(a),
+          end = position(b);
+        const bar = new T.Mesh(box, new T.MeshBasicMaterial({ color, depthTest: false, transparent: true }));
+        bar.scale.set(0.13, 0.07, start.distanceTo(end) + 0.05);
+        bar.position.lerpVectors(start, end, 0.5);
+        bar.lookAt(end);
+        bar.renderOrder = path.length ? 1 : 2;
+        peers.add(bar);
+      }
+    }
     map.traverse(dispose);
     map.clear();
     surface = terrain(level);

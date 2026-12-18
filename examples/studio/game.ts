@@ -1,3 +1,4 @@
+import { navigation } from "./navigation.ts";
 import type { Project } from "../../src/project3d.ts";
 import type { Game } from "../../src/game.ts";
 import { compileLevel, type Level, type Rules } from "../../src/level3d.ts";
@@ -9,6 +10,7 @@ export type Move = { x: number; z: number };
 export type State = {
   checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
   debris?: (Point & { age: number })[];
+  npc?: Point & { waypoint: number };
   players: Point[];
   joined: boolean[];
   objects: ObjectState[];
@@ -74,6 +76,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         p => p.x === handler.on.x && p.z === handler.on.z && p.role === handler.on.role,
       ),
     })) ?? [];
+  const navigator = level.npc && navigation(world, level.objects, level.npc);
   const physics = simulation(world, level.objects, solo);
   const gems = level.gems.map(({ x, z }) => ({ x, z }));
   return {
@@ -81,6 +84,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
     tickMs: physics.tickMs,
     initial() {
       return {
+        ...(navigator ? { npc: navigator.initial() } : {}),
         players: enterWorld(world),
         joined: world.spawns.map(() => false),
         objects: physics.initial(),
@@ -114,6 +118,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         ...(state.debris
           ? { debris: state.debris.filter(p => p.age < 14).map(p => ({ ...p, age: p.age + 1 })) }
           : {}),
+        ...(state.npc ? { npc: { ...state.npc } } : {}),
         players: state.players.map(p => ({ ...p })),
         objects: state.objects.map(p => ({ ...p })),
         joined: [...state.joined],
@@ -128,6 +133,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         inputs,
         powered => !state.checkpoint?.unlocked && applyRules(handlers, state, next, powered, fired),
       );
+      navigator?.advance(next);
       next.collected = gems.map(
         (gem, i) =>
           state.collected[i] ||
