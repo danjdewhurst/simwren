@@ -100,6 +100,11 @@ test("custom profile declarations are required and kept separate from model data
   for (const points of [
     [
       [0, 1],
+      [1e-50, 0],
+      [1, 0],
+    ],
+    [
+      [0, 1],
       [0, 0],
       [1, 0],
     ],

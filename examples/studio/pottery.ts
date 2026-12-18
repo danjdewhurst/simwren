@@ -91,9 +91,15 @@ export async function requestDesign(provider: AssetProvider, glaze: string, sign
   if (
     Math.max(...radii) < 0.01 ||
     Math.max(...heights) - Math.min(...heights) < 0.01 ||
-    profile.some(
-      (p, i) => i > 0 && (p.equals(profile[i - 1] as T.Vector2) || (p.x === 0 && profile[i - 1]?.x === 0)),
-    )
+    profile.some((p, i) => {
+      // GLB vertex positions use float32. Reject edges that collapse at that precision.
+      const previous = profile[i - 1];
+      return (
+        previous &&
+        Math.fround(p.x) === Math.fround(previous.x) &&
+        (Math.fround(p.x) === 0 || Math.fround(p.y) === Math.fround(previous.y))
+      );
+    })
   )
     throw new Error("Invalid pottery dimensions.");
   return { glaze, profile };
