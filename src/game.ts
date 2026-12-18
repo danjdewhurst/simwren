@@ -35,6 +35,8 @@ export interface Snapshot<View> {
   tick?: number;
   /** Sequence of this connection's latest command that the room handled: applied, replaced or rejected. 0 before the first. */
   ack?: number;
+  /** Present only on single-room hosts with chat. Changes on each join or leave. */
+  chatRevision?: number;
 }
 
 /** Choose by presence of the projection. Even null is a valid private view. */

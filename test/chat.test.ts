@@ -1,3 +1,4 @@
+import { createChat } from "../src/server/chat.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -8,6 +9,12 @@ import { attachRoom } from "../src/server.ts";
 
 test("only admitted chat recipients receive room, team and nearby content", { timeout: 8000 }, async t => {
   const server = createServer();
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  let markRecorded!: () => void;
+  const recorded = new Promise<void>(resolve => {
+    markRecorded = resolve;
+  });
   const trace: unknown[] = [];
   let silenced = false;
   const sockets = attachRoom(
@@ -16,6 +23,7 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
     () => ({
       record(inputs) {
         trace.push(inputs);
+        markRecorded();
       },
       finish() {},
     }),
@@ -41,18 +49,28 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
   async function client() {
     const socket = new WebSocket(url);
     const packets: unknown[] = [];
+    let revision = 0;
     socket.on("message", (data, binary) => {
       if (binary) packets.push(JSON.parse(data.toString()));
+      else revision = JSON.parse(data.toString()).chatRevision;
     });
     await once(socket, "message");
     async function flush() {
       socket.ping();
       await once(socket, "pong");
     }
-    const send = (packet: object) => socket.send(Buffer.from(JSON.stringify(packet)));
+    const send = (packet: object) => socket.send(Buffer.from(JSON.stringify({ revision, ...packet })));
     send({ action: "join" });
     await flush();
-    return { socket, send, flush, packets };
+    return {
+      socket,
+      send,
+      flush,
+      packets,
+      get revision() {
+        return revision;
+      },
+    };
   }
   const a = await client(),
     b = await client(),
@@ -93,9 +111,16 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
   await c.flush();
   assert.deepEqual(c.packets, []);
   silenced = false;
+  const old = b.revision;
   a.socket.close();
   await once(a.socket, "close");
   const replacement = await client();
+  assert.notEqual(replacement.revision, old);
+  for (const packet of frames("room")) b.send({ ...packet, revision: old });
+  await b.flush();
+  await replacement.flush();
+  assert.deepEqual(replacement.packets, []);
+  now += 1000;
   replacement.send({ action: "voice", channel: "room", voice: "bad" });
   replacement.send({ action: "voice", channel: "unknown", voice });
   replacement.send(frames("room")[1] as object);
@@ -103,6 +128,41 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
   await Promise.all([b.flush(), c.flush()]);
   assert.deepEqual(b.packets, frames("room").slice(1));
   assert.deepEqual(c.packets, b.packets);
+  await recorded;
   assert(trace.length);
   for (const inputs of trace) assert.deepEqual(inputs, [null, null, null]);
+});
+
+test("voice limits reset after one second and membership is checked for each packet", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const packets: Buffer[] = [];
+  const receiver = {
+    readyState: WebSocket.OPEN,
+    bufferedAmount: 0,
+    send: (b: Buffer) => packets.push(b),
+  } as unknown as WebSocket;
+  const chat = createChat<string>(
+    {
+      radius: 1,
+      member: (team, id) => {
+        if (team === "failure") throw new Error("unavailable");
+        if (!team && id === 1) return undefined;
+        return { team: id === 0 ? "blue" : team };
+      },
+    },
+    [null, receiver],
+  );
+  for (const slot of [0, 1]) chat.receive("blue", slot, JSON.stringify({ action: "join", revision: 1 }), 1);
+  const voice = JSON.stringify({
+    action: "voice",
+    voice: Buffer.alloc(640).toString("base64"),
+    channel: "team",
+    revision: 1,
+  });
+  for (let i = 0; i < 61; i++) chat.receive("blue", 0, voice, 1);
+  assert.equal(packets.length, 60);
+  now = 1000;
+  for (const team of ["", "failure", "red", "blue"]) chat.receive(team, 0, voice, 1);
+  assert.equal(packets.length, 61);
 });

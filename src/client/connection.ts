@@ -17,6 +17,7 @@ export function connect<View, Input>(
       // An optional observer cannot change transport behaviour.
     }
   }
+  let revision: number | undefined;
   let first = true;
   let sequence = 0;
   socket.onmessage = async event => {
@@ -27,6 +28,7 @@ export function connect<View, Input>(
       const frame: unknown = JSON.parse(event.data);
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
       // The paired host owns the game-specific view type.
+      revision = frame.chatRevision;
       const notify = first;
       first = false;
       await draw(frame as Snapshot<View>);
@@ -48,10 +50,11 @@ export function connect<View, Input>(
       observe("tx", payload);
       return id;
     },
-    sendChat(packet: object) {
-      if (!chat || socket.readyState !== WebSocket.OPEN) return;
+    sendChat(packet: object, roster: number | undefined) {
+      if (revision === undefined || revision !== roster || !chat || socket.readyState !== WebSocket.OPEN)
+        return;
       if ("action" in packet && packet.action === "voice" && socket.bufferedAmount >= 16384) return;
-      const bytes = new TextEncoder().encode(JSON.stringify(packet));
+      const bytes = new TextEncoder().encode(JSON.stringify({ ...packet, revision }));
       if (bytes.length <= 1024) socket.send(bytes);
     },
     close: () => socket.close(),
@@ -71,6 +74,7 @@ function isSnapshot(frame: unknown): frame is Snapshot<unknown> {
   const counter = (value: unknown) =>
     value === undefined || (typeof value === "number" && Number.isSafeInteger(value) && value >= 0);
   return (
+    counter("chatRevision" in frame ? frame.chatRevision : undefined) &&
     counter("tick" in frame ? frame.tick : undefined) &&
     counter("ack" in frame ? frame.ack : undefined) &&
     typeof slot === "number" &&
