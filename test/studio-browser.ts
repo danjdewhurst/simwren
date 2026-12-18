@@ -240,9 +240,18 @@ try {
     const player = await browser.newPage();
     player.on("pageerror", error => errors.push(error.message));
     await player.addInitScript(() => {
+      let decoded = false;
+      window.createImageBitmap = new Proxy(window.createImageBitmap, {
+        async apply(target, receiver, args) {
+          const bitmap = await Reflect.apply(target, receiver, args);
+          decoded = true;
+          return bitmap;
+        },
+      });
       window.addEventListener(
         "simwren:draw",
         () => {
+          document.body.dataset.decoded = String(decoded);
           document.body.dataset.firstScore = document.querySelector("#score")?.textContent ?? "";
         },
         { once: true },
@@ -261,6 +270,7 @@ try {
     await player.goto(url);
     await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
     assert.match((await player.locator("body").getAttribute("data-first-score")) ?? "", /Custom rules/);
+    assert.equal(await player.locator("body").getAttribute("data-decoded"), "true");
     await player.keyboard.down("ArrowRight");
     await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
     await player.close();

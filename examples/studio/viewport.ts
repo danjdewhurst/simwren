@@ -490,6 +490,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   frame();
   return {
     show,
+    ready: () => Promise.all(models.map(model => model.ready)),
     pick,
     highlight(cell?: Cell) {
       if (cell && hover.visible && hover.position.x === cell.x && hover.position.z === cell.z) return;

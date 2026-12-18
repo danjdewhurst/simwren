@@ -68,7 +68,7 @@ export function createModel(asset: Asset) {
   let disposed = false;
   const skins: T.SkinnedMesh[] = [];
   let mixer: T.AnimationMixer | undefined;
-  shared.ready
+  const ready = shared.ready
     .then(({ model, size, base }) => {
       if (disposed) return;
       const scene = clone(model.scene);
@@ -99,6 +99,7 @@ export function createModel(asset: Asset) {
     });
   return {
     group,
+    ready,
     update(seconds: number) {
       if (!mixer) return;
       mixer.update(seconds);
