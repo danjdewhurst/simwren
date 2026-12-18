@@ -1,3 +1,4 @@
+import { decide, initialDecision, occludes } from "./behaviour.ts";
 import type { Cell, Level, Placement } from "../../src/level3d.ts";
 import { heightAt, overlaps, radius, travel, type World } from "../../src/world3d.ts";
 import type { State } from "./game.ts";
@@ -23,11 +24,15 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
   };
   const movable = specs.filter(p => p.role === "door" || p.role === "dynamic");
   const point = ({ x, z }: Cell) => ({ x, z, y: heightAt(world, x, z) });
-  const initial = () => ({ ...point(npc), waypoint: 0 });
+  const initial = () => ({
+    ...point(npc),
+    waypoint: 0,
+    ...(npc.behaviour === "tree" && npc.tree ? { decision: initialDecision(npc.tree) } : {}),
+  });
   // Cache only immutable terrain edges. Never reuse a door or body position across snapshots.
   const edges = new Map<number, boolean>();
-  function search(state?: State) {
-    const obstacles = movable.flatMap(({ box, role, i, joint }) => {
+  function movingBoxes(state?: State) {
+    return movable.flatMap(({ box, role, i, joint }) => {
       const body = state?.objects[i];
       if (role === "door" ? body?.active : body?.broken && !joint) return [];
       const yaw = body?.yaw ?? 0,
@@ -42,6 +47,9 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
         },
       ];
     });
+  }
+  function search(state?: State) {
+    const obstacles = movingBoxes(state);
     function clear(a: Cell, b: Cell) {
       const id = key(a) * 8192 + key(b);
       let allowed = edges.get(id);
@@ -130,26 +138,41 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
       return segment;
     });
   }
-  function advance(state: State) {
+  function destination(player: Cell) {
+    return {
+      x: Math.max(1, Math.min(19, Math.round(player.x))),
+      z: Math.max(1, Math.min(15, Math.round(player.z))),
+    };
+  }
+  function advance(state: State, previous: Cell[] = state.players) {
     const p = state.npc;
     if (!p || npc.behaviour === "idle") return;
     let target: Cell | undefined;
-    if (npc.behaviour === "patrol") {
+    let patrol = npc.behaviour === "patrol";
+    if (npc.behaviour === "tree") {
+      if (!npc.tree) return;
+      const boxes = [...ground.placements, ...movingBoxes(state)];
+      const decision = decide(npc.tree, p, state, previous, q => !boxes.some(box => occludes(p, q, box)));
+      if (decision.action === "wait") return;
+      patrol = decision.action === "patrol";
+      if (!patrol && decision.target !== null) {
+        const contact = decision.memory[decision.target];
+        if (contact) target = destination(contact);
+      }
+    }
+    if (patrol) {
       for (let i = 0; i < stops.length; i++) {
         target = stops[p.waypoint];
         if (!target || !same(p, target)) break;
         p.waypoint = (p.waypoint + 1) % stops.length;
       }
-    } else {
+    } else if (npc.behaviour === "chase") {
       let distance = Infinity;
       state.players.forEach((player, i) => {
         const d = Math.hypot(player.x - p.x, player.z - p.z);
         if (state.joined[i] && d < distance) {
           distance = d;
-          target = {
-            x: Math.max(1, Math.min(19, Math.round(player.x))),
-            z: Math.max(1, Math.min(15, Math.round(player.z))),
-          };
+          target = destination(player);
         }
       });
     }

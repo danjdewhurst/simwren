@@ -1,4 +1,5 @@
 import { environmentAt, type Environment } from "../../src/environment.ts";
+import type { Decision } from "./behaviour.ts";
 import { navigation } from "./navigation.ts";
 import type { Project } from "../../src/project3d.ts";
 import type { Game } from "../../src/game.ts";
@@ -13,7 +14,7 @@ export type State = {
   environment?: Environment;
   checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
   debris?: (Point & { age: number })[];
-  npc?: Point & { waypoint: number };
+  npc?: Point & { waypoint: number; decision?: Decision };
   players: Point[];
   joined: boolean[];
   objects: ObjectState[];
@@ -123,7 +124,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         ...(state.debris
           ? { debris: state.debris.filter(p => p.age < 14).map(p => ({ ...p, age: p.age + 1 })) }
           : {}),
-        ...(state.npc ? { npc: { ...state.npc } } : {}),
+        ...(state.npc ? { npc: structuredClone(state.npc) } : {}),
         players: state.players.map(p => ({ ...p })),
         objects: state.objects.map(p => ({ ...p })),
         joined: [...state.joined],
@@ -146,7 +147,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         inputs,
         powered => !state.checkpoint?.unlocked && applyRules(handlers, state, next, powered, fired),
       );
-      navigator?.advance(next);
+      navigator?.advance(next, state.players);
       next.collected = gems.map(
         (gem, i) =>
           state.collected[i] ||

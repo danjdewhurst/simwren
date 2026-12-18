@@ -386,6 +386,21 @@ try {
     await editor.getByRole("button", { name: "Remove waypoint 1" }).click();
     await editor.locator("#behaviour").selectOption("chase");
     assert.equal((await exportLevel(editor)).level.npc?.behaviour, "chase");
+    await editor.locator("#behaviour").selectOption("tree");
+    await editor
+      .locator("#tree")
+      .getByLabel(/Player 1/)
+      .selectOption("blue");
+    await editor.locator("#tree").getByText("＋ Branch").click();
+    const tree = (await exportLevel(editor)).level.npc?.tree;
+    assert.equal(tree?.factions[0], "blue");
+    assert.equal(tree?.branches.length, 4);
+    await editor.click("#test");
+    await editor
+      .locator("#score")
+      .filter({ hasText: /NPC branch .*Target/ })
+      .waitFor();
+    await editor.click("#stop");
     await editor.locator("#removeNpc").click();
     assert.equal((await exportLevel(editor)).level.npc, undefined);
     await editor.close();

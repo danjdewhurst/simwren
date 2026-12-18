@@ -41,6 +41,8 @@ export function createStudioHost(input: unknown = sample) {
     "sample",
     "simulation",
     "navigation",
+    "behaviour-panel",
+    "behaviour",
     "transform",
     "workspace",
     "prefabs",
