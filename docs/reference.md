@@ -85,6 +85,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
+| `simwren/inventory` | Manage [private bags, equipment and recipes](#inventory) with shared resources. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/layout` | Generate [seeded Studio layouts](layout.md) with connected rooms, settlement plots and treasure. |
@@ -109,6 +110,43 @@ server.listen(3177, "127.0.0.1");
 ```
 
 Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/main.ts) for bot, replay and private view examples.
+
+### Inventory
+
+Run `npm run build`, then `node examples/inventory/run.ts`. In the [workshop](../examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
+
+```ts
+import { createInventory } from "simwren/inventory";
+
+const stock = createInventory({
+  revision: "quarry-1", slots: 2, capacity: 3, equipment: ["hand"],
+  items: [
+    { id: "stone", limit: 4, slot: null },
+    { id: "hammer", limit: 1, slot: "hand" },
+  ],
+  resources: [{ id: "rock", yield: { item: "stone", count: 2 } }],
+  recipes: [{ id: "tool", inputs: [{ item: "stone", count: 2 }], output: { item: "hammer", count: 1 } }],
+});
+const game = { ...stock, tickMs: 100 };
+const state = game.step(game.initial(), [{ type: "collect", resource: "rock" }, null]);
+const restored = stock.restore(JSON.parse(JSON.stringify(state)));
+```
+
+The optional module copies the catalogue. Use 1–256 player slots and 1–1,024 stacks per bag. All counts and stack limits are integers from 1 to 1,000,000. Use 1–64 ASCII letters, digits, underscores or hyphens for IDs and the revision. IDs must be unique within each list. Give each item one equipment slot or `null`. Each recipe needs at least one input and one output. List each ingredient once. Quantities can span stacks. Credits fill earlier stacks first and debits use later stacks first.
+
+Use the rules as a private game or call them from your own rules. The host assigns zero-based frame positions. Send one command or `null` per slot. The host checks exact fields and catalogue references with `accepts`, then checks `legal` against the prior state. Add game-specific checks such as distance or trade permission there.
+
+| Command | Effect |
+| --- | --- |
+| `{type:"collect", resource:"rock"}` | Claim a resource once per match. All resources start available and bags start empty. |
+| `{type:"transfer", to:1, item:"stone", count:2}` | Give items from the sender's bag to another player. |
+| `{type:"craft", recipe:"tool"}` | Exchange bag ingredients for the specified output. |
+| `{type:"equip", item:"hammer"}` | Wear one unit and return the previous tool to the bag. |
+| `{type:"unequip", slot:"hand"}` | Return the tool to the bag. |
+
+`step` resolves commands in ascending slot order. Each must succeed against both the original state and the result of earlier commands. A failed command changes nothing, even if only part of a yield fits. A later slot may still claim that resource. Malformed frames or commands throw `TypeError`. The engine's `simulate` also rejects frames with illegal commands before the step.
+
+Only send `view(state, slot)` to the assigned player. It copies that player's bag, equipped IDs and the public list of available resource IDs. An invalid slot throws `RangeError`. Keep complete version 1 snapshots and traces on the host. Change the revision when rules change. Invalid JSON data shapes, references, version or revision cause `createInventory` or `restore` to throw `TypeError`. Restore only trusted host saves. Validation cannot prove that a player earned an item.
 
 ### Private rooms
 

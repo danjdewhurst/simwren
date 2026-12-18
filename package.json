@@ -167,6 +167,11 @@
       "default": "./dist/src/client/follow3d.js"
     },
     "./package.json": "./package.json",
+    "./inventory": {
+      "types": "./dist/src/inventory.d.ts",
+      "import": "./dist/src/inventory.js",
+      "default": "./dist/src/inventory.js"
+    },
     "./environment": {
       "types": "./dist/src/environment.d.ts",
       "import": "./dist/src/environment.js",
@@ -359,6 +364,8 @@
     "templates/starter/responsive/index.html",
     "templates/starter/simwren.ts",
     "templates/starter/tsconfig.json",
+    "dist/src/inventory.js",
+    "dist/src/inventory.d.ts",
     "dist/src/environment.js",
     "dist/src/environment.d.ts",
     "dist/src/world3d.js",

@@ -188,6 +188,19 @@ const character = stepCharacter(createCharacter(0, 0, 0), { x: 1, z: 0, jump: fa
 assert.equal(character.x, 0.28);
 assert(character.grounded);
 
+const { createInventory } = await import("simwren/inventory");
+const bags = createInventory({
+  revision: "v1",
+  slots: 1,
+  capacity: 1,
+  equipment: [],
+  items: [{ id: "gem", limit: 1, slot: null }],
+  resources: [{ id: "mine", yield: { item: "gem", count: 1 } }],
+  recipes: [],
+});
+const mined = simulate({ ...bags, tickMs: 100 }, [[{ type: "collect", resource: "mine" }]]);
+assert.deepEqual(bags.view(bags.restore(mined), 0).bag, [{ item: "gem", count: 1 }]);
+
 const { environmentAt } = await import("simwren/environment");
 assert.equal(
   environmentAt(
