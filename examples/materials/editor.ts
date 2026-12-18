@@ -48,9 +48,9 @@ mesh.onchange = () => {
 };
 const choice = get<HTMLSelectElement>("renderer");
 let renderer: T.WebGPURenderer | undefined;
-function release(value: T.WebGPURenderer | undefined) {
+async function release(value: T.WebGPURenderer | undefined) {
   try {
-    value?.dispose();
+    await value?.dispose();
   } catch {
     /* A lost device may already have released its resources. */
   }
@@ -259,17 +259,21 @@ get("save").onclick = async () => {
     return message("Cannot save safely · Export JSON instead.", true);
   if (samples.has(title) && !confirm("Replace " + title + "? Undo cannot restore the saved copy.")) return;
   const request = ++revision;
+  const snapshot = parseGraph(graph);
+  const prior = samples.get(title);
   try {
     await navigator.locks.request(key, () => {
-      if (request !== revision) return;
+      if (samples.get(title) !== prior)
+        return message("This material changed · Save again to replace it.", true);
       if (localStorage.getItem(key) !== baseline)
         return message("Library changed · Export JSON and reload before saving.", true);
       const saved = new Map(Array.from(samples).slice(2));
-      saved.set(title, parseGraph(graph));
+      saved.set(title, snapshot);
       const data = JSON.stringify({ active: title, entries: [...saved] });
       localStorage.setItem(key, data);
       baseline = data;
-      add(title, structuredClone(graph));
+      add(title, snapshot);
+      if (request !== revision) return;
       selection = library.value = name.value = title;
       message("Saved " + title);
     });
@@ -294,7 +298,7 @@ file.onchange = async () => {
   file.value = "";
   const request = ++revision;
   try {
-    if (item.size > 16384) throw new Error("Graph exceeds 16 KiB");
+    if (item.size > 16384) return message("Import rejected · Graph exceeds 16 KiB", true);
     const text = await item.text();
     if (request !== revision) return;
     openGraph(item.name.replace(/\.json$/i, ""), JSON.parse(text));
