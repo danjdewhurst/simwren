@@ -131,3 +131,51 @@ test("only observed spare capacity offsets bursts and repeated excess still trig
     if (name !== "latency") assert.deepEqual(replay(frames, 1), replay(frames));
   }
 });
+
+test("a portal only exempts its authorized destination", () => {
+  assert.deepEqual(replay([{ arrivals: ["portal"], fault: 12 }]).evidence, [
+    { tick: 1, decision: "review", rule: "movement", observed: 32, limit: 1 },
+  ]);
+});
+
+test("an observation reads each host measurement once and a failed sample preserves credit", () => {
+  const m = createFairPlay({ ...limits, burstAllowance: 1 });
+  let reads = 0;
+  m.observe({
+    ...sample,
+    validCommands: 1,
+    get distance() {
+      return ++reads === 1 ? 5 : NaN;
+    },
+  });
+  assert.equal(reads, 1);
+  const next = { ...sample, tick: 1, validCommands: 3 };
+  assert.throws(() => m.observe({ ...next, acted: 1 as unknown as boolean }), TypeError);
+  assert.throws(
+    () =>
+      m.observe({
+        ...next,
+        distance: 10,
+        exempt: {
+          get movement(): boolean {
+            throw new Error("unavailable");
+          },
+        },
+      }),
+    /unavailable/,
+  );
+  m.observe(next);
+  assert.deepEqual(m.snapshot().evidence, [
+    { tick: 0, decision: "review", rule: "movement", observed: 5, limit: 1 },
+    { tick: 1, decision: "review", rule: "action-timing", observed: 1, limit: 3 },
+  ]);
+});
+
+test("credit accumulates across ticks and survives partial use", () => {
+  const m = createFairPlay({ maxCommandsPerTick: 3, burstAllowance: 2 });
+  for (const [tick, validCommands] of [2, 2, 4, 4, 4].entries())
+    m.observe({ ...sample, tick, validCommands });
+  assert.deepEqual(m.snapshot().evidence, [
+    { tick: 4, rule: "command-rate", decision: "review", observed: 4, limit: 3 },
+  ]);
+});

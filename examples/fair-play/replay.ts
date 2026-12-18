@@ -55,7 +55,7 @@ export function replay(frames: Frame[], burstAllowance = 0) {
       invalidCommands: frame.arrivals.length - validCommands,
       distance: Math.abs(actual.x - state.x),
       acted: selected === "fire",
-      exempt: { movement: selected === "portal", actionTiming: frame.resumed },
+      exempt: { movement: selected === "portal" && actual.x === next.x, actionTiming: frame.resumed },
     });
     state = actual;
   }
