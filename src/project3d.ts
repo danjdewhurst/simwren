@@ -30,7 +30,7 @@ export function parseProject(input: unknown): Project {
     if (data.version !== 1) throw new TypeError("Expected level version 1");
   } else {
     if (data.projectVersion !== 1) throw new TypeError("Expected project version 1");
-    if (["name", "objects", "heights", "spawns", "gems"].some(key => key in data))
+    if (["name", "objects", "heights", "spawns", "gems", "rules"].some(key => key in data))
       throw new TypeError("Put level fields inside levels");
   }
   const raw = legacy ? [data] : data.levels;
@@ -72,6 +72,6 @@ export function readProject(text: string): Project {
 export function projectLevel(project: Project, id = project.start): Level {
   const level = project.levels.find(item => item.id === id);
   if (!level) throw new RangeError("Unknown level ID");
-  const { name, heights, objects, spawns, gems } = level;
-  return structuredClone({ version: 1, name, heights, assets: project.assets, objects, spawns, gems });
+  const { id: _id, ...scene } = level;
+  return structuredClone({ version: 1, assets: project.assets, ...scene });
 }

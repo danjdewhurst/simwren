@@ -1,3 +1,4 @@
+import { parseRules, type Rules } from "./rules3d.ts";
 import { measureGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
 
@@ -33,6 +34,7 @@ export type Level = {
   objects: Placement[];
   spawns: Cell[];
   gems: Cell[];
+  rules?: Rules;
 };
 
 const builtins = new Set(["pine", "oak", "rock", "crate"]);
@@ -225,7 +227,8 @@ function scene(data: Record<string, unknown>, { models, counts }: ReturnType<typ
     });
   }
   const spawns = markers("spawns", 2, 2);
-  const gems = markers("gems", 1, 32);
+  const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
+  const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
   for (const [i, { x, z }] of gems.entries()) {
     // At a grid vertex, world3d uses the triangle towards positive X and Z.
@@ -236,7 +239,7 @@ function scene(data: Record<string, unknown>, { models, counts }: ReturnType<typ
     )
       throw new RangeError(`Expected walkable terrain at gems[${i}]`);
   }
-  return { fields: { name, heights, objects, spawns, gems }, world };
+  return { fields: { name, heights, objects, spawns, gems, ...custom }, world };
 }
 
 /** @internal Validate shared geometry once per project. The project enforces the combined byte limit. */
@@ -255,8 +258,7 @@ function validate(input: unknown) {
   if (data.version !== 1) throw new TypeError("Expected level version 1");
   const shared = library(data.assets);
   const { fields, world } = scene(data, shared);
-  const { name, heights, objects, spawns, gems } = fields;
-  const level: Level = { version: 1, name, heights, assets: shared.assets, objects, spawns, gems };
+  const level: Level = { version: 1, assets: shared.assets, ...fields };
   if (shared.encoded && new TextEncoder().encode(JSON.stringify(level)).length > 4194304)
     throw new RangeError("Level exceeds 4 MiB. Remove an unused asset.");
   return { level, world };

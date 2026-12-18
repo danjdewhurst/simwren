@@ -39,7 +39,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
   }
 
   // Mutate only the new tick's detached snapshot. Resolve pushes in slot order.
-  function advance(next: State, inputs: readonly (Move | null)[]) {
+  function advance(next: State, inputs: readonly (Move | null)[], dispatch: (powered: Set<number>) => void) {
     const { players, joined } = next;
     const items = next.objects.map((body, i) => {
       const spec = specs[i];
@@ -131,12 +131,13 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       body.pressed = role === "trigger" ? body.active : pressed;
       if (body.active) powered.add(channel);
     }
+    dispatch(powered);
+    const active = (channel: number) => next.custom?.channels[channel] ?? powered.has(channel);
     for (const { body, box, channel } of doors) {
-      body.active =
-        powered.has(channel) || occupied(box) || dynamics.some(d => intersects(footprint(d), box));
+      body.active = active(channel) || occupied(box) || dynamics.some(d => intersects(footprint(d), box));
     }
     for (const { body, channel, base, elevation } of lifts) {
-      body.active = powered.has(channel);
+      body.active = active(channel);
       const target = base + (body.active ? (elevation ?? 2) : 0);
       body.y += Math.max(-0.1, Math.min(0.1, target - body.y));
     }

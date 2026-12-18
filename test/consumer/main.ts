@@ -224,6 +224,14 @@ const level3d = parseLevel({
 assert.equal(compileLevel(level3d).placements[0]?.kind, "hill");
 
 const { parseProject, readProject, projectLevel } = await import("simwren/project3d");
+assert(level3d.objects[0]);
+level3d.objects[0].role = "objective";
+level3d.rules = {
+  variables: [],
+  handlers: [
+    { on: { x: 3, z: 4, role: "objective", active: true }, conditions: [], actions: [{ outcome: "win" }] },
+  ],
+};
 const studio = parseProject(level3d);
 assert.deepEqual(projectLevel(readProject(JSON.stringify(studio))), level3d);
 
