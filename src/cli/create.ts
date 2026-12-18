@@ -12,6 +12,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { createInterface } from "node:readline";
 import { join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { Command } from "./cli.ts";
@@ -81,12 +82,58 @@ export function sdkDependency(
   return { ok: true, dependency: `file:${sdk}` };
 }
 
+const games = [
+  {
+    genre: "platformer",
+    title: "Sunset Skip",
+    accent: "#ffba86",
+    goal: "Reach the flag. Step to each edge, then jump three tiles in the direction you face.",
+    edit: "Move pits with the gaps array.",
+  },
+  {
+    genre: "rpg",
+    title: "Vault of Thorns",
+    accent: "#88e3ba",
+    goal: "Defeat both guardians. Guard against heavy attacks. Your tonic restores 6 HP before the foe hits.",
+    edit: "Change the guardian HP and the attack cycle.",
+  },
+  {
+    genre: "shooter",
+    title: "Orbit Patrol",
+    accent: "#8ae7ff",
+    goal: "Clear five drones in 14 moves. Line up below a drone and fire. Every action brings them closer.",
+    edit: "Change the starting target lanes or move budget.",
+  },
+  {
+    genre: "survival",
+    title: "Frostwatch",
+    accent: "#ffcd83",
+    goal: "Keep food and heat above zero for 12 hours. Chop wood to fuel the fire. Every third hour costs double heat.",
+    edit: "Tune the food cap, fire strength and cold interval.",
+  },
+];
+
+async function pickGame() {
+  const lines = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    games.forEach(({ genre, title, goal }, i) => {
+      process.stderr.write(`${i + 1}. ${genre} — ${title}. ${goal}\n`);
+    });
+    process.stderr.write("Choose a number or genre: ");
+    for await (const line of lines) {
+      return games.find((game, i) => [String(i + 1), game.genre].includes(line.trim()));
+    }
+  } finally {
+    lines.close();
+  }
+}
+
 export const createCommand: Command = {
   name: "create",
   argument: "a new project directory",
-  help: "create DIRECTORY [--layout responsive] [--json]\n    Write the minimal starter or choose a responsive canvas and touch controls. Then run npm install in the new directory. An SDK from the npm registry adds its version range and a git install adds its git spec. Any other SDK copy, such as a checkout or a local archive, adds a file: link to the copy you ran.",
-  options: ["layout"],
-  run({ argument, options }) {
+  help: "create DIRECTORY [--layout responsive | --template pick|platformer|rpg|shooter|survival] [--json]\n    Select a solo game with --template pick or pass its genre directly. Write the minimal starter or choose a responsive canvas and touch controls. Then run npm install in the new directory. An SDK from the npm registry adds its version range and a git install adds its git spec. Any other SDK copy, such as a checkout or a local archive, adds a file: link to the copy you ran.",
+  options: ["layout", "template"],
+  async run({ argument, options }) {
     const layout = options.get("layout");
     if (layout !== undefined && layout !== "responsive") {
       return {
@@ -96,6 +143,22 @@ export const createCommand: Command = {
         nextStep: "Use --layout responsive or omit --layout for the minimal starter.",
       };
     }
+    const choice = options.get("template");
+    if (choice && layout)
+      return {
+        ok: false,
+        code: "usage",
+        reason: "Game templates have their own layout.",
+        nextStep: "Choose either --layout or --template.",
+      };
+    const selected = choice === "pick" ? await pickGame() : games.find(game => game.genre === choice);
+    if (choice && !selected)
+      return {
+        ok: false,
+        code: "usage",
+        reason: "Unknown game template.",
+        nextStep: "Use --template pick or specify platformer, rpg, shooter or survival.",
+      };
     // The package self-reference resolves to dist/src/game.js in both CLI entry points.
     const sdk = fileURLToPath(new URL("../../", import.meta.resolve("simwren")));
     const template = join(sdk, "templates/starter");
@@ -160,13 +223,36 @@ export const createCommand: Command = {
 
       const manifest = JSON.parse(readFileSync(join(template, "package.json"), "utf8"));
       manifest.dependencies = { simwren: dependency.dependency };
+      if (selected) {
+        manifest.name = selected.genre;
+        manifest.scripts = {
+          build: "tsc",
+          dev: "simwren dev",
+          check: "simwren check --json",
+          playtest: "simwren playtest --json",
+          export: "tsc && node export.mjs",
+        };
+      }
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
       write(".gitignore", "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n");
-      for (const name of ["tsconfig.json", "game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
-        const browserFile = name === "client.ts" || name === "index.html";
-        const source = layout === "responsive" && browserFile ? join(template, "responsive") : template;
-        write(name, readFileSync(join(source, name), "utf8"));
-      }
+      write("tsconfig.json", readFileSync(join(template, "tsconfig.json"), "utf8"));
+      if (selected) {
+        const arcade = join(sdk, "templates/arcade");
+        const read = (...parts: string[]) => readFileSync(join(arcade, ...parts), "utf8");
+        for (const name of ["README.md", "index.html", "simwren.ts", "export.mjs"]) {
+          let source = read(name);
+          for (const [key, value] of Object.entries(selected))
+            source = source.replaceAll("{{" + key + "}}", value);
+          write(name, source);
+        }
+        write("game.ts", read(selected.genre, "game.ts"));
+        write("client.ts", read("client.ts") + "\n" + read(selected.genre, "scene.ts"));
+      } else
+        for (const name of ["game.ts", "simwren.ts", "client.ts", "index.html", "README.md"]) {
+          const browserFile = name === "client.ts" || name === "index.html";
+          const source = layout === "responsive" && browserFile ? join(template, "responsive") : template;
+          write(name, readFileSync(join(source, name), "utf8"));
+        }
       write("SIMWREN-NOTICE", readFileSync(join(sdk, "LICENSE"), "utf8"));
       if (!closeFiles()) return partial;
       return { ok: true, directory, nextStep: "Run npm install in the new directory, then npm run build." };

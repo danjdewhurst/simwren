@@ -210,3 +210,11 @@ After a build, run `CHROME_PATH=/opt/google/chrome/chrome node test/studio-deplo
 Run `npm run --silent benchmark:interest` on an idle host. The [benchmark](../examples/interest/benchmark.ts) warms up both modes for ten ticks each. It drives the same match snapshot path for eight slots, 4,096 entities and 120 ticks. Both modes omit other players’ private objects and all owner fields. The filtered mode uses a six-unit radius, one of four regions and a per-slot target. Every tenth tick moves all observers to a new region.
 
 The JSON reports total UTF-8 bytes per slot, process CPU milliseconds for host steps and snapshot serialization, and p95 recovery milliseconds per player. Each sample includes host time from the teleport step through that slot’s serialization in slot order, plus only that player’s JSON decode time. The benchmark discards prior frames and checks all 96 replacement views against an independent selection. It fails if any slot saves no bytes. These in-process measurements exclude socket overhead, network delay, tick wait and rendering. Compare CPU and latency across repeated runs on the same host. The [room tests](../test/rooms.test.ts) cover real WebSocket disconnect and resume.
+
+## Solo game templates
+
+After a build, run `node --test test/create.test.ts test/package.test.ts`. The tests check menu selection, invalid options and four projects from the installed tarball. Each project compiles, wins with the bot, replays every tick and exports. The tests also check invalid actions, prior state, defeat and restart.
+
+Run `CHROME_PATH=/path/to/chrome npm run test:templates`. The test copies each HTML export out of its project and removes the project. Offline Chrome then plays to victory with keys, restarts by touch and taps an action at 390 × 844. This uses touch emulation.
+
+[Before](assets/templates-before.png) shows the existing responsive Last Light starter with one player. The After views show [Sunset Skip](assets/templates-platformer-after.png), [Vault of Thorns](assets/templates-rpg-after.png), [Orbit Patrol](assets/templates-shooter-after.png) and [Frostwatch](assets/templates-survival-after.png). Each uses the initial view from the CLI screenshot command in Chrome at 960 × 720. Last Light waits for a second player. The new games start solo.

@@ -32,7 +32,9 @@ npm run --silent playtest
 npm run dev
 ```
 
-The starter is a two-player game with bots, a replayable trace and a browser client on port 3177. To add Simwren to an existing ESM project, run `npm install simwren`. See the [release notes](CHANGELOG.md) and the [release guide](docs/release.md) for versions, upgrades and trace compatibility.
+For a solo game, use `npx simwren create my-game --template pick`. Choose a platformer, RPG, shooter or survival game. Each includes pixel art, a bot and a [single-file offline export](docs/reference.md#solo-game-templates).
+
+The default starter is a two-player game with bots, a replayable trace and a browser client on port 3177. To add Simwren to an existing ESM project, run `npm install simwren`. See the [release notes](CHANGELOG.md) and the [release guide](docs/release.md) for versions, upgrades and trace compatibility.
 
 ## Built with Simwren
 

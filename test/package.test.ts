@@ -219,6 +219,11 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
         file,
         /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project|verify)\.(js|d\.ts)$/,
       );
+    } else if (file.startsWith("templates/arcade/")) {
+      assert.match(
+        file,
+        /^templates\/arcade\/(README\.md|index\.html|export\.mjs|(client|simwren)\.ts|(platformer|rpg|shooter|survival)\/(game|scene)\.ts)$/,
+      );
     } else if (file.startsWith("templates/starter/responsive/")) {
       assert.match(file, /^templates\/starter\/responsive\/(index\.html|client\.ts)$/);
     } else if (file.startsWith("templates/starter/")) {
@@ -266,6 +271,52 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   compile("main.ts", "simwren.ts");
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
+  const bin = join(directory, "node_modules/.bin/simwren");
+  for (const [genre, loss] of Object.entries({
+    platformer: ["right", "right"],
+    rpg: Array(5).fill("strike"),
+    shooter: Array(14).fill("fire"),
+    survival: Array(4).fill("chop"),
+  })) {
+    const cwd = join(directory, genre);
+    execFileSync(bin, ["create", cwd, "--template", genre], { cwd: directory });
+    npm(cwd, "install", "--no-save", resolve("node_modules/typescript"), resolve("node_modules/@types/node"));
+    const options = { cwd, encoding: "utf8", timeout: 30000 } as const;
+    const check = JSON.parse(execFileSync(bin, ["check", "--json"], options));
+    assert.equal(check.repeatable, true);
+    assert.equal(check.report.result, "won");
+    assert.deepEqual(JSON.parse(execFileSync(bin, ["playtest", "--json"], options)), check);
+    execFileSync(process.execPath, ["export.mjs"], options);
+    const standalone = readFileSync(join(cwd, "dist/play.html"), "utf8");
+    assert.match(standalone, /data:text\/javascript;base64,/);
+    assert.doesNotMatch(standalone, /\/client\.js|\/simwren-client\.js|\{\{/);
+    assert.match(standalone, /MIT License/);
+    execFileSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "--eval",
+        `
+      import assert from "node:assert/strict";
+      import {game} from "./dist/game.js";
+      for (const invalid of [null,{},["reset"],"cheat",42]) assert(!game.accepts(invalid));
+      let state=game.initial();
+      for (const move of ${JSON.stringify(loss)}) {
+        assert(game.accepts(move));
+        const previous=structuredClone(state);
+        const next=game.step(state,[move]);
+        assert.deepEqual(state,previous);
+        assert.notEqual(state,next);
+        state=next;
+      }
+      assert.equal(state.result,"lost");
+      assert.deepEqual(game.step(state,[null]),state);
+      assert.deepEqual(game.step(state,["reset"]),game.initial());
+    `,
+      ],
+      options,
+    );
+  }
   verifyStaging(directory);
 
   // Add the optional renderer only after the headless consumer and image tests.

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{{title}}</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101420;color:#faf5df;font:17px/1.4 system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(92vw,760px);padding:24px 0}
+header,footer,nav{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between}
+small{font:bold 13px monospace;text-transform:uppercase;letter-spacing:.16em;color:var(--accent)}
+h1{font-size:clamp(34px,6vw,56px);letter-spacing:-.055em;line-height:1;margin:10px 0}
+p{margin:6px 0 22px;color:#c2cadb}
+canvas{width:100%;display:block;image-rendering:pixelated;border-radius:12px;background:#182439}
+output{display:block;color:var(--accent);font:bold 16px/1.5 monospace;margin:16px 0}
+button{border:1px solid #525a70;color:inherit;background:#242b40;font:bold 16px system-ui;border-radius:9px;padding:12px 16px;min-height:46px;touch-action:manipulation;cursor:pointer}
+button:hover,button:focus-visible{border-color:var(--accent)}
+button:active{transform:translateY(2px)}
+nav button:last-child{color:#101420;background:var(--accent);border-color:transparent}
+button:disabled{opacity:.55}
+#reset{background:transparent;font-size:14px}
+@media(max-width:500px){nav{gap:6px}button{font-size:14px;padding:10px}}
+</style>
+<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+<script type="module" src="/client.js"></script>
+</head>
+<body style="--accent:{{accent}}">
+<main>
+<header><small>Simwren / {{genre}}</small><button id="reset">Restart · R</button></header>
+<h1>{{title}}</h1>
+<p>{{goal}}</p>
+<canvas width="480" height="200" aria-label="{{goal}}"></canvas>
+<output>Connecting…</output>
+<footer><nav aria-label="Actions"></nav></footer>
+</main>
+</body>
+</html>

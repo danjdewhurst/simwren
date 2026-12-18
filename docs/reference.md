@@ -790,7 +790,7 @@ Use Node.js 24 or 26 and npm. Run these commands in the directory that will cont
 
 A global npm install also writes `^VERSION`, because npm keeps no record of the source of a global package. A global install of a local archive thus needs that version in the registry. Any other SDK copy, such as a checkout, a local directory or a local archive installed in a project, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 
-`create DIRECTORY [--layout responsive] [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments, an unknown layout or a repeated option exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
+`create DIRECTORY [--layout responsive | --template NAME] [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments, an unknown layout or a repeated option exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
 
 The default starter uses a minimal HTML page. For a responsive canvas, two player labels, match scores, live status and touch controls, use `simwren create ../last-light --layout responsive`. This replaces only `index.html` and `client.ts`. Both layouts use the same rules, bots, dependencies and trace format.
 
@@ -799,6 +799,32 @@ In [Last Light](../templates/starter/README.md), take one or two lights per turn
 From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Each saved edit rebuilds the game and reloads both tabs. A compile error names the file on the page until the next successful build. Open `/simwren-dev/debugger` to step through a trace and replay it with the current rules. Stop with Ctrl+C. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](dev.md) for asset paths, compiler requirements and exit codes.
 
 For [a private screenshot](dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#optional-browser-checks) with `npm run test:browser`.
+
+### Solo game templates
+
+Run `npx simwren create my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+
+```sh
+npx simwren create my-game --template platformer
+cd my-game
+npm install
+npm run check
+npm run playtest
+npm run export
+```
+
+| Genre | Game | Objective | Keys |
+| --- | --- | --- | --- |
+| `platformer` | Sunset Skip | Cross three gaps to reach the flag. Jump from each edge. | A/D step left/right, W jumps three tiles forward |
+| `rpg` | Vault of Thorns | Defeat two guardians. Guard against 6 damage and gain a level after the first fight. | A strikes, S guards, D drinks your tonic |
+| `shooter` | Orbit Patrol | Clear all five lanes before the drones land. Each action uses one of 14 moves. | A/D move left/right, F fires |
+| `survival` | Frostwatch | Keep food and heat above zero for 12 hours. Every third hour costs two heat. | F catches fish, C chops wood, S feeds the fire |
+
+Tap the buttons or use the keys. R resets the game. Each tick lasts 100 ms and uses the last valid action. Wait for a jump to finish before the next step. The other games wait for each choice.
+
+Use `npm run dev` for live edits with one local player. The SDK runs the rules on the server and checks the bot route against a replay. Each game imports only the core types, project helper and browser connection. The original Canvas art ships under the SDK's MIT licence.
+
+Change the rules and solution in `game.ts`, increment the rules revision in `simwren.ts` and edit the pixel patterns in `client.ts`. The generated README explains how to add an action. After each change, run `npm run check` and `npm run export`. The export replaces `dist/play.html`. Copy that file alone and open it directly in a modern browser with import map support. It embeds the game, art, controls, local tick loop and licence. No SDK, network or server is necessary for play. The offline file has no shared scores or multiplayer authority. Extend `export.mjs` if you add external assets or runtime imports.
 
 ### Run a trusted game project
 
