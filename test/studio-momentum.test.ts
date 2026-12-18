@@ -146,3 +146,17 @@ test("the ball and its band rotate around the collider centre", () => {
     ]);
   }
 });
+
+test("an exact 0.32 m climb clears a diagonal seam despite roundoff", () => {
+  const level = structuredClone(momentum);
+  const a = level.heights[10],
+    b = level.heights[11];
+  assert(a && b);
+  a[5] = b[4] = 1;
+  level.objects = [{ ...body, mass: 1, elevation: 0.5, impulseX: 10, impulseZ: 3.6, bounce: 0 }];
+  const end = simulate(createGame(level), [
+    [null, null],
+    [null, null],
+  ]);
+  assert.equal(end.objects[0]?.x, 5);
+});
