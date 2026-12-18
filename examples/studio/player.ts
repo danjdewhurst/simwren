@@ -32,28 +32,31 @@ if (status && canvas && title) {
       return level;
     }
     let pending: State | undefined;
-    let ready = false;
+    let loading = false;
     let closed = false;
     let frame = 0;
     const sendInput = networkInput(command);
     const room = connect<State, Command>(
       async ({ state, slot, ack }) => {
         if (closed) return;
-        if (!ready) {
-          const loading = !!pending;
+        if (loading || !level || current !== state.checkpoint?.level) {
           pending = state;
           if (loading) return;
-          const response = await fetch("/level.json", { cache: "no-store" });
-          if (!response.ok) throw new Error("Missing level");
-          const data: Level | Project = await response.json();
-          if (closed) return;
-          source = data;
+          loading = true;
+          cancelAnimationFrame(frame);
+          if (!source) {
+            const response = await fetch("/level.json", { cache: "no-store" });
+            if (!response.ok) throw new Error("Missing level");
+            const data: Level | Project = await response.json();
+            if (closed) return;
+            source = data;
+          }
           do {
             show(pending);
             await view.ready();
             if (closed) return;
           } while (current !== pending.checkpoint?.level);
-          ready = true;
+          loading = false;
           status.textContent = score(show(pending), pending, slot);
           view.play(pending);
           pending = undefined;

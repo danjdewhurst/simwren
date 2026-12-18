@@ -304,8 +304,9 @@ test("seat changes retain the other player's command and pause the empty host", 
   await send("retry");
   const left = read(first);
   second.close();
-  await left;
+  assert.equal((await left).ack, 1);
   const reset = await tick();
+  assert.equal(reset.ack, 2);
   assert.equal(reset.state.players[0]?.x, 2);
   const peer = [...sockets.clients][0];
   assert(peer);

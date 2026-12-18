@@ -103,6 +103,8 @@ test("Studio exports only the start scene and a self-contained player", async t 
     const original = readFileSync(path);
     writeFileSync(path, Buffer.from([0xff]));
     assert.match(start("0").stderr, /UTF-8/);
+    writeFileSync(path, JSON.stringify({ ...level, exits: [] }));
+    assert.match(start("0").stderr, /Mixed Studio/);
     writeFileSync(path, original);
     const old = spawnSync(
       process.execPath,
