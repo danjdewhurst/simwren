@@ -135,6 +135,14 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 @media(min-width:721px) and (max-width:920px){#panelEditor .design{grid-template-columns:minmax(0,1fr) min(516px,70%)}}
 @media(max-width:720px){#panelEditor .design{display:block}#panelEditor .fields{max-height:44dvh}#panelEditor .playerUI{min-height:180px}}
 @media(max-width:840px){#inspector:has(~#pad){top:auto;bottom:80px;max-height:22%}section:has(.playerUI article) #inspector:not([hidden]){max-width:44%}section:has(#inspector:not([hidden])) .playerUI.live{max-height:calc(75% - 100px)}}
+#layoutForm{width:min(410px,96vw);border:1px solid var(--line);border-radius:15px;padding:20px;color:inherit}
+#layoutForm::backdrop{background:#13292366}
+#layoutForm .row{margin-top:12px;flex-wrap:wrap}
+#layoutForm label{flex:1;min-width:90px}
+#layoutForm :is(input:not([type=checkbox]),select){display:block;width:100%;margin:5px 0}
+#layoutForm fieldset{border:1px solid var(--line);border-radius:8px;margin:12px 0}
+#layoutForm fieldset label{display:inline-block}
+#layoutError{color:#a33721;overflow-wrap:anywhere}
 </style>
 <header>
 <div class="group brand"><svg class="mark" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#086b53"/><path fill="#b4f3ba" d="M5 20 18 12 31 20 18 28Z"/><path fill="#fff" stroke="#086b53" stroke-width="2" d="M4 15 18 6 32 15 18 23Z"/></svg><strong>Simwren Studio</strong></div>
@@ -149,7 +157,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <div id="playbar" class="group" hidden><b id="mode"></b><span id="score"></span><span class="space"></span><button id="retry" hidden>Retry</button><button id="restart" hidden>Restart</button><button id="stop">Exit play</button></div>
 <nav class="edit" id="strip" aria-label="Project levels">
 <span class="tag" id="levelCount"></span><div id="levels"></div>
-<button id="new">＋ Level</button>
+<button id="layouts">Generate</button><button id="new">＋ Level</button>
 <div id="levelActions">
 <button id="earlier" aria-label="Move level earlier" title="Move level earlier">←</button><button id="later" aria-label="Move level later" title="Move level later">→</button>
 <button id="copyLevel">Copy level</button><button id="startLevel">☆ Set start</button><button id="deleteLevel" title="Remove active level">Remove</button>
@@ -269,6 +277,19 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <button id="reset" class="wide">Restore hosted project</button>
 </aside>
 </main>
+<dialog id="layoutForm" aria-label="Generate layout">
+<h2>Generate a new level</h2>
+<div class="row"><label>Seed<input type="number" id="layoutSeed" value="42" min="0" max="4294967295"></label>
+<label>Paths<select id="layoutPaths"><option value="tree">Tree</option><option value="grid">Grid</option></select></label></div>
+<div class="row"><label>Rooms<input id="rooms" type="number" value="3" min="0" max="9"></label>
+<label>Plots<input id="plots" type="number" value="2" min="0" max="9"></label>
+<label>Encounters<input id="budget" type="number" value="2" min="0" max="9"></label></div>
+<div class="row"><label>Wall model<select id="wall"></select></label><label>House model<select id="house"></select></label></div>
+<fieldset><legend>Required landmarks</legend><div id="landmarks"></div></fieldset>
+Use up to nine sites. Each treasure encounter costs one point. Each site fits one encounter and one landmark.
+<p id="layoutError" role="alert"></p>
+<div class="row"><button id="cancelLayout">Cancel</button><span class="space"></span><button class="primary" id="generate">Add level</button></div>
+</dialog>
 <dialog id="ruleEditor" aria-label="Level rules"></dialog>
 <dialog id="panelEditor" aria-label="Player interface"></dialog>
 <footer><span id="notice" role="status">Load the workspace…</span><span class="space"></span><small>21 × 17 vertices · 1 m grid</small><span class="edit" role="status" id="draft"></span><button class="edit" id="recover" hidden>Recover draft</button><button class="edit" id="discard" hidden>Discard draft</button></footer>

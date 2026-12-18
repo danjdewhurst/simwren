@@ -1,3 +1,4 @@
+import { generateLayout } from "../../src/layout.ts";
 import { defaultTree, showTree } from "./behaviour-panel.ts";
 import { appearancePanel } from "./appearance-panel.ts";
 import { navigation } from "./navigation.ts";
@@ -391,6 +392,7 @@ async function start() {
     disable("later", index === levels.length - 1);
     disable("deleteLevel", levels.length === 1);
     disable("startLevel", start === active);
+    disable("layouts", levels.length >= 16);
     disable("copyLevel", levels.length >= 16);
     disable("new", levels.length >= 16);
   }
@@ -813,6 +815,71 @@ async function start() {
     commit({ ...level, assets: level.assets.filter(a => a.id !== assetId) }, "Unused model removed");
     resetTools();
   };
+  const layoutForm = el<HTMLDialogElement>("layoutForm");
+  const landmarks = el("landmarks");
+  const checked = () =>
+    Array.from(landmarks.querySelectorAll<HTMLInputElement>(":checked"), item => item.value);
+  el("cancelLayout").onclick = () => layoutForm.close();
+  el("layouts").onclick = () => {
+    const current = ++revision;
+    const selected = landmarks.children.length ? checked() : ["pine", "oak"];
+    const ids = level.assets.map(a => a.id);
+    for (const key of ["wall", "house"]) {
+      const menu = el<HTMLSelectElement>(key);
+      const value = menu.value || (key === "wall" ? "rock" : "crate");
+      menu.replaceChildren(...ids.map(id => new Option(id, id, false, id === value)));
+    }
+    landmarks.replaceChildren(
+      ...ids.map(id => {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.value = id;
+        box.checked = selected.includes(id);
+        label.append(box, id);
+        return label;
+      }),
+    );
+    const saved = /^Expedition · (\d+)$/.exec(level.name);
+    if (saved?.[1]) input("layoutSeed").value = saved[1];
+    const error = el("layoutError");
+    error.textContent = "";
+    layoutForm.showModal();
+    el("generate").onclick = () => {
+      if (current !== revision) {
+        error.textContent = "Level changed. Reopen Generate.";
+        return;
+      }
+      const seed = input("layoutSeed").valueAsNumber;
+      try {
+        const start = performance.now();
+        const result = generateLayout(
+          {
+            seed,
+            rooms: input("rooms").valueAsNumber,
+            plots: input("plots").valueAsNumber,
+            paths: el<HTMLSelectElement>("layoutPaths").value === "tree" ? "tree" : "grid",
+            wall: el<HTMLSelectElement>("wall").value,
+            house: el<HTMLSelectElement>("house").value,
+            landmarks: checked(),
+            budget: input("budget").valueAsNumber,
+          },
+          level.assets,
+        );
+        const ms = performance.now() - start;
+        if (!result.ok) throw new Error(result.constraint);
+        record(
+          editLevel(editProject(workspace, "new"), result.level),
+          `Seed ${seed} · ${result.paths.length} paths · ${ms.toFixed(2)} ms · Playtest to explore`,
+        );
+        layoutForm.close();
+        resetTools();
+      } catch (cause) {
+        error.textContent =
+          "Seed " + seed + " · " + (cause instanceof Error ? cause.message : "Check layout settings.");
+      }
+    };
+  };
   for (const action of ["new", "copyLevel", "earlier", "later", "deleteLevel", "startLevel"] as const) {
     el(action).onclick = () => {
       if (stop) return;
@@ -1009,6 +1076,7 @@ async function start() {
   window.addEventListener("keydown", e => {
     if (
       !dialog.open &&
+      !layoutForm.open &&
       !panelDialog.open &&
       !stop &&
       (e.metaKey || e.ctrlKey) &&

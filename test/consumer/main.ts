@@ -243,6 +243,16 @@ level3d.rules = {
 const studio = parseProject(level3d);
 assert.deepEqual(projectLevel(readProject(JSON.stringify(studio))), level3d);
 
+const { generateLayout } = await import("simwren/layout");
+assert(level3d.assets[0]);
+assert.equal(
+  generateLayout(
+    { seed: 7, rooms: 1, plots: 0, paths: "tree", wall: "hill", house: "hill", landmarks: [], budget: 0 },
+    [{ ...level3d.assets[0], width: 1, depth: 1 }],
+  ).ok,
+  true,
+);
+
 const { createRpg } = await import("simwren/rpg");
 const rpg = createRpg({
   revision: "1",

@@ -51,6 +51,7 @@ export function createStudioHost(input: unknown = sample) {
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of [
     "environment",
+    "layout",
     "level3d",
     "level3d-core",
     "rules3d",
