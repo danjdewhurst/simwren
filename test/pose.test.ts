@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import * as T from "three";
 import { createModel, load, release } from "../examples/studio/gltf.ts";
-import { character } from "../examples/studio/pose.ts";
+import { character, selectMotions } from "../examples/studio/pose.ts";
 
 if (!globalThis.ProgressEvent) Object.assign(globalThis, { ProgressEvent: Event });
 const asset = {
@@ -44,6 +44,13 @@ test("Studio blends the skin and face, solves a hand target and recovers indepen
     const y = hips.position.y;
     for (let i = 0; i < 90; i++) a.update(1 / 60, 2, true, true);
     assert(hips.position.y < y * 0.4);
+    const legs = [leg, bone("Right")];
+    const angles = legs.map(l => l.quaternion.toArray());
+    for (let i = 0; i < 15; i++) a.update(1 / 60, 2, true, true);
+    assert.deepEqual(
+      legs.map(l => l.quaternion.toArray()),
+      angles,
+    );
     assert.equal(b.group.getObjectByName("Hips")?.position.y, y);
     a.update(0.2);
     assert(hips.position.y > y * 0.4 && hips.position.y < y);
@@ -78,4 +85,41 @@ test("Studio skips missing bones and incompatible tracks", async () => {
   } finally {
     release(model);
   }
+});
+
+test("a non-string secondary clip name falls back to the first clip", async () => {
+  const data = JSON.parse(Buffer.from(asset.gltf, "base64").toString());
+  data.animations[2].name = 12;
+  const copy = createModel({ ...asset, gltf: Buffer.from(JSON.stringify(data)).toString("base64") });
+  try {
+    await copy.ready;
+    assert.equal(copy.rig, undefined);
+    copy.update(0.5);
+    assert(Math.abs((copy.group.getObjectByName("Left")?.rotation.z ?? 0) + 0.03) < 0.001);
+  } finally {
+    copy.dispose();
+  }
+});
+test("shared motion data is scanned once and helper nodes preserve joint spacing", async t => {
+  const { model } = await load(asset.gltf);
+  t.after(() => release(model));
+  const { scene, animations } = model;
+  const first = animations[0]?.tracks[0],
+    second = animations[1]?.tracks[0];
+  assert(first && second);
+  second.times = first.times;
+  const scan = t.mock.method(first.times, "every");
+  const motions = selectMotions(scene, animations);
+  assert(motions);
+  assert.equal(scan.mock.callCount(), 1);
+  const left = scene.getObjectByName("Left");
+  assert(left?.parent);
+  const helper = new T.Group();
+  left.parent.add(helper);
+  helper.add(left);
+  const rig = character(scene, animations, new T.AnimationMixer(scene), 0, 3, motions);
+  assert(rig);
+  const length = left.position.length();
+  for (let i = 0; i < 60; i++) rig.update(1 / 60, 0, false, true);
+  assert(Math.abs(left.position.length() - length) < 0.05);
 });

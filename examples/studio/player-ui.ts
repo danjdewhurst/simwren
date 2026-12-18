@@ -2,6 +2,7 @@ import { questPanel, type Choice, type Panels, type PlayerState, variables, visi
 
 const style = document.createElement("style");
 style.textContent = `
+.playerUI.live:has(details[open]) ~ .poses{display:none!important}
 .playerUI{container-type:inline-size;font:1rem/1.45 system-ui;color:#173d35;overflow:auto;overscroll-behavior:contain}
 .playerUI.live{position:absolute;top:12px;left:12px;max-height:calc(100% - 100px);width:min(480px,calc(100% - 24px))}
 .playerUI summary{box-sizing:border-box;width:fit-content;padding:10px 14px;min-height:44px;cursor:pointer;border-radius:12px;background:#123f38;color:white;font-weight:600;margin-bottom:6px}

@@ -3,7 +3,7 @@ import { type GLTF, GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loaderJSON, validateGLTF } from "../../src/gltf.ts";
 import type { Asset } from "../../src/level3d.ts";
-import { character } from "./pose.ts";
+import { character, selectMotions } from "./pose.ts";
 
 export function release(model: GLTF) {
   const textures = new Set<T.Texture>();
@@ -50,7 +50,7 @@ export async function load(data: string) {
     base.y = bounds.min.y;
     if (![...size, ...base].every(Number.isFinite) || !Math.max(size.x, size.z))
       throw new Error("Expected a glTF mesh with a nonzero footprint.");
-    return { model, size, base };
+    return { model, size, base, motions: selectMotions(scene, model.animations) };
   } catch (error) {
     release(model);
     throw error;
@@ -71,7 +71,7 @@ export function createModel(asset: Asset) {
   let rig: ReturnType<typeof character>;
   let mixer: T.AnimationMixer | undefined;
   const ready = shared.ready
-    .then(({ model, size, base }) => {
+    .then(({ model, size, base, motions }) => {
       if (disposed) return;
       const scene = clone(model.scene);
       scene.traverse(node => {
@@ -85,7 +85,7 @@ export function createModel(asset: Asset) {
       const clip = model.animations[0];
       if (clip) {
         mixer = new T.AnimationMixer(scene);
-        rig = character(scene, model.animations, mixer, base.y, size.y);
+        rig = character(scene, model.animations, mixer, base.y, size.y, motions);
         if (!rig) mixer.clipAction(clip).play();
       }
     })
