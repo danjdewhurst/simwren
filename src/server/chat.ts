@@ -17,11 +17,13 @@ export interface ChatPolicy<State> {
 
 export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket | null)[]) {
   if (!Number.isFinite(policy.radius) || policy.radius < 0) throw new RangeError("Invalid chat radius");
+  const changed = players.map(() => 0);
   const members = new Map<
     number,
-    { blocked: Set<number>; muted: Set<number>; text: number; voice: number; since: number }
+    { revision: number; blocked: Set<number>; muted: Set<number>; text: number; voice: number; since: number }
   >();
-  function leave(slot: number) {
+  function reset(slot: number, revision: number) {
+    changed[slot] = revision;
     members.delete(slot);
     for (const peer of members.values()) {
       peer.blocked.delete(slot);
@@ -36,20 +38,30 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       return;
     }
     if (!message || typeof message !== "object") return;
-    if (!("revision" in message) || message.revision !== revision) return;
+    if (
+      !("revision" in message) ||
+      typeof message.revision !== "number" ||
+      !Number.isSafeInteger(message.revision) ||
+      message.revision > revision ||
+      message.revision < (changed[slot] ?? 0)
+    )
+      return;
     const { action, target, enabled, channel, text, voice } = message as Record<string, unknown>;
     const now = performance.now();
-    if (action === "join" && !members.has(slot)) {
-      members.set(slot, { blocked: new Set(), muted: new Set(), text: 0, voice: 0, since: now });
+    const sender = members.get(slot);
+    if (action === "join" && message.revision === revision) {
+      if (sender) sender.revision = revision;
+      else
+        members.set(slot, { revision, blocked: new Set(), muted: new Set(), text: 0, voice: 0, since: now });
       return;
     }
-    const sender = members.get(slot);
     if (!sender) return;
     if (action === "mute" || action === "block") {
       if (
         typeof target !== "number" ||
         !Number.isInteger(target) ||
         !players[target] ||
+        message.revision < (changed[target] ?? 0) ||
         typeof enabled !== "boolean"
       )
         return;
@@ -58,6 +70,7 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       else set.delete(target);
       return;
     }
+    if (message.revision !== revision || sender.revision !== revision) return;
     if (channel !== "room" && channel !== "team" && channel !== "nearby") return;
     if (now - sender.since >= 1000) {
       sender.since = now;
@@ -92,6 +105,7 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
     for (const [other, peer] of members) {
       const socket = players[other];
       if (
+        peer.revision !== revision ||
         other === slot ||
         !socket ||
         socket.readyState !== WebSocket.OPEN ||
@@ -112,5 +126,5 @@ export function createChat<State>(policy: ChatPolicy<State>, players: (WebSocket
       socket.send(packet);
     }
   }
-  return { leave, receive };
+  return { reset, receive };
 }

@@ -104,7 +104,7 @@ export function attachRoom<State, Input, View = State>(
   }
 
   function reset(slot: number) {
-    chatRevision++;
+    chat?.reset(slot, ++chatRevision);
     if (persistent.has(server)) {
       match.clear(slot, game.resetSeat);
       applied[slot] = 0;
@@ -145,7 +145,6 @@ export function attachRoom<State, Input, View = State>(
       match.queue(slot, input);
     });
     socket.on("close", () => {
-      chat?.leave(slot);
       players[slot] = null;
       reset(slot);
     });

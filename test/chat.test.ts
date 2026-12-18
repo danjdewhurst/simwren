@@ -75,6 +75,14 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
   const a = await client(),
     b = await client(),
     c = await client();
+  async function acknowledge() {
+    await Promise.all([b.flush(), c.flush()]);
+    for (const peer of [b, c]) peer.send({ action: "join" });
+    await Promise.all([b.flush(), c.flush()]);
+  }
+  await a.flush();
+  a.send({ action: "join" });
+  await acknowledge();
   const full = new WebSocket(url);
   assert.equal((await once(full, "close"))[0], 4001);
   const voice = Buffer.alloc(640, 1).toString("base64");
@@ -120,6 +128,14 @@ test("only admitted chat recipients receive room, team and nearby content", { ti
   await b.flush();
   await replacement.flush();
   assert.deepEqual(replacement.packets, []);
+  // The replacement cannot send to a peer that has not yet seen the roster.
+  replacement.send(frames("room")[1] as object);
+  await replacement.flush();
+  await acknowledge();
+  assert.deepEqual(b.packets, []);
+  assert.deepEqual(c.packets, []);
+  b.send({ action: "block", target: 0, enabled: true, revision: old });
+  await b.flush();
   now += 1000;
   replacement.send({ action: "voice", channel: "room", voice: "bad" });
   replacement.send({ action: "voice", channel: "unknown", voice });
@@ -165,4 +181,28 @@ test("voice limits reset after one second and membership is checked for each pac
   now = 1000;
   for (const team of ["", "failure", "red", "blue"]) chat.receive(team, 0, voice, 1);
   assert.equal(packets.length, 61);
+});
+
+test("a third seat change cannot undo a block between existing peers", () => {
+  const packets: Buffer[] = [];
+  const receiver = {
+    readyState: WebSocket.OPEN,
+    bufferedAmount: 0,
+    send: (b: Buffer) => packets.push(b),
+  } as unknown as WebSocket;
+  const chat = createChat({ radius: 1, member: () => ({}) }, [receiver, receiver, null]);
+  const join = (revision: number) => {
+    for (const slot of [0, 1]) chat.receive({}, slot, JSON.stringify({ action: "join", revision }), revision);
+  };
+  join(1);
+  chat.reset(2, 2);
+  chat.receive({}, 0, JSON.stringify({ action: "block", target: 1, enabled: true, revision: 1 }), 2);
+  join(2);
+  const say = () =>
+    chat.receive({}, 1, JSON.stringify({ action: "text", text: "hello", channel: "room", revision: 2 }), 2);
+  say();
+  assert.equal(packets.length, 0);
+  chat.receive({}, 0, JSON.stringify({ action: "block", target: 1, enabled: false, revision: 2 }), 2);
+  say();
+  assert.equal(packets.length, 1);
 });
