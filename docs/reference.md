@@ -187,7 +187,11 @@ Optional placement properties extend version 1. Existing levels default to stati
 | `rotation`, `scale`, `group` | Y rotation in degrees (0, 90, 180 or 270), uniform multiplier 0.25–4, optional editor group ID (1–24 ASCII letters, digits, underscores or hyphens). |
 | `role`, `channel` | Omit role for static scenery or choose `switch`, `trigger`, `door`, `lift`, `objective` or `dynamic`. Signals use integer channels 1–8 (default 1). |
 | `shape`, `gravity`, `bounce` | Dynamic body footprint (`box` or `ball`), gravity 1–30 m/s² and restitution 0–1. Defaults are box, 10 and 0. |
+| `mass`, `friction` | Dynamic body mass 0.25–100 kg and friction coefficient 0–1. Defaults after opt-in are 1 and 0.4. |
+| `impulseX`, `impulseZ` | Initial world-axis impulses, −20 to 20 N·s each. Both default to zero. |
 | `elevation` | Initial drop for a dynamic body or vertical travel for a lift, 0–5 m. Defaults are 0 and 2 respectively. |
+
+Any of the four momentum fields enables [momentum and stacking](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#momentum-yard) on a dynamic body. Omit all four for direct pushes. Opted-in snapshots add `vx` and `vz` in m/s. Balls record rotation in radians. Travel along X changes `rollZ` and travel along Z changes `rollX`.
 
 `compileLevel` returns transformed static boxes in placement order. Studio uses the placement metadata to replace these boxes with gameplay contacts at runtime. Its snapshots include player participation and per-object positions, vertical speeds and activation flags. Use matching Studio client and host versions.
 

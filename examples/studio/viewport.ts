@@ -152,6 +152,10 @@ function instance(object: Placement, asset: Asset, models: ReturnType<typeof cre
     group.visible = !(point?.active && (role === "door" || role === "objective"));
     const y = ground + (role === "dynamic" ? (object.elevation ?? 0) : 0);
     group.position.set(point?.x ?? object.x, point?.y ?? y, point?.z ?? object.z);
+    if (sphere) {
+      group.rotation.x = point?.rollX ?? 0;
+      group.rotation.z = point?.rollZ ?? 0;
+    }
     if (lamp) {
       lamp.material.emissive.set(point?.active ? 0x35ed68 : 0x000000);
       lamp.position.y = point?.pressed ? 0.025 : 0.06;

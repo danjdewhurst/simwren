@@ -83,7 +83,7 @@ To build a new puzzle, place a crate and choose **Pressure trigger** under **Beh
 | Objective | Touch it once as a team. The default win requires all objectives and gems. Custom rules decide the outcome when present. |
 | Dynamic body | Push a box or ball. Set its initial drop height, gravity and bounce. A bounce of 0 stops at impact. A value of 1 preserves impact speed. |
 
-The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. The physics model uses horizontal pushes with no inertia, stacking or chain reactions. A body blocks its footprint even during a fall. Lifts cannot transport bodies. Hosted matches reserve both player positions against pushes, including before the first command. Solo Playtest reserves only your position. Keep routes clear and test the result in play.
+The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. By default, a horizontal push moves a single body one player step and stops. Enable **Momentum and stacking** on each body that should coast or stack. A body blocks players even during a fall. Lifts cannot transport bodies. Hosted matches reserve both player positions against pushes, including before the first command. Solo Playtest reserves only your position. Keep routes clear and test the result in play.
 
 ## Import animated models
 
@@ -136,3 +136,28 @@ npm run start:studio -- puzzle.json
 ```
 
 Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Edit [custom rules](../../docs/reference.md#custom-studio-rules) in JSON. Studio preserves them through project and level exports. A custom outcome ends play. The score shows **Level complete!** or **Level failed**.
+
+## Momentum yard
+
+![The sliding crate, striped ball and three stacked boxes in Playtest](../../docs/assets/studio-110-yard.png)
+
+Export the [five-body example](momentum.ts) from the repository root and start Studio.
+
+```sh
+node --input-type=module -e 'import { momentum } from "./examples/studio/momentum.ts"; console.log(JSON.stringify(momentum))' > momentum.json
+npm run start:studio -- momentum.json
+```
+
+Select **Playtest**. The 2 kg crate slides from X 4 to about 8.29. The ball rolls east, rebounds off the boundary and stops near X 15.5. Two boxes fall from opposite sides onto a third at X 8, Z 5. Their bases settle at 0, 1 and 2 m. Stop play, select a body in **Scene logic**, change its mass or initial impulse and choose **Apply to object**. Replay to compare. Clear **Momentum and stacking** to restore direct pushes.
+
+Initial speed on each world axis equals impulse divided by mass. A player push adds up to 5 N·s per contacted axis in the push direction, with a 5 m/s target limit. The player waits for clearance. Ground contact reduces speed by friction × gravity × 0.05 each tick. Zero friction allows continuous motion. The ball band turns with distance travelled.
+
+This is a puzzle model. Each tick sweeps X then Z in placement order and applies bounce on blocked axes. Players, scenery, closed doors, lifts and direct-push bodies block the full column. Momentum bodies can pass above each other and use the highest overlapping support below them. The simulation resolves falls from bottom to top. Even a partial footprint can support a stack. There is no tipping, spin transfer or chain push. Place bodies on separate footprints at edit time.
+
+### Replay and cost
+
+Run `npm run build` and `CHROME=/path/to/chrome node test/studio-momentum.ts`. The [benchmark](../../test/studio-momentum.ts) compares each Node state with a fresh Chrome replay. The [room test](../../test/studio-momentum.test.ts) queues the same commands in the live match and checks each snapshot against a JSON round trip. Slot one moves east for eight ticks then idles. Slot two idles throughout.
+
+On Linux with Node 26.15.1 and headless Chrome 156.0.8078.47, all 240 states matched. The stack stayed fixed for the last 200 ticks. With five dynamic bodies and two players, the largest JSON state was 619 bytes. Mean simulation time was 12.0 µs/tick in Node and 8.7 µs/tick in Chrome over 100 traces after ten warmups. This includes one reset per trace and excludes rendering, transport and JSON conversion. Timings vary with host load.
+
+[Lantern Yard](../lantern-yard/game.ts) uses deterministic Rapier 0.21.0. It restores and saves solver contacts each tick for replay. On the same machine its six crates and two idle players took 309 µs/tick over 240 steps after 20 warmups. The last full JSON state used 23,450 bytes. Only transforms go to its clients. This is a different scene and tick rate. Studio also runs solo rules in the browser. Reuse there would require browser snapshot encoding, asynchronous initialization and distribution of the 4,372,012-byte uncompressed JS module with embedded WebAssembly. The small Studio model keeps replay state in plain JSON and needs no extra browser or standalone dependency.
