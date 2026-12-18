@@ -31,6 +31,27 @@
     .slider label { flex: 0 0 4.5rem; text-align: left; }
     .slider input { flex: 1 1 8rem; min-width: 0; min-height: 2.75rem; margin: 0; accent-color: #ffda76; }
     .slider output { flex: 0 0 auto; min-width: 3rem; text-align: right; font-variant-numeric: tabular-nums; }
+    main { padding-top: 4vh; overflow-wrap: anywhere; }
+    #lights { margin-top: .65em; }
+    #status { margin-top: 1rem; }
+    #sound { margin-top: 1.25rem; }
+    #cue { max-width: 32rem; margin: 1rem auto; padding: .4em; background: #080820; border-radius: .5rem; }
+    details { max-width: 24rem; margin: 1rem auto; text-align: left; }
+    summary { cursor: pointer; padding: .75rem; text-align: center; font-weight: bold; }
+    details label, .mapping { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .6rem 0; justify-content: space-between; }
+    .mapping { border-top: 1px solid currentColor; }
+    select { max-width: 100%; min-height: 44px; font: inherit; }
+    input[type=checkbox] { width: 1.5rem; height: 1.5rem; }
+    :focus-visible { outline: 3px solid white; outline-offset: 3px; }
+    #moves { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; }
+    body[data-palette=ocean] { background: #062c40; }
+    body[data-palette=ocean] #lights, body[data-palette=ocean] #count, body[data-palette=ocean] #sound-note { color: #abfff1; text-shadow: none; }
+    body[data-palette=ocean] button:enabled { background: #abfff1; color: #062c40; }
+    body[data-palette=contrast], body[data-palette=contrast] #cue { background: black; color: white; }
+    body[data-palette=contrast] :is(#lights,#count,#sound-note) { color: white; text-shadow: none; }
+    body[data-palette=contrast] button:enabled { color: black; background: white; }
+    body[data-palette=contrast] #sound { border-color: white; }
+    #sound #mute[aria-pressed=true] { text-decoration: underline double; }
   </style>
   <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js","simwren/ui":"/simwren-ui.js","simwren/level":"/simwren-level.js","simwren/assets":"/simwren-assets.js","simwren/audio":"/simwren-audio.js","simwren/predict":"/simwren-predict.js"}}</script>
   <script type="module" src="/client.js"></script>
@@ -38,13 +59,14 @@
 <body>
   <main>
     <h1>Last Light</h1>
-    <p>Tap a button or press 1 or 2.<br>Take the last light to win.</p>
+    <p>Tap a button or press <kbd id="keys">1 or 2</kbd>.<br>Take the last light to win.</p>
     <div id="lights" aria-hidden="true"></div>
     <div id="count"></div>
     <p id="status" role="status">Joining…</p>
-    <button id="one" disabled>Take 1</button>
+    <div id="moves"><button id="one" disabled>Take 1</button>
     <button id="two" disabled>Take 2</button>
-    <button id="restart" hidden>Play again</button>
+    <button id="restart" hidden>Play again</button></div>
+    <p id="cue" hidden></p>
     <fieldset id="sound">
       <legend>Sound</legend>
       <p id="sound-note" aria-live="polite">Sound is off.</p>
@@ -52,7 +74,7 @@
         <button id="sound-on">Sound on</button>
         <button id="mute" class="quiet" aria-pressed="false" aria-keyshortcuts="m">Mute</button>
       </div>
-      <p>Press <kbd>M</kbd> to mute or unmute.</p>
+      <p>Press <kbd id="mute-key">M</kbd> to mute or unmute.</p>
       <div class="slider">
         <label for="music">Music</label>
         <input id="music" type="range" min="0" max="100" step="5" value="50">
@@ -64,6 +86,17 @@
         <output id="effects-level" for="effects" aria-hidden="true">80%</output>
       </div>
     </fieldset>
+    <details>
+      <summary>Controls and accessibility</summary>
+      <label><input type="checkbox" id="captions"> Show subtitles</label>
+      <label>Subtitle size <select id="scale"><option value="1">100%</option><option value="1.5">150%</option><option value="2">200%</option></select></label>
+      <label>Colours <select id="palette"><option value="default">Original</option><option value="contrast">High contrast</option><option value="ocean">Ocean</option></select></label>
+      <label><input type="checkbox" id="reduce"> Reduce motion</label>
+      <label>First touch button <select id="first"><option value="one">Take 1</option><option value="two">Take 2</option></select></label>
+      <div id="bindings"></div>
+      <button id="reset">Reset all preferences</button>
+      <p id="feedback" role="status"></p>
+    </details>
   </main>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import { bindControls, playerPreferences, subtitle, type PlayerPreferences } from "simwren/ui";
 import { type Assets, openAssets } from "simwren/assets";
 import { type AudioProblem, createAudio } from "simwren/audio";
 import { connect } from "simwren/client";
@@ -25,32 +26,29 @@ const sliders = {
 };
 const levels = { music: element("#music-level"), effects: element("#effects-level") };
 
-// The player's sound choice from the last visit. Sound stays off until the player turns it on.
-// Storage can fail, for example in a private window, so the page then uses the defaults.
-const saved = "last-light-sound";
-const choice = { on: false, muted: false, music: 0.5, effects: 0.8 };
-try {
-  const stored: unknown = JSON.parse(localStorage.getItem(saved) ?? "null");
-  if (stored && typeof stored === "object") {
-    const { on, muted, music, effects } = stored as Record<string, unknown>;
-    const volume = (value: unknown) => typeof value === "number" && value >= 0 && value <= 1;
-    choice.on = on === true;
-    choice.muted = muted === true;
-    if (volume(music)) choice.music = music as number;
-    if (volume(effects)) choice.effects = effects as number;
-  }
-} catch {
-  // Keep the defaults.
-}
+const defaults = {
+  controls: {
+    one: { key: "1", gamepad: 0, touch: "left" },
+    two: { key: "2", gamepad: 1, touch: "right" },
+    restart: { key: "r", gamepad: 9, touch: "restart" },
+    mute: { key: "m", gamepad: 3, touch: "mute" },
+  },
+  sound: { on: false, muted: false, music: 0.5, effects: 0.8 },
+  subtitles: true,
+  subtitleScale: 1,
+  reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  palette: "default",
+} satisfies PlayerPreferences;
+let profile: ReturnType<typeof playerPreferences>;
+let prefs = structuredClone(defaults) as PlayerPreferences;
+let choice = prefs.sound;
 function save() {
-  try {
-    const { muted } = audio;
-    const music = audio.volume("music");
-    const effects = audio.volume("effects");
-    localStorage.setItem(saved, JSON.stringify({ on: choice.on, muted, music, effects }));
-  } catch {
-    // The choice lasts until the page closes.
-  }
+  Object.assign(choice, {
+    muted: audio.muted,
+    music: audio.volume("music"),
+    effects: audio.volume("effects"),
+  });
+  commit(prefs);
 }
 
 // Join before the asset list arrives. Sound is optional: if the list fails, each clip reports a problem.
@@ -101,7 +99,7 @@ function showSound() {
   }
   const active = document.activeElement;
   const inside = active instanceof HTMLElement && panel.contains(active);
-  panel.disabled = state === "unavailable";
+  panel.disabled = !profile || state === "unavailable";
   const hide = state === "unavailable" || state === "closed" || (choice.on && running && !problem);
   // A hidden or disabled control loses focus to the page. Keep the keyboard user in the sound controls,
   // or in the game controls when the sound controls are disabled.
@@ -147,11 +145,11 @@ soundOn.onclick = () => {
   void audio.music(scene);
   showSound();
 };
-mute.onclick = () => {
+function toggleMute() {
   wakeSound();
   audio.mute(!audio.muted);
   save();
-};
+}
 for (const channel of ["music", "effects"] as const) {
   sliders[channel].oninput = () => {
     audio.setVolume(channel, Number(sliders[channel].value) / 100);
@@ -165,11 +163,40 @@ addEventListener("pagehide", event => {
 
 const room = connect<State, Move>(
   ({ slot, connected, state }) => {
+    if (!profile) {
+      profile = playerPreferences("last-light:" + slot, defaults);
+      // Only the first local player inherits the former single-player sound choice.
+      if (slot === 0) {
+        try {
+          const legacy = localStorage.getItem("last-light-sound");
+          if (legacy && !localStorage.getItem("simwren:preferences:last-light:0")) {
+            profile.save({ ...defaults, sound: JSON.parse(legacy) });
+          }
+        } catch {
+          // Invalid JSON or denied storage leaves the defaults intact.
+        }
+      }
+      apply();
+    }
+    const moved = latest && latest.match === state.match && state.lights < latest.lights;
+    if (moved && !prefs.reducedMotion)
+      lights.animate([{ transform: "translateY(-5px)" }, { transform: "none" }], { duration: 220 });
+    if (!latest || latest.match !== state.match || latest.lights !== state.lights) {
+      const amount = moved && latest ? latest.lights - state.lights : 0;
+      cue =
+        amount && latest
+          ? {
+              speaker: latest.turn === slot ? "You" : "Rival",
+              text: `[Chime] Took ${amount}. ${state.winner === null ? "" : "[Finale] Match over."}`.trim(),
+            }
+          : { speaker: "Game", text: "[Theme] Take the last light to win." };
+      showCue();
+    }
     // Sound follows the snapshot: one track per scene and a chime for each move.
     scene = state.winner === null ? "theme" : "finale";
     if (latest && (latest.match !== state.match || latest.winner !== state.winner)) audio.stopEffects();
     if (choice.on) {
-      if (latest && latest.match === state.match && state.lights < latest.lights) void audio.effect("chime");
+      if (moved) void audio.effect("chime");
       void audio.music(scene);
     }
     latest = state;
@@ -191,6 +218,8 @@ const room = connect<State, Move>(
   reason => {
     status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
     one.disabled = two.disabled = restart.disabled = true;
+    cue = null;
+    showCue();
     scene = null;
     void audio.music(null);
   },
@@ -200,14 +229,105 @@ function send(take: Move["take"]) {
   wakeSound();
   if (latest) room.send({ match: latest.match, step: latest.step, take });
 }
-one.onclick = () => send(1);
-two.onclick = () => send(2);
-restart.onclick = () => send("restart");
-document.addEventListener("keydown", event => {
-  if (event.repeat || event.altKey || event.ctrlKey || event.metaKey) return;
-  if (event.target instanceof HTMLInputElement) return;
-  const key = event.key.toLowerCase();
-  if (key === "1") one.click();
-  if (key === "2") two.click();
-  if (key === "m" && !panel.disabled) mute.click();
-});
+let cue: { speaker: string; text: string } | null = null;
+function showCue() {
+  subtitle(element("#cue"), prefs, cue);
+}
+const feedback = element("#feedback");
+const select = (id: string) => element<HTMLSelectElement>("#" + id);
+const reduce = element<HTMLInputElement>("#reduce");
+const captions = element<HTMLInputElement>("#captions");
+const actions = { one, two, restart, mute };
+const names = Object.keys(actions) as (keyof typeof actions)[];
+const run = { one: () => send(1), two: () => send(2), restart: () => send("restart"), mute: toggleMute };
+let unbind = () => {};
+function commit(next: PlayerPreferences, reset = false) {
+  const { problem, persisted } = reset ? profile.reset() : profile.save(next);
+  feedback.textContent = problem
+    ? `Choose a different ${problem.field}. Two actions cannot share it.`
+    : persisted
+      ? reset
+        ? "Preferences reset."
+        : "Preferences saved."
+      : "Storage unavailable. Changes last until this tab closes.";
+}
+function apply() {
+  prefs = profile.read();
+  choice = prefs.sound;
+  if (!choice.on) {
+    void audio.music(null);
+    audio.stopEffects();
+  }
+  audio.mute(choice.muted);
+  for (const channel of ["music", "effects"] as const) {
+    audio.setVolume(channel, choice[channel]);
+    sliders[channel].value = String(choice[channel] * 100);
+  }
+  showSound();
+  showCue();
+  document.body.dataset.palette = prefs.palette;
+  reduce.checked = prefs.reducedMotion;
+  if (reduce.checked) for (const animation of lights.getAnimations()) animation.cancel();
+  captions.checked = prefs.subtitles;
+  select("palette").value = prefs.palette;
+  select("scale").value = String(prefs.subtitleScale);
+  const controls = prefs.controls as typeof defaults.controls;
+  const reverse = controls.two.touch === "left";
+  select("first").value = reverse ? "two" : "one";
+  element("#moves").prepend(...(reverse ? [two, one] : [one, two]));
+  element("#keys").textContent = controls.one.key + " or " + controls.two.key;
+  element("#mute-key").textContent = controls.mute.key.toUpperCase();
+  unbind();
+  unbind = bindControls(
+    names.map(name => {
+      const { key, gamepad } = controls[name];
+      select(name + "-key").value = key;
+      select(name + "-gamepad").value = String(gamepad);
+      return { button: actions[name], key, gamepad, run: run[name] };
+    }),
+    { foldCase: true },
+  );
+}
+for (const name of names) {
+  const row = document.createElement("div");
+  row.className = "mapping";
+  const title = actions[name].textContent;
+  row.textContent = title;
+  for (const field of ["key", "gamepad"] as const) {
+    const label = document.createElement("label");
+    label.textContent = field === "key" ? "Key" : "Pad";
+    const box = document.createElement("select");
+    box.id = name + "-" + field;
+    box.setAttribute("aria-label", title + " " + field);
+    const values =
+      field === "key"
+        ? [..."0123456789abcdefghijklmnopqrstuvwxyz", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]
+        : Array.from({ length: 17 }, (_, i) => String(i));
+    for (const value of values) box.add(new Option(value, value));
+    label.append(box);
+    row.append(label);
+  }
+  element("#bindings").append(row);
+}
+element("details").onchange = () => {
+  if (!profile) return;
+  const next = structuredClone(prefs);
+  next.reducedMotion = reduce.checked;
+  next.subtitles = captions.checked;
+  next.subtitleScale = Number(select("scale").value);
+  next.palette = select("palette").value as PlayerPreferences["palette"];
+  for (const name of names) {
+    const control = (next.controls as typeof defaults.controls)[name];
+    control.key = select(name + "-key").value;
+    control.gamepad = Number(select(name + "-gamepad").value);
+    if (name === "one" || name === "two") control.touch = select("first").value === name ? "left" : "right";
+  }
+  commit(next);
+  apply();
+};
+element("#reset").onclick = () => {
+  if (profile) {
+    commit(defaults, true);
+    apply();
+  }
+};

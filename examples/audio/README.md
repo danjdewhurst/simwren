@@ -78,3 +78,18 @@ addEventListener("pagehide", event => {
 - The sound note is a polite live region. A repeated problem is announced again. When **Sound on** or **Retry sound** hides itself, focus moves to **Mute**. When Web Audio stops and the sound controls become disabled, focus moves to the first enabled game button.
 - Without Web Audio the sound controls are disabled and the note says that sound is unavailable.
 - The game state is always visible as text, so a player who cannot hear the chime loses nothing.
+
+### Controls and accessibility
+
+Expand **Controls and accessibility** below Sound. Each local player slot has a separate profile on this browser and origin. A new person who takes the same slot shares its settings. Player 1 inherits the earlier sound choice. Reset restores the initial system motion preference, original colours, 100% subtitles, sound off and default controls.
+
+| Action | Key | Standard pad button |
+| --- | --- | --- |
+| Take 1 | 1 | 0 |
+| Take 2 | 2 | 1 |
+| Play again | R | 9 |
+| Mute | M | 3 |
+
+Choose a free key or pad button for each action. A conflict restores the previous value. To exchange two occupied shortcuts, assign a spare to one first. **First touch button** exchanges both move buttons and their Tab order. Native buttons also accept Enter and Space.
+
+For a silent match, leave sound off in both tabs. Select **Reduce motion** to suppress the star movement. Use the same shortcut for Take 1 on each turn until Player 1 wins. The status, count, speaker and move cue identify the result without colour or sound. The last cue remains until the next move. Try High contrast or Ocean and 200% subtitles, then reload to check the saved choices. The [UI reference](../../docs/reference.md#browser-ui) describes the reusable profile API.

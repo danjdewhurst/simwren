@@ -477,7 +477,7 @@ Playback pauses the base rig. The final timestamp or `director.stop()` restores 
 
 ### Browser UI
 
-Both starter import maps include `simwren/ui`. The responsive layout uses all three helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
+Both starter import maps include `simwren/ui`. The responsive layout uses the scoreboard, controls and canvas helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
 
 This example expects a canvas, a score container, a status paragraph and a button with ID `boost`. The server supplies each player's scores, turn and result. Keep command validation in the game rules.
 
@@ -532,6 +532,27 @@ const unbindThrust = bindControls([
 ```
 
 `Control` was an interface with a required `run` before gamepad and hold support. It is now a type alias. Code that reads `control.run` from a `Control` must handle `undefined`. An interface cannot extend `Control`. Use an intersection type instead.
+
+**Player preferences.** Import `playerPreferences`, `preferenceProblem`, `subtitle` and the `PlayerPreferences` type from `simwren/ui`. The [Last Light audio example](https://github.com/danjdewhurst/simwren/tree/main/examples/audio) shows a complete editor and game.
+
+```ts
+const profile = playerPreferences("my-game:player-a", {
+  controls: { boost: { key: "b", gamepad: 0, touch: "left" } },
+  sound: { on: false, muted: false, music: 0.5, effects: 0.8 },
+  reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  palette: "default", subtitles: true, subtitleScale: 1,
+});
+const next = profile.read();
+next.subtitleScale = 1.5;
+const { problem, persisted } = profile.save(next);
+subtitle(captionElement, profile.read(), { speaker: "Pilot", text: "Boost ready" });
+```
+
+Use a nonempty game and player identifier, without credentials. Each profile reads version 1 from local storage once. An optional third argument supplies `getItem` and `setItem`. Missing, corrupt, incompatible or inaccessible data selects the supplied defaults. Invalid defaults throw. `read()` returns a copy. `save(next)` and `reset()` return a null problem on success, including in-memory changes when storage fails (`persisted: false`). Reset restores the original defaults. An invalid edit leaves the active profile unchanged. `preferenceProblem(defaults, candidate)` checks without saving and returns null or a reason (`invalid` or `conflict`) with the action and field when known.
+
+Keep the same action names and assign each a unique lowercase ASCII letter, digit or arrow key name, standard gamepad index (0–16) and named touch position from the defaults. Swap touch positions together and move the native buttons in DOM order to preserve keyboard order. Unbind before each new `bindControls` call. Pass `{ foldCase: true }` as the second argument to match uppercase input to lowercase shortcuts. The default stays case-sensitive.
+
+Music and effect volumes range from 0 to 1. Use the sound values with `createAudio` and keep browser activation separate. The game applies its own `default`, `contrast` and `ocean` colours and skips optional motion when requested. Call `subtitle(node, preferences, cue)` on game events regardless of sound availability. It writes plain text with a speaker label at 1–2 rem. A null cue or disabled subtitles clears and hides the node.
 
 **Canvas.** `canvas2d(canvas)` requires a 2D context. Coordinates use the canvas bitmap size before CSS scaling. Use `art.ctx` for custom work. The helpers preserve drawing styles and the current path. Supply a text equivalent alongside visual information.
 
