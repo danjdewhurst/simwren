@@ -28,6 +28,7 @@ type Outcome =
 /** Search public game states by depth, then by total objective progress. */
 export function explore<State, Input>(game: Game<State, Input>, plan: Exploration<State, Input>) {
   const { seed, maxActions, timeLimitMs, objectives } = plan;
+  if (game.view !== undefined) throw new TypeError("Explore a public game without a private view");
   if (!Number.isSafeInteger(seed) || seed < 0 || seed > 0xffffffff)
     throw new RangeError("Use an unsigned 32-bit exploration seed");
   if (![maxActions, timeLimitMs].every(n => Number.isSafeInteger(n) && n >= 0))
