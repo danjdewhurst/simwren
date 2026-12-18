@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import test from "node:test";
+import { describe, test } from "node:test";
 import { WebSocketServer } from "ws";
 import { probe } from "./scenarios.mjs";
 
@@ -22,12 +22,6 @@ async function run(t, mode) {
   });
   await probe("orbit", room.address().port);
 }
-
-test("the solo probe requires a successful command after the second player joins", async t => {
-  await run(t, "valid");
-  await assert.rejects(run(t, "solo"), { code: "ERR_ASSERTION" });
-  await assert.rejects(run(t, "ignore"), /expected state not observed/);
-});
 
 async function chord(t, mode) {
   const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
@@ -83,36 +77,46 @@ async function chord(t, mode) {
   await probe("chord", room.address().port);
 }
 
-test("the private probe checks the complete frame and a later valid move", async t => {
-  await Promise.all([
-    chord(t, "public"),
-    ...["leak", "key", "unlock", "late", "close", "slow"].map(mode =>
-      assert.rejects(chord(t, mode), undefined, mode),
-    ),
-  ]);
-});
+describe("socket probes", { concurrency: true }, () => {
+  test("the solo probe requires a successful command after the second player joins", async t => {
+    await Promise.all([
+      run(t, "valid"),
+      assert.rejects(run(t, "solo"), { code: "ERR_ASSERTION" }),
+      assert.rejects(run(t, "ignore"), /expected state not observed/),
+    ]);
+  });
 
-test("a legal move after a rejected climb must update both scores", async t => {
-  const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
-  t.after(() => {
-    for (const socket of room.clients) socket.terminate();
-    room.close();
+  test("the private probe checks the complete frame and a later valid move", async t => {
+    await Promise.all([
+      chord(t, "public"),
+      ...["leak", "key", "unlock", "late", "close", "slow"].map(mode =>
+        assert.rejects(chord(t, mode), undefined, mode),
+      ),
+    ]);
   });
-  await once(room, "listening");
-  let altitude = 0;
-  let turn = 0;
-  const frame = () => JSON.stringify({ state: { scores: [altitude, Math.min(4, altitude)] } });
-  room.on("connection", socket => {
-    const slot = room.clients.size - 1;
-    socket.send(frame());
-    socket.on("message", data => {
-      const { add } = JSON.parse(data.toString());
-      if (room.clients.size < 2 || slot !== turn || add !== (altitude < 4 ? 2 : 1)) return;
-      altitude += add;
-      turn = 1 - turn;
-      for (const peer of room.clients) peer.send(frame());
+
+  test("a legal move after a rejected climb must update both scores", async t => {
+    const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
+    t.after(() => {
+      for (const socket of room.clients) socket.terminate();
+      room.close();
     });
+    await once(room, "listening");
+    let altitude = 0;
+    let turn = 0;
+    const frame = () => JSON.stringify({ state: { scores: [altitude, Math.min(4, altitude)] } });
+    room.on("connection", socket => {
+      const slot = room.clients.size - 1;
+      socket.send(frame());
+      socket.on("message", data => {
+        const { add } = JSON.parse(data.toString());
+        if (room.clients.size < 2 || slot !== turn || add !== (altitude < 4 ? 2 : 1)) return;
+        altitude += add;
+        turn = 1 - turn;
+        for (const peer of room.clients) peer.send(frame());
+      });
+    });
+    await assert.rejects(probe("lift", room.address().port), /expected state not observed/);
+    assert.equal(altitude, 5);
   });
-  await assert.rejects(probe("lift", room.address().port), /expected state not observed/);
-  assert.equal(altitude, 5);
 });
