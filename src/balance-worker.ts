@@ -83,7 +83,10 @@ if (!parentPort) throw new Error("Run balance jobs in a worker");
 try {
   const { createMatch } = await import(job.moduleUrl);
   if (typeof createMatch !== "function") throw new TypeError("Export createMatch from the balance module");
-  parentPort.postMessage({ rows: shard(job, createMatch) });
+  parentPort.postMessage({ type: "simwren:balance:result", rows: shard(job, createMatch) });
 } catch (error) {
-  parentPort.postMessage({ error: error instanceof Error ? error.message : "Balance module failed" });
+  parentPort.postMessage({
+    type: "simwren:balance:result",
+    error: error instanceof Error ? error.message : "Balance module failed",
+  });
 }
