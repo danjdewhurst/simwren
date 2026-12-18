@@ -129,6 +129,33 @@ try {
   await page.selectOption("#library", "Ripple water");
   await page.evaluate(() => window.dispatchEvent(new Event("release")));
   assert.equal(await page.inputValue("#library"), "Ripple water");
+  await page.setInputFiles("#file", {
+    name: "large.json",
+    mimeType: "application/json",
+    buffer: Buffer.alloc(16385),
+  });
+  await page.getByText(/exceeds 16 KiB/).waitFor();
+  await page.evaluate(
+    () =>
+      new Promise<void>(ready => {
+        void navigator.locks.request(
+          "simwren.materials.v1",
+          () =>
+            new Promise<void>(release => {
+              window.addEventListener("unlock", () => release(), { once: true });
+              ready();
+            }),
+        );
+      }),
+  );
+  await page.fill("#name", "Queued water");
+  await page.click("#save");
+  await page.selectOption("#library", "Polished teal");
+  await page.evaluate(() => window.dispatchEvent(new Event("unlock")));
+  await page.locator("#library option").filter({ hasText: "Queued water" }).waitFor({ state: "attached" });
+  assert.equal(await page.inputValue("#library"), "Polished teal");
+  await page.selectOption("#library", "Queued water");
+  assert.equal(await page.inputValue("#to-normal"), "normal");
   const stored = await page.evaluate(() => {
     const key = "simwren.materials.v1";
     const data = JSON.parse(localStorage.getItem(key) ?? "");
