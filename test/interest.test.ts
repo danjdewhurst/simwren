@@ -42,3 +42,17 @@ test("privacy precedes explicit relevance and intersected region and 3D distance
     );
   }
 });
+
+test("interest includes exact boundaries and handles extreme distances", () => {
+  const edge = { x: 9, y: 40, region: 1 };
+  const select = (radius: number) =>
+    projectInterest(
+      [edge, { x: 0, y: 0, region: 2 }, { x: 1e-200, y: 0, region: 1 }, { x: 1e200, y: 0, region: 1 }],
+      e => e,
+      { region: 1, distance: { from: { x: 0, y: 0 }, radius } },
+    );
+  assert.deepEqual(select(0), []);
+  assert.deepEqual(select(41), [edge, { x: 1e-200, y: 0, region: 1 }]);
+  assert.deepEqual(select(1e199), select(41));
+  assert.equal(select(1e200).length, 3);
+});

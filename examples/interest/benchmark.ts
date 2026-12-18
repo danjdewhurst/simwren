@@ -45,19 +45,22 @@ function measure(filtered: boolean, count: number) {
     const stepStart = performance.now();
     const start = process.cpuUsage();
     match.advance();
+    const sentAt: number[] = [];
     const frames = connected.map((_, slot) => {
       const json = JSON.stringify({ ...match.snapshot(slot, connected), tick: match.tick, ack: 0 });
       const bytes = Buffer.byteLength(json);
       bytesPerPlayer[slot] = (bytesPerPlayer[slot] ?? 0) + bytes;
+      if (tick % period === 0) sentAt.push(performance.now() - stepStart);
       return json;
     });
     const cpu = process.cpuUsage(start);
     cpuUs += cpu.user + cpu.system;
     // Discard the prior frames. The first snapshot after a region jump must stand alone.
     if (tick % period !== 0) continue;
-    const decoded = frames.map(json => {
+    const decoded = frames.map((json, slot) => {
+      const decodeStart = performance.now();
       const snapshot = JSON.parse(json);
-      recovery.push(performance.now() - stepStart);
+      recovery.push((sentAt[slot] ?? 0) + (performance.now() - decodeStart));
       return snapshot;
     });
     for (const [slot, frame] of decoded.entries()) {
