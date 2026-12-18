@@ -44,6 +44,7 @@
     "test:templates": "npm run build && node test/templates-browser.ts",
     "test": "npm run build && node --test test/*.test.ts",
     "check": "npm run lint && npm run format:check && npm test && npm run --silent playtest",
+    "matchmaking": "node examples/matchmaking/run.ts",
     "playtest": "node examples/seed-dash/playtest.ts",
     "latency": "node examples/seed-dash/latency.ts",
     "benchmark:interest": "node examples/interest/benchmark.ts",
@@ -228,6 +229,11 @@
       "types": "./dist/src/rpg.d.ts",
       "import": "./dist/src/rpg.js",
       "default": "./dist/src/rpg.js"
+    },
+    "./matchmaking": {
+      "types": "./dist/src/matchmaking.d.ts",
+      "import": "./dist/src/matchmaking.js",
+      "default": "./dist/src/matchmaking.js"
     },
     "./fair-play": {
       "types": "./dist/src/fair-play.d.ts",
@@ -428,6 +434,9 @@
     "dist/src/rpg.js",
     "dist/src/rpg.d.ts",
     "docs/rpg.md",
+    "dist/src/matchmaking.js",
+    "dist/src/matchmaking.d.ts",
+    "docs/matchmaking.md",
     "dist/src/fair-play.js",
     "dist/src/fair-play.d.ts",
     "docs/fair-play.md",

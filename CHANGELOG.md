@@ -6,6 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- [Public matchmaking](docs/matchmaking.md) adds opt-in lobbies, whole-party queues and expiring offers ([#132](https://github.com/danjdewhurst/simwren/issues/132)).
 - [Studio Git history](https://github.com/danjdewhurst/simwren/tree/main/examples/studio#compare-and-merge-git-revisions) adds stable placement IDs, offline visual comparisons and validated three-way merges ([#150](https://github.com/danjdewhurst/simwren/issues/150)).
 - The [Studio MCP server](https://github.com/danjdewhurst/simwren/blob/main/docs/studio-mcp.md#preview-a-natural-language-edit) previews local English requests to place models, move groups and set mechanic channels. Authors can accept, reject or undo edits ([#139](https://github.com/danjdewhurst/simwren/issues/139)).
 - [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#generate-a-model-locally) can preview, optimise and import an original vase locally ([#142](https://github.com/danjdewhurst/simwren/issues/142)).
