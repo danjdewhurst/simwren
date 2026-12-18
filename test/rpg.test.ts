@@ -68,8 +68,8 @@ test("restore refuses incompatible, duplicate or impossible progress", () => {
     { skills: ["blade", "shield"] },
     { energy: 7 },
     { cooldowns: { train: 1 } },
-    { energy: 2, cooldowns: { parry: 1 } },
-    { energy: 2, cooldowns: { train: 2 } },
+    { energy: 3, paidUses: { parry: 1 }, cooldowns: { parry: 1 } },
+    { energy: 4, paidUses: { train: 1 }, cooldowns: { train: 2 } },
   ]) {
     assert.equal(saves.accepts({ ...c, ...patch }), false, JSON.stringify(patch));
   }
