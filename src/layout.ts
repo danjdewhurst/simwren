@@ -47,12 +47,12 @@ export function generateLayout(plan: LayoutPlan, assets: readonly Asset[]): Layo
   if (!Array.isArray(landmarks) || landmarks.length > count)
     return fail("Allow at most one required landmark per site.");
   if (!Array.isArray(assets) || assets.length > 16) return fail("Supply a Studio model library.");
-  for (const id of [wall, ...(plots ? [house] : []), ...landmarks]) {
+  for (const id of [...(rooms || budget ? [wall] : []), ...(plots ? [house] : []), ...landmarks]) {
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(id))
+      return fail("Use a valid Studio model ID of 1–32 characters.");
     const model = assets.find(a => a?.id === id);
-    if (!model || typeof id !== "string" || model.width > 1 || model.depth > 1)
-      return fail(
-        "Choose an existing model up to 1 × 1 m for " + (typeof id === "string" ? id : "each site") + ".",
-      );
+    if (!model || model.width > 1 || model.depth > 1)
+      return fail("Choose an existing model up to 1 × 1 m for " + id + ".");
   }
   let state = seed;
   function pick<T>(items: T[]): T {

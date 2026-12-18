@@ -392,7 +392,7 @@ async function start() {
     disable("later", index === levels.length - 1);
     disable("deleteLevel", levels.length === 1);
     disable("startLevel", start === active);
-    disable("layouts", levels.length >= 16);
+    disable("generate", levels.length >= 16);
     disable("copyLevel", levels.length >= 16);
     disable("new", levels.length >= 16);
   }
@@ -842,7 +842,8 @@ async function start() {
     );
     if (level.layoutSeed !== undefined) input("layoutSeed").value = String(level.layoutSeed);
     const error = el("layoutError");
-    error.textContent = "";
+    error.textContent =
+      workspace.project.levels.length >= 16 ? "Project full. Remove a level before you add another." : "";
     layoutForm.showModal();
     el("generate").onclick = () => {
       if (current !== revision) {
