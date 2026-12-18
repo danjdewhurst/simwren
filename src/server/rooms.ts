@@ -327,7 +327,6 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         const text = await saves.store.read(saves.gameId, id);
         if (text === undefined) profile = { id, writable: true, generation };
         else {
-          if (typeof text !== "string") throw new SaveError("corrupt", "Save is not text.");
           const { progress, version } = readSave(text, saves.gameId, id, saves.accepts);
           profile = { id, version, saved: { progress }, writable: true, generation };
         }
