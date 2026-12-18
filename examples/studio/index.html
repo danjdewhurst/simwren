@@ -188,6 +188,12 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <label id="link">Channel<select id="channel"></select></label>
 <div id="bodyOptions">
 <div class="row"><label>Shape<select id="shape"><option value="box">Box</option><option value="ball">Ball</option></select></label><label>Gravity (m/s²)<input id="gravity" type="number" min="1" max="30" step=".5"></label></div>
+<label>Joint<select id="joint"><option value="">Free body</option><option value="hinge">Hinged gate</option><option value="suspension">Suspended platform</option></select></label>
+<div id="jointOptions" hidden>
+<label>Static anchor<select id="anchor"></select></label>
+<label><span id="limitLabel"></span><input id="limit" type="number" min=".05" step="any"></label>
+</div>
+<label><span id="breakLabel"></span><input id="breakImpulse" type="number" min=".1" max="1000" step="any" placeholder="Never"></label>
 <label>Bounce<input id="bounce" type="number" min="0" max="1" step=".1"></label>
 <label><input id="momentum" style="width:auto" type="checkbox"> Momentum and stacking</label>
 <div id="motionOptions" hidden>

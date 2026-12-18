@@ -1,9 +1,13 @@
+import { anchorCell } from "../../src/level3d-core.ts";
 import type { Cell, Placement } from "../../src/level3d.ts";
 import { type Box, heightAt, overlaps, type Point, radius, travel, type World } from "../../src/world3d.ts";
 import type { Move, State } from "./game.ts";
 
 /** In placement order. Absolute base Y (deck Y for lifts), vertical velocity in m/s. */
 export type ObjectState = Point & {
+  broken?: true;
+  yaw?: number;
+  omega?: number;
   vy: number;
   vx?: number;
   vz?: number;
@@ -12,11 +16,37 @@ export type ObjectState = Point & {
   active: boolean;
   pressed: boolean;
 };
-type Footprint = Cell & { width: number; depth: number; round?: number };
+type Footprint = Cell & { width: number; depth: number; round?: number; yaw?: number };
 const dt = 0.05;
 
 // A circle is a rectangle of zero extent with rounded corners.
 function intersects(a: Footprint, b: Footprint) {
+  // Test both sets of face normals for a swinging gate. A ball has no face normals.
+  if (a.yaw || b.yaw) {
+    if (a.round) return intersects(b, a);
+    const dx = b.x - a.x,
+      dz = b.z - a.z;
+    for (const [first, second] of [
+      [a, b],
+      [b, a],
+    ] as const) {
+      const angle = first.yaw ?? 0,
+        c = Math.cos(angle),
+        s = Math.sin(angle);
+      const x = Math.abs(c * dx - s * dz) - first.width / 2;
+      const z = Math.abs(s * dx + c * dz) - first.depth / 2;
+      if (second.round) return Math.hypot(Math.max(0, x), Math.max(0, z)) < second.round - 1e-9;
+      const relative = angle - (second.yaw ?? 0),
+        u = Math.abs(Math.cos(relative)),
+        v = Math.abs(Math.sin(relative));
+      if (
+        x >= (u * second.width + v * second.depth) / 2 - 1e-9 ||
+        z >= (v * second.width + u * second.depth) / 2 - 1e-9
+      )
+        return false;
+    }
+    return true;
+  }
   const r = (a.round ?? 0) + (b.round ?? 0);
   const dx = Math.abs(a.x - b.x) - (a.width + b.width) / 2 + r;
   const dz = Math.abs(a.z - b.z) - (a.depth + b.depth) / 2 + r;
@@ -32,9 +62,20 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     const { role, channel = 1, shape, bounce = 0, gravity = 10, elevation } = objects[i] ?? {};
     const base = heightAt(world, box.x, box.z);
     const { mass, friction, impulseX, impulseZ } = objects[i] ?? {};
-    const momentum = role === "dynamic" && [mass, friction, impulseX, impulseZ].some(v => v !== undefined);
+    const object = objects[i];
+    const { joint, limit = 0, breakImpulse } = object ?? {};
+    const anchor = object && joint ? anchorCell(object) : box;
+    const mount =
+      joint === "suspension" ? world.placements.find(p => p.x === anchor.x && p.z === anchor.z) : undefined;
+    const momentum =
+      !!joint || (role === "dynamic" && [mass, friction, impulseX, impulseZ].some(v => v !== undefined));
     return {
       box,
+      anchor,
+      mount,
+      joint,
+      limit,
+      breakImpulse,
       base,
       momentum,
       mass: mass ?? 1,
@@ -71,24 +112,40 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       if (!spec) throw new RangeError("Unexpected studio object");
       return { ...spec, body };
     });
-    const dynamics = items.filter(p => p.role === "dynamic");
+    type Item = (typeof items)[number];
+    const decks = items.filter(p => p.joint === "suspension");
+    const solid = (p: Item) => !!p.joint || !p.body.broken;
+    const dynamics = items.filter(p => p.role === "dynamic" && p.joint !== "suspension" && solid(p));
+    function fracture(item: Item, impulse: number) {
+      const { body, breakImpulse } = item;
+      if (body.broken || breakImpulse === undefined || impulse < breakImpulse) return;
+      body.broken = true;
+      delete body.omega;
+      next.debris ??= [];
+      if (next.debris.length < 8) next.debris.push({ x: body.x, y: body.y, z: body.z, age: 0 });
+    }
+    const hinged = (p: Item) => p.joint === "hinge" && !p.body.broken;
     const lifts = items.filter(p => p.role === "lift");
     const doors = items.filter(p => p.role === "door");
     const obstacles: Box[] = doors.filter(p => !p.body.active).map(p => ({ ...p.box, top: Infinity }));
     for (const { box, body } of lifts) obstacles.push({ ...box, top: body.y });
 
+    for (const { box, body } of decks) obstacles.push({ ...box, top: body.y });
+
     function footprint({ box, body, shape }: (typeof items)[number]) {
       const diameter = Math.min(box.width, box.depth);
       const dimensions = shape === "ball" ? { width: diameter, depth: diameter, round: diameter / 2 } : box;
-      return { ...dimensions, x: body.x, z: body.z };
+      return { ...dimensions, x: body.x, z: body.z, yaw: body.yaw };
     }
     function walk(player: Point, slot: number, dx: number, dz: number) {
       const target = travel(terrain, player, dx, dz, obstacles);
       if (target.x === player.x && target.z === player.z) return player;
-      const hits = dynamics.filter(item => intersects(footprint(item), feet(target)));
+      const hits = dynamics.filter(item => solid(item) && intersects(footprint(item), feet(target)));
       // At a stack, push the lowest body in reach.
       const hit = hits.sort((a, b) => a.body.y - b.body.y)[0];
       if (!hit) return target;
+      fracture(hit, 5);
+      if (!solid(hit)) return player;
       if (hit.momentum) {
         // Players are kinematic. A push adds momentum but never steps inside the body.
         const kick = 5 / hit.mass;
@@ -117,7 +174,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       if (
         terrain.placements.some(box => intersects(sweep, box)) ||
         obstacles.some(box => intersects(sweep, box)) ||
-        dynamics.some(d => d !== hit && intersects(sweep, footprint(d))) ||
+        dynamics.some(d => solid(d) && d !== hit && intersects(sweep, footprint(d))) ||
         players.some((p, i) => i !== slot && (!solo || joined[i]) && intersects(sweep, feet(p))) ||
         heightAt(world, to.x, to.z) > hit.body.y + 0.32
       )
@@ -133,12 +190,71 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const alongX = move.x ? walk(player, slot, scale * move.x, 0) : player;
       players[slot] = move.z ? walk(alongX, slot, 0, scale * move.z) : alongX;
     }
-    type Item = (typeof dynamics)[number];
+    // A hinge projects linear momentum onto its tangent. The pivot is fixed
+    // at the static object's centre. Bound arc travel per collision probe.
+    function swing(item: Item) {
+      const { body, anchor, box, mass, bounce } = item;
+      const dx = box.x - anchor.x,
+        dz = box.z - anchor.z;
+      const radius = Math.hypot(dx, dz);
+      const inertia = radius ** 2 + (box.width ** 2 + box.depth ** 2) / 12;
+      let speed =
+        (body.omega ?? 0) +
+        ((body.z - anchor.z) * (body.vx ?? 0) - (body.x - anchor.x) * (body.vz ?? 0)) / inertia;
+      body.vx = body.vz = 0;
+      const limit = (item.limit * Math.PI) / 180;
+      const start = body.yaw ?? 0;
+      const end = Math.max(-limit, Math.min(limit, start + dt * speed));
+      const steps = Math.ceil(
+        (Math.abs(end - start) * (radius + Math.hypot(box.width, box.depth) / 2)) / 0.08,
+      );
+      let impact = Math.abs(start + dt * speed) > limit;
+      for (let i = 1; i <= steps; i++) {
+        const yaw = start + ((end - start) * i) / steps,
+          c = Math.cos(yaw),
+          s = Math.sin(yaw);
+        const x = anchor.x + c * dx + s * dz,
+          z = anchor.z + c * dz - s * dx;
+        const pose = { ...box, x, z, yaw };
+        const w = (Math.abs(c) * box.width + Math.abs(s) * box.depth) / 2;
+        const d = (Math.abs(c) * box.depth + Math.abs(s) * box.width) / 2;
+        if (
+          x < w ||
+          x > 20 - w ||
+          z < d ||
+          z > 16 - d ||
+          heightAt(world, x, z) > body.y + 0.32 ||
+          terrain.placements.some(p => intersects(pose, p)) ||
+          obstacles.some(p => intersects(pose, p)) ||
+          players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(pose, feet(p))) ||
+          dynamics.some(p => p !== item && solid(p) && intersects(pose, footprint(p)))
+        ) {
+          impact = true;
+          break;
+        }
+        Object.assign(body, { x, z, yaw });
+      }
+      if (impact) {
+        fracture(item, mass * Math.abs(speed) * radius);
+        speed *= -bounce;
+      }
+      if (body.broken) {
+        body.vx = speed * (body.z - anchor.z) || 0;
+        body.vz = -speed * (body.x - anchor.x) || 0;
+      } else body.omega = Math.abs(speed) < 0.001 ? 0 : speed * 0.94;
+    }
     const top = (item: Item) => item.body.y + (item.box.top - item.base);
     function slide(item: Item, axis: "x" | "z", velocity: number) {
       if (!velocity) return 0;
       const { body, bounce } = item;
       const from: Footprint = footprint(item);
+      // After release, sweep the gate's world-axis bounds at its final yaw.
+      if (from.yaw) {
+        const c = Math.abs(Math.cos(from.yaw)),
+          s = Math.abs(Math.sin(from.yaw));
+        [from.width, from.depth] = [c * from.width + s * from.depth, s * from.width + c * from.depth];
+        delete from.yaw;
+      }
       const extent = axis === "x" ? "width" : "depth";
       function blocked(delta: number) {
         const centre = from[axis] + delta;
@@ -151,6 +267,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(sweep, feet(p))) ||
           dynamics.some(
             d =>
+              solid(d) &&
               d !== item &&
               (!d.momentum || (top(d) > body.y + 1e-9 && top(item) > d.body.y + 1e-9)) &&
               intersects(sweep, footprint(d)),
@@ -180,6 +297,19 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           else safe = mid;
         }
         delta = safe;
+        const impulse = item.mass * Math.abs(velocity);
+        fracture(item, impulse);
+        const contact = { ...from, [axis]: from[axis] + delta + Math.sign(velocity) * 0.00001 };
+        for (const other of dynamics) {
+          if (
+            other !== item &&
+            solid(other) &&
+            top(other) > body.y &&
+            top(item) > other.body.y &&
+            intersects(contact, footprint(other))
+          )
+            fracture(other, impulse);
+        }
       }
       body[axis] += delta;
       if (from.round) {
@@ -189,19 +319,25 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       return impact ? -velocity * bounce || 0 : velocity;
     }
     for (const item of dynamics) {
+      if (!solid(item)) continue;
+      if (hinged(item)) {
+        swing(item);
+        continue;
+      }
       if (!item.momentum) continue;
       const { body } = item;
       body.vx = slide(item, "x", body.vx ?? 0);
-      body.vz = slide(item, "z", body.vz ?? 0);
+      if (solid(item)) body.vz = slide(item, "z", body.vz ?? 0);
     }
     // Resolve supports bottom first, independent of placement order.
     for (const item of dynamics.sort((a, b) => a.body.y - b.body.y)) {
+      if (!solid(item) || hinged(item)) continue;
       const { body, gravity, bounce, friction, momentum } = item;
       let floor = heightAt(world, body.x, body.z);
       if (momentum) {
         for (const lower of dynamics) {
           if (lower === item) break;
-          if (lower.momentum && intersects(footprint(item), footprint(lower)))
+          if (solid(lower) && lower.momentum && intersects(footprint(item), footprint(lower)))
             floor = Math.max(floor, top(lower));
         }
       }
@@ -212,7 +348,9 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         body.vy -= gravity * dt;
       } else {
         // Use the impact speed at the surface, not the end of the tick.
-        const rebound = bounce * Math.sqrt(body.vy ** 2 + 2 * gravity * Math.max(0, distance));
+        const speed = Math.sqrt(body.vy ** 2 + 2 * gravity * Math.max(0, distance));
+        fracture(item, item.mass * speed);
+        const rebound = bounce * speed;
         body.y = floor;
         if (momentum) {
           const vx = body.vx ?? 0,
@@ -240,7 +378,8 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         body.active =
           pressed ||
           dynamics.some(
-            d => d.body.y === heightAt(world, d.body.x, d.body.z) && intersects(footprint(d), box),
+            d =>
+              solid(d) && d.body.y === heightAt(world, d.body.x, d.body.z) && intersects(footprint(d), box),
           );
       }
       body.pressed = role === "trigger" ? body.active : pressed;
@@ -249,18 +388,37 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     dispatch(powered);
     const active = (channel: number) => next.custom?.channels[channel] ?? powered.has(channel);
     for (const { body, box, channel } of doors) {
-      body.active = active(channel) || occupied(box) || dynamics.some(d => intersects(footprint(d), box));
+      body.active =
+        active(channel) || occupied(box) || dynamics.some(d => solid(d) && intersects(footprint(d), box));
     }
     for (const { body, channel, base, elevation } of lifts) {
       body.active = active(channel);
       const target = base + (body.active ? (elevation ?? 2) : 0);
       body.y += Math.max(-0.1, Math.min(0.1, target - body.y));
     }
+    // A guided spring holds an unloaded deck at its authored height.
+    // Each rider adds 1 kg. A snapped support leaves a falling, usable deck.
+    for (const deck of decks) {
+      const { base, body, box, gravity, mass, limit, elevation = 0 } = deck;
+      const load = players.filter((p, i) => joined[i] && overlaps(p.x, p.z, box)).length;
+      // The guide takes horizontal force. A flatter cable needs greater tension.
+      const rise = (deck.mount?.top ?? body.y + 1) - body.y;
+      const span = Math.hypot(deck.anchor.x - box.x, deck.anchor.z - box.z, rise);
+      fracture(deck, ((mass + load) * gravity * dt * span) / rise);
+      const rest = base + elevation;
+      const floor = body.broken ? base : Math.max(base, rest - limit);
+      const acceleration = body.broken
+        ? -gravity
+        : 40 * (rest - body.y) - 10 * body.vy - (load * gravity) / mass;
+      body.vy += dt * acceleration;
+      body.y = Math.max(floor, Math.min(rest, body.y + body.vy * dt));
+      if (body.y === floor || body.y === rest) body.vy = 0;
+    }
     // A player can straddle two decks or step onto a crate as a lift descends.
     for (const p of players) {
-      const decks = lifts.filter(({ box }) => overlaps(p.x, p.z, box));
-      if (!decks.length) continue;
-      p.y = Math.max(heightAt(world, p.x, p.z), ...decks.map(({ body }) => body.y));
+      const supports = [...lifts, ...decks].filter(({ box }) => overlaps(p.x, p.z, box));
+      if (!supports.length) continue;
+      p.y = Math.max(heightAt(world, p.x, p.z), ...supports.map(({ body }) => body.y));
       for (const box of terrain.placements) if (overlaps(p.x, p.z, box)) p.y = Math.max(p.y, box.top);
     }
     return items.every(item => item.role !== "objective" || item.body.active);

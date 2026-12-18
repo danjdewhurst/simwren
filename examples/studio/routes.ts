@@ -13,6 +13,7 @@ function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compile
     !level.objects.some(
       (o, i) =>
         o.role === "lift" ||
+        o.joint === "suspension" ||
         (!o.role && (world.placements[i]?.top ?? 0) <= (level.heights[0]?.[0] ?? 0) + radius + 1e-6),
     );
   const power = new Set<number>();

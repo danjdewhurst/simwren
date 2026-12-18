@@ -147,16 +147,42 @@ async function start() {
   momentum.onchange = () => {
     el("motionOptions").hidden = !momentum.checked;
   };
+  const joint = select("joint");
+  function showJoint() {
+    const deck = joint.value === "suspension";
+    el("jointOptions").hidden = !joint.value;
+    el("limitLabel").textContent = deck ? "Max drop (m)" : "Swing each way (°)";
+    input("limit").max = deck ? "5" : "180";
+    el("breakLabel").textContent = joint.value ? "Break joint (N·s)" : "Shatter body (N·s)";
+    select("shape").disabled = !!joint.value;
+  }
+  joint.onchange = () => {
+    if (joint.value) select("shape").value = "box";
+    const deck = joint.value === "suspension";
+    if (deck) {
+      input("impulseX").value = input("impulseZ").value = "0";
+      input("elevation").value = "0.25";
+    }
+    input("limit").value = deck ? "0.5" : "90";
+    showRole();
+  };
   function showRole() {
     const role = select("role").value as Placement["role"];
     el("roleHelp").textContent =
       role === "objective" && level.rules
         ? "First contact activates this objective. Custom rules decide the outcome."
         : roleHelp[role || "static"];
+    if (role === "dynamic" && joint.value)
+      el("roleHelp").textContent =
+        joint.value === "hinge"
+          ? "Push across the arm to swing. Group both ends to move or copy."
+          : "Choose a higher anchor. Riders pull the deck down. Group both ends to move or copy.";
     el("link").hidden = !role || !["switch", "trigger", "door", "lift"].includes(role);
     el("bodyOptions").hidden = role !== "dynamic";
     el("travel").hidden = role !== "dynamic" && role !== "lift";
-    el("distance").textContent = role === "lift" ? "Lift travel (m)" : "Drop height (m)";
+    el("distance").textContent =
+      role === "lift" ? "Lift travel (m)" : joint.value ? "Rest height (m)" : "Drop height (m)";
+    showJoint();
   }
   select("role").onchange = () => {
     input("elevation").value = select("role").value === "lift" ? "2" : "0";
@@ -194,6 +220,24 @@ async function start() {
       select("shape").value = obj.shape ?? "box";
       select("channel").value = String(obj.channel ?? 1);
       input("gravity").value = String(obj.gravity ?? 10);
+      joint.value = obj.joint ?? "";
+      input("limit").value = String(obj.limit ?? 90);
+      input("breakImpulse").value = String(obj.breakImpulse ?? "");
+      const anchors = level.objects.filter(o => o !== obj && !o.role);
+      select("anchor").replaceChildren(
+        new Option("Choose a static object", ""),
+        ...anchors.map(o => {
+          let x = o.x - obj.x,
+            z = o.z - obj.z;
+          for (let r = obj.rotation ?? 0; r > 0; r -= 90) [x, z] = [-z, x];
+          return new Option(
+            o.asset + " · X " + o.x + " Z " + o.z,
+            x + "," + z,
+            false,
+            x === obj.anchorX && z === obj.anchorZ,
+          );
+        }),
+      );
       momentum.checked = fields.some(key => obj[key] !== undefined);
       el("motionOptions").hidden = !momentum.checked;
       for (const key of fields) input(key).value = String(obj[key] ?? motion[key]);
@@ -271,6 +315,13 @@ async function start() {
     if (!el("link").hidden) obj.channel = Number(select("channel").value);
     if (role === "dynamic") {
       obj.shape = select("shape").value === "ball" ? "ball" : "box";
+      if (joint.value === "hinge" || joint.value === "suspension") {
+        obj.joint = joint.value;
+        [obj.anchorX, obj.anchorZ] = select("anchor").value.split(",").map(Number);
+        obj.limit = input("limit").valueAsNumber;
+      }
+      if (input("breakImpulse").value || input("breakImpulse").validity.badInput)
+        obj.breakImpulse = input("breakImpulse").valueAsNumber;
       obj.gravity = input("gravity").valueAsNumber;
       if (momentum.checked) for (const key of fields) obj[key] = input(key).valueAsNumber;
       obj.bounce = input("bounce").valueAsNumber;

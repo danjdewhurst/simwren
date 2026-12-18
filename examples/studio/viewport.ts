@@ -123,7 +123,11 @@ export function instance(object: Placement, asset: Asset, models: ReturnType<typ
   const pivot = sphere ? new T.Group() : undefined;
   group.rotation.y = sphere ? 0 : T.MathUtils.degToRad(object.rotation ?? 0);
   group.scale.setScalar(object.scale ?? 1);
-  if (plate) {
+  const restYaw = group.rotation.y;
+  const deck = object.joint === "suspension";
+  if (deck) {
+    part(group, box, asset.color, 0, -0.08, 0, width, 0.16, depth);
+  } else if (plate) {
     part(group, box, 0x344461, 0, -0.05, 0, width, 0.18, depth);
   } else if (pivot) {
     pivot.position.y = size / 2;
@@ -152,7 +156,9 @@ export function instance(object: Placement, asset: Asset, models: ReturnType<typ
     group.add(tag);
   }
   function update(point: State["objects"][number] | undefined, ground: number) {
-    group.visible = !(point?.active && (role === "door" || role === "objective"));
+    group.rotation.y = restYaw + (point?.yaw ?? 0);
+    group.visible =
+      !(point?.broken && !object.joint) && !(point?.active && (role === "door" || role === "objective"));
     const y = ground + (role === "dynamic" ? (object.elevation ?? 0) : 0);
     group.position.set(point?.x ?? object.x, point?.y ?? y, point?.z ?? object.z);
     if (pivot) {
@@ -339,6 +345,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const selection = marker(0x005cff),
     hover = marker(0xffffff);
   const map = new T.Group();
+  const fragments = new T.Group();
+  scene.add(fragments);
+  const chips = Array.from({ length: 32 }, () => part(fragments, stone, 0xffac42, 0, 0, 0, 0.18, 0.18, 0.18));
+  let links: ((state?: State) => void)[] = [];
   const peers = new T.Group();
   const warnings = new T.Group();
   const models: ReturnType<typeof createModel>[] = [];
@@ -403,6 +413,19 @@ export function createViewport(canvas: HTMLCanvasElement) {
     level.objects.forEach((object, i) => {
       instances[i]?.update(state?.objects[i], level.heights[object.z]?.[object.x] ?? 0);
     });
+    for (const update of links) update(state);
+    chips.forEach((chip, i) => {
+      const burst = state?.debris?.[Math.floor(i / 4)];
+      chip.visible = !!burst;
+      if (!burst) return;
+      const t = burst.age / 20;
+      chip.position.set(
+        burst.x + (i % 2 ? 1 : -1) * t,
+        burst.y + 0.2 + t * (3.5 - 5 * t),
+        burst.z + (i % 4 < 2 ? 1 : -1) * t,
+      );
+      chip.rotation.set(t * 6, i, t * 4);
+    });
     flags.forEach((flag, i) => {
       flag.visible = editing && !!level.spawns[i];
     });
@@ -461,6 +484,43 @@ export function createViewport(canvas: HTMLCanvasElement) {
         peers.add(peer);
       }
       return item;
+    });
+    links = [];
+    level.objects.forEach((object, i) => {
+      const item = instances[i];
+      if (!object.joint || !item) return;
+      const offset = new T.Vector3(object.anchorX, 0, object.anchorZ).applyQuaternion(item.group.quaternion);
+      const x = object.x + Math.round(offset.x),
+        z = object.z + Math.round(offset.z);
+      const support = level.objects.find(o => o.x === x && o.z === z);
+      const asset = level.assets.find(a => a.id === support?.asset);
+      const high = (level.heights[z]?.[x] ?? 0) + (asset?.height ?? 1) * (support?.scale ?? 1);
+      const mount = new T.Group();
+      map.add(mount);
+      const pin = (size: number) => {
+        const mesh = part(mount, ball, 0x00ede4, 0, 0, 0, size, size, size);
+        mesh.material.emissive.set(0x008688);
+        return mesh;
+      };
+      const a = pin(0.37),
+        b = pin(0.32);
+      const bar = part(mount, box, 0x004b64, 0, 0, 0, 0.09, 0.09, 1);
+      const height =
+        object.joint === "suspension"
+          ? 0.1
+          : (level.assets.find(o => o.id === object.asset)?.height ?? 1) * (object.scale ?? 1) + 0.1;
+      a.position.set(x, high + 0.1, z);
+      mount.traverse(node => {
+        node.raycast = () => {};
+      });
+      links.push(state => {
+        mount.visible = !state?.objects[i]?.broken;
+        b.position.copy(item.group.position);
+        b.position.y += height;
+        bar.position.lerpVectors(a.position, b.position, 0.5);
+        bar.scale.z = a.position.distanceTo(b.position);
+        bar.lookAt(a.position);
+      });
     });
     if (models.length) {
       previous = performance.now();
