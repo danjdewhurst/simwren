@@ -29,6 +29,7 @@ export function transform(level: Level, from: Cell, to: Cell, action: "move" | "
       target.x += to.x - x;
       target.z += to.z - z;
       if (action === "duplicate") {
+        delete target.objectId;
         if (group) target.group = group;
         level.objects.push(target);
       }

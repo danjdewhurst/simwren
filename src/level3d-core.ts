@@ -6,6 +6,7 @@ import { defineWorld, overlaps, type World } from "./world3d.ts";
 export type Cell = { x: number; z: number };
 const roles = ["dynamic", "switch", "trigger", "door", "lift", "objective"] as const;
 export type Placement = Cell & {
+  objectId?: string;
   asset: string;
   rotation?: number;
   scale?: number;
@@ -297,6 +298,7 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
   const placements: World["placements"][number][] = [];
   let placedTriangles = 0,
     placedVertices = 0;
+  const identifiers = new Set<string>();
   const objects = Array.from(list(input, "objects", 0, 128), (v, i) => {
     const path = `objects[${i}]`;
     const { x, z } = cell(v, path);
@@ -311,6 +313,17 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
     if (placedTriangles > 32768)
       throw new RangeError("Use at most 32768 imported triangles across all objects");
     const settings = options(record(v, path), path);
+    const objectId = record(v, path).objectId;
+    if (objectId !== undefined) {
+      if (
+        typeof objectId !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(objectId) ||
+        identifiers.has(objectId)
+      )
+        throw new Error("Invalid or duplicate objectId at " + path);
+      identifiers.add(objectId);
+      settings.objectId = objectId;
+    }
     const scale = settings.scale ?? 1;
     const rotated = (settings.rotation ?? 0) % 180 !== 0;
     const sphere = settings.role === "dynamic" && settings.shape === "ball";
