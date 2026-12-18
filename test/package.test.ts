@@ -51,8 +51,10 @@ test("the manifest describes a public release that matches the changelog", () =>
 
   // The newest release heading in the changelog names the version that npm will publish.
   const changelog = readFileSync("CHANGELOG.md", "utf8");
-  const [, latest] = changelog.match(/^## \[?(\d+\.\d+\.\d+[^\]\s]*)\]? - \d{4}-\d{2}-\d{2}$/m) ?? [];
+  const [, latest, date] = changelog.match(/^## \[([^\]\s]+)\] - (\S+)\r?$/m) ?? [];
   assert.equal(latest, manifest.version);
+  if (date === "Pending") assert.match(manifest.version, /-/);
+  else assert.match(date ?? "", /^\d{4}-\d{2}-\d{2}$/);
   const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
   assert.equal(lock.version, manifest.version);
   assert.equal(lock.packages[""].version, manifest.version);
@@ -89,6 +91,8 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   mkdirSync(join(root, "dist/src/cli"), { recursive: true });
   writeFileSync(join(root, "dist/src/game.js"), "");
   writeFileSync(join(root, "dist/src/cli/bin.js"), "");
+  changelog("## [0.2.0] - Pending");
+  assert.match(publishProblems(root, now)[0] ?? "", /Set the date/);
   changelog("## [0.1.0] - 2026-12-01");
   assert.match(publishProblems(root, now)[0] ?? "", /heading must be/);
   changelog("## [0.2.0] - YYYY-MM-DD\n\n## [0.1.0] - 2026-12-01");

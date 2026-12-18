@@ -4,6 +4,12 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
+## [0.2.0-rc.1] - Pending
+
+This candidate targets standalone trials [#208](https://github.com/danjdewhurst/simwren/issues/208). Check npm for availability before installation. The [SDK inventory](docs/release.md#sdk-inventory) covers 36 entry points, up from 13 in 0.1.0. All previous paths remain. Runtime dependencies and supported Node versions are unchanged. The new `simwren-studio-mcp` command ships alongside `simwren`.
+
+The Studio editor, desktop and mobile packagers, marketplace, sample games, benchmarks and browser test tools still require a checkout. See [examples by task](docs/examples.md).
+
 ### Added
 
 - The [SDK inventory](docs/release.md#sdk-inventory) lists public names, stability and retirement rules ([#213](https://github.com/danjdewhurst/simwren/issues/213)).
@@ -83,6 +89,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - Only one [local save store](docs/rooms.md) can take over a lock after a host exits, even if several stores start at once. Stop all hosts and disable automatic restarts before upgrades or rollbacks. All contenders must use the new protocol ([#181](https://github.com/danjdewhurst/simwren/issues/181)).
 
 ### Upgrade
+
+- Pin the candidate with `npm install --save-exact simwren@0.2.0-rc.1` after publication. Rebuild client and host together, restart the host and reload clients. Replay a reference trace before you change rules. Trace format 1 remains supported.
+- **Breaking wire addition.** Optional single-room chat adds a roster revision and binary packets. Enable it only after both ends use this SDK. Existing games default to chat off. Private invite rooms keep their existing protocol.
+- Stop all old writers before the local save lock transition. Keep the original files for rollback.
 
 - **Breaking format addition.** Hosts read v1 and v2 player saves. New saves still use v1. Update all hosts and [back up each save](docs/release.md#upgrade-a-player-save) before the optional `upgradeSave` call. Older hosts reject v2 ([#214](https://github.com/danjdewhurst/simwren/issues/214)).
 
