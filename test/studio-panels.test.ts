@@ -1,19 +1,19 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { archive } from "../examples/studio/archive.ts";
+import { type PlayerState, questPanel, variables, visible } from "../examples/studio/panels.ts";
 import { hostedPlayerGame, playerGame } from "../examples/studio/player-game.ts";
-import { type PlayerState, variables, visible } from "../examples/studio/panels.ts";
 import { runtime } from "../examples/studio/runtime.ts";
-import { starter } from "../examples/studio/sample.ts";
+import { crossroads, starter } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
-import { parseProject } from "../src/project3d.ts";
 import type { Snapshot } from "../src/game.ts";
+import { parseProject } from "../src/project3d.ts";
 import { withGame } from "./studio-export.ts";
 
 const project = parseProject({ ...puzzle, panels: starter });
@@ -139,9 +139,16 @@ async function isolate(url: string) {
     const repeat = await a.send({ ...gift, button: 1 });
     assert.doesNotMatch(JSON.stringify(repeat), /Trail map|seats/);
     assert.equal(repeat.state.personal?.item, "Brass lantern");
+    const claim = { ...talk, panel: questPanel };
+    assert.match((await a.send(claim)).state.quest?.text ?? "", /Rewards: Lantern$/);
+    assert.doesNotMatch(JSON.stringify((await b.read()).state), /Rewards: Lantern|journal/);
     a.socket.close();
-    while ((await b.read()).connected[0]) continue;
-    const replacement = await connect().read();
+    while ((await b.read()).connected[0]);
+    const newcomer = connect();
+    const replacement = await newcomer.read();
+    assert.equal(replacement.state.quest, undefined);
+    assert.equal((await newcomer.send(claim)).state.quest, undefined);
+    assert.match((await b.send(claim)).state.quest?.text ?? "", /Rewards: Lantern$/);
     assert.equal(replacement.slot, 0);
     assert.deepEqual(replacement.state.personal, { page: "start", item: "" });
     assert.equal((await b.read()).state.personal?.item, "Trail map");
@@ -152,7 +159,11 @@ async function isolate(url: string) {
 }
 
 test("Studio and standalone hosts isolate private choices through seat replacement", async t => {
-  const { server, sockets } = createStudioHost(project);
+  const withQuest = parseProject({
+    ...project,
+    levels: project.levels.map(l => ({ ...l, quest: crossroads })),
+  });
+  const { server, sockets } = createStudioHost(withQuest);
   t.after(() => {
     sockets.close();
     server.close();
@@ -165,6 +176,6 @@ test("Studio and standalone hosts isolate private choices through seat replaceme
   const dir = mkdtempSync(join(tmpdir(), "studio-panels-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "game.tar");
-  writeFileSync(path, new Uint8Array(await archive(runtime(), project).arrayBuffer()));
+  writeFileSync(path, new Uint8Array(await archive(runtime(), withQuest).arrayBuffer()));
   await withGame(path, isolate);
 });
