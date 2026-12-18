@@ -100,7 +100,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files and `templates/starter`. There must be no tests, examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
+`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files and `templates/starter`. The MCP executable also ships five compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `game.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
 
 ### 3. Verify the tarball in a clean project
 
