@@ -149,6 +149,36 @@ Use the rules as a private game or call them from your own rules. The host assig
 
 Only send `view(state, slot)` to the assigned player. It copies that player's bag, equipped IDs and the public list of available resource IDs. An invalid slot throws `RangeError`. Keep complete version 1 snapshots and traces on the host. Change the revision when rules change. Invalid JSON data shapes, references, version or revision cause `createInventory` or `restore` to throw `TypeError`. Restore only trusted host saves. Validation cannot prove that a player earned an item.
 
+### Player interest
+
+Call `projectInterest` from `PrivateGame.view(state, slot)` to limit a large scene for each browser and bot. Derive the observer and permissions from host state. For example, this view hides other players' private objects and always includes the permitted quest target.
+
+```ts
+import { projectInterest } from "simwren";
+
+type Item = { id: number; x: number; y: number; region: string; owner: number | null };
+type Player = { x: number; y: number; region: string; target: number };
+
+function view(state: { players: Player[]; items: Item[] }, slot: number) {
+  const player = state.players[slot];
+  if (!player) return null;
+  return projectInterest(
+    state.items,
+    ({ owner, id, x, y, region }) =>
+      owner === null || owner === slot ? { id, x, y, region } : null,
+    {
+      region: player.region,
+      distance: { from: player, radius: 20 },
+      relevant: item => item.id === player.target,
+    },
+  );
+}
+```
+
+The projection must return only permitted JSON fields or `null` to omit the entity. The helper calls `relevant` only on permitted results. A true result overrides both spatial limits. Otherwise all specified limits must match. Regions use strict string or number equality. Distance includes the boundary and uses Euclidean world units with optional `z` (default zero). A negative or nonfinite radius throws `RangeError`. An empty `PlayerInterest<View>` selects all permitted results.
+
+The helper scans the supplied list once per slot and returns a fresh array in source order. Replace the entire previous list on every snapshot, including an empty list. Discard cached entities on disconnect. The next snapshot covers entry, exit, deletion, teleport or resume without a baseline. The server still simulates the complete world. Keep full state, traces and unrestricted entity references out of the view.
+
 ### Private rooms
 
 Use `./node_modules/.bin/simwren rooms --port 0 --json` in a generated game. In this checkout, build first, then use `npm run --silent simwren -- rooms --game seed-dash --port 0 --json` or select `tide-call`. The CLI supplies the invitation screen, retains the current state on a disconnect and stops all rooms on exit. The ordinary `dev` command keeps one room that resets on roster changes.

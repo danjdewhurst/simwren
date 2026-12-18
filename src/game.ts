@@ -73,3 +73,43 @@ export function simulate<State, Input>(
   }
   return state;
 }
+
+interface InterestPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly z?: number;
+}
+
+/** Select from a slot's permitted entities. Explicit relevance bypasses spatial limits only. */
+export interface PlayerInterest<View> {
+  readonly region?: string | number;
+  readonly distance?: { readonly from: InterestPoint; readonly radius: number };
+  readonly relevant?: (entity: View) => boolean;
+}
+
+/** Project each entity to safe JSON or null before any relevance checks. Preserve source order. */
+export function projectInterest<Entity, View extends InterestPoint & { readonly region?: string | number }>(
+  entities: readonly Entity[],
+  project: (entity: Entity) => View | null,
+  interest: PlayerInterest<View>,
+): View[] {
+  const { region, distance, relevant } = interest;
+  if (distance && (!Number.isFinite(distance.radius) || distance.radius < 0)) {
+    throw new RangeError("Use a finite, non-negative interest radius.");
+  }
+  const result: View[] = [];
+  for (const entity of entities) {
+    const view = project(entity);
+    if (view === null) continue;
+    if (!relevant?.(view)) {
+      if (region !== undefined && view.region !== region) continue;
+      if (distance) {
+        const { from, radius } = distance;
+        const separation = Math.hypot(view.x - from.x, view.y - from.y, (view.z ?? 0) - (from.z ?? 0));
+        if (!(separation <= radius)) continue;
+      }
+    }
+    result.push(view);
+  }
+  return result;
+}

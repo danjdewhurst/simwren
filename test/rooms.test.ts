@@ -2,7 +2,7 @@ import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
-import type { Game } from "../src/game.ts";
+import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
@@ -603,3 +603,64 @@ test("the rooms host acknowledges each handled input sequence and nothing else",
   a.send(1, epoch, 5);
   assert.equal((await a.until(f => f.type === "snapshot" && f.ack !== 2)).ack, 5);
 });
+
+test(
+  "private interest snapshots replace entities on movement, teleport, removal and resume",
+  bounded,
+  async t => {
+    const initial = [
+      { id: "home", x: 0, owner: null },
+      { id: "edge", x: 3, owner: null },
+      { id: "away", x: 100, owner: null },
+      { id: "beacon", x: 200, owner: 1 },
+    ];
+    type State = { positions: number[]; entities: typeof initial };
+    type View = { id: string; x: number; y: number }[];
+    const game: PrivateGame<State, number | "remove", View> = {
+      slots: 2,
+      tickMs: 20,
+      initial: () => ({ positions: [0, 100], entities: initial }),
+      accepts: (value): value is number | "remove" => value === "remove" || Number.isSafeInteger(value),
+      legal: (_, slot, input) => input !== "remove" || slot === 0,
+      step: (state, inputs) => ({
+        positions: state.positions.map((x, slot) => {
+          const input = inputs[slot];
+          return typeof input === "number" ? input : x;
+        }),
+        entities: inputs[0] === "remove" ? state.entities.filter(e => e.id !== "away") : state.entities,
+      }),
+      view: (state, slot) =>
+        projectInterest(
+          state.entities,
+          ({ id, x, owner }) => (owner === null || owner === slot ? { id, x, y: 0 } : null),
+          {
+            distance: { from: { x: state.positions[slot] ?? 0, y: 0 }, radius: 2 },
+            relevant: e => e.id === "beacon" && state.positions[slot] === 100,
+          },
+        ),
+    };
+    const url = await serve(t, createRoomHost(game, {}));
+    const { a, b } = await pair<View>(url);
+    const home = { id: "home", x: 0, y: 0 };
+    const edge = { id: "edge", x: 3, y: 0 };
+    const away = { id: "away", x: 100, y: 0 };
+    const beacon = { id: "beacon", x: 200, y: 0 };
+    assert.deepEqual(a.frame.state, [home]);
+    assert.deepEqual(b.frame.state, [away, beacon]);
+    a.send(1);
+    assert.deepEqual((await a.until(f => f.ack === 1)).state, [home, edge]);
+    a.send(100);
+    assert.deepEqual((await a.until(f => f.ack === 2)).state, [away]);
+    a.send("remove");
+    assert.deepEqual((await a.until(f => f.ack === 3)).state, []);
+    assert.deepEqual((await b.until(f => f.state.length === 1)).state, [beacon]);
+    const token = b.seat.token;
+    b.socket.terminate();
+    await a.until(f => f.phase === "paused");
+    const resumed = peer<View>(url, { type: "resume", token });
+    assert.deepEqual((await resumed.until(() => true)).state, [beacon]);
+    assert.deepEqual((await a.until(f => f.phase === "playing")).state, []);
+    resumed.send(0);
+    assert.deepEqual((await resumed.until(f => f.ack === 1)).state, [home]);
+  },
+);

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { simulate, playerView } from "simwren";
+import { simulate, playerView, projectInterest } from "simwren";
 import {
   bindControls,
   canvas2d,
@@ -61,6 +61,10 @@ assert.equal(
   false,
 );
 assert.deepEqual(inspectTick(trace, 1).expectedState, result.state);
+assert.deepEqual(
+  projectInterest([{ x: 0, y: 0 }], p => p, { distance: { from: { x: 1, y: 0 }, radius: 0 } }),
+  [],
+);
 assert.deepEqual(simulate(game, [[1, null]]), result.state);
 assert.equal(playerView(game, result.state, 0), "0");
 for (const helper of [explore, connect, connectRoom, attachRooms, bindControls, canvas2d, scoreboard])

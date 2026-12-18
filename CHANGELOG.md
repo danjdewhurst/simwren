@@ -13,6 +13,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - [Studio quests](docs/reference.md#studio-quests) add shared and individual story paths, rule prerequisites and one-time rewards ([#126](https://github.com/danjdewhurst/simwren/issues/126)).
 - [Vehicle controllers](docs/vehicles.md) add optional car, boat and aircraft physics and host seat checks through `simwren/vehicles` ([#121](https://github.com/danjdewhurst/simwren/issues/121)).
 
+- [Player interest](docs/reference.md#player-interest) filters private snapshots by region, distance and explicit relevance with `projectInterest` ([#130](https://github.com/danjdewhurst/simwren/issues/130)).
 - [Seeded layouts](docs/layout.md) add connected rooms, settlement plots, landmarks and treasure encounters to Studio and `simwren/layout` ([#127](https://github.com/danjdewhurst/simwren/issues/127)).
 - [Combat](docs/reference.md#combat) adds optional host rules for melee, hitscan and projectile weapons through `simwren/combat` ([#123](https://github.com/danjdewhurst/simwren/issues/123)).
 - [Character progression](docs/rpg.md) adds optional `simwren/rpg` rules for attributes, abilities, skill choices and host rewards ([#124](https://github.com/danjdewhurst/simwren/issues/124)).
