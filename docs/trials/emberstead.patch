@@ -1,0 +1,107 @@
+diff --git a/README.md b/README.md
+index 7b70a43e6d3f0272d4fc521a6131bebcebd8bbde..43e919b1fba4d9e6c12e1922957e1fdb5850b10c 100644
+--- a/README.md
++++ b/README.md
+@@ -41 +41 @@ Run `npm test` for the rules, command boundaries and replay. Run `npm run check`
+-Run `npm run test:browser` with Playwright Chromium installed or set `CHROME` to the path of a Chrome executable. The test uses a temporary save directory. Two browser profiles create and join a private room, survive all 18 turns, resume after a reload and recover their scores after a host restart. Set `CAPTURE=1` to refresh the game screenshots.
++Run `npm run test:browser` with Playwright Chromium installed or set `CHROME` to the path of a Chrome executable. The test uses a temporary save directory. Two browser profiles create and join a private room, survive all 18 turns, resume after a disconnect and recover their scores after a host restart. Set `CAPTURE=1` to refresh the game screenshots.
+@@ -45 +45 @@ Run `npm run test:browser` with Playwright Chromium installed or set `CHROME` to
+-The generated host serves the client entry point. Additional game modules need explicit paths in both host factories. The private lobby uses one persistent profile per browser storage area. Two ordinary tabs share that identity, so use separate profiles for private play. The SDK saves per-player progress. A shared world checkpoint would need its own restore policy.
++The generated host serves the client entry point. Additional game modules need explicit paths in both host factories. The private lobby uses one persistent profile per browser storage area. Two ordinary tabs share that identity, so use separate profiles for private play. The SDK saves per-player progress. The browser test also saves the first dawn with `openWorld`, reopens it and compares both seats before and after reconnect. This test uses the restored camp to predict the remaining turns. Live rooms still resume from memory.
+diff --git a/browser.mjs b/browser.mjs
+index c9d717f5ee0edc3380e5bc4fc9fdb6f1c49912a9..dfb70f39e168e0ead6a90154c91edb5f2939ddd0 100644
+--- a/browser.mjs
++++ b/browser.mjs
+@@ -8 +8,2 @@ import { chromium } from "playwright-core";
+-import { roomClientFiles } from "simwren/server";
++import { isDeepStrictEqual } from "node:util";
++import { openWorld, roomClientFiles } from "simwren/server";
+@@ -20,0 +22 @@ const pages = [fox, sage];
++const snapshots = new Map();
+@@ -21,0 +24,4 @@ for (const p of pages) {
++  p.on("websocket", (socket) => socket.on("framereceived", ({ payload }) => {
++    const frame = JSON.parse(payload.toString());
++    if (frame.type === "snapshot") snapshots.set(p, frame);
++  }));
+@@ -53,0 +60,35 @@ async function enter(url) {
++function checkSeats(expected) {
++  for (const [slot, page] of pages.entries()) {
++    const frame = snapshots.get(page);
++    assert.equal(frame.slot, slot);
++    assert.deepEqual(frame.connected, [true, true]);
++    assert.deepEqual(frame.state, expected);
++  }
++}
++
++// This fixture accepts only the initial camp and the exact first dawn.
++async function checkpoint(expected) {
++  const rules = {
++    schema: 1,
++    initial: game.initial,
++    acceptsState: (s) => isDeepStrictEqual(s, game.initial()) || isDeepStrictEqual(s, expected),
++    acceptsChange: (s) => isDeepStrictEqual(s, expected),
++    apply: (_, camp) => structuredClone(camp),
++  };
++  const open = () => openWorld(join(root, "worlds"), "camp", rules);
++  const world = await open();
++  try {
++    await world.commit(0, snapshots.get(fox).state);
++  } finally {
++    await world.close();
++  }
++  const reopened = await open();
++  try {
++    const { revision, state } = reopened.snapshot();
++    assert.equal(revision, 1);
++    assert.deepEqual(state, expected);
++    return state;
++  } finally {
++    await reopened.close();
++  }
++}
+@@ -81,0 +123,3 @@ try {
++    if (n === 0) {
++      assert.deepEqual(moves.map((move) => move.action), ["stone", "food"]);
++    }
+@@ -83,0 +128 @@ try {
++    checkSeats(s);
+@@ -85 +130,6 @@ try {
+-      await sage.reload();
++      s = await checkpoint(s);
++      await sage.goto("about:blank");
++      await fox.getByText("Sage · Away", { exact: true }).waitFor();
++      assert.deepEqual(snapshots.get(fox).state, s);
++      snapshots.delete(sage);
++      await sage.goto(url);
+@@ -87,0 +138,3 @@ try {
++      await fox.locator('[data-action="wood"]:enabled').waitFor();
++      checkSeats(s);
++      console.log("Restored camp and resumed both seats", JSON.stringify(s));
+@@ -101 +154 @@ try {
+-  console.log("Two players survived, resumed after reload and kept their wins across a host restart.");
++  console.log("Two players survived, resumed after disconnect and kept their wins across a host restart.");
+diff --git a/package-lock.json b/package-lock.json
+index 610e838f17d29b335c24d35971fce0508c4f9197..36b0243d6709da0eabc591212b536b01df91c83e 100644
+--- a/package-lock.json
++++ b/package-lock.json
+@@ -9 +9 @@
+-        "simwren": "^0.1.0"
++        "simwren": "0.2.0-rc.1"
+@@ -418,3 +418,3 @@
+-      "version": "0.1.0",
+-      "resolved": "https://registry.npmjs.org/simwren/-/simwren-0.1.0.tgz",
+-      "integrity": "sha512-ZFZhQh8KZujZHMsOuHBALe+rUY1Gz9nXGIh89GH/+PheFawARI69bMmXasBJEXlkeUPeJfT/rRIIRwXNzo7Txg==",
++      "version": "0.2.0-rc.1",
++      "resolved": "https://registry.npmjs.org/simwren/-/simwren-0.2.0-rc.1.tgz",
++      "integrity": "sha512-sRbbioHLIVLlXxINKvOhqRP/Qfzc2Saj4fGQPLXirBiLTGenMTqXNZ8uVxae4284rxTkum/tQzJERsV1sJQRMg==",
+@@ -429 +429,2 @@
+-        "simwren": "dist/src/cli/bin.js"
++        "simwren": "dist/src/cli/bin.js",
++        "simwren-studio-mcp": "dist/examples/studio/mcp.js"
+diff --git a/package.json b/package.json
+index e1ea4aa69a82547c4e2059f96562b34be8e527fc..58786a3423455e8fa5b339f8ad57a2be4213eeaa 100644
+--- a/package.json
++++ b/package.json
+@@ -26 +26 @@
+-    "simwren": "^0.1.0"
++    "simwren": "0.2.0-rc.1"
