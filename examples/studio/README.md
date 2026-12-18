@@ -30,7 +30,7 @@ Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:stud
 
 1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
 2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
-3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem.
+3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem unless the level has custom rules.
 4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys or the on-screen controls. Collect every gem, then press Escape or select **Exit play**.
 
 The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
@@ -98,3 +98,14 @@ npm run start:studio -- project.json
 Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets the match. Browser edits stay local.
 
 See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
+
+## Two-switch puzzle
+
+From the repository root, export the [example](two-switch.ts) and launch it.
+
+```sh
+node --input-type=module -e 'import { puzzle } from "./examples/studio/two-switch.ts"; console.log(JSON.stringify(puzzle))' > puzzle.json
+npm run start:studio -- puzzle.json
+```
+
+Move both players east to the switches. The second activation opens the door and wins if the first switch is still on. Switches can activate in either order or on the same tick. Edit [custom rules](../../docs/reference.md#custom-studio-rules) in JSON. Studio preserves them through project and level exports. The score display has no custom loss message yet.

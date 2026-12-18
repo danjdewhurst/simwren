@@ -174,7 +174,7 @@ console.log(enterWorld(world));
 | `heights` | 17 rows of 21 heights from 0 to 3 m in 0.25 m steps. Use `heights[z][x]` with origin (0, 0) and 1 m spacing. |
 | `assets` | Up to 16 reusable `Asset` records. Each has a unique `id` of 1–32 ASCII letters, digits, underscores or hyphens, a `#rrggbb` string in `color`, full `width` and `depth` of 0.1–8 m, `height` of 0.5–8 m and a `vertices` array. |
 | `objects` | Up to 128 `Placement` records. Each adds an `asset` ID to a `Cell`. The axis-aligned footprints must fit the terrain and may touch but cannot overlap. |
-| `spawns`, `gems` | Exactly two player starts in slot order and 1–32 gems. Use distinct cells with a slope at most 0.75 and space for the player footprint. |
+| `spawns`, `gems` | Exactly two player starts in slot order and 1–32 gems (0–32 with custom rules). Use distinct cells with a slope at most 0.75 and space for the player footprint. |
 
 A `Cell` has integer `x` from 1 to 19 and integer `z` from 1 to 15. Validation checks each marker locally. Test the paths between them in play.
 
@@ -192,6 +192,36 @@ Optional placement properties extend version 1. Existing levels default to stati
 `compileLevel` returns transformed static boxes in placement order. Studio uses the placement metadata to replace these boxes with gameplay contacts at runtime. Its snapshots include player participation and per-object positions, vertical speeds and activation flags. Use matching Studio client and host versions.
 
 `importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles, ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
+
+#### Custom Studio rules
+
+Add an optional `rules` object to a level. Its TypeScript type is `Rules` from `simwren/level3d`. With rules, only an explicit outcome ends play. Without rules, collect every gem and reach every objective as before. Use a current host and editor together. Older versions can discard rules.
+
+For a trigger at (4, 4), this example awards a win on the second activation.
+
+```json
+{
+  "variables": [{ "name": "visits", "initial": 0 }],
+  "handlers": [
+    {
+      "on": { "role": "trigger", "x": 4, "z": 4, "active": true },
+      "conditions": [],
+      "actions": [{ "add": "visits", "amount": 1 }]
+    },
+    {
+      "on": { "role": "trigger", "x": 4, "z": 4, "active": true },
+      "conditions": [{ "variable": "visits", "equals": 2 }],
+      "actions": [{ "outcome": "win" }]
+    }
+  ]
+}
+```
+
+- Declare 0–32 variables. Each unique, case-sensitive name starts with an ASCII letter and has up to 31 more ASCII letters, digits or underscores. The initial value fixes the type to boolean or safe integer. Both players share variables and channel overrides for one level. Each game reset restores initial values, clears overrides and clears the outcome.
+- After movement and physics, sample all switch toggles, trigger presses and releases, and first objective contacts. Match a change to the specified `active` value at the exact role and cell. Objectives only activate. Update references in the file if a source moves.
+- Check 1–64 handlers once each in file order, even for simultaneous contacts. All 0–8 conditions must pass. Compare a variable to a same-type literal as above, or check a channel with `{"channel":2,"active":true}`. Channels 1–8 start each tick with the combined switch and trigger signals unless an override exists.
+- Apply 1–8 actions in order. Later handlers see earlier writes. Use `{"set":"visits","value":0}` for assignment, or add a signed integer as above. Addition clamps to the safe integer range. A channel action such as `{"channel":2,"active":false}` overrides that channel until another write or reset. Doors and lifts use the result this tick, with the usual door clearance check.
+- The first `win` or `loss` outcome stops dispatch. The tick finishes and subsequent steps freeze the snapshot. Inspect `state.won` or `state.custom.lost`. Clients can only submit movement. Actions cannot emit events, invoke code or start handlers. Each tick has at most 512 condition checks and 512 actions. Imports reject unknown rule fields, invalid references and type mismatches.
 
 #### Blocks, platforms and triggers
 

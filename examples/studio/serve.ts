@@ -53,7 +53,15 @@ export function createStudioHost(input: unknown = sample) {
     "workspace",
   ])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
-  for (const name of ["level3d", "level3d-core", "project3d", "gltf", "world3d", "client/connection"])
+  for (const name of [
+    "level3d",
+    "level3d-core",
+    "rules3d",
+    "project3d",
+    "gltf",
+    "world3d",
+    "client/connection",
+  ])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];
   for (const name of ["three.module.js", "three.core.js"])
     files[`/${name}`] = ["text/javascript", fileURLToPath(new URL(name, three))];

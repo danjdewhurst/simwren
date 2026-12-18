@@ -1,3 +1,4 @@
+export type { Rules } from "./rules3d.ts";
 // Keep the shared project validator out of the public single-level API.
 export {
   type Asset,
