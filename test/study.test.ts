@@ -51,3 +51,55 @@ test("synthetic author sessions separate failures, held-out tasks and cold/warm 
   ])
     assert.throws(() => scoreSession({ ...row, ...change }));
 });
+
+import { deadline } from "./study/protocol.ts";
+import { projectLevel } from "../src/project3d.ts";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { tmpdir } from "node:os";
+
+test("standalone levels do not count as project saves and stalled frames do not erase successes", async () => {
+  const scene = projectLevel(fixture("rename"));
+  scene.name = tasks.rename.name;
+  assert.equal(evaluate("rename", scene).failure, "invalid project");
+  await assert.rejects(deadline(new Promise(() => {}), 5), /No render progress/);
+  const [row] = compare([
+    { task: "rename", phase: "cold", authorMs: 42, interventions: 0, measurementFailed: true, failure: null },
+  ]);
+  assert.equal(row?.completed, 1);
+  assert.equal(row?.measurementFailures, 1);
+  assert.equal(row?.frameMs, null);
+});
+test("study CLI rejects invalid envelopes and hides project contents", t => {
+  const dir = mkdtempSync(join(tmpdir(), "study-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "sessions.json");
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, ["test/study/run.ts", ...args], { encoding: "utf8", timeout: 20000 });
+  const project = JSON.parse(run("fixture", "rename").stdout);
+  project.levels[0].name = "Reed Hollow";
+  const valid = {
+    version: 1,
+    cohort: "agent",
+    rows: [
+      { task: "rename", phase: "cold", interventions: 0, authorMs: 42, project, private: "sensitiveMarker" },
+    ],
+  };
+  writeFileSync(file, JSON.stringify(valid));
+  const result = run("sessions", file);
+  assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
+  assert(!result.stdout.includes("sensitiveMarker"));
+  for (const input of [
+    JSON.stringify({ ...valid, version: 2 }),
+    JSON.stringify({ ...valid, cohort: "other" }),
+    JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
+    "sensitiveMarker{",
+  ]) {
+    writeFileSync(file, input);
+    const rejected = run("sessions", file);
+    assert.equal(rejected.status, 1);
+    assert(!rejected.stderr.includes("sensitiveMarker"));
+  }
+});

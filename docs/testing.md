@@ -3,6 +3,7 @@
 Use the smallest test that can reproduce the problem. Add a boundary test when data passes between components. Keep a regression test for each fix.
 
 ## Current checks
+
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.
 
 Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the same commands on Node.js 24 and 26 for pull requests and pushes to main.
