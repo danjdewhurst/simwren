@@ -2,10 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { inventory, scan, checkLinks } from "./guides.ts";
 import { checkSdk } from "./guide-sdk.ts";
-import { checkCommands } from "./guide-cli.ts";
+import { checkCommands, copyMedia, benchmarkFiles, starterCommand, devExecutable } from "./guide-cli.ts";
 import { npm } from "./guide-npm.ts";
 
 test("guide examples use the packed SDK or a clean checkout fixture", async t => {
@@ -62,4 +62,19 @@ test("guide links must resolve to real files and headings", () => {
     const page = scan(file, "[example](" + link + ")");
     assert.throws(() => checkLinks(new Map([[file, page]])), /broken link/);
   }
+});
+
+test("guide commands reject unsafe copies, extra npm options and stale scripts or globs", t => {
+  const root = mkdtempSync(join(tmpdir(), "guide-guards-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  symlinkSync(resolve("examples"), join(root, "linked"));
+  const copy = "cp examples/assets/assets.json examples/assets/client.ts examples/assets/index.html ";
+  for (const dest of ["examples/audio/", "../linked/"]) {
+    assert.throws(() => copyMedia(root, join(root, "repo"), copy + dest), assert.AssertionError);
+  }
+  assert(!starterCommand("npm run check --offline=false"));
+  assert(!starterCommand("npm run playtest-other"));
+  assert.throws(() => benchmarkFiles(process.cwd(), "docs/benchmark/absent/*.test.mjs"), /absent/);
+  writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: {} }));
+  assert.throws(() => devExecutable(root), assert.AssertionError);
 });

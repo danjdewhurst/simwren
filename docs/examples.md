@@ -47,6 +47,10 @@ Use the repository revision that contains this guide. Run `npm ci` and `npm run 
 | Task | Checkout source | Start at the root |
 | --- | --- | --- |
 | Upgrade and recover a player save | [Tally](release.md#upgrade-a-player-save) | Run the two blocks in order in one shell. |
+| Share a persistent garden | [Shared world](rooms.md#persist-a-shared-world) | `node examples/shared-world/run.ts .simwren/garden ana bo` |
+| Capture a match | [Seed Dash capture](capture.md) | `SIMWREN_CAPTURE=1 npm start` |
+| Use room chat | [Chat demo](chat.md) | `npm run start:chat` |
+| Build a Linux game | [Studio desktop](https://github.com/danjdewhurst/simwren/blob/main/docs/platform.md) | Run the first block with GNU tar. |
 | Predict movement or play cards | [Seed Dash](reference.md#try-seed-dash), [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md) | `npm start` or `npm run start:tide-call` |
 | Switch levels or solve a dungeon | [Burrow Run](reference.md#try-burrow-run), [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | `npm run start:burrow` or `npm run start:burrowbound` |
 | Build a structure or throw balls | [Beam Yard](reference.md#try-beam-yard), [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) | `npm run start:construction` or `npm run start:yard` |

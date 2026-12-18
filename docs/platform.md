@@ -2,9 +2,9 @@
 
 Use a Linux build host with Node 24 or 26, npm and GNU tar. Run `npm ci` in the checkout. Save a Studio project or level as JSON. The following commands use the Two switches example and fresh output directories. Substitute your JSON file for the example as needed.
 
-<!-- guide: manual -->
+<!-- guide: checkout -->
 ```sh
-node --input-type=module -e 'import {puzzle} from "./examples/studio/two-switch.ts"; console.log(JSON.stringify(puzzle))' > two-switch.json
+node --input-type=module -e 'import { puzzle } from "./examples/studio/two-switch.ts"; console.log(JSON.stringify(puzzle))' > two-switch.json
 npm run package:studio -- two-switch.json desktop linux
 ```
 
