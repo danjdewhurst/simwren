@@ -1,3 +1,5 @@
+import { instance } from "../examples/studio/viewport.ts";
+import { Vector3 } from "three";
 import assert from "node:assert/strict";
 import { createMatch } from "../src/server/match.ts";
 import test from "node:test";
@@ -89,5 +91,58 @@ test("level validation bounds all momentum controls", () => {
     { mass: NaN },
   ]) {
     assert.throws(() => parseLevel({ ...momentum, objects: [{ ...body, ...invalid }] }), /objects\[0\]/);
+  }
+});
+
+test("a fast sweep checks the crest even between equally spaced samples", () => {
+  const level = structuredClone(momentum);
+  const row = level.heights[10];
+  assert(row);
+  row[5] = 0.5;
+  level.objects = [{ ...body, elevation: 0.17, impulseX: 10.25 }];
+  const game = createGame(level);
+  const hit = game.step(game.initial(), [null, null]).objects[0];
+  assert(hit && hit.x < 5 && hit.x > 4.9);
+  assert.equal(hit.vx, -41);
+});
+
+test("a push adds only the impulse needed and never brakes a faster body", () => {
+  for (const [impulseX, speed] of [
+    [-1, 4],
+    [4, 5],
+    [20, 20],
+  ] as const) {
+    const game = createGame({ ...momentum, objects: [{ ...body, x: 3, mass: 1, impulseX }] });
+    const next = game.step(game.initial(), [{ x: 1, z: 0 }, null]);
+    assert.equal(next.objects[0]?.vx, speed);
+  }
+});
+
+test("tiny impulses cannot introduce signed zero into replay state", () => {
+  const game = createGame({
+    ...momentum,
+    objects: [{ ...body, mass: 100, impulseX: -Number.MIN_VALUE, impulseZ: -Number.MIN_VALUE }],
+  });
+  const initial = game.initial();
+  assert.deepEqual(initial, JSON.parse(JSON.stringify(initial)));
+});
+
+test("the ball and its band rotate around the collider centre", () => {
+  const object = momentum.objects[1],
+    asset = momentum.assets[0];
+  assert(object && asset);
+  const item = instance({ ...object, scale: 1.5, rotation: 90 }, asset, []);
+  const state = createGame(momentum).initial().objects[1];
+  assert(state);
+  for (const angle of [0, Math.PI / 2, Math.PI]) {
+    item.update({ ...state, rollZ: angle }, 0);
+    const centres: number[][] = [];
+    item.group.traverse(node => {
+      if (node.type === "Mesh") centres.push(node.getWorldPosition(new Vector3()).toArray());
+    });
+    assert.deepEqual(centres, [
+      [4, 0.75, 8],
+      [4, 0.75, 8],
+    ]);
   }
 });

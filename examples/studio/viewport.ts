@@ -112,7 +112,7 @@ function channelTag(label: string, color: number) {
   return sprite;
 }
 
-function instance(object: Placement, asset: Asset, models: ReturnType<typeof createModel>[]) {
+export function instance(object: Placement, asset: Asset, models: ReturnType<typeof createModel>[]) {
   const group = new T.Group();
   const { role, channel = 1 } = object;
   const { width, height, depth } = asset;
@@ -120,12 +120,15 @@ function instance(object: Placement, asset: Asset, models: ReturnType<typeof cre
   const plate = role === "switch" || role === "trigger" || role === "lift";
   const sphere = role === "dynamic" && object.shape === "ball";
   const size = Math.min(width, depth);
-  group.rotation.y = T.MathUtils.degToRad(object.rotation ?? 0);
+  const pivot = sphere ? new T.Group() : undefined;
+  group.rotation.y = sphere ? 0 : T.MathUtils.degToRad(object.rotation ?? 0);
   group.scale.setScalar(object.scale ?? 1);
   if (plate) {
     part(group, box, 0x344461, 0, -0.05, 0, width, 0.18, depth);
-  } else if (sphere) {
-    part(group, ball, asset.color, 0, size / 2, 0, size, size, size);
+  } else if (pivot) {
+    pivot.position.y = size / 2;
+    group.add(pivot);
+    part(pivot, ball, asset.color, 0, 0, 0, size, size, size);
   } else if (asset.gltf) {
     const model = createModel(asset);
     models.push(model);
@@ -135,7 +138,7 @@ function instance(object: Placement, asset: Asset, models: ReturnType<typeof cre
   }
   if (role === "dynamic") {
     const band = sphere ? size : Math.hypot(width, depth);
-    part(group, ring, 0xffeeb0, 0, sphere ? size / 2 : 0.09, 0, band, band, band).rotation.x = Math.PI / 2;
+    part(pivot ?? group, ring, 0xffeeb0, 0, sphere ? 0 : 0.09, 0, band, band, band).rotation.x = Math.PI / 2;
   } else if (role === "objective") {
     part(group, diamond, 0xffc500, 0, height + 0.48, 0, 0.58, 0.86, 0.58).material.emissive.set(0x976a00);
   }
@@ -152,9 +155,9 @@ function instance(object: Placement, asset: Asset, models: ReturnType<typeof cre
     group.visible = !(point?.active && (role === "door" || role === "objective"));
     const y = ground + (role === "dynamic" ? (object.elevation ?? 0) : 0);
     group.position.set(point?.x ?? object.x, point?.y ?? y, point?.z ?? object.z);
-    if (sphere) {
-      group.rotation.x = point?.rollX ?? 0;
-      group.rotation.z = point?.rollZ ?? 0;
+    if (pivot) {
+      pivot.rotation.x = point?.rollX ?? 0;
+      pivot.rotation.z = point?.rollZ ?? 0;
     }
     if (lamp) {
       lamp.material.emissive.set(point?.active ? 0x35ed68 : 0x000000);
