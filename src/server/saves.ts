@@ -1,6 +1,16 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants } from "node:fs";
-import { link, lstat, mkdir, open, readdir, rename, unlink, writeFile } from "node:fs/promises";
+import {
+  type FileHandle,
+  link,
+  lstat,
+  mkdir,
+  open,
+  readdir,
+  rename,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { validateJson } from "../testing/trace.ts";
 
@@ -154,8 +164,8 @@ function alive(pid: number) {
     process.kill(pid, 0);
     return true;
   } catch (error) {
-    // EPERM means that the process exists under another user.
-    return code(error) === "EPERM";
+    // Only ESRCH proves that the process no longer exists.
+    return code(error) !== "ESRCH";
   }
 }
 
@@ -202,70 +212,71 @@ export function createLocalSaveStore(
   let profiles = 0;
   /** Writes that still run. close() waits for them before it releases the lock. */
   const running = new Set<Promise<void>>();
-  /**
-   * Check the lock that another store holds. Returns its file identity when its process
-   * has ended, undefined when the lock is gone and false when a host may still use it.
-   */
-  async function stale() {
-    let handle: Awaited<ReturnType<typeof open>>;
+  /** Only a confirmed dead owner permits replacement. */
+  async function stale(handle: FileHandle) {
     try {
-      handle = await open(lock, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    } catch (error) {
-      return code(error) === "ENOENT" ? undefined : false;
-    }
-    try {
-      // Read the identity and the text from one descriptor, so both describe the same lock.
-      const info = await handle.stat();
-      if (!info.isFile()) return false;
+      const info = await handle.stat({ bigint: true });
+      if (!info.isFile() || info.size > 32n) return;
       const buffer = Buffer.alloc(32);
       const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
-      const owner = Number.parseInt(buffer.toString("utf8", 0, bytesRead), 10);
-      if (Number.isSafeInteger(owner) && owner > 0 && alive(owner)) return false;
-      return { dev: info.dev, ino: info.ino };
+      if (BigInt(bytesRead) !== info.size) return;
+      const text = buffer.toString("utf8", 0, bytesRead);
+      if (!/^[1-9]\d*\n?$/.test(text)) return;
+      const owner = Number(text);
+      if (Number.isSafeInteger(owner) && !alive(owner)) return info;
     } catch {
       // A lock that this process cannot read may still be in use.
-      return false;
+    }
+  }
+
+  async function claim(temporary: string, depth = 0): Promise<boolean> {
+    const target = depth === 0 ? lock : `${lock}.${depth}`;
+    try {
+      // Publish a complete PID without replacing an existing owner.
+      await link(temporary, target);
+      return true;
+    } catch (error) {
+      if (code(error) !== "EEXIST") throw error;
+    }
+
+    // Keep the descriptor open through the comparison to prevent inode reuse.
+    const handle = await open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(
+      () => undefined,
+    );
+    if (!handle) return false;
+    try {
+      const ended = await stale(handle);
+      if (!ended) return false;
+      // Serialize replacement with a second lock. A crash can leave that lock
+      // behind too, so recover it by the same rule at the next depth.
+      const guard = `${lock}.${depth + 1}`;
+      if (!(await claim(temporary, depth + 1))) return false;
+      let replaced = false;
+      try {
+        const current = await lstat(target, { bigint: true }).catch(() => undefined);
+        if (current?.dev !== ended.dev || current.ino !== ended.ino) return false;
+        // Consume the guard atomically. Never leave a gap or unlink a new guard.
+        await rename(guard, target);
+        replaced = true;
+        return true;
+      } finally {
+        if (!replaced) await unlink(guard).catch(() => {});
+      }
     } finally {
       await handle.close().catch(() => {});
     }
   }
+
   async function take() {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      // Publish the complete lock with a hard link, so a reader never sees an empty lock.
-      const temporary = join(root, `.lock.${randomUUID()}.tmp`);
-      try {
-        await writeFile(temporary, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
-        await link(temporary, lock);
-        locked = true;
-        return;
-      } catch (error) {
-        if (code(error) !== "EEXIST") throw error;
-      } finally {
-        await unlink(temporary).catch(() => {});
-      }
-      const ended = await stale();
-      if (ended === false) break;
-      if (ended === undefined) continue;
-      // The process that held the lock has ended. Move the lock aside first, then compare it
-      // with the lock that was read, so a second host never removes a lock that a third took.
-      const aside = join(root, `.lock.${randomUUID()}.tmp`);
-      try {
-        await rename(lock, aside);
-      } catch (error) {
-        if (code(error) === "ENOENT") continue;
-        throw error;
-      }
-      const moved = await lstat(aside).catch(() => undefined);
-      if (moved && moved.dev === ended.dev && moved.ino === ended.ino) {
-        await unlink(aside).catch(() => {});
-        continue;
-      }
-      // Another host took over the lock after the read. Put its lock back.
-      await link(aside, lock).catch(() => {});
-      await unlink(aside).catch(() => {});
-      break;
+    const temporary = join(root, `.lock.${randomUUID()}.tmp`);
+    try {
+      await writeFile(temporary, `${process.pid}\n`, { flag: "wx", mode: 0o600 });
+      locked = await claim(temporary);
+    } finally {
+      await unlink(temporary).catch(() => {});
     }
-    throw new Error("Another host process uses this save directory. Stop it or choose another directory.");
+    if (!locked)
+      throw new Error("Another host process uses this save directory. Stop it or choose another directory.");
   }
   async function prepare() {
     if (closed) throw new Error("The save store is closed.");
