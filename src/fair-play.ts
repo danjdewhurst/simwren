@@ -61,12 +61,13 @@ export function createFairPlay({
   let dropped = 0;
 
   function observe(sample: FairPlaySample) {
-    const { tick, validCommands, invalidCommands, acted, exempt } = sample;
+    const { tick, validCommands, invalidCommands, acted, exempt, distance: travelled } = sample;
+    const { movement, commandRate, actionTiming } = exempt ?? {};
     count("tick", tick);
     if (tick <= lastTick) throw new RangeError(`Observe each tick once in order after tick ${lastTick}`);
     count("validCommands", validCommands);
     count("invalidCommands", invalidCommands);
-    distance(sample.distance);
+    distance(travelled);
     if (typeof acted !== "boolean") throw new TypeError("Supply a boolean for acted");
 
     const events: FairPlayEvidence[] = [];
@@ -75,17 +76,16 @@ export function createFairPlay({
     if (maxCommandsPerTick !== undefined) {
       // Only observed spare capacity counts. A gap or exemption clears the balance.
       const limit = maxCommandsPerTick + (tick === lastTick + 1 ? credit : 0);
-      if (validCommands > limit && exempt?.commandRate !== true)
+      if (validCommands > limit && commandRate !== true)
         events.push({ tick, rule: "command-rate", decision: "review", observed: validCommands, limit });
-      credit =
-        exempt?.commandRate === true ? 0 : Math.max(0, Math.min(burstAllowance, limit - validCommands));
+      credit = commandRate === true ? 0 : Math.max(0, Math.min(burstAllowance, limit - validCommands));
     }
-    if (maxDistancePerTick !== undefined && sample.distance > maxDistancePerTick && exempt?.movement !== true)
+    if (maxDistancePerTick !== undefined && travelled > maxDistancePerTick && movement !== true)
       events.push({
         tick,
         rule: "movement",
         decision: "review",
-        observed: sample.distance,
+        observed: travelled,
         limit: maxDistancePerTick,
       });
     if (acted) {
@@ -93,7 +93,7 @@ export function createFairPlay({
         lastAction !== undefined &&
         minActionTicks !== undefined &&
         tick - lastAction < minActionTicks &&
-        exempt?.actionTiming !== true
+        actionTiming !== true
       )
         events.push({
           tick,
