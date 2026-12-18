@@ -78,3 +78,38 @@ test("a layout seed survives rename and project reload only as valid level metad
     assert.throws(() => parseLevel({ ...level, layoutSeed }), /layoutSeed/);
   assert.throws(() => parseProject({ ...project, layoutSeed: 42 }), /level fields/);
 });
+
+test("only used model IDs matter and malformed IDs give bounded diagnostics", () => {
+  const plots = { ...plan, rooms: 0, budget: 0, wall: "missing" };
+  assert(generateLayout(plots, sample.assets).ok);
+  const bad = generateLayout({ ...plan, wall: "x".repeat(100000) }, sample.assets);
+  assert(!bad.ok);
+  assert.match(bad.constraint, /model ID/);
+  assert(bad.constraint.length < 100);
+});
+
+test("all room grid edges have open gates and both starts reach all nine centres", () => {
+  const grid = generateLayout(
+    { ...plan, rooms: 9, plots: 0, paths: "grid", budget: 0, landmarks: [] },
+    sample.assets,
+  );
+  assert(grid.ok);
+  const expected: number[][] = [];
+  for (const [i, a] of grid.sites.entries())
+    for (const [j, b] of grid.sites.entries()) {
+      if (i >= j) continue;
+      const dx = b.x - a.x,
+        dz = b.z - a.z;
+      if (!((!dx && Math.abs(dz) === 5) || (!dz && Math.abs(dx) === 6))) continue;
+      expected.push([i, j]);
+      for (let k = 1; k < Math.abs(dx || dz); k++)
+        assert(
+          !grid.level.objects.some(o => o.x === a.x + k * Math.sign(dx) && o.z === a.z + k * Math.sign(dz)),
+        );
+    }
+  assert.equal(expected.length, 12);
+  assert.deepEqual(grid.paths, expected);
+  const gems = grid.sites.map(({ x, z }) => ({ x, z }));
+  for (const spawns of [grid.level.spawns, [...grid.level.spawns].reverse()])
+    inspectLayout(parseLevel({ ...grid.level, spawns, gems }));
+});

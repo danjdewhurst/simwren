@@ -72,6 +72,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
+| `simwren/layout` | Generate [seeded Studio layouts](layout.md) with connected rooms, settlement plots and treasure. |
 | `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
 | `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
 | `simwren/spatial3d` | Compute stereo pan and gain from a sound source and a listener. |
