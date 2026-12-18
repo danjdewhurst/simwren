@@ -992,11 +992,16 @@ async function start() {
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
-      (!(e.target instanceof HTMLInputElement) ||
-        e.target === input("reduced") ||
-        e.target === input("calendar"))
+      (!(e.target instanceof HTMLInputElement) || e.target.type === "checkbox")
     ) {
+      // Native undo on a draft checkbox can erase the last text edit in another field.
       e.preventDefault();
+      if (
+        e.target instanceof HTMLInputElement &&
+        e.target !== input("reduced") &&
+        e.target !== input("calendar")
+      )
+        return;
       el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();
       return;
     }
