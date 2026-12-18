@@ -12,6 +12,7 @@ import {
 } from "node:fs";
 import { projectLevel, readProject } from "../../src/project3d.ts";
 import { projectGame } from "./game.ts";
+import { localRequest } from "./mcp-request.ts";
 import { transform } from "./transform.ts";
 
 function digest(text: string) {
@@ -86,7 +87,16 @@ const read = {
     ticks: { type: "integer", minimum: 1, maximum: 100 },
   }),
 };
+const token = { revision, preview: { type: "string", format: "uuid" } };
 const edits = {
+  preview_request: fields(
+    "Preview one local edit, e.g. 'place pine at 4,3 in #level-1', 'move pine at 2,3 to 4,3' or 'make pine at 2,3 a switch on channel 1'. Review changes before commit.",
+    {
+      revision,
+      request: { type: "string", pattern: "^.{1,512}$" },
+    },
+  ),
+  reject: fields("Discard a matching preview without changing the file.", token),
   preview_move: fields("Validate a grid move for an object and its group. Replaces the pending preview.", {
     revision,
     scene,
@@ -94,10 +104,7 @@ const edits = {
     x: index,
     z: index,
   }),
-  commit: fields("Apply the latest preview at its original revision.", {
-    revision,
-    preview: { type: "string", format: "uuid" },
-  }),
+  commit: fields("Apply the latest preview at its original revision.", token),
   undo: fields("Restore the exact file before this session's most recent commit.", { revision }),
 };
 
@@ -164,6 +171,11 @@ export function session(file: string, writable: boolean) {
             depth,
           })),
         };
+      case "reject":
+        if (pending?.revision !== revision || pending.preview !== args.preview)
+          throw new Error("No matching edit.");
+        pending = undefined;
+        return { revision, rejected: true };
       case "commit":
       case "undo": {
         const change = name === "undo" ? undo : pending;
@@ -180,8 +192,8 @@ export function session(file: string, writable: boolean) {
         return { revision: next };
       }
     }
-    const level = projectLevel(project, args.scene as string);
     if (name === "playtest") {
+      projectLevel(project, args.scene as string);
       const game = projectGame({ ...project, start: args.scene as string }, true);
       const move = { x: args.x, z: args.z };
       if (!game.accepts(move)) throw new Error("Invalid move.");
@@ -202,26 +214,59 @@ export function session(file: string, writable: boolean) {
         collected: state.collected.filter(Boolean).length,
       };
     }
-    const i = Number(args.index);
-    const before = level.objects[i];
-    if (!before) throw new Error("Unknown object index.");
-    if (name === "inspect_entity") return { revision, entity: before };
+    if (name === "inspect_entity") {
+      const entity = projectLevel(project, args.scene as string).objects[Number(args.index)];
+      if (!entity) throw new Error("Unknown object index.");
+      return { revision, entity };
+    }
+    const edit =
+      name === "preview_request"
+        ? localRequest(project, String(args.request))
+        : {
+            kind: "move" as const,
+            scene: args.scene as string,
+            index: Number(args.index),
+            x: Number(args.x),
+            z: Number(args.z),
+          };
+    const level = projectLevel(project, edit.scene);
+    const { scene, index: i } = edit;
+    const before = level.objects[i] ?? null;
+    if (!before && edit.kind !== "place") throw new Error("Unknown object index.");
     const raw = editable(text);
-    const source = raw.version === 1 ? raw : raw.levels[project.levels.findIndex(l => l.id === args.scene)];
-    const draft = structuredClone(level);
-    transform(draft, before, { x: Number(args.x), z: Number(args.z) }, "move");
-    const changes = draft.objects.flatMap((obj, index) => {
-      const prior = level.objects[index];
-      if (!prior || (prior.x === obj.x && prior.z === obj.z)) return [];
-      Object.assign(source.objects[index], { x: obj.x, z: obj.z });
-      return [{ index, before: prior, after: obj }];
-    });
+    const source = raw.version === 1 ? raw : raw.levels[project.levels.findIndex(l => l.id === scene)];
+    if (edit.kind === "place") source.objects.push(edit.object);
+    else if (edit.kind === "mechanic") {
+      Object.assign(source.objects[i], { role: edit.role, channel: edit.channel });
+    } else if (before) {
+      const draft = structuredClone(level);
+      transform(draft, before, { x: edit.x, z: edit.z }, "move");
+      draft.objects.forEach(({ x, z }, index) => {
+        const prior = level.objects[index];
+        if (prior && (prior.x !== x || prior.z !== z)) Object.assign(source.objects[index], { x, z });
+      });
+    }
     const next = JSON.stringify(raw);
-    const after = projectLevel(readProject(next), args.scene as string).objects[i];
-    if (before.x === args.x && before.z === args.z) throw new Error("Position unchanged.");
+    const validated = projectLevel(readProject(next), scene);
+    const changes = validated.objects.flatMap((obj, index) => {
+      const prior = level.objects[index] ?? null;
+      return JSON.stringify(prior) === JSON.stringify(obj) ? [] : [{ index, before: prior, after: obj }];
+    });
+    if (!changes.length)
+      throw new Error(edit.kind === "move" ? "Position unchanged." : "Mechanic unchanged.");
     const preview = randomUUID();
     pending = { preview, revision, text: next };
-    return { revision, preview, scene: args.scene, index: i, before, after, changes };
+    return {
+      revision,
+      preview,
+      scene,
+      index: i,
+      before,
+      after: validated.objects[i],
+      changes,
+      valid: true,
+      affectedAssets: [...new Set(changes.map(change => change.after.asset))],
+    };
   }
   return { tools, call };
 }

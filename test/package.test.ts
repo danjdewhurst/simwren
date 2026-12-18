@@ -214,7 +214,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     if (file.startsWith("dist/examples/studio/")) {
       assert.match(
         file,
-        /^dist\/examples\/studio\/(mcp|mcp-project|game|navigation|behaviour|transform|simulation)\.js$/,
+        /^dist\/examples\/studio\/(mcp|mcp-project|mcp-request|game|navigation|behaviour|transform|simulation)\.js$/,
       );
     } else if (file.startsWith("dist/deploy/")) {
       assert.match(

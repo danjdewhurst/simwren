@@ -108,7 +108,7 @@ test("Studio MCP rejects malformed arguments and defaults to read-only", async t
   const file = fixture(t);
   const { call, request, names } = await client(t, file);
   assert.deepEqual(names, ["list_scenes", "list_assets", "inspect_entity", "validate_project", "playtest"]);
-  for (const name of ["preview_move", "commit", "undo", "unknown"])
+  for (const name of ["preview_request", "reject", "preview_move", "commit", "undo", "unknown"])
     assert.equal((await request("tools/call", { name, arguments: {} })).error.code, -32602);
   assert.equal((await request("tools/call", { name: "list_assets", arguments: [] })).error.code, -32602);
   for (const args of [
@@ -286,4 +286,96 @@ test("a failed flush leaves the project intact and releases the lock", t => {
   });
   assert.equal(child.status, 0, child.stderr);
   assert.equal(readFileSync(file, "utf8"), original);
+});
+
+test("local requests preview, reject, accept and undo through the same MCP session", async t => {
+  const file = fixture(t);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const preview = async (request: string) =>
+    (await call("preview_request", { revision, request })).structuredContent;
+  const placement = await preview("Place a pine at 4, 3 in Sunrise Grove");
+  assert.equal(placement.valid, true);
+  assert.deepEqual(placement.affectedAssets, ["pine"]);
+  assert.deepEqual(placement.changes, [
+    { index: sample.objects.length, before: null, after: { asset: "pine", x: 4, z: 3 } },
+  ]);
+  assert.equal(readFileSync(file, "utf8"), original);
+  const token = { revision, preview: placement.preview };
+  assert.equal((await call("reject", token)).structuredContent.rejected, true);
+  assert.equal((await call("commit", token)).isError, true);
+  assert.equal(readFileSync(file, "utf8"), original);
+
+  const accepted = await preview("Add a pine at 4,3");
+  const added = (await call("commit", { revision, preview: accepted.preview })).structuredContent;
+  const withPine = JSON.parse(original);
+  withPine.levels[0].objects.push({ asset: "pine", x: 4, z: 3 });
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), withPine);
+  await call("undo", { revision: added.revision });
+  assert.equal(readFileSync(file, "utf8"), original);
+
+  const move = await preview("Move the pine at 2,3 to 4,3 in #level-1");
+  assert.deepEqual(move.changes, [
+    { index: 0, before: sample.objects[0], after: { asset: "pine", x: 4, z: 3 } },
+  ]);
+  const plan = await preview("Make the pine at 2,3 a switch on channel 2");
+  assert.equal((await call("commit", { revision, preview: move.preview })).isError, true);
+  assert.deepEqual(plan.after, { ...sample.objects[0], role: "switch", channel: 2 });
+  const next = (await call("commit", { revision, preview: plan.preview })).structuredContent.revision;
+  const expected = JSON.parse(original);
+  Object.assign(expected.levels[0].objects[0], plan.after);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), expected);
+  assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
+  assert.equal(readFileSync(file, "utf8"), original);
+});
+
+test("local requests require unambiguous scenes and objects and validate the entire draft", async t => {
+  const file = fixture(t);
+  const source = JSON.parse(original);
+  source.levels.push({ ...source.levels[0], id: "other" });
+  const text = JSON.stringify(source);
+  writeFileSync(file, text);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const preview = (request: string) => call("preview_request", { revision, request });
+  for (const request of ["place pine at 4,3", "place pine at 4,3 in Sunrise Grove"]) {
+    const result = await preview(request);
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /#level-1, #other/);
+  }
+  assert.match((await preview("move pine to 4,3 in #other")).content[0].text, /pine at 2,3/);
+  for (const command of [
+    "place pine at 2,3",
+    "place oak at 999,3",
+    "add ghost at 4,3",
+    "move pine at 2,3 to 3,2",
+    "make pine a door on channel 2",
+    "make pine at 2,3 a switch on channel 9",
+    "place oak at 4,3 and delete pine",
+  ]) {
+    assert.equal((await preview(command + " in #other")).isError, true, command);
+  }
+  assert.equal(readFileSync(file, "utf8"), text);
+  const plan = (await preview("add an oak at 4,3 in #other")).structuredContent;
+  assert.equal(plan.scene, "other");
+  writeFileSync(file, text + " ");
+  assert.equal((await call("commit", { revision, preview: plan.preview })).isError, true);
+  assert.equal((await preview("place pine at 4,3 in #other")).isError, true);
+  assert.equal(readFileSync(file, "utf8"), text + " ");
+});
+
+test("local moves report every affected group asset and preserve standalone levels", async t => {
+  const file = fixture(t);
+  const source = structuredClone(sample);
+  for (const obj of source.objects) if (obj.x === 2 && [3, 4].includes(obj.z)) obj.group = "pair";
+  writeFileSync(file, JSON.stringify(source));
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const plan = (await call("preview_request", { revision, request: "move pine at 2,3 to 1,3" }))
+    .structuredContent;
+  assert.deepEqual(plan.affectedAssets, ["pine", "rock"]);
+  assert.equal(plan.changes.length, 2);
+  await call("commit", { revision, preview: plan.preview });
+  for (const obj of source.objects) if (obj.group) obj.x = 1;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), source);
 });
