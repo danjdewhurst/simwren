@@ -123,6 +123,7 @@ export type Level = {
   npc?: Cell & { behaviour: "idle" | "patrol" | "chase" | "tree"; tree?: BehaviourTree; waypoints: Cell[] };
   rules?: Rules;
   panels?: Panel[];
+  layoutSeed?: number;
   environment?: Calendar;
   appearance?: Appearance;
 };
@@ -366,6 +367,9 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
     });
   }
   const spawns = markers("spawns", 2, 2);
+  const layoutSeed = "layoutSeed" in data ? bounded(data.layoutSeed, "layoutSeed", 0, 0xffffffff) : undefined;
+  if (layoutSeed !== undefined && !Number.isInteger(layoutSeed))
+    throw new RangeError("Expected an integer at layoutSeed");
   const look = "appearance" in data ? { appearance: parseAppearance(data.appearance) } : {};
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
   const ui = "panels" in data ? { panels: parsePanels(data.panels, custom.rules) } : {};
@@ -413,6 +417,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
       ...custom,
       ...look,
       ...ui,
+      ...(layoutSeed === undefined ? {} : { layoutSeed }),
       ...("environment" in data ? { environment: parseCalendar(data.environment) } : {}),
     },
     world,

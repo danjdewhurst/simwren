@@ -840,8 +840,7 @@ async function start() {
         return label;
       }),
     );
-    const saved = /^Expedition · (\d+)$/.exec(level.name);
-    if (saved?.[1]) input("layoutSeed").value = saved[1];
+    if (level.layoutSeed !== undefined) input("layoutSeed").value = String(level.layoutSeed);
     const error = el("layoutError");
     error.textContent = "";
     layoutForm.showModal();

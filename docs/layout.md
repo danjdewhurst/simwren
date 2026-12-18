@@ -1,6 +1,6 @@
 # Seeded Studio layouts
 
-In a checkout, run `npm run start:studio`. Choose **Generate** in Sunrise Grove, keep seed 42 and select **Add level**. The new tab previews a flat expedition with two starts. Use **Playtest** to collect all the gems. **Undo** removes the new level. **Save project** or **Export level** retains the generated geometry and seed in the name. Reopen **Generate** on an unrenamed expedition to restore its seed. Keep the other settings and models separately to regenerate the same level after reload. Renaming the level removes the seed hint. The project start stays unchanged until you choose **Set start**.
+In a checkout, run `npm run start:studio`. Choose **Generate** in Sunrise Grove, keep seed 42 and select **Add level**. The new tab previews a flat expedition with two starts. Use **Playtest** to collect all the gems. **Undo** removes the new level. **Save project** or **Export level** retains the generated geometry and the optional unsigned 32-bit `layoutSeed` field. Reopen **Generate** to restore the seed even after a rename. Keep the other settings and models separately to regenerate the same level after reload. Older editors can discard the seed on save. The project start stays unchanged until you choose **Set start**.
 
 ## Headless generation
 
@@ -36,9 +36,9 @@ One Linux run with Node 26 and Chrome used the settings above. All hashes matche
 
 | Seed | SHA-256 prefix | Ticks | Chrome ms | Node ms |
 | --- | --- | ---: | ---: | ---: |
-| 0 | ad5e08c33dc6 | 82 | 1.00 | 1.60 |
-| 42 | 9f8039e544b3 | 70 | 0.80 | 0.71 |
-| 127 | fda6d65b74de | 54 | 0.50 | 0.91 |
-| 65537 | 819c063ef367 | 34 | 0.40 | 0.42 |
-| 2147483648 | 4a79466c555e | 82 | 0.40 | 0.35 |
-| 4294967295 | 14b641627e7e | 114 | 0.50 | 0.41 |
+| 0 | 46284deeb261 | 82 | 1.30 | 1.75 |
+| 42 | 2f5a5f369c67 | 70 | 3.00 | 0.91 |
+| 127 | 82b8935fbc2f | 54 | 0.40 | 4.71 |
+| 65537 | 6086c43fe588 | 34 | 0.30 | 2.58 |
+| 2147483648 | 456594640964 | 82 | 0.30 | 0.33 |
+| 4294967295 | 86ee5e498ea7 | 114 | 0.50 | 0.36 |
