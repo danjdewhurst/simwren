@@ -108,17 +108,22 @@ test("two clients, a replacement and headless replay agree through season change
   const first = connect();
   const initial = await first.read();
   const trace = createTraceRecorder<State, Command>("studio", "calendar-1", initial.state);
+  // Join after at least one tick so the first peer snapshot is also a replay frame.
+  const firstFrame = await first.read(1);
   const second = connect();
   const joined = await second.read();
   assert.equal(joined.slot, 1);
   const boundary = (Math.floor((joined.tick ?? 0) / 8) + 1) * 8;
   async function compare(peer: ReturnType<typeof connect>, start: number, end: number) {
     for (let i = start; i <= end; i++) {
-      const a = await first.read(i);
+      const a = i === 1 ? firstFrame : await first.read(i);
       assert.equal(a.tick, i);
       assert.deepEqual(a.state.environment, environmentAt(calendar, i));
       trace.record([null, null], a.state);
-      if (i >= (joined.tick ?? 0)) assert.deepEqual((await peer.read(i)).state, a.state);
+      if (i < (joined.tick ?? 0)) continue;
+      const other = i === joined.tick ? joined : await peer.read(i);
+      assert.equal(other.tick, i);
+      assert.deepEqual(other.state, a.state);
     }
   }
   await compare(second, 1, boundary);
