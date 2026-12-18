@@ -34,7 +34,7 @@ npm install
 npm run dev
 ```
 
-Open the address in two tabs. Take turns removing one or two lights. Whoever takes the last light wins. Save an edit and both tabs reload.
+Open the local root page on port 3177 in two tabs. Take turns removing one or two lights. Whoever takes the last light wins. Save an edit and both tabs reload.
 
 ### Give your agent a design challenge
 
@@ -79,8 +79,8 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 ## Build beyond the starter
 
-- **Make a solo game.** Pick a [platformer, RPG, shooter or survival game](docs/reference.md#solo-game-templates). Each comes with pixel art and a bot that can finish it. Run `npm run export` in the generated project to share one offline HTML file.
-- **Play with friends.** Run `npm run rooms` in Last Light for [invite codes and reconnects](docs/rooms.md). The server checks moves and owns the score. Give each player a [private view](docs/agent-guide.md#change-the-game) for secret hands or hidden choices.
+- **Make a solo game.** [Build from source](#run-the-latest-engine-from-source) and pick a platformer, RPG, shooter or survival game. Each comes with pixel art and a bot that can finish it. Run `npm run export` in the generated project to share one offline HTML file.
+- **Play with friends.** Stop `npm run dev` with Ctrl+C, then run `npm run rooms` in Last Light on the same port. Test [invite codes and reconnects](docs/rooms.md) in two local tabs. [Host a match](docs/deploy.md#verify-a-game-on-two-devices) for players on separate devices. Give each player a [private view](docs/agent-guide.md#change-the-game) for secret hands or hidden choices.
 - **Design a 3D world.** Import models, wire switches to doors and test levels in [Studio](docs/reference.md#try-studio). Connect your agent through [MCP](docs/studio-mcp.md) to inspect scenes, preview edits and playtest a route.
 
 [![Simwren Studio with a 3D island, an asset library and an object inspector](https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/export-after.png)](docs/reference.md#try-studio)
