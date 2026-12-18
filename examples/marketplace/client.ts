@@ -16,9 +16,13 @@ function card(initial: Release) {
   const node = required(document.querySelector("template")).content.cloneNode(true) as DocumentFragment;
   const article = required(node.querySelector("article"));
   const select = required(article.querySelector("select"));
-  const action = required(article.querySelector<HTMLButtonElement>(".primary"));
-  const save = required(article.querySelector<HTMLButtonElement>(".save"));
-  const remove = required(article.querySelector<HTMLButtonElement>(".remove"));
+  function freshButton(selector: string) {
+    const original = required(article.querySelector<HTMLButtonElement>(selector));
+    const button = original.cloneNode(false) as HTMLButtonElement;
+    button.textContent = original.textContent;
+    original.replaceWith(button);
+    return button;
+  }
   const report = required(article.querySelector("a"));
   const releases = catalogue.filter(r => r.id === initial.id);
   for (const r of releases) select.add(new Option(`Version ${r.version}`, String(r.version)));
@@ -26,6 +30,10 @@ function card(initial: Release) {
   select.setAttribute("aria-label", `${initial.title} release`);
   required(article.querySelector("h2")).textContent = initial.title;
   function refresh() {
+    // Do not transfer a held key or pointer to a different library operation.
+    const action = freshButton(".primary");
+    const save = freshButton(".save");
+    const remove = freshButton(".remove");
     const item = releases.find(r => r.version === Number(select.value)) ?? initial;
     const slot = key(item.id);
     let current: string | null = null;
@@ -120,6 +128,8 @@ function render() {
 }
 filter.oninput = render;
 window.addEventListener("storage", event => {
+  if (event.key !== null && !event.key.startsWith(key(""))) return;
+  message.textContent = "";
   if (event.key === null) for (const refresh of visible.values()) refresh();
   else visible.get(event.key)?.();
 });
