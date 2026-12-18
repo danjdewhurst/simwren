@@ -384,3 +384,53 @@ test("local moves report every affected group asset and preserve standalone leve
   for (const obj of source.objects) if (obj.group) obj.x = 1;
   assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), source);
 });
+
+test("local edits preserve lift travel only on channel changes and isolate prefab overrides", async t => {
+  const file = fixture(t);
+  const source = JSON.parse(original);
+  const scene = source.levels[0];
+  scene.objects.at(-3).elevation = 0;
+  scene.objects.at(-1).elevation = 3;
+  source.prefabs = [{ name: "Tree", objects: [{ asset: "pine", x: 2, z: 3 }] }];
+  scene.instances = ["first", "second"].map((group, i) => {
+    scene.objects[i].group = group;
+    return { group, name: "Tree", overrides: [[]] };
+  });
+  writeFileSync(file, JSON.stringify(source));
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const preview = async (request: string) =>
+    (await call("preview_request", { request, revision })).structuredContent;
+  assert.equal((await preview("make crate at 12,10 a lift on channel 2")).after.elevation, 2);
+  assert.equal((await preview("make crate at 16,6 a lift on channel 2")).after.elevation, 3);
+  assert.equal((await preview("make pine at 2,3 a trigger on channel 2")).after.role, "trigger");
+  const plan = await preview("make pine at 2,3 a door on channel 2");
+  assert.deepEqual(plan.prefabOverride, { group: "first", member: 0, added: ["role", "channel"] });
+  assert.equal((await call("preview_request", { request: "move pine to 4,3", revision })).isError, true);
+  await call("commit", { revision, preview: plan.preview });
+  Object.assign(scene.objects[0], { role: "door", channel: 2 });
+  scene.instances[0].overrides[0] = ["role", "channel"];
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), source);
+});
+
+test("trimmed scene names require exact IDs and rejection survives a stale file", async t => {
+  const file = fixture(t);
+  const source = JSON.parse(original);
+  source.levels.push({ ...source.levels[0], name: " Sunrise Grove ", id: "other" });
+  const text = JSON.stringify(source);
+  writeFileSync(file, text);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const preview = (name: string) =>
+    call("preview_request", { revision, request: "place pine at 4,3 in " + name });
+  assert.equal((await preview("Sunrise Grove ")).isError, true);
+  for (const id of ["other", "level-1"]) {
+    const plan = (await preview("#" + id)).structuredContent;
+    assert.equal(plan.scene, id);
+    const args = { revision, preview: plan.preview };
+    writeFileSync(file, text + " ");
+    assert.equal((await call("reject", args)).structuredContent.rejected, true);
+    writeFileSync(file, text);
+    assert.equal((await call("commit", args)).isError, true);
+  }
+});
