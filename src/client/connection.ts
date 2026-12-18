@@ -8,12 +8,19 @@ export function connect<View, Input>(
 ) {
   const socket = new WebSocket(new URL("/play", location.href));
   const encoder = traffic ? new TextEncoder() : undefined;
+  function observe(direction: "rx" | "tx", payload: string) {
+    try {
+      if (encoder) traffic?.(direction, encoder.encode(payload).length);
+    } catch {
+      // An optional observer cannot change transport behaviour.
+    }
+  }
   let first = true;
   let sequence = 0;
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     try {
-      if (encoder) traffic?.("rx", encoder.encode(event.data).length);
+      observe("rx", event.data);
       const frame: unknown = JSON.parse(event.data);
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
       // The paired host owns the game-specific view type.
@@ -34,8 +41,9 @@ export function connect<View, Input>(
       if (socket.readyState !== WebSocket.OPEN) return false;
       const payload = JSON.stringify(command);
       socket.send(payload);
-      if (encoder) traffic?.("tx", encoder.encode(payload).length);
-      return ++sequence;
+      const id = ++sequence;
+      observe("tx", payload);
+      return id;
     },
     close: () => socket.close(),
   };

@@ -104,6 +104,7 @@ if (status && canvas && title) {
         pending = state;
       },
       reason => {
+        profile?.end();
         closed = true;
         ui.replaceChildren();
         view.stopEffects();

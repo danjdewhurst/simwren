@@ -63,6 +63,7 @@ test("development timing leaves hosted simulation and default snapshots intact",
   assert.deepEqual(rest, normal.view(next, 0));
 });
 test("delayed GPU results stay with their draw and disjoint queries are discarded", () => {
+  let remaining = Infinity;
   let disjoint = false,
     available = false,
     deleted = 0;
@@ -77,7 +78,7 @@ test("delayed GPU results stay with their draw and disjoint queries are discarde
     QUERY_RESULT_AVAILABLE: 3,
     QUERY_RESULT: 4,
     getParameter: () => disjoint,
-    getQueryParameter: (_: unknown, k: number) => (k === 3 ? available : 2e6),
+    getQueryParameter: (_: unknown, k: number) => (k === 3 ? available && remaining-- > 0 : 2e6),
   };
   const gpu = graphics(gl as unknown as WebGL2RenderingContext);
   const log = capture(false);
@@ -94,4 +95,18 @@ test("delayed GPU results stay with their draw and disjoint queries are discarde
   gpu.poll();
   assert.equal(log.current.gpuMs, null);
   assert.equal(deleted, 2);
+  disjoint = false;
+  log.finish(10);
+  gpu.render(log.current, () => 1);
+  gpu.render(log.current, () => 1);
+  remaining = 1;
+  gpu.poll();
+  assert.equal(log.current.gpuMs, null);
+  remaining = Infinity;
+  gpu.poll();
+  assert.equal(log.current.gpuMs, 4);
+  log.finish(10);
+  for (let i = 0; i < 17; i++) gpu.render(log.current, () => 1);
+  gpu.poll();
+  assert.equal(log.current.gpuMs, null);
 });

@@ -1,8 +1,8 @@
 # Studio frame profiler
 
-Run `SIMWREN_PROFILE=1 npm run start:studio` and choose **Playtest** or **Join hosted match**. For an extracted Studio game, run `SIMWREN_PROFILE=1 node start.mjs`. Restart without the variable to disable the profiler. The private Docker host never enables it. No new dependencies are required.
+Run `SIMWREN_PROFILE=1 npm run start:studio` and choose **Playtest** or **Join hosted match**. For an extracted Studio game, run `SIMWREN_PROFILE=1 node start.mjs`. Restart without the variable to disable the profiler. Reload open tabs after each change. The private Docker host never enables it. No new dependencies are required.
 
-Choose **Peak frame** to freeze the longest frame. Click a column or move the slider to inspect another frame. The selected column is white. Each row scales to its own maximum. The menu filters the display only. **Pause** freezes browser collection while the game and server continue. **Resume** continues the history. Exit play to discard it.
+Use **Hide profiler** to reach game controls while capture continues. Disconnect freezes the exported player capture. Chart and slider selection preserve the displayed history. Choose **Peak frame** to freeze the longest frame. Click a column or move the slider to inspect another frame. The selected column is white. Each row scales to its own maximum. The menu filters the display only. **Pause** freezes browser collection while the game and server continue. **Resume** continues the history. Exit play to discard it.
 
 **Export JSON** saves the newest 240 completed browser intervals at most, oldest first. Version 1 contains only `version`, `network` (hosted or local) and `frames`. The browser keeps the data in memory and downloads it locally. No names, addresses, commands, state, identifiers or absolute timestamps enter the file.
 
