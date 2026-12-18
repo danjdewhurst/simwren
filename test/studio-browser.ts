@@ -204,6 +204,39 @@ try {
   await draftChecks(address.port);
   {
     const editor = await open(address.port);
+    await editor.evaluate(async () => {
+      const path = "/player-ui.js";
+      const { playerUI }: typeof import("../examples/studio/player-ui.ts") = await import(path);
+      const root = document.createElement("div");
+      root.id = "tap-test";
+      root.style.cssText = "position:fixed;inset:0;z-index:9999;background:white";
+      document.body.append(root);
+      const draw = playerUI(root, () => {
+        root.dataset.chosen = "yes";
+      });
+      function render(gem: boolean) {
+        draw(
+          "sample",
+          [
+            {
+              layout: "Dialogue",
+              text: "Test",
+              page: "",
+              when: "",
+              buttons: [{ label: "Choose", page: "start", item: "" }],
+            },
+            { layout: "HUD", text: "You found a gem", page: "", when: "gems", buttons: [] },
+          ],
+          { personal: { page: "start", item: "" }, collected: [gem] },
+        );
+      }
+      render(false);
+      root.onpointerdown = () => render(true);
+    });
+    const probe = editor.locator("#tap-test");
+    await probe.getByText("Choose").click();
+    assert.equal(await probe.getAttribute("data-chosen"), "yes");
+    await probe.evaluate(el => el.remove());
     await editor.click("#interface");
     const dialog = editor.locator("#panelEditor");
     await dialog.getByLabel("Text", { exact: true }).fill("Choose a reward · {gems}");
