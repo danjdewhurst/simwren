@@ -49,7 +49,9 @@ function field(label: string, value: string, change: (value: string) => void) {
 function operand(label: string, value: Value, change: (v: Value) => void) {
   if (typeof value === "boolean")
     return choice(label, ["true", "false"], String(value), v => change(v === "true"));
-  const input = field(label, String(value), () => change(input.valueAsNumber));
+  const input = field(label, String(value), () =>
+    change(input.valueAsNumber === 0 ? 0 : input.valueAsNumber),
+  );
   input.type = "number";
   input.required = true;
   input.min = String(Number.MIN_SAFE_INTEGER);
@@ -106,10 +108,6 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
   function valid() {
     for (const input of panel.querySelectorAll("input")) {
       if (!input.reportValidity()) return false;
-      if (input.type === "number" && Object.is(input.valueAsNumber, -0)) {
-        error("Use 0 instead of −0.");
-        return false;
-      }
     }
     return true;
   }
