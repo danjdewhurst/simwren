@@ -1,0 +1,463 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..c2658d7d1b31848c3b71960543cb0368e56cd4c7
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1 @@
++node_modules/
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..ba58ccd13655299c1b4e913188547b55e06c9aa6
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,28 @@
++# Switchback Race
++
++A headless, two-car time trial on a flat ring. Use Node 24+ and npm.
++
++- `npm ci` installs the pinned registry package.
++- `npm test` checks commands, gates and scoring.
++- `npm run --silent playtest` prints one JSON line per live race with replay checks.
++- `npm run --silent balance` runs 100 mirrored pairs and checks both first-seed traces.
++- `npm run check` runs all three checks.
++
++The cars start 2 m apart at the south gate. Cross east, north, west and south
++in sequence. Gates span 8 m. The server checks each directed line segment
++at 60 Hz, interpolates the finish time and breaks exact ties by lower slot.
++Cars can overlap. Each driver owns one car until the room resets.
++The 20 Hz room holds the last valid drive input between commands.
++Steady holds throttle and steering at 94%. Boost starts at 100%, then drops
++to 87% after a seed-specific sprint. These are bot policies, not power limits.
++Balance output lists slots 0 and 1, then Steady and Boost in that order.
++
++The live CLI starts an ephemeral local HTTP server and two Node WebSocket
++clients. Each client sends one command at a time and waits for its acknowledgement.
++The delayed run adds 75 ms before each send and before each snapshot reaches
++the bot. Ack time includes both delays and the room tick wait. For correction,
++the client projects its immediate command from the last observed state through
++the acknowledged tick. It compares that position to the server position in metres
++on the XZ plane. Constant controls often need no correction. Timers, host load
++and tick phase affect the results. Replay checks each JSON trace against fresh
++rules through the first tick with two finishes. Traces remain in memory.
+diff --git a/balance.js b/balance.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..ed28aec4b4e85c635b279335f6896ff011e2bf30
+--- /dev/null
++++ b/balance.js
+@@ -0,0 +1,17 @@
++import assert from "node:assert/strict";
++import { runBalance } from "simwren/balance";
++import { replayTrace } from "simwren/testing";
++import { createMatch } from "./match.js";
++
++const report = await runBalance(new URL("./match.js", import.meta.url), {
++  gameId: "switchback", rulesRevision: "1", variants: ["ring"],
++  strategies: ["steady", "boost"], firstSeed: 1, pairs: 100, maxTicks: 200
++}, 2);
++for (const { samples, ...result } of report.results) {
++  for (const { assignment, trace } of samples) {
++    assert.ok(replayTrace(createMatch(assignment).game, trace, "1").ok);
++  }
++  assert.equal(result.objectives, 200);
++  assert.equal(result.timeouts, 0);
++  console.log(JSON.stringify(result));
++}
+diff --git a/evidence.txt b/evidence.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..d00c13ccb00f478d6d642dca3838fcb482b14b17
+--- /dev/null
++++ b/evidence.txt
+@@ -0,0 +1,32 @@
++
++> check
++> npm test && npm run balance && npm run measure
++
++
++> test
++> node --test
++
++✔ only valid controls enter the room (1.211589ms)
++✔ gate edges count, reverse and wide passes do not (0.163972ms)
++✔ finish without all three checkpoints does not score (4.907476ms)
++✔ first across within one tick wins, finish stays final (0.514403ms)
++✔ both cars pass all gates in sequence on seed 17 (4.777836ms)
++ℹ tests 5
++ℹ suites 0
++ℹ pass 5
++ℹ fail 0
++ℹ cancelled 0
++ℹ skipped 0
++ℹ todo 0
++ℹ duration_ms 76.563635
++
++> balance
++> node balance.js
++
++{"variant":"ring","matches":200,"seats":[{"wins":100,"rate":0.5,"interval95":[0.36418984842593805,0.635810151574062]},{"wins":100,"rate":0.5,"interval95":[0.36418984842593805,0.635810151574062]}],"strategies":[{"wins":114,"rate":0.57,"interval95":[0.434189848425938,0.7058101515740619]},{"wins":86,"rate":0.43,"interval95":[0.29418984842593804,0.5658101515740619]}],"draws":0,"timeouts":0,"objectives":200,"objectiveRate":1,"meanTicks":140.43}
++
++> measure
++> node measure.js
++
++{"seed":17,"seats":["steady","boost"],"delay":0,"order":[0,1],"secondsBySlot":[6.909410352259163,7.037791560158352],"clients":[{"slot":0,"order":[0,1],"samples":139,"ackMs":{"mean":49.988658,"p95":50.919175,"max":54.390969},"correctionM":{"mean":0,"p95":0,"max":0}},{"slot":1,"order":[0,1],"samples":141,"ackMs":{"mean":49.997467,"p95":50.940705,"max":54.379378},"correctionM":{"mean":0,"p95":0,"max":0}}],"replay":{"ok":true,"ticks":141,"recordedRulesRevision":"1","rulesRevision":"1"}}
++{"seed":17,"seats":["steady","boost"],"delay":75,"order":[0,1],"secondsBySlot":[7.059410352259163,7.17195958361764],"clients":[{"slot":0,"order":[0,1],"samples":37,"ackMs":{"mean":194.933423,"p95":202.03671,"max":202.545999},"correctionM":{"mean":0.015806,"p95":0,"max":0.584823}},{"slot":1,"order":[0,1],"samples":37,"ackMs":{"mean":194.953023,"p95":202.127717,"max":202.542278},"correctionM":{"mean":0.019098,"p95":0.084553,"max":0.622073}}],"replay":{"ok":true,"ticks":144,"recordedRulesRevision":"1","rulesRevision":"1"}}
+diff --git a/match.js b/match.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..efc0f9b7f6ddfcfc01dc40d6e6e221deee6e28bc
+--- /dev/null
++++ b/match.js
+@@ -0,0 +1,76 @@
++import { createVehicle } from "simwren/vehicles";
++
++const car = createVehicle({
++  kind: "car", seats: 1, acceleration: 40, drag: 4, traction: 1, suspension: 100
++}, { surface: () => 0, exitHeight: () => null });
++
++// Local axes point along travel and across each 8 m gate.
++const gates = [
++  p => [p.z - 10, p.x - 10],
++  p => [-p.x, p.z - 20],
++  p => [10 - p.z, p.x + 10],
++  p => [p.x, p.z]
++];
++
++export function crossing(index, before, after) {
++  if (!gates[index]) return null;
++  const [a, x] = gates[index](before);
++  const [b, y] = gates[index](after);
++  if (a >= 0 || b < 0) return null;
++  const fraction = -a / (b - a);
++  return Math.abs(x + fraction * (y - x)) <= 4 ? fraction : null;
++}
++
++function grid(slot) {
++  const start = { x: 0, y: 0.9, z: slot ? 1 : -1 };
++  const players = [null, null];
++  players[slot] = start;
++  const commands = [null, null];
++  commands[slot] = { type: "seat", seat: 0 };
++  return { body: car.step(car.initial(start), players, commands), gate: 0, control: null };
++}
++
++function advance(racer, slot, input, tick) {
++  if (racer.finish !== undefined) return racer;
++  const control = input ?? racer.control;
++  const players = [null, null];
++  const commands = [null, null];
++  players[slot] = racer.body;
++  commands[slot] = control;
++  let { body, gate } = racer;
++  for (let i = 0; i < 3; i++) {
++    const next = car.step(body, players, commands);
++    const fraction = crossing(gate, body, next);
++    body = next;
++    if (fraction !== null && ++gate === gates.length) {
++      return { body, gate, control, finish: (tick * 3 + i + fraction) / 60 };
++    }
++  }
++  return { body, gate, control };
++}
++
++export function createMatch({ seed, seats }) {
++  const game = {
++    slots: 2, tickMs: 50, requireFullRoom: true,
++    initial: () => ({
++      tick: 0, boostTicks: 45 + ((seed * 37) % 61),
++      racers: [grid(0), grid(1)], order: []
++    }),
++    accepts: input => car.accepts(input) && input.type === "drive" && input.pitch === 0,
++    step(state, inputs) {
++      const racers = state.racers.map((r, i) => advance(r, i, inputs[i], state.tick));
++      const order = [0, 1].filter(i => racers[i].finish !== undefined)
++        .sort((a, b) => racers[a].finish - racers[b].finish || a - b);
++      return { ...state, tick: state.tick + 1, racers, order };
++    }
++  };
++  return {
++    game,
++    bots: seats.map(style => state => {
++      const pace = style === "steady" ? 0.94 : state.tick < state.boostTicks ? 1 : 0.87;
++      return { type: "drive", throttle: pace, steer: pace, pitch: 0 };
++    }),
++    done: state => state.order.length === 2,
++    outcome: state => ({ winner: state.order[0] ?? null, objective: state.order.length === 2 })
++  };
++}
+diff --git a/match.test.js b/match.test.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..79a517dc78d0856da9e787f5d399976e441b99bd
+--- /dev/null
++++ b/match.test.js
+@@ -0,0 +1,61 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { createMatch, crossing } from "./match.js";
++
++const { game, bots, done } = createMatch({ seed: 17, seats: ["steady", "boost"] });
++
++test("only valid controls enter the room", () => {
++  const drive = bots[0](game.initial());
++  assert.ok(game.accepts(drive));
++  for (const command of [null, { type: "finish" }, { type: "seat", seat: 0 },
++    { ...drive, gate: 3 }, { ...drive, slot: 1 }, { ...drive, throttle: 2 }]) {
++    assert.equal(game.accepts(command), false);
++  }
++});
++
++test("gate edges count, reverse and wide passes do not", () => {
++  const pass = (x, from, to) => crossing(0, { x, z: from }, { x, z: to });
++  assert.equal(pass(14, 9, 11), 0.5);
++  assert.equal(pass(14.01, 9, 11), null);
++  assert.equal(pass(10, 11, 9), null);
++});
++
++function atLine() {
++  const state = game.initial();
++  for (const racer of state.racers) Object.assign(racer.body, { x: -0.1, speed: 9 });
++  return state;
++}
++
++test("finish without all three checkpoints does not score", () => {
++  for (const gate of [0, 1, 2]) {
++    const state = atLine();
++    state.racers[0].gate = gate;
++    const result = game.step(state, [null, null]);
++    assert.ok(result.racers[0].body.x > 0);
++    assert.equal(result.racers[0].gate, gate);
++    assert.deepEqual(result.order, []);
++  }
++});
++
++test("first across within one tick wins, finish stays final", () => {
++  const state = atLine();
++  state.racers[0].body.x = -0.2;
++  for (const racer of state.racers) racer.gate = 3;
++  const result = game.step(state, [null, null]);
++  assert.deepEqual(result.order, [1, 0]);
++  assert.deepEqual(state.order, []);
++  const again = game.step(result, bots.map(bot => bot(result)));
++  assert.deepEqual(again.order, [1, 0]);
++  assert.deepEqual(again.racers, result.racers);
++});
++
++test("both cars pass all gates in sequence on seed 17", () => {
++  let state = game.initial();
++  const gates = [new Set(), new Set()];
++  while (!done(state) && state.tick < 200) {
++    state = game.step(state, bots.map(bot => bot(state)));
++    state.racers.forEach((r, i) => gates[i].add(r.gate));
++  }
++  for (const seen of gates) assert.deepEqual([...seen], [0, 1, 2, 3, 4]);
++  assert.ok(done(state));
++});
+diff --git a/measure.js b/measure.js
+new file mode 100644
+index 0000000000000000000000000000000000000000..57e8c2f22f43fee9ed779cefb74e08c3366e369d
+--- /dev/null
++++ b/measure.js
+@@ -0,0 +1,103 @@
++import assert from "node:assert/strict";
++import { createServer } from "node:http";
++import { once } from "node:events";
++import { attachRoom } from "simwren/server";
++import { createTraceRecorder, replayTrace } from "simwren/testing";
++import { createMatch } from "./match.js";
++
++const assignment = { seed: 17, seats: ["steady", "boost"] };
++const { game, bots, done } = createMatch(assignment);
++
++function stats(values) {
++  const sorted = values.toSorted((a, b) => a - b);
++  const round = n => Number(n.toFixed(6));
++  return {
++    mean: round(values.reduce((a, b) => a + b, 0) / values.length),
++    p95: round(sorted[Math.ceil(values.length * 0.95) - 1]),
++    max: round(sorted.at(-1))
++  };
++}
++
++function drive(socket, delay) {
++  return new Promise((resolve, reject) => {
++    const times = [], distances = [];
++    let pending;
++    const timeout = setTimeout(() => reject(Error("Race timeout")), 15000);
++    socket.onerror = () => reject(Error("WebSocket error"));
++    socket.onmessage = event => {
++      const receive = () => {
++        try {
++          const { connected, state, slot, ack } = JSON.parse(event.data);
++          if (!connected.every(Boolean)) return;
++          if (pending) {
++            if (ack < pending.sequence) return;
++            times.push(performance.now() - pending.start);
++            assert.equal(ack, pending.sequence);
++            // Project immediate local control through the server's ack tick.
++            let predicted = pending.state;
++            while (predicted.tick < state.tick) {
++              predicted = game.step(predicted, pending.frame);
++            }
++            const p = predicted.racers[slot].body;
++            const q = state.racers[slot].body;
++            distances.push(Math.hypot(p.x - q.x, p.z - q.z));
++            pending = undefined;
++          }
++          if (done(state)) {
++            clearTimeout(timeout);
++            socket.onmessage = null;
++            resolve({ slot, order: state.order, samples: times.length,
++              ackMs: stats(times), correctionM: stats(distances) });
++          } else if (state.racers[slot].finish === undefined) {
++            const frame = [null, null];
++            frame[slot] = bots[slot](state);
++            pending = { state, frame, start: performance.now(), sequence: ack + 1 };
++            const send = () => socket.send(JSON.stringify(frame[slot]));
++            if (delay) setTimeout(send, delay);
++            else send();
++          }
++        } catch (error) {
++          clearTimeout(timeout);
++          reject(error);
++        }
++      };
++      if (delay) setTimeout(receive, delay);
++      else receive();
++    };
++  });
++}
++
++async function race(delay) {
++  const server = createServer();
++  let trace;
++  const room = attachRoom(server, game, initial => {
++    const recorder = createTraceRecorder("switchback", "1", initial);
++    return {
++      record(inputs, state) {
++        if (trace) return;
++        recorder.record(inputs, state);
++        if (done(state)) trace = recorder.snapshot();
++      },
++      finish() {}
++    };
++  });
++  server.listen(0, "127.0.0.1");
++  await once(server, "listening");
++  const sockets = assignment.seats.map(() => new WebSocket("ws://127.0.0.1:" + server.address().port + "/play"));
++  try {
++    const clients = await Promise.all(sockets.map(socket => drive(socket, delay)));
++    const saved = JSON.parse(JSON.stringify(trace));
++    const replay = replayTrace(createMatch(assignment).game, saved, "1");
++    assert.ok(replay.ok, JSON.stringify(replay));
++    const { order, racers } = saved.steps.at(-1).expectedState;
++    for (const client of clients) assert.deepEqual(client.order, order);
++    console.log(JSON.stringify({ ...assignment, delay, order,
++      secondsBySlot: racers.map(r => r.finish), clients, replay }));
++  } finally {
++    for (const socket of sockets) socket.close();
++    room.close();
++    server.close();
++  }
++}
++
++for (const delay of [0, 75]) await race(delay);
+diff --git a/package-lock.json b/package-lock.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..93e820597ceafb87aea93baa71b80fdc5fd5af27
+--- /dev/null
++++ b/package-lock.json
+@@ -0,0 +1,89 @@
++{
++  "name": "switchback-race",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "switchback-race",
++      "dependencies": {
++        "simwren": "0.2.0-rc.1"
++      },
++      "engines": {
++        "node": ">=24"
++      }
++    },
++    "node_modules/@types/node": {
++      "version": "26.6.12",
++      "resolved": "https://registry.npmjs.org/@types/node/-/node-26.6.12.tgz",
++      "integrity": "sha512-h66s0eBOU3ft10iH445vz5xkINr7pxStqYUwrKDsTPlSFX8cpr95NvPL7//EXRZSWHAS5lhQMp+sRWO5a3teXg==",
++      "license": "MIT",
++      "dependencies": {
++        "undici-types": "~8.9.0"
++      }
++    },
++    "node_modules/@types/ws": {
++      "version": "8.18.2",
++      "resolved": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
++      "integrity": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": "*"
++      }
++    },
++    "node_modules/qr": {
++      "version": "0.7.2",
++      "resolved": "https://registry.npmjs.org/qr/-/qr-0.7.2.tgz",
++      "integrity": "sha512-yovYRuacJBJkG9fWSwcB2bKZhr58c04DpOXguDU+rAAoJZdi6/J3DtlomkKqdd1MutIptIK+kigWmT7LKz8y7A==",
++      "license": "(MIT OR Apache-2.0)",
++      "engines": {
++        "node": ">= 20.19.0"
++      }
++    },
++    "node_modules/simwren": {
++      "version": "0.2.0-rc.1",
++      "resolved": "https://registry.npmjs.org/simwren/-/simwren-0.2.0-rc.1.tgz",
++      "integrity": "sha512-sRbbioHLIVLlXxINKvOhqRP/Qfzc2Saj4fGQPLXirBiLTGenMTqXNZ8uVxae4284rxTkum/tQzJERsV1sJQRMg==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": ">=24",
++        "@types/ws": "^8.18.2",
++        "qr": "~0.7.2",
++        "ws": "^8.23.2"
++      },
++      "bin": {
++        "simwren": "dist/src/cli/bin.js",
++        "simwren-studio-mcp": "dist/examples/studio/mcp.js"
++      },
++      "engines": {
++        "node": ">=24"
++      }
++    },
++    "node_modules/undici-types": {
++      "version": "8.9.0",
++      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-8.9.0.tgz",
++      "integrity": "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg==",
++      "license": "MIT"
++    },
++    "node_modules/ws": {
++      "version": "8.23.4",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    }
++  }
++}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..aa4bf83ea69b81f2c453038b70a254541eb775a8
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1 @@
++{"name":"switchback-race","private":true,"type":"module","scripts":{"test":"node --test","measure":"node measure.js","balance":"node balance.js","playtest":"node measure.js","check":"npm test && npm run balance && npm run measure"},"dependencies":{"simwren":"0.2.0-rc.1"},"engines":{"node":">=24"}}
+\ No newline at end of file
