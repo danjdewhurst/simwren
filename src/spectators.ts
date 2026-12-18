@@ -1,0 +1,152 @@
+import type { IncomingMessage, Server } from "node:http";
+import { WebSocket, WebSocketServer } from "ws";
+import { admitSocket } from "./server.ts";
+import type { RoomCapture } from "./server/match.ts";
+
+export interface SpectatorOptions<State> {
+  limit: number;
+  cameras: number;
+  history: number;
+  delayTicks?: number;
+  /** Return allowed camera indices in preference order, or deny with null. */
+  admit(request: IncomingMessage): readonly number[] | null;
+  /** Explicit spectator allowlist. Never use a player's private view by default. */
+  project(state: State, camera: number): unknown;
+}
+
+/** Attach /watch to a dedicated HTTP server. Supply the result as attachRoom's capture hook. */
+export function attachSpectators<State>(server: Server, options: SpectatorOptions<State>) {
+  const { limit, cameras, history, delayTicks = 0, admit, project } = options;
+  if (
+    ![limit, cameras, history, delayTicks].every(Number.isSafeInteger) ||
+    limit < 0 ||
+    cameras < 1 ||
+    history <= delayTicks ||
+    delayTicks < 0
+  )
+    throw new RangeError("Use nonnegative integer limits, positive cameras and history above delayTicks.");
+  const sockets = new WebSocketServer({ server, path: "/watch", maxPayload: 1024 });
+  const viewers = new Map<WebSocket, { allowed: Set<number>; camera: number; live: boolean }>();
+  const frames = new Map<number, string[]>();
+  let tick = -1;
+  let generation = 0;
+
+  function send(socket: WebSocket, message: unknown) {
+    if (socket.readyState !== WebSocket.OPEN) return;
+    if (socket.bufferedAmount > 65536) return socket.terminate();
+    socket.send(JSON.stringify(message));
+  }
+  function frame(at: number, camera: number) {
+    const data = frames.get(at)?.[camera];
+    if (data === undefined || at > tick - delayTicks) return;
+    return { tick: at, camera, view: JSON.parse(data) };
+  }
+  function publish(socket: WebSocket, camera: number) {
+    const latest = frame(tick - delayTicks, camera);
+    send(socket, latest ? { type: "live", ...latest } : { type: "waiting" });
+  }
+
+  sockets.on("connection", (socket, request) => {
+    if (!admitSocket(server, socket, request)) return;
+    const deny = () => socket.close(1008, "Spectator access denied");
+    if (viewers.size >= limit || tick < 0) return deny();
+    let allowed: Set<number>;
+    try {
+      allowed = new Set(admit(request));
+    } catch {
+      return deny();
+    }
+    const camera = allowed.values().next().value;
+    if (camera === undefined || [...allowed].some(id => !Number.isSafeInteger(id) || id < 0 || id >= cameras))
+      return deny();
+    const viewer = { allowed, camera, live: true };
+    viewers.set(socket, viewer);
+    socket.once("close", () => viewers.delete(socket));
+    publish(socket, camera);
+    socket.on("message", (data, binary) => {
+      if (!viewers.has(socket) || socket.readyState !== WebSocket.OPEN) return;
+      if (binary) return deny();
+      let command: Record<string, unknown>;
+      try {
+        command = JSON.parse(data.toString());
+      } catch {
+        return deny();
+      }
+      if (!command || typeof command !== "object" || Array.isArray(command)) return deny();
+      const keys = Object.keys(command).length;
+      if (
+        command.type === "live" &&
+        keys === 2 &&
+        typeof command.camera === "number" &&
+        viewer.allowed.has(command.camera)
+      ) {
+        viewer.camera = command.camera;
+        viewer.live = true;
+        return publish(socket, viewer.camera);
+      }
+      const unavailable = () => send(socket, { type: "unavailable" });
+      if (
+        command.type === "seek" &&
+        keys === 2 &&
+        typeof command.tick === "number" &&
+        Number.isSafeInteger(command.tick)
+      ) {
+        const item = frame(command.tick, viewer.camera);
+        if (!item) return unavailable();
+        viewer.live = false;
+        return send(socket, { type: "replay", ...item });
+      }
+      if (
+        command.type === "highlight" &&
+        keys === 3 &&
+        typeof command.from === "number" &&
+        typeof command.to === "number" &&
+        Number.isSafeInteger(command.from) &&
+        Number.isSafeInteger(command.to)
+      ) {
+        const { from, to } = command;
+        if (from > to || !frames.has(from) || to > tick - delayTicks) return unavailable();
+        const clip = [];
+        for (let at = from; at <= to; at++) clip.push(frame(at, viewer.camera));
+        return send(socket, { type: "highlight", version: 1, frames: clip });
+      }
+      deny();
+    });
+  });
+
+  return (initial: State): RoomCapture<State, unknown> => {
+    const match = ++generation;
+    function reset() {
+      for (const socket of viewers.keys()) socket.close(1000, "Match changed");
+      viewers.clear();
+      frames.clear();
+      tick = -1;
+    }
+    reset();
+    let finished = false;
+    function append(state: State) {
+      if (finished || generation !== match) return;
+      try {
+        const views = Array.from({ length: cameras }, (_, camera) => {
+          const json = JSON.stringify(project(structuredClone(state), camera));
+          if (json === undefined) throw new TypeError();
+          return json;
+        });
+        frames.set(++tick, views);
+        frames.delete(tick - history);
+        for (const [socket, viewer] of viewers) if (viewer.live) publish(socket, viewer.camera);
+      } catch {
+        finished = true;
+        reset();
+        throw new Error("Spectator capture failed. Check camera projections for JSON compatibility.");
+      }
+    }
+    append(initial);
+    return {
+      record: (_inputs, state) => append(state),
+      finish() {
+        finished = true;
+      },
+    };
+  };
+}
