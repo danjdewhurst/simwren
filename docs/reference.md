@@ -20,6 +20,20 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md).
 
+## Try Beam Yard
+
+Run `npm run start:construction` from a checkout and open port 3199 in one or two tabs. Each join or departure resets the yard. Each player can place 12 parts on the shared 10 × 6 grid. Pick a tool, toggle the orientation and select a cell. Green dots mark legal starts. The outline previews the footprint. A red outline and message explain why **Confirm** is unavailable. Choose **Remove** and select any cell of your own part to see how many other parts will fall.
+
+Try a bridge. Put vertical walls at C1 and E1, a horizontal floor at C3 and a roof at D4. Remove either wall. The floor stays up until you remove the other wall. The host drops all unsupported pieces on that tick, including those owned by other players. A roof carries no load.
+
+### Construction rules
+
+Import `construction`, `footprint` and `isEdit` from `simwren/construction`. The four arguments to `construction(width, height, slots, limit)` are positive safe integers. The last argument caps parts per slot. Invalid configuration throws a RangeError. Start with `{version: 1, parts: []}`. Save the structure as JSON and use `site.restore(JSON.parse(text))` on the same configuration. Restore checks the version, owners, geometry, quota and support from the ground up. It throws on invalid data. The example keeps state only for the current match.
+
+`isEdit` checks command shape. Send `{kind, x, y, vertical}` to build or `{kind: "remove", x, y}` to demolish. Cells start at (0, 0) at the bottom left. A support occupies one cell, a wall or roof two and a floor three. `footprint(build)` lists cells to the right or, for vertical parts, up. One cell under the base must rest on ground or a non-roof part. Players can share supports.
+
+Use `site.preview(state, slot, edit)` for both display and host legality. Pass the zero-based slot from the host. Success returns `next` and the number of additional pieces that `collapsed`. Failure returns an `error` code of `invalid`, `bounds`, `empty`, `owner`, `overlap`, `limit` or `support`. The room checks each command against the pre-step state. Beam Yard then repeats the check in slot order against the latest result, skipping null and newly invalid edits. The lower slot wins simultaneous claims. A build cannot rely on a support placed in the same tick.
+
 ## Try Lantern Yard
 
 Run `npm run start:yard` from a checkout with development dependencies. Open port 3181 in one or two WebGL 2 tabs. Use WASD to move, Space to jump and F to throw. The [sandbox guide](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) covers the touch controls, optional graphics and physics libraries, and the 60-tick bot replay. Run `npm run --silent simwren -- playtest --game lantern-yard --json` without a browser.
@@ -66,6 +80,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
 | `simwren/ui` | Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas with animated sprites, layers and a 2D camera. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
+| `simwren/construction` | [Preview, build, remove and restore modular parts](#try-beam-yard). |
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |

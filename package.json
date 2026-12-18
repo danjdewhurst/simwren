@@ -37,6 +37,7 @@
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
     "start:tide-call": "npm run build && node dist/examples/tide-call/serve.js",
     "start:burrow": "npm run build && node dist/examples/burrow/serve.js",
+    "start:construction": "npm run build && node dist/examples/construction/serve.js",
     "test:rooms": "node test/room-session.ts",
     "test:deploy": "node test/deploy.ts",
     "test:browser": "npm run build && node test/browser.ts",
@@ -129,6 +130,11 @@
       "types": "./dist/src/project.d.ts",
       "import": "./dist/src/project.js",
       "default": "./dist/src/project.js"
+    },
+    "./construction": {
+      "types": "./dist/src/construction.d.ts",
+      "import": "./dist/src/construction.js",
+      "default": "./dist/src/construction.js"
     },
     "./physics": {
       "types": "./dist/src/physics.d.ts",
@@ -330,6 +336,8 @@
     "dist/src/devtools/debugger.d.ts",
     "dist/src/devtools/model.js",
     "dist/src/devtools/model.d.ts",
+    "dist/src/construction.js",
+    "dist/src/construction.d.ts",
     "dist/src/physics.js",
     "dist/src/physics.d.ts",
     "dist/src/predict.js",

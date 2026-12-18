@@ -1,0 +1,80 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { game, site } from "../examples/construction/game.ts";
+import { construction, type Edit, footprint } from "../src/construction.ts";
+import { acceptsCommand, simulate } from "../src/game.ts";
+
+const post = { kind: "support", x: 0, y: 0, vertical: false } as const;
+const floor = { ...post, kind: "floor", y: 1 } as const;
+const wall = { ...post, kind: "wall", vertical: true, y: 2 } as const;
+const roof = { ...post, kind: "roof", y: 4 } as const;
+const remove = { kind: "remove", x: 0, y: 0 } as const;
+const other = { ...post, x: 5 };
+const frames: (Edit | null)[][] = [
+  [post, other],
+  [null, floor],
+  [wall, null],
+  [null, roof],
+];
+
+test("slot order resolves simultaneous overlapping footprints and lost support", () => {
+  const start = game.initial();
+  const rival = { ...floor, y: 0 };
+  assert.equal(acceptsCommand(game, start, 1, rival), true);
+  const state = simulate(game, [[post, rival]]);
+  assert.deepEqual(state.parts, [{ ...post, owner: 0 }]);
+  assert.equal(acceptsCommand(game, state, 1, remove), false);
+  assert.equal(acceptsCommand(game, state, 1, { ...remove, owner: 0 }), false);
+  assert.equal(acceptsCommand(game, state, 0, { ...post, x: 1, owner: 1 }), false);
+  assert.equal(acceptsCommand(game, state, 1, floor), true);
+  assert.deepEqual(game.step(state, [remove, floor]), start);
+  assert.equal(state.parts.length, 1);
+});
+
+test("restore and replay preserve a partial collapse across owners", () => {
+  const saved = simulate(game, frames);
+  const json = JSON.stringify(saved);
+  const restored = site.restore(JSON.parse(json));
+  assert.deepEqual(restored, saved);
+  assert.equal(site.preview(restored, 0, remove).collapsed, 3);
+  const end = simulate({ ...game, initial: () => restored }, [[remove, null]]);
+  assert.deepEqual(end.parts, [{ ...other, owner: 1 }]);
+  assert.deepEqual(simulate(game, JSON.parse(JSON.stringify([...frames, [remove, null]]))), end);
+  assert.equal(JSON.stringify(restored), json);
+  for (const invalid of [
+    { ...saved, version: 2 },
+    { ...saved, parts: saved.parts.slice(1) },
+    { ...saved, parts: [...saved.parts, ...saved.parts] },
+    { ...saved, parts: [{ ...post, owner: 2 }] },
+  ])
+    assert.throws(() => site.restore(invalid), /Invalid structure/);
+});
+
+test("a bridge survives on either end, even when its second support came later", () => {
+  const state = simulate(game, [...frames, [{ ...post, x: 2 }, null], [remove, null]]);
+  assert.deepEqual(site.restore(state), state);
+  assert.equal(state.parts.length, 5);
+  assert.equal(site.preview(state, 1, { ...remove, x: 2, y: 1 }).collapsed, 2);
+  assert.equal(site.preview(state, 0, { ...post, y: 5 }).error, "support");
+});
+
+test("preview and host reject illegal placements before confirmation", () => {
+  const state = simulate(game, frames);
+  assert.deepEqual(footprint(wall), [
+    { x: 0, y: 2 },
+    { x: 0, y: 3 },
+  ]);
+  for (const [edit, reason] of [
+    [{ ...floor, x: 8 }, "bounds"],
+    [{ ...floor, x: 4, y: 3 }, "support"],
+    [{ ...floor, x: 2 }, "overlap"],
+    [{ ...post, y: 0.5 }, "invalid"],
+    [remove, "owner"],
+    [{ ...remove, x: 9 }, "empty"],
+  ] as const) {
+    assert.equal(site.preview(state, 1, edit).error, reason);
+    assert.equal(acceptsCommand(game, state, 1, edit), false);
+  }
+  assert.equal(construction(10, 6, 2, 2).preview(state, 0, { ...post, x: 8 }).error, "limit");
+  assert.throws(() => construction(0, 6, 2, 2), RangeError);
+});
