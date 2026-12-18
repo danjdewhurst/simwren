@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import test from "node:test";
+import { WebSocket } from "ws";
+import { game } from "../examples/seed-dash/game.ts";
+import { attachRoom } from "../src/server.ts";
+
+test("only admitted chat recipients receive room, team and nearby content", { timeout: 8000 }, async t => {
+  const server = createServer();
+  const trace: unknown[] = [];
+  let silenced = false;
+  const sockets = attachRoom(
+    server,
+    { ...game, slots: 3, tickMs: 10 },
+    () => ({
+      record(inputs) {
+        trace.push(inputs);
+      },
+      finish() {},
+    }),
+    {
+      radius: 3,
+      member: (state, slot) => ({
+        silenced,
+        team: slot === 2 ? "b" : "a",
+        position: state.birds[slot] ?? { x: 4, y: 4 },
+      }),
+    },
+  );
+  t.after(() => {
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const url = "ws://127.0.0.1:" + address.port + "/play";
+  async function client() {
+    const socket = new WebSocket(url);
+    const packets: unknown[] = [];
+    socket.on("message", (data, binary) => {
+      if (binary) packets.push(JSON.parse(data.toString()));
+    });
+    await once(socket, "message");
+    async function flush() {
+      socket.ping();
+      await once(socket, "pong");
+    }
+    const send = (packet: object) => socket.send(Buffer.from(JSON.stringify(packet)));
+    send({ action: "join" });
+    await flush();
+    return { socket, send, flush, packets };
+  }
+  const a = await client(),
+    b = await client(),
+    c = await client();
+  const full = new WebSocket(url);
+  assert.equal((await once(full, "close"))[0], 4001);
+  const voice = Buffer.alloc(640, 1).toString("base64");
+  const frames = (channel: string) => [
+    { action: "text", channel, text: "private", slot: 0 },
+    { action: "voice", channel, voice, slot: 0 },
+  ];
+  async function check(left: unknown[], right: unknown[]) {
+    await a.flush();
+    await Promise.all([b.flush(), c.flush()]);
+    assert.deepEqual(b.packets.splice(0), left);
+    assert.deepEqual(c.packets.splice(0), right);
+  }
+  for (const channel of ["room", "team", "nearby"]) {
+    for (const packet of frames(channel)) a.send({ ...packet, slot: 1, team: "b" });
+    await check(channel === "nearby" ? [] : frames(channel), channel === "team" ? [] : frames(channel));
+  }
+  b.send({ action: "mute", target: 0, enabled: true });
+  c.send({ action: "block", target: 0, enabled: true });
+  await Promise.all([b.flush(), c.flush()]);
+  for (const packet of frames("room")) a.send(packet);
+  await check(frames("room").slice(0, 1), []);
+  c.send(frames("room")[0] as object);
+  await c.flush();
+  await a.flush();
+  assert.deepEqual(a.packets, []);
+  b.packets.length = 0;
+  a.send({ action: "join" });
+  a.send(frames("room")[0] as object);
+  await check([], []);
+  silenced = true;
+  b.send(frames("room")[1] as object);
+  await b.flush();
+  await c.flush();
+  assert.deepEqual(c.packets, []);
+  silenced = false;
+  a.socket.close();
+  await once(a.socket, "close");
+  const replacement = await client();
+  replacement.send({ action: "voice", channel: "room", voice: "bad" });
+  replacement.send({ action: "voice", channel: "unknown", voice });
+  replacement.send(frames("room")[1] as object);
+  await replacement.flush();
+  await Promise.all([b.flush(), c.flush()]);
+  assert.deepEqual(b.packets, frames("room").slice(1));
+  assert.deepEqual(c.packets, b.packets);
+  assert(trace.length);
+  for (const inputs of trace) assert.deepEqual(inputs, [null, null, null]);
+});

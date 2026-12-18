@@ -93,28 +93,41 @@ function loop() {
   frame = requestAnimationFrame(loop);
 }
 
-const connection = connect<Field, Point>(
-  snapshot => {
-    room = snapshot;
-    display.receive(snapshot, performance.now());
-    paint();
-    if (!frame) frame = requestAnimationFrame(loop);
-  },
-  reason => {
-    cancelAnimationFrame(frame);
-    frame = 0;
-    display.reset();
-    // The delay belongs to the closed connection.
-    network.textContent = shownDelay = label;
-    status.textContent =
-      reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
-  },
-);
-board.onpointerdown = event => {
-  const box = board.getBoundingClientRect();
-  const target = {
-    x: Math.floor(((event.clientX - box.left) * columns) / box.width),
-    y: Math.floor(((event.clientY - box.top) * rows) / box.height),
+export function start(chat?: {
+  receive: (data: ArrayBuffer) => void;
+  close: () => void;
+  roster: (snapshot: Snapshot<Field>) => void;
+}) {
+  const connection = connect<Field, Point>(
+    snapshot => {
+      chat?.roster(snapshot);
+      room = snapshot;
+      display.receive(snapshot, performance.now());
+      paint();
+      if (!frame) frame = requestAnimationFrame(loop);
+    },
+    reason => {
+      chat?.close();
+      cancelAnimationFrame(frame);
+      frame = 0;
+      display.reset();
+      // The delay belongs to the closed connection.
+      network.textContent = shownDelay = label;
+      status.textContent =
+        reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
+    },
+    undefined,
+    chat?.receive,
+  );
+  board.onpointerdown = event => {
+    const box = board.getBoundingClientRect();
+    const target = {
+      x: Math.floor(((event.clientX - box.left) * columns) / box.width),
+      y: Math.floor(((event.clientY - box.top) * rows) / box.height),
+    };
+    display.input(connection.send(target), target, performance.now());
   };
-  display.input(connection.send(target), target, performance.now());
-};
+
+  return connection;
+}
+if (!document.querySelector("#chat")) start();

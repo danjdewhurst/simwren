@@ -33,6 +33,9 @@ export function createMatch<State, Input, View>(
   if (!deferCapture) begin();
 
   return {
+    get state() {
+      return state;
+    },
     get tick() {
       return tick;
     },

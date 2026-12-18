@@ -1,3 +1,4 @@
+import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Game, PrivateGame } from "./game.ts";
@@ -68,9 +69,11 @@ export function attachRoom<State, Input, View = State>(
     resetSeat?: (state: State, slot: number) => State;
   },
   startCapture?: (initialState: State) => RoomCapture<State, Input>,
+  policy?: ChatPolicy<State>,
 ) {
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
+  const chat = policy && createChat(policy, players);
   // Each connection numbers its commands from 1. The room handles them in order.
   const handled = Array<number>(game.slots).fill(0);
   const applied = handled.slice();
@@ -123,6 +126,10 @@ export function attachRoom<State, Input, View = State>(
     reset(slot);
 
     socket.on("message", (data, binary) => {
+      if (binary && chat) {
+        if (players[slot] === socket && isOpen(socket)) chat.receive(match.state, slot, data.toString());
+        return;
+      }
       if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
       if (binary || waiting()) return;
       let input: unknown;
@@ -134,6 +141,7 @@ export function attachRoom<State, Input, View = State>(
       match.queue(slot, input);
     });
     socket.on("close", () => {
+      chat?.leave(slot);
       players[slot] = null;
       reset(slot);
     });

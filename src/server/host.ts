@@ -54,9 +54,10 @@ export function createHost<State, Input, View = State>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   files: Assets,
   capture?: Parameters<typeof attachRoom<State, Input, View>>[2],
+  chat?: Parameters<typeof attachRoom<State, Input, View>>[3],
 ) {
   const server = serveAssets(files);
-  const sockets = attachRoom(server, game, capture);
+  const sockets = attachRoom(server, game, capture, chat);
   return { server, sockets };
 }
 
