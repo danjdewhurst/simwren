@@ -178,7 +178,8 @@ export function analyseRoutes(level: Level, budget = 4000) {
           state = game.step(state, frame);
           ticks++;
           const node = { state, parent, frame, ticks: t, score: 0 };
-          if (state.won) return { status: "solved", ticks, slots, frames: path(node), trap };
+          if (state.won)
+            return { status: "solved", ticks, slots, frames: path(node), trap, locks: proof.locks };
           if (state.custom?.lost) break;
           // Objective events fire once. If all possible win events have fired
           // without success, no future command (including a second player) can win.
@@ -206,7 +207,7 @@ export function analyseRoutes(level: Level, budget = 4000) {
         }
       }
     }
-    return { status: "unknown", ticks, slots, frames: [], trap };
+    return { status: "unknown", ticks, slots, frames: [], trap, locks: proof.locks };
   }
   const routes = [[0], [1], [0, 1]].map(search);
   const status = impossible ? "impossible" : routes.some(r => r.status === "solved") ? "solved" : "unknown";
