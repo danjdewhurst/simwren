@@ -75,7 +75,8 @@ export async function play(watch: boolean) {
     await turn(2);
     let highlight:
       | {
-          event: EventFrame;
+          live: EventFrame;
+          event: Omit<EventFrame, "type">;
           replay: EventFrame;
           clip: { version: number; frames: Omit<EventFrame, "type">[] };
         }
@@ -84,17 +85,25 @@ export async function play(watch: boolean) {
       spectator = client(watchUrl, "trial");
       await once(spectator.socket, "open");
       spectator.send({ type: "live", camera: 1 });
-      let event: EventFrame;
+      let live: EventFrame;
       do {
-        event = await spectator.read();
-      } while (event.camera !== 1 || !event.view.last);
+        live = await spectator.read();
+      } while (live.camera !== 1 || !live.view.last);
+      // A slow join can see the same round for several idle ticks.
+      spectator.send({ type: "highlight", from: 0, to: live.tick });
+      let history: { type: string; frames?: Omit<EventFrame, "type">[] };
+      do {
+        history = await spectator.read();
+      } while (history.type === "live");
+      const event = history.frames?.find((f: Omit<EventFrame, "type">) => f.view.last);
+      if (!event) throw new Error("First score fell outside the replay buffer.");
       spectator.send({ type: "seek", tick: event.tick });
       let replay: EventFrame;
       do {
         replay = await spectator.read();
       } while (replay.type === "live");
       spectator.send({ type: "highlight", from: event.tick - 1, to: event.tick });
-      highlight = { event, replay, clip: await spectator.read() };
+      highlight = { live, event, replay, clip: await spectator.read() };
     }
     for (let round = 3; round <= 5; round++) await turn(round);
     const results = (await turn(6)).map(({ winner, scores, last }) => ({ winner, scores, last }));
@@ -103,6 +112,7 @@ export async function play(watch: boolean) {
     spectator?.socket.terminate();
     for (const player of pair) player.socket.terminate();
     players.close();
+    capture?.close();
     observers.close();
   }
 }

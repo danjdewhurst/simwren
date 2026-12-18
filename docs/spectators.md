@@ -25,6 +25,8 @@ const capture = attachSpectators<Deal>(watchServer, {
 attachRoom(playerServer, game, capture);
 ```
 
+Handle HTTP errors on the dedicated server. Call `capture.close()` before you close the HTTP server to detach the feed, release replay data and terminate active sockets. A closed feed ignores later captures. The feed checks all viewers, even during replay, every `heartbeatMs` (default 30000, integer 1–2147483647). A missed pong costs the viewer its slot at the next check. At the viewer limit plus eight sockets, the server rejects further upgrades with HTTP 401 to bound incomplete close handshakes.
+
 Authenticate each request in the host's synchronous `canWatch` policy. Use TLS and separate player authorization. A watch credential must grant no seat access. For browsers, route both paths through the same origin and authenticate the session there. Admission runs once per connection. It must return a nonempty list of authorized zero-based camera indices in preference order. A null, invalid list, exception, full feed or absent match denies access with close code 1008.
 
 All counts must be safe integers. Set a nonnegative concurrent socket limit (zero closes admission), a positive camera count and a history capacity in frames above the nonnegative delay (default zero). Invalid settings throw `RangeError`. Tick zero is the initial state. Each record advances one tick. A camera may follow one player or show a public overview. The host defines each view explicitly. Return at most 64 KiB of JSON per camera per tick from a fresh state copy. Never include hands, pending moves, secrets or private traces. The host trusts this code. Projection failure clears the feed and closes viewers.
