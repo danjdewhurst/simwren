@@ -33,3 +33,25 @@ test("only main pushes and trusted same-repository PRs use Simwren workers", () 
   assert.equal(route("pull_request", pr, repo, "dependabot[bot]"), "ubuntu-latest");
   assert.equal(route("workflow_dispatch", main), "ubuntu-latest");
 });
+
+test("only newer runs for the same PR cancel earlier CI runs", () => {
+  const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
+  const group = yaml.match(/^ {2}group: ci-\$\{\{(.+?)\}\}$/m)?.[1];
+  const cancel = yaml.match(/^ {2}cancel-in-progress: \$\{\{(.+?)\}\}$/m)?.[1];
+  assert(group && cancel);
+  const expressions = [group, cancel].map(source =>
+    new Parser(new Lexer(source).lex().tokens, ["github"], []).parse(),
+  );
+  function policy(event_name: string, ref: string, run_id: string) {
+    const context = JSON.parse(JSON.stringify({ github: { event_name, ref, run_id } }), data.reviver);
+    return expressions.map(expression => new Evaluator(expression, context).evaluate().coerceString());
+  }
+  const pr = "refs/pull/1/merge";
+  assert.deepEqual(policy("pull_request", pr, "1"), [pr, "true"]);
+  assert.deepEqual(policy("pull_request", pr, "2"), [pr, "true"]);
+  assert.deepEqual(policy("pull_request", "refs/pull/2/merge", "3"), ["refs/pull/2/merge", "true"]);
+  for (const event of ["push", "workflow_dispatch"]) {
+    assert.deepEqual(policy(event, "refs/heads/main", "4"), ["4", "false"]);
+    assert.deepEqual(policy(event, "refs/heads/main", "5"), ["5", "false"]);
+  }
+});

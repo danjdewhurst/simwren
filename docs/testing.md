@@ -10,7 +10,7 @@ Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI
 
 CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
-Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
+A new PR run cancels older runs for the same PR. Pushes to main and manual runs each have a unique concurrency group. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
 
 ### CI runners
 
@@ -18,7 +18,7 @@ Pushes to `main` and pull requests from branches in this repository use the repo
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
-The two persistent workers on `gh-runner` have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and 2.5 CPUs. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+The two persistent workers on `gh-runner` have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and a three-CPU quota. This lets Node run two test files at once by default. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
 To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and both job results. For a PR, replace PR_NUMBER with its number. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
