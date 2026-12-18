@@ -18,6 +18,7 @@ const lanes = [
 export function graphics(gl: WebGL2RenderingContext) {
   const ext = gl.getExtension("EXT_disjoint_timer_query_webgl2");
   const pending = new Map<WebGLQuery, Sample>();
+  const totals = new WeakMap<Sample, { left: number; ms: number }>();
   function clear() {
     for (const q of pending.keys()) gl.deleteQuery(q);
     pending.clear();
@@ -30,7 +31,11 @@ export function graphics(gl: WebGL2RenderingContext) {
     }
     for (const [q, sample] of pending) {
       if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
-      sample.gpuMs = (sample.gpuMs ?? 0) + gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+      const total = totals.get(sample);
+      if (total) {
+        total.ms += gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6;
+        if (--total.left === 0) sample.gpuMs = total.ms;
+      }
       gl.deleteQuery(q);
       pending.delete(q);
     }
@@ -40,6 +45,11 @@ export function graphics(gl: WebGL2RenderingContext) {
     poll,
     render(sample: Sample, draw: () => number) {
       const query = ext && pending.size < 16 ? gl.createQuery() : null;
+      // A skipped or discarded query leaves the frame incomplete.
+      const total = totals.get(sample) ?? { left: 0, ms: 0 };
+      total.left++;
+      totals.set(sample, total);
+      sample.gpuMs = null;
       if (query) gl.beginQuery(ext.TIME_ELAPSED_EXT, query);
       const start = performance.now();
       try {
@@ -63,26 +73,39 @@ export function timeline(view: ReturnType<typeof createViewport>, network: boole
   root.innerHTML = `<style>
  :host{position:fixed;z-index:1000;right:12px;top:76px;width:min(462px,94vw);color:#eff8fc;font:13px system-ui;box-shadow:0 8px 28px #10232944;border-radius:14px;overflow:auto;max-height:70vh;background:#122931f7}
  header,footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 12px}
- b,output{margin-right:auto}button,select{font:inherit;color:inherit;border:1px solid #507077;background:#203d46;border-radius:7px;padding:5px 8px;cursor:pointer}
+ :host(.compact){width:auto;top:auto;bottom:8px}:host(.compact) header>*:not(#toggle),:host(.compact) canvas,:host(.compact) footer{display:none}
+ #toggle,output{margin-right:auto}button,select{font:inherit;color:inherit;border:1px solid #507077;background:#203d46;border-radius:7px;padding:5px 8px;cursor:pointer}
  button:hover{background:#345860}canvas{display:block;width:100%;cursor:crosshair}input{width:100%;accent-color:#7be5bc}output{color:#aed2d6;font-variant-numeric:tabular-nums}
- </style><header><b>Profiler</b><select aria-label="Subsystem"><option>All</option><option>Display</option><option>CPU</option><option>Graphics</option><option>Memory</option><option>Network</option></select><button>Pause</button><button>Export JSON</button></header><canvas width="924" aria-label="Frame history"></canvas><footer><input type="range" min="0" aria-label="Inspect frame"><output></output><button>Peak frame</button></footer>`;
+ </style><header><button id="toggle" aria-expanded="true">Hide profiler</button><select aria-label="Subsystem"><option>All</option><option>Display</option><option>CPU</option><option>Graphics</option><option>Memory</option><option>Network</option></select><button>Pause</button><button>Export JSON</button></header><canvas width="924" aria-label="Frame history"></canvas><footer><input type="range" min="0" aria-label="Inspect frame"><output></output><button>Peak frame</button></footer>`;
   document.body.append(host);
   const canvas = root.querySelector("canvas");
   const ctx = canvas?.getContext("2d");
   const filter = root.querySelector("select");
   const slider = root.querySelector("input");
   const output = root.querySelector("output");
-  const [pause, save, peak] = root.querySelectorAll("button");
-  if (!canvas || !ctx || !filter || !slider || !output || !pause || !save || !peak) {
+  const [toggle, pause, save, peak] = root.querySelectorAll("button");
+  if (!toggle || !canvas || !ctx || !filter || !slider || !output || !pause || !save || !peak) {
     host.remove();
     return;
   }
+  toggle.onclick = () => {
+    const compact = host.classList.toggle("compact");
+    toggle.textContent = compact ? "Show profiler" : "Hide profiler";
+    toggle.setAttribute("aria-expanded", String(!compact));
+  };
+  host.onkeydown = e => {
+    if (e.key.startsWith("Arrow") || (e.composedPath()[0] === filter && /^[wasd]$/i.test(e.key)))
+      e.stopPropagation();
+  };
+  host.addEventListener("focusin", e => e.stopPropagation());
   const log = capture(network);
   const timer = tickTimer();
   const frames = log.frames;
+  let painted: Sample[] = [];
   let paused = false;
   let gpu: ReturnType<typeof graphics> | undefined;
   const paint = () => {
+    painted = frames.slice();
     const rows = lanes.filter(row => filter.value === "All" || filter.value === row[2]);
     canvas.height = rows.length * 52;
     ctx.scale(2, 2);
@@ -130,9 +153,14 @@ export function timeline(view: ReturnType<typeof createViewport>, network: boole
     pause.textContent = "Pause";
     last = performance.now();
   };
-  slider.oninput = () => freeze(slider.valueAsNumber);
+  const inspect = (index: number) => {
+    if (index < 0 || index >= painted.length) return;
+    frames.splice(0, frames.length, ...painted);
+    freeze(index);
+  };
+  slider.oninput = () => inspect(slider.valueAsNumber);
   canvas.onclick = e =>
-    freeze(Math.floor((((e.offsetX * 462) / canvas.clientWidth - 116) * frames.length) / 240));
+    inspect(Math.floor((((e.offsetX * 462) / canvas.clientWidth - 116) * painted.length) / 240));
   filter.onchange = paint;
   peak.onclick = () =>
     freeze(frames.reduce((best, s, i) => (s.frameMs > (frames[best]?.frameMs ?? 0) ? i : best), 0));
@@ -182,6 +210,13 @@ export function timeline(view: ReturnType<typeof createViewport>, network: boole
     },
     traffic(direction: "rx" | "tx", bytes: number) {
       if (!paused) log.traffic(direction, bytes);
+    },
+    end() {
+      cancelAnimationFrame(id);
+      gpu?.clear();
+      view.observeRender();
+      if (!paused) freeze(frames.length - 1);
+      pause.disabled = true;
     },
     close() {
       cancelAnimationFrame(id);

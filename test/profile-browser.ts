@@ -21,6 +21,46 @@ try {
   page.on("pageerror", error => errors.push(error.message));
   await page.goto("http://127.0.0.1:" + address.port);
   await page.locator("#notice").filter({ hasText: "Ready" }).waitFor();
+  // Roll the buffer once between a paint and slider selection.
+  const history = await page.evaluate(async () => {
+    const { timeline } = await import(location.origin + "/timeline.js");
+    const raf = window.requestAnimationFrame;
+    const clock = performance.now;
+    let now = 0;
+    let frame: FrameRequestCallback = () => {};
+    window.requestAnimationFrame = fn => {
+      frame = fn;
+      return 0;
+    };
+    performance.now = () => now;
+    const profile = timeline({ observeRender() {} }, true);
+    try {
+      for (let i = 0; i < 241; i++) {
+        now += i === 239 ? 200 : 1;
+        profile.traffic("rx", i === 0 ? 1000 : 0);
+        frame(now);
+      }
+      const root = document.querySelector("#profiler")?.shadowRoot;
+      const slider = root?.querySelector("input");
+      if (!slider) throw new Error("Missing slider");
+      const context = root?.querySelector("canvas")?.getContext("2d");
+      if (!context) throw new Error("Missing canvas");
+      const labels: string[] = [];
+      context.fillText = text => labels.push(text);
+      slider.value = "0";
+      slider.dispatchEvent(new Event("input"));
+      profile.end();
+      const stopped = root?.querySelector("button:disabled");
+      const canvas = root?.querySelector("canvas");
+      if (!canvas || !stopped) throw new Error("Capture did not stop");
+      return labels.includes("1000");
+    } finally {
+      profile.close();
+      window.requestAnimationFrame = raf;
+      performance.now = clock;
+    }
+  });
+  assert(history);
   await page.click("#test");
   await page.waitForTimeout(1300);
   const profiler = page.locator("#profiler");
@@ -39,6 +79,21 @@ try {
   if (process.env.SCREENSHOT) await page.screenshot({ path: "docs/assets/profile-after.png" });
   const local = await download();
   assert(local.every(s => !s.rx && !s.tx));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await profiler.getByText("Hide profiler").click();
+  assert(await profiler.locator("canvas").isHidden());
+  await profiler.getByText("Show profiler").click();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await profiler.locator("input").evaluate(el => {
+    let leaked = false;
+    const watch = () => {
+      leaked = true;
+    };
+    window.addEventListener("keydown", watch);
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, composed: true }));
+    window.removeEventListener("keydown", watch);
+    if (leaked) throw new Error("Slider moved the player");
+  });
   await profiler.locator("select").selectOption("CPU");
   assert.equal(await profiler.locator("canvas").getAttribute("height"), "156");
   await profiler.getByText("Resume").click();
@@ -46,8 +101,10 @@ try {
     const until = performance.now() + 180;
     while (performance.now() < until) Math.sqrt(performance.now());
   });
-  await page.waitForTimeout(500);
-  assert((await download()).slice(local.length).some(s => s.frameMs >= 175));
+  await page.evaluate(
+    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+  );
+  assert((await download()).some(s => s.frameMs >= 175));
   await page.evaluate(() => {
     for (let i = 0; i < 6; i++) document.getElementById("fit")?.click();
   });

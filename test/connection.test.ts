@@ -24,6 +24,29 @@ test("the browser connection closes on invalid envelopes without logging the pri
   const diagnostics: unknown[][] = [];
   t.mock.method(console, "error", (...args: unknown[]) => diagnostics.push(args));
   const frame = { slot: 0, connected: [true, false], state: null };
+  const ready = once(server, "connection", { signal: t.signal });
+  const counts: number[] = [];
+  let nested: number | false = false;
+  const drawn = new EventTarget();
+  const observed = connect(
+    () => drawn.dispatchEvent(new Event("draw")),
+    () => {},
+    (dir, n) => {
+      counts.push(n);
+      if (dir === "tx" && counts.length === 1) nested = observed.send("next");
+      throw new Error("observer failure");
+    },
+  );
+  const [remote] = await ready;
+  const notice = once(remote, "message", { signal: t.signal });
+  remote.send(JSON.stringify(frame));
+  await once(drawn, "draw", { signal: t.signal });
+  assert.equal(counts.pop(), JSON.stringify(frame).length);
+  assert.equal(observed.send("é"), 1);
+  assert.equal(nested, 2);
+  assert.deepEqual(counts, [4, 6]);
+  await notice;
+  observed.close();
   for (const bad of [
     "secret",
     null,
