@@ -241,6 +241,11 @@
       "import": "./dist/src/fair-play.js",
       "default": "./dist/src/fair-play.js"
     },
+    "./spectators": {
+      "types": "./dist/src/spectators.d.ts",
+      "import": "./dist/src/spectators.js",
+      "default": "./dist/src/spectators.js"
+    },
     "./vehicles": {
       "types": "./dist/src/vehicles.d.ts",
       "import": "./dist/src/vehicles.js",
@@ -449,6 +454,9 @@
     "dist/src/layout.js",
     "dist/src/layout.d.ts",
     "docs/layout.md",
+    "dist/src/spectators.js",
+    "dist/src/spectators.d.ts",
+    "docs/spectators.md",
     "dist/src/vehicles.js",
     "dist/src/vehicles.d.ts",
     "docs/vehicles.md",

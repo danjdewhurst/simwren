@@ -201,6 +201,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "docs/rpg.md",
     "docs/matchmaking.md",
     "docs/fair-play.md",
+    "docs/spectators.md",
     "docs/vehicles.md",
     "docs/host.md",
     "docs/layout.md",

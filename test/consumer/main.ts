@@ -328,6 +328,8 @@ const basePart = { kind: "floor", x: 0, y: 0, vertical: false } as const;
 const built = yard.preview({ version: 1, parts: [] }, 0, basePart);
 assert.deepEqual(yard.restore(built.next).parts, [{ ...basePart, owner: 0 }]);
 
+const { attachSpectators } = await import("simwren/spectators");
+assert.equal(typeof attachSpectators, "function");
 const { createVehicle } = await import("simwren/vehicles");
 const car = createVehicle(
   { kind: "car", seats: 2, acceleration: 10, drag: 1, suspension: 40, traction: 1 },
