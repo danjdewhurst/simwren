@@ -17,7 +17,7 @@ Initialize with MCP 2025-11-25, 2025-06-18 or 2024-11-05, then send `notificatio
 - `list_scenes` returns the start ID and scene IDs, names and object counts. A standalone level uses `level-1`.
 - `list_assets` returns the shared library with colours and dimensions in metres. It omits model data.
 - `inspect_entity` takes a scene ID and zero-based object index. Indices apply only to that revision.
-- `validate_project` checks every level, asset, rule and prefab with the Studio parser. Startup and every call require valid UTF-8 Studio JSON up to 4 MiB. The server rejects links and nonregular files. Tools accept no paths.
+- `validate_project` checks every level, asset, rule and prefab with the Studio parser. Startup and every call except `reject` require valid UTF-8 Studio JSON up to 4 MiB. The server rejects links and nonregular files. Tools accept no paths.
 - `playtest` takes a scene ID, integer x and z directions from −1 to 1 and 1–100 ticks. It holds that input for the first player in Studio solo mode until the limit, victory or loss. It follows linked exits and returns the final scene ID, elapsed ticks, position, outcome and gem count.
 
 ## Write session example

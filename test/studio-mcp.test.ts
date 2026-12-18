@@ -389,7 +389,7 @@ test("local edits preserve lift travel only on channel changes and isolate prefa
   const file = fixture(t);
   const source = JSON.parse(original);
   const scene = source.levels[0];
-  scene.objects.at(-3).elevation = 0;
+  Object.assign(scene.objects.at(-3), { elevation: 0, joint: "hinge", anchorX: -1, anchorZ: -4, limit: 45 });
   scene.objects.at(-1).elevation = 3;
   source.prefabs = [{ name: "Tree", objects: [{ asset: "pine", x: 2, z: 3 }] }];
   scene.instances = ["first", "second"].map((group, i) => {
@@ -401,7 +401,11 @@ test("local edits preserve lift travel only on channel changes and isolate prefa
   const { revision } = (await call("list_scenes")).structuredContent;
   const preview = async (request: string) =>
     (await call("preview_request", { request, revision })).structuredContent;
-  assert.equal((await preview("make crate at 12,10 a lift on channel 2")).after.elevation, 2);
+  const lift = await preview("make crate at 12,10 a lift on channel 2");
+  assert.equal(lift.after.elevation, 2);
+  assert.equal(lift.before.joint, "hinge");
+  assert.equal(lift.after.joint, undefined);
+  assert.equal(lift.after.anchorX, undefined);
   assert.equal((await preview("make crate at 16,6 a lift on channel 2")).after.elevation, 3);
   assert.equal((await preview("make pine at 2,3 a trigger on channel 2")).after.role, "trigger");
   const plan = await preview("make pine at 2,3 a door on channel 2");
