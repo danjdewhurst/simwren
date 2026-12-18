@@ -167,3 +167,28 @@ test("the regression command prints the public report", () => {
   const json = execFileSync(process.execPath, ["examples/regression/run.ts"], { encoding: "utf8" });
   assert.deepEqual(JSON.parse(json), reviewReplayFix(example).report);
 });
+
+test("a control list cannot hide a failure behind a forged length", () => {
+  const controls = { 0: example.controls[0], 1: example.trace, length: 1 };
+  assert.throws(
+    () => reviewReplayFix({ ...example, controls: controls as unknown as typeof example.controls }),
+    TraceValidationError,
+  );
+});
+
+test("a different mismatch after restoration cannot verify the original defect", () => {
+  const rules = {
+    ...example.current.rules,
+    step(s: typeof example.trace.initialState, inputs: readonly (number | null)[]) {
+      const next = example.current.rules.step(s, inputs);
+      if (inputs[0] === 2 && !Object.isFrozen(s)) return { ...next, score: 0 };
+      return Object.freeze(next);
+    },
+  };
+  const { report } = reviewReplayFix({ ...example, current: { ...example.current, rules } });
+  assert.equal(report.after.ok, true);
+  assert.equal(report.fixture?.after.ok, true);
+  assert.equal(report.fixture?.before.ok, false);
+  assert.equal(report.controls[0]?.before.ok, true);
+  assert.equal(report.verified, false);
+});

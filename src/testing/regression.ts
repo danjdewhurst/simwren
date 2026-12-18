@@ -58,6 +58,8 @@ export function reviewReplayFix<State, Input>(review: Review<State, Input>) {
       steps,
     };
   }
+  if (!Array.isArray(review.controls))
+    throw new TraceValidationError("$.controls", "provide an array of traces");
   const samples = [];
   for (let i = 0; i < controls.length; i++) {
     const control = controls[i];
