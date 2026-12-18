@@ -96,7 +96,9 @@ Start any game, then open its local page in two browser tabs. The WebSocket serv
 - **[Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/echo-valley.png)** · `npm run start:valley` · port 3183<br>
   Push a crate to open a gate, ride a lift and follow a bird’s call. Rescue both birds alone or with a friend. Requires WebGL 2.
 - **[Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/export-after.png)** · `npm run start:studio` · port 3184<br>
-  Import glTF or OBJ models, arrange groups and connect switches, doors and lifts. Share assets across levels and export the start level with a standalone server. Requires WebGL 2.
+  Import glTF or OBJ models, arrange groups and connect switches, doors and lifts. Share assets across levels and export all levels reachable from the start with a standalone server. Requires WebGL 2.
+- **[Lantern Crossing](https://github.com/danjdewhurst/lantern-crossing)** · [Download game](https://github.com/danjdewhurst/lantern-crossing/raw/main/lantern.tar.gz) · port 3185<br>
+  Light the beacon together. Two keepers must hold three plates with one movable stone. Extract the archive and run `node start.mjs` in the game directory. Open two tabs in a WebGL 2 browser.
 
 ## Play by invite
 

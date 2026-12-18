@@ -4,6 +4,12 @@ Build a 3D island and collect its gems alone or with a friend. Save the terrain,
 
 ![Sunrise Grove in the Studio level editor](../../docs/assets/export-after.png)
 
+## Try a complete two-player game
+
+[Lantern Crossing](https://github.com/danjdewhurst/lantern-crossing) connects two puzzles with a shared checkpoint. [Download the project](https://raw.githubusercontent.com/danjdewhurst/lantern-crossing/main/lantern.json) and choose **Open** in Studio. Inspect the gate on Lantern Pass and the trigger conditions on The Last Beacon. Each plate can complete the puzzle if the other two already have weight.
+
+Choose **Export game** to try your edits with two players. **Export level** saves only the active map. The [test report](https://github.com/danjdewhurst/lantern-crossing/blob/main/TEST.md) explains how to verify the private Docker host, recover a seat and replay the solution.
+
 ## Manage a project
 
 Choose **Generate** to [build a seeded layout](../../docs/layout.md) from the project models. **Add level** opens the result in a new tab. Use **Playtest** to explore it or **Undo** to remove it.
