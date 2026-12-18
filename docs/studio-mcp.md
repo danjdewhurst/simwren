@@ -28,3 +28,27 @@ Initialize with MCP 2025-11-25, 2025-06-18 or 2024-11-05, then send `notificatio
 4. To reverse that commit, call `undo` with the revision returned by commit. Undo restores the original bytes once. A new commit replaces the undo record. All tokens and history expire at exit.
 
 Commits retain extra JSON fields and the input format version, compact whitespace and normalize string escapes. The server refuses edits if a JSON round trip could change keys or number representations. An exclusive sibling `.simwren-studio.lock` serializes server writes across the entire directory. The server flushes and closes this file before replacement. Each write checks the revision again before atomic replacement with a private file (mode 0600 subject to umask). Other programs can still race the final rename. File ownership follows the writer and filesystem metadata does not transfer. After a crash, check for active sessions and recover or remove the leftover lock before further edits.
+
+## Preview a natural-language edit
+
+In a write session, use the revision from `list_scenes` and the exact model IDs from `list_assets`. Call `preview_request` with arguments like these for the Sunrise Grove sample.
+
+```json
+{"revision":"<current hash>","request":"Move the pine at 2,3 to 4,3 in Sunrise Grove"}
+```
+
+The deterministic local provider accepts one English instruction per call (up to 512 characters). It recognizes these forms.
+
+| Request | Effect |
+| --- | --- |
+| `Place a pine at 4,3` or `Add an oak at 4,3` | Append a copy of a library model at grid cell x,z. |
+| `Move the pine at 2,3 to 4,3` | Move the object and its whole group by the same offset. |
+| `Make the pine at 2,3 a switch on channel 2` | Set the object's role and channel. Roles include switch, trigger, door, lift and objective. Channels range from 1 to 8. |
+
+Append `in Sunrise Grove` for a unique scene name or `in #level-1` for an exact scene ID. Omit the scene only for a single scene. Omit the source cell only for a unique object. If the tool lists several matches, choose a scene ID or source cell and resubmit. Unknown models, unsupported instructions and invalid drafts such as collisions return a tool error without a new token.
+
+Review `scene`, `affectedAssets` (distinct model IDs) and every entry in `changes`. For the move above, object 0 changes from `{"asset":"pine","x":2,"z":3}` to `{"asset":"pine","x":4,"z":3}`. A new object has a null `before`. The server returns `valid: true` only after the entire proposed project passes Studio validation. This does not guarantee that a player can win.
+
+Accept with `commit` or discard with `reject`. Both take `{"revision":"<original hash>","preview":"<returned token>"}`. Both preview tools share one pending draft. A failed request leaves the last successful draft intact. Reject consumes its token without a file write. After a commit, use `undo` with the new revision. If the file changes, inspect it and request a fresh preview.
+
+The provider runs inside the server and makes no network calls. No prompt, project data or telemetry leaves the machine through this server. The MCP client receives results over stdout, including object details, candidate cells and asset IDs. A client may record or forward requests and results to a remote service. Use a local client with remote features disabled for private work.
