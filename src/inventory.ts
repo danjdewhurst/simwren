@@ -262,10 +262,15 @@ export function createInventory(definition: Catalogue) {
     }
   }
 
+  // JSON replay gives each stack its own identity, even when a game reused a seed object.
+  function copyPack(pack: Pack): Pack {
+    return { bag: pack.bag.map(({ item, count }) => ({ item, count })), equipped: [...pack.equipped] };
+  }
+
   function transaction(state: InventoryState, slot: number, input: InventoryCommand) {
     const players = state.players.slice();
-    players[slot] = structuredClone(required(players[slot]));
-    if (input.type === "transfer") players[input.to] = structuredClone(required(players[input.to]));
+    players[slot] = copyPack(required(players[slot]));
+    if (input.type === "transfer") players[input.to] = copyPack(required(players[input.to]));
     const draft = { ...state, players, available: state.available.slice() };
     return transact(draft, slot, input) ? draft : null;
   }

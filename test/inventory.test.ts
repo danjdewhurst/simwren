@@ -33,6 +33,7 @@ test("slot order resolves a race once, including after JSON restore and replay",
     assert.deepEqual(restored, simulate(game, JSON.parse(before).slice(0, i + 1)));
   }
   assert.deepEqual(restored.players, [packed([wood(2)]), packed([], ["axe"])]);
+  assert.deepEqual(game.view(restored, 1), { bag: [], equipped: ["axe"], available: [] });
   const view = game.view(restored, 0);
   assert.deepEqual(view, { bag: [wood(2)], equipped: [], available: [] });
   view.bag.pop();
@@ -153,4 +154,30 @@ test("catalogue and save boundaries enforce limits, identity and references", ()
   assert(resource);
   resource.yield.count = 1;
   assert.deepEqual(rules.step(start, [tree, null]).players[0], packed([wood(2), wood(1)]));
+});
+
+test("a transfer updates one stack even if the game reused an object in both bags", () => {
+  const shared = wood(1);
+  const start = { ...inventory.initial(), players: [packed([shared, shared]), packed([shared, shared])] };
+  const frame = [{ ...give, count: 1 }, null];
+  const next = inventory.step(start, frame);
+  assert.deepEqual(next.players, [packed([wood(1)]), packed([wood(2), wood(1)])]);
+  assert.deepEqual(next, inventory.step(JSON.parse(JSON.stringify(start)), frame));
+  assert.deepEqual(inventory.restore(next), next);
+  assert.equal(shared.count, 1);
+});
+
+test("a partial stack cannot free space for displaced equipment", () => {
+  const rules = createInventory({
+    ...workshop,
+    items: workshop.items.map(i => (i.id === "axe" ? { ...i, limit: 2 } : i)),
+  });
+  const start = rules.restore({
+    ...rules.initial(),
+    players: [packed([{ ...axe, count: 2 }, stone], ["pick"]), packed([])],
+  });
+  const before = structuredClone(start);
+  assert.equal(rules.legal(start, 0, equip), false);
+  assert.deepEqual(rules.step(start, [equip, null]), before);
+  assert.deepEqual(start, before);
 });
