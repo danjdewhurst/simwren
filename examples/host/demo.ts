@@ -4,13 +4,13 @@ import { on, once } from "node:events";
 import { WebSocket } from "ws";
 import { createMatchHost, type MatchInstance } from "../../src/host.ts";
 
-export function launch(idleMs = 15000): MatchInstance<number> {
+export function launch(idleMs = 30000, inviteMs = 300000): MatchInstance<number> {
   const child = fork(
     new URL(
       import.meta.url.endsWith(".ts") ? "../../dist/examples/host/worker.js" : "./worker.js",
       import.meta.url,
     ),
-    [String(idleMs)],
+    [String(idleMs), String(inviteMs)],
     {
       execArgv: ["--max-old-space-size=64"],
       env: {},
@@ -48,6 +48,7 @@ async function play(port: number, onActive: () => void) {
     peer.once("open", () =>
       peer.send(JSON.stringify(invite ? { type: "join", invite } : { type: "create" })),
     );
+    let guestCode: string | undefined;
     for await (const [data] of on(peer, "message", { signal, close: ["close"] })) {
       const frame = JSON.parse(data.toString());
       if (frame.type === "seat") {
@@ -55,8 +56,12 @@ async function play(port: number, onActive: () => void) {
         peer.send(JSON.stringify({ type: "ready" }));
         if (!invite) {
           assert.ok(frame.invite);
-          await join(frame.invite);
+          guestCode = frame.invite;
         }
+      }
+      if (guestCode && frame.type === "snapshot" && frame.connected[0]) {
+        await join(guestCode);
+        guestCode = undefined;
       }
       if (frame.phase === "playing" && frame.tick > 0) return peer;
     }
@@ -66,8 +71,9 @@ async function play(port: number, onActive: () => void) {
     const owner = await join();
     onActive();
     await once(owner, "message", { signal });
+    const closed = [...peers].map(peer => once(peer, "close", { signal }));
     owner.send(JSON.stringify({ type: "leave" }));
-    await once(owner, "close", { signal });
+    for (const [code] of await Promise.all(closed)) assert.equal(code, 4004);
   } finally {
     for (const peer of peers) peer.terminate();
   }
@@ -80,19 +86,26 @@ export async function demo() {
   for (let wave = 0; wave < 3; wave++) {
     const batch = Array.from({ length: capacity }, (_, i) => host.allocate(`${wave}-${i}`));
     await assert.rejects(host.allocate("overflow"), { code: "capacity" });
-    const leases = await Promise.all(batch);
-    assert.equal(new Set(leases.map(item => item.endpoint)).size, capacity);
-    sizes.push(host.size);
-    let drained: Promise<void> | undefined;
-    function onActive() {
-      if (wave === 2) drained ??= host.drain();
-    }
     try {
+      const leases = await Promise.all(batch);
+      assert.equal(new Set(leases.map(item => item.endpoint)).size, capacity);
+      sizes.push(host.size);
+      let drained: Promise<void> | undefined;
+      function onActive() {
+        if (wave === 2) drained ??= host.drain();
+      }
       await Promise.all(leases.map(item => play(item.endpoint, onActive)));
       await Promise.all(leases.map(item => item.exited));
       await drained;
     } finally {
-      await Promise.all(leases.map(item => item.release()));
+      await Promise.all(
+        batch.map(pending =>
+          pending.then(
+            item => item.release(),
+            () => undefined,
+          ),
+        ),
+      );
     }
     assert.equal(host.size, 0);
     sizes.push(host.size);

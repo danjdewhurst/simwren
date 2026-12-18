@@ -27,8 +27,8 @@ requires more traffic before departure. The expected JSON is
 The ceilings are three children, one room and two seats per child, eight TCP
 connections per live listener and 64 MiB of V8 old space per child. The heap
 flag does not bound RSS or CPU. Use the deployment container limits for
-hard isolation. Startup has a 20 s deadline and the final HTTP check has
-a 3 s deadline. An unused worker exits after 15 s. The first joined seat
+hard isolation. Startup has a 20 s deadline from the start of launch and the final HTTP check has
+a 3 s deadline. An unused worker exits after 30 s. The first joined seat
 cancels that timer and pauses new rooms. Invites and reconnects still work.
 Room closure, including invite or reconnect expiry, ends the worker.
 Parent disconnect also ends workers.

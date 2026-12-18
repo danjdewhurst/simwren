@@ -1,3 +1,4 @@
+import { peer } from "./room-peer.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createMatchHost } from "../src/host.ts";
@@ -44,7 +45,10 @@ test("reserve once, drain pending and active matches, and wait for confirmed exi
   const pending = host.allocate("a");
   assert.equal(host.allocate("a"), pending);
   await assert.rejects(host.allocate("b"), { code: "capacity" });
-  const drained = host.drain();
+  let finished = false;
+  const drained = host.drain().then(() => {
+    finished = true;
+  });
   await assert.rejects(host.allocate("b"), { code: "draining" });
   child.start(12);
   const lease = await pending;
@@ -55,6 +59,8 @@ test("reserve once, drain pending and active matches, and wait for confirmed exi
   assert.equal(lease.release(), done);
   assert.equal(child.stops, 1);
   assert.equal(host.size, 1);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(finished, false);
   child.exit();
   await drained;
   assert.equal(host.size, 0);
@@ -124,4 +130,34 @@ test("real workers expire idle and scale to three and back under load", { timeou
   await lease.exited;
   assert.equal(host.size, 0);
   assert.deepEqual(await demo(), { capacity: 3, sizes: [3, 0, 3, 0, 3, 0], matches: 9, rejected: 3 });
+});
+
+test("a launch that blocks past its deadline cannot win the timer race", async () => {
+  const child = worker();
+  const host = createMatchHost({
+    capacity: 1,
+    timeoutMs: 5,
+    launch: () => {
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 15);
+      child.start(1);
+      return child;
+    },
+  });
+  await assert.rejects(host.allocate("slow"), { code: "timeout" });
+  assert.equal(child.stops, 1);
+  child.exit();
+  await host.drain();
+});
+
+test("a worker reports invite expiry before shutdown", { timeout: 30000 }, async () => {
+  const host = createMatchHost({ capacity: 1, timeoutMs: 20000, launch: () => launch(30000, 500) });
+  const lease = await host.allocate("waiting");
+  try {
+    const client = peer(`ws://127.0.0.1:${lease.endpoint}/play`, { type: "create" });
+    await client.until(frame => frame.phase === "waiting");
+    assert.equal(await client.closed, 4003);
+    await lease.exited;
+  } finally {
+    await lease.release();
+  }
 });
