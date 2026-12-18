@@ -65,8 +65,10 @@ async function beamYard(a: Page, b: Page) {
   await a.getByText(/Duo/).waitFor();
   const cell = (page: Page, name: string) => page.locator(`[aria-label^="${name} "]`);
   await cell(a, "D1").click();
+  await a.mouse.move(1, 1);
   await cell(a, "C1").focus();
   await a.keyboard.press("Tab");
+  assert(await cell(a, "D1").evaluate(el => el.matches(":focus-visible") && !el.matches(":hover")));
   assert.equal(await cell(a, "D1").evaluate(el => getComputedStyle(el).outlineStyle), "solid");
   await cell(a, "I1").click();
   await a.getByText(/Outside grid/).waitFor();
