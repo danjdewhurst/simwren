@@ -85,6 +85,23 @@ test("Studio exports only the start scene and a self-contained player", async t 
     } finally {
       socket.terminate();
     }
+    const start = (port: string) =>
+      spawnSync(process.execPath, ["start.mjs"], {
+        cwd,
+        encoding: "utf8",
+        timeout: 3000,
+        env: { PORT: port },
+      });
+    for (const port of ["abc", "65536", new URL(url).port]) {
+      const failed = start(port);
+      assert.equal(failed.status, 1, failed.stderr);
+      assert.match(failed.stderr, /Set PORT/);
+    }
+    const path = join(cwd, "level.json");
+    const original = readFileSync(path);
+    writeFileSync(path, Buffer.from([0xff]));
+    assert.match(start("0").stderr, /UTF-8/);
+    writeFileSync(path, original);
     const old = spawnSync(
       process.execPath,
       [
@@ -99,6 +116,6 @@ test("Studio exports only the start scene and a self-contained player", async t 
     rmSync(join(cwd, "three.core.js"));
     const missing = spawnSync(process.execPath, ["start.mjs"], { cwd, encoding: "utf8", timeout: 5000 });
     assert.equal(missing.status, 1);
-    assert.match(missing.stderr, /re-export.*three.core.js/);
+    assert.match(missing.stderr, /three.core.js[\s\S]*re-export/);
   });
 });

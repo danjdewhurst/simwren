@@ -204,6 +204,17 @@ try {
   }
   await draftChecks(address.port);
   const loss = structuredClone(puzzle);
+  const bird = gltfFixture(true).toString("base64");
+  loss.assets.push({
+    id: "bird",
+    color: "#ffffff",
+    vertices: [],
+    width: 1,
+    depth: 0.1,
+    height: 1,
+    gltf: bird,
+  });
+  loss.objects.push({ asset: "bird", x: 12, z: 8 });
   const handler = loss.rules?.handlers[0];
   assert(handler);
   handler.actions = [{ outcome: "loss" }];
@@ -217,19 +228,44 @@ try {
   await lossPage.locator("#logic button").last().click();
   await lossPage.locator("#role").selectOption("objective");
   assert.match(await lossPage.locator("#roleHelp").innerText(), /Custom rules/);
+  await lossPage.locator("#new").click();
+  assert.equal(await lossPage.locator("#levels button").count(), 2);
   const gameDownload = lossPage.waitForEvent("download");
   await lossPage.locator("#exportGame").click();
   const game = await gameDownload;
   assert.equal(game.suggestedFilename(), "game.tar");
   await withGame(await game.path(), async url => {
+    const exported = parseLevel(await (await fetch(url + "/level.json")).json());
+    assert.equal(exported.assets.find(a => a.id === "bird")?.gltf, bird);
     const player = await browser.newPage();
     player.on("pageerror", error => errors.push(error.message));
+    await player.addInitScript(() => {
+      window.addEventListener(
+        "simwren:draw",
+        () => {
+          document.body.dataset.firstScore = document.querySelector("#score")?.textContent ?? "";
+        },
+        { once: true },
+      );
+    });
+    let received = false;
+    player.on("websocket", socket =>
+      socket.on("framereceived", () => {
+        received = true;
+      }),
+    );
+    await player.route("**/level.json", async route => {
+      if (!received) errors.push("Level requested before a snapshot");
+      await route.continue();
+    });
     await player.goto(url);
     await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+    assert.match((await player.locator("body").getAttribute("data-first-score")) ?? "", /Custom rules/);
     await player.keyboard.down("ArrowRight");
     await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
     await player.close();
   });
+  await lossPage.locator("#levels button").first().click();
   await lossPage.locator("#test").click();
   await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
   await lossPage.keyboard.down("ArrowRight");
