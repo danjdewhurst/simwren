@@ -13,9 +13,13 @@ if (status && canvas && title) {
     const view = createViewport(canvas);
     const { command, checkpoint, resetInput } = controls(() => true);
     let level: Level | undefined;
-    let source: Level | Project;
+    let source: Level | Project | undefined;
+    window.addEventListener("focusin", event => {
+      if (event.composedPath().some(node => node instanceof HTMLDialogElement)) resetInput();
+    });
     let current: string | undefined;
     function show(state: State) {
+      if (!source) throw new Error("Missing level");
       const id = state.checkpoint?.level;
       if (!level || current !== id) {
         current = id;
@@ -55,19 +59,41 @@ if (status && canvas && title) {
           loading = true;
           const started = generation;
           cancelAnimationFrame(frame);
-          if (!source) {
-            const response = await fetch("/level.json", { cache: "no-store" });
-            if (!response.ok) throw new Error("Missing level");
-            const data: Level | Project = await response.json();
-            if (closed || generation !== started) return;
-            source = data;
+          try {
+            if (!source) {
+              let data: Level | Project;
+              try {
+                const response = await fetch("/level.json", {
+                  cache: "no-store",
+                  signal: AbortSignal.timeout(5000),
+                });
+                if (!response.ok) throw new Error("Missing level");
+                data = await response.json();
+              } catch (error) {
+                if (
+                  !(
+                    error instanceof TypeError ||
+                    (error instanceof DOMException && error.name === "TimeoutError")
+                  )
+                )
+                  throw error;
+                // A dropped connection can interrupt the first fetch. Keep the seat
+                // and let the next snapshot retry after a short backoff.
+                status.textContent = "Connection interrupted. Retrying level…";
+                await new Promise(resolve => setTimeout(resolve, 500));
+                return;
+              }
+              if (closed || generation !== started) return;
+              source = data;
+            }
+            do {
+              show(pending);
+              await view.ready();
+              if (closed || generation !== started) return;
+            } while (current !== pending.checkpoint?.level);
+          } finally {
+            if (generation === started) loading = false;
           }
-          do {
-            show(pending);
-            await view.ready();
-            if (closed || generation !== started) return;
-          } while (current !== pending.checkpoint?.level);
-          loading = false;
           status.textContent = score(show(pending), pending, slot);
           view.play(pending);
           pending = undefined;
@@ -92,6 +118,7 @@ if (status && canvas && title) {
         closed = true;
         view.stopEffects();
         level = undefined;
+        source = undefined;
         generation++;
         epoch = undefined;
         pending = undefined;

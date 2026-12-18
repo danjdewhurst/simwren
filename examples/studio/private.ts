@@ -16,7 +16,9 @@ await runImage("project", async (config, report) => {
     {
       ...hostOptions(config, report),
       verifyScore: (before, after) =>
-        (!before.won && after.won) || (!before.checkpoint?.unlocked && after.checkpoint?.unlocked === true),
+        after.completedOnExit === true ||
+        (!before.won && after.won) ||
+        (!before.checkpoint?.unlocked && after.checkpoint?.unlocked === true),
     },
   );
 });

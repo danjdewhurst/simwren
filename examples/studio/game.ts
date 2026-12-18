@@ -8,6 +8,7 @@ import { type ObjectState, simulation } from "./simulation.ts";
 
 export type Move = { x: number; z: number };
 export type State = {
+  completedOnExit?: true;
   checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
   debris?: (Point & { age: number })[];
   npc?: Point & { waypoint: number };
@@ -209,7 +210,12 @@ export function projectGame(
             (e.condition === "touch" || next.checkpoint?.unlocked) &&
             Math.hypot(p.x - e.x, p.z - e.z) <= 0.45,
         );
-        if (exit) return enter(exit.destination, exit.spawn, next.joined);
+        if (exit) {
+          const arrival = enter(exit.destination, exit.spawn, next.joined);
+          // Preserve the win for one tick when no unlocked snapshot was published.
+          if (!unlocked && next.checkpoint.unlocked) arrival.completedOnExit = true;
+          return arrival;
+        }
       }
       return next;
     },
