@@ -9,6 +9,7 @@ Turn-based games need neither feature. A game that does not import the module ke
 
 ## Use it in a client
 
+<!-- guide: fragment -->
 ```ts
 import { connect } from "simwren/client";
 import { createPredictor } from "simwren/predict";

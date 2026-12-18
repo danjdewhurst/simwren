@@ -6,6 +6,7 @@ Use `simwren/plugins` to enable a trusted inspector or a deterministic game rule
 
 Copy this into a TypeScript module in a game that depends on Simwren. The host chooses the exact version independently of the plugin.
 
+<!-- guide: sdk -->
 ```ts
 import { enablePlugin, type Plugin } from "simwren/plugins";
 

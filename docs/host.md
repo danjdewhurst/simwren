@@ -20,6 +20,7 @@ capacity. Two WebSocket players per match join by room creation and invite,
 observe live ticks and leave. The final wave starts a drain during play and
 requires more traffic before departure. The expected JSON is
 
+<!-- guide: output -->
 ```json
 {"capacity":3,"sizes":[3,0,3,0,3,0],"matches":9,"rejected":3}
 ```
@@ -35,6 +36,7 @@ Parent disconnect also ends workers.
 
 ## Integrate an adapter
 
+<!-- guide: sdk -->
 ```ts
 import { createMatchHost, type MatchInstance } from "simwren/host";
 

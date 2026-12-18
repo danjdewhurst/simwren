@@ -4,6 +4,7 @@ Use the optional `simwren-studio-mcp` command with Node 24+ on a POSIX host. It 
 
 After `npm install simwren`, give a local MCP client this executable and the real path of a trusted project. For example, from the install directory:
 
+<!-- guide: mcp -->
 ```sh
 ./node_modules/.bin/simwren-studio-mcp /path/to/project.json
 ```
@@ -33,6 +34,7 @@ Commits retain extra JSON fields and the input format version, compact whitespac
 
 In a write session, use the revision from `list_scenes` and the exact model IDs from `list_assets`. Call `preview_request` with arguments like these for the Sunrise Grove sample.
 
+<!-- guide: data -->
 ```json
 {"revision":"<current hash>","request":"Move the pine at 2,3 to 4,3 in Sunrise Grove"}
 ```

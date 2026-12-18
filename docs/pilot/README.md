@@ -34,6 +34,7 @@ The pilot trace SHA-256 was `b1e7edf56dba718ad85fb4b76a5451d03028b135f583a426afd
 
 Use a trusted directory, Node 24 or newer, npm and a local Chrome or Chromium executable. Set `CHROME_PATH` to that executable. The following POSIX commands create a new temporary project. The private trace and image stay there. Remove that temporary project after inspection.
 
+<!-- guide: manual -->
 ```sh
 (
   set -e

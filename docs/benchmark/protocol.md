@@ -14,12 +14,14 @@ Use the same model, effort, npm and Node versions, time limit and browser for bo
 
 For the initial series, use `git show 253d4eb:docs/agent-guide.md` in the source repository. Keep the guide separate from the SDK install. To recreate the repeat guide, add this line immediately before the bullet that starts with “Define a repeatable”.
 
+<!-- guide: fragment -->
 ```text
 - Set `requireFullRoom: true` alongside `slots` on games that must wait for all seats before accepting inputs or advancing. The default supports solo practice.
 ```
 
 In that next bullet replace “Only the latest accepted command per slot enters the next tick.” with the text below. Compare both hashes with the [run record](README.md#controls).
 
+<!-- guide: fragment -->
 ```text
 By default only the latest accepted command per slot enters the next tick. Set `inputPolicy: "first"` to reserve the first valid command per slot for that tick. Use `legal` to lock a choice across ticks.
 ```

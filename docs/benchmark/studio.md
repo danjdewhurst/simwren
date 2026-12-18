@@ -2,6 +2,7 @@
 
 Use a clean checkout with Node 24 or 26, npm, Git and Chrome. Run `npm ci`. Use a quiet host and the same browser binary, GPU configuration and machine limits on both revisions. Keep the JSON reports outside the checkout.
 
+<!-- guide: manual -->
 ```sh
 export CHROME_PATH=/usr/bin/google-chrome
 npm run --silent benchmark:studio -- rename 3 > /tmp/rename.json
@@ -25,6 +26,7 @@ Use `node test/study/run.ts fixture rename > /tmp/scene.json` after the build. S
 
 Measure integer milliseconds from brief delivery until submission or abandonment. Stop at nine minutes. Count each unsolicited correction, hint or manual takeover as one intervention. Record every attempt, including failures. Keep commands, identities and transcripts out of the dataset. Use trusted local session files. For a submission replace the failure field below with `"project"` and the actual JSON object. The scorer determines success. Use `"abandoned"` for early exits. This synthetic example shows the timeout format.
 
+<!-- guide: data -->
 ```json
 {"version":1,"cohort":"agent","rows":[{"task":"rename","phase":"cold","authorMs":540000,"interventions":0,"failure":"timeout"}]}
 ```

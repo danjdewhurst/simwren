@@ -2,6 +2,7 @@
 
 The optional `simwren/physics` entry point moves axis-aligned boxes in fixed ticks. Call it inside `game.step`. The same state and inputs give the same positions and velocities in a live room, a bot match, a replay and a future client prediction. The module uses no clock, browser API, randomness or I/O.
 
+<!-- guide: sdk -->
 ```ts
 import type { Game } from "simwren";
 import { type Body, stepBodies } from "simwren/physics";
@@ -94,6 +95,7 @@ A body that two bodies strike from both sides in one tick takes one velocity fro
 
 The [Crate Drop fixture](https://github.com/danjdewhurst/simwren/blob/main/test/fixtures/crate-drop/game.ts) drops two crates, lands them and slides them into each other. Its [trace](https://github.com/danjdewhurst/simwren/blob/main/test/fixtures/crate-drop/trace.json) records every position and velocity. Record and check it from the fixture directory.
 
+<!-- guide: checkout -->
 ```sh
 cd test/fixtures/crate-drop
 node ../../../src/cli/bin.ts playtest --record "$(mktemp -u)" --json

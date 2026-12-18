@@ -1,0 +1,94 @@
+import assert from "node:assert/strict";
+import { spawnSync, execFileSync } from "node:child_process";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { sample } from "../examples/studio/sample.ts";
+import type { Snippet } from "./guides.ts";
+
+const counter = `import type {Game} from "simwren";
+export const game: Game<number, number> = {
+ slots: 2, tickMs: 100, initial: () => 0,
+ accepts: (input): input is number => input === 1,
+ step: (state, inputs) => state + (inputs[0] ?? 0) + (inputs[1] ?? 0),
+};`;
+
+export function checkSdk(directory: string, snippets: Snippet[]) {
+  const files: string[] = [];
+  const runs: string[] = [];
+  for (const [i, block] of snippets.entries()) {
+    if (block.language !== "ts") continue;
+    const { kind, source } = block;
+    const cwd = join(directory, source);
+    mkdirSync(cwd, { recursive: true });
+    let code = block.code;
+    switch (kind) {
+      case "fragment":
+        // Check public declarations even when a browser or the surrounding game owns the other names.
+        code = [...code.matchAll(/^\s*import\s+(?:[^;]+?from\s+)?["'][^."'][^"']*["'];?/gm)]
+          .map(m => m[0])
+          .join("\n");
+        if (!code) continue;
+        break;
+      case "balance": {
+        const replay = snippets[i + 1];
+        assert(replay?.kind === "replay", source);
+        code += "\n" + replay.code;
+        writeFileSync(
+          join(cwd, "match.ts"),
+          readFileSync("examples/balance/race.ts", "utf8").replace("../../src/balance.ts", "simwren/balance"),
+        );
+        break;
+      }
+      case "replay":
+        assert.equal(snippets[i - 1]?.kind, "balance", source);
+        continue;
+      case "host":
+        mkdirSync(join(cwd, "dist"));
+        writeFileSync(join(cwd, "index.html"), "<html></html>");
+        writeFileSync(join(cwd, "dist/client.js"), "");
+        writeFileSync(join(cwd, "game.ts"), counter);
+        code = code.replace("server.listen(3177,", "server.listen(0,");
+        code += `\nawait new Promise<void>(resolve => server.once("listening", resolve));
+    const address = server.address();
+    if (!address || typeof address === "string" || !address.port) throw Error("No port");
+    server.close();`;
+        break;
+      case "project":
+        writeFileSync(join(cwd, "game.ts"), counter);
+        break;
+      case "sdk":
+        writeFileSync(join(cwd, "level.json"), JSON.stringify(sample));
+        if (code.includes("function expedition")) code += `\nexpedition(${JSON.stringify(sample.assets)});`;
+        if (code.includes("function enableCount")) code += "\nenableCount();";
+        if (code.includes("export const game:")) code += "\ngame.step(game.initial(), [{push: 1}]);";
+        break;
+      default:
+        assert.fail(source);
+    }
+    const file = join(cwd, "example.ts");
+    writeFileSync(file, code);
+    files.push(file);
+    if (kind !== "fragment") runs.push(cwd);
+  }
+  const result = spawnSync(
+    process.execPath,
+    [
+      resolve("node_modules/typescript/bin/tsc"),
+      "--ignoreConfig",
+      "--rewriteRelativeImportExtensions",
+      "--module",
+      "NodeNext",
+      "--target",
+      "ES2023",
+      "--strict",
+      "--types",
+      "node",
+      "--verbatimModuleSyntax",
+      ...files,
+    ],
+    { cwd: directory, timeout: 30000, encoding: "utf8" },
+  );
+  if (result.error) throw result.error;
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  for (const cwd of runs) execFileSync(process.execPath, ["example.js"], { cwd, timeout: 15000 });
+}

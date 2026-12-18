@@ -2,6 +2,7 @@
 
 From a checkout with Node 24+ and `npm ci`, save a report with one or both runs.
 
+<!-- guide: checkout -->
 ```sh
 umask 077
 mkdir -p .simwren/traces
@@ -24,6 +25,7 @@ The control has equal seat rates despite Burst winning 73.8% of matches. With th
 
 Import the optional Node entry in a driver separate from your game module.
 
+<!-- guide: balance -->
 ```ts
 import { runBalance } from "simwren/balance";
 
@@ -51,6 +53,7 @@ Each win rate includes a conservative pointwise 95% Hoeffding interval clipped t
 
 Each variant retains both first-seed traces in samples. Keep reports private because traces contain full state. The driver checks each sample before it prints JSON. To check a saved sample, use its assignment to reconstruct the same rules:
 
+<!-- guide: replay -->
 ```ts
 import { replayTrace } from "simwren/testing";
 import { createMatch } from "./match.js";

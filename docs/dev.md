@@ -2,6 +2,7 @@
 
 Use Node.js 24 or 26 and npm. Run these commands from the root of a [standalone game project](reference.md#run-a-trusted-game-project) with Simwren installed locally.
 
+<!-- guide: starter -->
 ```sh
 ./node_modules/.bin/simwren check --json
 ./node_modules/.bin/simwren dev --port 0 --json
@@ -18,6 +19,7 @@ Use a private directory and trusted code. Both commands run the project's local 
 - Put all browser runtime code in `client.ts`. Use `import type` for shared game types. Import `connect` from `"simwren/client"`. There is no bundler.
 - Include the import map before the module script in `index.html`.
 
+<!-- guide: fragment -->
 ```html
 <script type="importmap">
   {
@@ -36,6 +38,7 @@ Use a private directory and trusted code. Both commands run the project's local 
 
 Use this `tsconfig.json` for a full build.
 
+<!-- guide: data -->
 ```json
 {
   "compilerOptions": {
@@ -56,6 +59,7 @@ Both commands compile in strict mode before they import the project. They requir
 
 `check` runs the project's bots up to `maxTicks` and compares the initial state and every tick on replay. The tick limit does not bound execution time for trusted code. A successful check exits 0 with the same summary as `playtest`, including an optional project report. It saves no trace.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"gameId":"consumer","ticks":1,"repeatable":true,"report":{"complete":true}}
 ```
@@ -64,6 +68,7 @@ Both commands compile in strict mode before they import the project. They requir
 
 `dev` binds only to IPv4 loopback. The SDK host accepts only the loopback IPv4 address or localhost with the selected port in the Host header. For HTTP port 80 the port suffix is optional. Keep the server private. Any local process can connect. The default port is 3177. Choose a decimal port from 1 to 65535 or use `--port 0` for an available port. With `--json` the CLI writes one line to stdout after the host starts. For example, the system could assign port 49152.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"ready":true,"port":49152}
 ```
@@ -160,6 +165,7 @@ Use a trusted game. The command runs the same compiler and project as `dev`, sta
 
 Install Playwright Core in the game directory and point `CHROME_PATH` at an existing Chrome or Chromium executable. This dependency is optional. The command does not download a browser. If you already installed Playwright's matching Chromium, you can omit `CHROME_PATH`.
 
+<!-- guide: manual -->
 ```sh
 npm install --save-dev playwright-core@^1.66
 export CHROME_PATH=/path/to/chrome

@@ -2,6 +2,7 @@
 
 Use `simwren/fair-play` in a custom server or an offline review. The stock room has no monitor. This optional observer never changes commands, scores or room access. A review flag calls for human investigation. Never use it for automatic sanctions.
 
+<!-- guide: sdk -->
 ```ts
 import { createFairPlay } from "simwren/fair-play";
 

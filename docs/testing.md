@@ -22,6 +22,7 @@ The two persistent workers on `gh-runner` have separate unprivileged accounts, p
 
 To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and both job results. For a PR, replace PR_NUMBER with its number. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
+<!-- guide: privileged -->
 ```sh
 gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID --jq '[.event, .head_repository.full_name, .run_attempt, .created_at, .run_started_at]'
 gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .user.login]'
@@ -125,6 +126,7 @@ Run `npm run --silent test:release` before each release on Node.js 24 and 26. Th
 
 Use Node.js 24 or 26 and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.
 
+<!-- guide: manual -->
 ```sh
 CHROME_PATH=/path/to/chrome npm run test:browser
 ```
@@ -137,6 +139,7 @@ The same suite starts private hosts for both games and both starter layouts. It 
 
 To run the private example checks in other engines, also set `FIREFOX_PATH` or `WEBKIT_PATH` to the corresponding Playwright browser executable. Use builds that match the version of `playwright-core` in the lockfile. These variables add checks after Chromium. They do not change the browser used for screenshot tests.
 
+<!-- guide: manual -->
 ```sh
 CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/pw_run.sh npm run test:browser
 ```
@@ -218,3 +221,12 @@ After a build, run `node --test test/create.test.ts test/package.test.ts`. The t
 Run `CHROME_PATH=/path/to/chrome npm run test:templates`. The test copies each HTML export out of its project and removes the project. Offline Chrome then plays to victory with keys, restarts by touch and taps an action at 390 × 844. This uses touch emulation.
 
 [Before](assets/templates-before.png) shows the existing responsive Last Light starter with one player. The After views show [Sunset Skip](assets/templates-platformer-after.png), [Vault of Thorns](assets/templates-rpg-after.png), [Orbit Patrol](assets/templates-shooter-after.png) and [Frostwatch](assets/templates-survival-after.png). Each uses the initial view from the CLI screenshot command in Chrome at 960 × 720. Last Light waits for a second player. The new games start solo.
+
+## Guide examples
+
+Run `node test/guides.ts` for the inventory by file, block number, language and classification. After a build, run `node --test test/guides.test.ts`. CI includes this in `npm run check`. The [task index](examples.md) ships with the package. Add a row for each new author task and put a marker such as `<!-- guide: sdk -->` immediately before each code block.
+
+- Use `sdk` for a standalone TypeScript module, `host` for a server with game and static files, `project` for a counter project and `balance` then `replay` for the paired race example. The compiler checks the modules against an offline tarball install. Each runs in its own process and directory.
+- Use `upgrade` and `recover` together for the Tally save rehearsal. The test verifies the shell steps against a fixed recipe and runs the conversion with temporary data.
+- Use `create` for a new project, `starter` inside Last Light, `install` for the package install, `mcp` for the local Studio protocol, `export` for the extracted Studio game and `checkout` for checkout commands. The runner accepts known commands only. It substitutes the local package for registry access, reuses CI setup and build steps, and skips recursive checks. Hosts use temporary ports. Tests request the page and stop the process. They do not test browser controls.
+- Use `data` for input, `output` for results, `fragment` for incomplete code that needs the surrounding application, `manual` for external tools or operator procedures and `privileged` for credentials, publication, deployments or repository changes. These blocks never run. The check parses complete JSON and compiles Simwren imports in TypeScript fragments. Keep new executable code out of these categories.

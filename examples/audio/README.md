@@ -6,6 +6,7 @@ This example adds background music, a chime and sound controls to the Last Light
 
 From the checkout root, build the SDK and create a starter. Copy the example files into the new game. They replace the starter's `client.ts` and `index.html`. The example's import map matches the starter's. [media.ts](media.ts) writes three small synthetic WAV clips to the declared paths.
 
+<!-- guide: checkout -->
 ```sh
 npm ci
 npm run build
@@ -21,6 +22,7 @@ Open the root page on port 3177 in two tabs. The page shows "Sound is off" until
 
 ## Declare the clips
 
+<!-- guide: data -->
 ```json
 {
   "version": 1,
@@ -36,6 +38,7 @@ Open the root page on port 3177 in two tabs. The page shows "Sound is off" until
 
 The starter import map already includes `"simwren/audio": "/simwren-audio.js"`. Add it to an older game.
 
+<!-- guide: fragment -->
 ```ts
 import { openAssets } from "simwren/assets";
 import { createAudio } from "simwren/audio";

@@ -13,6 +13,7 @@ Run `npm ci` on a fresh checkout, then `npm run build && node dist/examples/mate
 
 Import [createMaterial](material.ts) from the example in a view that uses `three/webgpu`. Supply parsed JSON from **Export JSON**. Use meshes with UVs and normals and supply lights and an environment map for reflections.
 
+<!-- guide: fragment -->
 ```ts
 const finish = createMaterial(data);
 hull.material = trim.material = finish.material;

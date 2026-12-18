@@ -6,6 +6,7 @@ Use one game host for several independent matches. The host owns the seats, stat
 
 From a checkout with dependencies installed, build once and choose an example.
 
+<!-- guide: checkout -->
 ```sh
 npm run build
 npm run --silent simwren -- rooms --game tide-call --port 0 --json
@@ -13,12 +14,14 @@ npm run --silent simwren -- rooms --game tide-call --port 0 --json
 
 Use `--game seed-dash` for the other example. Omit `--game` for Seed Dash. In a standalone game directory, use the installed CLI instead. It compiles and imports the trusted project just like `dev`.
 
+<!-- guide: starter -->
 ```sh
 ./node_modules/.bin/simwren rooms --port 0 --json
 ```
 
 Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal port up to 65535 or use 0 for an available port. A successful start prints one readiness line with the actual port.
 
+<!-- guide: output -->
 ```json
 {"ok":true,"ready":true,"port":49152,"rooms":"private"}
 ```
@@ -47,6 +50,7 @@ An expired invite, a missed reconnect deadline or an explicit end closes that wh
 
 A generated client can keep its existing `connect(draw, closed)` import from `simwren/client`. The private host serves a different implementation at the same URL. It supplies the invitation dialog, protects the game controls while the dialog is open, forwards snapshots and calls `closed` on terminal loss of an admitted seat. The dialog uses a shadow tree. Set `--simwren-room-inset` in the page CSS to position the room button away from game controls. For example, `:root { --simwren-room-inset: 6px auto auto 6px; }` moves it to the top left.
 
+<!-- guide: host -->
 ```ts
 import { createRoomHost, roomClientFiles } from "simwren/server";
 import { game } from "./game.ts";
@@ -91,6 +95,7 @@ Use `openWorld(directory, worldId, rules)` from `simwren/server` for a world tha
 
 Try the [headless garden](https://github.com/danjdewhurst/simwren/blob/main/examples/shared-world/run.ts) from a checkout. Each test name represents one trusted session and one harvest. The second invocation reads without a harvest. The third gives Ana a second fruit on the same `plot/ana` and leaves Bo's plot intact.
 
+<!-- guide: checkout -->
 ```sh
 node examples/shared-world/run.ts .simwren/garden ana bo
 node examples/shared-world/run.ts .simwren/garden
@@ -118,6 +123,7 @@ The world folder holds format 1 JSON files with 64-digit stems. The all-zero jou
 
 A game can keep each player's progress across rooms, browser sessions and host restarts. Supply `saves` in the room options. The host reads and writes saves outside the simulation. The rules stay pure.
 
+<!-- guide: fragment -->
 ```ts
 import { createLocalSaveStore, createRoomHost } from "simwren/server";
 
@@ -159,6 +165,7 @@ A profile can hold one seat on a host at a time. While that seat has a live conn
 
 Each save is UTF-8 JSON of at most 1 MiB. New profiles use v1. The host preserves the loaded version on each write. Only an explicit upgrade changes v1 to v2.
 
+<!-- guide: output -->
 ```json
 {"format":"simwren-save","version":1,"gameId":"my-game","profile":"<64 hex characters>","progress":{"wins":3}}
 ```
@@ -189,6 +196,7 @@ A standalone project can return `createRoomHost(game, files, { ...options, saves
 
 Import `connectRoom<View, Input>` from `simwren/rooms` for a custom lobby. Bundle the module or map it to the sibling `rooms.js` file. Supply an admission request and three callbacks. The browser opens one same-origin WebSocket per call. The caller owns retries.
 
+<!-- guide: fragment -->
 ```ts
 import { connectRoom } from "simwren/rooms";
 import type { View, Move } from "./game.ts";
@@ -213,6 +221,7 @@ Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest
 
 Use text JSON on `/play` without a query. The host allows five seconds for admission and limits incoming messages to 2048 bytes. The first message has one of these exact shapes.
 
+<!-- guide: fragment -->
 ```ts
 type Admission =
   | { type: "create"; profile?: string }

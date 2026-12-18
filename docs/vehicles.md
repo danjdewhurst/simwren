@@ -2,6 +2,7 @@
 
 Use `simwren/vehicles` in a headless host. Each controller steps one vehicle at 60 Hz. The module adds no runtime dependencies and requires no renderer.
 
+<!-- guide: sdk -->
 ```ts
 import { createVehicle } from "simwren/vehicles";
 

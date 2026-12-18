@@ -6,6 +6,7 @@ Run `node examples/spectators/demo.ts` in the repository after `npm ci`. Two Web
 
 Use a dedicated HTTP server for `/watch`. The existing single-room server owns `/play`. A spectator never joins its roster or sends commands to the match. Supply the returned function as the room's capture hook.
 
+<!-- guide: fragment -->
 ```ts
 import { attachSpectators } from "simwren/spectators";
 import { attachRoom } from "simwren/server";
