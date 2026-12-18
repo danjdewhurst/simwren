@@ -54,7 +54,7 @@ export function editPanels(dialog: HTMLDialogElement, level: Level, save: (next:
   function size(small: boolean) {
     desktop.ariaPressed = String(!small);
     phone.ariaPressed = String(small);
-    screen.style.width = small ? "min(360px,100%)" : "100%";
+    screen.style.width = small ? "min(360px,100%)" : "480px";
   }
   size(false);
   preview.append(
@@ -96,6 +96,7 @@ export function editPanels(dialog: HTMLDialogElement, level: Level, save: (next:
     list.onchange = () => {
       index = list.selectedIndex;
       edit();
+      fields.querySelector("select")?.focus();
     };
     const add = button("Add panel", () => {
       index = panels.push({ layout: "Menu", text: "New menu", page: "start", when: "", buttons: [] }) - 1;

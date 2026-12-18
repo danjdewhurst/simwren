@@ -11,7 +11,7 @@ import {
   startPage,
 } from "./panels.ts";
 
-type Session = { world: State; seats: Personal[] };
+type Session = { world: State; match: number; round: number; seats: Personal[] };
 export type PlayerCommand = Command | Choice;
 export function playerGame(
   project: Project,
@@ -26,12 +26,19 @@ export function playerGame(
   function scene(world: State) {
     return world.checkpoint?.level ?? start;
   }
-  function fresh(world: State) {
-    return { world, seats: Array.from({ length: game.slots }, startPage) };
+  function fresh(world: State, match = 0, round = 0) {
+    return { world, match, round, seats: Array.from({ length: game.slots }, startPage) };
   }
-  function action({ world, seats }: Session, slot: number, input: Choice) {
+  function action({ world, seats, match, round }: Session, slot: number, input: Choice) {
     const personal = seats[slot];
-    if (!personal || scene(world) !== input.scene) return;
+    if (
+      world.won ||
+      world.custom?.lost ||
+      input.visit !== match + "." + round ||
+      !personal ||
+      scene(world) !== input.scene
+    )
+      return;
     const panel = panels.get(input.scene)?.[input.panel];
     if (panel && visible(panel, variables(world, personal))) return panel.buttons[input.button];
   }
@@ -39,12 +46,14 @@ export function playerGame(
     slots: game.slots,
     tickMs: game.tickMs,
     initial: () => fresh(game.initial()),
-    resetSeat({ world, seats }, slot) {
-      return { world, seats: seats.map((p, i) => (i === slot ? startPage() : { ...p })) };
+    resetSeat({ world, seats, match, round }, slot) {
+      return { world, match, round, seats: seats.map((p, i) => (i === slot ? startPage() : { ...p })) };
     },
-    view({ world, seats }, slot) {
+    view({ world, seats, match, round }, slot) {
       const personal = seats[slot];
-      return personal && panels.get(scene(world)) ? { ...world, personal: { ...personal } } : world;
+      return personal && panels.get(scene(world))
+        ? { ...world, visit: match + "." + round, personal: { ...personal } }
+        : world;
     },
     accepts(value): value is PlayerCommand {
       if (game.accepts(value)) return true;
@@ -52,7 +61,9 @@ export function playerGame(
         !value ||
         typeof value !== "object" ||
         Array.isArray(value) ||
-        Object.keys(value).length !== 3 ||
+        Object.keys(value).length !== 4 ||
+        !("visit" in value) ||
+        typeof value.visit !== "string" ||
         !("scene" in value) ||
         typeof value.scene !== "string" ||
         !("panel" in value) ||
@@ -74,7 +85,7 @@ export function playerGame(
         inputs.map(i => (game.accepts(i) ? i : null)),
       );
       if (scene(world) !== scene(state.world) || inputs.some(i => typeof i === "string" && game.accepts(i)))
-        return fresh(world);
+        return fresh(world, state.match, state.round + 1);
       const seats = state.seats.map((p, slot) => {
         const input = inputs[slot];
         const button =
@@ -83,7 +94,15 @@ export function playerGame(
             : undefined;
         return button ? choose(p, button) : { ...p };
       });
-      return { world, seats };
+      return { ...state, world, seats };
     },
   };
+}
+
+// Assign a new match number outside the deterministic rules on each host reset.
+// A socket cannot outlive its host, so this counter only needs host-local scope.
+export function hostedPlayerGame(project: Project) {
+  const game = playerGame(project);
+  let match = 0;
+  return { ...game, initial: () => ({ ...game.initial(), match: ++match }) };
 }

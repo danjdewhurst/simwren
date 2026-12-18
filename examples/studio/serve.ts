@@ -4,7 +4,7 @@ import { createHost } from "../../src/server/host.ts";
 import { requireLocalHost, retainMatch } from "../../src/server.ts";
 import { runHost } from "../host.ts";
 import { addons, threeFiles } from "./assets.ts";
-import { playerGame } from "./player-game.ts";
+import { hostedPlayerGame } from "./player-game.ts";
 import { readExport } from "./read.ts";
 import { runtime } from "./runtime.ts";
 import { sample } from "./sample.ts";
@@ -63,7 +63,7 @@ export function createStudioHost(input: unknown = sample) {
       "text/javascript",
       fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
     ];
-  const game = playerGame(project);
+  const game = hostedPlayerGame(project);
   const host = createHost(game, files);
   if (game.initial().world.checkpoint) retainMatch(host.server);
   requireLocalHost(host.server);

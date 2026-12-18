@@ -3,8 +3,8 @@ import type { State } from "./game.ts";
 
 export type Panels = NonNullable<Level["panels"]>;
 export type Personal = { page: string; item: string };
-export type PlayerState = State & { personal?: Personal };
-export type Choice = { scene: string; panel: number; button: number };
+export type PlayerState = State & { personal?: Personal; visit?: string };
+export type Choice = { scene: string; visit: string; panel: number; button: number };
 export function startPage(): Personal {
   return { page: "start", item: "" };
 }

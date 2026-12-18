@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { archive } from "../examples/studio/archive.ts";
-import { playerGame } from "../examples/studio/player-game.ts";
+import { hostedPlayerGame, playerGame } from "../examples/studio/player-game.ts";
 import { type PlayerState, variables, visible } from "../examples/studio/panels.ts";
 import { runtime } from "../examples/studio/runtime.ts";
 import { starter } from "../examples/studio/sample.ts";
@@ -21,19 +21,22 @@ const level = project.levels[0];
 assert(level);
 level.exits = [{ x: 6, z: 4, condition: "touch", destination: "end", spawn: 0 }];
 project.levels.push({ ...level, id: "end", exits: [] });
-const talk = { scene: project.start, panel: 2, button: 0 };
+const talk = { visit: "0.0", scene: project.start, panel: 2, button: 0 };
 const gift = { ...talk, panel: 3 };
 test("panel references, visibility and commands use validated level data", () => {
   const menu = starter[2];
   assert(menu);
-  for (const patch of [
-    { when: "rule.unknown" },
-    { text: "{seats}" },
-    { layout: "HTML" },
-    { buttons: [{ label: "go", page: "missing", item: "" }] },
-    { buttons: [{ label: "go", page: "start", item: "", slot: 1 }] },
-  ])
-    assert.throws(() => parseProject({ ...puzzle, panels: [{ ...menu, ...patch }] }));
+  const dialogue = starter[3];
+  assert(dialogue);
+  assert.doesNotThrow(() => parseProject({ ...puzzle, panels: [menu, dialogue] }));
+  for (const [patch, error] of [
+    [{ when: "rule.unknown" }, /Unknown interface variable/],
+    [{ text: "{seats}" }, /Unknown interface variable/],
+    [{ layout: "HTML" }, /Unknown player layout/],
+    [{ buttons: [{ label: "go", page: "missing", item: "" }] }, /Unknown destination page/],
+    [{ buttons: [{ label: "go", page: "start", item: "", slot: 1 }] }, /Expected rules fields/],
+  ] as const)
+    assert.throws(() => parseProject({ ...puzzle, panels: [{ ...menu, ...patch }, dialogue] }), error);
   const gated = { ...menu, text: "Count {rule.count}", when: "rule.count" };
   const game = playerGame(
     parseProject({ ...puzzle, panels: [...starter.slice(0, 2), gated, ...starter.slice(3)] }),
@@ -47,6 +50,45 @@ test("panel references, visibility and commands use validated level data", () =>
   assert.equal(next.seats[0]?.page, "gifts");
   assert.equal(initial.seats[0]?.page, "start");
   assert.deepEqual(game.step(initial, [talk, null]), next);
+});
+
+test("a choice expires on a reset, a level exit or an outcome", () => {
+  const game = playerGame(project);
+  const initial = game.initial();
+  const menu = game.step(initial, [talk, talk]);
+  const loaded = game.step(menu, [gift, { ...gift, button: 1 }]);
+  assert.deepEqual(
+    loaded.seats.map(s => s.item),
+    ["Brass lantern", "Trail map"],
+  );
+  for (const reset of ["retry", "restart"] as const) {
+    const next = game.step(loaded, [talk, reset]);
+    assert.deepEqual(next.seats, initial.seats);
+    assert.equal(game.legal?.(next, 0, talk), false);
+    assert.equal(game.legal?.(next, 0, { ...talk, visit: "0.1" }), true);
+  }
+  for (const won of [true, false]) {
+    const ended = structuredClone(menu);
+    ended.world.won = won;
+    assert(ended.world.custom);
+    ended.world.custom.lost = !won;
+    assert.equal(game.legal?.(ended, 0, gift), false);
+    assert.deepEqual(game.step(ended, [gift, null]).seats, ended.seats);
+  }
+  const player = loaded.world.players[0];
+  assert(player);
+  Object.assign(player, { x: 6, z: 4 });
+  loaded.world.joined[0] = true;
+  const arrived = game.step(loaded, [null, talk]);
+  assert.equal(arrived.world.checkpoint?.level, "end");
+  assert.deepEqual(arrived.seats, initial.seats);
+  const host = hostedPlayerGame(parseProject({ ...puzzle, panels: starter }));
+  const old = host.initial();
+  const visit = host.view(old, 0).visit;
+  assert(visit);
+  const command = { ...talk, scene: "level-1", visit };
+  assert.equal(host.legal?.(old, 0, command), true);
+  assert.equal(host.legal?.(host.initial(), 0, command), false);
 });
 
 async function isolate(url: string) {
@@ -73,7 +115,12 @@ async function isolate(url: string) {
     const a = connect();
     assert.equal((await a.read()).slot, 0);
     const b = connect();
-    assert.equal((await b.read()).slot, 1);
+    const frame = await b.read();
+    assert.equal(frame.slot, 1);
+    const visit = frame.state.visit;
+    assert(visit);
+    const talk = { visit, scene: project.start, panel: 2, button: 0 };
+    const gift = { ...talk, panel: 3 };
     for (const invalid of [
       gift,
       { ...talk, slot: 1 },

@@ -13,7 +13,7 @@ style.textContent = `
 .playerUI article[data-kind=Inventory]{background:#fff1c7}
 .playerUI h4{margin:0 0 5px;font:700 .8rem system-ui;letter-spacing:.08em;text-transform:uppercase}
 .playerUI .choices{display:flex;gap:8px;flex-wrap:wrap}
-.playerUI button{flex:1;cursor:pointer;font:600 1rem system-ui;color:white;background:#086b53;border-radius:9px;border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:44px;width:auto;height:auto;padding:8px;margin-top:10px;touch-action:manipulation}
+.playerUI button{flex:1 1 9rem;cursor:pointer;font:600 1rem system-ui;color:white;background:#086b53;border-radius:9px;border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:44px;width:auto;height:auto;padding:8px;margin-top:10px;touch-action:manipulation}
 .playerUI button:hover:not(:disabled){background:#064937}
 .playerUI button:focus-visible{outline:3px solid #ef9136;outline-offset:2px}
 .playerUI [data-kind=Menu] button{flex-basis:100%}
@@ -28,6 +28,7 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
   root.classList.add("playerUI");
   root.setAttribute("aria-live", "polite");
   let last = "";
+  let texts: Text[] = [];
   const drawer = document.createElement("details");
   drawer.open = true;
   const toggle = document.createElement("summary");
@@ -37,7 +38,7 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
   return (
     scene: string,
     panels: Panels | undefined,
-    state: Pick<PlayerState, "personal" | "custom" | "collected">,
+    state: Pick<PlayerState, "personal" | "custom" | "collected" | "visit"> & { won?: boolean },
   ) => {
     const values = state.personal && variables(state, state.personal);
     const cards = values
@@ -53,9 +54,19 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
             : [],
         )
       : undefined;
-    const signature = JSON.stringify([scene, cards]);
-    if (signature === last && root.hasChildNodes()) return;
+    const visit = state.visit ?? "preview";
+    const ended = !!(state.won || state.custom?.lost);
+    // A text update between pointerdown and pointerup must not replace the click target.
+    const signature = JSON.stringify([scene, visit, ended, cards?.map(c => [c.index, c.layout, c.buttons])]);
+    if (signature === last && root.hasChildNodes()) {
+      cards?.forEach((card, index) => {
+        const text = texts[index];
+        if (text && text.data !== card.text) text.data = card.text;
+      });
+      return;
+    }
     last = signature;
+    texts = [];
     const active = document.activeElement;
     const focus =
       active instanceof HTMLButtonElement && root.contains(active) ? active.dataset.choice : undefined;
@@ -72,10 +83,13 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
         const node = document.createElement("button");
         node.textContent = label;
         node.dataset.choice = card.index + "-" + button;
-        node.onclick = () => send({ scene, panel: card.index, button });
+        node.disabled = ended;
+        node.onclick = () => send({ scene, visit, panel: card.index, button });
         actions.append(node);
       });
-      article.append(heading, card.text, actions);
+      const text = document.createTextNode(card.text);
+      texts.push(text);
+      article.append(heading, text, actions);
       group.append(article);
     }
     if (root.classList.contains("live") && cards?.length) {

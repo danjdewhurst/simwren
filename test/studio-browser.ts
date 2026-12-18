@@ -214,7 +214,21 @@ try {
     assert((await top(map)) > (await top(lantern)));
     await dialog.getByText("Desktop", { exact: true }).click();
     assert.equal(await top(map), await top(lantern));
-    await map.click();
+    const list = dialog.getByLabel("Panel", { exact: true });
+    await list.focus();
+    await list.press("ArrowUp");
+    assert(await list.evaluate(el => el === document.activeElement));
+    await list.press("ArrowDown");
+    await editor.setViewportSize({ width: 768, height: 870 });
+    assert.equal(await top(map), await top(lantern));
+    await editor.setViewportSize({ width: 1100, height: 800 });
+    await map.hover();
+    await editor.mouse.down();
+    await dialog.getByLabel("Text", { exact: true }).evaluate(el => {
+      (el as HTMLInputElement).value = "Choose a reward · {gems}!";
+      el.dispatchEvent(new Event("input"));
+    });
+    await editor.mouse.up();
     await dialog.getByText("Trail map", { exact: false }).first().waitFor();
     await dialog.getByText("Apply", { exact: true }).click();
     await editor.click("#test");
