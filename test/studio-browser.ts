@@ -157,30 +157,38 @@ try {
   assert.equal((await exportLevel(page)).level.heights[8]?.[20], 0.25);
   await page.locator("#undo").click();
   // An edit followed by Undo returns to the same level object but must retain Redo.
-  let resume!: () => void;
-  const delayed = new Promise<void>(resolve => {
-    resume = resolve;
+  async function duringRestore(edit: () => Promise<void>) {
+    let resume!: () => void;
+    const delayed = new Promise<void>(resolve => {
+      resume = resolve;
+    });
+    await page.route(
+      "**/project.json",
+      async route => {
+        await delayed;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    const request = page.waitForRequest("**/project.json");
+    await page.locator("#reset").click();
+    await request;
+    await edit();
+    const response = page.waitForResponse("**/project.json");
+    resume();
+    await (await response).finished();
+    await page.evaluate(
+      () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+  }
+  await duringRestore(async () => {
+    await page.locator("#new").click();
+    await page.locator("#undo").click();
   });
-  await page.route(
-    "**/project.json",
-    async route => {
-      await delayed;
-      await route.continue();
-    },
-    { times: 1 },
-  );
-  const request = page.waitForRequest("**/project.json");
-  await page.locator("#reset").click();
-  await request;
-  await page.locator("#new").click();
-  await page.locator("#undo").click();
-  const response = page.waitForResponse("**/project.json");
-  resume();
-  await (await response).finished();
-  await page.evaluate(
-    () => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
-  );
   assert(await page.locator("#redo").isEnabled());
+  await duringRestore(() => page.locator("#name").fill("Pending name"));
+  assert.equal(await page.locator("#name").inputValue(), "Pending name");
+  await page.locator("#name").blur();
   await page.locator("#new").click();
   await page.locator('[data-tool="asset:crate"]').click();
   await click(0, 7);
