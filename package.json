@@ -67,7 +67,9 @@
     "regression": "node examples/regression/run.ts",
     "balance": "node examples/balance/run.ts",
     "start:terrain": "npm run build && node dist/examples/terrain/serve.js",
-    "test:terrain": "npm run build && node test/terrain-browser.ts"
+    "test:terrain": "npm run build && node test/terrain-browser.ts",
+    "start:trail": "npm run build && node dist/examples/trail/serve.js",
+    "test:trail": "npm run build && node test/trail-browser.ts"
   },
   "dependencies": {
     "@types/node": ">=24",

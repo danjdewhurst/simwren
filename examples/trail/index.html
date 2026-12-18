@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Terrain Trail · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#edf2ee;color:#193c34;font:15px/1.5 system-ui}
+header{display:flex;justify-content:space-between;align-items:center;background:white;padding:20px 3vw;border-bottom:1px solid #cddbd5}
+strong{font-size:18px}
+main{max-width:1280px;margin:auto;padding:2vw 3vw 70px;display:grid;grid-template-columns:245px 1fr;gap:2vw}
+section{padding:16px;background:white;border:1px solid #d6e1da;border-radius:12px;margin:15px 0}
+h1,h2,p{margin:0}
+h1{font-size:26px;letter-spacing:-1px}
+h2{font-size:12px;letter-spacing:1.6px;text-transform:uppercase;color:#47665b;margin-bottom:8px}
+button{font:bold 17px system-ui;color:white;border-radius:9px;border:none;background:#07624e;padding:10px 14px;cursor:pointer;touch-action:manipulation}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:12px 0}
+button:first-child{grid-column:2}
+button:nth-child(2){grid-column:1}
+article{min-width:0;text-align:center}
+canvas{width:100%;max-width:calc((100vh - 165px)*1.33);border-radius:10px;box-shadow:0 2px 8px #17372724;image-rendering:pixelated}
+footer{font:14px monospace;margin-top:9px}
+#status{color:#07624e;font-weight:600}
+@media(max-width:760px){main{display:flex;flex-direction:column;padding:12px 12px 70px;gap:0}article{order:-1}section{padding:10px;margin:10px 0}h1{display:none}header{padding:12px}strong{font-size:15px}}
+</style>
+<header><strong>Simwren Studio &nbsp; / &nbsp; Terrain Trail</strong><span id="seat"></span></header>
+<main><aside><h1>Trail guide</h1>
+<section><h2>Movement</h2><p>Use the arrow keys or take one step at a time.</p>
+<nav><button aria-label="North">↑</button><button aria-label="West">←</button><button aria-label="South">↓</button><button aria-label="East">→</button></nav>
+<p id="status" role="status"></p></section>
+<section><h2>Tile memory</h2><p id="stats"></p><button hidden id="retry">Retry tiles</button></section>
+<section><h2>Map key</h2><p>North is up. Grid lines mark 16 m. Dark areas lack tiles. Water, pines and steps over 1 m block the trail.</p></section></aside>
+<article><canvas width="384" height="288" aria-label="Local terrain"></canvas><footer></footer></article></main>
+<script type="module" src="/examples/trail/client.js"></script>
