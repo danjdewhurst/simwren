@@ -14,7 +14,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { type FileHandle, open } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
+import fs, { type FileHandle, open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -310,6 +311,111 @@ test("a lock that cannot be read stays, and only one of two stores takes over an
     assert.deepEqual(readdirSync(path), [".lock"]);
     await Promise.all(stores.map(store => store.close()));
     assert(!existsSync(join(path, ".lock")));
+  }
+});
+
+test("a late contender cannot move a live lock out of another store's way", bounded, async t => {
+  const path = directory(t);
+  const lock = join(path, ".lock");
+  const id = profileId(createProfileKey());
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await once(ended, "exit");
+  mkdirSync(path, { mode: 0o700 });
+  writeFileSync(lock, `${ended.pid}\n`, { mode: 0o600 });
+  const late = createLocalSaveStore(path);
+  const winner = createLocalSaveStore(path);
+  const third = createLocalSaveStore(path);
+  const originalOpen = fs.open;
+  const originalRename = fs.rename;
+  const originalLstat = fs.lstat;
+  let winnerReady = false;
+  let pinned = false;
+  let inspected: FileHandle | undefined;
+  let admitted = false;
+  try {
+    // Let another store finish takeover after the first reader has the dead PID.
+    t.mock.method(fs, "open", async (...args: Parameters<typeof open>) => {
+      const handle = await originalOpen(...args);
+      if (args[0] === lock && !inspected) {
+        inspected = handle;
+        const read = handle.read.bind(handle);
+        t.mock.method(
+          handle,
+          "read",
+          async (buffer: Buffer, offset: number, length: number, position: number) => {
+            const result = await read(buffer, offset, length, position);
+            await winner.read("tally", id);
+            winnerReady = true;
+            return result;
+          },
+        );
+      }
+      return handle;
+    });
+    // A closed descriptor would let the filesystem recycle the old inode.
+    t.mock.method(fs, "lstat", async (...args: Parameters<typeof originalLstat>) => {
+      if (args[0] === lock && winnerReady && inspected) pinned = inspected.fd >= 0;
+      return originalLstat(...args);
+    });
+    // Probe the exact gap if the late reader moves the winner's lock aside.
+    t.mock.method(fs, "rename", async (...args: Parameters<typeof originalRename>) => {
+      await originalRename(...args);
+      if (args[0] === lock) {
+        await third.read("tally", id);
+        admitted = true;
+      }
+    });
+    syncBuiltinESMExports();
+    await assert.rejects(late.read("tally", id), /Another host process/);
+    assert.equal(admitted, false);
+    assert(pinned);
+    await late.close();
+    await assert.rejects(third.read("tally", id), /Another host process/);
+    await winner.close();
+    await third.read("tally", id);
+  } finally {
+    t.mock.restoreAll();
+    syncBuiltinESMExports();
+    await Promise.all([late.close(), winner.close(), third.close()]);
+  }
+});
+
+test("only one store recovers after a crash during lock takeover", bounded, async t => {
+  const id = profileId(createProfileKey());
+  const ended = spawn(process.execPath, ["-e", ""]);
+  await once(ended, "exit");
+  const path = directory(t);
+  mkdirSync(path, { mode: 0o700 });
+  const lock = join(path, ".lock");
+  const guard = join(path, ".lock.1");
+  writeFileSync(lock, `${ended.pid}\n`, { mode: 0o600 });
+  const probe = createLocalSaveStore(path);
+  for (const owner of [`${process.pid}\n`, "", "invalid", `${ended.pid}x`]) {
+    writeFileSync(guard, owner, { mode: 0o600 });
+    await assert.rejects(probe.read("tally", id), /Another host process/);
+    assert.equal(readFileSync(guard, "utf8"), owner);
+    assert.equal(readFileSync(lock, "utf8"), `${ended.pid}\n`);
+  }
+  await probe.close();
+
+  for (let round = 0; round < 10; round++) {
+    // Simulate successive crashes with both the lock and its guards abandoned.
+    for (const file of [lock, guard, join(path, ".lock.2")]) {
+      writeFileSync(file, `${ended.pid}\n`, { mode: 0o600 });
+    }
+    const stores = Array.from({ length: 8 }, () => createLocalSaveStore(path));
+    try {
+      const results = await Promise.allSettled(stores.map(store => store.read("tally", id)));
+      assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+      for (const result of results) {
+        if (result.status === "rejected") assert.match(result.reason.message, /Another host process/);
+      }
+      assert.deepEqual(readdirSync(path), [".lock"]);
+      assert.equal(readFileSync(lock, "utf8"), `${process.pid}\n`);
+    } finally {
+      await Promise.all(stores.map(store => store.close()));
+    }
+    assert.deepEqual(readdirSync(path), []);
   }
 });
 

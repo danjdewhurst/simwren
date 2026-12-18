@@ -50,6 +50,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md), a two-player 3D physics sandbox with checkout CLI playtests and replay ([#90](https://github.com/danjdewhurst/simwren/issues/90)).
 - [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md), a cooperative dungeon example with two browser clients, bots and replay tests ([#86](https://github.com/danjdewhurst/simwren/issues/86)).
 
+### Fixed
+
+- Only one [local save store](docs/rooms.md) can take over a lock after a host exits, even if several stores start at once ([#181](https://github.com/danjdewhurst/simwren/issues/181)).
+
 ## [0.1.0] - 2026-12-16
 
 The first public release. Install it with `npm install simwren` or start a game with `npx simwren create my-game`. Node.js 24 and 26 are supported.
