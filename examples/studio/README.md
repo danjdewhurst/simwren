@@ -236,7 +236,7 @@ The optional level field `npc` holds a start, behaviour and up to 16 waypoints. 
 - **Idle** stays at the start. **Patrol** loops through the stops and back home. An empty patrol waits.
 - **Chase** targets the nearest joined player's rounded cell within the grid. The lower slot wins ties. Without a target or route the NPC waits.
 - Each 50 ms tick, the host checks the current target after physics and door updates. It searches at most 285 grid cells plus the current position and moves at most 0.25 m. It retries blocked routes each tick. Clients draw the snapshot. Retry resets the NPC.
-- Routes follow four directions and use the player footprint and terrain slope limit. Props and lifts block travel. The search uses conservative rectangular bounds for balls and rotated bodies. The NPC can hold an open door until it clears the doorway. It cannot push objects, collect gems, trigger plates or use exits.
+- Routes follow four directions and use the player footprint and terrain slope limit. Props and lifts block travel. The search uses conservative rectangular bounds for balls and rotated bodies. Pushes, slides and swinging gates respect the NPC footprint. The NPC can hold an open door until it clears the doorway. It cannot push objects, collect gems, trigger plates or use exits.
 
 ## Check routes
 

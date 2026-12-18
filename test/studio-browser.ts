@@ -272,6 +272,7 @@ try {
     await canvas.click({ position: { x: bounds.width / 2 + 60, y: bounds.height / 2 } });
     assert.equal((await exportLevel(editor)).level.npc?.waypoints.length, 1);
     await editor.locator('[data-tool="stop:0"]').click();
+    assert.equal(await editor.locator('[data-tool="stop:0"]').getAttribute("aria-pressed"), "true");
     await canvas.click();
     const moved = (await exportLevel(editor)).level.npc;
     assert(moved);

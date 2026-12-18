@@ -170,6 +170,21 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const dimensions = shape === "ball" ? { width: diameter, depth: diameter, round: diameter / 2 } : box;
       return { ...dimensions, x: body.x, z: body.z, yaw: body.yaw };
     }
+    // Match the conservative axis-aligned clearance used by the route search.
+    function hitsNpc(body: Footprint) {
+      if (!next.npc) return false;
+      const c = Math.abs(Math.cos(body.yaw ?? 0)),
+        s = Math.abs(Math.sin(body.yaw ?? 0));
+      return intersects(
+        {
+          x: body.x,
+          z: body.z,
+          width: c * body.width + s * body.depth,
+          depth: s * body.width + c * body.depth,
+        },
+        feet(next.npc),
+      );
+    }
     function walk(player: Point, slot: number, dx: number, dz: number) {
       const target = travel(terrain, player, dx, dz, obstacles);
       if (target.x === player.x && target.z === player.z) return player;
@@ -205,6 +220,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         depth: depth + Math.abs(dz),
       };
       if (
+        hitsNpc(sweep) ||
         terrain.placements.some(box => intersects(sweep, box)) ||
         obstacles.some(box => intersects(sweep, box)) ||
         dynamics.some(d => solid(d) && d !== hit && intersects(sweep, footprint(d))) ||
@@ -264,6 +280,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           z < d ||
           z > 16 - d ||
           heightAt(world, x, z) > body.y + 0.32 ||
+          hitsNpc(pose) ||
           terrain.placements.some(p => intersects(pose, p)) ||
           obstacles.some(p => intersects(pose, p)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(pose, feet(p))) ||
@@ -301,6 +318,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         if (centre < edge || centre > (axis === "x" ? 20 : 16) - edge) return true;
         const sweep = { ...from, [axis]: from[axis] + delta / 2, [extent]: from[extent] + Math.abs(delta) };
         if (
+          hitsNpc(sweep) ||
           terrain.placements.some(box => intersects(sweep, box)) ||
           obstacles.some(box => intersects(sweep, box)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(sweep, feet(p))) ||

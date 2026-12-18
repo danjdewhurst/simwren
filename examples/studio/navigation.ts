@@ -1,5 +1,5 @@
 import type { Cell, Level, Placement } from "../../src/level3d.ts";
-import { heightAt, radius, travel, type World } from "../../src/world3d.ts";
+import { heightAt, overlaps, radius, travel, type World } from "../../src/world3d.ts";
 import type { State } from "./game.ts";
 
 type NPC = NonNullable<Level["npc"]>;
@@ -59,6 +59,17 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
       );
     }
     return function route(from: Cell, to: Cell): Cell[] {
+      // An editor waypoint can be invalid even when the next step is clear.
+      for (const { x, z } of [from, to]) {
+        if (!Number.isInteger(x) || !Number.isInteger(z)) continue;
+        const y = heightAt(world, x, z);
+        if (
+          Math.hypot(heightAt(world, x + 1, z) - y, heightAt(world, x, z + 1) - y) > world.maxSlope ||
+          ground.placements.some(box => overlaps(x, z, box)) ||
+          !clear({ x, z }, { x, z })
+        )
+          return [];
+      }
       // At most 285 integer cells plus the current point between two neighbours.
       const queue = [from],
         parent = new Map<number, Cell>();
