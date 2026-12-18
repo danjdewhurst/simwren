@@ -35,6 +35,8 @@ export function hostedYard(): Game<Yard, Request> {
         typeof value === "object" &&
         !Array.isArray(value) &&
         Object.keys(value).length === 2 &&
+        Object.prototype.propertyIsEnumerable.call(value, "match") &&
+        Object.prototype.propertyIsEnumerable.call(value, "edit") &&
         "match" in value &&
         Number.isSafeInteger(value.match) &&
         "edit" in value &&

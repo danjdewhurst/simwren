@@ -97,6 +97,8 @@ test("a roster reset invalidates a delayed build", () => {
   const host = hostedYard();
   const old = host.initial();
   const request = { match: old.match, edit: post };
+  assert(!host.accepts(Object.assign(Object.create({ match: old.match }), { edit: post, extra: true })));
+  assert(!host.accepts(Object.assign(Object.create({ edit: post }), { match: old.match, extra: true })));
   assert(acceptsCommand(host, old, 0, request));
   const fresh = host.initial();
   assert(!acceptsCommand(host, fresh, 0, request));
