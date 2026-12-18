@@ -176,7 +176,7 @@ function library(input: unknown) {
   return { models, counts, assets, encoded };
 }
 
-function geometry(input: unknown, { models, counts }: ReturnType<typeof library>, heights: number[][]) {
+function geometry(input: unknown, { models, counts }: ReturnType<typeof library>, heights?: number[][]) {
   const placements: World["placements"][number][] = [];
   let placedTriangles = 0,
     placedVertices = 0;
@@ -201,7 +201,7 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
     const width = sphere ? diameter : (rotated ? model.depth : model.width) * scale;
     const depth = sphere ? diameter : (rotated ? model.width : model.depth) * scale;
     const height = sphere ? diameter : model.height * scale;
-    if (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16)
+    if (heights && (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16))
       throw new RangeError(`Collider outside terrain at ${path}`);
     if (
       placements.some(
@@ -209,7 +209,7 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
       )
     )
       throw new RangeError(`Overlapping colliders at ${path}`);
-    placements.push({ x, z, width, depth, kind: model.id, top: (heights[z]?.[x] ?? 0) + height });
+    placements.push({ x, z, width, depth, kind: model.id, top: (heights?.[z]?.[x] ?? 0) + height });
     return { x, z, asset: model.id, ...settings };
   });
   return { objects, placements };
@@ -261,7 +261,7 @@ export function projectLibrary(input: unknown) {
   return {
     assets: shared.assets,
     template(input: unknown) {
-      return geometry(input, shared, []).objects;
+      return geometry(input, shared).objects;
     },
     parse(data: Record<string, unknown>) {
       return scene(data, shared).fields;

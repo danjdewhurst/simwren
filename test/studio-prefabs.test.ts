@@ -109,3 +109,59 @@ test("invalid placements, remote footprints, recursive references and broken lin
   assert.throws(() => parseProject(broken.project), /mismatch/);
   assert.deepEqual(current, before);
 });
+
+test("an added door inherits the independent switch circuit after reopen", () => {
+  const level = structuredClone(puzzle);
+  const handler = level.rules?.handlers[0];
+  assert(handler);
+  handler.conditions = [{ channel: 3, active: false }];
+  handler.actions.push({ channel: 4, active: true });
+  level.objects.push({ asset: "crate", x: 6, z: 4 });
+  for (const obj of level.objects) if (obj.z === 4) obj.group = "gate";
+  const original = editPrefab(openWorkspace(parseProject(level)), anchor, { action: "save", name });
+  const copy = editPrefab(original, anchor, { action: "duplicate", to: target, independent: true });
+  const reopened = openWorkspace(readProject(JSON.stringify(copy.project)));
+  const changed = editPrefab(
+    reopened,
+    { x: 6, z: 4 },
+    { action: "update", changes: { role: "door", channel: 1 } },
+  );
+  assert.deepEqual(
+    selection(changed, target).members.map(p => p.channel),
+    [5, 6, 5],
+  );
+  const another = editPrefab(changed, { x: 1, z: 12 }, { action: "place", name, independent: true });
+  assert.deepEqual(
+    selection(another, { x: 1, z: 12 }).members.map(p => p.channel),
+    [7, 8, 7],
+  );
+});
+
+test("a moved prefab grows beyond the original anchor but stays on the live terrain", () => {
+  const level = structuredClone(puzzle);
+  const edge = { x: 1, z: 12 };
+  level.objects.push({ asset: "crate", ...edge });
+  const origin = editPrefab(openWorkspace(parseProject(level)), edge, { action: "save", name });
+  const draft = exportStandalone(origin);
+  transform(draft, edge, target, "move");
+  const changed = editPrefab(editLevel(origin, draft), target, { action: "update", changes: { scale: 3 } });
+  assert.equal(selection(changed, target).object?.scale, 3);
+  assert.throws(() => editPrefab(changed, edge, { action: "place", name, independent: false }), /outside/);
+});
+
+test("SDK rejects sparse override keys before serialization", () => {
+  const origin = saved();
+  const link = selection(origin, anchor).link;
+  assert(link);
+  link.overrides[0] = Array(1);
+  assert.throws(() => parseProject(origin.project), /Invalid prefab overrides/);
+});
+
+test("a reset member keeps its template channel through unrelated template edits", () => {
+  const origin = saved();
+  const placed = editPrefab(origin, target, { action: "place", name, independent: true });
+  const reset = editPrefab(placed, target, { action: "reset" });
+  const resized = editPrefab(reset, anchor, { action: "update", changes: { scale: 0.75 } });
+  assert.equal(selection(resized, target).object?.channel, undefined);
+  assert.deepEqual(selection(resized, target).link?.overrides[0], []);
+});

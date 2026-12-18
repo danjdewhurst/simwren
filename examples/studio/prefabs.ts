@@ -30,20 +30,29 @@ function circuit(p: Placement) {
     ? (p.channel ?? 1)
     : undefined;
 }
-function isolate(scene: Scene, objects: Placement[], link: Link) {
+function usedChannels(scene: Scene) {
   const used = new Set(scene.objects.map(circuit));
   for (const handler of scene.rules?.handlers ?? [])
     for (const item of [...handler.conditions, ...handler.actions])
       if ("channel" in item) used.add(item.channel);
+  return used;
+}
+function freeChannel(used: Set<number | undefined>) {
+  const channel = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !used.has(n));
+  if (!channel) throw new Error("No free channel. Choose shared channels or free a channel.");
+  used.add(channel);
+  return channel;
+}
+function isolate(scene: Scene, objects: Placement[], link: Link) {
+  link.independent = true;
+  const used = usedChannels(scene);
   const mapping = new Map<number, number>();
   objects.forEach((obj, i) => {
     const source = circuit(obj);
     if (!source) return;
     let channel = mapping.get(source);
     if (!channel) {
-      channel = [1, 2, 3, 4, 5, 6, 7, 8].find(n => !used.has(n));
-      if (!channel) throw new Error("No free channel. Choose shared channels or free a channel.");
-      used.add(channel);
+      channel = freeChannel(used);
       mapping.set(source, channel);
     }
     obj.channel = channel;
@@ -88,9 +97,10 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
     scene.instances.push(instance);
   } else {
     if (!object || !link) throw new Error("Select a prefab instance.");
-    const base = project.prefabs?.find(p => p.name === link.name)?.objects[index];
+    const template = project.prefabs?.find(p => p.name === link.name);
+    const base = template?.objects[index];
     const keys = link.overrides[index];
-    if (!base || !keys) throw new Error("Missing prefab member");
+    if (!template || !base || !keys) throw new Error("Missing prefab member");
     if (edit.action === "detach" || edit.action === "erase") {
       scene.instances = scene.instances?.filter(l => l !== link);
       if (edit.action === "erase") scene.objects = scene.objects.filter(p => p.group !== link.group);
@@ -98,6 +108,7 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
       for (const key of keys) Object.assign(object, { [key]: base[key] });
       keys.length = 0;
     } else if ("changes" in edit) {
+      const previousCircuit = circuit(base);
       for (const key of Object.keys(edit.changes) as Field[]) {
         const change = { [key]: edit.changes[key] };
         if (edit.action === "override") {
@@ -111,6 +122,35 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
               const member = level.objects.filter(o => o.group === instance.group)[index];
               if (member) Object.assign(member, change);
             }
+        }
+      }
+      // A template edit can introduce a circuit after the instance was placed.
+      const source = circuit(base);
+      if (edit.action === "update" && source && !previousCircuit) {
+        for (const level of project.levels) {
+          for (const instance of level.instances ?? []) {
+            const overrides = instance.overrides[index];
+            if (
+              !instance.independent ||
+              instance.name !== link.name ||
+              !overrides ||
+              overrides.includes("channel")
+            )
+              continue;
+            const groupMembers = level.objects.filter(o => o.group === instance.group);
+            const member = groupMembers[index];
+            if (!member || !circuit(member)) continue;
+            const channels = new Set<number>();
+            template.objects.forEach((obj, i) => {
+              const local = groupMembers[i];
+              if (i !== index && circuit(obj) === source && local && circuit(local))
+                channels.add(local.channel ?? 1);
+            });
+            if (channels.size > 1)
+              throw new Error("Ambiguous prefab circuit. Set an explicit channel first.");
+            member.channel = channels.values().next().value ?? freeChannel(usedChannels(level));
+            overrides.push("channel");
+          }
         }
       }
     }

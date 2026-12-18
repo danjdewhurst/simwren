@@ -15,7 +15,7 @@ const editable = [
 ] as const;
 type Field = (typeof editable)[number];
 type Prefab = { name: string; objects: Placement[] };
-type Instance = { name: string; group: string; overrides: Field[][] };
+type Instance = { name: string; group: string; independent?: true; overrides: Field[][] };
 
 export type Project = {
   prefabs?: Prefab[];
@@ -53,7 +53,9 @@ function only(data: Record<string, unknown>, keys: readonly string[]) {
 function instances(input: unknown, objects: Placement[], prefabs: Prefab[]): Instance[] {
   const used = new Set<string>();
   return entries(input, "instances").map(data => {
-    only(data, ["group", "name", "overrides"]);
+    only(data, ["group", "name", "overrides", "independent"]);
+    if (data.independent !== undefined && data.independent !== true)
+      throw new TypeError("Invalid independent flag");
     const { group, name, overrides } = data;
     const template = prefabs.find(p => p.name === name);
     if (!template || typeof group !== "string" || !group || used.has(group))
@@ -79,7 +81,7 @@ function instances(input: unknown, objects: Placement[], prefabs: Prefab[]): Ins
         !Array.isArray(keys) ||
         keys.length > editable.length ||
         new Set(keys).size !== keys.length ||
-        !keys.every(k => editable.includes(k))
+        !Array.from(keys).every(k => editable.includes(k))
       )
         throw new Error("Invalid prefab overrides");
       let x = source.x - base.x,
@@ -95,7 +97,12 @@ function instances(input: unknown, objects: Placement[], prefabs: Prefab[]): Ins
         throw new Error("Prefab mismatch in " + group + ". Detach before changing group membership.");
       return Array.from(keys) as Field[];
     });
-    return { group, name: template.name, overrides: fields };
+    return {
+      group,
+      name: template.name,
+      ...(data.independent ? { independent: true as const } : {}),
+      overrides: fields,
+    };
   });
 }
 
@@ -109,7 +116,7 @@ export function parseProject(input: unknown): Project {
     if (data.version !== 1) throw new TypeError("Expected level version 1");
   } else {
     if (data.projectVersion !== 1) throw new TypeError("Expected project version 1");
-    if (["name", "objects", "heights", "spawns", "gems", "rules"].some(key => key in data))
+    if (["name", "objects", "heights", "spawns", "gems", "rules", "instances"].some(key => key in data))
       throw new TypeError("Put level fields inside levels");
   }
   const raw = legacy ? [data] : data.levels;
@@ -142,7 +149,10 @@ export function parseProject(input: unknown): Project {
   const levels = Array.from(raw, (value, index) => {
     const path = `levels[${index}]`;
     const level = record(value, path);
-    if (!legacy && ["assets", "version", "projectVersion", "levels", "start"].some(key => key in level))
+    if (
+      !legacy &&
+      ["assets", "version", "projectVersion", "levels", "start", "prefabs"].some(key => key in level)
+    )
       throw new TypeError(`Unexpected project or standalone level fields at ${path}`);
     const id = legacy ? "level-1" : level.id;
     if (typeof id !== "string" || !/^[A-Za-z0-9_-]{1,32}$/.test(id))

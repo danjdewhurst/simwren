@@ -346,14 +346,27 @@ try {
   await prefabs.locator("#levels button").first().click();
   await inspectSwitch();
   await prefabs.fill("#scale", "0.5");
+  await prefabs.selectOption("#channel", "3");
   await prefabs.click("#updatePrefab");
   const switchScale = async () =>
     (await exportLevel(prefabs)).level.objects.find(p => p.role === "switch")?.scale;
-  assert.equal(await switchScale(), 0.5);
+  async function checkBoth(channel: number, scale?: number) {
+    for (const i of [1, 0]) {
+      await prefabs.locator("#levels button").nth(i).click();
+      const item = (await exportLevel(prefabs)).level.objects.find(p => p.role === "switch");
+      assert.equal(item?.channel, channel);
+      assert.equal(item?.scale, i === 1 ? 0.75 : scale);
+    }
+  }
+  await checkBoth(3, 0.5);
   await prefabs.click("#undo");
-  assert.equal(await switchScale(), undefined);
+  await checkBoth(1);
+  await inspectSwitch();
+  await prefabs.click("#saveObject");
+  await prefabs.click("#updatePrefab");
+  assert(await prefabs.isEnabled("#redo"));
   await prefabs.click("#redo");
-  assert.equal(await switchScale(), 0.5);
+  await checkBoth(3, 0.5);
   const download = prefabs.waitForEvent("download");
   await prefabs.click("#saveProject");
   const buffer = await readFile(await (await download).path());

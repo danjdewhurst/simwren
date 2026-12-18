@@ -20,7 +20,7 @@ export function prefabPanel(
     for (const key of new Set([...Object.keys(initial), ...Object.keys(current)] as (keyof Placement)[])) {
       if (key !== "group" && initial[key] !== current[key]) Object.assign(changes, { [key]: current[key] });
     }
-    apply({ action, changes });
+    if (Object.keys(changes).length) apply({ action, changes });
   }
   el("savePrefab").onclick = () => apply({ action: "save", name: name.value.trim() });
   el("placePrefab").onclick = place;
