@@ -207,3 +207,42 @@ test("whole damage units resolve lethal hits exactly and projectile concurrency 
   assert.equal(state.fighters[1]?.health, 0);
   assert.equal(acceptsCommand(rules, state, 1, fire(10, -1)), false);
 });
+
+test("melee expands coincident faces equally and fractional rays include the endpoint", () => {
+  const [a, b] = game.initial().fighters;
+  assert(a && b);
+  a.weapon = { ...common, kind: "melee", radius: 0.1, range: 2 };
+  b.center.x = 2;
+  b.half = { x: 1, y: 1, z: 1 };
+  const melee = createCombat({
+    fighters: [a, b],
+    tickMs: 10,
+    cover: [{ center: { x: 1.5, y: 0, z: 0 }, half: { x: 0.5, y: 1, z: 1 }, layer: 1 }],
+  });
+  assert.deepEqual(simulate(melee, [[fire(0, 1), null]]).hits, []);
+  a.center.x = 1;
+  a.weapon = { ...common, kind: "hitscan", range: 0.1 };
+  b.center.x = 1.5;
+  b.half.x = 0.4;
+  const ray = createCombat({ fighters: [a, b], tickMs: 10 });
+  assert.equal(simulate(ray, [[fire(0, 1), null]]).hits.length, 1);
+});
+
+test("projectile expiry uses the same lifetime as the capacity check", () => {
+  const [a, b] = game.initial().fighters;
+  assert(a && b);
+  a.weapon = { ...fast, range: 0.87, speed: 0.29, cooldown: 3 };
+  b.center.x = 1.125;
+  b.half = { x: 0.255, y: 1, z: 1 };
+  for (const layer of [1, 4]) {
+    b.layer = layer;
+    const rules = createCombat({ fighters: [a, b], tickMs: 10 });
+    const result = simulate(rules, [
+      [fire(0, 1), null],
+      [null, null],
+      [null, null],
+    ]);
+    assert.equal(result.hits.length, layer === 1 ? 1 : 0);
+    assert.deepEqual(result.projectiles, []);
+  }
+});
