@@ -5,6 +5,7 @@ import { WebSocket } from "ws";
 import { generate, parseLandscape, sample, paint, tile } from "../examples/terrain/landscape.ts";
 import { route, walker, canStep } from "../examples/terrain/game.ts";
 import { terrainHost } from "../examples/terrain/serve.ts";
+import { createMatch } from "../src/server/match.ts";
 import { simulate } from "../src/game.ts";
 import { heightAt } from "../src/world3d.ts";
 
@@ -84,8 +85,30 @@ test("host and replay follow the edited Studio samples across a seam", { timeout
     do {
       const [raw] = await once(socket, "message");
       state = JSON.parse(raw.toString()).state;
+      if (state.x !== p.x) assert.deepEqual(state, simulate(game, frames.slice(0, -1)));
     } while (state.x !== p.x);
     assert.deepEqual(state, simulate(game, frames));
     assert.equal(state.y, sample(original, p));
   }
+});
+
+test("a metre step works both ways and an illegal target cannot displace a queued move", () => {
+  const map = generate(116);
+  const row = map.heights[48];
+  assert(row);
+  row[64] = 1.24;
+  row[65] = 2.24;
+  assert(canStep(map, center, east));
+  assert(canStep(map, east, center));
+  const game = walker(map);
+  const match = createMatch(game);
+  const far = { x: 70, z: 48 };
+  match.queue(0, east);
+  match.queue(0, far);
+  match.advance();
+  assert.deepEqual(match.snapshot(0, [true]).state, simulate(game, [[east]]));
+  assert.throws(() => simulate(game, [[far]]), /Invalid input/);
+  row[65] = 2.25;
+  assert(!canStep(map, center, east));
+  assert(!canStep(map, east, center));
 });
