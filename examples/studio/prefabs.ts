@@ -79,7 +79,7 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
   if (edit.action === "save") {
     if (!object || link) throw new Error("Select an ordinary object or group first.");
     object.group ??= group;
-    const objects = members.map(({ group: _group, ...rest }) => rest);
+    const objects = members.map(({ group: _group, objectId: _id, ...rest }) => rest);
     project.prefabs ??= [];
     project.prefabs.push({ name: edit.name, objects });
     scene.instances ??= [];
@@ -93,7 +93,12 @@ export function editPrefab(workspace: Workspace, cell: Cell, edit: Edit): Worksp
     const anchor = copy ? object : source[0];
     if (!anchor) throw new Error("Missing prefab anchor");
     const to = edit.action === "place" ? cell : edit.to;
-    const objects = source.map(p => ({ ...p, group, x: p.x + to.x - anchor.x, z: p.z + to.z - anchor.z }));
+    const objects = source.map(({ objectId: _id, ...p }) => ({
+      ...p,
+      group,
+      x: p.x + to.x - anchor.x,
+      z: p.z + to.z - anchor.z,
+    }));
     const instance = {
       name: prefab.name,
       group,
