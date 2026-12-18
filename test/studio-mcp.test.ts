@@ -1,0 +1,216 @@
+import assert from "node:assert/strict";
+import { spawn, spawnSync } from "node:child_process";
+import {
+  realpathSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+  renameSync,
+  linkSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createInterface } from "node:readline";
+import test, { type TestContext } from "node:test";
+import { sample } from "../examples/studio/sample.ts";
+import { parseProject } from "../src/project3d.ts";
+
+const bin = "dist/examples/studio/mcp.js";
+const project = parseProject(sample);
+const original =
+  JSON.stringify(
+    {
+      ...project,
+      metadata: { custom: true },
+      levels: project.levels.map(level => ({
+        ...level,
+        objects: level.objects.map(obj => ({ ...obj, extra: "keep" })),
+      })),
+    },
+    null,
+    2,
+  ) + "\n";
+function fixture(t: TestContext) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "studio-mcp-")));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "project.json");
+  writeFileSync(file, original);
+  return file;
+}
+
+async function client(t: TestContext, file: string, ...flags: string[]) {
+  const child = spawn(process.execPath, [bin, file, ...flags]);
+  t.after(() => {
+    child.kill();
+  });
+  const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  async function request(method: string, params: unknown = {}) {
+    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
+    const response = JSON.parse((await lines.next()).value ?? "");
+    assert.equal(response.id, id);
+    return response;
+  }
+  const init = await request("initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  assert.deepEqual(init.result.capabilities, { tools: {} });
+  child.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n');
+  const list = await request("tools/list");
+  const call = async (name: string, args: unknown = {}) =>
+    (await request("tools/call", { name, arguments: args })).result;
+  return { call, request, names: list.result.tools.map((tool: { name: string }) => tool.name) };
+}
+
+const entity = { scene: "level-1", index: 0 };
+const move = { ...entity, x: 4, z: 3 };
+
+test("Studio MCP previews, commits, verifies and undoes a move", async t => {
+  const file = fixture(t);
+  const { call } = await client(t, file, "--write");
+  const { revision, scenes } = (await call("list_scenes")).structuredContent;
+  assert.equal(scenes[0].name, sample.name);
+  assert.equal((await call("list_assets")).structuredContent.assets[0].id, "pine");
+  assert.equal((await call("validate_project")).structuredContent.valid, true);
+  assert.equal(
+    (await call("playtest", { scene: entity.scene, x: 1, z: 0, ticks: 10 })).structuredContent.ticks,
+    10,
+  );
+  const inspect = async () => (await call("inspect_entity", entity)).structuredContent.entity;
+  const before = await inspect();
+  const { structuredContent: plan } = await call("preview_move", { ...move, revision });
+  assert.deepEqual(plan.before, before);
+  assert.equal(plan.after.x, 4);
+  assert.equal(readFileSync(file, "utf8"), original);
+  const args = { revision, preview: plan.preview };
+  assert.equal((await call("commit", { ...args, preview: "0".repeat(36) })).isError, true);
+  const next = (await call("commit", args)).structuredContent.revision;
+  assert.notEqual(next, revision);
+  assert.deepEqual(await inspect(), plan.after);
+  const expected = JSON.parse(original);
+  expected.levels[0].objects[0].x = 4;
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), expected);
+  assert.equal((await call("commit", args)).isError, true);
+  assert.equal((await call("undo", { revision })).isError, true);
+  assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
+  assert.equal(readFileSync(file, "utf8"), original);
+  assert.equal((await call("commit", args)).isError, true);
+});
+
+test("Studio MCP rejects malformed arguments and defaults to read-only", async t => {
+  const file = fixture(t);
+  const { call, request, names } = await client(t, file);
+  assert.deepEqual(names, ["list_scenes", "list_assets", "inspect_entity", "validate_project", "playtest"]);
+  const { revision } = (await call("list_scenes")).structuredContent;
+  assert.equal((await call("preview_move", { revision, ...move })).isError, true);
+  assert.equal((await call("commit", { revision, preview: "0".repeat(36) })).isError, true);
+  assert.equal((await call("undo", { revision })).isError, true);
+  assert.equal((await request("tools/call", { name: "list_assets", arguments: [] })).error.code, -32602);
+  for (const args of [
+    { ...entity, index: "0" },
+    { ...entity, scene: "../other.json" },
+    { ...entity, path: "/tmp/other.json" },
+  ])
+    assert.equal((await call("inspect_entity", args)).isError, true);
+  for (const ticks of [0, 101, 1.5, "10"])
+    assert.equal((await call("playtest", { scene: entity.scene, x: 0, z: 1, ticks })).isError, true);
+  assert.equal(readFileSync(file, "utf8"), original);
+});
+
+test("Studio MCP rejects collisions, stale previews, ambiguous data and file substitutions", async t => {
+  const file = fixture(t);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  assert.equal((await call("preview_move", { ...move, x: 3, z: 2, revision })).isError, true);
+  const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
+  writeFileSync(file, original + " ");
+  assert.equal((await call("commit", { preview, revision })).isError, true);
+  assert.equal(readFileSync(file, "utf8"), original + " ");
+  writeFileSync(file, original.replace("true", "9007199254740993"));
+  const current = (await call("list_scenes")).structuredContent.revision;
+  assert.equal((await call("preview_move", { ...move, revision: current })).isError, true);
+  const outside = file + ".other";
+  renameSync(file, outside);
+  writeFileSync(outside, original);
+  for (const link of [symlinkSync, linkSync]) {
+    link(outside, file);
+    assert.equal((await call("list_scenes")).isError, true);
+    assert.equal((await call("commit", { preview, revision })).isError, true);
+    assert.equal(spawnSync(process.execPath, [bin, file]).status, 1);
+    rmSync(file);
+  }
+  assert.equal(readFileSync(outside, "utf8"), original);
+});
+
+test("Studio MCP rejects malformed transport and invalid exports without edits", t => {
+  const file = fixture(t);
+  const run = (input: string, ...flags: string[]) =>
+    spawnSync(process.execPath, [bin, file, ...flags], { encoding: "utf8", input, timeout: 5000 });
+  const result = run('bad JSON\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
+  assert.equal(result.status, 0);
+  assert.deepEqual(
+    result.stdout
+      .trim()
+      .split("\n")
+      .map(line => JSON.parse(line).error.code),
+    [-32700, -32600],
+  );
+  assert.equal(run("a".repeat(65537)).status, 1);
+  assert.equal(run("", "--write", "other.json").status, 1);
+  for (const data of ["{", "{}", Buffer.from([255]), " ".repeat(4 * 1024 * 1024 + 1)]) {
+    writeFileSync(file, data);
+    assert.equal(run("", "--write").status, 1);
+    assert.deepEqual(readFileSync(file), Buffer.from(data));
+  }
+});
+
+test("Studio MCP binds previews to their session and undo to the committed bytes", async t => {
+  const file = fixture(t);
+  const { call } = await client(t, file, "--write");
+  const other = await client(t, file, "--write");
+  const { revision } = (await call("validate_project")).structuredContent;
+  const plan = async () => (await call("preview_move", { revision, ...move })).structuredContent.preview;
+  const first = await plan();
+  const preview = await plan();
+  assert.equal((await call("commit", { revision, preview: first })).isError, true);
+  assert.equal((await other.call("commit", { revision, preview })).isError, true);
+  const commit = (await call("commit", { revision, preview })).structuredContent;
+  const external = readFileSync(file, "utf8") + " ";
+  writeFileSync(file, external);
+  const current = (await call("validate_project")).structuredContent;
+  assert.equal((await call("undo", commit)).isError, true);
+  assert.equal((await call("undo", current)).isError, true);
+  assert.equal(readFileSync(file, "utf8"), external);
+});
+
+test("MCP follows contact gates and previews the whole group without losing exit metadata", async t => {
+  const file = fixture(t);
+  const first = structuredClone(project.levels[0]);
+  assert(first);
+  first.exits = [{ x: 9, z: 11, condition: "touch", destination: "next", spawn: 1 }];
+  const [a, b] = first.objects;
+  assert(a && b);
+  a.group = b.group = "pair";
+  const next = { ...first, id: "next", exits: undefined };
+  const text = JSON.stringify({ ...project, levels: [first, next] });
+  writeFileSync(file, text);
+  const { call } = await client(t, file, "--write");
+  const { revision, scene } = (await call("playtest", { scene: first.id, x: 0, z: -1, ticks: 4 }))
+    .structuredContent;
+  assert.equal(scene, "next");
+  const plan = (await call("preview_move", { ...entity, revision, x: 7, z: 4 })).structuredContent;
+  assert.deepEqual(
+    plan.changes.map((c: { index: number }) => c.index),
+    [0, 1],
+  );
+  const committed = await call("commit", { revision, preview: plan.preview });
+  assert(!committed.isError);
+  const actual = JSON.parse(readFileSync(file, "utf8"));
+  assert.deepEqual(actual.levels[0].exits, first.exits);
+  assert.equal(actual.levels[0].objects[1].z, 3);
+  assert.equal(actual.levels[1].objects[1].z, 2);
+});

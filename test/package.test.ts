@@ -16,6 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
+import { sample } from "../examples/studio/sample.ts";
 import { writeMedia } from "../examples/assets/media.ts";
 import { publishProblems } from "./prepublish.ts";
 
@@ -53,7 +54,7 @@ test("the manifest describes a public release that matches the changelog", () =>
   assert.equal(lock.packages[""].version, manifest.version);
 
   // The bin entry is a shipped, compiled file with a Node shebang in its source.
-  assert.deepEqual(Object.keys(manifest.bin), ["simwren"]);
+  assert.deepEqual(Object.keys(manifest.bin), ["simwren", "simwren-studio-mcp"]);
   assert.equal(manifest.bin.simwren, "dist/src/cli/bin.js");
   assert(manifest.files.includes(manifest.bin.simwren));
   assert.match(readFileSync("src/cli/bin.ts", "utf8"), /^#!\/usr\/bin\/env node\n/);
@@ -195,6 +196,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "docs/physics.md",
     "docs/prediction.md",
     "docs/balance.md",
+    "docs/studio-mcp.md",
     "docs/release.md",
     "CHANGELOG.md",
     "SECURITY.md",
@@ -203,7 +205,9 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   for (const file of manifest.files) {
     if (docs.includes(file)) continue;
     if (file === "docker/Dockerfile" || file === "deploy/health.json") continue;
-    if (file.startsWith("dist/deploy/")) {
+    if (file.startsWith("dist/examples/studio/")) {
+      assert.match(file, /^dist\/examples\/studio\/(mcp|mcp-project|game|transform|simulation)\.js$/);
+    } else if (file.startsWith("dist/deploy/")) {
       assert.match(
         file,
         /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project|verify)\.(js|d\.ts)$/,
@@ -265,6 +269,14 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
 });
 
 function verifyCommands(directory: string) {
+  writeFileSync(join(directory, "studio.json"), JSON.stringify(sample));
+  const ping = execFileSync(join(directory, "node_modules/.bin/simwren-studio-mcp"), ["studio.json"], {
+    cwd: directory,
+    input: '{"jsonrpc":"2.0","method":"ping","id":1}\n',
+    encoding: "utf8",
+    timeout: 5000,
+  });
+  assert.deepEqual(JSON.parse(ping), { jsonrpc: "2.0", id: 1, result: {} });
   const bin = join(directory, "node_modules/.bin/simwren");
   const run = (args: string[], status = 0) => {
     const child = spawnSync(bin, [...args, "--json"], { cwd: directory, encoding: "utf8", timeout: 5000 });

@@ -1,0 +1,223 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  closeSync,
+  constants,
+  fstatSync,
+  openSync,
+  readSync,
+  renameSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { projectLevel, readProject } from "../../src/project3d.ts";
+import { projectGame } from "./game.ts";
+import { transform } from "./transform.ts";
+
+function digest(text: string) {
+  return createHash("sha256").update(text).digest("hex");
+}
+
+// The process stays in the selected directory. Never follow a replacement link.
+function load(file: string) {
+  const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = fstatSync(fd);
+    if (!stat.isFile() || stat.nlink !== 1 || stat.size > 4 * 1024 * 1024)
+      throw new Error("Expected one regular, unlinked project file up to 4 MiB.");
+    const bytes = Buffer.alloc(stat.size + 1);
+    let n = 0;
+    while (n < bytes.length) {
+      const count = readSync(fd, bytes, n, bytes.length - n, null);
+      if (!count) break;
+      n += count;
+    }
+    if (n !== stat.size) throw new Error("Project changed during read.");
+    const text = new TextDecoder("utf8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(0, n));
+    return { text, revision: digest(text), project: readProject(text) };
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function replace(file: string, expected: string, text: string) {
+  const lock = ".simwren-" + digest(file) + ".lock";
+  const fd = openSync(lock, "wx", 0o600);
+  try {
+    writeFileSync(fd, text);
+    if (load(file).revision !== expected) throw new Error("Stale project revision.");
+    renameSync(lock, file);
+  } catch (error) {
+    unlinkSync(lock);
+    throw error;
+  } finally {
+    closeSync(fd);
+  }
+}
+
+type Args = Record<string, unknown>;
+function fields(description: string, properties: Args = {}) {
+  return {
+    description,
+    inputSchema: {
+      type: "object",
+      properties,
+      required: Object.keys(properties),
+      additionalProperties: false,
+    },
+  };
+}
+const scene = { type: "string", pattern: "^[A-Za-z0-9_-]{1,32}$" };
+const revision = { type: "string", pattern: "^[a-f0-9]{64}$" };
+const index = { type: "integer", minimum: 0 };
+const axis = { type: "integer", minimum: -1, maximum: 1 };
+const read = {
+  list_scenes: fields("List scene IDs, names and object counts."),
+  list_assets: fields("List shared assets without model payloads."),
+  inspect_entity: fields("Inspect one placed object by zero-based index.", { scene, index }),
+  validate_project: fields("Check the entire Studio project."),
+  playtest: fields("Repeat one solo move for up to 100 ticks.", {
+    scene,
+    x: axis,
+    z: axis,
+    ticks: { type: "integer", minimum: 1, maximum: 100 },
+  }),
+};
+const edits = {
+  preview_move: fields("Validate a grid move for an object and its group. Replaces the pending preview.", {
+    revision,
+    scene,
+    index,
+    x: index,
+    z: index,
+  }),
+  commit: fields("Apply the latest preview at its original revision.", {
+    revision,
+    preview: { type: "string", format: "uuid" },
+  }),
+  undo: fields("Restore the exact file before this session's most recent commit.", { revision }),
+};
+
+function valid(value: unknown, schema: Args) {
+  if (schema.type === "string")
+    return (
+      typeof value === "string" &&
+      (schema.pattern ? new RegExp(String(schema.pattern)).test(value) : /^[a-f0-9-]{36}$/.test(value))
+    );
+  return (
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value >= Number(schema.minimum) &&
+    value <= Number(schema.maximum ?? Number.MAX_SAFE_INTEGER)
+  );
+}
+
+// Keep extension fields in the source document. Refuse ambiguous JSON (duplicate keys,
+// reordered numeric keys or numbers that cannot round-trip) before any edit.
+function editable(text: string) {
+  const raw = JSON.parse(text);
+  const compact = text.replace(/"(?:[^"\\]|\\.)*"|\s+/g, token =>
+    token.startsWith('"') ? JSON.stringify(JSON.parse(token)) : "",
+  );
+  if (JSON.stringify(raw) !== compact) throw new Error("Cannot safely round-trip project JSON.");
+  return raw;
+}
+
+export function session(file: string, writable: boolean) {
+  load(file);
+  const tools = Object.entries(writable ? { ...read, ...edits } : read).map(([name, spec]) => ({
+    name,
+    ...spec,
+  }));
+  let pending: { preview: string; revision: string; text: string } | undefined;
+  let undo: { revision: string; text: string } | undefined;
+  function call(name: string, args: Args) {
+    const spec = tools.find(tool => tool.name === name)?.inputSchema;
+    if (
+      !spec ||
+      Object.keys(args).length !== spec.required.length ||
+      !spec.required.every(key => Object.hasOwn(args, key) && valid(args[key], spec.properties[key] as Args))
+    )
+      throw new Error("Unknown tool or invalid arguments.");
+    const { text, revision, project } = load(file);
+    if (args.revision !== undefined && args.revision !== revision) throw new Error("Stale project revision.");
+    switch (name) {
+      case "validate_project":
+        return { revision, valid: true };
+      case "list_scenes":
+        return {
+          revision,
+          start: project.start,
+          scenes: project.levels.map(({ id, name, objects }) => ({ id, name, count: objects.length })),
+        };
+      case "list_assets":
+        return {
+          revision,
+          assets: project.assets.map(({ id, color, width, height, depth }) => ({
+            id,
+            color,
+            width,
+            height,
+            depth,
+          })),
+        };
+      case "commit":
+      case "undo": {
+        const change = name === "undo" ? undo : pending;
+        if (
+          !change ||
+          change.revision !== revision ||
+          (name === "commit" && args.preview !== pending?.preview)
+        )
+          throw new Error("No matching edit.");
+        const next = digest(change.text);
+        replace(file, revision, change.text);
+        undo = name === "commit" ? { revision: next, text } : undefined;
+        pending = undefined;
+        return { revision: next };
+      }
+    }
+    const level = projectLevel(project, args.scene as string);
+    if (name === "playtest") {
+      const game = projectGame({ ...project, start: args.scene as string }, true);
+      const move = { x: args.x, z: args.z };
+      if (!game.accepts(move)) throw new Error("Invalid move.");
+      let state = game.initial(),
+        ticks = 0;
+      const inputs = Array.from({ length: game.slots }, (_, i) => (i === 0 ? move : null));
+      while (ticks < Number(args.ticks) && !state.won && !state.custom?.lost) {
+        state = game.step(state, inputs);
+        ticks++;
+      }
+      return {
+        revision,
+        ticks,
+        scene: state.checkpoint?.level ?? args.scene,
+        player: state.players[0],
+        won: state.won,
+        lost: state.custom?.lost ?? false,
+        collected: state.collected.filter(Boolean).length,
+      };
+    }
+    const i = Number(args.index);
+    const before = level.objects[i];
+    if (!before) throw new Error("Unknown object index.");
+    if (name === "inspect_entity") return { revision, entity: before };
+    const raw = editable(text);
+    const source = raw.version === 1 ? raw : raw.levels[project.levels.findIndex(l => l.id === args.scene)];
+    const draft = structuredClone(level);
+    transform(draft, before, { x: Number(args.x), z: Number(args.z) }, "move");
+    const changes = draft.objects.flatMap((obj, index) => {
+      const prior = level.objects[index];
+      if (!prior || (prior.x === obj.x && prior.z === obj.z)) return [];
+      Object.assign(source.objects[index], { x: obj.x, z: obj.z });
+      return [{ index, before: prior, after: obj }];
+    });
+    const next = JSON.stringify(raw);
+    const after = projectLevel(readProject(next), args.scene as string).objects[i];
+    if (before.x === args.x && before.z === args.z) throw new Error("Position unchanged.");
+    const preview = randomUUID();
+    pending = { preview, revision, text: next };
+    return { revision, preview, scene: args.scene, index: i, before, after, changes };
+  }
+  return { tools, call };
+}

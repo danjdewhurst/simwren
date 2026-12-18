@@ -169,6 +169,8 @@ For a manual check, open two tabs as described in the [Echo Valley guide](../exa
 
 ## Studio
 
+Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, conflict, containment and validation tests. The package test starts the installed command.
+
 Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level.
 
 Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser check](../test/studio-browser.ts). It covers project edits, shared assets, start selection, invalid imports, a textured animated joint in both glTF formats, drag and duplicate, channel and body edits, OBJ placement, undo and redo, export and reopen, solo play and two clients in a hosted match.

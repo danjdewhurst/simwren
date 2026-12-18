@@ -7,6 +7,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 ### Added
 
 - Studio links levels through team exits and shared checkpoints in Playtest, hosted matches and exported games ([#105](https://github.com/danjdewhurst/simwren/issues/105)). Update the editor and host together to retain exits.
+- Studio adds an optional [local MCP server](docs/studio-mcp.md) for project inspection, solo playtests and opt-in edits with preview and undo ([#137](https://github.com/danjdewhurst/simwren/issues/137)).
 
 - Studio adds named group prefabs with per-object overrides, independent puzzle channels and project-wide template edits ([#104](https://github.com/danjdewhurst/simwren/issues/104)). Update the host and editor together to preserve links.
 - Studio adds **Check routes**, cell highlights and a headless route report for cooperative puzzles and softlocks ([#141](https://github.com/danjdewhurst/simwren/issues/141)). Update the Studio host and client together for the new route module.
