@@ -196,6 +196,7 @@ test("MCP follows contact gates and previews the whole group without losing exit
   const [a, b] = first.objects;
   assert(a && b);
   a.group = b.group = "pair";
+  Object.assign(a, { role: "dynamic", joint: "hinge", anchorX: 1, anchorZ: -1, limit: 35 });
   const next = { ...first, id: "next", exits: undefined };
   const text = JSON.stringify({ ...project, levels: [first, next] });
   writeFileSync(file, text);
@@ -212,6 +213,9 @@ test("MCP follows contact gates and previews the whole group without losing exit
   assert(!committed.isError);
   const actual = JSON.parse(readFileSync(file, "utf8"));
   assert.deepEqual(actual.levels[0].exits, first.exits);
+  assert.deepEqual(actual.levels[0].objects[0], { ...a, x: 7, z: 4 });
+  assert.equal(actual.levels[0].objects[1].x, 8);
+  assert(!(await call("playtest", { scene: first.id, x: 0, z: -1, ticks: 4 })).isError);
   assert.equal(actual.levels[0].objects[1].z, 3);
   assert.equal(actual.levels[1].objects[1].z, 2);
 });
