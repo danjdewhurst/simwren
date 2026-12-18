@@ -73,7 +73,7 @@ export function timeline(view: ReturnType<typeof createViewport>, network: boole
   root.innerHTML = `<style>
  :host{position:fixed;z-index:1000;right:12px;top:76px;width:min(462px,94vw);color:#eff8fc;font:13px system-ui;box-shadow:0 8px 28px #10232944;border-radius:14px;overflow:auto;max-height:70vh;background:#122931f7}
  header,footer{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:10px 12px}
- :host(.compact){width:auto;top:auto;bottom:8px}:host(.compact) header>*:not(#toggle),:host(.compact) canvas,:host(.compact) footer{display:none}
+ :host(.compact){width:auto;top:auto;bottom:96px}:host(.compact) header>*:not(#toggle),:host(.compact) canvas,:host(.compact) footer{display:none}
  #toggle,output{margin-right:auto}button,select{font:inherit;color:inherit;border:1px solid #507077;background:#203d46;border-radius:7px;padding:5px 8px;cursor:pointer}
  button:hover{background:#345860}canvas{display:block;width:100%;cursor:crosshair}input{width:100%;accent-color:#7be5bc}output{color:#aed2d6;font-variant-numeric:tabular-nums}
  </style><header><button id="toggle" aria-expanded="true">Hide profiler</button><select aria-label="Subsystem"><option>All</option><option>Display</option><option>CPU</option><option>Graphics</option><option>Memory</option><option>Network</option></select><button>Pause</button><button>Export JSON</button></header><canvas width="924" aria-label="Frame history"></canvas><footer><input type="range" min="0" aria-label="Inspect frame"><output></output><button>Peak frame</button></footer>`;
@@ -159,7 +159,7 @@ export function timeline(view: ReturnType<typeof createViewport>, network: boole
     freeze(index);
   };
   slider.oninput = () => inspect(slider.valueAsNumber);
-  canvas.onclick = e =>
+  canvas.onpointerdown = e =>
     inspect(Math.floor((((e.offsetX * 462) / canvas.clientWidth - 116) * painted.length) / 240));
   filter.onchange = paint;
   peak.onclick = () =>
