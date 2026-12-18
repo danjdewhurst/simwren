@@ -4,7 +4,7 @@ export type Move = (typeof moves)[number];
 const gaps = [2, 3, 6, 7, 10, 11];
 
 function initial() {
-  return { result: "play" as "play" | "lost" | "won", gaps, x: 0, air: 0, direction: 1 };
+  return { result: "play" as "play" | "lost" | "won", gaps: [...gaps], x: 0, air: 0, direction: 1 };
 }
 export type State = ReturnType<typeof initial>;
 export const solution: (Move | null)[] = [

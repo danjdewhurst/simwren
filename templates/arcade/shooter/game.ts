@@ -7,6 +7,7 @@ function initial() {
     result: "play" as "play" | "lost" | "won",
     lane: 2,
     targets: [0, 2, 4, 1, 3],
+    budget: 14,
     turn: 0,
     beam: false,
   };
@@ -42,7 +43,7 @@ export const game: Game<State, Move> = {
     if (move === "right" && s.lane < 4) s.lane++;
     s.turn++;
     if (!s.targets.length) s.result = "won";
-    else if (s.turn >= 14) s.result = "lost";
+    else if (s.turn >= s.budget) s.result = "lost";
 
     return s;
   },

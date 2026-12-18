@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { once } from "node:events";
+import { createHost } from "../src/server/host.ts";
+import { readFileSync, writeFileSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -34,6 +36,35 @@ try {
     execFileSync("npm", ["run", "export"], { cwd });
     const file = join(root, genre + ".html");
     copyFileSync(join(cwd, "dist/play.html"), file);
+    if (genre === "shooter") {
+      const rules = join(cwd, "game.ts");
+      writeFileSync(rules, readFileSync(rules, "utf8").replace("budget: 14", "budget: 16"));
+      execFileSync("npm", ["run", "build"], { cwd });
+      const { game } = await import(pathToFileURL(join(cwd, "dist/game.js")).href);
+      const { server, sockets } = createHost(game, {
+        "/": ["text/html", join(cwd, "index.html")],
+        "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
+        "/simwren-client.js": ["text/javascript", resolve("dist/src/client/connection.js")],
+      });
+      const live = await browser.newPage();
+      const other = await browser.newPage();
+      try {
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const address = server.address();
+        assert(address && typeof address === "object");
+        const url = "http://127.0.0.1:" + address.port;
+        await live.goto(url);
+        await live.getByText(/16 moves left/).waitFor({ timeout: 5000 });
+        await other.goto(url);
+        await other.getByText(/Solo seat in use/).waitFor({ timeout: 5000 });
+      } finally {
+        await live.close();
+        await other.close();
+        sockets.close();
+        server.close();
+      }
+    }
     rmSync(cwd, { recursive: true });
     const page = await browser.newPage({
       offline: true,
@@ -52,6 +83,36 @@ try {
     const first = await status.innerText();
     assert(!first.includes("Connecting"), errors.join("\n"));
     assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+    if (genre === "rpg" && process.env.TEMPLATE_SCREENSHOT) {
+      await page.setViewportSize({ width: 960, height: 720 });
+      await page.screenshot({ path: "docs/assets/templates-rpg-after.png" });
+      await page.setViewportSize({ width: 390, height: 844 });
+    }
+    if (genre === "platformer") {
+      const actor = () =>
+        page
+          .locator("canvas")
+          .evaluate(c =>
+            Array.from((c as HTMLCanvasElement).getContext("2d")?.getImageData(1, 123, 30, 27).data ?? []),
+          );
+      const right = await actor();
+      await page.keyboard.press("a");
+      await page.clock.runFor(150);
+      assert.notDeepEqual(await actor(), right);
+      await page.keyboard.press("r");
+      await page.clock.runFor(150);
+    }
+    if (genre === "rpg") {
+      await page.keyboard.press("d");
+      await page.clock.runFor(150);
+      assert.match(await status.innerText(), /HP 7 · Tonics 0/);
+      await page.keyboard.press("a");
+      await page.keyboard.press("d");
+      await page.clock.runFor(150);
+      assert.match(await status.innerText(), /Foe 2 HP/);
+      await page.keyboard.press("r");
+      await page.clock.runFor(150);
+    }
     for (const key of route) {
       await page.keyboard.press(key);
       await page.clock.runFor(350);
