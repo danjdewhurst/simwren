@@ -141,6 +141,14 @@ To build a new puzzle, place a crate and choose **Pressure trigger** under **Beh
 
 The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. By default, a horizontal push moves a single body one player step and stops. Enable **Momentum and stacking** on each body that should coast or stack. A body blocks players even during a fall. Lifts cannot transport bodies. Hosted matches reserve both player positions against pushes, including before the first command. Solo Playtest reserves only your position. Keep routes clear and test the result in play.
 
+## Generate a model locally
+
+Choose **Generate model** in the asset library to preview an original vase. Select a glaze and compare triangle counts, texture dimensions and GLB bytes. The geometry option rebuilds the profile with 12 sides instead of 48. The texture option redraws the pattern at 64 × 64 instead of 256 × 256. Each change replaces the preview.
+
+**Approve and import** adds the reviewed model to the shared library. Select a cell to place it. **Undo** reverses one edit at a time. **Cancel** or Escape discards the preview. Manual **Import model** remains available separately.
+
+The [local provider](pottery.ts) receives only the glaze and an abort signal. It needs no AI service, account or network access. Studio builds the GLB from validated profile points and the selected colour, then uses the manual glTF importer and project limits. Provider metadata and credentials stay out of exports. Do not send project files to another provider without explicit consent.
+
 ## Import animated models
 
 Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf) up to 2 MiB. Export triangles with dense accessors and embedded buffers and PNG or JPEG textures. Studio retains materials and skins and loops the first animation clip unless the model supports the character controls below. The collider uses the initial dimensions and stays fixed as the skeleton moves. A wireframe orange box indicates that the browser could not decode a saved model.

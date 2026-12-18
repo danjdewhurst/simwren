@@ -25,6 +25,8 @@ export function createStudioHost(input: unknown = sample) {
     "profile",
     "timeline",
     "client",
+    "asset-review",
+    "pottery",
     "panels",
     "player-ui",
     "player-game",
@@ -67,7 +69,7 @@ export function createStudioHost(input: unknown = sample) {
   ])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];
   for (const name of threeFiles) files[`/${name}`] = ["text/javascript", fileURLToPath(new URL(name, three))];
-  for (const name of addons)
+  for (const name of [...addons, "exporters/GLTFExporter"])
     files[`/addons/${name}.js`] = [
       "text/javascript",
       fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
