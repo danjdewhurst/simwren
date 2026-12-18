@@ -1,11 +1,11 @@
-import type { PrivateGame } from "simwren";
+import type { PrivateGame } from "../../src/game.ts";
 import {
   createInventory,
   type Catalogue,
   type InventoryCommand,
   type InventoryState,
   type InventoryView,
-} from "simwren/inventory";
+} from "../../src/inventory.ts";
 
 export const workshop: Catalogue = {
   revision: "workshop-1",

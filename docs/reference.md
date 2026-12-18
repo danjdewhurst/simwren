@@ -113,7 +113,7 @@ Use a trusted game and a private project directory. The host reads the files onc
 
 ### Inventory
 
-Run `npm run build`, then `node examples/inventory/run.ts`. In the [workshop](../examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
+Run `node examples/inventory/run.ts`. In the [workshop](../examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
 
 ```ts
 import { createInventory } from "simwren/inventory";
