@@ -1,6 +1,8 @@
 export interface FairPlayLimits {
   maxDistancePerTick?: number;
   maxCommandsPerTick?: number;
+  /** Bank unused valid commands across consecutive observations, up to this limit. */
+  burstAllowance?: number;
   minActionTicks?: number;
   capacity?: number;
 }
@@ -36,15 +38,23 @@ function distance(value: number) {
 export function createFairPlay({
   maxDistancePerTick,
   maxCommandsPerTick,
+  burstAllowance = 0,
   minActionTicks,
   capacity = 64,
 }: FairPlayLimits) {
   if (maxDistancePerTick !== undefined) distance(maxDistancePerTick);
   if (maxCommandsPerTick !== undefined) count("maxCommandsPerTick", maxCommandsPerTick);
+  count("burstAllowance", burstAllowance);
+  if (
+    burstAllowance &&
+    (maxCommandsPerTick === undefined || !Number.isSafeInteger(maxCommandsPerTick + burstAllowance))
+  )
+    throw new RangeError("Burst allowance needs a command limit and a safe total");
   if (minActionTicks !== undefined) count("minActionTicks", minActionTicks);
   if (!Number.isInteger(capacity) || capacity < 1 || capacity > 4096)
     throw new RangeError("Use an evidence capacity of 1 to 4096");
 
+  let credit = 0;
   let lastTick = -1;
   let lastAction: number | undefined;
   const records: FairPlayEvidence[] = [];
@@ -62,18 +72,14 @@ export function createFairPlay({
     const events: FairPlayEvidence[] = [];
     if (invalidCommands > 0)
       events.push({ tick, rule: "command", decision: "invalid", observed: invalidCommands, limit: 0 });
-    if (
-      maxCommandsPerTick !== undefined &&
-      validCommands > maxCommandsPerTick &&
-      exempt?.commandRate !== true
-    )
-      events.push({
-        tick,
-        rule: "command-rate",
-        decision: "review",
-        observed: validCommands,
-        limit: maxCommandsPerTick,
-      });
+    if (maxCommandsPerTick !== undefined) {
+      // Only observed spare capacity counts. A gap or exemption clears the balance.
+      const limit = maxCommandsPerTick + (tick === lastTick + 1 ? credit : 0);
+      if (validCommands > limit && exempt?.commandRate !== true)
+        events.push({ tick, rule: "command-rate", decision: "review", observed: validCommands, limit });
+      credit =
+        exempt?.commandRate === true ? 0 : Math.max(0, Math.min(burstAllowance, limit - validCommands));
+    }
     if (maxDistancePerTick !== undefined && sample.distance > maxDistancePerTick && exempt?.movement !== true)
       events.push({
         tick,
