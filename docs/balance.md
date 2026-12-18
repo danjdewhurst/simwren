@@ -1,10 +1,12 @@
 # Compare two-player rules
 
-From a checkout with Node 24+ and `npm ci`, save a report with either command.
+From a checkout with Node 24+ and `npm ci`, save a report with one or both runs.
 
 ```sh
-npm run --silent balance -- 1 > serial.json
-npm run --silent balance -- 3 > parallel.json
+umask 077
+mkdir -p .simwren/traces
+npm run --silent balance -- 1 > .simwren/traces/serial.json
+npm run --silent balance -- 3 > .simwren/traces/parallel.json
 ```
 
 The [race example](https://github.com/danjdewhurst/simwren/tree/main/examples/balance) varies the finish line from 12 to 30 units by seed. Steady moves two units each tick. Burst alternates three and one. Both strategies race twice per seed, once in each seat. The control starts both at zero. The second variant gives seat 0 four extra units. The leader at the first crossing wins. Equal distances draw.

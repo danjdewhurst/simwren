@@ -1,7 +1,6 @@
-import { parentPort, Worker, workerData } from "node:worker_threads";
+import { Worker } from "node:worker_threads";
+import type { Job, Shard } from "./balance-worker.ts";
 import type { Game, PrivateGame } from "./game.ts";
-import { runFromState } from "./testing/runner.ts";
-import { createTraceRecorder, type Trace } from "./testing/trace.ts";
 
 export interface BalanceConfig {
   gameId: string;
@@ -29,83 +28,12 @@ export type BalanceMatch<State, Input, View = State> = (
   outcome(state: State): { winner: 0 | 1 | null; objective: boolean };
 };
 
-type Factory = (assignment: Assignment) => BalanceMatch<unknown, unknown>;
-type Job = { config: BalanceConfig; moduleUrl: string; index: number; workers: number };
-
-function shard(job: Job, createMatch: Factory) {
-  const { config, index, workers } = job;
-  return config.variants.map(variant => {
-    const counts = {
-      seat0: 0,
-      seat1: 0,
-      strategy0: 0,
-      strategy1: 0,
-      draws: 0,
-      timeouts: 0,
-      objectives: 0,
-      ticks: 0,
-    };
-    const samples: { assignment: Assignment; trace: Trace }[] = [];
-    for (let pair = index; pair < config.pairs; pair += workers) {
-      for (const mirror of [false, true]) {
-        const [a, b] = config.strategies;
-        const assignment: Assignment = {
-          variant,
-          seed: config.firstSeed + pair,
-          seats: mirror ? [b, a] : [a, b],
-        };
-        try {
-          const { game, bots, done, outcome } = createMatch(assignment);
-          if (game.slots !== 2) throw new RangeError("Use a two-seat game");
-          const initial = game.initial();
-          const recorder =
-            pair === 0 ? createTraceRecorder(config.gameId, config.rulesRevision, initial) : undefined;
-          const result = runFromState(
-            game,
-            { bots, done, maxTicks: config.maxTicks, onStep: recorder?.record },
-            initial,
-          );
-          if (!result.ok && result.code !== "budget")
-            throw new Error(`Tick ${result.tick}: ${result.reason}`);
-          const { winner, objective } = outcome(result.state);
-          if ((winner !== null && winner !== 0 && winner !== 1) || typeof objective !== "boolean")
-            throw new TypeError("Invalid match outcome");
-          counts.ticks += result.ticks;
-          if (objective) counts.objectives++;
-          if (!result.ok) counts.timeouts++;
-          else if (winner === null) counts.draws++;
-          else {
-            if (winner === 0) counts.seat0++;
-            else counts.seat1++;
-            if ((winner === 0) !== mirror) counts.strategy0++;
-            else counts.strategy1++;
-          }
-          if (recorder) samples.push({ assignment, trace: recorder.snapshot() });
-        } catch (cause) {
-          throw new Error(
-            `Check ${JSON.stringify(assignment)}: ${cause instanceof Error ? cause.message : "match failed"}`,
-            { cause },
-          );
-        }
-      }
-    }
-    return { counts, samples };
-  });
-}
-
-type Shard = ReturnType<typeof shard>;
-if (parentPort && workerData?.simwrenBalance === import.meta.url) {
-  const job: Job = workerData;
-  const port = parentPort;
-  void import(job.moduleUrl).then(({ createMatch }) => {
-    if (typeof createMatch !== "function") throw new TypeError("Export createMatch from the balance module");
-    port.postMessage(shard(job, createMatch));
-  });
-}
-
 function collect(worker: Worker) {
   return new Promise<Shard>((resolve, reject) => {
-    worker.once("message", resolve);
+    worker.once("message", (message: { rows: Shard } | { error: string }) => {
+      if ("error" in message) reject(new Error(message.error));
+      else resolve(message.rows);
+    });
     worker.once("error", reject);
     worker.once("exit", code => reject(new Error(`Balance worker exited before results (code ${code})`)));
   });
@@ -184,13 +112,18 @@ export async function runBalance(moduleUrl: URL, config: BalanceConfig, workers 
   workers = Math.min(workers, pairs);
   let shards: Shard[];
   try {
-    for (let index = 0; index < workers; index++) {
-      const job: Job = { moduleUrl: moduleUrl.href, config: snapshot, index, workers };
-      pool.push(
-        new Worker(new URL(import.meta.url), { workerData: { ...job, simwrenBalance: import.meta.url } }),
-      );
-    }
-    shards = await Promise.all(pool.map(collect));
+    const entry = new URL(
+      import.meta.url.endsWith(".ts") ? "./balance-worker.ts" : "./balance-worker.js",
+      import.meta.url,
+    );
+    shards = await Promise.all(
+      Array.from({ length: workers }, async (_, index) => {
+        const job: Job = { moduleUrl: moduleUrl.href, config: snapshot, index, workers };
+        const worker = new Worker(entry, { workerData: job });
+        pool.push(worker);
+        return collect(worker);
+      }),
+    );
   } finally {
     await Promise.all(pool.map(worker => worker.terminate()));
   }

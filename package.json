@@ -325,6 +325,8 @@
     "dist/src/level3d.d.ts",
     "dist/src/project3d.js",
     "dist/src/project3d.d.ts",
+    "dist/src/balance-worker.js",
+    "dist/src/balance-worker.d.ts",
     "dist/src/balance.js",
     "dist/src/balance.d.ts",
     "docs/balance.md"
