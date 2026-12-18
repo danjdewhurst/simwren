@@ -7,6 +7,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 ### Added
 
 - [Combat](docs/reference.md#combat) adds optional host rules for melee, hitscan and projectile weapons through `simwren/combat` ([#123](https://github.com/danjdewhurst/simwren/issues/123)).
+- [Character progression](docs/rpg.md) adds optional `simwren/rpg` rules for attributes, abilities, skill choices and host rewards ([#124](https://github.com/danjdewhurst/simwren/issues/124)).
 
 - Studio adds player menus, HUDs, dialogue and private inventory choices to Playtest and exported games ([#114](https://github.com/danjdewhurst/simwren/issues/114)). Update the editor and host together. Older editors drop panels on save.
 

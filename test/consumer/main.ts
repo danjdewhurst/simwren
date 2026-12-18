@@ -243,6 +243,20 @@ level3d.rules = {
 const studio = parseProject(level3d);
 assert.deepEqual(projectLevel(readProject(JSON.stringify(studio))), level3d);
 
+const { createRpg } = await import("simwren/rpg");
+const rpg = createRpg({
+  revision: "1",
+  attributes: {},
+  energy: 0,
+  thresholds: [1],
+  rewards: { win: 1 },
+  skills: {},
+  abilities: {},
+});
+const winnerProgress = rpg.grant(rpg.initial(), "win");
+assert.ok(winnerProgress);
+assert.equal(rpg.stats(winnerProgress).level, 2);
+
 const { runBalance } = await import("simwren/balance");
 const batch = await runBalance(new URL("./game.js", import.meta.url), {
   gameId: "test",
