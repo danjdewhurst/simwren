@@ -61,7 +61,10 @@ test("host validates the destination pair, ownership and Studio walk rules", () 
 });
 
 test("a failed tile releases its error stream before the request slot", async t => {
-  let cancelled = false;
+  let release = () => {};
+  const cancellation = new Promise<void>(resolve => {
+    release = resolve;
+  });
   t.mock.method(
     globalThis,
     "fetch",
@@ -69,12 +72,18 @@ test("a failed tile releases its error stream before the request slot", async t 
       new Response(
         new ReadableStream({
           cancel() {
-            cancelled = true;
+            return cancellation;
           },
         }),
         { status: 404 },
       ),
   );
-  await assert.rejects(load(1, new AbortController().signal), /ground/);
-  assert(cancelled);
+  let settled = false;
+  const failure = assert.rejects(load(1, new AbortController().signal), /ground/).then(() => {
+    settled = true;
+  });
+  await setImmediate();
+  assert(!settled);
+  release();
+  await failure;
 });
