@@ -337,9 +337,16 @@
     "dist/src/balance-worker.d.ts",
     "dist/src/balance.js",
     "dist/src/balance.d.ts",
-    "docs/balance.md"
+    "docs/balance.md",
+    "docs/studio-mcp.md",
+    "dist/examples/studio/mcp.js",
+    "dist/examples/studio/mcp-project.js",
+    "dist/examples/studio/game.js",
+    "dist/examples/studio/transform.js",
+    "dist/examples/studio/simulation.js"
   ],
   "bin": {
-    "simwren": "dist/src/cli/bin.js"
+    "simwren": "dist/src/cli/bin.js",
+    "simwren-studio-mcp": "dist/examples/studio/mcp.js"
   }
 }

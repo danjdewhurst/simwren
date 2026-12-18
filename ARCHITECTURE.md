@@ -47,7 +47,7 @@ The server and headless runner share a [recorder](src/testing/trace.ts). Each tr
 | `replay` | Compare each resulting state with the recorded state | A temporary score error identifies the first affected tick, input, field and values. |
 | `inspect` | Read the recorded input and state at a chosen tick | Inspection still works after the game rules change. |
 
-With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. An optional future MCP adapter can call the same SDK if agents need persistent sessions.
+With `--json`, the CLI writes results to stdout and diagnostics to stderr. Failures use documented nonzero exit codes. The optional [Studio MCP adapter](docs/studio-mcp.md) uses the project validator and Studio simulation in a local session with preview and undo.
 
 ## Developer tools
 
