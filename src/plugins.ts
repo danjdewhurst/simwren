@@ -8,8 +8,8 @@ export interface PluginRequest {
 export interface Plugin<Input, Output> {
   readonly manifest: PluginRequest & { readonly api: 1 };
   activate(): {
-    run(input: Input): Output;
-    dispose?(): void;
+    run: (input: Input) => Output;
+    dispose?(): undefined;
   };
 }
 
@@ -30,6 +30,15 @@ export class PluginError extends Error {
     this.name = "PluginError";
     this.code = code;
   }
+}
+
+// JavaScript extensions can bypass the synchronous TypeScript contract.
+function synchronous<T>(value: T): T {
+  if (typeof (value as { then?: unknown } | null)?.then === "function") {
+    void Promise.resolve(value).catch(() => {});
+    throw new TypeError("Plugin hooks must complete synchronously.");
+  }
+  return value;
 }
 
 /** Activate one trusted, locally supplied definition. The host chooses the input projection. */
@@ -60,7 +69,7 @@ export function enablePlugin<Input, Output>(
 
   let instance: ReturnType<typeof plugin.activate> | undefined;
   try {
-    instance = plugin.activate();
+    instance = synchronous(plugin.activate());
     if (
       typeof instance?.run !== "function" ||
       (instance.dispose !== undefined && typeof instance.dispose !== "function")
@@ -68,13 +77,18 @@ export function enablePlugin<Input, Output>(
       throw new TypeError("Expected run and an optional dispose function.");
     }
   } catch (cause) {
+    try {
+      if (typeof instance?.dispose === "function") synchronous(instance.dispose());
+    } catch {
+      // Keep the original validation error even when cleanup also fails.
+    }
     throw new PluginError("activation", `Cannot activate ${id}. Check its factory.`, cause);
   }
   return {
-    run(input: Input): Output {
+    run: (input: Input): Output => {
       if (!instance) throw new PluginError("unloaded", `Enable ${id} before use.`);
       try {
-        return instance.run(input);
+        return synchronous(instance.run(input));
       } catch (cause) {
         throw new PluginError("execution", `Check the ${id} handler and its input.`, cause);
       }
@@ -83,7 +97,7 @@ export function enablePlugin<Input, Output>(
       const active = instance;
       instance = undefined;
       try {
-        active?.dispose?.();
+        synchronous(active?.dispose?.());
       } catch (cause) {
         throw new PluginError("disposal", `Check cleanup for ${id}.`, cause);
       }

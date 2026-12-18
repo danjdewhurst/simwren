@@ -358,3 +358,8 @@ const double: Plugin<number, number> = {
 const plugin = enablePlugin(request, [double]);
 assert.equal(plugin.run(3), 6);
 plugin.unload();
+
+// @ts-expect-error A number-only handler cannot serve a host that also supplies strings.
+const _wider: Plugin<number | string, number> = double;
+// @ts-expect-error An active handle must retain the same input constraint.
+const _widerHandle: { run: (value: number | string) => number } = plugin;
