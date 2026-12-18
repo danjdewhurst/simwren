@@ -199,6 +199,20 @@ On Linux with Node 26.15.1 and headless Chrome 156.0.8078.47, all 240 states mat
 
 [Lantern Yard](../lantern-yard/game.ts) uses deterministic Rapier 0.21.0. It restores and saves solver contacts each tick for replay. On the same machine its six crates and two idle players took 211 µs/tick over 240 steps after 20 warmups. The last full JSON state used 23,450 bytes. Only transforms go to its clients. This is a different scene and tick rate. Studio also runs solo rules in the browser. Reuse there would require browser snapshot encoding, asynchronous initialization and distribution of the 4,372,012-byte uncompressed JS module with embedded WebAssembly. The small Studio model keeps replay state in plain JSON and needs no extra browser or standalone dependency.
 
+## Joints and breaks
+
+![A hinged crate and its two cyan attachment points](../../docs/assets/studio-111-after.png)
+
+Select a **Dynamic body** and choose a **Joint**. Use a static object as the anchor. **Apply to object** draws a bar with a cyan pin at each end. The bar shows the connection. Only the body and anchor block movement. Give both objects the same **Group** to move, turn or duplicate them together. Include both in a prefab. Studio rejects edits that leave an empty anchor cell. To remove a support alone, first change the joint to **Free body**.
+
+Try these setups on a flat level. Use a crate at X 8 Z 12 beside the first start and a static crate at X 8 Z 10. Walk west.
+
+- **Hinged gate** — Set the swing to 60° and rest height to 0. A push across the arm turns the box about the post. The host projects the impulse onto the tangent, checks the rotated box along the arc and damps angular speed by 6% per tick. Bounce controls rebound at obstacles and angle limits. A broken hinge releases a momentum body at its last angle. Its subsequent linear sweep uses the enclosing rectangle.
+- **Suspended platform** — Set rest height to 0.25 m and max drop to 0.15 m. The deck descends under a rider and returns on a damped vertical spring. Each rider adds 1 kg. A higher post reduces cable tension. Each tick compares the weight impulse divided by the vertical fraction of the cable length with the threshold. At 2 N·s the default crate supports itself but drops to the ground with a rider. The deck still carries the rider.
+- **Free body** — Set **Shatter body** to 5 N·s. A player contact supplies a 5 N·s break test per axis. The first push destroys the obstacle. The next step can pass through. A lower threshold can also cause a break on landing. The host tests mass times impact speed on landing and on a blocked momentum axis.
+
+Leave the threshold blank to disable breaks. Each break occurs once per attempt. Up to eight simultaneous bursts show four harmless fragments each for 15 simulation ticks. Retry, restart or re-entry restores intact objects and clears the fragments. For a standalone level, stop and start Playtest again.
+
 ## Check routes
 
 Select **Check routes** in the Inspector. Studio checks each spawn separately, then allows both players to move. Red outlines mark unreachable required cells, locked doors and one-shot objectives that can trap the team. The check runs in a dedicated worker. The next editor refresh cancels it and clears the report. The report lists blockers under each affected spawn or team. Compare [Before](../../docs/assets/routes-before.png) and [After](../../docs/assets/routes-after.png) on the same synthetic locked crossing in Chrome at 1340 × 870.

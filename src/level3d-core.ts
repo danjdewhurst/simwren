@@ -18,6 +18,11 @@ export type Placement = Cell & {
   friction?: number;
   impulseX?: number;
   impulseZ?: number;
+  joint?: "hinge" | "suspension";
+  anchorX?: number;
+  anchorZ?: number;
+  limit?: number;
+  breakImpulse?: number;
   elevation?: number;
 };
 /** Full collider dimensions in metres. Triangle positions are relative to the base centre. */
@@ -128,6 +133,10 @@ function options(data: Record<string, unknown>, path: string) {
     ["friction", 0, 1],
     ["impulseX", -20, 20],
     ["impulseZ", -20, 20],
+    ["anchorX", -18, 18],
+    ["anchorZ", -18, 18],
+    ["limit", 0.05, 180],
+    ["breakImpulse", 0.1, 1000],
     ["elevation", 0, 5],
   ] as const) {
     if (data[key] !== undefined) result[key] = bounded(data[key], path + "." + key, min, max);
@@ -148,7 +157,32 @@ function options(data: Record<string, unknown>, path: string) {
     if (data.shape !== "box" && data.shape !== "ball") throw new TypeError(`Unknown shape at ${path}`);
     result.shape = data.shape;
   }
+  if (data.joint !== undefined) {
+    if (data.joint !== "hinge" && data.joint !== "suspension")
+      throw new TypeError("Unknown joint at " + path);
+    result.joint = data.joint;
+    if (
+      !Number.isInteger(result.anchorX) ||
+      !Number.isInteger(result.anchorZ) ||
+      result.limit === undefined ||
+      result.shape === "ball"
+    )
+      throw new RangeError("Choose a box, static anchor and joint limit at " + path);
+    if (result.joint === "suspension" && (result.limit > 5 || result.impulseX || result.impulseZ))
+      throw new RangeError("Use at most 5 m of suspension travel and zero horizontal impulse at " + path);
+  } else if (result.anchorX !== undefined || result.anchorZ !== undefined || result.limit !== undefined)
+    throw new RangeError("Select a joint for the anchor and limit at " + path);
+  if ((result.joint || result.breakImpulse !== undefined) && result.role !== "dynamic")
+    throw new RangeError("Only dynamic bodies support joints or breaks at " + path);
   return result;
+}
+
+// Local offsets survive quarter turns, group copies and prefab instantiation.
+export function anchorCell(p: Placement) {
+  let x = p.anchorX ?? 0,
+    z = p.anchorZ ?? 0;
+  for (let r = p.rotation ?? 0; r > 0; r -= 90) [x, z] = [z, -x];
+  return { x: p.x + x, z: p.z + z };
 }
 
 function library(input: unknown) {
@@ -212,6 +246,17 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
     placements.push({ x, z, width, depth, kind: model.id, top: (heights?.[z]?.[x] ?? 0) + height });
     return { x, z, asset: model.id, ...settings };
   });
+  for (const [i, p] of objects.entries()) {
+    if (!p.joint) continue;
+    const anchor = anchorCell(p);
+    const support = placements[objects.findIndex(o => !o.role && o.x === anchor.x && o.z === anchor.z)];
+    if (!support)
+      throw new RangeError(
+        `Missing static anchor at X ${anchor.x} Z ${anchor.z} for objects[${i}]. Disconnect the joint or move both objects together.`,
+      );
+    if (heights && p.joint === "suspension" && support.top <= (heights[p.z]?.[p.x] ?? 0) + (p.elevation ?? 0))
+      throw new RangeError("Choose a static anchor higher than the platform at objects[" + i + "]");
+  }
   return { objects, placements };
 }
 

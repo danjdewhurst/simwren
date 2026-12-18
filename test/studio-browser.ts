@@ -406,6 +406,51 @@ try {
     await page.close();
   }
   await splitRoutes(await open(address.port));
+  {
+    const editor = await open(address.port);
+    const pair = {
+      ...sample,
+      heights: sample.heights.map(row => row.map(() => 0)),
+      objects: [
+        { asset: "crate", role: "dynamic", group: "pair", x: 10, z: 8 },
+        { asset: "crate", group: "pair", x: 12, z: 8 },
+      ],
+    };
+    const load = (buffer: Buffer) =>
+      editor.locator("#json").setInputFiles({ name: "joint.json", mimeType: "application/json", buffer });
+    await load(Buffer.from(JSON.stringify(pair)));
+    await editor.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    const body = () => editor.locator("#logic button").first().click();
+    await body();
+    await editor.selectOption("#joint", "hinge");
+    await editor.selectOption("#anchor", "2,0");
+    await editor.fill("#limit", "50");
+    await editor.fill("#breakImpulse", "4");
+    await editor.click("#saveObject");
+    await editor.fill("#prefabName", "Arm");
+    await editor.click("#savePrefab");
+    await editor.click("#duplicate");
+    const canvas = editor.locator("canvas");
+    const bounds = await canvas.boundingBox();
+    assert(bounds);
+    const place = () => canvas.click({ position: { x: bounds.width / 2 - 72, y: bounds.height / 2 + 40 } });
+    await place();
+    const saved = await exportLevel(editor);
+    assert.equal(saved.level.objects.length, 4);
+    assert.equal(saved.level.objects[2]?.joint, "hinge");
+    await editor.click('[data-tool="erase"]');
+    await place();
+    assert.equal((await exportLevel(editor)).level.objects.length, 2);
+    await editor.click("#undo");
+    assert.deepEqual((await exportLevel(editor)).level, saved.level);
+    await editor.click("#new");
+    await load(saved.bytes);
+    await body();
+    assert.equal(await editor.inputValue("#anchor"), "2,0");
+    assert.equal(await editor.inputValue("#limit"), "50");
+    assert.equal(await editor.inputValue("#breakImpulse"), "4");
+    await editor.close();
+  }
   const prefabs = await open(address.port);
   const inspectSwitch = () => prefabs.locator("#logic button").first().click();
   await inspectSwitch();

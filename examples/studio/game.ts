@@ -8,6 +8,7 @@ import { type ObjectState, simulation } from "./simulation.ts";
 export type Move = { x: number; z: number };
 export type State = {
   checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
+  debris?: (Point & { age: number })[];
   players: Point[];
   joined: boolean[];
   objects: ObjectState[];
@@ -110,6 +111,9 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
     },
     step(state, inputs) {
       const next: State = {
+        ...(state.debris
+          ? { debris: state.debris.filter(p => p.age < 14).map(p => ({ ...p, age: p.age + 1 })) }
+          : {}),
         players: state.players.map(p => ({ ...p })),
         objects: state.objects.map(p => ({ ...p })),
         joined: [...state.joined],

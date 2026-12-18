@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- Studio adds hinged gates, suspended platforms and breakable bodies ([#111](https://github.com/danjdewhurst/simwren/issues/111)). Update the editor and host together. Older editors discard the optional joint and break fields.
+
 - Studio links levels through team exits and shared checkpoints in Playtest, hosted matches and exported games ([#105](https://github.com/danjdewhurst/simwren/issues/105)). Update the editor and host together to retain exits.
 - Studio adds an optional [local MCP server](docs/studio-mcp.md) for project inspection, solo playtests and opt-in edits with preview and undo ([#137](https://github.com/danjdewhurst/simwren/issues/137)).
 
