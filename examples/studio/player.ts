@@ -15,7 +15,23 @@ if (status && canvas && title) {
   try {
     const view = createViewport(canvas);
     const profile = timeline(view, true);
-    const { command, checkpoint, resetInput, select } = controls(() => true);
+    const pause = document.querySelector<HTMLButtonElement>("#pause");
+    const menu = document.querySelector<HTMLDialogElement>("#break");
+    const resume = document.querySelector<HTMLButtonElement>("#resume");
+    const notice = document.querySelector("#notice");
+    if (!pause || !menu || !resume || !notice) throw new Error("Missing pause controls");
+    const active = () => !document.hidden && !menu.open;
+    const { command, checkpoint, resetInput, select } = controls(active);
+    function suspend() {
+      resetInput();
+      if (!menu?.open) menu?.showModal();
+    }
+    pause.onclick = suspend;
+    resume.onclick = () => menu.close();
+    menu.onclose = resetInput;
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) suspend();
+    });
     const ui = document.getElementById("playerUI");
     if (!ui) throw new Error("Missing player interface");
     const drawUI = playerUI(ui, select);
@@ -88,7 +104,7 @@ if (status && canvas && title) {
           pending = undefined;
           return;
         }
-        sendInput(room.send, !!state.joined[slot], ack);
+        if (active()) sendInput(room.send, !!state.joined[slot], ack);
         if (view.hasParticles()) {
           status.textContent = score(show(state), state, slot);
           view.play(state);
@@ -115,10 +131,19 @@ if (status && canvas && title) {
         pending = undefined;
         loading = false;
         cancelAnimationFrame(frame);
-        status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
+        status.textContent = reason === "full" ? "Room full" : "Disconnected";
+        if ("leave" in room) {
+          menu.close();
+          return;
+        }
+        notice.textContent = status.textContent + ". Rejoin an available seat or try again later.";
+        resume.textContent = "Rejoin";
+        resume.onclick = () => location.reload();
+        suspend();
       },
       profile?.traffic,
     );
+    if (!("leave" in room)) window.addEventListener("offline", () => room.close?.());
   } catch {
     status.textContent = "Cannot load game. Check WebGL 2 and reload.";
   }
