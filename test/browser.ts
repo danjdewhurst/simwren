@@ -64,13 +64,29 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
 async function beamYard(a: Page, b: Page) {
   await a.getByText(/Duo/).waitFor();
   const cell = (page: Page, name: string) => page.locator(`[aria-label^="${name} "]`);
+  await cell(a, "D1").click();
+  await cell(a, "C1").focus();
+  await a.keyboard.press("Tab");
+  assert.equal(await cell(a, "D1").evaluate(el => getComputedStyle(el).outlineStyle), "solid");
   await cell(a, "I1").click();
   await a.getByText(/Outside grid/).waitFor();
   assert(await a.locator("#confirm").isDisabled());
   await a.getByText(/Horizontal/).click();
   assert.equal(await a.locator(".ghost").count(), 3);
-  await a.locator("#confirm").click();
+  assert(
+    await a.evaluate(() => {
+      const confirm = document.querySelector<HTMLButtonElement>("#confirm");
+      const second = document.querySelector<HTMLButtonElement>('[aria-label^="A1 "]');
+      if (!confirm || !second) throw new Error("Missing controls");
+      confirm.click();
+      second.click();
+      if (!confirm.disabled) return false;
+      confirm.click();
+      return confirm.disabled;
+    }),
+  );
   await b.locator('[aria-label^="I3 P1 floor"]').waitFor();
+  await cell(a, "I1").click();
   await cell(b, "G1").tap();
   await b.getByText(/Overlap/).waitFor();
   assert(await b.locator("#confirm").isDisabled());
@@ -83,7 +99,7 @@ async function beamYard(a: Page, b: Page) {
   await b.locator("#confirm").tap();
   await a.locator('[aria-label^="I4 P2 roof"]').waitFor();
   await a.locator("nav button").filter({ hasText: "remove" }).click();
-  await a.getByText(/Collapse count: 1/).waitFor();
+  await a.getByText(/Estimated collapse count: 1/).waitFor();
   await a.locator("#confirm").click();
   for (const page of [a, b]) {
     await page.locator(".built").first().waitFor({ state: "detached" });

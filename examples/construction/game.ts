@@ -19,3 +19,36 @@ export const game: Game<Structure, Edit> = {
     return next;
   },
 };
+
+// Each roster has its own command namespace. Keep the counter outside the replay rules.
+export type Yard = Structure & { match: number };
+export type Request = { match: number; edit: Edit };
+export function hostedYard(): Game<Yard, Request> {
+  let serial = 0;
+  return {
+    slots: game.slots,
+    tickMs: game.tickMs,
+    initial: () => ({ ...game.initial(), match: ++serial }),
+    accepts(value): value is Request {
+      return (
+        !!value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.keys(value).length === 2 &&
+        "match" in value &&
+        Number.isSafeInteger(value.match) &&
+        "edit" in value &&
+        isEdit(value.edit)
+      );
+    },
+    legal: (state, slot, input) =>
+      input.match === state.match && !!site.preview(state, slot, input.edit).next,
+    step: (state, inputs) => ({
+      ...game.step(
+        state,
+        inputs.map(input => (input?.match === state.match ? input.edit : null)),
+      ),
+      match: state.match,
+    }),
+  };
+}

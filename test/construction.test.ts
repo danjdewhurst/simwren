@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { game, site } from "../examples/construction/game.ts";
+import { game, hostedYard, site } from "../examples/construction/game.ts";
 import { construction, type Edit, footprint } from "../src/construction.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
 
@@ -91,4 +91,44 @@ test("only complete JSON commands and stable integer coordinates enter a replay"
   }
   assert.equal(site.preview(state, -0, post).error, "invalid");
   assert.throws(() => site.restore({ version: 1, parts: [{ ...post, owner: -0 }] }), /Invalid structure/);
+});
+
+test("a roster reset invalidates a delayed build", () => {
+  const host = hostedYard();
+  const old = host.initial();
+  const request = { match: old.match, edit: post };
+  assert(acceptsCommand(host, old, 0, request));
+  const fresh = host.initial();
+  assert(!acceptsCommand(host, fresh, 0, request));
+  assert.deepEqual(host.step(fresh, [request, null]), fresh);
+});
+
+test("simultaneous removals can exceed both individual collapse estimates", () => {
+  const right = { ...remove, x: 2 };
+  const bridge = simulate(game, [
+    [post, { ...post, x: 2 }],
+    [floor, null],
+  ]);
+  assert.equal(site.preview(bridge, 0, remove).collapsed, 0);
+  assert.equal(site.preview(bridge, 1, right).collapsed, 0);
+  assert.deepEqual(game.step(bridge, [remove, right]), game.initial());
+});
+
+test("each player has a separate construction quota on restore and build", () => {
+  const single = construction(10, 6, 2, 1);
+  const first = simulate(game, [[post, null]]);
+  assert.equal(single.preview(first, 0, other).error, "limit");
+  const both = single.preview(first, 1, other).next;
+  assert(both);
+  assert.deepEqual(single.restore(both), both);
+  assert.throws(
+    () =>
+      single.restore(
+        simulate(game, [
+          [post, null],
+          [other, null],
+        ]),
+      ),
+    /Invalid structure/,
+  );
 });
