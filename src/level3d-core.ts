@@ -261,7 +261,17 @@ export function projectLibrary(input: unknown) {
   return {
     assets: shared.assets,
     template(input: unknown) {
-      return geometry(input, shared).objects;
+      const { objects, placements } = geometry(input, shared);
+      // The original anchor is arbitrary. All members must fit with one integer translation.
+      for (const [axis, size, extent] of [
+        ["x", "width", 20],
+        ["z", "depth", 16],
+      ] as const) {
+        const min = Math.max(...placements.map(p => Math.ceil(p[size] / 2 - p[axis])));
+        const max = Math.min(...placements.map(p => Math.floor(extent - p[size] / 2 - p[axis])));
+        if (min > max) throw new RangeError("Prefab cannot fit on terrain");
+      }
+      return objects;
     },
     parse(data: Record<string, unknown>) {
       return scene(data, shared).fields;
