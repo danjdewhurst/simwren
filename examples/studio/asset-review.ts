@@ -4,8 +4,9 @@ import { importGLTF } from "./editor.ts";
 import { load, release } from "./gltf.ts";
 import { type AssetProvider, fileProvider, pottery, requestDesign, makePot } from "./pottery.ts";
 
-async function preview(data: string, signal: AbortSignal) {
-  const { model, size, base } = await load(data);
+async function preview(asset: Asset, signal: AbortSignal) {
+  if (!asset.gltf) throw new Error("Missing model.");
+  const { model, size, base } = await load(asset.gltf);
   try {
     signal.throwIfAborted();
     const renderer = new T.WebGLRenderer({ antialias: true });
@@ -13,16 +14,23 @@ async function preview(data: string, signal: AbortSignal) {
       renderer.setSize(600, 460);
       renderer.setClearColor(0xeaf2ee);
       const camera = new T.OrthographicCamera(-1, 1, 0.77, -0.77, 0.1, 20);
+      const dimensions = new T.Vector3(asset.width, asset.height, asset.depth);
       const center = base.clone();
       center.y += size.y / 2;
-      camera.zoom = 1.34 / size.length();
+      const scene = new T.Scene();
+      model.scene.position.copy(center).negate();
+      const placement = new T.Group();
+      placement.scale.copy(dimensions).divide(size);
+      placement.add(model.scene);
+      scene.add(placement);
+      camera.zoom = 1.34 / dimensions.length();
       camera.updateProjectionMatrix();
-      camera.position.set(4, 4, 8).add(center);
-      camera.lookAt(center);
+      camera.position.set(4, 4, 8);
+      camera.lookAt(0, 0, 0);
       const key = new T.DirectionalLight(0xfff6ed, 2.6);
       key.position.set(3, 4, 1);
-      model.scene.add(key, new T.HemisphereLight(0xffffff, 0xffe3cb, 1.6));
-      renderer.render(model.scene, camera);
+      scene.add(key, new T.HemisphereLight(0xffffff, 0xffe3cb, 1.6));
+      renderer.render(scene, camera);
       return renderer.domElement.toDataURL();
     } finally {
       renderer.dispose();
@@ -96,10 +104,11 @@ export function reviewAsset(
       signal.throwIfAborted();
       const asset = await importGLTF(after.bytes, id);
       signal.throwIfAborted();
-      if (!asset.gltf) throw new Error("Missing model.");
-      const url = await preview(asset.gltf, signal);
+      const url = await preview(asset, signal);
       signal.throwIfAborted();
       image.src = url;
+      await image.decode();
+      signal.throwIfAborted();
       image.hidden = false;
       status.textContent = `Triangles    ${before.triangles} → ${after.triangles}\nTexture    256 × 256 → ${pixels} × ${pixels} px\nGLB    ${before.bytes.length} → ${after.bytes.length} bytes`;
       candidate = asset;
@@ -119,7 +128,9 @@ export function reviewAsset(
     image.removeAttribute("src");
     dialog.close();
   }
-  dialog.oncancel = cancel;
+  dialog.oncancel = event => {
+    if (event.target === dialog) cancel();
+  };
   control("button").onclick = cancel;
   dialog.onchange = update;
   approve.onclick = () => {

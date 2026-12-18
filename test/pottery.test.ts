@@ -99,6 +99,11 @@ test("custom profile declarations are required and kept separate from model data
   assert.deepEqual(Object.keys(data), ["glaze", "profile"]);
   for (const points of [
     [
+      [0, 1],
+      [0, 0],
+      [1, 0],
+    ],
+    [
       [0, 0],
       [0, 1],
       [0, 2],
