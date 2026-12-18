@@ -561,6 +561,7 @@ async function checkPreferences(browser: Browser, url: string) {
     await a.locator("#moves button").first().tap();
     await b.getByText("9 lights left").waitFor();
     await b.keyboard.press("1");
+    await a.getByText("8 lights left", { exact: true }).waitFor();
     await a.locator("#two:enabled").waitFor();
     await a.bringToFront();
     await a.locator("#two").focus();
