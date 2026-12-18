@@ -120,3 +120,30 @@ test("reject unsafe delay and capacity settings before attaching sockets", () =>
     );
   }
 });
+
+test("bound camera payloads, aggregate highlights and repeated requests", { timeout: 5000 }, async t => {
+  const server = createServer();
+  const url = (await listen(server)) + "/watch";
+  const capture = attachSpectators<string>(server, {
+    limit: 1,
+    cameras: 1,
+    history: 20,
+    admit: () => [0],
+    project: state => state,
+  });
+  const data = "x".repeat(65534);
+  const match = capture(data);
+  for (let i = 1; i < 20; i++) match.record([], data);
+  const viewer = client(url);
+  t.after(() => {
+    viewer.socket.terminate();
+    server.close();
+  });
+  assert.equal((await viewer.read()).tick, 19);
+  viewer.send({ type: "highlight", from: 0, to: 19 });
+  assert.deepEqual(await viewer.read(), { type: "unavailable" });
+  const closed = once(viewer.socket, "close");
+  for (let i = 0; i < 32; i++) viewer.send({ type: "seek", tick: -1 });
+  assert.equal((await closed)[0], 1008);
+  assert.throws(() => capture(data + "x"), /64 KiB/);
+});

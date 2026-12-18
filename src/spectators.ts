@@ -63,9 +63,16 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
     viewers.set(socket, viewer);
     socket.once("close", () => viewers.delete(socket));
     publish(socket, camera);
+    let windowStart = performance.now();
+    let requests = 0;
     socket.on("message", (data, binary) => {
       if (!viewers.has(socket) || socket.readyState !== WebSocket.OPEN) return;
-      if (binary) return deny();
+      const now = performance.now();
+      if (now - windowStart >= 1000) {
+        windowStart = now;
+        requests = 0;
+      }
+      if (binary || ++requests > 30) return deny();
       let command: Record<string, unknown>;
       try {
         command = JSON.parse(data.toString());
@@ -107,7 +114,15 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
         const { from, to } = command;
         if (from > to || !frames.has(from) || to > tick - delayTicks) return unavailable();
         const clip = [];
-        for (let at = from; at <= to; at++) clip.push(frame(at, viewer.camera));
+        // Bound the work per request before parsing a whole history into objects.
+        let budget = 1024 * 1024;
+        for (let at = from; at <= to; at++) {
+          const data = frames.get(at)?.[viewer.camera];
+          if (data === undefined) return unavailable();
+          budget -= Buffer.byteLength(data) + 80;
+          if (budget < 0) return unavailable();
+          clip.push(frame(at, viewer.camera));
+        }
         return send(socket, { type: "highlight", version: 1, frames: clip });
       }
       deny();
@@ -129,7 +144,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
       try {
         const views = Array.from({ length: cameras }, (_, camera) => {
           const json = JSON.stringify(project(structuredClone(state), camera));
-          if (json === undefined) throw new TypeError();
+          if (json === undefined || Buffer.byteLength(json) > 65536) throw new TypeError();
           return json;
         });
         frames.set(++tick, views);
@@ -138,7 +153,9 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
       } catch {
         finished = true;
         reset();
-        throw new Error("Spectator capture failed. Check camera projections for JSON compatibility.");
+        throw new Error(
+          "Spectator capture failed. Check camera projections for JSON compatibility and the 64 KiB limit.",
+        );
       }
     }
     append(initial);
