@@ -209,3 +209,15 @@ assert.equal(compileLevel(level3d).placements[0]?.kind, "hill");
 const { parseProject, readProject, projectLevel } = await import("simwren/project3d");
 const studio = parseProject(level3d);
 assert.deepEqual(projectLevel(readProject(JSON.stringify(studio))), level3d);
+
+const { runBalance } = await import("simwren/balance");
+const batch = await runBalance(new URL("./game.js", import.meta.url), {
+  gameId: "test",
+  rulesRevision: "1",
+  variants: ["private"],
+  strategies: ["a", "b"],
+  firstSeed: 0,
+  pairs: 1,
+  maxTicks: 1,
+});
+assert.equal(batch.results[0].objectives, 2);
