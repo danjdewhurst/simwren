@@ -378,6 +378,7 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/src/physics.js"));
   assert(entries.includes("app/dist/src/predict.js"));
   assert(entries.includes("app/dist/src/character.js"));
+  assert(entries.includes("app/dist/src/inventory.js"));
   assert(entries.includes("app/dist/src/client/model3d.js"));
   assert(entries.includes("app/dist/src/client/follow3d.js"));
   assert(entries.includes("app/dist/src/client/camera3d.js"));
