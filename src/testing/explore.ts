@@ -1,4 +1,5 @@
 import { acceptsCommand, type Game } from "../game.ts";
+import { validateJson } from "./trace.ts";
 
 type Frame<Input> = readonly (Input | null)[];
 
@@ -61,6 +62,7 @@ export function explore<State, Input>(game: Game<State, Input>, plan: Exploratio
   }
 
   const initial = game.initial();
+  validateJson(initial, "$.initialState");
   seen.add(JSON.stringify(initial));
   let best = visit(initial, 0);
   function report(outcome: Outcome, node = best) {
@@ -91,20 +93,27 @@ export function explore<State, Input>(game: Game<State, Input>, plan: Exploratio
     if (node.score > best.score) best = node;
   }
 
+  function budget() {
+    if (actions === maxActions) return report({ status: "action-limit" });
+    if (performance.now() >= deadline) return report({ status: "time-limit" });
+  }
+
   const start = inspect(best);
   if (start) return start;
   let layer = [best];
   while (layer.length) {
     const next: Visit<State, Input>[] = [];
+    const limit = budget();
+    if (limit) return limit;
     layer.sort((a, b) => b.score - a.score || a.tie - b.tie);
     for (const parent of layer) {
-      if (performance.now() >= deadline) return report({ status: "time-limit" });
-      if (actions === maxActions) return report({ status: "action-limit" });
+      const limit = budget();
+      if (limit) return limit;
       const current = JSON.stringify(parent.state);
       let changed = false;
       for (const frame of plan.candidates(parent.state)) {
-        if (performance.now() >= deadline) return report({ status: "time-limit" });
-        if (actions === maxActions) return report({ status: "action-limit" });
+        const limit = budget();
+        if (limit) return limit;
         actions++;
         if (!Array.isArray(frame) || frame.length !== game.slots)
           throw new Error(`Expected ${game.slots} slots at action ${actions}`);
@@ -120,7 +129,9 @@ export function explore<State, Input>(game: Game<State, Input>, plan: Exploratio
           }
         }
         if (!legal) continue;
+        validateJson(frame, "$.inputs");
         const state = game.step(parent.state, frame);
+        validateJson(state, "$.state");
         const key = JSON.stringify(state);
         if (key !== current) changed = true;
         if (seen.has(key)) continue;

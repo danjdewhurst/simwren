@@ -107,3 +107,80 @@ test("private games cannot expose hidden state to exploration callbacks at runti
     /public game/,
   );
 });
+
+test("budgets stop between sibling commands without a false dead end", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  for (const limit of ["action-limit", "time-limit"]) {
+    now = 0;
+    const result = explore(
+      {
+        ...game,
+        step(state, inputs) {
+          now++;
+          return game.step(state, inputs);
+        },
+      },
+      {
+        ...plan,
+        maxActions: limit === "action-limit" ? 1 : 10,
+        timeLimitMs: limit === "time-limit" ? 1 : 10,
+      },
+    );
+    assert.equal(result.status, limit);
+    assert.equal(result.actions, 1);
+    assert.deepEqual(result.frames, [[1]]);
+    assert.deepEqual(result.stuck, []);
+  }
+});
+
+test("both slots must pass the command predicate and slot rules", () => {
+  const result = explore(
+    {
+      ...game,
+      slots: 2,
+      legal: (_, slot, n) => slot === 0 || n !== 2,
+      step: () => assert.fail("invalid frame reached step"),
+    },
+    {
+      ...plan,
+      candidates: () => [
+        [1, 1.5],
+        [1, 2],
+      ],
+    },
+  );
+  assert.equal(result.actions, 2);
+  assert.equal(result.status, "exhausted");
+});
+
+test("a shorter defect route wins over a higher-progress detour", () => {
+  const result = explore(game, {
+    ...plan,
+    candidates: s => (s === 0 ? [[2], [1]] : s === 2 ? [[3]] : [[4]]),
+    check: s => (s === 4 ? "trap" : undefined),
+  });
+  assert.equal(result.status, "defect");
+  assert.deepEqual(result.frames, [[1], [4]]);
+});
+
+test("lossy commands and states cannot yield misleading JSON evidence", () => {
+  assert.throws(() => explore({ ...game, legal: () => true }, { ...plan, candidates: () => [[-0]] }), /sign/);
+  assert.throws(() => explore({ ...game, step: () => Infinity }, plan), /finite/);
+  assert.throws(() => explore({ ...game, initial: () => NaN }, plan), /finite/);
+});
+
+test("an exhausted action budget stops before the next frontier sort", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const result = explore(game, {
+    ...plan,
+    maxActions: 2,
+    timeLimitMs: 5,
+    areas(state) {
+      if (state === 2) now = 10;
+      return [String(state)];
+    },
+  });
+  assert.equal(result.status, "action-limit");
+});
