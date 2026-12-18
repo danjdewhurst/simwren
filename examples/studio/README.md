@@ -145,7 +145,7 @@ Choose **Import model** and select a self-contained glTF 2.0 file (.glb or .gltf
 
 Keep joints in the scene that uses their skin. The first clip must target nodes in the default scene. Other clips may target nodes in any validated scene. All placed glTF copies share a budget of 250,000 vertices, including secondary scenes.
 
-**Character controls.** Import the original [robot](../../test/fixtures/robot.gltf) and place it on the map. The controls affect all compatible placements in this viewport. Each exported player can try a different pose. A scene rebuild resets the preview. Poses never change hit tests in the game rules, scores or network data.
+**Character controls.** Import the original [robot](../../test/fixtures/robot.gltf) and place it on the map. Close **Panels** to reveal the pose controls. The controls affect all compatible placements in this viewport. Each exported player can try a different pose. A scene rebuild resets the preview. Poses never change hit tests in the game rules, scores or network data.
 
 - Supply one clip each named idle, walk and run (case insensitive), 2–128 bones and a bone named `Hips`. Tracks must bind to the default scene and match their property widths. Missing clips, duplicate names or incompatible tracks leave the normal first-clip player in place.
 - Set **Speed** from 0 (idle) through 1 (walk) to 2 (run). Adjacent clips share weight linearly, including facial morph weights. The slider controls the pose, not travel across the map.

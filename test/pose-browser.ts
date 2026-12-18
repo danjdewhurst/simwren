@@ -18,6 +18,15 @@ level.assets.push({
   gltf: readFileSync("test/fixtures/robot.gltf").toString("base64"),
 });
 level.objects.push({ asset: "robot", x: 10, z: 9 });
+level.panels = [
+  {
+    layout: "Dialogue",
+    text: "Welcome to the workshop",
+    page: "start",
+    when: "",
+    buttons: [{ label: "Okay", page: "start", item: "" }],
+  },
+];
 const { server, sockets } = createStudioHost(level);
 const browser = await chromium.launch({
   executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
@@ -33,7 +42,27 @@ try {
   async function exercise(client: Page) {
     client.setDefaultTimeout(60000);
     const speed = client.getByLabel("Speed", { exact: true });
+    if (client !== page) {
+      await client.setViewportSize({ width: 320, height: 568 });
+      await client.getByText("Welcome to the workshop").waitFor();
+      await speed.waitFor({ state: "attached" });
+      assert(await speed.isHidden());
+      await client.getByText("Panels", { exact: true }).click();
+      await client.setViewportSize({ width: 1200, height: 800 });
+    }
     await speed.waitFor();
+    await client.evaluate(() => {
+      document.body.dataset.arrow = "0";
+      window.addEventListener("keydown", e => {
+        if (e.key === "ArrowRight") document.body.dataset.arrow = "1";
+      });
+    });
+    await speed.focus();
+    await client.keyboard.down("ArrowRight");
+    await client.waitForTimeout(200);
+    await client.keyboard.up("ArrowRight");
+    assert.equal(await speed.inputValue(), "0.05");
+    assert.equal(await client.locator("body").getAttribute("data-arrow"), "0");
     await client.evaluate(async () => {
       const path = "/three.module.js";
       const { SkinnedMesh } = await import(path);
@@ -69,6 +98,14 @@ try {
   await page.click("#exportGame");
   await withGame(await (await download).path(), async url => {
     const clients = await Promise.all([browser.newPage(), browser.newPage()]);
+    const moves: string[] = [];
+    for (const client of clients)
+      client.on("websocket", socket =>
+        socket.on("framesent", ({ payload }) => {
+          const { x, z } = JSON.parse(payload.toString());
+          if (x || z) moves.push("move");
+        }),
+      );
     try {
       await Promise.all(
         clients.map(async client => {
@@ -77,9 +114,11 @@ try {
           await client.locator("#score").filter({ hasText: /P[12]/ }).waitFor({ timeout: 60000 });
         }),
       );
+
       const scores = await Promise.all(clients.map(c => c.innerText("#score")));
       assert.deepEqual(scores.map(score => score.slice(0, 2)).sort(), ["P1", "P2"]);
       await Promise.all(clients.map(exercise));
+      assert.deepEqual(moves, []);
       assert.deepEqual(await Promise.all(clients.map(c => c.innerText("#score"))), scores);
     } finally {
       await Promise.all(clients.map(c => c.close()));

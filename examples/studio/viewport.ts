@@ -357,6 +357,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   let instances: ReturnType<typeof instance>[] = [];
   let particles: ReturnType<typeof applyAppearance>;
   const poses = document.createElement("div");
+  poses.className = "poses";
   poses.style.cssText =
     "position:absolute;left:50%;transform:translateX(-50%);top:70px;background:#fffffff2;padding:8px 12px;border-radius:12px;color:#173d35;display:flex;align-items:center;gap:10px;font:14px system-ui;max-width:95%;flex-wrap:wrap";
   poses.innerHTML =
@@ -364,6 +365,9 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const speed = poses.querySelector("input") as HTMLInputElement;
   const reach = poses.querySelector('input[type="checkbox"]') as HTMLInputElement;
   const toggle = poses.querySelector("button") as HTMLButtonElement;
+  speed.onkeydown = e => {
+    if (e.key.startsWith("Arrow")) e.stopPropagation();
+  };
   let fallen = false;
   function fall(value: boolean) {
     fallen = value;
@@ -508,6 +512,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     }
   }
   function stopEffects() {
+    poses.remove();
     cancelAnimationFrame(animation);
     animation = 0;
     particles?.dispose();
@@ -575,7 +580,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     });
     for (const model of models)
       void model.ready.then(() => {
-        if (!model.rig || !models.includes(model)) return;
+        if (!animation || !model.rig || !models.includes(model)) return;
         if (reach.parentElement) reach.parentElement.hidden = !models.some(m => m.rig?.canReach);
         if (!poses.isConnected) canvas.after(poses);
       });

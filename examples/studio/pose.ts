@@ -1,6 +1,6 @@
 import * as T from "three";
 
-function compatible(scene: T.Object3D, clip: T.AnimationClip) {
+function compatible(scene: T.Object3D, clip: T.AnimationClip, finite: (data: Float32Array) => boolean) {
   if (!clip.tracks.length || !(clip.duration > 0) || !Number.isFinite(clip.duration)) return false;
   const paths = new Set<string>();
   for (const track of clip.tracks) {
@@ -23,8 +23,8 @@ function compatible(scene: T.Object3D, clip: T.AnimationClip) {
     if (
       !width ||
       track.getValueSize() !== width * (cubic ? 3 : 1) ||
-      !track.values.every(Number.isFinite) ||
-      !track.times.every(Number.isFinite)
+      !finite(track.values) ||
+      !finite(track.times)
     )
       return false;
   }
@@ -41,6 +41,23 @@ function aim(parent: T.Bone, child: T.Bone, target: T.Vector3) {
   parent.quaternion.premultiply(basis.clone().invert().multiply(turn).multiply(basis));
 }
 
+// Cloned placements share immutable clips. Morph tracks may share accessors too.
+export function selectMotions(scene: T.Object3D, clips: T.AnimationClip[]) {
+  const seen = new WeakSet<Float32Array>();
+  function finite(data: Float32Array) {
+    if (seen.has(data)) return true;
+    if (!data.every(Number.isFinite)) return false;
+    seen.add(data);
+    return true;
+  }
+  const motions = ["idle", "walk", "run"].map(name =>
+    clips.filter(c => typeof c.name === "string" && c.name.toLowerCase() === name),
+  );
+  if (motions.some(matches => matches.length !== 1 || !matches[0] || !compatible(scene, matches[0], finite)))
+    return null;
+  return motions.flat();
+}
+
 // Solve in model coordinates, independent of the placement's scale and rotation.
 export function character(
   scene: T.Object3D,
@@ -48,21 +65,15 @@ export function character(
   mixer: T.AnimationMixer,
   ground: number,
   height: number,
+  motions = selectMotions(scene, clips),
 ) {
-  const motions = ["idle", "walk", "run"].map(name => clips.filter(c => c.name.toLowerCase() === name));
   const bones: T.Bone[] = [];
   scene.traverse(n => {
     if (n instanceof T.Bone) bones.push(n);
   });
   const hips = scene.getObjectByName("Hips");
-  if (
-    !(hips instanceof T.Bone) ||
-    bones.length < 2 ||
-    bones.length > 128 ||
-    motions.some(matches => matches.length !== 1 || !matches[0] || !compatible(scene, matches[0]))
-  )
-    return;
-  const actions = motions.flat().map(c => mixer.clipAction(c).play());
+  if (!(hips instanceof T.Bone) || bones.length < 2 || bones.length > 128 || !motions) return;
+  const actions = motions.map(c => mixer.clipAction(c).play());
   const shoulder = scene.getObjectByName("Shoulder"),
     elbow = scene.getObjectByName("Elbow"),
     hand = scene.getObjectByName("Hand");
@@ -83,7 +94,9 @@ export function character(
     length: 0,
   }));
   const links = joints.flatMap(child => {
-    const parent = joints.find(j => j.bone === child.bone.parent);
+    let ancestor = child.bone.parent;
+    while (ancestor && !(ancestor instanceof T.Bone)) ancestor = ancestor.parent;
+    const parent = joints.find(j => j.bone === ancestor);
     return parent ? [{ parent, child }] : [];
   });
   const snapshot = () =>
@@ -130,7 +143,7 @@ export function character(
       }
       const s = T.MathUtils.clamp(speed, 0, 2);
       for (const [i, a] of actions.entries()) a.setEffectiveWeight(Math.max(0, 1 - Math.abs(s - i)));
-      mixer.update(seconds);
+      if (!ragdoll || !fallen) mixer.update(seconds);
       for (const j of joints) {
         j.position.copy(j.bone.position);
         j.rotation.copy(j.bone.quaternion);
@@ -138,7 +151,8 @@ export function character(
       const parent = scene.parent;
       scene.parent = null;
       try {
-        if (limb && reach) {
+        if (ragdoll && fallen && elapsed === 0) blend();
+        else if (limb && reach) {
           const { shoulder, elbow, hand } = limb;
           const target = shoulder
             .getWorldPosition(new T.Vector3())
