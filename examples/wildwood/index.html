@@ -26,10 +26,14 @@ button:active{background:#997428}
 .pad>:nth-child(2){grid-column:1}
 .actions{display:grid;grid-template-columns:auto auto;gap:6px}
 @media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}h1{font-size:32px}#count{font-size:18px}#status{font-size:12px;max-width:55vw}}
+#views{position:fixed;right:5vw;top:max(96px,calc(env(safe-area-inset-top) + 66px));display:flex;gap:6px}
+#views button{width:auto;min-width:76px;height:44px;padding:0 14px;font-size:14px}
+#views button:disabled{opacity:.65}
 </style>
 <script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
 <canvas aria-label="Wildwood forest trail"></canvas>
 <header><div><h1>Wildwood</h1><div id="status" role="status">Enter the forest…</div></div><div id="count"><span id="score">0</span> / <span id="total">5</span></div></header>
+<div id="views"><button id="view" disabled>Follow</button><button id="tour" disabled>Tour</button></div>
 <footer><span><b>WASD</b> Move</span><span><b>Shift</b> Sprint</span><span><b>Space</b> Jump</span><span><b>Drag</b> Look</span><span><b>Wheel</b> Zoom</span></footer>
 <nav aria-label="Game controls">
 <div class="pad"><button data-key="up" aria-label="Forward">▲</button><button data-key="left" aria-label="Left">◀</button><button data-key="down" aria-label="Back">▼</button><button data-key="right" aria-label="Right">▶</button></div>

@@ -5,7 +5,7 @@ import { runHost } from "../host.ts";
 import { game, type State, type Move } from "./game.ts";
 
 export function createWildwoodHost(capture?: Parameters<typeof createHost<State, Move>>[2]) {
-  const files = trailFiles("wildwood", ["prediction"], ["predict"]);
+  const files = trailFiles("wildwood", ["prediction"], ["predict", "client/camera3d"]);
   const host = createHost(game, files, capture);
   requireLocalHost(host.server);
   return host;

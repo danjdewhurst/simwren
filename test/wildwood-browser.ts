@@ -37,13 +37,14 @@ try {
   const address = server.address();
   assert(address && typeof address === "object");
   const url = `http://127.0.0.1:${address.port}`;
-  const desktop = await browser.newPage({ viewport: { width: 1100, height: 800 } });
+  // Reduce the WebGL buffer cost on software renderers without changing CSS coordinates.
+  const desktop = await browser.newPage({ deviceScaleFactor: 0.5, viewport: { width: 1100, height: 800 } });
   const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const errors: string[] = [];
   const updates = new EventEmitter();
   function monitor(page: Page) {
     const frames = new Map<number, Snapshot<State>>();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(45000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
       if (message.type() === "error") errors.push(`${message.location().url} ${message.text()}`);
@@ -134,6 +135,45 @@ try {
   await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: 280, y: 420 }] });
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
   await scene(phone, forward);
+  // Local views must survive another player's reconnect. A reload starts fresh.
+  await desktop.locator("#view").click();
+  await scene(desktop, turned);
+  await desktop.getByText("Fixed", { exact: true }).waitFor();
+  await phone.locator("#tour").tap();
+  await phone.getByText("Skip").waitFor();
+  await phone.reload();
+  await desktop.getByText(/Solo/).waitFor();
+  first.clear();
+  second.clear();
+  await shared("rejoin", () => true);
+  await phone.getByText("Follow", { exact: true }).waitFor();
+  await desktop.getByText("Fixed", { exact: true }).waitFor();
+  // Keep the tour open across slow software frames and partner actions.
+  // The host and the phone still use real time.
+  await desktop.evaluate(() => {
+    const now = performance.now();
+    Object.defineProperty(performance, "now", { configurable: true, value: () => now });
+  });
+  await desktop.locator("#tour").click();
+  await desktop.keyboard.press("w");
+  await phone.locator("[data-key=jump]").tap();
+  await shared(
+    "partner can jump on tour",
+    s => s.players[1]?.motion === "jump" && s.players[0]?.motion === "idle",
+  );
+  await desktop.getByText("Skip").click();
+  await desktop.getByText("Fixed", { exact: true }).waitFor();
+  await desktop.locator("#view").click();
+  await desktop.getByText("Orbit", { exact: true }).waitFor();
+  await desktop.locator("#tour").click();
+  await desktop.keyboard.press("Escape");
+  await desktop.getByText("Tour", { exact: true }).waitFor();
+  await desktop.evaluate(() => {
+    Reflect.deleteProperty(performance, "now");
+  });
+  await desktop.keyboard.down("w");
+  await shared("movement after interruption", s => s.players[0]?.motion === "walk");
+  await desktop.keyboard.up("w");
   await phone.close();
   await desktop.getByText(/Solo/).waitFor();
   await scene(desktop);

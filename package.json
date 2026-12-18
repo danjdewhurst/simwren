@@ -150,6 +150,11 @@
       "import": "./dist/src/client/model3d.js",
       "default": "./dist/src/client/model3d.js"
     },
+    "./camera3d": {
+      "types": "./dist/src/client/camera3d.d.ts",
+      "import": "./dist/src/client/camera3d.js",
+      "default": "./dist/src/client/camera3d.js"
+    },
     "./follow3d": {
       "types": "./dist/src/client/follow3d.d.ts",
       "import": "./dist/src/client/follow3d.js",
@@ -311,6 +316,8 @@
     "dist/src/character.d.ts",
     "dist/src/client/model3d.js",
     "dist/src/client/model3d.d.ts",
+    "dist/src/client/camera3d.js",
+    "dist/src/client/camera3d.d.ts",
     "dist/src/client/follow3d.js",
     "dist/src/client/follow3d.d.ts",
     "templates/starter/README.md",

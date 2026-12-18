@@ -6,7 +6,7 @@ function required<T>(node: T | null) {
 }
 export function trailControls(
   canvas: HTMLCanvasElement,
-  follow: ReturnType<typeof createFollowCamera>,
+  follow: Pick<ReturnType<typeof createFollowCamera>, "yaw" | "orbit" | "zoom">,
   jump: boolean,
 ) {
   let drag: { id: number; x: number; y: number } | undefined;

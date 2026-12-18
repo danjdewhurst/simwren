@@ -1,6 +1,6 @@
 import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { createFollowCamera } from "../../src/client/follow3d.ts";
+import { createCameraDirector } from "../../src/client/camera3d.ts";
 import { loadModel, animateCharacter } from "../../src/client/model3d.ts";
 import { gems, terrain, trees, type State } from "./game.ts";
 
@@ -156,10 +156,12 @@ export async function createScene(canvas: HTMLCanvasElement) {
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
   scene.background = new T.Color(0xb9eaff);
-  scene.fog = new T.FogExp2(0xc2f0ef, 0.037);
+  const fog = new T.FogExp2(0xc2f0ef, 0.037);
+  scene.fog = fog;
   const camera = new T.PerspectiveCamera(58, 1, 0.08, 110);
-  const follow = createFollowCamera(camera, T);
-  follow.orbit(0, 0.18);
+  camera.rotation.order = "YXZ";
+  const director = createCameraDirector(camera, T);
+  director.follow.orbit(0, 0.18);
   function resize() {
     const { clientWidth: w, clientHeight: h } = canvas;
     if (!w || !h) return;
@@ -206,7 +208,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
   let last = performance.now();
   function draw(state: State, slot: number, connected: boolean[]) {
     const now = performance.now(),
-      dt = Math.min(0.1, (now - last) / 1000);
+      elapsed = (now - last) / 1000,
+      dt = Math.min(0.1, elapsed);
     last = now;
     actors.forEach(({ root, animation }, i) => {
       const player = state.players[i];
@@ -222,8 +225,10 @@ export async function createScene(canvas: HTMLCanvasElement) {
       mesh.position.y = (gems[i]?.y ?? 0) + 0.1 * Math.sin(now * 0.004 + i);
     });
     const player = state.players[slot];
-    if (player) follow.update(player, obstacles, dt);
+    if (player) director.update(player, obstacles, elapsed);
+    fog.density = camera.position.y > 15 ? 0.012 : 0.037;
     renderer.render(scene, camera);
+    return camera.rotation.y;
   }
-  return { follow, draw };
+  return { director, draw };
 }

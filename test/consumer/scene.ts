@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createCameraDirector } from "simwren/camera3d";
 import { createCharacter } from "simwren/character";
 import { createFollowCamera } from "simwren/follow3d";
 import { animateCharacter, loadModel } from "simwren/model3d";
@@ -20,3 +21,4 @@ const camera = new THREE.PerspectiveCamera();
 const follow = createFollowCamera(camera, THREE);
 follow.update(createCharacter(0, 0, 0), [], 0.04);
 assert(camera.position.z > 0);
+createCameraDirector(camera, THREE).select({ mode: "follow" });

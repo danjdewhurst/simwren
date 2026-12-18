@@ -73,6 +73,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
 | `simwren/spatial3d` | Compute stereo pan and gain from a sound source and a listener. |
 | `simwren/model3d` | Load glTF or GLB models and blend skeletal clips with Three.js. |
+| `simwren/camera3d` | Direct local follow, fixed and orbit views and play cutscenes with Three.js. |
 | `simwren/follow3d` | Orbit, zoom and avoid camera obstructions with Three.js. |
 | `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. |
 | `simwren/predict` | Smooth real-time movement in the browser with interpolation and local prediction. The room stays authoritative. See [prediction and smoothing](prediction.md). |
@@ -106,7 +107,7 @@ Use `simwren host CONTAINER --json` with the full container ID to see room count
 
 ### Optional 3D modules
 
-These entry points are unreleased. [Install a local archive](#use-the-sdk) to try them. The controller has no graphics dependencies. For the two display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
+These entry points are unreleased. [Install a local archive](#use-the-sdk) to try them. The controller has no graphics dependencies. For the Three.js display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
 
 #### Character movement
 
@@ -306,6 +307,32 @@ const follow = createFollowCamera(camera, THREE);
 Serve the model and any external glTF buffers or textures. Configure decoders on the loader as needed. A load failure preserves the loader error as `cause`. Each independently animated scene needs its own skeleton and animator. Supply clips named idle, walk, run and jump (case insensitive). A missing clip throws. Call `animator.update(motion, seconds)` each frame with a finite non-negative delta. Transitions blend over 0.16 seconds. Jump plays once and holds its last pose.
 
 Use a scene-root perspective camera. Call `follow.orbit(yawDelta, pitchDelta)` in radians and `follow.zoom(delta)` in world units. Positive yaw turns from +Z toward +X. Pitch stays between 0.06 and 1.3 radians. Positive zoom moves out. The requested distance starts at 5.8 and stays between 2 and 10. Each frame, call `follow.update(feet, obstacles, seconds)` with the player position and solid raycast targets, excluding the player. The camera aims 1.15 units above the feet. Nine rays sample the near plane. Thin obstacles can fit between rays. The camera retracts immediately, even inside the minimum zoom, and eases back after the obstruction clears.
+
+### Local camera direction
+
+Use one director per scene-root perspective camera. It starts in follow mode. Supply Three.js as above. The module has no runtime import of Three.js.
+
+```ts
+import { createCameraDirector } from "simwren/camera3d";
+
+const director = createCameraDirector(camera, THREE);
+director.follow.orbit(0, 0.18);
+director.select({ mode: "orbit", center: { x: 0, y: 1, z: 0 },
+  radius: 8, pitch: 0.4, yaw: 0, radiansPerSecond: 0.3, fov: 58 });
+const wide = { position: { x: 0, y: 6, z: 10 }, yaw: 0, pitch: 0.55, fov: 62 };
+director.play([
+  { ...wide, seconds: 0 },
+  { ...wide, seconds: 2, pitch: 0.4, fov: 42, transition: "smooth" },
+  { ...wide, seconds: 3, transition: "cut" },
+  { ...wide, seconds: 4 },
+]);
+```
+
+Call `director.update(feet, obstacles, elapsedSeconds)` once per frame with a nonnegative delta. Only follow uses the feet and obstacles. Select `{ mode: "fixed", pose: wide }` for a static view or `{ mode: "follow" }` to resume the original lens and follow controls. Orbit uses a positive radius in world units around a fixed center.
+
+Use world coordinates, YXZ angles in radians and vertical FOV in degrees strictly between 0 and 180. Positive pitch looks down. Roll defaults to zero. Use finite numbers and at least two keys with strictly increasing times from zero. Invalid bounds throw `RangeError` before playback changes. Each destination key specifies linear interpolation by default, smoothstep or a cut at its timestamp. Orientation follows the shortest quaternion arc. Repeat a pose at a later time to hold it.
+
+Playback pauses the base rig. The final timestamp or `director.stop()` restores its pose and lens. A replacement sequence keeps the original return pose. Selecting another rig interrupts playback. Gate local commands and camera controls while `director.playing` is true. Clear held inputs at both boundaries. [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/client.ts) demonstrates skip, Escape and disconnect cleanup. No camera data enters a replay.
 
 ### Browser UI
 
