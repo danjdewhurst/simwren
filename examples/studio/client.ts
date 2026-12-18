@@ -448,7 +448,11 @@ async function start() {
       if (appearance) next.appearance = appearance;
       else delete next.appearance;
       commit(next, "Scene appearance updated");
-      refresh();
+      showAppearance(level.appearance);
+      cancelRoutes();
+      el<HTMLButtonElement>("undo").disabled = !undo.length;
+      el<HTMLButtonElement>("redo").disabled = !redo.length;
+      viewport.show(level, selected, workspace.project.levels.find(l => l.id === workspace.active)?.exits);
     } catch (error) {
       showAppearance(level.appearance);
       fail(error);
@@ -882,7 +886,7 @@ async function start() {
       !stop &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
-      !(e.target instanceof HTMLInputElement)
+      (!(e.target instanceof HTMLInputElement) || e.target === input("reduced"))
     ) {
       e.preventDefault();
       el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();

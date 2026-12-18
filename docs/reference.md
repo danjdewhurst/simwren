@@ -158,6 +158,8 @@ A standalone version 1 level becomes a project with start ID `level-1`. Mixed fo
 
 #### Studio levels
 
+The optional `Level.appearance` field uses the exported `Appearance` type. Supply all five fields. Defaults are `{ sun: "west", shadows: "standard", fog: "clear", particles: "none", reduced: false }`. Other choices are east, north or south for sun, low or off for shadows, mist or dusk for fog and snow or fireflies for particles. Reduced effects disable shadows and particles. Studio checks the browser motion preference at scene load. The simulation ignores these settings. Older editors drop them on save.
+
 The optional `simwren/level3d` module works in Node.js and the browser without Three.js. For example, load a Studio export in Node.js and inspect the player starts.
 
 ```ts

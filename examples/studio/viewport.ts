@@ -440,7 +440,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     gems.forEach((gem, i) => {
       gem.visible = !state?.collected[i];
     });
-    render();
+    if (!particles) render();
   }
   function dispose(node: T.Object3D) {
     if (node instanceof T.Sprite) {
@@ -467,6 +467,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
       renderer,
       next.appearance,
       matchMedia("(prefers-reduced-motion: reduce)").matches,
+      next.heights,
     );
     for (const model of models) {
       model.group.removeFromParent();
