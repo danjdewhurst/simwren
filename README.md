@@ -2,74 +2,72 @@
   <img src="docs/assets/simwren.svg" width="100%" alt="Simwren">
 </p>
 
-<p align="center">
-  <strong>A TypeScript engine for multiplayer browser games.</strong><br>
-  Write the rules once for live play, bot matches and deterministic replay.
-</p>
+<h1 align="center">Build browser games with your AI coding agent</h1>
+
+Simwren is an open-source **TypeScript game engine** for solo and multiplayer games. Start with a playable game. Give your agent a rule to change. It can play both sides, replay every move and show you what changed before you open a browser.
 
 <p align="center">
-  <a href="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml"><img src="https://github.com/danjdewhurst/simwren/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI on main"></a>
-  <a href="https://www.npmjs.com/package/simwren"><img src="https://img.shields.io/npm/v/simwren?color=21193f&amp;logo=npm" alt="npm version"></a>
-  <a href="docs/release.md#supported-nodejs-versions"><img src="https://img.shields.io/badge/Node.js-24%20%7C%2026-37795d?logo=nodedotjs&amp;logoColor=white" alt="Node.js 24 and 26"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-6454a4" alt="MIT licence"></a>
-</p>
-
-<p align="center">
-  <a href="docs/reference.md#create-a-standalone-game"><strong>Build a game</strong></a> ·
+  <a href="#make-your-first-game"><strong>Make your first game</strong></a> ·
   <a href="docs/agent-guide.md">Agent guide</a> ·
-  <a href="docs/reference.md">SDK &amp; CLI</a>
+  <a href="docs/reference.md">SDK &amp; CLI</a> ·
+  <a href="https://www.npmjs.com/package/simwren">npm</a> ·
+  <a href="LICENSE">MIT licence</a>
 </p>
 
-## Create a game
+<p align="center">
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/burrowbound.png" width="32%" alt="Burrowbound, a co-op pixel art dungeon"></a>
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/wildwood"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/wildwood.png" width="32%" alt="Wildwood, a fox on a 3D forest trail"></a>
+  <a href="https://github.com/danjdewhurst/emberstead"><img src="https://raw.githubusercontent.com/danjdewhurst/emberstead/9ffbce1ae2c2465b3b012ef1296fe1095ca338fe/docs/night.png" width="32%" alt="Emberstead, a two-player survival game at night"></a><br>
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound">Burrowbound</a> ·
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/wildwood">Wildwood</a> ·
+  <a href="https://github.com/danjdewhurst/emberstead">Emberstead</a>
+</p>
 
-Use **Node.js 24 or 26** and **npm**. No checkout is necessary.
+## Make your first game
+
+With Node.js 24 or 26 and npm, create **Last Light**, a two-player game with touch controls, a WebSocket server and two bots.
 
 ```sh
-npx simwren create my-game
+npx simwren create my-game --layout responsive
 cd my-game
 npm install
-npm run --silent playtest
 npm run dev
 ```
 
-For a solo game, use `npx simwren create my-game --template pick`. Choose a platformer, RPG, shooter or survival game. Each includes pixel art, a bot and a [single-file offline export](docs/reference.md#solo-game-templates).
+Open the address in two tabs. Take turns removing one or two lights. Whoever takes the last light wins. Save an edit and both tabs reload.
 
-The default starter is a two-player game with bots, a replayable trace and a browser client on port 3177. To add Simwren to an existing ESM project, run `npm install simwren`. See the [release notes](CHANGELOG.md) and the [release guide](docs/release.md) for versions, upgrades and trace compatibility.
+### Give your agent a design challenge
 
-## Built with Simwren
+Open `my-game` in your editor and paste this into your agent.
 
-[Emberstead](https://github.com/danjdewhurst/emberstead) is a standalone game for two players. Gather food, build a shelter and defend your camp against wolves for three nights.
+> Turn Last Light into a game of chicken. Whoever takes the last light **loses**.
+> Keep the choice of one or two lights. Make the final light pulse red.
+> Update the rules, instructions and bots. Bump the rules revision.
+> Test both possible last moves. Show me a replay where a player wins by leaving one light for their opponent.
 
-[![Two scouts guard a cabin and campfire as a wolf approaches on the first night](https://raw.githubusercontent.com/danjdewhurst/emberstead/9ffbce1ae2c2465b3b012ef1296fe1095ca338fe/docs/night.png)](https://github.com/danjdewhurst/emberstead)
+The project is yours to edit. Change the rules in `game.ts`, the controls and visuals in `client.ts` and `index.html`, and the bots in `simwren.ts`. The [agent guide](docs/agent-guide.md) covers all four files.
 
-[Run the game](https://github.com/danjdewhurst/emberstead#play) from its own repository or [see how it connects bots, private rooms and saved wins](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts).
+### See what the bots played
 
-## Run your first match
-
-Clone the repository to run two [Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts) bots without a browser.
+Run these commands in a second terminal inside `my-game`. Use a fresh filename for each match and keep recordings private.
 
 ```sh
-git clone https://github.com/danjdewhurst/simwren.git
-cd simwren
-npm ci
-npm run --silent playtest
+npm run --silent playtest -- --record match.json
+npx simwren replay match.json --json
+npx simwren inspect match.json --tick 1 --json
 ```
+
+The original game returns this playtest result. Player 0 wins in seven ticks.
 
 ```json
-{
-  "ok": true,
-  "repeatable": true,
-  "ticks": 51,
-  "winner": 0,
-  "scores": [5, 1]
-}
+{"ok":true,"gameId":"last-light","ticks":7,"repeatable":true,"report":{"winner":0}}
 ```
 
-Coral wins 5–1. The playtest verifies the final state on replay and returns JSON for agents and CI.
+**The bots and the live server run the same TypeScript rules.** Your agent can test a change without a browser. You can open the [replay debugger](docs/dev.md#debug-a-replay) and step through the match to decide how it feels.
 
-## Catch a one-tick bug
+## Ask harder questions about your game
 
-In [this regression test](https://github.com/danjdewhurst/simwren/blob/main/test/cli.test.ts), Coral gets an extra point at tick 12 and loses it at tick 13. The final score hides the bug. The [replay command](docs/reference.md#local-cli) checks every tick and flags the first difference.
+**“Did that fix break another turn?”** In the [Seed Dash regression test](https://github.com/danjdewhurst/simwren/blob/main/test/cli.test.ts), a player gains an extra point at tick 12. It disappears at tick 13. The final score looks right. Replay checks every tick and pinpoints the first difference.
 
 ```diff
   tick 12 · $.birds[0].score
@@ -77,41 +75,43 @@ In [this regression test](https://github.com/danjdewhurst/simwren/blob/main/test
 + actual   2
 ```
 
-In a standalone game, `simwren dev` rebuilds after each saved edit. Its [replay debugger](docs/dev.md#debug-a-replay) marks the same field at tick 12.
+**“Does the first player have an advantage?”** The [balance example](docs/balance.md) runs 4,000 races. Two bots swap seats on the same courses. Give the first seat a four-unit head start and each bot still wins half its races. **The first seat wins all 2,000 races under that rule.** Your agent can compare both breakdowns before you ship the change.
 
-## Play in two tabs
+## Build beyond the starter
 
-Start any game, then open its local page in two browser tabs. The WebSocket server checks moves and keeps score.
+- **Make a solo game.** Pick a [platformer, RPG, shooter or survival game](docs/reference.md#solo-game-templates). Each comes with pixel art and a bot that can finish it. Run `npm run export` in the generated project to share one offline HTML file.
+- **Play with friends.** Run `npm run rooms` in Last Light for [invite codes and reconnects](docs/rooms.md). The server checks moves and owns the score. Give each player a [private view](docs/agent-guide.md#change-the-game) for secret hands or hidden choices.
+- **Design a 3D world.** Import models, wire switches to doors and test levels in [Studio](docs/reference.md#try-studio). Connect your agent through [MCP](docs/studio-mcp.md) to inspect scenes, preview edits and playtest a route.
 
-- **[Seed Dash](docs/reference.md#try-seed-dash)** · `npm start` · port 3177<br>
-  Tap a tile to move your wren. Race your rival to five seeds. Try [optional voice and text](docs/chat.md) with `npm run start:chat`.
-- **[Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md)** · `npm run start:tide-call` · port 3178<br>
-  Choose a card in secret. High wins on the flood tide, low on the ebb.
-- **[Burrow Run](docs/reference.md#try-burrow-run) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/burrow-run.png)** · `npm run start:burrow` · port 3179<br>
-  Gather seeds across two tilemaps. One wren on a door takes both to the other level. Animated sprites, and a camera follows your wren.
-- **[Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md)** · `npm run start:burrowbound` · port 3180<br>
-  Guide Fox and Hare through five dungeon floors. Share a lantern, fight bats and escape before dark.
-- **[Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md)** · `npm run start:yard` · port 3181<br>
-  Walk, jump, push crates and throw balls on a shared 3D pier. Requires WebGL 2.
-- **[Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/wildwood.png)** · `npm run start:wildwood` · port 3182<br>
-  Guide a fox over the bridge and jump the gap. Collect five gems alone or with a friend. Requires WebGL 2.
-- **[Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/echo-valley.png)** · `npm run start:valley` · port 3183<br>
-  Push a crate to open a gate, ride a lift and follow a bird’s call. Rescue both birds alone or with a friend. Requires WebGL 2.
-- **[Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) · [Screenshot](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/export-after.png)** · `npm run start:studio` · port 3184<br>
-  Import glTF or OBJ models, arrange groups and connect switches, doors and lifts. Share assets across levels and export all levels reachable from the start with a standalone server. Requires WebGL 2.
-- **[Lantern Crossing](https://github.com/danjdewhurst/lantern-crossing)** · [Download game](https://github.com/danjdewhurst/lantern-crossing/raw/main/lantern.tar.gz) · port 3185<br>
-  Light the beacon together. Two keepers must hold three plates with one movable stone. Extract the archive and run `node start.mjs` in the game directory. Open two tabs in a WebGL 2 browser.
+[![Simwren Studio with a 3D island, an asset library and an object inspector](https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/export-after.png)](docs/reference.md#try-studio)
 
-## Play by invite
+### Run the latest engine from source
 
-Run `npm run build`, then `npm run --silent simwren -- rooms --game tide-call --port 0 --json`. Open the root page on the reported port in separate tabs. Create a room in one and enter the invite code in the other. Reload a tab to recover the same hand. Use `--game seed-dash` to play Seed Dash instead.
+The solo templates, balance tools and Studio are in this repository. The npm 0.1.0 release includes the two-player starter.
 
-The [private room guide](docs/rooms.md) covers independent matches, reconnects and the browser SDK. In a generated game, use `npm run rooms`.
+```sh
+git clone https://github.com/danjdewhurst/simwren.git
+cd simwren
+npm ci
+npm run build
+```
 
-For a private Docker host, the [self-hosted alpha guide](docs/deploy.md) covers both examples, generated games, health checks and rollback. Use [`simwren verify`](docs/deploy.md#verify-a-game-on-two-devices) to check a live match with two players.
+From the repository root, choose a command.
 
----
+| Goal | Command |
+| --- | --- |
+| Create a [solo game](docs/reference.md#solo-game-templates) | `npm run simwren -- create ../my-solo --template pick` |
+| Race two [Seed Dash](docs/reference.md#try-seed-dash) bots | `npm run --silent playtest` |
+| Compare two sets of race rules | `npm run --silent balance` |
+| Explore five dungeon floors in [Burrowbound](https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound) | `npm run start:burrowbound` |
+| Jump the ravine in [Wildwood](docs/reference.md#try-wildwood) | `npm run start:wildwood` |
+| Solve co-op puzzles in [Echo Valley](docs/reference.md#try-echo-valley) | `npm run start:valley` |
+| Open the [Studio editor](docs/reference.md#try-studio) | `npm run start:studio` |
 
-Simwren keeps matches in memory. Install the [SDK](docs/reference.md#use-the-sdk) from npm with `npm install simwren`.
+## Share your game
 
-[Architecture](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md) · [Roadmap](https://github.com/danjdewhurst/simwren/blob/main/ROADMAP.md) · [Contributing](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md) · [Brand kit](https://github.com/danjdewhurst/simwren/blob/main/docs/assets/README.md) · [MIT licence](LICENSE)
+For an existing TypeScript ESM project, run `npm install simwren` and [connect the SDK](docs/reference.md#use-the-sdk). For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
+
+[Host a multiplayer game with Docker](docs/deploy.md) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
+
+[Release notes](CHANGELOG.md) · [Compatibility](docs/release.md) · [Architecture](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md) · [Roadmap](https://github.com/danjdewhurst/simwren/blob/main/ROADMAP.md) · [Contributing](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md)
