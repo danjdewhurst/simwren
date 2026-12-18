@@ -185,6 +185,15 @@ Open **Player UI** on the active level. **Load sample** replaces the panel draft
 
 The host validates each action and sends each player only their own current page and item. The level file lists all possible choices and rewards. Keep secrets out of panel text and game rules. See [panel fields and reset behavior](../../docs/reference.md#studio-player-panels).
 
+## Quests
+
+Open **Quests** on the level strip. Choose **Load sample**, **Apply quest**, then **Playtest**. Follow the lantern and plant the seed on the ridge. The journal shows the lantern and pine badge. Retry keeps both. Exit play and start a fresh playtest to try the brook and earn the willow badge instead.
+
+- Write the first objective. Add a branch for each choice. Give each branch a unique ID, a parent (`start` or another ID), a button label and the next objective or ending. A branch without children ends the story. The quest is optional and leaves the level win condition intact.
+- To lock a choice until a switch fires, use **Rules** to set a boolean on activation. Select that variable under **Prerequisite**. A false or zero value disables the button. **Apply quest** reports missing references and branches outside the tree rooted at `start`. It cannot prove that players can trigger a rule on the map.
+- Enter a reward name to grant a collectible once per quest and owner. Leave it blank for no reward. **Individual** keeps each seat's path and collection private. **Shared** gives everyone the same path and collection. The lowest slot wins simultaneous choices.
+- Apply records one undo step. Save the project or export the game to keep the quest definition. [Quest state and saves](../../docs/reference.md#studio-quests) describes the separate host journal.
+
 ## Level rules
 
 Choose **Rules** for the active level. Each rule listens to one switch, pressure trigger or objective at the X, Z coordinates shown. **On** means activation. Switches and triggers also support **Off**. All conditions must match. Actions run in order. Channel writes persist until another action changes them. **Set** accepts a matching integer or boolean. **Add** accepts integers only.

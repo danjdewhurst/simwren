@@ -1,4 +1,4 @@
-import { parsePanels, type Panel, parseRules, type Rules } from "./rules3d.ts";
+import { parseQuest, type Quest, parsePanels, type Panel, parseRules, type Rules } from "./rules3d.ts";
 import { parseCalendar, type Calendar } from "./environment.ts";
 import { measureGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
@@ -122,6 +122,7 @@ export type Level = {
   gems: Cell[];
   npc?: Cell & { behaviour: "idle" | "patrol" | "chase" | "tree"; tree?: BehaviourTree; waypoints: Cell[] };
   rules?: Rules;
+  quest?: Quest;
   panels?: Panel[];
   layoutSeed?: number;
   environment?: Calendar;
@@ -372,6 +373,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
     throw new RangeError("Expected an integer at layoutSeed");
   const look = "appearance" in data ? { appearance: parseAppearance(data.appearance) } : {};
   const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
+  const quest = "quest" in data ? { quest: parseQuest(data.quest, custom.rules) } : {};
   const ui = "panels" in data ? { panels: parsePanels(data.panels, custom.rules) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);
   const world = defineWorld({ id: name, heights, origin: { x: 0, z: 0 }, maxSlope, placements, spawns });
@@ -416,6 +418,7 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
       ...(npc ? { npc } : {}),
       ...custom,
       ...look,
+      ...quest,
       ...ui,
       ...(layoutSeed === undefined ? {} : { layoutSeed }),
       ...("environment" in data ? { environment: parseCalendar(data.environment) } : {}),

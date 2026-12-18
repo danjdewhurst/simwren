@@ -134,6 +134,7 @@ export function parseProject(input: unknown): Project {
         "rules",
         "appearance",
         "panels",
+        "quest",
         "environment",
         "layoutSeed",
         "instances",

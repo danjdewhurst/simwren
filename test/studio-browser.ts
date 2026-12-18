@@ -1027,6 +1027,34 @@ try {
     linked.server.close();
   }
   const page = await open(address.port);
+  {
+    const editor = await open(address.port);
+    await editor.click("#quests");
+    const dialog = editor.locator("#questEditor");
+    await dialog.getByText("Load sample").click();
+    const parent = dialog.getByLabel("Parent").first();
+    await parent.fill("ridge");
+    await dialog.getByText("Apply quest").click();
+    await dialog.getByRole("alert").filter({ hasText: "Unreachable" }).waitFor();
+    await parent.fill("start");
+    await dialog.getByLabel("Reward").first().fill("Sunstone");
+    await dialog.getByText("Apply quest").click();
+    assert.equal((await exportLevel(editor)).level.quest?.branches[0]?.reward, "Sunstone");
+    for (const [branch, reward] of [
+      ["Plant on the ridge", "Pine badge"],
+      ["Plant by the brook", "Willow badge"],
+    ] as const) {
+      await editor.click("#test");
+      await editor.getByText("Follow the lantern").click();
+      await editor.getByText(branch).click();
+      const card = editor.locator('[data-kind="Quest"]');
+      await card.filter({ hasText: "Sunstone, " + reward }).waitFor();
+      await editor.click("#retry");
+      await card.filter({ hasText: "Sunstone, " + reward }).waitFor();
+      await editor.click("#stop");
+    }
+    await editor.close();
+  }
   const tabs = page.locator("#levels button");
   assert.equal(await tabs.count(), 1);
   await page.locator("#copyLevel").click();

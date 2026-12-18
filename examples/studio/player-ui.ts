@@ -1,4 +1,4 @@
-import { type Choice, type Panels, type PlayerState, variables, visible } from "./panels.ts";
+import { questPanel, type Choice, type Panels, type PlayerState, variables, visible } from "./panels.ts";
 
 const style = document.createElement("style");
 style.textContent = `
@@ -8,12 +8,13 @@ style.textContent = `
 .playerUI.live{font-size:max(1rem,16px)}.playerUI.live button{font-size:inherit}
 .playerUI .cards{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
 .playerUI article{background:#fffef9;border-radius:14px;padding:14px;overflow-wrap:anywhere;align-self:start}
-.playerUI article[data-kind=Dialogue],.playerUI article[data-kind=Menu]{grid-column:1/-1}
+.playerUI article[data-kind=Quest],.playerUI article[data-kind=Dialogue],.playerUI article[data-kind=Menu]{grid-column:1/-1}
 .playerUI article[data-kind=HUD]{background:#123f38;color:white}
 .playerUI article[data-kind=Inventory]{background:#fff1c7}
 .playerUI h4{margin:0 0 5px;font:700 .8rem system-ui;letter-spacing:.08em;text-transform:uppercase}
 .playerUI .choices{display:flex;gap:8px;flex-wrap:wrap}
 .playerUI button{flex:1 1 9rem;cursor:pointer;font:600 1rem system-ui;color:white;background:#086b53;border-radius:9px;border:0;white-space:normal;overflow-wrap:anywhere;min-width:0;min-height:44px;width:auto;height:auto;padding:8px;margin-top:10px;touch-action:manipulation}
+.playerUI button:disabled{opacity:.65;cursor:default}
 .playerUI button:hover:not(:disabled){background:#064937}
 .playerUI button:focus-visible{outline:3px solid #ef9136;outline-offset:2px}
 .playerUI [data-kind=Menu] button{flex-basis:100%}
@@ -39,10 +40,10 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
   return (
     scene: string,
     panels: Panels | undefined,
-    state: Pick<PlayerState, "personal" | "custom" | "collected" | "visit"> & { won?: boolean },
+    state: Pick<PlayerState, "quest" | "personal" | "custom" | "collected" | "visit"> & { won?: boolean },
   ) => {
     const values = state.personal && variables(state, state.personal);
-    const cards = values
+    const panelsNow = values
       ? panels?.flatMap((panel, index) =>
           visible(panel, values)
             ? [
@@ -55,20 +56,24 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
             : [],
         )
       : undefined;
+    const cards = [
+      ...(panelsNow ?? []),
+      ...(state.quest ? [{ ...state.quest, index: questPanel, layout: "Quest" }] : []),
+    ];
     const visit = state.visit ?? "preview";
     const ended = !!(state.won || state.custom?.lost);
     const active = document.activeElement;
     const focus =
       active instanceof HTMLButtonElement && root.contains(active) ? active.dataset.choice : undefined;
     // A HUD change between pointerdown and pointerup must not detach a stable button.
-    const indices = new Set(cards?.map(card => card.index));
+    const indices = new Set(cards.map(card => card.index));
     for (const [index, entry] of entries) {
       if (indices.has(index)) continue;
       entry.article.remove();
       entries.delete(index);
     }
     let cursor = group.firstChild;
-    for (const card of cards ?? []) {
+    for (const card of cards) {
       const key = JSON.stringify([scene, visit, ended, card.layout, card.buttons]);
       const entry = entries.get(card.index);
       if (entry?.key === key) {
@@ -86,11 +91,13 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
       heading.textContent = card.layout;
       const actions = document.createElement("div");
       actions.className = "choices";
-      card.buttons.forEach(({ label }, button) => {
+      card.buttons.forEach((option, position) => {
+        const { label } = option;
+        const button = "index" in option ? option.index : position;
         const node = document.createElement("button");
         node.textContent = label;
         node.dataset.choice = card.index + "-" + button;
-        node.disabled = ended;
+        node.disabled = ended || ("locked" in option && option.locked);
         node.onclick = () => send({ scene, visit, panel: card.index, button });
         actions.append(node);
       });
@@ -99,7 +106,7 @@ export function playerUI(root: HTMLElement, send: (choice: Choice) => void) {
       article.append(heading, text, actions);
       group.insertBefore(article, cursor);
     }
-    if (root.classList.contains("live") && cards?.length) {
+    if (root.classList.contains("live") && cards.length) {
       if (!drawer.contains(group)) drawer.append(group);
       if (!root.contains(drawer)) root.replaceChildren(drawer);
     } else if (group.parentElement !== root) root.replaceChildren(group);

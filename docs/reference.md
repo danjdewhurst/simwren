@@ -262,6 +262,24 @@ Any of the four momentum fields enables [momentum and stacking](https://github.c
 
 `importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles, ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
 
+#### Studio quests
+
+A level may include one `quest` with `scope` (`shared` or `individual`), an opening `objective` and 1–32 `branches`. Each branch requires all six string fields below. Text has no outer spaces.
+
+| Field | Value |
+| --- | --- |
+| `id`, `from` | Unique branch ID and parent ID, each 1–32 characters. Only the root uses the reserved ID `start`. |
+| `choice` | Button label, 1–48 characters, unique among siblings. |
+| `objective` | Next objective or final text. All objectives have 1–160 characters. |
+| `when` | Empty or a rule variable name. The host checks for true or nonzero before the frame. |
+| `reward` | Empty or a collectible name of up to 48 characters. Names identify rewards within a quest. |
+
+The host reserves panel index 12 for quests. The button index identifies the branch in declaration order. The host checks the visit, level, current parent and prerequisite. A level transition or reset takes priority over choices. A new match clears the journal. Retry, Restart and return visits preserve paths and rewards. The level definition lists all possible branches and rewards publicly. A snapshot exposes only the current shared or own card.
+
+The optional host-only `journal` array stores level ID, owner (slot or −1 for shared), ordered branch IDs and unique rewards. Use the same project revision and seat identities to restore it. The [quest tests](https://github.com/danjdewhurst/simwren/blob/main/test/studio-quest.test.ts) round-trip the journal with the version 1 save codec and `playerGame(project).acceptsJournal`, then compare each frame with replay. Keep this whole-match data private. Never put it in a player's profile or accept it from a client. Studio holds live progress in memory and does not write it to disk.
+
+Private room resume restores the same seat. Studio and standalone local sockets lack identity proof. They keep shared progress but retire a departed seat's started individual quests for the rest of the match. A replacement cannot inspect those paths or claim those rewards again.
+
 #### Studio player panels
 
 An optional level field `panels` contains 1–12 panels in display and keyboard order. Each panel has five required fields. The [sample](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/sample.ts) includes a ranger who offers two items.
