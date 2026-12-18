@@ -4,12 +4,6 @@ import type { Level } from "../../src/level3d.ts";
 import type { State } from "./game.ts";
 export function controls(active: () => boolean) {
   const held = new Set<string>();
-  const keys = new Map([
-    ["arrowup", "w"],
-    ["arrowdown", "s"],
-    ["arrowright", "d"],
-    ["arrowleft", "a"],
-  ]);
   let action: "retry" | "restart" | Choice | undefined;
   const buttons = (["retry", "restart"] as const).flatMap(key => {
     const button = document.getElementById(key);
@@ -32,21 +26,25 @@ export function controls(active: () => boolean) {
     return move();
   }
   function move() {
-    const axis = (p: string, n: string) => Number(held.has(p)) - Number(held.has(n));
-    return { x: axis("d", "a"), z: axis("s", "w") };
+    const down = (key: string, arrow: string) =>
+      Number(held.has(key) || held.has(arrow) || held.has("pad:" + key));
+    return {
+      x: down("d", "arrowright") - down("a", "arrowleft"),
+      z: down("s", "arrowdown") - down("w", "arrowup"),
+    };
   }
   window.onkeydown = e => {
     if (!active()) return;
     const key = e.key.toLowerCase();
-    held.add(keys.get(key) ?? key);
+    held.add(key);
   };
   window.onkeyup = e => {
     const key = e.key.toLowerCase();
-    held.delete(keys.get(key) ?? key);
+    held.delete(key);
   };
   window.onblur = () => held.clear();
   for (const button of document.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
-    const key = button.dataset.dir ?? "";
+    const key = "pad:" + button.dataset.dir;
     button.onpointerdown = e => {
       button.setPointerCapture(e.pointerId);
       held.add(key);
