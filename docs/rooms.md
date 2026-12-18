@@ -85,6 +85,35 @@ Use positive integer millisecond durations up to 2147483647 for the timers and `
 - `rooms.verify()` reserves one two-seat room for a [guided playtest](deploy.md#verify-a-game-on-two-devices). It needs `verifyScore(before, after, slot)` in the room options. On success it returns `{ ok: true, invite, progress, close }`. Both players join with that invite. Read `progress()` for per-slot flags and the optional close code. The caller must call `close()` after the check. Verification rooms skip capture and saves. On refusal it returns `{ ok: false, code }` with `unsupported`, `draining` or `full`.
 - `rooms.stop()` ends all matches, clears timers and refuses new seats. It returns a promise that resolves when the final save writes finish or time out and the save store closes. It never rejects. Await it before the process exits. The owner must also close `sockets` and `server`. The CLI handles shutdown automatically.
 
+### Persist a shared world
+
+Use `openWorld(directory, worldId, rules)` from `simwren/server` for a world that outlives a match. This optional server API leaves room resets and player saves unchanged. The host owns the world. Keep player secrets, sockets, slots and invite codes out of it. Authorize each action on the server and bind it to a stable identity before a commit. Give each entity a durable ID in state. For generated IDs, save the allocator with the entities or record a unique ID in the accepted change.
+
+Try the [headless garden](https://github.com/danjdewhurst/simwren/blob/main/examples/shared-world/run.ts) from a checkout. Each test name represents one trusted session and one harvest. The second invocation reads without a harvest. The third gives Ana a second fruit on the same `plot/ana` and leaves Bo's plot intact.
+
+```sh
+node examples/shared-world/run.ts .simwren/garden ana bo
+node examples/shared-world/run.ts .simwren/garden
+node examples/shared-world/run.ts .simwren/garden ana
+```
+
+Use a dedicated private local directory per world, on one host in one PID namespace. Keep the same world ID across restarts. It follows the save game ID rules. A new ID starts a new world. The local save lock excludes other writers until `await world.close()`. Await active writes before close. The store flushes files before atomic rename and attempts directory sync where available. Use a filesystem with atomic rename and hard links. Power loss guarantees depend on the filesystem.
+
+Supply `WorldRules<State, Change>` with a positive integer `schema`, an `initial()` factory, `acceptsState` and `acceptsChange` predicates and a pure `apply(state, change)` that returns fresh state. Use deterministic plain JSON values. Throw on illegal actions. No clock runs inside the API. Commit simulation ticks only while players are present. The garden advances one tick per accepted harvest and never catches up after downtime.
+
+- `world.snapshot()` returns a detached `{revision, state, undoDepth}`. Revision starts at zero. Send only the authorized view to a player on join or rejoin.
+- `await world.commit(expectedRevision, change)` returns the new snapshot after durable publication. Serialize requests. Preserve the original revision on a retry after interruption. A stale revision cannot apply twice. On `WorldConflict`, inspect `code` (`busy`, `closed` or `stale`). Refresh state before a new action. Never retry an uncertain action with an updated revision. Keep external effects out of replay.
+- `await world.rollback(expectedRevision)` removes the last change if `undoDepth` is positive. It advances the revision so old requests stay stale. After 32 changes the next commit takes the current state as a new base and starts a new history. Rollback stops at that base or a migration.
+
+#### World backup and recovery
+
+The world folder holds format 1 JSON files with 64-digit stems. The all-zero journal holds the base, up to 32 changes and a SHA-256 digest of the committed checkpoint. The journal has its own checksum. Even revisions use the all-one checkpoint and odd revisions use the all-two checkpoint. Each file must fit in 1 MiB. Budget for the base plus the entire log. Oversized writes fail. Checksums detect damage but cannot authenticate data from an untrusted source.
+
+1. Stop admissions, await writes and close the world. Copy the entire private directory and record the host build, schema and revision. Keep a private backup before every upgrade. Verify the copy in isolation with the same build and check its snapshot.
+2. After a process crash, restart with the same rules. The journal rename commits the revision. A stray newer checkpoint has no effect. If the current checkpoint is missing or damaged, the host replays from the journal and repairs it only after the digest matches. A dead PID permits lock recovery. Inspect ambiguous locks only after all hosts stop.
+3. For changed rules, raise `schema` and supply a pure `migrate(oldSchema, oldState)`. Validate the old shape and throw for unknown schemas. The host checks the result and publishes a new revision with empty history. Repair a damaged checkpoint with the old build first. Downgrades and unknown journal versions fail closed.
+4. For journal damage, an older rollback or a failed upgrade, stop all hosts. Preserve the damaged directory separately. Restore the complete verified backup with its matching build and private permissions. Discard queued requests and require fresh sessions before reopening admissions because a restored backup can reuse revisions. Changes since that backup are lost. Never combine files from different backups.
+
 ### Save player progress
 
 A game can keep each player's progress across rooms, browser sessions and host restarts. Supply `saves` in the room options. The host reads and writes saves outside the simulation. The rules stay pure.
