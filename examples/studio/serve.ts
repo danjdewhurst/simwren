@@ -24,6 +24,7 @@ export function createStudioHost(input: unknown = sample) {
     "client",
     "editor",
     "rules",
+    "routes",
     "archive",
     "controls",
     "drafts",
