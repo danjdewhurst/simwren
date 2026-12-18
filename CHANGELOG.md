@@ -9,6 +9,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 - Studio adds player menus, HUDs, dialogue and private inventory choices to Playtest and exported games ([#114](https://github.com/danjdewhurst/simwren/issues/114)). Update the editor and host together. Older editors drop panels on save.
 
 - [Shared environments](docs/reference.md#environment) add an optional Studio calendar, seeded weather, regional wind and tick events through `simwren/environment` ([#122](https://github.com/danjdewhurst/simwren/issues/122)). Update the editor and host together. Older editors discard `environment` on save.
+- The optional `simwren/camera3d` module adds follow, fixed and orbit rigs and skippable camera timelines. Try the Wildwood tour ([#120](https://github.com/danjdewhurst/simwren/issues/120)).
+
 - Studio adds hinged gates, suspended platforms and breakable bodies ([#111](https://github.com/danjdewhurst/simwren/issues/111)). Update the editor and host together. Older editors discard the optional joint and break fields or reject prefabs with those fields.
 - Studio saves sun direction, shadow quality, fog, particles and reduced effects per level ([#112](https://github.com/danjdewhurst/simwren/issues/112)). Older editors discard these optional settings on save.
 - Studio supports NPC patrols, chase and idle behaviour with a route preview ([#113](https://github.com/danjdewhurst/simwren/issues/113)). Update the editor and host together. Older editors discard the optional `npc` field.

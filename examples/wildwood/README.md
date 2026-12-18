@@ -16,13 +16,15 @@ From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm 
 | Orbit the camera | Drag the scene | Drag the scene |
 | Zoom | Scroll the wheel | Use + or − |
 
+Select **Follow** to cycle through **Fixed**, **Orbit** and **Follow**. Drag and zoom work in Follow. Movement stays relative to your view. **Tour** shows the trail for nine seconds. **Skip** or Escape returns early. Release and press movement controls again after the tour. Your partner can still play. A reload interrupts your tour and starts in Follow. The other tab keeps its local camera across the round reset.
+
 Keep the initial camera angle and hold W to follow the gems. On the fourth stair, press Space while you continue forward. Release the jump control before the next jump. If you fall, only your fox returns to the start. You keep the gems. When either fox finds the fifth gem, the team wins. A new round starts five seconds later.
 
 ## How the example works
 
 - [The client](client.ts) converts camera-relative movement to a world direction in integer hundredths. It sends only that direction and a sprint flag and a jump press ID.
 - [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. The server remembers the last jump ID across missed commands and respawns. A new press has a new ID. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
-- [The scene](scene.ts) uses `simwren/model3d` to load one fox per player and blend idle, walk, run and jump clips. `simwren/follow3d` pulls the local camera closer when scenery blocks the view. Camera angles and animation clocks stay out of the game state.
+- [The scene](scene.ts) uses `simwren/model3d` to load one fox per player and blend idle, walk, run and jump clips. [`simwren/camera3d`](../../docs/reference.md#local-camera-direction) directs each view. Its `simwren/follow3d` control pulls the local camera closer when scenery blocks the view. Camera angles and animation clocks stay out of the game state.
 - [The host](serve.ts) serves the model, Three.js modules and licence from an explicit list. The checkout pins Three.js and its TypeScript declarations to 0.187.0. See the [SDK reference](../../docs/reference.md#optional-3d-modules) for standalone imports, movement limits and camera settings.
 
 Wildwood uses one local room. The npm package contains the SDK modules. Use a checkout for the game, model and browser check.
