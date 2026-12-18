@@ -53,7 +53,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
 
   function initial(): ObjectState[] {
     return specs.map(({ box, base, role, elevation, momentum, mass, impulseX, impulseZ }) => ({
-      ...(momentum ? { vx: impulseX / mass, vz: impulseZ / mass } : {}),
+      ...(momentum ? { vx: impulseX / mass || 0, vz: impulseZ / mass || 0 } : {}),
       x: box.x,
       z: box.z,
       y: base + (role === "dynamic" ? (elevation ?? 0) : 0),
@@ -92,10 +92,12 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       if (hit.momentum) {
         // Players are kinematic. A push adds momentum but never steps inside the body.
         const kick = 5 / hit.mass;
-        if (dx)
-          hit.body.vx = Math.sign(dx) * Math.min(5, Math.max(0, (hit.body.vx ?? 0) * Math.sign(dx)) + kick);
-        if (dz)
-          hit.body.vz = Math.sign(dz) * Math.min(5, Math.max(0, (hit.body.vz ?? 0) * Math.sign(dz)) + kick);
+        function push(speed: number, direction: number) {
+          const sign = Math.sign(direction);
+          return speed + sign * Math.min(kick, Math.max(0, 5 - speed * sign)) || 0;
+        }
+        if (dx) hit.body.vx = push(hit.body.vx ?? 0, dx);
+        if (dz) hit.body.vz = push(hit.body.vz ?? 0, dz);
         return player;
       }
       if (hits.length > 1) return player;
@@ -155,11 +157,16 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           )
         )
           return true;
-        // Sample the height field along long sweeps as well as at the endpoint.
-        const steps = Math.ceil(Math.abs(delta) / 0.1);
-        for (let i = 1; i <= steps; i++) {
-          const at = { ...from, [axis]: from[axis] + (delta * i) / steps };
-          if (heightAt(world, at.x, at.z) > body.y + 0.32) return true;
+        // Height is linear between grid lines and triangle diagonals (x + z is integral).
+        const tooHigh = (distance: number) =>
+          heightAt(world, from.x + (axis === "x" ? distance : 0), from.z + (axis === "z" ? distance : 0)) >
+          body.y + 0.32;
+        if (tooHigh(delta)) return true;
+        for (const start of [from[axis], from.x + from.z]) {
+          const stop = start + delta;
+          for (let seam = Math.floor(Math.min(start, stop)) + 1; seam < Math.max(start, stop); seam++) {
+            if (tooHigh(seam - start)) return true;
+          }
         }
         return false;
       }
