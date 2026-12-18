@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Material editor · Simwren</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three/webgpu":"/three.webgpu.js"}}</script>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--mint:#78f5d1;--line:#485466;--panel:#202733}
+body{margin:0;background:#10141d;color:#f3f7ff;font:15px system-ui;accent-color:var(--mint)}
+header,.row,label,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:16px 2vw;background:#191f2a;border-bottom:1px solid var(--line)}
+h1{font-size:21px;margin:0 auto 0 0}strong{font-size:21px;border-right:1px solid var(--line);padding-right:20px}b{color:var(--mint)}
+input,button,select{font:inherit;min-width:0;max-width:100%;padding:8px 11px;border:1px solid #647187;border-radius:7px;background:#171e29}
+button,select,input[type=color]{cursor:pointer}
+button:hover,select:hover{border-color:var(--mint)}
+button:disabled{opacity:.45;cursor:default}
+#save{background:var(--mint);color:#102623;font-weight:700;padding-inline:24px}
+#name,#library{width:155px}
+main{display:grid;grid-template-columns:3fr 2fr;gap:14px;margin:14px;min-height:calc(100dvh - 152px)}
+section,aside{border-radius:12px;background:#181e29;border:1px solid #303b4b;min-width:0}
+section{position:relative;display:grid;align-items:center;grid-template-columns:41% 44%;justify-content:space-between;padding:24px;background-image:radial-gradient(#384252 1px,transparent 1px);background-size:18px 18px}
+svg{position:absolute;width:100%;height:100%;pointer-events:none;overflow:visible}
+#sources{display:grid;gap:14px}
+article{position:relative;background:var(--panel);border:1px solid #617086;border-radius:12px;box-shadow:0 5px 14px #0003;padding:13px 16px}
+h2{font-size:17px;margin:0 0 10px;text-transform:capitalize}
+small{float:right;font:13px monospace;color:var(--tone)}
+label{justify-content:space-between;position:relative}
+article input,article select{flex:1;width:0}
+input[type=color]{height:40px;padding:2px}
+#surface{border:2px solid var(--mint);display:grid;gap:14px}
+#surface h2{border-bottom:1px solid #478978;background:#1a3536;margin:-12px -15px 0;padding:14px;border-radius:10px 10px 0 0}
+article:not(#surface):after,#surface label:before{content:"";position:absolute;top:50%;transform:translateY(-50%);width:13px;height:13px;border-radius:50%;background:var(--tone);right:-7px}
+#surface label:before{left:-24px}
+aside{padding:16px;display:flex;flex-direction:column;gap:14px}
+.row{justify-content:space-between}
+#stage{display:grid;place-items:center;flex:1;border-radius:10px;background:radial-gradient(ellipse 42% 6% at 50% 87%,#080e16,transparent),radial-gradient(#65788a,#28313d)}
+canvas{width:100%;height:auto;display:block}
+footer{padding:0 2vw 14px;color:#b9c8dc}
+#status{margin-right:auto;color:var(--mint)}
+#status.error{color:#ffac93}
+@media(max-width:1040px){main{grid-template-columns:1fr}aside{grid-row:1}canvas{max-width:320px}}
+@media(max-width:650px){section{grid-template-columns:1fr;gap:16px;padding:12px}svg,article:after,#surface label:before,strong{display:none}header{padding:12px}h1{width:100%}main{margin:8px}#name,#library{width:135px}}
+</style>
+<header><strong><b>◈</b> Simwren</strong><h1>Material editor</h1>
+<label>Library <select id="library"><option>Polished teal</option><option>Ripple water</option></select></label>
+<button id="undo">↶ Undo</button><input id="name" maxlength="48" aria-label="Material name"><button id="save">Save</button></header>
+<main>
+<section aria-label="Material graph"><svg aria-hidden="true"></svg><div id="sources"></div><article id="surface"><h2>◈ &nbsp;Surface</h2></article></section>
+<aside>
+<div class="row"><label>Renderer <select id="renderer"><option>WebGL 2</option><option>WebGPU</option></select></label><button id="pause">Pause</button></div>
+<div id="stage"></div>
+<div class="row"><span id="backend">Initialise preview…</span><label>Mesh <select id="mesh"><option>Sphere</option><option>Plane</option></select></label></div>
+</aside>
+</main>
+<footer><span role="status" id="status"></span><button id="import">Import JSON</button><input hidden type="file" accept=".json" id="file"><button id="export">Export JSON</button></footer>
+<script type="module" src="/editor.js"></script>
+</html>
