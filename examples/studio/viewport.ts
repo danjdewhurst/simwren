@@ -311,11 +311,7 @@ function sea(scene: T.Scene) {
   scene.add(ripples);
 }
 
-export function createViewport(
-  canvas: HTMLCanvasElement,
-  onPick: (cell: Cell) => void,
-  onDrag?: (from: Cell, to: Cell) => boolean,
-) {
+export function createViewport(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true });
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio));
   renderer.shadowMap.enabled = true;
@@ -413,10 +409,6 @@ export function createViewport(
     render();
   }
   function show(next: Level, cell?: Cell) {
-    if (drag) {
-      drag = undefined;
-      suppressClick = true;
-    }
     level = next;
     selected = cell;
     cancelAnimationFrame(animation);
@@ -494,55 +486,17 @@ export function createViewport(
       z = Math.round(hit.point.z);
     if (x >= 0 && x <= 20 && z >= 0 && z <= 16) return { x, z };
   }
-  canvas.addEventListener("pointermove", event => {
-    const cell = pick(event);
-    if (cell && hover.visible && hover.position.x === cell.x && hover.position.z === cell.z) return;
-    if (!cell && !hover.visible) return;
-    place(hover, cell);
-    render();
-  });
-  canvas.addEventListener("pointerleave", () => {
-    hover.visible = false;
-    render();
-  });
-  let drag: { from: Cell; start: PointerEvent } | undefined;
-  let suppressClick = false;
-  canvas.addEventListener("pointerdown", event => {
-    if (!onDrag || event.button !== 0 || !event.isPrimary) return;
-    suppressClick = false;
-    const from = pick(event);
-    if (
-      !from ||
-      ![...level.objects, ...level.gems, ...level.spawns].some(p => p.x === from.x && p.z === from.z)
-    )
-      return;
-    drag = { from, start: event };
-    canvas.setPointerCapture(event.pointerId);
-  });
-  canvas.addEventListener("lostpointercapture", event => {
-    if (drag?.start.pointerId === event.pointerId) drag = undefined;
-  });
-  canvas.addEventListener("pointerup", event => {
-    if (!drag || drag.start.pointerId !== event.pointerId) return;
-    const { from, start } = drag;
-    drag = undefined;
-    const to = pick(event);
-    if (!to || (to.x === from.x && to.z === from.z)) return;
-    if (Math.hypot(start.clientX - event.clientX, start.clientY - event.clientY) < 5) return;
-    suppressClick = onDrag?.(from, to) ?? false;
-  });
-  canvas.addEventListener("click", event => {
-    if (suppressClick) {
-      suppressClick = false;
-      return;
-    }
-    const cell = pick(event);
-    if (cell) onPick(cell);
-  });
   new ResizeObserver(frame).observe(canvas);
   frame();
   return {
     show,
+    pick,
+    highlight(cell?: Cell) {
+      if (cell && hover.visible && hover.position.x === cell.x && hover.position.z === cell.z) return;
+      if (!cell && !hover.visible) return;
+      place(hover, cell);
+      render();
+    },
     play,
     grid(visible: boolean) {
       visibleGrid = visible;

@@ -59,6 +59,7 @@
     "start:valley": "npm run build && node dist/examples/echo-valley/serve.js",
     "test:valley": "npm run build && node test/valley-browser.ts",
     "start:studio": "npm run build && node dist/examples/studio/serve.js",
+    "export:studio": "npm run build && node dist/examples/studio/export.js",
     "test:studio": "npm run build && node test/studio-browser.ts",
     "regression": "node examples/regression/run.ts",
     "balance": "node examples/balance/run.ts"

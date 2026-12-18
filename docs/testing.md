@@ -176,3 +176,7 @@ Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser 
 The Studio browser check also opens two tabs in one profile, tests draft conflicts and reload recovery, injects lock and quota failures, and verifies manual downloads, import isolation and corrupt draft discard. The [draft tests](../test/studio-drafts.test.ts) check project identity and rejection of invalid records.
 
 For a manual check, follow the [Studio guide](../examples/studio/README.md) and import its pyramid. Choose **＋ Level** to keep the library on flat terrain. Place two copies on adjacent cells in the same row (equal Z). Increase their width to 2 m and apply the change. Check that the editor rejects the overlap. Move one copy away and try again. Both copies should change. Export, reopen the JSON and check the models without the OBJ file. Restart the host with the export. Join in two tabs and check that both players see the same gem count after either player collects a gem.
+
+### Standalone Studio export
+
+After a build, run `node --test test/studio-export.test.ts`. The test uses system `tar` to extract the command output outside the checkout. It checks the selected level, model references, licence files, private routes, missing files and a simulated Node 22 runtime. The Chrome Studio test also downloads **Export game**, starts it in a fresh directory and moves right onto the same loss switch in Playtest and the exported client. Both must show **Level failed**.

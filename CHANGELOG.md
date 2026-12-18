@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- Studio adds **Export game** and `npm run export:studio -- project.json game.tar` for a standalone local player and authoritative server ([#106](https://github.com/danjdewhurst/simwren/issues/106)). Update the Studio client and host together for the runtime archive and shared controls.
+
 - Studio saves local project drafts, detects conflicts between tabs and offers recovery or discard after reload ([#103](https://github.com/danjdewhurst/simwren/issues/103)). Update the Studio client and host together for `/drafts.js`.
 - `simwren/testing` adds seeded, bounded level exploration with replayable solo and cooperative defect reports ([#138](https://github.com/danjdewhurst/simwren/issues/138)).
 - Studio levels support typed variables, contact events, channel overrides and custom win or loss rules ([#108](https://github.com/danjdewhurst/simwren/issues/108)). See [custom rules](docs/reference.md#custom-studio-rules). Update the host and client together before opening these files.

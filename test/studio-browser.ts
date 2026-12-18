@@ -1,3 +1,4 @@
+import { withGame } from "./studio-export.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -216,6 +217,19 @@ try {
   await lossPage.locator("#logic button").last().click();
   await lossPage.locator("#role").selectOption("objective");
   assert.match(await lossPage.locator("#roleHelp").innerText(), /Custom rules/);
+  const gameDownload = lossPage.waitForEvent("download");
+  await lossPage.locator("#exportGame").click();
+  const game = await gameDownload;
+  assert.equal(game.suggestedFilename(), "game.tar");
+  await withGame(await game.path(), async url => {
+    const player = await browser.newPage();
+    player.on("pageerror", error => errors.push(error.message));
+    await player.goto(url);
+    await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+    await player.keyboard.down("ArrowRight");
+    await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
+    await player.close();
+  });
   await lossPage.locator("#test").click();
   await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
   await lossPage.keyboard.down("ArrowRight");

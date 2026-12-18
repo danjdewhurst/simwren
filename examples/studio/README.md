@@ -2,7 +2,7 @@
 
 Build a 3D island and collect its gems alone or with a friend. Save the terrain, reusable models, placements, gems and player starts in one JSON file.
 
-![Sunrise Grove in the Studio level editor](../../docs/assets/projects-after.png)
+![Sunrise Grove in the Studio level editor](../../docs/assets/export-after.png)
 
 ## Manage a project
 
@@ -13,6 +13,33 @@ For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set s
 **Save project** downloads `project.json` with one library for up to 16 levels. **Open** accepts either a project or an older standalone level. A standalone level becomes a one-tab project. Save a new project file to retain changes. Keep the source file as a backup. Studio checks both input and saved project size against 4 MiB. A level at the old limit may need a smaller model to leave space for project metadata.
 
 **Playtest** runs the active tab. The host runs the starred level. Other tabs remain available to the editor. Automatic travel between levels is separate work in [#105](https://github.com/danjdewhurst/simwren/issues/105).
+
+## Export a playable game
+
+Choose the starred tab and use **Playtest** to check it. **Export game** downloads `game.tar` from the current project, including committed edits since the last save. It always uses the star, even if another tab is active. The browser adds the level locally. It sends no project or draft to the host.
+
+For the same result from a saved project or standalone level, run this command in a checkout after `npm ci`. Choose a new output path.
+
+```sh
+npm run export:studio -- project.json game.tar
+```
+
+Copy the archive to a machine with Node.js 24 or later and a WebGL 2 browser. No checkout, npm install or internet connection is necessary. Extract into a new directory and start the server there.
+
+```sh
+mkdir game
+tar -xf game.tar -C game
+cd game
+node start.mjs
+```
+
+Open the root page on local port 3185. Use WASD, arrows or touch. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
+
+The archive contains the compiled SDK modules, Studio game rules, player, referenced models, Three.js and ws. It excludes other levels, unused models, editor controls, drafts and developer routes. Players can read the level, rules, embedded model data and public state. Check model metadata before release. Keep the supplied licence files and add any credits or licences for your own models. See the included README for paths.
+
+If Studio reports an unknown asset, restore its library entry or remove its placements. If a runtime file is missing, extract a complete copy again. Rebuild the archive after SDK updates.
+
+![Standalone Sunrise Grove player](../../docs/assets/export-player.png)
 
 ## Recover a draft
 

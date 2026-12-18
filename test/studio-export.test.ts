@@ -1,0 +1,100 @@
+import { once } from "node:events";
+import { WebSocket } from "ws";
+import type { State } from "../examples/studio/game.ts";
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { puzzle } from "../examples/studio/two-switch.ts";
+import { parseProject } from "../src/project3d.ts";
+import { withGame } from "./studio-export.ts";
+
+test("Studio exports only the start scene and a self-contained player", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "studio-export-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const source = join(dir, "project.json");
+  const target = join(dir, "game.tar");
+  const run = () =>
+    spawnSync(process.execPath, ["dist/examples/studio/export.js", source, target], { encoding: "utf8" });
+  writeFileSync(source, JSON.stringify({ ...puzzle, assets: [] }));
+  const invalid = run();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Unknown asset at .*objects\[0\].*model references/);
+  const project = parseProject(puzzle);
+  const first = project.levels[0];
+  assert(first);
+  project.levels.unshift({ ...first, id: "private", name: "unpublished-tab" });
+  const model = puzzle.assets[0];
+  assert(model);
+  project.assets.push({ ...model, id: "unused-model", vertices: [0, 0, 0, 0.5, 0, 0, 0, 1, 0.5] });
+  writeFileSync(source, JSON.stringify({ ...project, draft: "private-draft" }));
+  const result = run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(run().status, 1);
+  assert.doesNotMatch(
+    readFileSync(target, "utf8"),
+    /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts)\.js/,
+  );
+  await withGame(target, async (url, cwd) => {
+    for (const path of ["LICENSE", "three-LICENSE", "node_modules/ws/LICENSE"])
+      assert.match(readFileSync(join(cwd, path), "utf8"), /Copyright/i);
+    assert.match(readFileSync(join(cwd, "README.md"), "utf8"), /node start.mjs/);
+    const html = await (await fetch(url)).text();
+    assert.match(html, /player\.js/);
+    assert.doesNotMatch(html, /Playtest|Export|editor/i);
+    for (const path of [
+      "project.json",
+      "editor.js",
+      "drafts.js",
+      "workspace.js",
+      "game.js",
+      "src/server.js",
+      "start.mjs",
+      "runtime.tar",
+      "simwren-dev/",
+      "simwren-dev/overlay.js",
+    ])
+      assert.equal((await fetch(url + "/" + path)).status, 404, path);
+    const level = await (await fetch(url + "/level.json")).json();
+    assert.deepEqual(level.rules, first.rules);
+    assert.deepEqual(
+      level.assets,
+      project.assets.filter(a => a.id === "crate"),
+    );
+    const socket = new WebSocket(url.replace("http:", "ws:") + "/play");
+    try {
+      const signal = AbortSignal.timeout(5000);
+      async function read(): Promise<State> {
+        const [data] = await once(socket, "message", { signal });
+        return JSON.parse(data.toString()).state;
+      }
+      await read();
+      socket.send(JSON.stringify({ x: 1, z: 0, won: true }));
+      await read();
+      const state = await read();
+      assert.equal(state.won, false);
+      assert.equal(state.players[0]?.x, 2);
+      socket.send(JSON.stringify({ x: 1, z: 0 }));
+      while ((await read()).players[0]?.x === 2) {}
+    } finally {
+      socket.terminate();
+    }
+    const old = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        'Object.defineProperty(process.versions,"node",{value:"22.0.0"});await import("./start.mjs")',
+      ],
+      { cwd, encoding: "utf8", timeout: 5000 },
+    );
+    assert.equal(old.status, 1);
+    assert.match(old.stderr, /requires Node.js 24/);
+    rmSync(join(cwd, "three.core.js"));
+    const missing = spawnSync(process.execPath, ["start.mjs"], { cwd, encoding: "utf8", timeout: 5000 });
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /re-export.*three.core.js/);
+  });
+});

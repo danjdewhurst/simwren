@@ -1,3 +1,5 @@
+import { controls, score } from "./controls.ts";
+import { archive } from "./archive.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { connect } from "../../src/client/connection.ts";
 import { type Placement, type Cell, importOBJ, type Level } from "../../src/level3d.ts";
@@ -5,8 +7,7 @@ import { projectLevel, readProject } from "../../src/project3d.ts";
 import { editProject, editLevel, openWorkspace, exportStandalone, type Workspace } from "./workspace.ts";
 import { createGame, type Move, type State } from "./game.ts";
 import { transform } from "./transform.ts";
-import { importGLTF } from "./gltf.ts";
-import { createViewport } from "./viewport.ts";
+import { editorViewport, importGLTF } from "./editor.ts";
 
 function el<T extends HTMLElement = HTMLElement>(id: string) {
   const node = document.getElementById(id);
@@ -119,7 +120,7 @@ async function start() {
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
   const canvasStyle = canvas.style;
-  const viewport = createViewport(canvas, pick, drag);
+  const viewport = editorViewport(canvas, pick, drag);
   el("special").append(
     tile("Gem", "Gem", "gem"),
     tile("Spawn", "Spawn 1", "spawn0"),
@@ -553,6 +554,16 @@ async function start() {
   el("out").onclick = () => viewport.zoom(-1);
   el("left").onclick = () => viewport.rotate(-1);
   el("right").onclick = () => viewport.rotate(1);
+  el("exportGame").onclick = async () => {
+    const project = workspace.project;
+    try {
+      const response = await fetch("/runtime.tar");
+      if (!response.ok) throw new Error("Cannot load the game runtime. Rebuild and restart Studio.");
+      download("game.tar", archive(await response.arrayBuffer(), project));
+    } catch (error) {
+      fail(error);
+    }
+  };
   el("export").onclick = () => {
     try {
       download("level.json", exportStandalone(workspace));
@@ -569,13 +580,14 @@ async function start() {
     }
   };
   function download(filename: string, data: unknown) {
-    const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+    const blob = data instanceof Blob ? data : new Blob([JSON.stringify(data)], { type: "application/json" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    notice("Exported " + filename + " · npm run start:studio -- " + filename);
+    if (data instanceof Blob) notice("Extract game.tar and run node start.mjs · See README.md");
+    else notice("Exported " + filename + " · npm run start:studio -- " + filename);
   }
   for (const [id, fileId] of [
     ["open", "json"],
@@ -622,18 +634,8 @@ async function start() {
       }
     };
   }
-  const held = new Set<string>();
-  const keys = new Map([
-    ["arrowup", "w"],
-    ["arrowdown", "s"],
-    ["arrowright", "d"],
-    ["arrowleft", "a"],
-  ]);
-  function move() {
-    const axis = (p: string, n: string) => Number(held.has(p)) - Number(held.has(n));
-    return { x: axis("d", "a"), z: axis("s", "w") };
-  }
-  window.onkeydown = e => {
+  const { held, move } = controls(() => !!stop);
+  window.addEventListener("keydown", e => {
     if (
       !stop &&
       (e.metaKey || e.ctrlKey) &&
@@ -649,22 +651,7 @@ async function start() {
       stop();
       return;
     }
-    const key = e.key.toLowerCase();
-    held.add(keys.get(key) ?? key);
-  };
-  window.onkeyup = e => {
-    const key = e.key.toLowerCase();
-    held.delete(keys.get(key) ?? key);
-  };
-  window.onblur = () => held.clear();
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
-    const key = button.dataset.dir ?? "";
-    button.onpointerdown = e => {
-      button.setPointerCapture(e.pointerId);
-      held.add(key);
-    };
-    button.onlostpointercapture = () => held.delete(key);
-  }
+  });
   function play(network: boolean) {
     if (stop) return;
     let map = level;
@@ -701,19 +688,7 @@ async function start() {
       queued = state;
     }
     function drawFrame(state: State, slot?: number) {
-      const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
-      const progress = goals.length
-        ? " · " + goals.filter(Boolean).length + "/" + goals.length + " objectives"
-        : "";
-      el("score").textContent =
-        (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
-        (state.won
-          ? "Level complete!"
-          : state.custom?.lost
-            ? "Level failed"
-            : state.custom
-              ? "Custom rules" + progress
-              : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress);
+      el("score").textContent = score(map, state, slot);
       viewport.play(state);
     }
     if (network) {

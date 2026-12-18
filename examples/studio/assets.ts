@@ -1,0 +1,12 @@
+export const addons = ["loaders/GLTFLoader", "utils/BufferGeometryUtils", "utils/SkeletonUtils"];
+export const threeFiles = ["three.module.js", "three.core.js"];
+export const playerFiles = ["player", "controls", "viewport", "gltf"];
+export const browserFiles: Record<string, string> = {
+  "/": "player.html",
+  "/three-license": "three-LICENSE",
+  "/src/client/connection.js": "src/client/connection.js",
+  "/src/gltf.js": "src/gltf.js",
+};
+for (const name of playerFiles) browserFiles["/" + name + ".js"] = "examples/studio/" + name + ".js";
+for (const name of [...threeFiles, ...addons.map(n => "addons/" + n + ".js")])
+  browserFiles["/" + name] = name;
