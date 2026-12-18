@@ -1,5 +1,5 @@
 import { defaultTree } from "../examples/studio/behaviour-panel.ts";
-import { once } from "node:events";
+import { on } from "node:events";
 import { WebSocket } from "ws";
 import type { Snapshot } from "../src/game.ts";
 import type { State } from "../examples/studio/game.ts";
@@ -104,9 +104,11 @@ test("Studio exports only the start scene and a self-contained player", async t 
     const socket = new WebSocket(url.replace("http:", "ws:") + "/play");
     try {
       const signal = AbortSignal.timeout(5000);
+      const messages = on(socket, "message", { signal });
       async function read(): Promise<Snapshot<State>> {
-        const [data] = await once(socket, "message", { signal });
-        return JSON.parse(data.toString());
+        const { value } = await messages.next();
+        assert(value);
+        return JSON.parse(value[0].toString());
       }
       await read();
       socket.send(JSON.stringify({ x: 1, z: 0, won: true }));

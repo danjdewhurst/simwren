@@ -517,6 +517,7 @@ async function start() {
       const entry = undo.at(-1);
       if (entry) entry.preserveInspector = true;
       cancelRoutes();
+      viewport.warn([]);
       el<HTMLButtonElement>("undo").disabled = false;
       el<HTMLButtonElement>("redo").disabled = true;
       return true;
