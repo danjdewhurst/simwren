@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { posix } from "node:path";
 import GithubSlugger from "github-slugger";
 import { marked } from "marked";
@@ -17,6 +18,7 @@ const languages: Record<string, string[]> = {
     "upgrade",
     "recover",
     "starter",
+    "counter",
     "create",
     "checkout",
     "install",
@@ -105,6 +107,7 @@ export function checkLinks(pages: Map<string, ReturnType<typeof scan>>, shipped?
   }
 }
 
-if (import.meta.main) {
+const main = process.argv[1];
+if (main && existsSync(main) && realpathSync(main) === realpathSync(fileURLToPath(import.meta.url))) {
   for (const { source, kind, language } of inventory()) console.log(source, language, kind);
 }

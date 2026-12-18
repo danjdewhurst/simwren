@@ -5,7 +5,7 @@ import { join, resolve } from "node:path";
 import { sample } from "../examples/studio/sample.ts";
 import type { Snippet } from "./guides.ts";
 
-const counter = `import type {Game} from "simwren";
+export const counter = `import type {Game} from "simwren";
 export const game: Game<number, number> = {
  slots: 2, tickMs: 100, initial: () => 0,
  accepts: (input): input is number => input === 1,
@@ -81,6 +81,7 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
       "--target",
       "ES2023",
       "--strict",
+      "--erasableSyntaxOnly",
       "--types",
       "node",
       "--verbatimModuleSyntax",
@@ -90,5 +91,5 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
   );
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  for (const cwd of runs) execFileSync(process.execPath, ["example.js"], { cwd, timeout: 15000 });
+  for (const cwd of runs) execFileSync(process.execPath, ["example.ts"], { cwd, timeout: 15000 });
 }

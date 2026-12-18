@@ -1,17 +1,69 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, globSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
-import { basename, join, resolve } from "node:path";
+import {
+  copyFileSync,
+  globSync,
+  readFileSync,
+  realpathSync,
+  lstatSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { puzzle } from "../examples/studio/two-switch.ts";
+import { counter } from "./guide-sdk.ts";
 import { npm } from "./guide-npm.ts";
 import type { Snippet } from "./guides.ts";
+
+export function devExecutable(cwd: string) {
+  const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+  assert.equal(manifest.scripts.dev, "simwren dev");
+  return join(cwd, "node_modules/.bin/simwren");
+}
+
+export function benchmarkFiles(cwd: string, pattern: string) {
+  assert.match(pattern, /^docs\/benchmark\/[a-z]+\/\*\.test\.mjs$/);
+  const files = globSync(pattern, { cwd });
+  assert(files.length, pattern);
+  return files;
+}
+
+export function starterCommand(line: string) {
+  return /^npm run (?:--silent )?(?:check|playtest(?: -- --record match\.json)?|export)$/.test(line);
+}
+
+export function copyMedia(root: string, cwd: string, line: string) {
+  const match =
+    /^cp examples\/(assets|audio)\/assets\.json examples\/\1\/client\.ts examples\/\1\/index\.html \.\.\/([a-z-]+)\/$/.exec(
+      line,
+    );
+  assert(match?.[1] && match[2], line);
+  const dest = resolve(cwd, "..", match[2]);
+  assert.equal(realpathSync(dest), join(realpathSync(root), match[2]));
+  for (const name of ["assets.json", "client.ts", "index.html"]) {
+    const file = join(cwd, "examples", match[1], name);
+    assert.equal(realpathSync(file), resolve("examples", match[1], name));
+    const target = join(dest, name);
+    assert(!lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink());
+    copyFileSync(file, target);
+  }
+}
 
 async function serve(cwd: string, args: string[], capture = false) {
   const child = spawn(process.execPath, args, {
     cwd,
-    env: { ...process.env, PORT: "0", SIMWREN_CAPTURE: capture ? "1" : "0" },
+    env: {
+      ...process.env,
+      SIMWREN_STUDIO_MEMBERS: undefined,
+      SIMWREN_PROFILE: undefined,
+      PORT: "0",
+      SIMWREN_CAPTURE: capture ? "1" : "0",
+    },
     stdio: ["ignore", "pipe", "inherit"],
     timeout: 30000,
   });
@@ -89,6 +141,14 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
       execFileSync("tar", ["-xf", "game.tar", "-C", "game"], { cwd, timeout: 15000 });
       await serve(join(cwd, "game"), ["start.mjs"]);
       continue;
+    } else if (kind === "counter") {
+      const projects = blocks.filter(block => block.kind === "project");
+      assert.equal(projects.length, 1);
+      assert(projects[0]);
+      writeFileSync(join(cwd, "game.ts"), counter);
+      writeFileSync(join(cwd, "simwren.ts"), projects[0].code);
+      writeFileSync(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
+      symlinkSync(join(directory, "node_modules"), join(cwd, "node_modules"));
     } else if (kind === "starter") {
       run(bin, "create", "game", "--json");
       cwd = join(cwd, "game");
@@ -135,14 +195,11 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
           continue;
         }
         if (line.startsWith("cp examples/")) {
-          const files = line.split(" ").slice(1);
-          const dest = resolve(cwd, files.pop() ?? "");
-          assert(dest.startsWith(root + "/"));
-          for (const file of files) copyFileSync(join(cwd, file), join(dest, basename(file)));
+          copyMedia(root, cwd, line);
           continue;
         }
         const scene = line.match(
-          /^node --input-type=module -e 'import \{ (puzzle|momentum) \} from "(\.\/examples\/studio\/[\w-]+\.ts)"; console\.log\(JSON\.stringify\(\1\)\)' > (\w+\.json)$/,
+          /^node --input-type=module -e 'import \{ (puzzle|momentum) \} from "(\.\/examples\/studio\/[\w-]+\.ts)"; console\.log\(JSON\.stringify\(\1\)\)' > ([\w-]+\.json)$/,
         );
         if (scene) {
           writeFileSync(
@@ -163,6 +220,16 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
           );
           continue;
         }
+        if (line === "npm run package:studio -- two-switch.json desktop linux") {
+          const build = "dist/examples/studio/platform/build.js";
+          assert.equal(
+            JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts["package:studio"],
+            "npm run build && node " + build,
+          );
+          run(build, "two-switch.json", "desktop", "linux");
+          assert(existsSync(join(cwd, "desktop/linux.tar.gz")));
+          continue;
+        }
         if (/^npm run (start|export):studio -- /.test(line)) {
           const args = line.split(" ").slice(4);
           if (line.includes("start:")) await serve(cwd, ["dist/examples/studio/serve.js", ...args]);
@@ -181,7 +248,7 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
             ...line
               .split(" ")
               .slice(2)
-              .flatMap(pattern => globSync(pattern, { cwd })),
+              .flatMap(pattern => benchmarkFiles(cwd, pattern)),
           );
           continue;
         }
@@ -193,7 +260,7 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
           run(...line.split(" ").slice(1));
           continue;
         }
-        if (/^npm run (?:--silent )?(?:check|playtest|export)\b/.test(line)) {
+        if (starterCommand(line)) {
           const output = npm(cwd, ...line.split(" ").slice(1));
           if (source.startsWith("docs/examples.md")) {
             const result = JSON.parse(output);
@@ -210,7 +277,7 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
           );
         assert(cli?.[1], "Unsupported guide command");
         const command = cli[1];
-        const executable =
+        let executable =
           command.startsWith("npm run") && command.includes("simwren")
             ? "examples/cli.ts"
             : command.startsWith("node ")
@@ -218,7 +285,10 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
               : command.startsWith("./")
                 ? command
                 : bin;
-        if (command.endsWith("dev")) assert([undefined, "-- --port 0 --json"].includes(cli[2]));
+        if (command.endsWith("dev")) {
+          assert([undefined, "-- --port 0 --json"].includes(cli[2]));
+          executable = devExecutable(cwd);
+        }
         const args = command.endsWith("dev") ? ["dev", "--port", "0", "--json"] : (cli[2] ?? "").split(" ");
         assert(
           ["create", "check", "--help", "playtest", "replay", "inspect", "dev", "rooms"].includes(
@@ -226,7 +296,14 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
           ),
         );
         if (["dev", "rooms"].includes(args[0] ?? "")) await serve(cwd, [executable, ...args]);
-        else run(executable, ...args);
+        else {
+          const output = run(executable, ...args);
+          if (kind === "counter" && args[0] === "playtest") {
+            const result = JSON.parse(output);
+            assert.equal(result.gameId, "counter");
+            assert.equal(result.report.score, 10);
+          }
+        }
       } catch (cause) {
         throw new Error(source + ": " + line, { cause });
       }

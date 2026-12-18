@@ -898,7 +898,7 @@ export default defineProject(game, {
 
 Use the locally installed executable from the game directory. These commands take the game from the project. The checkout's separate example CLI still accepts `--game` and `--seed`.
 
-<!-- guide: starter -->
+<!-- guide: counter -->
 ```sh
 ./node_modules/.bin/simwren --help
 ./node_modules/.bin/simwren playtest --record match.json --json
