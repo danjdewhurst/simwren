@@ -55,6 +55,47 @@ try {
       await page.locator("#name").blur();
     };
     const snapshot = () => editor.evaluate(() => JSON.stringify(localStorage));
+    // A delayed save from the previous session must not win after reset.
+    const key = await editor.evaluate(async () => {
+      const project = await (await fetch("/project.json")).json();
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(project)));
+      return (
+        "simwren.studio." + Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("")
+      );
+    });
+    await other.evaluate(
+      key =>
+        new Promise<void>(ready => {
+          void navigator.locks.request(
+            key,
+            () =>
+              new Promise<void>(release => {
+                window.addEventListener("release", () => release(), { once: true });
+                ready();
+              }),
+          );
+        }),
+      key,
+    );
+    await rename(editor, "Stale edit");
+    await status("Saving draft");
+    await editor.locator("#reset").click();
+    await editor.locator("#notice").filter({ hasText: "Hosted project restored" }).waitFor();
+    await rename(editor, "New edit");
+    await other.evaluate(() => {
+      window.dispatchEvent(new Event("release"));
+    });
+    await status("Draft saved");
+    await editor.reload();
+    await status("Autosave paused");
+    await editor.locator("#recover").click();
+    assert.equal(await editor.locator("#name").inputValue(), "New edit");
+    await editor.evaluate(() => localStorage.clear());
+    await editor.reload();
+    await status("Autosave ready");
+    await other.reload();
+    await other.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
+
     await editor.locator("#copyLevel").click();
     await rename(editor, "First draft");
     await status("Draft saved");
@@ -104,7 +145,15 @@ try {
       .locator("#json")
       .setInputFiles({ name: "project.json", mimeType: "application/json", buffer });
     await status("Autosave ready");
+    const copy = editor.waitForEvent("download");
+    await editor.locator("#saveProject").click();
+    await copy;
+    await status("Download copy saved");
     await editor.locator("#levels button").last().click();
+    await status("Download copy saved");
+    await editor.reload();
+    await status("Imported project · Download copy");
+    await editor.locator("#recover").click();
     assert.equal(await editor.locator("#name").inputValue(), "Manual export");
     await rename(editor, "Imported edit");
     await status("Draft saved");
@@ -482,6 +531,28 @@ try {
     assert.deepEqual((await exportLevel(page)).level, level);
     await page.locator("#reset").click();
     await page.waitForFunction(() => document.querySelector<HTMLInputElement>("#name")?.value === "Hosted");
+    await page
+      .locator("#json")
+      .setInputFiles({
+        name: "fresh.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({ ...sample, name: "Imported source" })),
+      });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    await page.locator("#name").fill("Imported draft");
+    await page.locator("#name").blur();
+    await page.locator("#draft").filter({ hasText: "Draft saved" }).waitFor();
+    await page.reload();
+    await page.locator("#draft").filter({ hasText: "Imported project" }).waitFor();
+    await page.locator("#name").fill("Hosted edit");
+    await page.locator("#name").blur();
+    await page.locator("#recover").click();
+    assert.equal(await page.locator("#name").inputValue(), "Imported draft");
+    await page.locator("#undo").click();
+    await page.locator("#draft").filter({ hasText: "Draft saved" }).waitFor();
+    await page.reload();
+    await page.locator("#recover").click();
+    assert.equal(await page.locator("#name").inputValue(), "Hosted edit");
     assert.deepEqual(errors, []);
   } finally {
     for (const socket of replacement.sockets.clients) socket.terminate();
