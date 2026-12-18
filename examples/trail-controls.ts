@@ -48,6 +48,7 @@ export function trailControls(
   const buttons = new Set<string>();
   const taps = new Set<string>();
   function clear() {
+    drag = undefined;
     keyboard.clear();
     buttons.clear();
     taps.clear();

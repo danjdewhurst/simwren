@@ -3,7 +3,7 @@ import { trailControls } from "../trail-controls.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { gems, type Move, type State } from "./game.ts";
 import { createDisplay } from "./prediction.ts";
-import { createScene } from "./scene.ts";
+import { createScene, orbitRig } from "./scene.ts";
 
 function required<T>(node: T | null) {
   if (!node) throw new Error("Missing Wildwood interface");
@@ -15,17 +15,16 @@ const score = required(document.querySelector("#score"));
 required(document.querySelector("#total")).textContent = String(gems.length);
 
 async function start() {
-  const { director, draw } = await createScene(canvas);
+  const { director, draw, yaw } = await createScene(canvas);
   const tour = required(document.querySelector<HTMLButtonElement>("#tour"));
   const view = required(document.querySelector<HTMLButtonElement>("#view"));
   let mode: "Follow" | "Fixed" | "Orbit" = "Follow";
-  let angle = 0;
   const { follow } = director;
   const { read, clear } = trailControls(
     canvas,
     {
       get yaw() {
-        return mode === "Follow" ? follow.yaw : angle;
+        return mode === "Follow" ? follow.yaw : yaw();
       },
       orbit(x, y) {
         if (!director.playing && mode === "Follow") follow.orbit(x, y);
@@ -45,16 +44,7 @@ async function start() {
         mode: "fixed",
         pose: { position: { x: 0, y: 29, z: 11 }, pitch: 0.94, yaw: 0, fov: 62 },
       });
-    else
-      director.select({
-        mode: "orbit",
-        center: { x: 0, y: 1, z: -10 },
-        radius: 37,
-        pitch: 1,
-        yaw: 0,
-        radiansPerSecond: 0.18,
-        fov: 64,
-      });
+    else director.select(orbitRig);
     view.blur();
   };
   function finish() {
@@ -84,7 +74,12 @@ async function start() {
   function frame() {
     const playing = director.playing;
     if (snapshot)
-      angle = draw(display.view(performance.now()) ?? snapshot.state, snapshot.slot, snapshot.connected);
+      draw(
+        display.view(performance.now()) ?? snapshot.state,
+        snapshot.slot,
+        snapshot.connected,
+        mode === "Orbit",
+      );
     if (playing && !director.playing) finish();
     requestAnimationFrame(frame);
   }
