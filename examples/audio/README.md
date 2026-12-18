@@ -90,6 +90,6 @@ Expand **Controls and accessibility** below Sound. Each local player slot has a 
 | Play again | R | 9 |
 | Mute | M | 3 |
 
-Choose a free key or pad button for each action. A conflict restores the previous value. To exchange two occupied shortcuts, assign a spare to one first. **First touch button** exchanges both move buttons and their Tab order. Native buttons also accept Enter and Space.
+Choose a free key or pad button for each action. The menu disables choices that another action uses. To exchange two occupied shortcuts, assign a spare to one first. **First touch button** exchanges both move buttons and their Tab order. Native buttons also accept Enter and Space.
 
 For a silent match, leave sound off in both tabs. Select **Reduce motion** to suppress the star movement. Use the same shortcut for Take 1 on each turn until Player 1 wins. The status, count, speaker and move cue identify the result without colour or sound. The last cue remains until the next move. Try High contrast or Ocean and 200% subtitles, then reload to check the saved choices. The [UI reference](../../docs/reference.md#browser-ui) describes the reusable profile API.

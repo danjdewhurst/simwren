@@ -136,11 +136,11 @@ function instrument(policy: Policy) {
       })),
     effects: records.filter(record => record.active && !record.node.loop).length,
     resumes,
-    context: contexts[0]?.state ?? null,
+    context: contexts.at(-1)?.state ?? null,
   });
   // Close the page's context like the browser or another script would.
   (window as unknown as { closeAudio: () => Promise<void> }).closeAudio = () =>
-    (contexts[0] as AudioContext).close();
+    (contexts.at(-1) as AudioContext).close();
 }
 
 const sound = (page: Page) => page.evaluate(() => (window as unknown as { sound: () => Sound }).sound());
@@ -222,6 +222,16 @@ async function checkChoice(browser: Browser, url: string, errors: string[]) {
     const state = await until(page, state => state.playing.length === 1, "theme from the saved choice");
     assert.deepEqual(state.playing, [{ duration: 2000, gain: 0.5, out: true }]);
     assert.equal(state.resumes, 0);
+    await page.locator("#mute").click();
+    await page.reload();
+    await page.getByText("Sound muted.").waitFor();
+    const muted = await until(page, s => s.started.length > 0, "muted reload");
+    assert.equal(muted.started[0]?.gain, 0);
+    await page.locator("summary").click();
+    await page.locator("#reset").click();
+    await page.getByText(off).waitFor();
+    assert.deepEqual((await sound(page)).playing, []);
+    await page.locator("summary").click();
     // The sound panel keeps 44 px buttons and fits 320 px at 200% text size.
     for (const id of ["sound-on", "mute"]) {
       await page.evaluate(id => {
@@ -300,6 +310,10 @@ export async function checkAudio(browser: Browser, url: string) {
     await tap(first, "#sound-on");
     await note.getByText("The browser blocked sound. Use a game control to turn sound on.").waitFor();
     assert.deepEqual((await sound(first)).started, []);
+    await tap(first, "#reset");
+    await note.getByText(off).waitFor();
+    await tap(first, "#sound-on");
+    await note.getByText("The browser blocked sound. Use a game control to turn sound on.").waitFor();
     await tap(first, "#one");
     await second.getByText("10 lights left").waitFor();
     // A real click on a move does not ask the browser for sound before the player chooses it.
@@ -447,6 +461,35 @@ export async function checkAudio(browser: Browser, url: string) {
 async function checkPreferences(browser: Browser, url: string) {
   const context = await browser.newContext({ reducedMotion: "reduce", hasTouch: true });
   try {
+    // Exercise the private lobby callbacks without a reload or another server.
+    const lobby = await context.newPage();
+    await lobby.route("**/simwren-client.js", route =>
+      route.fulfill({
+        contentType: "text/javascript",
+        body: `export function connect(draw, close) {
+        window.admit = slot => draw({slot, connected:[true,true], state:{match:1,turn:0,lights:0,winner:1}});
+        window.leave = () => close("disconnected");
+        return {send(){}};
+      }`,
+      }),
+    );
+    await lobby.goto(url);
+    await lobby.waitForFunction(() => "admit" in window);
+    await lobby.evaluate("window.admit(0)");
+    await lobby.locator("summary").click();
+    await lobby.locator("#one-key").selectOption("z");
+    await lobby.locator("#mute-key").selectOption("q");
+    assert.equal(await lobby.locator("#mute-hint").textContent(), "Q");
+    await lobby.evaluate("window.leave()");
+    assert(await lobby.locator("details").evaluate(node => node.hasAttribute("inert")));
+    await lobby.evaluate("window.admit(1)");
+    assert.equal(await lobby.locator("#one-key").inputValue(), "1");
+    assert.match(await lobby.locator("#cue").innerText(), /Finale/);
+    await lobby.locator("#reset").click();
+    await lobby.evaluate("window.leave();window.admit(0)");
+    assert.equal(await lobby.locator("#one-key").inputValue(), "z");
+    await lobby.evaluate(() => localStorage.clear());
+    await lobby.close();
     const a = await context.newPage();
     await a.goto(url);
     await a.getByText("Player 1 · Open a second tab to play.").waitFor();
@@ -463,9 +506,9 @@ async function checkPreferences(browser: Browser, url: string) {
     await a.keyboard.press("Tab");
     assert.equal(await focused(a), "captions");
     assert(await a.locator("#reduce").isChecked());
-    await a.locator("#one-key").selectOption("2");
-    assert.equal(await a.locator("#one-key").inputValue(), "1");
-    assert.match(await a.locator("#feedback").innerText(), /different key/);
+    assert(await a.locator('#one-key option[value="2"]').isDisabled());
+    await a.locator("#one-gamepad").press("ArrowDown");
+    assert.equal(await a.locator("#one-gamepad").inputValue(), "2");
     await a.locator("#one-key").selectOption("x");
     await a.locator("#two-gamepad").selectOption("6");
     await a.locator("#first").selectOption("two");
@@ -508,6 +551,8 @@ async function checkPreferences(browser: Browser, url: string) {
     await b.keyboard.press("1");
     await a.locator("#two:enabled").waitFor();
     await a.bringToFront();
+    await a.locator("#two").focus();
+    await a.waitForFunction(() => document.hasFocus() && document.visibilityState === "visible");
     await fakeGamepad(a);
     await gamepad(a, 6, true);
     await gamepad(a, 6, false);

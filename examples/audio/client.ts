@@ -39,7 +39,7 @@ const defaults = {
   reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
   palette: "default",
 } satisfies PlayerPreferences;
-let profile: ReturnType<typeof playerPreferences>;
+let profile: ReturnType<typeof playerPreferences> | undefined;
 let prefs = structuredClone(defaults) as PlayerPreferences;
 let choice = prefs.sound;
 function save() {
@@ -61,30 +61,40 @@ const assets: Pick<Assets, "audio"> = {
 let problem: AudioProblem | null = null;
 let fresh = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
-const audio = createAudio(assets, {
-  music: choice.music,
-  effects: choice.effects,
-  muted: choice.muted,
-  onproblem: next => {
-    // Keep technical details out of the live region.
-    if (next.code === "unavailable") console.warn(next.message, next.cause);
-    problem = next;
-    fresh = true;
-    queueMicrotask(showSound);
-  },
-  onchange: () => showSound(),
-});
-for (const channel of ["music", "effects"] as const) {
-  sliders[channel].value = String(Math.round(audio.volume(channel) * 100));
+let audio: ReturnType<typeof createAudio>;
+let generation = 0;
+function startAudio() {
+  const current = ++generation;
+  void audio?.close();
+  problem = null;
+  fresh = false;
+  clearTimeout(timer);
+  timer = undefined;
+  audio = createAudio(assets, {
+    music: choice.music,
+    effects: choice.effects,
+    muted: choice.muted,
+    onproblem: next => {
+      if (generation !== current) return;
+      // Keep technical details out of the live region.
+      if (next.code === "unavailable") console.warn(next.message, next.cause);
+      problem = next;
+      fresh = true;
+      queueMicrotask(showSound);
+    },
+    onchange: () => {
+      if (generation === current) showSound();
+    },
+  });
 }
 
 function noteText() {
   const state = audio.status;
   if (state === "unavailable") return "Sound is unavailable. The game continues without it.";
   if (state === "closed") return "Sound is off.";
+  if (!choice.on) return "Sound is off. Select Sound on to play music and effects.";
   if (problem?.code === "blocked") return problem.message;
   if (problem) return `Cannot play “${problem.asset}”. The game continues without it.`;
-  if (!choice.on) return "Sound is off. Select Sound on to play music and effects.";
   // The Sound on button shows in this state, so the note names it.
   if (state !== "running") return "Select Sound on to start sound.";
   return audio.muted ? "Sound muted." : `Music: ${audio.playing ?? "none"}.`;
@@ -104,7 +114,7 @@ function showSound() {
   // A hidden or disabled control loses focus to the page. Keep the keyboard user in the sound controls,
   // or in the game controls when the sound controls are disabled.
   if (panel.disabled && inside) {
-    [one, two, restart].find(button => !button.disabled && !button.hidden)?.focus();
+    document.querySelector<HTMLButtonElement>("#moves button:enabled:not([hidden])")?.focus();
   } else if (hide && active === soundOn) mute.focus();
   soundOn.hidden = hide;
   soundOn.textContent = choice.on && running ? "Retry sound" : "Sound on";
@@ -124,7 +134,9 @@ function showSound() {
     }, 100);
   } else if (!timer && note.textContent !== text) note.textContent = text;
 }
-showSound();
+panel.disabled = true;
+const settings = element("details");
+settings.inert = true;
 
 let scene: string | null = null;
 let latest: State | undefined;
@@ -158,7 +170,7 @@ for (const channel of ["music", "effects"] as const) {
 }
 // Keep the sound when the page enters the back-forward cache. Close it when the page unloads.
 addEventListener("pagehide", event => {
-  if (!event.persisted) void audio.close();
+  if (!event.persisted) void audio?.close();
 });
 
 const room = connect<State, Move>(
@@ -176,7 +188,9 @@ const room = connect<State, Move>(
           // Invalid JSON or denied storage leaves the defaults intact.
         }
       }
-      apply();
+      settings.inert = false;
+      feedback.textContent = "";
+      apply(true);
     }
     const moved = latest && latest.match === state.match && state.lights < latest.lights;
     if (moved && !prefs.reducedMotion)
@@ -189,7 +203,10 @@ const room = connect<State, Move>(
               speaker: latest.turn === slot ? "You" : "Rival",
               text: `[Chime] Took ${amount}. ${state.winner === null ? "" : "[Finale] Match over."}`.trim(),
             }
-          : { speaker: "Game", text: "[Theme] Take the last light to win." };
+          : {
+              speaker: "Game",
+              text: state.winner === null ? "[Theme] Take the last light to win." : "[Finale] Match over.",
+            };
       showCue();
     }
     // Sound follows the snapshot: one track per scene and a chime for each move.
@@ -221,7 +238,13 @@ const room = connect<State, Move>(
     cue = null;
     showCue();
     scene = null;
-    void audio.music(null);
+    latest = undefined;
+    unbind();
+    profile = undefined;
+    panel.disabled = true;
+    settings.inert = true;
+    generation++;
+    void audio?.close();
   },
 );
 
@@ -242,6 +265,7 @@ const names = Object.keys(actions) as (keyof typeof actions)[];
 const run = { one: () => send(1), two: () => send(2), restart: () => send("restart"), mute: toggleMute };
 let unbind = () => {};
 function commit(next: PlayerPreferences, reset = false) {
+  if (!profile) return;
   const { problem, persisted } = reset ? profile.reset() : profile.save(next);
   feedback.textContent = problem
     ? `Choose a different ${problem.field}. Two actions cannot share it.`
@@ -251,9 +275,11 @@ function commit(next: PlayerPreferences, reset = false) {
         : "Preferences saved."
       : "Storage unavailable. Changes last until this tab closes.";
 }
-function apply() {
+function apply(restartAudio = false) {
+  if (!profile) return;
   prefs = profile.read();
   choice = prefs.sound;
+  if (restartAudio) startAudio();
   if (!choice.on) {
     void audio.music(null);
     audio.stopEffects();
@@ -270,17 +296,30 @@ function apply() {
   if (reduce.checked) for (const animation of lights.getAnimations()) animation.cancel();
   captions.checked = prefs.subtitles;
   select("palette").value = prefs.palette;
-  select("scale").value = String(prefs.subtitleScale);
+  const scale = select("scale");
+  if (![...scale.options].some(option => option.value === String(prefs.subtitleScale)))
+    scale.add(new Option(Math.round(prefs.subtitleScale * 100) + "%", String(prefs.subtitleScale)));
+  scale.value = String(prefs.subtitleScale);
   const controls = prefs.controls as typeof defaults.controls;
+  // This example only allows the two move buttons to exchange touch slots.
+  if (controls.mute.touch !== "mute" || controls.restart.touch !== "restart") {
+    for (const name of names) controls[name].touch = defaults.controls[name].touch;
+  }
   const reverse = controls.two.touch === "left";
   select("first").value = reverse ? "two" : "one";
   element("#moves").prepend(...(reverse ? [two, one] : [one, two]));
   element("#keys").textContent = controls.one.key + " or " + controls.two.key;
-  element("#mute-key").textContent = controls.mute.key.toUpperCase();
+  element("#mute-hint").textContent = controls.mute.key.toUpperCase();
   unbind();
   unbind = bindControls(
     names.map(name => {
       const { key, gamepad } = controls[name];
+      for (const field of ["key", "gamepad"] as const) {
+        for (const option of select(name + "-" + field).options)
+          option.disabled = names.some(
+            other => other !== name && String(controls[other][field]) === option.value,
+          );
+      }
       select(name + "-key").value = key;
       select(name + "-gamepad").value = String(gamepad);
       return { button: actions[name], key, gamepad, run: run[name] };
@@ -328,6 +367,6 @@ element("details").onchange = () => {
 element("#reset").onclick = () => {
   if (profile) {
     commit(defaults, true);
-    apply();
+    apply(true);
   }
 };
