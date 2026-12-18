@@ -66,9 +66,11 @@ export async function openWorld<State, Change>(
   let closed = false;
 
   function checked(value: unknown) {
-    validateJson(value, "$.state");
-    if (!rules.acceptsState(value)) throw new SaveError("progress", "Game rejected world state.");
-    return structuredClone(value);
+    // Reserve both journal wrappers now, before this state becomes a future base.
+    validateJson({ data: { base: value } }, "$");
+    const stored: unknown = JSON.parse(JSON.stringify(value));
+    if (!rules.acceptsState(stored)) throw new SaveError("progress", "Game rejected world state.");
+    return stored;
   }
 
   function step(before: State, change: Change) {
@@ -192,10 +194,10 @@ export async function openWorld<State, Change>(
     busy = true;
     try {
       if (operation) {
-        validateJson(operation.change, "$.change");
-        if (!rules.acceptsChange(operation.change))
-          throw new SaveError("progress", "Game rejected world change.");
-        const change = structuredClone(operation.change);
+        validateJson({ data: { changes: [operation.change] } }, "$");
+        // Predicates and rules must see the same representation as replay.
+        const change: unknown = JSON.parse(JSON.stringify(operation.change));
+        if (!rules.acceptsChange(change)) throw new SaveError("progress", "Game rejected world change.");
         const compact = changes.length === limit;
         await publish(
           revision + 1,

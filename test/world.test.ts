@@ -76,6 +76,9 @@ test("failed journal rename leaves an orphan checkpoint and the prior revision",
   await rename(journal, journal + ".old");
   await mkdir(journal);
   await assert.rejects(world.commit(1, 5), /rename/);
+  const orphan = JSON.parse(await readFile(file(dir, "1"), "utf8"));
+  assert.equal(orphan.revision, 2);
+  assert.equal(orphan.state, 8);
   assert.equal(world.snapshot().state, 3);
   await world.close();
   await rm(journal, { recursive: true });
@@ -194,4 +197,73 @@ test("a future journal format stays untouched even with a valid checksum", async
   await writeFile(journal, future);
   await assert.rejects(openWorld(dir, "garden", rules), { code: "unsupported" });
   assert.equal(await readFile(journal, "utf8"), future);
+});
+
+test("a failed checkpoint rename leaves the journal and committed world intact", async t => {
+  const dir = await setup(t);
+  const world = await openWorld(dir, "garden", rules);
+  const before = await readFile(file(dir, "0"));
+  await mkdir(file(dir, "2"));
+  await assert.rejects(world.commit(0, 4), /rename/);
+  assert.deepEqual(await readFile(file(dir, "0")), before);
+  await world.close();
+  const reopened = await openWorld(dir, "garden", rules);
+  assert.deepEqual(reopened.snapshot(), { revision: 0, state: 0, undoDepth: 0 });
+  await reopened.close();
+});
+
+test("journal-only overflow cannot publish a small checkpoint", async t => {
+  const dir = await setup(t);
+  const compact: WorldRules<number, string> = {
+    ...rules,
+    acceptsChange: (v): v is string => typeof v === "string",
+    apply: s => s + 1,
+  };
+  const world = await openWorld(dir, "garden", compact);
+  await assert.rejects(world.commit(0, "x".repeat(1024 * 1024)), /1 MiB/);
+  assert.equal(JSON.parse(await readFile(file(dir, "2"), "utf8")).state, 1);
+  await world.close();
+  const reopened = await openWorld(dir, "garden", compact);
+  assert.equal(reopened.snapshot().revision, 0);
+  assert.equal(reopened.snapshot().state, 0);
+  await reopened.close();
+});
+
+test("world predicates check only fields that survive JSON storage", async t => {
+  const dir = await setup(t);
+  type Player = { id: string };
+  const accepts = (v: unknown): v is Player => !!v && typeof v === "object" && "id" in v && v.id === "ana";
+  const hidden = Object.defineProperty({} as Player, "id", { value: "ana" });
+  const players: WorldRules<Player, Player> = {
+    schema: 1,
+    initial: () => hidden,
+    acceptsState: accepts,
+    acceptsChange: accepts,
+    apply: s => s,
+  };
+  await assert.rejects(openWorld(dir, "garden", players), /rejected world state/);
+  players.initial = () => ({ id: "ana" });
+  const world = await openWorld(dir, "garden", players);
+  await assert.rejects(world.commit(0, hidden), /rejected world change/);
+  assert.equal(world.snapshot().revision, 0);
+  await world.close();
+  const resumed = await openWorld(dir, "garden", players);
+  assert.deepEqual(resumed.snapshot().state, { id: "ana" });
+  await resumed.close();
+});
+
+test("a checkpoint must fit the journal nesting budget before compaction", async t => {
+  const dir = await setup(t);
+  const nested: WorldRules<unknown, number> = {
+    ...rules,
+    acceptsState: (_): _ is unknown => true,
+    apply: (_, depth) => Array.from({ length: depth }).reduce<unknown>(s => [s], 0),
+  };
+  const world = await openWorld(dir, "garden", nested);
+  await assert.rejects(world.commit(0, 127), /nesting/);
+  await world.commit(0, 126);
+  await world.close();
+  const resumed = await openWorld(dir, "garden", nested);
+  assert.equal(resumed.snapshot().revision, 1);
+  await resumed.close();
 });
