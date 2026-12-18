@@ -44,6 +44,7 @@ export function runtime() {
     "src/game",
     "src/server",
     "src/server/host",
+    "src/server/listen",
     "src/server/match",
     "src/server/rooms",
     "src/server/saves",
@@ -54,7 +55,9 @@ export function runtime() {
     "src/rules3d",
     "src/world3d",
     "src/gltf",
-    ...["assets", "standalone", "game", "simulation", ...playerFiles].map(n => "examples/studio/" + n),
+    ...["assets", "read", "standalone", "game", "simulation", ...playerFiles].map(
+      n => "examples/studio/" + n,
+    ),
   ])
     add(name + ".js", "dist/" + name + ".js");
   add("LICENSE");
