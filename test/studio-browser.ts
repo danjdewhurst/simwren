@@ -493,9 +493,15 @@ try {
     player.on("pageerror", error => errors.push(error.message));
     await player.addInitScript(() => {
       let decoded = false;
+      const send = WebSocket.prototype.send;
+      WebSocket.prototype.send = function (data) {
+        if (!decoded) document.body.dataset.early = "yes";
+        return send.call(this, data);
+      };
       window.createImageBitmap = new Proxy(window.createImageBitmap, {
         async apply(target, receiver, args) {
           const bitmap = await Reflect.apply(target, receiver, args);
+          await new Promise(resolve => setTimeout(resolve, 250));
           decoded = true;
           return bitmap;
         },
@@ -523,6 +529,7 @@ try {
     await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
     assert.match((await player.locator("body").getAttribute("data-first-score")) ?? "", /Custom rules/);
     assert.equal(await player.locator("body").getAttribute("data-decoded"), "true");
+    assert.equal(await player.locator("body").getAttribute("data-early"), null);
     await player.keyboard.down("ArrowRight");
     await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
     await player.close();
@@ -569,6 +576,22 @@ try {
     await editor.click("#test");
     await cross(editor);
     await editor.click("#stop");
+    await editor.fill("#name", "W".repeat(64));
+    await editor.locator("#name").blur();
+    await editor.setViewportSize({ width: 390, height: 844 });
+    await editor.click("#test");
+    await editor
+      .locator("#score")
+      .filter({ hasText: "W".repeat(64) })
+      .waitFor();
+    for (const id of ["retry", "restart", "stop"]) {
+      const rect = await editor.locator("#" + id).boundingBox();
+      assert(rect && rect.x >= 0 && rect.x + rect.width <= 390);
+    }
+    await editor.click("#stop");
+    await editor.setViewportSize({ width: 1100, height: 800 });
+    await editor.fill("#name", "Landing copy");
+    await editor.locator("#name").blur();
     const archive = editor.waitForEvent("download");
     await editor.click("#exportGame");
     await withGame(await (await archive).path(), async url => {

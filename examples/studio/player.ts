@@ -1,6 +1,6 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Level } from "../../src/level3d.ts";
-import { controls, score } from "./controls.ts";
+import { controls, networkInput, score } from "./controls.ts";
 import type { Project } from "../../src/project3d.ts";
 import type { Command, State } from "./game.ts";
 import { createViewport } from "./viewport.ts";
@@ -32,12 +32,14 @@ if (status && canvas && title) {
       return level;
     }
     let pending: State | undefined;
+    let ready = false;
     let closed = false;
     let frame = 0;
+    const sendInput = networkInput(command);
     const room = connect<State, Command>(
-      async ({ state, slot }) => {
+      async ({ state, slot, ack }) => {
         if (closed) return;
-        if (!source) {
+        if (!ready) {
           const loading = !!pending;
           pending = state;
           if (loading) return;
@@ -46,16 +48,18 @@ if (status && canvas && title) {
           const data: Level | Project = await response.json();
           if (closed) return;
           source = data;
-          show(pending);
-          await view.ready();
-          if (closed) return;
+          do {
+            show(pending);
+            await view.ready();
+            if (closed) return;
+          } while (current !== pending.checkpoint?.level);
+          ready = true;
           status.textContent = score(show(pending), pending, slot);
           view.play(pending);
           pending = undefined;
           return;
         }
-        const input = command();
-        if (typeof input === "string" || !state.joined[slot] || input.x || input.z) room.send(input);
+        sendInput(room.send, !!state.joined[slot], ack);
         if (!pending)
           frame = requestAnimationFrame(() => {
             if (!level || !pending || closed) return;

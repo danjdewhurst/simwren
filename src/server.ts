@@ -71,6 +71,7 @@ export function attachRoom<State, Input, View = State>(
   const players = Array<WebSocket | null>(game.slots).fill(null);
   // Each connection numbers its commands from 1. The room handles them in order.
   const handled = Array<number>(game.slots).fill(0);
+  const applied = handled.slice();
   let match = createMatch(game);
 
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
@@ -78,18 +79,27 @@ export function attachRoom<State, Input, View = State>(
     return game.requireFullRoom && !players.every(isOpen);
   }
 
-  function publish() {
+  function publish(advanced = false) {
+    if (advanced && persistent.has(server))
+      handled.forEach((ack, i) => {
+        applied[i] = ack;
+      });
     const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
-      const frame = { ...match.snapshot(slot, connected), tick: match.tick, ack: handled[slot] };
+      const frame = {
+        ...match.snapshot(slot, connected),
+        tick: match.tick,
+        ack: persistent.has(server) ? applied[slot] : handled[slot],
+      };
       player.send(JSON.stringify(frame));
     });
   }
 
-  function reset() {
+  function reset(slot: number) {
     if (persistent.has(server)) {
-      match.clear();
+      match.clear(slot);
+      applied[slot] = 0;
       publish();
       return;
     }
@@ -108,7 +118,7 @@ export function attachRoom<State, Input, View = State>(
     if (slot === -1) return socket.close(4001, "Room full");
     players[slot] = socket;
     handled[slot] = 0;
-    reset();
+    reset(slot);
 
     socket.on("message", (data, binary) => {
       if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
@@ -123,7 +133,7 @@ export function attachRoom<State, Input, View = State>(
     });
     socket.on("close", () => {
       players[slot] = null;
-      reset();
+      reset(slot);
     });
   });
 
@@ -136,12 +146,12 @@ export function attachRoom<State, Input, View = State>(
     }
     if (!observer) {
       match.advance();
-      return publish();
+      return publish(true);
     }
     const started = performance.now();
     match.advance();
     const stepped = performance.now();
-    publish();
+    publish(true);
     observer.step(stepped - started, performance.now() - stepped, match.tick);
   }, game.tickMs);
 

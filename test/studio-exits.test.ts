@@ -1,3 +1,4 @@
+import { networkInput } from "../examples/studio/controls.ts";
 import { analyseProjectRoutes } from "../examples/studio/routes.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -196,10 +197,12 @@ test("rules gate an exit, reset variables and channels on entry and recover a fa
 
 test("host publishes a shared checkpoint to a replacement peer and pauses an empty room", async t => {
   const { server, sockets } = createStudioHost(course);
-  t.after(() => {
+  t.after(async () => {
+    const closed = once(server, "close");
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
+    await closed;
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -264,4 +267,81 @@ test("route reports require an actual transition and allow contact gates to bypa
   const direct = analyseProjectRoutes(project).routes[0];
   assert(direct && direct.status === "solved");
   assert.equal(simulate(projectGame(project), direct.frames).checkpoint?.level, "end");
+});
+
+test("seat changes retain the other player's command and pause the empty host", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { server, sockets } = createStudioHost(course);
+  t.after(() => {
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const join = () => new WebSocket("ws://127.0.0.1:" + address.port + "/play");
+  const read = async (s: WebSocket): Promise<Snapshot<State>> =>
+    JSON.parse((await once(s, "message", { signal: AbortSignal.timeout(4000) }))[0].toString());
+  const first = join();
+  await read(first);
+  async function send(input: Command) {
+    first.send(JSON.stringify(input));
+    first.ping();
+    await once(first, "pong");
+  }
+  async function tick() {
+    const result = read(first);
+    t.mock.timers.tick(50);
+    return result;
+  }
+  await send(right);
+  const roster = read(first);
+  const second = join();
+  await Promise.all([roster, read(second)]);
+  assert.equal((await tick()).state.players[0]?.x, 2.25);
+  await send("retry");
+  const left = read(first);
+  second.close();
+  await left;
+  const reset = await tick();
+  assert.equal(reset.state.players[0]?.x, 2);
+  const peer = [...sockets.clients][0];
+  assert(peer);
+  first.close();
+  await once(peer, "close");
+  t.mock.timers.tick(5000);
+  const back = join();
+  assert.equal((await read(back)).tick, reset.tick);
+  back.close();
+});
+
+test("two unlocked gates do not hide a straight path beyond the gem", () => {
+  const project = parseProject({
+    ...course,
+    levels: [
+      {
+        ...island,
+        id: "first",
+        exits: [
+          { ...gate, x: 9 },
+          { ...gate, x: 9, z: 8 },
+        ],
+      },
+      course.levels[1],
+    ],
+  });
+  const route = analyseProjectRoutes(project).routes[0];
+  assert(route && route.status === "solved");
+  assert.equal(simulate(projectGame(project), route.frames).checkpoint?.level, "end");
+});
+
+test("a burst of snapshots cannot replace a checkpoint command before its tick", () => {
+  const actions: Command[] = ["restart", "retry", right];
+  const transmit = networkInput(() => actions.shift() ?? right);
+  const sent: Command[] = [];
+  const send = (c: Command) => sent.push(c);
+  for (const ack of [0, 0, 0, 1, 1, 2]) transmit(send, true, ack);
+  assert.deepEqual(sent, ["restart", "retry", right]);
 });

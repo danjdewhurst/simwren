@@ -143,18 +143,21 @@ export function projectGame(
   solo = false,
   fired?: (index: number) => void,
 ): Game<State, Command> {
-  const scenes = new Map(
-    project.levels.map(({ id, exits, ...level }) => [
-      id,
-      {
-        exits: structuredClone(exits ?? []),
-        game: createGame({ ...level, version: 1, assets: project.assets }, solo, fired),
-      },
-    ]),
-  );
+  const { assets, levels } = structuredClone(project);
+  const scenes = new Map<
+    string,
+    { exits: NonNullable<Project["levels"][number]["exits"]>; game: ReturnType<typeof createGame> }
+  >();
   function scene(id: string) {
-    const result = scenes.get(id);
-    if (!result) throw new Error("Unknown checkpoint level " + id);
+    const cached = scenes.get(id);
+    if (cached) return cached;
+    const level = levels.find(l => l.id === id);
+    if (!level) throw new Error("Unknown checkpoint level " + id);
+    const result = {
+      exits: level.exits ?? [],
+      game: createGame({ ...level, version: 1, assets }, solo, fired),
+    };
+    scenes.set(id, result);
     return result;
   }
   const start = project.start;

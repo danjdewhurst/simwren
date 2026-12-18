@@ -1,5 +1,5 @@
 import type { Level } from "../../src/level3d.ts";
-import type { State } from "./game.ts";
+import type { Command, State } from "./game.ts";
 export function controls(active: () => boolean) {
   const held = new Set<string>();
   const keys = new Map([
@@ -69,4 +69,15 @@ export function score(map: Level, state: State, slot?: number) {
           ? "Custom rules" + progress
           : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress)
   );
+}
+
+// Wait for the checkpoint action to reach a simulation tick before sending movement.
+export function networkInput(command: () => Command) {
+  let pending = 0;
+  return (send: (input: Command) => number | false, joined: boolean, ack = 0) => {
+    if (ack < pending) return;
+    const input = command();
+    if (typeof input === "string") pending = send(input) || 0;
+    else if (!joined || input.x || input.z) send(input);
+  };
 }
