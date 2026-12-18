@@ -6,6 +6,8 @@ Build a 3D island and collect its gems alone or with a friend. Save the terrain,
 
 ## Manage a project
 
+Choose **Generate** to [build a seeded layout](../../docs/layout.md) from the project models. **Add level** opens the result in a new tab. Use **Playtest** to explore it or **Undo** to remove it.
+
 Each numbered tab holds a level. Select **＋ Level** for a blank island or **Copy level** to duplicate the active tab. Rename a level in the header. Use the arrows to change the order. **Set start** marks the initial level with a star. **Remove** deletes the active level. If it was the start, the next level takes its place, or the previous one at the end of the list. Keep at least one level.
 
 For example, copy Sunrise Grove, rename the copy Moonlit Pass and choose **Set start**. Change the terrain in Moonlit Pass and switch back to Sunrise Grove. The terrain stays separate. Choose a pine and change its height with **Apply across project**. Both levels use the new height. Studio checks every level before it accepts a shared change. A model must have no copies in any level before removal.

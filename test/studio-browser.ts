@@ -1,3 +1,4 @@
+import { inspectLayout, runLayout, seeds } from "./layout-corpus.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
@@ -200,6 +201,47 @@ try {
     await rename(editor, "No storage");
     assert.equal((await exportLevel(editor)).level.name, "No storage");
     await context.close();
+  }
+  {
+    const editor = await open(address.port);
+    await editor.click("#layouts");
+    await editor.fill("#budget", "6");
+    await editor.click("#generate");
+    assert.match(await editor.innerText("#layoutError"), /Seed 42.*encounter/);
+    await editor.fill("#budget", "2");
+    for (const seed of seeds) {
+      if (!(await editor.isVisible("#generate"))) await editor.click("#layouts");
+      await editor.fill("#layoutSeed", String(seed));
+      await editor.click("#generate");
+      const notice = await editor.innerText("#notice");
+      const chromeMs = Number(/([0-9.]+) ms/.exec(notice)?.[1]);
+      assert(Number.isFinite(chromeMs), notice);
+      const { level } = await exportLevel(editor);
+      const { result, ms } = runLayout(seed);
+      const { hash, commands } = inspectLayout(result.level);
+      assert.equal(inspectLayout(level).hash, hash);
+      const won = await editor.evaluate(
+        async ({ level, commands }) => {
+          const path = "/game.js";
+          const { createGame } = (await import(path)) as typeof import("../examples/studio/game.ts");
+          const game = createGame(level, true);
+          let state = game.initial();
+          for (const move of commands) state = game.step(state, [move, null]);
+          return state.won;
+        },
+        { level, commands },
+      );
+      assert(won);
+      console.log({ seed, hash, won, chromeMs, nodeMs: ms, ticks: commands.length });
+    }
+    await editor.click("#test");
+    await editor.click("#stop");
+    await editor.click("#layouts");
+    assert.equal(await editor.inputValue("#layoutSeed"), String(seeds.at(-1)));
+    await editor.click("#cancelLayout");
+    await editor.click("#undo");
+    assert.equal(await editor.inputValue("#name"), "Expedition · " + seeds.at(-2));
+    await editor.close();
   }
   await draftChecks(address.port);
   {

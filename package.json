@@ -201,6 +201,11 @@
       "import": "./dist/src/combat.js",
       "default": "./dist/src/combat.js"
     },
+    "./layout": {
+      "types": "./dist/src/layout.d.ts",
+      "import": "./dist/src/layout.js",
+      "default": "./dist/src/layout.js"
+    },
     "./rpg": {
       "types": "./dist/src/rpg.d.ts",
       "import": "./dist/src/rpg.js",
@@ -382,7 +387,10 @@
     "docs/rpg.md",
     "dist/src/fair-play.js",
     "dist/src/fair-play.d.ts",
-    "docs/fair-play.md"
+    "docs/fair-play.md",
+    "dist/src/layout.js",
+    "dist/src/layout.d.ts",
+    "docs/layout.md"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",
