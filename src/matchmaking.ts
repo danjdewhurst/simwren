@@ -90,7 +90,10 @@ export function createMatchmaker(publicLobbies: readonly PublicLobby[], offerMs 
   const pools = new Map<string, PublicLobby>();
   if (!Number.isSafeInteger(offerMs) || offerMs < 1 || offerMs > 300000)
     throw new RangeError("Use an offer duration of 1–300000 ms.");
-  for (const { id, game, region, seats, minSkill, maxSkill, spread } of publicLobbies) {
+  if (!Array.isArray(publicLobbies)) throw new RangeError("Supply an array of public lobbies.");
+  for (const entry of publicLobbies) {
+    if (!entry || typeof entry !== "object") throw new RangeError("Supply a public lobby record.");
+    const { id, game, region, seats, minSkill, maxSkill, spread } = entry;
     if (
       ![id, game, region].every(label) ||
       pools.has(id) ||
