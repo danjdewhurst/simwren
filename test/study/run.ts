@@ -1,0 +1,156 @@
+import { readFile } from "node:fs/promises";
+import { once } from "node:events";
+import { cpus, totalmem, release, availableParallelism } from "node:os";
+import { execFileSync } from "node:child_process";
+import { chromium, type Page } from "playwright-core";
+import { createStudioHost } from "../../examples/studio/serve.ts";
+import {
+  compare,
+  evaluate,
+  fixture,
+  phases,
+  scoreSession,
+  tasks,
+  type Task,
+  type Trial,
+} from "./protocol.ts";
+import { inspectLayout } from "../layout-corpus.ts";
+import { projectLevel } from "../../src/project3d.ts";
+
+async function trial(page: Page, url: string, task: Task, phase: Trial["phase"]): Promise<Trial> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Network.enable");
+  let transferBytes = 0;
+  cdp.on("Network.loadingFinished", e => {
+    transferBytes += e.encodedDataLength;
+  });
+  let failure: Trial["failure"] = "load";
+  const start = performance.now();
+  const base = () => ({ task, phase, authorMs: performance.now() - start, interventions: 0 });
+  let timing: ReturnType<typeof base> | undefined;
+  try {
+    await page.goto(url);
+    await page.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
+    failure = "edit";
+    if (task === "fork") await page.click("#copyLevel");
+    await page.fill("#name", tasks[task].name);
+    await page.locator("#name").blur();
+    if (task === "fork") await page.click("#startLevel");
+    failure = "download";
+    const [file] = await Promise.all([page.waitForEvent("download"), page.click("#saveProject")]);
+    const saved = JSON.parse(await readFile(await file.path(), "utf8"));
+    timing = base();
+    failure = "measure";
+    const result = evaluate(task, saved);
+    await page.click("#test");
+    await page.locator("#stop").waitFor();
+    const frameMs = await page.evaluate(async () => {
+      const frame = () =>
+        new Promise<number>((resolve, reject) => {
+          const timeout = setTimeout(() => reject(new Error("No animation frame")), 3000);
+          requestAnimationFrame(time => {
+            clearTimeout(timeout);
+            resolve(time);
+          });
+        });
+      const first = await frame();
+      let last = first;
+      for (let i = 0; i < 30; i++) last = await frame();
+      return (last - first) / 30;
+    });
+    const { usedSize: heapBytes } = await cdp.send("Runtime.getHeapUsage");
+    return { ...timing, ...result, heapBytes, transferBytes, frameMs };
+  } catch {
+    return { ...(timing ?? base()), failure };
+  } finally {
+    await cdp.detach();
+  }
+}
+
+async function pair(task: Task) {
+  const { server, sockets } = createStudioHost(fixture(task));
+  const browser = await chromium.launch({
+    executablePath: process.env.CHROME_PATH,
+    args: ["--enable-unsafe-swiftshader"],
+  });
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Studio did not bind");
+    const url = `http://127.0.0.1:${address.port}`;
+    const context = await browser.newContext({ viewport: { width: 1280, height: 850 } });
+    const rows: Trial[] = [];
+    for (const phase of phases) {
+      const page = await context.newPage();
+      page.setDefaultTimeout(15000);
+      await page.addInitScript(() => localStorage.clear());
+      rows.push(await trial(page, url, task, phase));
+      await page.close();
+    }
+    return { rows, browser: browser.version() };
+  } finally {
+    await browser.close();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
+}
+const [mode = "rename", arg, ...extra] = process.argv.slice(2);
+const rows: Trial[] = [];
+let browser: string | undefined;
+let cohort = "script";
+if (mode === "fixture" && (arg === "rename" || arg === "fork") && !extra.length) {
+  console.log(JSON.stringify(fixture(arg)));
+  process.exit(0);
+}
+if (mode === "sessions" && arg && !extra.length) {
+  const data = JSON.parse(await readFile(arg, "utf8"));
+  if (
+    data?.version !== 1 ||
+    !["agent", "human"].includes(data.cohort) ||
+    !Array.isArray(data.rows) ||
+    !data.rows.length ||
+    data.rows.length > 500
+  )
+    throw new Error("Expected 1–500 version 1 sessions for one agent or human cohort");
+  cohort = data.cohort;
+  for (const row of data.rows) rows.push(scoreSession(row));
+} else if ((mode === "rename" || mode === "fork") && !extra.length && /^([1-9]|10)$/.test(arg ?? "3")) {
+  for (let i = 0; i < Number(arg ?? 3); i++) {
+    const run = await pair(mode);
+    browser = run.browser;
+    rows.push(...run.rows);
+  }
+} else throw new Error("Use rename or fork [1–10 pairs], or sessions <file>");
+const fixtures = [...new Set(rows.map(row => row.task))].map(task => ({
+  task,
+  ...tasks[task],
+  hash: inspectLayout(projectLevel(fixture(task))).hash,
+}));
+const machine = {
+  cpu: cpus()[0]?.model,
+  parallelism: availableParallelism(),
+  ramBytes: totalmem(),
+  os: process.platform,
+  release: release(),
+  arch: process.arch,
+};
+const revision = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+const playwright = JSON.parse(await readFile("node_modules/playwright-core/package.json", "utf8")).version;
+console.log(
+  JSON.stringify(
+    {
+      version: 1,
+      cohort,
+      revision,
+      fixtures,
+      evaluator: { machine, node: process.version, playwright, browser },
+      rows,
+      comparison: compare(rows),
+    },
+    null,
+    2,
+  ),
+);
+if (cohort === "script" && rows.some(t => t.failure)) process.exitCode = 1;
