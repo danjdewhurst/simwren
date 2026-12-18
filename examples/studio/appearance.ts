@@ -1,3 +1,4 @@
+import type { Environment } from "../../src/environment.ts";
 import * as T from "three";
 import type { Appearance } from "../../src/level3d.ts";
 
@@ -10,7 +11,18 @@ export function applyAppearance(
   look: Appearance | undefined,
   reducedMotion: boolean,
   heights?: number[][],
+  sky?: Environment,
 ) {
+  sun.intensity = sky?.phase === "night" ? 0.45 : sky?.phase === "dawn" || sky?.phase === "dusk" ? 1.5 : 2.25;
+  if (sky) {
+    look = {
+      shadows: look?.shadows ?? "standard",
+      reduced: look?.reduced ?? false,
+      sun: sky.phase === "dawn" ? "east" : sky.phase === "dusk" ? "west" : (look?.sun ?? "west"),
+      fog: sky.weather !== "clear" ? "mist" : sky.phase === "day" ? "clear" : "dusk",
+      particles: sky.weather === "snow" ? "snow" : (look?.particles ?? "none"),
+    };
+  }
   const [x, z] = directions[look?.sun ?? "west"];
   sun.position.set(10 + x, 21, 8 + z);
   const size = look?.shadows === "low" ? 512 : 1024;
@@ -30,6 +42,15 @@ export function applyAppearance(
     : mist
       ? "linear-gradient(#effaff,#98bfdc)"
       : "linear-gradient(#cbe9f1, #9ad9e4)";
+  if (sky) {
+    const tint = { spring: 0xffedcd, summer: 0xffdf99, autumn: 0xffaa6b, winter: 0xcce8ff };
+    sun.color.setHex(sky.phase === "night" ? 0x8297df : tint[sky.season]);
+    if (sky.phase === "night") {
+      renderer.domElement.style.background = "linear-gradient(#172048,#596299)";
+      scene.fog = new T.Fog(0x4d5587, sky.weather === "clear" ? 36 : 26, 63);
+    } else if (sky.phase === "dawn")
+      renderer.domElement.style.background = "linear-gradient(#ffc39b,#d89dbf)";
+  }
   if (!look || reducedMotion || look.reduced || look.particles === "none") return;
 
   // A single instanced draw, independent of camera zoom and display pixel ratio.
@@ -60,7 +81,11 @@ export function applyAppearance(
     time += delta;
     for (let i = 0; i < count; i++) {
       const phase = i * 2.39996;
-      const x = (((i * 137) % 251) / 251) * 26 - 3 + Math.sin(time + phase);
+      const origin = (((i * 137) % 251) / 251) * 26 - 3;
+      const wind = sky ? (origin < 10 ? sky.wind.west : sky.wind.east) : 0;
+      const edge = origin < 10 ? -3 : 10;
+      const drift = wind ? edge + ((((origin - edge + time * wind) % 13) + 13) % 13) : origin;
+      const x = drift + Math.sin(time + phase);
       const z = (((i * 89) % 241) / 241) * 21 - 2 + 0.6 * Math.cos(time * 0.7 + phase);
       const y = snow
         ? 9 - ((i * 0.731 + time * (1.2 + (i % 5) * 0.19)) % 10)

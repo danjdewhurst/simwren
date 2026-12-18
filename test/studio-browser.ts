@@ -349,6 +349,19 @@ try {
   await look.click("#resetAppearance");
   assert.equal(await look.locator("body").getAttribute("data-released"), "1");
   assert.equal((await exportLevel(look)).level.appearance, undefined);
+  await look.check("#calendar");
+  await look.fill("#ticksPerDay", "12");
+  await look.locator("#ticksPerDay").press("Tab");
+  await look.check("#reduced");
+  assert.equal((await exportLevel(look)).level.environment?.ticksPerDay, 12);
+  await look.click("#test");
+  await look
+    .locator("#score")
+    .filter({ hasText: /summer/ })
+    .waitFor();
+  await look.click("#stop");
+  await look.click("#resetAppearance");
+  assert.equal((await exportLevel(look)).level.environment, undefined);
   await look.close();
   {
     const editor = await open(address.port);

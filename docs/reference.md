@@ -67,6 +67,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/physics` | Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
+| `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/world3d` | Validate a heightmap, spawn players and walk across terrain and boxes. |
 | `simwren/dynamics3d` | Push a block on a track, carry lift riders and test triggers. |
@@ -155,6 +156,25 @@ Optional `prefabs` holds up to 128 flat templates. Each has a unique trimmed `na
 A project level can declare up to 128 `exits`, for example `[{"x":10,"z":8,"condition":"complete","destination":"level-2","spawn":1}]`. Use distinct walkable interior cells away from spawn points. Each destination must name another level ID. Cycles are valid. The zero-based spawn index (0 or 1) selects the first player's start. Use `touch` for immediate travel or `complete` to require a level win first. The [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#connect-levels) describes shared checkpoints. Standalone levels omit exits.
 
 A standalone version 1 level becomes a project with start ID `level-1`. Mixed formats and broken references fail. Call `projectLevel(project, id)` on a validated project for a detached standalone level with the shared assets. Omit the ID to select the start. Save with `JSON.stringify(project)`.
+
+#### Environment
+
+Use the optional `simwren/environment` entry in game rules, a replay or a renderer. It has no runtime dependencies. Supply all six integer fields. Use 4–1,000,000 ticks per day, 1–1,000 days per season, 1–1,000,000 ticks per forecast, an unsigned 32-bit seed and signed wind limits from −10 to 10 m/s. Studio uses the west limit below X = 10 and the east limit elsewhere. Positive wind blows east.
+
+```ts
+import { environmentAt, parseCalendar } from "simwren/environment";
+
+const calendar = parseCalendar({
+  ticksPerDay: 400, daysPerSeason: 2, weatherTicks: 100,
+  seed: 42, westWind: 3, eastWind: -3,
+});
+const saved = JSON.stringify({ calendar, tick: 800 });
+const restored = JSON.parse(saved);
+const sky = environmentAt(restored.calendar, restored.tick);
+const newSeason = sky.events.includes("season"); // true, summer starts on day 3
+```
+
+`parseCalendar` returns a fresh configuration. It throws `TypeError` for a non-object or array and `RangeError` for invalid or absent numbers. `environmentAt` checks the same fields and requires a non-negative safe integer tick or throws `RangeError`. It returns a fresh JSON value with `tick`, one-based `day`, `season`, `phase`, `weather`, `wind.west`, `wind.east` and `events`. Each changed field contributes its name once in day, season, phase, weather, wind order. Tick zero has no events. Seeking a tick reproduces just that tick's events. Consume them once per simulation step, since multiple snapshots can describe one tick. Studio exposes this value as `state.environment` on configured levels only.
 
 #### Studio levels
 

@@ -48,6 +48,7 @@ export function createStudioHost(input: unknown = sample) {
   ])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of [
+    "environment",
     "level3d",
     "level3d-core",
     "rules3d",
@@ -65,7 +66,7 @@ export function createStudioHost(input: unknown = sample) {
     ];
   const game = hostedPlayerGame(project);
   const host = createHost(game, files);
-  if (game.initial().world.checkpoint) retainMatch(host.server);
+  if (level.environment || game.initial().world.checkpoint) retainMatch(host.server);
   requireLocalHost(host.server);
   return host;
 }

@@ -125,6 +125,7 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 #appearance input{width:auto;accent-color:var(--green);vertical-align:middle;margin:0 5px 0 0}
 #appearance label{color:#38534b}
 #appearance .row{gap:5px}
+#appearance input[type=number]{width:100%;padding:5px;margin:0}
 #appearance button{padding:6px}
 #panelEditor{width:min(960px,96vw);border:0;border-radius:16px;padding:0;color:inherit}#panelEditor::backdrop{background:#102f32a6}
 #panelEditor .row{flex-wrap:wrap}#panelEditor .row>button,#panelEditor .row>b{flex:none;min-height:44px}#panelEditor .fields .row>button{flex:auto}#panelEditor .bar{padding:14px 18px}#panelEditor .design{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);border-block:1px solid var(--line)}
@@ -194,6 +195,13 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 <label>Particles<select id="particles"><option value="none">None</option><option value="snow">Snow flurries</option><option value="fireflies">Fireflies</option></select></label>
 <label><input type="checkbox" id="reduced">Reduce effects</label>
 <small>No particles or shadows</small>
+<label><input type="checkbox" id="calendar">Simulate environment</label>
+<div id="calendarFields" hidden>
+<div class="row"><label>Ticks / day<input id="ticksPerDay" type="number" min="4" max="1000000"></label><label>Days / season<input id="daysPerSeason" type="number" min="1" max="1000"></label></div>
+<div class="row"><label>Weather ticks<input id="weatherTicks" type="number" min="1" max="1000000"></label><label>Seed<input id="seed" type="number" min="0" max="4294967295"></label></div>
+<div class="row"><label>West wind<input id="westWind" type="number" min="-10" max="10"></label><label>East wind<input id="eastWind" type="number" min="-10" max="10"></label></div>
+<small>Wind in m/s · negative blows west</small>
+</div>
 <button class="wide" id="resetAppearance">Restore daylight</button>
 </details>
 <div id="npcPanel" hidden>

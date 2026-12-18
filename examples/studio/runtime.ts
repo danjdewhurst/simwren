@@ -62,6 +62,7 @@ export function runtime() {
     "src/level3d",
     "src/level3d-core",
     "src/rules3d",
+    "src/environment",
     "src/world3d",
     "src/gltf",
     ...[

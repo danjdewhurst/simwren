@@ -188,6 +188,14 @@ const character = stepCharacter(createCharacter(0, 0, 0), { x: 1, z: 0, jump: fa
 assert.equal(character.x, 0.28);
 assert(character.grounded);
 
+const { environmentAt } = await import("simwren/environment");
+assert.equal(
+  environmentAt(
+    { ticksPerDay: 20, daysPerSeason: 2, weatherTicks: 5, seed: 42, westWind: 3, eastWind: -4 },
+    40,
+  ).season,
+  "summer",
+);
 const { defineWorld, enterWorld, travel } = await import("simwren/world3d");
 const { shuttle } = await import("simwren/dynamics3d");
 const { spatialMix } = await import("simwren/spatial3d");

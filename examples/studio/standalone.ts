@@ -7,7 +7,7 @@ const port = process.env.PORT ?? "3185";
 if (!/^\d+$/.test(port) || Number(port) > 65535)
   throw new RangeError("Set PORT to an integer from 0 to 65535.");
 const host = createHost(game, files);
-if (linked) retainMatch(host.server);
+if (linked || game.initial().world.environment) retainMatch(host.server);
 requireLocalHost(host.server);
 try {
   const bound = await listenHost(host, Number(port), "127.0.0.1");

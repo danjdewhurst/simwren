@@ -1,4 +1,5 @@
 import { parsePanels, type Panel, parseRules, type Rules } from "./rules3d.ts";
+import { parseCalendar, type Calendar } from "./environment.ts";
 import { measureGLTF } from "./gltf.ts";
 import { defineWorld, overlaps, type World } from "./world3d.ts";
 
@@ -71,6 +72,7 @@ export type Level = {
   npc?: Cell & { behaviour: "idle" | "patrol" | "chase"; waypoints: Cell[] };
   rules?: Rules;
   panels?: Panel[];
+  environment?: Calendar;
   appearance?: Appearance;
 };
 
@@ -345,7 +347,18 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
       );
   }
   return {
-    fields: { name, heights, objects, spawns, gems, ...(npc ? { npc } : {}), ...custom, ...look, ...ui },
+    fields: {
+      name,
+      heights,
+      objects,
+      spawns,
+      gems,
+      ...(npc ? { npc } : {}),
+      ...custom,
+      ...look,
+      ...ui,
+      ...("environment" in data ? { environment: parseCalendar(data.environment) } : {}),
+    },
     world,
   };
 }

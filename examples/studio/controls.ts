@@ -69,6 +69,7 @@ export function controls(active: () => boolean) {
   };
 }
 export function score(map: Level, state: State, slot?: number) {
+  const sky = state.environment;
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
   const progress = goals.length
     ? " · " + goals.filter(Boolean).length + "/" + goals.length + " objectives"
@@ -76,6 +77,7 @@ export function score(map: Level, state: State, slot?: number) {
   return (
     (state.checkpoint ? map.name + " · " + (state.checkpoint.unlocked ? "Exit open · " : "") : "") +
     (slot === undefined ? "" : "P" + (slot + 1) + " · ") +
+    (sky ? `Day ${sky.day} · ${sky.season} · ${sky.phase} · ${sky.weather} · ` : "") +
     (state.won
       ? "Level complete!"
       : state.custom?.lost

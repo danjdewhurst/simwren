@@ -1,3 +1,4 @@
+import { environmentAt, type Environment } from "../../src/environment.ts";
 import { navigation } from "./navigation.ts";
 import type { Project } from "../../src/project3d.ts";
 import type { Game } from "../../src/game.ts";
@@ -9,6 +10,7 @@ import { type ObjectState, simulation } from "./simulation.ts";
 export type Move = { x: number; z: number };
 export type State = {
   completedOnExit?: true;
+  environment?: Environment;
   checkpoint?: { level: string; spawn: 0 | 1; unlocked: boolean };
   debris?: (Point & { age: number })[];
   npc?: Point & { waypoint: number };
@@ -77,6 +79,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         p => p.x === handler.on.x && p.z === handler.on.z && p.role === handler.on.role,
       ),
     })) ?? [];
+  const calendar = structuredClone(level.environment);
   const navigator = level.npc && navigation(world, level.objects, level.npc);
   const physics = simulation(world, level.objects, solo);
   const gems = level.gems.map(({ x, z }) => ({ x, z }));
@@ -85,6 +88,7 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
     tickMs: physics.tickMs,
     initial() {
       return {
+        ...(calendar ? { environment: environmentAt(calendar, 0) } : {}),
         ...(navigator ? { npc: navigator.initial() } : {}),
         players: enterWorld(world),
         joined: world.spawns.map(() => false),
@@ -126,6 +130,14 @@ export function createGame(level: Level, solo = false, fired?: (index: number) =
         collected: [...state.collected],
         won: state.won,
       };
+      if (calendar) {
+        if (!state.environment) throw new Error("Missing environment tick");
+        next.environment = environmentAt(
+          calendar,
+          state.environment.tick + (state.won || state.custom?.lost ? 0 : 1),
+        );
+        if (state.won || state.custom?.lost) next.environment.events = [];
+      }
       if (state.custom) next.custom = structuredClone(state.custom);
       if (state.won || state.custom?.lost) return next;
       next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
@@ -173,7 +185,23 @@ export function projectGame(
   }
   const start = project.start;
   const first = scene(start);
-  if (!first.exits.length) return first.game;
+  if (!first.exits.length) {
+    const game = first.game;
+    if (!game.initial().environment) return game;
+    return {
+      ...game,
+      accepts(value): value is Command {
+        return value === "retry" || value === "restart" || game.accepts(value);
+      },
+      step(state, inputs) {
+        if (inputs.includes("restart") || inputs.includes("retry")) return game.initial();
+        return game.step(
+          state,
+          inputs.map(c => (typeof c === "string" ? null : c)),
+        );
+      },
+    };
+  }
   function enter(level: string, spawn: 0 | 1, joined?: boolean[]) {
     const state = scene(level).game.initial();
     if (spawn === 1) state.players.reverse();
