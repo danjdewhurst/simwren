@@ -320,7 +320,7 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
         !/^[a-zA-Z0-9_-]{1,64}$/.test(objectId) ||
         identifiers.has(objectId)
       )
-        throw new Error("Invalid or duplicate objectId at " + path);
+        throw new TypeError("Invalid or duplicate objectId at " + path);
       identifiers.add(objectId);
       settings.objectId = objectId;
     }
