@@ -69,7 +69,7 @@ async function start() {
     return readProject(await response.text());
   }
   let workspace = openWorkspace(await readHosted());
-  const hostedKey = await sourceKey(workspace.project);
+  let hostedKey = await sourceKey(workspace.project);
   let source = hostedKey;
   let session = 0;
   let edited = false;
@@ -92,7 +92,7 @@ async function start() {
       ? state.source
       : hostedKey;
   let drafts = connectDraft(resume);
-  if (drafts.key !== source && !drafts.hasDraft()) drafts = connectDraft(source);
+  if (drafts.key !== source && !drafts.hasDraft()) switchSource(source);
   function switchSource(key: string) {
     edited = false;
     source = key;
@@ -112,7 +112,7 @@ async function start() {
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = level.assets[0]?.id;
-  type Entry = { workspace: Workspace; source: string };
+  type Entry = { workspace: Workspace; source: string; edited: boolean };
   const undo: Entry[] = [],
     redo: Entry[] = [];
   let stop: (() => void) | undefined;
@@ -265,7 +265,8 @@ async function start() {
         tab.onclick = () => {
           if (stop || workspace.active === l.id) return;
           restore({ project: workspace.project, active: l.id });
-          if (edited) drafts.save(workspace);
+          edited = true;
+          drafts.select(workspace);
           notice("Active level · " + l.name);
         };
         return tab;
@@ -354,7 +355,7 @@ async function start() {
     drafts.save(next);
   }
   function record(next: Workspace, message: string, key?: string) {
-    undo.push({ workspace, source });
+    undo.push({ workspace, source, edited });
     if (undo.length > 30) undo.shift();
     redo.length = 0;
     if (key !== undefined) switchSource(key);
@@ -427,23 +428,25 @@ async function start() {
     assetId = choice.startsWith("asset:") ? choice.slice(6) : undefined;
     refresh();
   });
+  function restoreHistory(entry: Entry) {
+    const crossProject = source !== entry.source;
+    if (crossProject) switchSource(entry.source);
+    restore(entry.workspace);
+    if (!crossProject || entry.edited) saveEdit(entry.workspace);
+  }
   el("undo").onclick = () => {
     const prev = undo.pop();
     if (prev) {
-      redo.push({ workspace, source });
-      if (source !== prev.source) switchSource(prev.source);
-      else saveEdit(prev.workspace);
-      restore(prev.workspace);
+      redo.push({ workspace, source, edited });
+      restoreHistory(prev);
       notice("Undone");
     }
   };
   el("redo").onclick = () => {
     const next = redo.pop();
     if (next) {
-      undo.push({ workspace, source });
-      if (source !== next.source) switchSource(next.source);
-      else saveEdit(next.workspace);
-      restore(next.workspace);
+      undo.push({ workspace, source, edited });
+      restoreHistory(next);
       notice("Redone");
     }
   };
@@ -504,16 +507,18 @@ async function start() {
   el("recover").onclick = () => {
     const draft = drafts.recover();
     if (!draft) return;
-    undo.push({ workspace, source });
+    undo.push({ workspace, source, edited });
     if (undo.length > 30) undo.shift();
     redo.length = 0;
     source = drafts.key;
     edited = true;
     restore(draft);
+    input("name").focus();
     notice("Draft recovered · Undo to revert");
   };
   el("discard").onclick = () => {
     const current = drafts;
+    input("name").focus();
     drafts.discard(() => {
       if (current !== drafts) return;
       const keepEdits = edited;
@@ -527,6 +532,7 @@ async function start() {
       const hosted = await readHosted();
       const key = await sourceKey(hosted);
       if (stop || current !== revision) return;
+      hostedKey = key;
       record(openWorkspace(hosted), "Hosted project restored", key);
       resetTools();
     } catch (error) {

@@ -30,8 +30,14 @@ type View = (message: string, recover: boolean, discard: boolean) => void;
 const unavailable = "Autosave failed · Use Save project";
 const conflict = "Draft changed in another tab · Save project before reload";
 
+// A reopened source supersedes any queued request from its previous session in this tab.
+// Other tabs still compare the storage revision under the same origin-wide Web Lock.
+const queued = new Map<string, symbol>();
+
 // Each open owns its observed revision. Never adopt another writer's revision on retry.
 export function openDraft(key: string, view: View) {
+  queued.delete(key);
+  let downloaded = false;
   let expected: string | null = null;
   let pending: Workspace | undefined;
   let paused = true;
@@ -62,6 +68,7 @@ export function openDraft(key: string, view: View) {
     } else {
       try {
         const { project, active, exported } = readDraft(expected, key);
+        downloaded = exported;
         pending = { project, active };
         show(exported ? "Download copy · Autosave paused" : "Local draft · Autosave paused", true, true);
       } catch {
@@ -74,10 +81,12 @@ export function openDraft(key: string, view: View) {
 
   function write(next: Workspace | null, exported = false, discarded?: () => void) {
     const token = ++generation;
+    const request = Symbol();
+    queued.set(key, request);
     show(next ? "Saving draft…" : "Discarding draft…");
     void navigator.locks
       .request(key, () => {
-        if (token !== generation) return;
+        if (token !== generation || queued.get(key) !== request) return;
         if (localStorage.getItem(key) !== expected) return changed();
         if (next) {
           const raw = JSON.stringify({
@@ -93,6 +102,7 @@ export function openDraft(key: string, view: View) {
           show(exported ? "Download copy saved locally" : "Draft saved locally");
         } else {
           localStorage.removeItem(key);
+          downloaded = false;
           expected = null;
           pending = undefined;
           paused = false;
@@ -101,7 +111,10 @@ export function openDraft(key: string, view: View) {
         }
       })
       .catch(() => {
-        if (token === generation) show(unavailable, !!pending, !next);
+        if (token === generation && queued.get(key) === request) show(unavailable, !!pending, !next);
+      })
+      .finally(() => {
+        if (queued.get(key) === request) queued.delete(key);
       });
   }
   return {
@@ -109,7 +122,12 @@ export function openDraft(key: string, view: View) {
     hasDraft: () => expected !== null,
     check,
     save(next: Workspace, exported = false) {
-      if (!paused) write(next, exported);
+      if (paused) return;
+      downloaded = exported;
+      write(next, downloaded);
+    },
+    select(next: Workspace) {
+      if (!paused) write(next, downloaded);
     },
     recover() {
       if (!pending || !paused || !check()) return;
