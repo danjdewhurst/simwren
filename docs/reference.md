@@ -86,6 +86,7 @@ To test unreleased SDK changes, build an archive from a clean checkout with `npm
 | `simwren/project3d` | Read and validate [multi-level Studio projects](#studio-projects) with one asset library. |
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](#combat) on the host. |
 | `simwren/inventory` | Manage [private bags, equipment and recipes](#inventory) with shared resources. |
+| `simwren/vehicles` | Simulate [cars, boats and aircraft](vehicles.md) with host seat and exit checks. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](#environment) at any tick. |
 | `simwren/level3d` | Import OBJ geometry, validate [Studio levels](#studio-levels) and compile a collision world. |
 | `simwren/layout` | Generate [seeded Studio layouts](layout.md) with connected rooms, settlement plots and treasure. |

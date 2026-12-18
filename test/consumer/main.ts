@@ -320,3 +320,11 @@ const yard = construction(3, 2, 1, 2);
 const basePart = { kind: "floor", x: 0, y: 0, vertical: false } as const;
 const built = yard.preview({ version: 1, parts: [] }, 0, basePart);
 assert.deepEqual(yard.restore(built.next).parts, [{ ...basePart, owner: 0 }]);
+
+const { createVehicle } = await import("simwren/vehicles");
+const car = createVehicle(
+  { kind: "car", seats: 2, acceleration: 10, drag: 1, suspension: 40, traction: 1 },
+  { surface: () => 0, exitHeight: () => 0 },
+);
+const parked = car.initial({ x: 0, y: 0.75, z: 0 });
+assert.deepEqual(car.step(parked, [parked], [{ type: "seat", seat: 0 }]).seats, [0, null]);

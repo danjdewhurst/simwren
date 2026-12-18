@@ -226,6 +226,11 @@
       "types": "./dist/src/fair-play.d.ts",
       "import": "./dist/src/fair-play.js",
       "default": "./dist/src/fair-play.js"
+    },
+    "./vehicles": {
+      "types": "./dist/src/vehicles.d.ts",
+      "import": "./dist/src/vehicles.js",
+      "default": "./dist/src/vehicles.js"
     }
   },
   "files": [
@@ -407,7 +412,10 @@
     "docs/fair-play.md",
     "dist/src/layout.js",
     "dist/src/layout.d.ts",
-    "docs/layout.md"
+    "docs/layout.md",
+    "dist/src/vehicles.js",
+    "dist/src/vehicles.d.ts",
+    "docs/vehicles.md"
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",
