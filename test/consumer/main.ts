@@ -301,3 +301,9 @@ const { createFairPlay } = await import("simwren/fair-play");
 const monitor = createFairPlay({ maxCommandsPerTick: 1 });
 monitor.observe({ tick: 1, validCommands: 2, invalidCommands: 0, distance: 0, acted: false });
 assert.equal(monitor.snapshot().evidence[0]?.rule, "command-rate");
+
+const { construction } = await import("simwren/construction");
+const yard = construction(3, 2, 1, 2);
+const basePart = { kind: "floor", x: 0, y: 0, vertical: false } as const;
+const built = yard.preview({ version: 1, parts: [] }, 0, basePart);
+assert.deepEqual(yard.restore(built.next).parts, [{ ...basePart, owner: 0 }]);
