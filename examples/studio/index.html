@@ -159,6 +159,10 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 #assetReview::backdrop{background:#13292366}
 #assetReview img{width:100%;border-radius:10px;margin-top:12px}
 #assetReview p{margin:0;color:inherit}
+#assetReview{overflow-wrap:anywhere}
+#assetReview details{margin:10px 0;font-size:14px}
+#assetReview summary{cursor:pointer;color:var(--green);font-weight:600}
+#assetReview input[type=file]{width:100%;margin-top:8px}
 #assetReview output{display:block;white-space:pre-wrap;font-variant-numeric:tabular-nums;background:#f3f6f4;border-radius:8px;padding:12px;margin:16px 0}
 #assetReview label{color:inherit;font-size:14px}
 #assetReview label{display:flex;align-items:center;gap:8px}#assetReview select{flex:1;margin:0}#assetReview input{width:auto;margin:0;accent-color:var(--green)}#assetReview .row button{flex:none}#assetReview .row{flex-wrap:wrap}
@@ -300,7 +304,10 @@ button#saveProject{border-color:#86b6a9;color:var(--green)}
 </main>
 <dialog id="assetReview" aria-label="Review model">
 <strong>Review model</strong><p></p><small></small>
-<img hidden alt="Preview of the glazed vase">
+<details><summary>Use a custom or AI-generated profile</summary>
+Choose a local JSON file with source, permissions and [radius, height] pairs. No upload.
+<input aria-label="Profile JSON" type="file" accept=".json,application/json"></details>
+<img hidden alt="Preview of the glazed model">
 <label>Glaze<select><option value="#13817c">Jade</option><option value="#bf5637">Terracotta</option><option value="#345394">Cobalt</option></select></label>
 <label><input type="checkbox" id="reduceMesh" checked> Reduce geometry from 48 to 12 sides</label>
 <label><input type="checkbox" id="reduceTexture" checked> Reduce texture to 64 × 64 px</label>
