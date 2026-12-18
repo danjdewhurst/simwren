@@ -151,7 +151,7 @@ Expand **Use a custom or AI-generated profile** to load a JSON file up to 16 KiB
 {"source":"Example bowl","permissions":"CC0","profile":[[0,0],[0.25,0],[0.6,0.4],[0.55,0.4],[0,0.1]]}
 ```
 
-Supply 3–128 consecutive points as `[radius,height]` pairs. Values must be between 0 and 4. Adjacent points must differ. Maximum radius and total height must each reach 0.01. Both labels require 1–160 characters, with no control characters or blank labels.
+Supply 3–128 consecutive points as `[radius,height]` pairs. Values must be between 0 and 4. Adjacent points must differ and cannot both have zero radius. The preview uses the same height limits as placement (0.5–8 units per unit of width). Maximum radius and total height must each reach 0.01. Both labels require 1–160 characters, with no control characters or blank labels.
 
 **Approve and import** adds the reviewed model to the shared library. Select a cell to place it. **Undo** reverses one edit at a time. **Cancel** or Escape discards the preview. Manual **Import model** remains available separately.
 

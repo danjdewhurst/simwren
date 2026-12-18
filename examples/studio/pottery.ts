@@ -91,7 +91,9 @@ export async function requestDesign(provider: AssetProvider, glaze: string, sign
   if (
     Math.max(...radii) < 0.01 ||
     Math.max(...heights) - Math.min(...heights) < 0.01 ||
-    profile.some((p, i) => i > 0 && p.equals(profile[i - 1] as T.Vector2))
+    profile.some(
+      (p, i) => i > 0 && (p.equals(profile[i - 1] as T.Vector2) || (p.x === 0 && profile[i - 1]?.x === 0)),
+    )
   )
     throw new Error("Invalid pottery dimensions.");
   return { glaze, profile };
