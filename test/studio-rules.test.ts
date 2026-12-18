@@ -116,3 +116,16 @@ test("switches that trade power on one tick cannot win", () => {
   assert.equal(end.custom?.variables.count, 1);
   assert(!end.won);
 });
+
+test("reject negative zero before it can invalidate a trace", () => {
+  for (const initial of [true, false]) {
+    const level = structuredClone(puzzle);
+    const variable = level.rules?.variables[0];
+    const handler = level.rules?.handlers[0];
+    assert(variable && handler);
+    if (initial) variable.initial = -0;
+    else handler.actions = [{ set: "count", value: -0 }];
+    assert.throws(() => createGame(level), /safe integer/);
+    assert.throws(() => parseProject(level), /safe integer/);
+  }
+});

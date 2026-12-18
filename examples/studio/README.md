@@ -31,7 +31,7 @@ Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:stud
 1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
 2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
 3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem unless the level has custom rules.
-4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys or the on-screen controls. Collect every gem, then press Escape or select **Exit play**.
+4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys or the on-screen controls. Follow the level rules, then press Escape or select **Exit play**.
 
 The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
 
@@ -53,7 +53,7 @@ To build a new puzzle, place a crate and choose **Pressure trigger** under **Beh
 | Pressure trigger (T) | Sends power while a player or grounded body overlaps it. |
 | Door (D) | Opens if any switch or trigger on the same channel has power. Stays open while occupied. |
 | Lift (L) | Rises at 2 m/s with power and descends without it. Carries players. |
-| Objective | Touch it once as a team. Visit all objectives and collect every gem to win. |
+| Objective | Touch it once as a team. The default win requires all objectives and gems. Custom rules decide the outcome when present. |
 | Dynamic body | Push a box or ball. Set its initial drop height, gravity and bounce. A bounce of 0 stops at impact. A value of 1 preserves impact speed. |
 
 The server advances the puzzle every 50 ms. Switches, triggers and lifts use plates with the model footprint. A ball replaces the model with a sphere whose diameter equals the shorter horizontal dimension. The physics model uses horizontal pushes with no inertia, stacking or chain reactions. A body blocks its footprint even during a fall. Lifts cannot transport bodies. Hosted matches reserve both player positions against pushes, including before the first command. Solo Playtest reserves only your position. Keep routes clear and test the result in play.

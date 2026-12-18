@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { createGame, type Move, type State } from "../examples/studio/game.ts";
+import { puzzle } from "../examples/studio/two-switch.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { simulate, type Snapshot } from "../src/game.ts";
 
@@ -141,4 +142,36 @@ test("studio host serves and plays the exported level", { timeout: 10000 }, asyn
   socket.send(JSON.stringify({ x: 1, z: 0 }));
   while (!frame.state.won) frame = await snapshot();
   assert.deepEqual(frame.state.collected, [true]);
+});
+
+test("Studio owns custom outcomes and clears them for a new roster", { timeout: 10000 }, async t => {
+  const level = structuredClone(puzzle);
+  const handler = level.rules?.handlers[0];
+  assert(handler);
+  handler.actions = [{ add: "count", amount: 1 }, { outcome: "loss" }];
+  const host = await startStudio(t, level);
+  function join() {
+    const socket = new WebSocket(`ws://${host}/play`);
+    t.after(() => socket.terminate());
+    return socket;
+  }
+  async function read(socket: WebSocket): Promise<State> {
+    const [data] = await once(socket, "message", { signal: t.signal });
+    return JSON.parse(data.toString()).state;
+  }
+  const first = join();
+  await read(first);
+  first.send(JSON.stringify({ x: 1, z: 0, won: true }));
+  await read(first);
+  let state = await read(first);
+  assert.equal(state.won, false);
+  assert.equal(state.players[0]?.x, 2);
+  while (!state.custom?.lost) {
+    first.send(JSON.stringify({ x: 1, z: 0 }));
+    state = await read(first);
+  }
+  assert.equal(state.custom.variables.count, 1);
+  const reset = await read(join());
+  assert.equal(reset.custom?.lost, false);
+  assert.equal(reset.custom?.variables.count, 0);
 });
