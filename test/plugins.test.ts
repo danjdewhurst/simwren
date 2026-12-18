@@ -144,3 +144,23 @@ test("reject asynchronous factories and handlers from JavaScript plugins", () =>
   ]);
   assert.throws(() => active.run(null), { code: "execution" });
 });
+
+test("dispose a late factory result once after rejecting activation", async () => {
+  let calls = 0;
+  const late = {
+    manifest,
+    async activate() {
+      return {
+        run: (n: number) => n,
+        async dispose() {
+          calls++;
+          throw new Error("late cleanup");
+        },
+      };
+    },
+  };
+  // @ts-expect-error Simulate a JavaScript factory that resolves after activation fails.
+  assert.throws(() => enablePlugin(request, [late]), { code: "activation" });
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(calls, 1);
+});
