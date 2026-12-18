@@ -351,6 +351,7 @@ test("local requests require unambiguous scenes and objects and validate the ent
     "move pine at 2,3 to 3,2",
     "make pine a door on channel 2",
     "make pine at 2,3 a switch on channel 9",
+    "make pine at 2,3 an objective on channel 2",
     "place oak at 4,3 and delete pine",
   ]) {
     assert.equal((await preview(command + " in #other")).isError, true, command);
@@ -367,7 +368,11 @@ test("local requests require unambiguous scenes and objects and validate the ent
 test("local moves report every affected group asset and preserve standalone levels", async t => {
   const file = fixture(t);
   const source = structuredClone(sample);
-  for (const obj of source.objects) if (obj.x === 2 && [3, 4].includes(obj.z)) obj.group = "pair";
+  for (const obj of source.objects)
+    if (obj.x === 2 && [3, 4].includes(obj.z)) {
+      obj.group = "pair";
+      obj.objectId = "treePair_" + obj.z;
+    }
   writeFileSync(file, JSON.stringify(source));
   const { call } = await client(t, file, "--write");
   const { revision } = (await call("list_scenes")).structuredContent;
