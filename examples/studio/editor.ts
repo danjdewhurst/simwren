@@ -1,6 +1,6 @@
-import { createViewport } from "./viewport.ts";
-import { load, release } from "./gltf.ts";
 import type { Asset, Cell, Level } from "../../src/level3d.ts";
+import { load, release } from "./gltf.ts";
+import { createViewport } from "./viewport.ts";
 export function editorViewport(
   canvas: HTMLCanvasElement,
   onPick: (cell: Cell) => void,
@@ -51,13 +51,13 @@ export function editorViewport(
   });
   return {
     ...view,
-    show(next: Level, cell?: Cell) {
+    show(next: Level, cell?: Cell, warnings?: Cell[]) {
       if (drag) {
         drag = undefined;
         suppressClick = true;
       }
       level = next;
-      view.show(next, cell);
+      view.show(next, cell, warnings);
     },
   };
 }

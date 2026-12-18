@@ -8,6 +8,7 @@ import { controls, score } from "./controls.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
 import { createGame, type Move, type State } from "./game.ts";
+import { analyseRoutes } from "./routes.ts";
 import { editRules, inspector } from "./rules.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace, type Workspace } from "./workspace.ts";
@@ -402,6 +403,7 @@ async function start() {
                       : tool === "gem"
                         ? "place a gem"
                         : tool + " terrain");
+    el("routeReport").hidden = true;
     viewport.show(level, selected);
   }
   function saveEdit(next: Workspace) {
@@ -708,6 +710,24 @@ async function start() {
     };
   }
   const dialog = el<HTMLDialogElement>("ruleEditor");
+  el("routes").onclick = () => {
+    if (stop) return;
+    const result = analyseRoutes(level, 1200);
+    const report = el("routeReport");
+    const traps = result.routes.flatMap(r => r.trap?.cells ?? []);
+    const cells = [...result.blocked, ...result.locks, ...traps];
+    const lines = [
+      result.reason ?? "Routes · " + result.status,
+      ...result.routes.map((r, i) => (i === 2 ? "Co-op" : "Spawn " + (i + 1)) + " · " + r.status),
+    ];
+    for (const door of result.locks)
+      lines.push("Locked door · channel " + (door.channel ?? 1) + " at " + door.x + ", " + door.z);
+    if (traps.length) lines.push("Softlock · spent win event");
+    if (result.status === "unknown") lines.push("No proof within search limits");
+    report.textContent = lines.join("\n");
+    report.hidden = false;
+    viewport.show(level, selected, cells);
+  };
   el("rules").onclick = () => {
     // Invalidate earlier imports and resets before they can replace the draft source.
     const current = ++revision;

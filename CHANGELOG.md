@@ -7,6 +7,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 ### Added
 
 - Studio adds named group prefabs with per-object overrides, independent puzzle channels and project-wide template edits ([#104](https://github.com/danjdewhurst/simwren/issues/104)). Update the host and editor together to preserve links.
+- Studio adds **Check routes**, cell highlights and a headless route report for cooperative puzzles and softlocks ([#141](https://github.com/danjdewhurst/simwren/issues/141)). Update the Studio host and client together for the new route module.
 
 - Studio dynamic bodies can slide, roll and stack with optional mass, friction and initial impulses ([#110](https://github.com/danjdewhurst/simwren/issues/110)). Existing levels retain direct pushes. Use a matching editor and host to preserve the new fields.
 - Studio adds a visual level rule editor and a local Playtest inspector for live variables and recent rule matches ([#109](https://github.com/danjdewhurst/simwren/issues/109)). Update the Studio host and client together for the editor module.

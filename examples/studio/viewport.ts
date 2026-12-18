@@ -415,7 +415,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     });
     render();
   }
-  function show(next: Level, cell?: Cell) {
+  function show(next: Level, cell?: Cell, warnings: Cell[] = []) {
     level = next;
     selected = cell;
     cancelAnimationFrame(animation);
@@ -445,6 +445,11 @@ export function createViewport(canvas: HTMLCanvasElement) {
       model.userData.cell = cell;
       map.add(model);
       return model;
+    }
+    for (const warning of warnings) {
+      const outline = marker(0xff2351);
+      place(outline, warning);
+      peers.add(outline);
     }
     const group = level.objects.find(o => o.x === cell?.x && o.z === cell.z)?.group;
     instances = level.objects.map(object => {

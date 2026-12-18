@@ -1,14 +1,13 @@
-import { withGame } from "./studio-export.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { chromium, type Page } from "playwright-core";
-import { puzzle } from "../examples/studio/two-switch.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
+import { puzzle } from "../examples/studio/two-switch.ts";
 import { compileLevel, parseLevel } from "../src/level3d.ts";
-
 import { gltfFixture } from "./gltf-fixture.ts";
+import { withGame } from "./studio-export.ts";
 
 async function exportLevel(page: Page) {
   const download = page.waitForEvent("download");
@@ -204,7 +203,10 @@ try {
   }
   await draftChecks(address.port);
   async function author(page: Page) {
+    await page.locator("#routes").click();
+    assert.match(await page.locator("#routeReport").innerText(), /Spawn 1 · solved/);
     await page.locator("#new").click();
+    assert(await page.locator("#routeReport").isHidden());
     await page.locator("#startLevel").click();
     const canvas = page.locator("canvas");
     const bounds = await canvas.boundingBox();

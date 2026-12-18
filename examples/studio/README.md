@@ -190,3 +190,21 @@ Run `npm run build` and `CHROME=/path/to/chrome node test/studio-momentum.ts`. T
 On Linux with Node 26.15.1 and headless Chrome 156.0.8078.47, all 240 states matched. The stack stayed fixed for the last 200 ticks. With five dynamic bodies and two players, the largest JSON state was 619 bytes. Mean simulation time was 5.8 µs/tick in Node and 5.1 µs/tick in Chrome over 100 traces after ten warmups. This includes one reset per trace and excludes rendering, transport and JSON conversion. Timings vary with host load.
 
 [Lantern Yard](../lantern-yard/game.ts) uses deterministic Rapier 0.21.0. It restores and saves solver contacts each tick for replay. On the same machine its six crates and two idle players took 211 µs/tick over 240 steps after 20 warmups. The last full JSON state used 23,450 bytes. Only transforms go to its clients. This is a different scene and tick rate. Studio also runs solo rules in the browser. Reuse there would require browser snapshot encoding, asynchronous initialization and distribution of the 4,372,012-byte uncompressed JS module with embedded WebAssembly. The small Studio model keeps replay state in plain JSON and needs no extra browser or standalone dependency.
+
+## Check routes
+
+Select **Check routes** in the Inspector. Studio checks each spawn separately, then allows both players to move. Red outlines mark unreachable required cells, locked doors and one-shot objectives that can trap the team. The next editor refresh clears the report. Compare [Before](../../docs/assets/routes-before.png) and [After](../../docs/assets/routes-after.png) on the same synthetic locked crossing in Chrome at 1340 × 870.
+
+For CI, run this command from the checkout root with a level or project export.
+
+```sh
+node examples/studio/check-routes.ts project.json 4000
+```
+
+The optional limit is 1–50000 simulated ticks per search (default 4000, Inspector 1200). The JSON `reports` array contains one entry per level ID. Exit 0 means every level has a solution and the search found no trap. Exit 1 means an impossible or unknown level or a witnessed trap. Exit 2 returns an `error` for invalid input.
+
+- **solved** means at least one route won. Replay its `frames` from the initial state with `simulate(createGame(level), frames)`. Each frame has two commands in slot order. Slots are zero-based in JSON. The server game keeps the idle player's body in the world. The search tries four-tick runs, waits, independent moves and simultaneous moves in the same direction. It checks every intermediate tick with the actual movement, push, lift and rule code.
+- **impossible** requires a proof. The checker floods an optimistic 1/16 m grid from the permitted starts. It removes only squares wholly outside the playable area or wholly inside a forbidden footprint. Static walls count only on flat maps without lifts or low steps. Movable bodies disable door exclusion. The checker repeatedly admits reachable switches, triggers and possible rule writes until no more channels can activate. It ignores variable tests and negative conditions. A disconnected gem or objective blocks the default win. Custom rules replace those requirements with a reachable win event. See `locks`, `blocked` and each route's slot list. An unused locked door alone does not fail a level.
+- **unknown** means no proof or winning replay within the search limits. The search prioritizes nearby inactive targets and can miss narrow passages, precise timing and other command sequences. It does not certify freedom from softlocks. A route's optional `trap.frames` reproduces a nonterminal state where all possible win events were one-shot objectives and have already fired. A solvable level can still have a trap.
+
+The [fixtures](../../test/studio-routes.test.ts) cover each outcome. These checks use Studio's current rules and no exploratory bots.
