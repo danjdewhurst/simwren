@@ -8,7 +8,24 @@ Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI
 
 CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
-Each matrix job runs on a fresh standard GitHub-hosted `ubuntu-latest` runner. The workflow accepts pull requests from forks, uses read-only repository permissions and does not persist checkout credentials. Review changes to workflows and scripts before you approve a fork run. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass.
+Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
+
+### CI runners
+
+Pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. Fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-latest`. A manual run can check a branch while the shared host is offline.
+
+Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
+
+The two persistent workers on `gh-runner` have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and 2.5 CPUs. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+
+To check a run, replace `RUN_ID` below. Confirm the event, head repository and both job results. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Compare each start and finish time with the run creation time to separate queue delay from job duration.
+
+```sh
+gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID --jq '[.event, .head_repository.full_name, .created_at]'
+gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .started_at, .completed_at, .conclusion]'
+```
+
+If checks queue, inspect repository Actions runners and `systemctl status simwren-worker@{1,2}` on the host. Check the affected unit's journal. To restore hosted CI, set `runs-on: ubuntu-latest` and submit a new commit. A rerun uses the original workflow. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Obtain host approval before any runner stop. Verify service restrictions and network filters before registration, then confirm both jobs on a fresh trusted run.
 
 | Command | What it verifies |
 | --- | --- |
