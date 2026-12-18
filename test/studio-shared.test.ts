@@ -110,6 +110,18 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   const revert = await sync("B", edit(rename.revision, one.project));
   const again = await sync("B", edit(revert.revision, named));
   assert((await sync("A", history(again.revision))).blocked);
+  const left = parseProject(named);
+  left.levels[0]?.objects.shift();
+  const removeFirst = await sync("A", edit(again.revision, left));
+  const right = parseProject(left);
+  right.levels[0]?.objects.splice(1, 1);
+  const removeThird = await sync("B", edit(removeFirst.revision, right));
+  const undoFirst = await sync("A", history(removeThird.revision));
+  assert.equal(undoFirst.blocked, false);
+  assert.deepEqual(
+    undoFirst.project.levels[0]?.objects,
+    named.levels[0]?.objects.filter((_, i) => i !== 2),
+  );
 });
 
 test("membership errors omit file contents", () => {

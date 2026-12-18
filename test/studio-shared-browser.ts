@@ -75,6 +75,9 @@ try {
   await b.context().setOffline(false);
   await Promise.all([a, b, v].map(p => status(p, "Last edit by Bo")));
   assert.equal((await save(a)).levels[0]?.name, "New Grove");
+  await pick(v, "asset:pine");
+  await v.locator("#width").fill("1.2");
+  await v.locator("#width").blur();
   await a.locator("#undo").click();
   await Promise.all([a, b, v].map(p => status(p, "Last edit by Ada")));
   const restored = await save(v);
@@ -82,14 +85,17 @@ try {
   assert(restored.levels[0]?.objects.some(o => o.x === 10 && o.z === 8));
   assert.deepEqual(await save(a), restored);
   assert.deepEqual(await save(b), restored);
-  // Hold the history reply until a rename starts.
+  // A rename must not start while the host decides whether to apply history.
   let downloads = 0,
     reads = 0;
   await a.route("**/sync", async route => {
     const reply = await route.fetch();
     if ((await reply.json()).project) downloads++;
     else reads++;
-    if (route.request().postDataJSON().action === "redo") await a.locator("#name").fill("Draft name");
+    if (route.request().postDataJSON().action === "redo") {
+      assert.equal(await a.locator("#name").isEditable(), false);
+      await a.locator("#name").focus();
+    }
     await route.fulfill({ response: reply });
   });
   await a.locator("#redo").click();
@@ -97,7 +103,8 @@ try {
   await a.waitForFunction(() => document.activeElement?.id === "name");
   await status(v, "Last edit by Ada");
   await a.waitForTimeout(1500);
-  assert.equal(await a.locator("#name").inputValue(), "Draft name");
+  assert.equal(await a.locator("#name").inputValue(), "New Grove");
+  assert(await a.locator("#name").isEditable());
   assert.equal(downloads, 1);
   assert(reads >= 1);
   await a.locator("#name").fill("New Grove");
@@ -120,6 +127,16 @@ try {
   await a.locator("#saveObject").click();
   await status(a, "Conflict with Bo");
   await a.locator("#latest").click();
+  await a.locator("#copyLevel").click();
+  await b.locator("#levels button").nth(1).waitFor();
+  await pick(a, "select");
+  await a.locator("#condition").selectOption("touch");
+  await a.locator("#arrival").selectOption("1");
+  await b.locator("#name").fill("Remote change");
+  await b.locator("#name").blur();
+  await status(a, "Last edit by Bo");
+  assert.equal(await a.locator("#condition").inputValue(), "touch");
+  assert.equal(await a.locator("#arrival").inputValue(), "1");
   const attempts: number[] = [];
   await b.route("**/sync", async route => {
     if (!route.request().postDataJSON().action && !attempts.length) return route.continue();

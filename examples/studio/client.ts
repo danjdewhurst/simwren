@@ -1319,18 +1319,19 @@ async function start() {
   refresh();
   if (shared) {
     for (const id of ["draft", "reset", "open", "discard", "recover"]) el(id).hidden = true;
-    input("name").readOnly = shared.viewer;
-    for (const id of ["instance", "properties"])
-      el(id).addEventListener("input", () => {
-        inspectorDirty = true;
-      });
+    if (!shared.viewer)
+      for (const id of ["instance", "properties", "exitPanel"])
+        el(id).addEventListener("input", () => {
+          inspectorDirty = true;
+        });
     shared.start(
       () => ({ level: workspace.active, x: selected?.x, z: selected?.z }),
       () =>
         !!stop ||
         inspectorDirty ||
         !!document.querySelector("dialog[open]") ||
-        (document.activeElement instanceof HTMLInputElement &&
+        (!shared.viewer &&
+          document.activeElement instanceof HTMLInputElement &&
           document.activeElement.matches(":focus") &&
           document.activeElement.value !== document.activeElement.defaultValue),
       project => {

@@ -49,6 +49,8 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
   let deferred: Snapshot | undefined;
   bar.hidden = false;
   function buttons() {
+    const name = el("name") as HTMLInputElement;
+    name.readOnly = viewer || stopped || (!!queue[0] && queue[0].action !== "edit");
     for (const action of ["undo", "redo"] as const) {
       const button = document.getElementById(action) as HTMLButtonElement;
       button.disabled = viewer || stopped || !!deferred || !!queue.length || !!conflict || !state[action];
