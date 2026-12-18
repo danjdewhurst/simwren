@@ -828,11 +828,11 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 ### Solo game templates
 
-Run `npx simwren create my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+The npm 0.1.0 release lacks solo templates. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
 ```sh
-npx simwren create my-game --template platformer
-cd my-game
+npm run simwren -- create ../my-game --template platformer
+cd ../my-game
 npm install
 npm run check
 npm run playtest
