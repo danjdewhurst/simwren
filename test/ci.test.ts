@@ -36,7 +36,7 @@ test("only main pushes and trusted same-repository PRs use Simwren workers", () 
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
-  const group = yaml.match(/^ {2}group: ci-\$\{\{(.+?)\}\}$/m)?.[1];
+  const group = yaml.match(/^ {2}group: simwren-checks-\$\{\{(.+?)\}\}$/m)?.[1];
   const cancel = yaml.match(/^ {2}cancel-in-progress: \$\{\{(.+?)\}\}$/m)?.[1];
   assert(group && cancel);
   const expressions = [group, cancel].map(source =>
