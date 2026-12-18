@@ -54,6 +54,7 @@ export function runtime() {
     "src/server/host",
     "src/server/listen",
     "src/server/match",
+    "src/server/chat",
     "src/server/rooms",
     "src/server/saves",
     "src/testing/trace",

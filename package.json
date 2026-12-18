@@ -34,6 +34,8 @@
   "scripts": {
     "simwren": "node --disable-warning=ExperimentalWarning examples/cli.ts",
     "build": "tsc",
+    "start:chat": "npm run build && node dist/examples/seed-dash/chat-host.js",
+    "test:chat": "npm run build && node test/chat-browser.ts",
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
     "start:tide-call": "npm run build && node dist/examples/tide-call/serve.js",
     "start:burrow": "npm run build && node dist/examples/burrow/serve.js",
@@ -94,6 +96,11 @@
       "types": "./dist/src/game.d.ts",
       "import": "./dist/src/game.js",
       "default": "./dist/src/game.js"
+    },
+    "./voice": {
+      "types": "./dist/src/client/voice.d.ts",
+      "import": "./dist/src/client/voice.js",
+      "default": "./dist/src/client/voice.js"
     },
     "./server": {
       "types": "./dist/src/server/index.d.ts",
@@ -264,6 +271,7 @@
     "docs/reference.md",
     "docs/rooms.md",
     "docs/capture.md",
+    "docs/chat.md",
     "docs/deploy.md",
     "docs/physics.md",
     "docs/prediction.md",
@@ -292,6 +300,8 @@
     "dist/deploy/project.d.ts",
     "dist/src/game.js",
     "dist/src/game.d.ts",
+    "dist/src/client/voice.js",
+    "dist/src/client/voice.d.ts",
     "dist/src/server.js",
     "dist/src/server.d.ts",
     "dist/src/room.js",
@@ -307,6 +317,8 @@
     "dist/src/server/world.js",
     "dist/src/server/world.d.ts",
     "dist/src/server/match.js",
+    "dist/src/server/chat.js",
+    "dist/src/server/chat.d.ts",
     "dist/src/server/match.d.ts",
     "dist/src/server/listen.js",
     "dist/src/server/listen.d.ts",

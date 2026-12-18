@@ -5,8 +5,10 @@ export function connect<View, Input>(
   draw: (snapshot: Snapshot<View>) => void,
   closed: (reason: "full" | "disconnected") => void,
   traffic?: (direction: "rx" | "tx", bytes: number) => void,
+  chat?: (packet: ArrayBuffer) => void,
 ) {
   const socket = new WebSocket(new URL("/play", location.href));
+  if (chat) socket.binaryType = "arraybuffer";
   const encoder = traffic ? new TextEncoder() : undefined;
   function observe(direction: "rx" | "tx", payload: string) {
     try {
@@ -19,6 +21,7 @@ export function connect<View, Input>(
   let sequence = 0;
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
+    if (chat && event.data instanceof ArrayBuffer) return chat(event.data);
     try {
       observe("rx", event.data);
       const frame: unknown = JSON.parse(event.data);
@@ -44,6 +47,12 @@ export function connect<View, Input>(
       const id = ++sequence;
       observe("tx", payload);
       return id;
+    },
+    sendChat(packet: object) {
+      if (!chat || socket.readyState !== WebSocket.OPEN) return;
+      if ("action" in packet && packet.action === "voice" && socket.bufferedAmount >= 16384) return;
+      const bytes = new TextEncoder().encode(JSON.stringify(packet));
+      if (bytes.length <= 1024) socket.send(bytes);
     },
     close: () => socket.close(),
   };

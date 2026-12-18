@@ -27,6 +27,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/src/rules3d.js",
       "dist/src/server.js",
       "dist/src/server/assets.js",
+      "dist/src/server/chat.js",
       "dist/src/server/client-files.js",
       "dist/src/server/host.js",
       "dist/src/server/listen.js",

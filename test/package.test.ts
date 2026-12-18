@@ -194,6 +194,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "docs/reference.md",
     "docs/rooms.md",
     "docs/capture.md",
+    "docs/chat.md",
     "docs/deploy.md",
     "docs/physics.md",
     "docs/prediction.md",
@@ -494,6 +495,8 @@ function verifyStaging(directory: string) {
   );
   assert(entries.includes("app/dist/src/client/assets.js"));
   assert(entries.includes("app/dist/src/client/audio.js"));
+  assert(entries.includes("app/dist/src/client/voice.js"));
+  assert(entries.includes("app/dist/src/server/chat.js"));
   assert(entries.includes("app/dist/src/server/assets.js"));
   assert(!entries.some(path => /\.env|private\.js|match\.json|\.ts$|examples|src\/cli\b/.test(path)));
   // Developer reload, diagnostics and the replay debugger stay out of the image.
