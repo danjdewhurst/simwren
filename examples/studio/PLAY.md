@@ -5,3 +5,19 @@ Use Node.js 24 or later and a WebGL 2 browser. Extract the entire archive into a
 Move with WASD, arrow keys or touch. Open a second tab for cooperative play. In a linked game, enter a purple gate to move both players to the next level. Some gates require a level win. Retry restores the latest arrival and Restart returns to the first level. Both reset local variables and objects for both players. Rejoin to take an open seat. The server pauses an empty linked game until someone returns. In a single level game a join or departure resets the match. This server accepts local connections only.
 
 Keep LICENSE (Simwren), three-LICENSE (Three.js) and node_modules/ws/LICENSE (ws) with the game. The creator must supply any additional model licences before distribution. The level, embedded models, rules and game state are public to players.
+
+## Private rooms with local Docker
+
+Use a trusted export and a local Linux Docker engine with BuildKit. From this empty directory after extraction, build the image. Docker needs the pinned Node 24 base image. No npm install runs inside the image.
+
+```sh
+IMAGE=$(docker build -q .)
+docker run -d --read-only --cap-drop ALL --security-opt no-new-privileges --name studio-game -p 127.0.0.1:3186:8080 "$IMAGE"
+docker inspect --format '{{.State.Health.Status}}' studio-game
+```
+
+Wait for `healthy`. The host checks a temporary match before it listens. Docker checks `GET /healthz` for `{"ok":true}`. If startup fails, check `docker logs studio-game` and extract a fresh copy. Keep the Docker network private. Anyone with access can create a room and read the level.
+
+Open the local game on port 3186 in two separate browser sessions. Select **Create room** in one. Share the code privately. Enter it in the second session and select **Join room** within five minutes. Both players must join before play starts. Each code admits one guest. A disconnect pauses only that match. Return in the same tab within 60 seconds to recover your seat. The tab needs session storage for reload recovery. **Room options** can end the match for both players.
+
+Save the full image ID. Test updates under a new name and port before you stop the old host. Keep the old host if the new check fails. A restart loses all matches, checkpoints, codes and seat tokens. To roll back after shutdown, remove the stopped replacement and repeat the run command with the saved image ID. Create fresh rooms. Stop and remove this example with `docker stop studio-game` and `docker rm studio-game`.

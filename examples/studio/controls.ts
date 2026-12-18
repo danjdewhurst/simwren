@@ -51,7 +51,11 @@ export function controls(active: () => boolean) {
     };
     button.onlostpointercapture = () => held.delete(key);
   }
-  return { move, command, held, checkpoint };
+  function resetInput() {
+    held.clear();
+    action = undefined;
+  }
+  return { move, command, held, checkpoint, resetInput };
 }
 export function score(map: Level, state: State, slot?: number) {
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));

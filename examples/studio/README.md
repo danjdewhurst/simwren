@@ -63,6 +63,8 @@ node start.mjs
 
 Open the root page on local port 3185. Use WASD, arrows or touch. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
 
+For private invites and seat recovery, [deploy the archive with local Docker](../../docs/deploy.md#deploy-a-studio-export).
+
 The archive contains the compiled SDK modules, Studio game rules, player, referenced models, Three.js and ws. It includes every level reachable through exits from the star. It excludes unlinked levels, unused models, editor controls, drafts and developer routes. Players can read the level, rules, embedded model data and public state. Check model metadata before release. Keep the supplied licence files and add any credits or licences for your own models. See the included README for paths.
 
 If Studio reports an unknown asset, restore its library entry or remove its placements. If a runtime file is missing, extract a complete copy again. Rebuild the archive after SDK updates.

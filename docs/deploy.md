@@ -28,6 +28,21 @@ The command returns after Docker reports a healthy container and the CLI reads `
 | `--origin` | local only | Require one canonical HTTPS origin behind a trusted proxy, for example `https://games.example.org`. Omit the trailing slash. |
 | `--image` | build | Start a previously verified local image by its full `sha256:` ID. This skips compilation and the image build. |
 
+## Deploy a Studio export
+
+Use **Export game** or the [Studio export command](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md). Extract a trusted archive into a fresh directory. The [bundled instructions](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/PLAY.md#private-rooms-with-local-docker) cover Docker alone, invites and recovery. For the managed host, run these commands in a built checkout with the archive at its root.
+
+```sh
+mkdir game
+tar -xf game.tar -C game
+IMAGE=$(docker build -q game)
+node dist/src/cli/bin.js deploy --image "$IMAGE" --port 0 --json
+```
+
+Use the project CLI above. The image carries the project label. The CLI checks Docker health and the published health endpoint. Save the returned image, port, container and options. Use the returned port for both players. Check counts with `node dist/src/cli/bin.js host "$CONTAINER" --json` after you set `CONTAINER` to the returned ID. The verification score is a level win or a newly unlocked checkpoint. Choose a game with a reachable win for the two-device check.
+
+Test each update on a free port while the previous host stays live. On failure, keep the old host and use `host "$CONTAINER" --action open` if you paused admission. Before shutdown use `host "$CONTAINER" --action drain` and wait for zero rooms. Existing players can still join and resume. To roll back after shutdown, repeat the deploy command with the saved full image ID and original options. No seat or game state survives replacement.
+
 ## Deploy a standalone game
 
 Use the locally installed command from a project you created with `simwren create`. Keep the SDK installation at its original path. The project command uses the current game and rejects `--game`. The other flags work as above. The result has `"game":"project"`. A project image and an example image have different labels. The CLI rejects an image from the wrong family.
