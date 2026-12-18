@@ -1,3 +1,4 @@
+import { existsSync, realpathSync } from "node:fs";
 import type { PrivateGame } from "../../src/game.ts";
 import { reviewReplayFix, type Trace } from "../../src/testing/index.ts";
 
@@ -45,7 +46,8 @@ export const example = {
     },
   ],
 };
-if (import.meta.main) {
+const main = process.argv[1];
+if (import.meta.main ?? (main && existsSync(main) && import.meta.filename === realpathSync(main))) {
   const { report } = reviewReplayFix(example);
   console.log(JSON.stringify(report, null, 2));
   if (!report.verified) process.exitCode = 1;

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test from "node:test";
 import { example } from "../examples/regression/run.ts";
-import { reviewReplayFix, replayTrace, TraceValidationError } from "../src/testing/index.ts";
+import { replayTrace, reviewReplayFix, TraceValidationError } from "../src/testing/index.ts";
 
 test("a temporary bonus defect becomes a standalone one-frame regression", () => {
   const original = structuredClone(example.trace);
@@ -29,7 +30,9 @@ test("a temporary bonus defect becomes a standalone one-frame regression", () =>
   assert.equal(report.verified, true);
   assert.deepEqual(report.after, { ok: true, ticks: 3 });
   assert.deepEqual(report.controls, [{ before: { ok: true, ticks: 2 }, after: { ok: true, ticks: 2 } }]);
-  fixture.steps[0].inputs[0] = 0;
+  const first = reproduction.fixture.steps[0];
+  assert(first);
+  (first.inputs as number[])[0] = 0;
   reproduction.fixture.initialState.score = 99;
   assert.deepEqual(example.trace, original);
   assert.equal(example.expected[0]?.score, 1);
@@ -114,4 +117,53 @@ test("invalid traces, expected states and foreign controls fail before replay", 
     { ...example, controls: [{ ...example.trace, gameId: "other" }] },
   ])
     assert.throws(() => reviewReplayFix(review), TraceValidationError);
+});
+
+test("an empty restored control cannot verify a fix", () => {
+  const empty = { ...example.trace, restored: true as const, steps: [] };
+  assert.equal(reviewReplayFix({ ...example, controls: [empty] }).report.verified, false);
+  assert.equal(reviewReplayFix({ ...example, controls: [empty, ...example.controls] }).report.verified, true);
+});
+
+test("review ignores metadata and reads all frames without array hooks", () => {
+  const trace = structuredClone(example.trace);
+  Object.defineProperty(trace.steps, "map", { value: () => [] });
+  Object.defineProperty(trace, "extra", { enumerable: true, get: () => assert.fail() });
+  const controls = structuredClone(example.controls);
+  Object.defineProperty(controls, "map", { value: () => [] });
+  const { report } = reviewReplayFix({ ...example, trace, controls });
+  assert.equal(report.verified, true);
+  assert.deepEqual(report.after, { ok: true, ticks: 3 });
+});
+
+test("a restored fixture preserves the actual key order before the failure", () => {
+  const rules = {
+    slots: 1,
+    tickMs: 1,
+    initial: () => ({ red: 0, blue: 0 }),
+    accepts: (v: unknown): v is number => v === 1,
+    step: (s: { red: number; blue: number }) => ({ ...s, [Object.keys(s)[0] as string]: 1 }),
+  };
+  const trace = {
+    version: 1 as const,
+    gameId: "teams",
+    rulesRevision: "1",
+    initialState: { blue: 0, red: 0 },
+    steps: [{ inputs: [1], expectedState: { red: 1, blue: 0 } }],
+  };
+  const review = reviewReplayFix({
+    trace,
+    expected: [{ red: 1, blue: 1 }],
+    current: { rules, revision: "1" },
+    proposed: { rules: { ...rules, step: () => ({ red: 1, blue: 1 }) }, revision: "2", patch: "both" },
+    controls: [],
+  });
+  const failure = review.privateReview.reproduction?.before;
+  assert(failure && !failure.ok && failure.code === "divergence");
+  assert.equal(failure.path, "$.blue");
+});
+
+test("the regression command prints the public report", () => {
+  const json = execFileSync(process.execPath, ["examples/regression/run.ts"], { encoding: "utf8" });
+  assert.deepEqual(JSON.parse(json), reviewReplayFix(example).report);
 });
