@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Beam Yard</title>
+<style>
+*{box-sizing:border-box}
+body{background:#0c2332;color:#fdf4dc;font:16px system-ui;margin:0}
+main{max-width:720px;margin:auto;padding:clamp(12px,3vw,30px)}
+header,footer,nav{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+h1{font:italic bold clamp(32px,6vw,56px) Georgia;margin:0}
+small,#player{font: bold 14px monospace;color:#ffcc73}
+p{color:#bdd7df;line-height:1.5}
+button{cursor:pointer;background:#193c50;color:inherit;border:1px solid #567587;border-radius:6px;font:bold 15px system-ui;padding:11px 9px}
+nav button{flex:auto;text-transform:capitalize}
+button[aria-pressed=true],#confirm:enabled{background:#ffcc73;color:#142937;border-color:#ffcc73}
+button:disabled{opacity:.58;cursor:default}
+#board{display:grid;grid-template-columns:repeat(10,1fr);margin:18px 0;border-bottom:6px solid #dda96b;background:#153449}
+#board button{aspect-ratio:1;border-radius:0;padding:0;border:1px solid #24495d;font:bold clamp(14px,3vw,26px) monospace;color:#567587;background:transparent}
+#board .valid{color:#91dfc8}
+#board .built{background:#ffcc73;color:#132d41;border:3px solid #153449;border-radius:7px}
+#board .other{background:#8cc9ff}
+#board .ghost{background:#317062;color:white;outline:2px dashed #97f3ca;outline-offset:-4px}
+#board .bad{background:#902f44;color:white;outline-color:#ffb4ac}
+button:focus-visible,#board button:hover{outline:3px solid white;outline-offset:-3px}
+output{font-weight:bold;color:#97f3ca}
+output.bad{color:#ffb4ac}
+#confirm{min-width:118px}
+</style>
+<main>
+<small>SIMWREN / 01</small>
+<header><h1>Beam Yard</h1><div id="player">Connecting…</div></header>
+<p>Pick a part, select a snap point, then confirm. Green dots mark valid starts.</p>
+<nav aria-label="Tools"></nav>
+<div id="board" role="group" aria-label="Construction grid"></div>
+<footer><output></output><button id="confirm" disabled>Confirm</button></footer>
+<p>Build from the ground up. Roofs carry no load. Remove only your own parts. Pieces without support fall immediately.</p>
+</main>
+<script type="module" src="/client.js"></script>
+</html>

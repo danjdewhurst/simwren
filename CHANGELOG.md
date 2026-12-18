@@ -7,6 +7,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 ### Added
 
 - [Shared worlds](docs/rooms.md#persist-a-shared-world) add optional local checkpoints, recovery and rollback to `simwren/server` ([#131](https://github.com/danjdewhurst/simwren/issues/131)).
+- [Beam Yard](docs/reference.md#try-beam-yard) and `simwren/construction` add snap previews, host checks and partial collapse for modular structures ([#129](https://github.com/danjdewhurst/simwren/issues/129)).
 
 - [Fair-play diagnostics](docs/fair-play.md) add optional server checks and bounded private evidence for human review ([#134](https://github.com/danjdewhurst/simwren/issues/134)).
 - [Studio quests](docs/reference.md#studio-quests) add shared and individual story paths, rule prerequisites and one-time rewards ([#126](https://github.com/danjdewhurst/simwren/issues/126)).

@@ -7,6 +7,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { createConstructionHost } from "../examples/construction/serve.ts";
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
@@ -57,6 +58,36 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
+  }
+}
+
+async function beamYard(a: Page, b: Page) {
+  await a.getByText(/Duo/).waitFor();
+  const cell = (page: Page, name: string) => page.locator(`[aria-label^="${name} "]`);
+  await cell(a, "I1").click();
+  await a.getByText(/Outside grid/).waitFor();
+  assert(await a.locator("#confirm").isDisabled());
+  await a.getByText(/Horizontal/).click();
+  assert.equal(await a.locator(".ghost").count(), 3);
+  await a.locator("#confirm").click();
+  await b.locator('[aria-label^="I3 P1 floor"]').waitFor();
+  await cell(b, "G1").tap();
+  await b.getByText(/Overlap/).waitFor();
+  assert(await b.locator("#confirm").isDisabled());
+  await b.locator("nav button").filter({ hasText: "remove" }).tap();
+  await cell(b, "I2").tap();
+  await b.getByText(/Other player's part/).waitFor();
+  assert(await b.locator("#confirm").isDisabled());
+  await b.locator("nav button").filter({ hasText: "roof" }).tap();
+  await cell(b, "H4").tap();
+  await b.locator("#confirm").tap();
+  await a.locator('[aria-label^="I4 P2 roof"]').waitFor();
+  await a.locator("nav button").filter({ hasText: "remove" }).click();
+  await a.getByText(/Collapse count: 1/).waitFor();
+  await a.locator("#confirm").click();
+  for (const page of [a, b]) {
+    await page.locator(".built").first().waitFor({ state: "detached" });
+    assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
 }
 
@@ -672,6 +703,8 @@ try {
   console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
   await devTools(browser);
   console.log("Live reload, diagnostics and the replay debugger passed.");
+  await smoke(browser, createConstructionHost(), beamYard);
+  console.log("Beam Yard passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await burrowSprites(browser);
