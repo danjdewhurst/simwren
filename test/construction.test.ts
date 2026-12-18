@@ -78,3 +78,17 @@ test("preview and host reject illegal placements before confirmation", () => {
   assert.equal(construction(10, 6, 2, 2).preview(state, 0, { ...post, x: 8 }).error, "limit");
   assert.throws(() => construction(0, 6, 2, 2), RangeError);
 });
+
+test("only complete JSON commands and stable integer coordinates enter a replay", () => {
+  const state = game.initial();
+  for (const edit of [
+    { ...post, x: -0 },
+    { ...post, y: -0 },
+    Object.assign(Object.create({ kind: "support" }), { x: 0, y: 0, vertical: false, extra: true }),
+  ]) {
+    assert.equal(game.accepts(edit), false);
+    assert.equal(site.preview(state, 0, edit).error, "invalid");
+  }
+  assert.equal(site.preview(state, -0, post).error, "invalid");
+  assert.throws(() => site.restore({ version: 1, parts: [{ ...post, owner: -0 }] }), /Invalid structure/);
+});

@@ -8,12 +8,19 @@ function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+function integer(value: unknown): value is number {
+  return Number.isSafeInteger(value) && !Object.is(value, -0);
+}
+
 export function isEdit(value: unknown): value is Edit {
-  if (!record(value) || !Number.isSafeInteger(value.x) || !Number.isSafeInteger(value.y)) return false;
-  const count = Object.keys(value).length;
+  if (!record(value) || !integer(value.x) || !integer(value.y)) return false;
+  const keys = Object.keys(value);
+  if (!keys.includes("kind") || !keys.includes("x") || !keys.includes("y")) return false;
+  const count = keys.length;
   return value.kind === "remove"
     ? count === 3
     : count === 4 &&
+        keys.includes("vertical") &&
         typeof value.vertical === "boolean" &&
         (value.kind === "support" ||
           value.kind === "wall" ||
@@ -50,8 +57,7 @@ export function construction(width: number, height: number, slots: number, limit
     throw new RangeError("Use positive integer grid dimensions, slots and part limit");
   function preview(state: Structure, owner: number, edit: Edit) {
     const { parts } = state;
-    if (!Number.isSafeInteger(owner) || owner < 0 || owner >= slots || !isEdit(edit))
-      return { error: "invalid" } as const;
+    if (!integer(owner) || owner < 0 || owner >= slots || !isEdit(edit)) return { error: "invalid" } as const;
     const cells = edit.kind === "remove" ? [edit] : footprint(edit);
     if (cells.some(c => c.x < 0 || c.y < 0 || c.x >= width || c.y >= height))
       return { error: "bounds" } as const;
