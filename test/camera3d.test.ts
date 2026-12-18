@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as T from "three";
 import { createCameraDirector, type CameraKey } from "../src/client/camera3d.ts";
-import { orbitRig, orbitZoom } from "../examples/wildwood/scene.ts";
+import { orbitRig, orbitZoom, updateView } from "../examples/wildwood/scene.ts";
 import { game, gems, type State, type Move } from "../examples/wildwood/game.ts";
 import { createTraceRecorder } from "../src/testing/trace.ts";
 import { replayTrace } from "../src/testing/replay.ts";
@@ -149,4 +149,19 @@ test("portrait Orbit keeps the players and gems in frame through a full turn", (
       }
     }
   }
+});
+
+test("portrait Follow probes obstacles with its own lens after Orbit", () => {
+  const { camera, director, tick } = rig();
+  camera.aspect = 390 / 844;
+  camera.updateProjectionMatrix();
+  const projection = camera.projectionMatrix.clone();
+  director.select(orbitRig);
+  updateView(camera, director, true, () => tick(0));
+  assert(camera.zoom < 1);
+  director.select({ mode: "follow" });
+  updateView(camera, director, false, () => {
+    assert(projection.equals(camera.projectionMatrix));
+    tick(0);
+  });
 });

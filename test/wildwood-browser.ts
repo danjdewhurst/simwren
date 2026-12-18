@@ -87,7 +87,7 @@ try {
         assert.deepEqual(a.state, b.state, action);
         first.clear();
         second.clear();
-        return;
+        return tick;
       }
       try {
         await once(updates, "snapshot", { signal });
@@ -199,16 +199,22 @@ try {
   await desktop.getByText("Fixed", { exact: true }).waitFor();
   await desktop.locator("#view").click();
   await desktop.getByText("Orbit", { exact: true }).waitFor();
+  await desktop.evaluate(async () => {
+    const quarter = performance.now() + (Math.PI / 2 / 0.18) * 1000;
+    Object.defineProperty(performance, "now", { configurable: true, value: () => quarter });
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
   await desktop.locator("#tour").click();
   await desktop.keyboard.press("Escape");
   await desktop.getByText("Tour", { exact: true }).waitFor();
-  await desktop.evaluate(() => {
-    Reflect.deleteProperty(performance, "now");
-  });
   await desktop.keyboard.down("w");
-  await shared("movement after interruption", s => s.players[0]?.motion === "walk");
+  const moved = await shared("movement after interruption", s => s.players[0]?.motion === "walk");
   await desktop.keyboard.up("w");
   const recorded = trace.snapshot();
+  assert(recorded.steps.length >= moved);
+  const command = recorded.steps[moved - 1]?.inputs[0];
+  assert.equal(command?.x, -100);
+  assert.equal(command?.z, 0);
   const replay = replayTrace(game, JSON.parse(JSON.stringify(recorded)), "1");
   assert(replay.ok && replay.ticks === recorded.steps.length);
   await phone.close();

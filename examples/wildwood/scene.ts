@@ -239,15 +239,27 @@ export async function createScene(canvas: HTMLCanvasElement) {
       mesh.position.y = (gems[i]?.y ?? 0) + 0.1 * Math.sin(now * 0.004 + i);
     });
     const player = state.players[slot];
-    if (player) director.update(player, obstacles, elapsed);
-    // Keep the full trail in the horizontal field of view on portrait displays.
-    const zoom = orbit && !director.playing ? orbitZoom(camera.aspect) : 1;
-    if (camera.zoom !== zoom) {
-      camera.zoom = zoom;
-      camera.updateProjectionMatrix();
-    }
+    updateView(camera, director, orbit, () => {
+      if (player) director.update(player, obstacles, elapsed);
+    });
     fog.density = camera.position.y > 15 ? 0.012 : 0.037;
     renderer.render(scene, camera);
   }
   return { director, draw, yaw: () => camera.rotation.y };
+}
+
+// Follow checks the near plane during update. Orbit needs the final playback state after a cut.
+export function updateView(
+  camera: T.PerspectiveCamera,
+  director: { readonly playing: boolean },
+  orbit: boolean,
+  update: () => void,
+) {
+  if (orbit) update();
+  const zoom = orbit && !director.playing ? orbitZoom(camera.aspect) : 1;
+  if (camera.zoom !== zoom) {
+    camera.zoom = zoom;
+    camera.updateProjectionMatrix();
+  }
+  if (!orbit) update();
 }
