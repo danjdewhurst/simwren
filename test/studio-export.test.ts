@@ -5,7 +5,7 @@ import type { Snapshot } from "../src/game.ts";
 import type { State } from "../examples/studio/game.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -55,6 +55,8 @@ test("Studio exports only the start scene and a self-contained player", async t 
     /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts|model-usage)\.js/,
   );
   await withGame(target, async (url, cwd) => {
+    for (const path of ["examples/studio/model-usage.js", "src/plugins.js"])
+      assert.equal(existsSync(join(cwd, path)), false);
     for (const path of ["LICENSE", "three-LICENSE", "node_modules/ws/LICENSE"])
       assert.match(readFileSync(join(cwd, path), "utf8"), /Copyright/i);
     assert.match(readFileSync(join(cwd, "README.md"), "utf8"), /node start.mjs/);

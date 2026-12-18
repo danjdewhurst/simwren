@@ -81,3 +81,66 @@ test("Studio counts distinct models separately from placements and refreshes on 
   assert.equal(inspector.run({ models: 3, placements: [] }), "0 of 3 models in this level · 0 placements");
   inspector.unload();
 });
+
+test("a malformed instance releases resources without masking the activation error", () => {
+  let calls = 0;
+  const broken = {
+    manifest,
+    activate: () => ({
+      dispose() {
+        calls++;
+        throw new Error("cleanup failed");
+      },
+    }),
+  };
+  assert.throws(
+    // @ts-expect-error Simulate a JavaScript plugin without a run hook.
+    () => enablePlugin(request, [broken]),
+    (error: unknown) =>
+      error instanceof PluginError && error.code === "activation" && error.cause instanceof TypeError,
+  );
+  assert.equal(calls, 1);
+});
+
+test("async cleanup cannot escape as an unhandled rejection", () => {
+  const plugin = {
+    manifest,
+    activate: () => ({
+      run: (n: number) => n,
+      async dispose() {
+        throw new Error("failed");
+      },
+    }),
+  };
+  // @ts-expect-error Untyped extensions can still supply asynchronous cleanup.
+  const active = enablePlugin(request, [plugin]);
+  assert.throws(active.unload, { code: "disposal" });
+  assert.throws(() => active.run(1), { code: "unloaded" });
+});
+
+test("reject asynchronous factories and handlers from JavaScript plugins", () => {
+  assert.throws(
+    () =>
+      enablePlugin(request, [
+        {
+          manifest,
+          // @ts-expect-error JavaScript factories can return promises.
+          async activate() {
+            throw new Error("init");
+          },
+        },
+      ]),
+    { code: "activation" },
+  );
+  const active = enablePlugin(request, [
+    {
+      manifest,
+      activate: () => ({
+        async run() {
+          throw new Error("run");
+        },
+      }),
+    },
+  ]);
+  assert.throws(() => active.run(null), { code: "execution" });
+});
