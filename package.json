@@ -247,6 +247,8 @@
     "dist/src/client/audio.js",
     "dist/src/client/audio.d.ts",
     "dist/src/testing/index.js",
+    "dist/src/testing/explore.js",
+    "dist/src/testing/explore.d.ts",
     "dist/src/testing/index.d.ts",
     "dist/src/testing/replay.js",
     "dist/src/testing/replay.d.ts",

@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { course, trial } from "../examples/studio/explore.ts";
+import { type Game, simulate } from "../src/game.ts";
+import { explore, type Exploration } from "../src/testing/index.ts";
+
+for (const coop of [false, true]) {
+  for (const broken of [false, true]) {
+    test(`Studio ${coop ? "co-op" : "solo"} ${broken ? "broken" : "playable"} route replays from JSON`, () => {
+      const result = trial(coop, broken);
+      assert.deepEqual(trial(coop, broken), result);
+      const { report, baselineAreas } = result;
+      const { game, plan } = course(coop, broken);
+      const frames = JSON.parse(JSON.stringify(report.frames));
+      const state = simulate(game, frames);
+      assert.equal(state.won, !broken);
+      assert.equal(state.joined[1], coop);
+      assert.equal(report.frames.length, broken ? 6 : 30);
+      assert.equal(report.progress.finish, Number(!broken));
+      if (broken) {
+        assert(report.status === "defect");
+        assert.equal(plan.check?.(state), report.reason);
+        assert.equal(plan.check?.(simulate(game, frames.slice(0, -1))), undefined);
+      } else {
+        assert.equal(report.status, "complete");
+        assert.deepEqual([report.visited.length, baselineAreas], coop ? [14, 4] : [11, 8]);
+      }
+    });
+  }
+}
+
+const game: Game<number, number> = {
+  slots: 1,
+  tickMs: 10,
+  initial: () => 0,
+  accepts: (n): n is number => Number.isInteger(n),
+  legal: (state, slot, n) => slot === 0 && n > state,
+  step: (state, [n]) => {
+    assert(n === null || (typeof n === "number" && n > state));
+    return n ?? state;
+  },
+};
+const plan: Exploration<number, number> = {
+  seed: 1,
+  maxActions: 10,
+  timeLimitMs: 5000,
+  objectives: [{ name: "exit", progress: s => s / 4 }],
+  areas: s => [String(s)],
+  candidates: s => (s === 0 ? [[1], [2]] : s === 2 ? [[4]] : [[3]]),
+};
+
+test("progress directs equal-depth search and checks precede success", () => {
+  const result = explore(game, { ...plan, maxActions: 3 });
+  assert.equal(result.status, "complete");
+  assert.deepEqual(result.frames, [[2], [4]]);
+  const defect = explore(game, { ...plan, check: s => (s === 4 ? "trap" : undefined) });
+  assert.equal(defect.status, "defect");
+  assert.deepEqual(defect.frames, result.frames);
+  assert.equal(explore(game, { ...plan, maxActions: 0, check: () => "spawn" }).status, "defect");
+});
+
+test("reject illegal and malformed commands before a step, count attempts and identify dead ends", () => {
+  const result = explore(game, {
+    ...plan,
+    candidates: () => [[null], [-1], ["bad" as unknown as number], [1]],
+  });
+  assert.equal(result.status, "exhausted");
+  assert.deepEqual(result.stuck, [{ depth: 1, areas: ["1"] }]);
+  assert.equal(result.actions, 8);
+  assert.deepEqual(result.visited, ["0", "1"]);
+  assert.deepEqual(result.frames, [[1]]);
+  assert.throws(() => explore(game, { ...plan, candidates: () => [[]] }), /slots/);
+});
+
+test("partial searches never prove defects and invalid parameters fail early", () => {
+  const result = explore(game, { ...plan, maxActions: 2 });
+  assert.equal(result.status, "action-limit");
+  assert.deepEqual(result.progress, { exit: 0.5 });
+  assert.equal(explore(game, { ...plan, timeLimitMs: 0 }).status, "time-limit");
+  for (const invalid of [
+    { seed: -1 },
+    { maxActions: 0.5 },
+    { timeLimitMs: Infinity },
+    { objectives: [] },
+    { objectives: [...plan.objectives, ...plan.objectives] },
+    { objectives: [{ name: "bad", progress: () => NaN }] },
+  ])
+    assert.throws(() => explore(game, { ...plan, ...invalid }));
+});
+
+test("the seed breaks ties between routes without changing shortest distance", () => {
+  const search = (seed: number) =>
+    explore(game, {
+      ...plan,
+      seed,
+      objectives: [{ name: "exit", progress: s => Number(s === 4) }],
+      candidates: s => (s === 0 ? [[1], [2]] : [[4]]),
+    });
+  assert.deepEqual(search(1).frames, [[1], [4]]);
+  assert.deepEqual(search(2).frames, [[2], [4]]);
+});

@@ -32,6 +32,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/src/server/match.js",
       "dist/src/server/rooms.js",
       "dist/src/server/saves.js",
+      "dist/src/testing/explore.js",
       "dist/src/testing/replay.js",
       "dist/src/testing/runner.js",
       "dist/src/testing/trace.js",
