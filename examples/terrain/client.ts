@@ -29,6 +29,8 @@ let tool: Brush = "Raise",
   last: Site | undefined,
   player: Site | undefined,
   path: Site[] = [];
+let pointer: number | undefined;
+let revision = 0;
 const history: Landscape[] = [];
 const unit = 8;
 function draw() {
@@ -39,7 +41,10 @@ function draw() {
         north = map.heights[z - 1]?.[x] ?? h;
       const light = 40 + h * 1.55 + (h - west + h - north) * 22;
       const cover = map.cover[z]?.[x];
-      ctx.fillStyle = cover === "river" ? `hsl(193 65% ${40 + h}%)` : `hsl(${158 - h * 5.5} 33% ${light}%)`;
+      ctx.fillStyle =
+        cover === "river"
+          ? `hsl(193 65% ${Math.max(27, Math.min(55, 40 + h))}%)`
+          : `hsl(${158 - h * 5.5} 33% ${Math.max(22, Math.min(80, light))}%)`;
       ctx.fillRect(x * unit, z * unit, unit, unit);
       if (cover === "pine") {
         ctx.fillStyle = "#123f34";
@@ -79,6 +84,8 @@ function remember() {
   if (history.length > 30) history.shift();
 }
 function reset(next: Landscape) {
+  revision++;
+  pointer = undefined;
   map = next;
   seed.value = String(map.seed);
   last = player = undefined;
@@ -127,13 +134,17 @@ file.onchange = async () => {
   const selected = file.files?.[0];
   file.value = "";
   if (!selected) return;
+  const request = ++revision;
   try {
     if (selected.size > 4194304) throw new RangeError("Choose a map under 4 MiB.");
-    const next = parseLandscape(JSON.parse(await selected.text()));
+    const text = await selected.text();
+    if (request !== revision) return;
+    const next = parseLandscape(JSON.parse(text));
     remember();
     reset(next);
     notice.textContent = "Map loaded.";
   } catch {
+    if (request !== revision) return;
     notice.textContent = "Cannot open map. Choose a version 1 landscape under 4 MiB.";
   }
 };
@@ -151,6 +162,8 @@ get("walk").onclick = () =>
       notice.textContent = "Drag to sculpt.";
       return;
     }
+    revision++;
+    pointer = last = undefined;
     player = walker(map).initial();
     get("walk").textContent = "Stop";
     notice.textContent = "Tap grass to walk. Trees, water and steps over 1 m block travel.";
@@ -172,13 +185,15 @@ function point(event: PointerEvent): Site {
   };
 }
 canvas.onpointerdown = e => {
-  if (!e.isPrimary) return;
+  if (!e.isPrimary || e.button !== 0 || pointer !== undefined) return;
+  revision++;
   cursor = point(e);
   if (player) {
     path = route(map, player, cursor);
     notice.textContent = path.length ? "Route found." : "No move. Choose reachable grass.";
   } else {
     canvas.setPointerCapture(e.pointerId);
+    pointer = e.pointerId;
     remember();
     last = cursor;
     map = paint(map, tool, cursor, radius.valueAsNumber);
@@ -186,9 +201,10 @@ canvas.onpointerdown = e => {
   draw();
 };
 canvas.onpointermove = e => {
-  if (!e.isPrimary) return;
+  if (!e.isPrimary || (pointer !== undefined && pointer !== e.pointerId)) return;
   cursor = point(e);
-  if (last) {
+  if (last && !player) {
+    revision++;
     const dx = cursor.x - last.x,
       dz = cursor.z - last.z,
       n = Math.max(Math.abs(dx), Math.abs(dz));
@@ -203,7 +219,7 @@ canvas.onpointermove = e => {
   }
   draw();
 };
-canvas.onlostpointercapture = () => {
-  last = undefined;
+canvas.onlostpointercapture = e => {
+  if (pointer === e.pointerId) pointer = last = undefined;
 };
 reset(map);

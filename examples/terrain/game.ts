@@ -8,7 +8,8 @@ export function canStep(map: Landscape, a: Site, b: Site) {
     Math.abs(a.x - b.x) + Math.abs(a.z - b.z) === 1 &&
     map.cover[a.z]?.[a.x] === "grass" &&
     map.cover[b.z]?.[b.x] === "grass" &&
-    Math.abs(sample(map, a) - sample(map, b)) <= 1
+    // Imported heights span ±100 m. Allow for subtraction of rounded decimal samples.
+    Math.abs(sample(map, a) - sample(map, b)) <= 1 + 100 * Number.EPSILON
   );
 }
 export function route(map: Landscape, start: Site, end: Site) {
@@ -54,6 +55,7 @@ export function walker(map: Landscape): Game<Site & { y: number }, Site> {
       throw new RangeError("Clear a patch of ground before play.");
     },
     accepts: isSite,
+    legal: (state, _slot, next) => canStep(map, state, next),
     step(state, [next]) {
       return position(next && canStep(map, state, next) ? next : state);
     },
