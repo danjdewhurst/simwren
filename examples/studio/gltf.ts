@@ -4,7 +4,7 @@ import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { loaderJSON, validateGLTF } from "../../src/gltf.ts";
 import type { Asset } from "../../src/level3d.ts";
 
-function release(model: GLTF) {
+export function release(model: GLTF) {
   const textures = new Set<T.Texture>();
   for (const scene of model.scenes)
     scene.traverse(node => {
@@ -22,7 +22,7 @@ function release(model: GLTF) {
   }
 }
 
-async function load(data: string) {
+export async function load(data: string) {
   validateGLTF(data);
   const manager = new T.LoadingManager();
   manager.setURLModifier(url => {
@@ -54,26 +54,6 @@ async function load(data: string) {
     release(model);
     throw error;
   }
-}
-
-/** Check the model in Three as well as the SDK before it enters the library. */
-export async function importGLTF(bytes: Uint8Array, id: string): Promise<Asset> {
-  if (bytes.length > 2 * 1024 * 1024) throw new RangeError("Use a glTF file up to 2 MiB.");
-  let raw = "";
-  for (let i = 0; i < bytes.length; i += 16384) raw += String.fromCharCode(...bytes.subarray(i, i + 16384));
-  const gltf = btoa(raw);
-  const { model, size } = await load(gltf);
-  release(model);
-  const scale = Math.max(size.x, size.z);
-  return {
-    id,
-    color: "#ffffff",
-    vertices: [],
-    gltf,
-    width: Math.max(0.1, size.x / scale),
-    height: Math.max(0.5, Math.min(8, size.y / scale)),
-    depth: Math.max(0.1, size.z / scale),
-  };
 }
 
 // Placements share geometry, materials and textures. Each clone owns its skeleton and mixer.

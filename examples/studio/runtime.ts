@@ -1,0 +1,78 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { entry } from "./archive.ts";
+import { addons, threeFiles, playerFiles } from "./assets.ts";
+
+export function runtime() {
+  const files: Uint8Array[] = [];
+  function add(path: string, source = path) {
+    try {
+      files.push(entry(path, readFileSync(source)));
+    } catch (cause) {
+      throw new Error("Missing runtime file " + path + ". Run npm ci and npm run build.", { cause });
+    }
+  }
+  const three = import.meta.resolve("three");
+  for (const file of threeFiles) add(file, fileURLToPath(new URL(file, three)));
+  add("three-LICENSE", fileURLToPath(new URL("../LICENSE", three)));
+  for (const name of addons)
+    add("addons/" + name + ".js", fileURLToPath(import.meta.resolve("three/addons/" + name + ".js")));
+  const ws = new URL(".", import.meta.resolve("ws"));
+  for (const file of [
+    "LICENSE",
+    "package.json",
+    "wrapper.mjs",
+    "index.js",
+    ...[
+      "buffer-util",
+      "constants",
+      "event-target",
+      "extension",
+      "limiter",
+      "permessage-deflate",
+      "receiver",
+      "sender",
+      "stream",
+      "subprotocol",
+      "validation",
+      "websocket-server",
+      "websocket",
+    ].map(n => "lib/" + n + ".js"),
+  ])
+    add("node_modules/ws/" + file, fileURLToPath(new URL(file, ws)));
+  for (const name of [
+    "src/game",
+    "src/server",
+    "src/server/host",
+    "src/server/match",
+    "src/server/rooms",
+    "src/server/saves",
+    "src/testing/trace",
+    "src/client/connection",
+    "src/level3d",
+    "src/level3d-core",
+    "src/rules3d",
+    "src/world3d",
+    "src/gltf",
+    ...["assets", "standalone", "game", "simulation", ...playerFiles].map(n => "examples/studio/" + n),
+  ])
+    add(name + ".js", "dist/" + name + ".js");
+  add("LICENSE");
+  add("player.html", "examples/studio/player.html");
+  add("README.md", "examples/studio/PLAY.md");
+  add("start.mjs", "examples/studio/start.mjs");
+  files.push(
+    entry(
+      "package.json",
+      Buffer.from(
+        JSON.stringify({
+          private: true,
+          type: "module",
+          engines: { node: ">=24" },
+          scripts: { start: "node start.mjs" },
+        }),
+      ),
+    ),
+  );
+  return Uint8Array.from(Buffer.concat(files)).buffer;
+}
