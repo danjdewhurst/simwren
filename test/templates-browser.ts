@@ -58,6 +58,14 @@ try {
         await live.getByText(/16 moves left/).waitFor({ timeout: 5000 });
         await other.goto(url);
         await other.getByText(/Solo seat in use/).waitFor({ timeout: 5000 });
+        for (let left = 15; left >= 0; left--) {
+          await live.keyboard.press("f");
+          await live
+            .locator("output")
+            .filter({ hasText: ` · ${left} moves left` })
+            .waitFor({ timeout: 5000 });
+        }
+        assert.match(await live.locator("output").innerText(), /Defeat/);
       } finally {
         await live.close();
         await other.close();
