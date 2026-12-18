@@ -74,7 +74,8 @@
     "test:terrain": "npm run build && node test/terrain-browser.ts",
     "start:trail": "npm run build && node dist/examples/trail/serve.js",
     "test:trail": "npm run build && node test/trail-browser.ts",
-    "demo:host": "npm run --silent build && node dist/examples/host/demo.js"
+    "demo:host": "npm run --silent build && node dist/examples/host/demo.js",
+    "package:studio": "npm run build && node dist/examples/studio/platform/build.js"
   },
   "dependencies": {
     "@types/node": ">=24",
