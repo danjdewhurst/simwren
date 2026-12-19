@@ -386,7 +386,16 @@ test("playtest keeps failed matches out of the reference file", t => {
     let calls = 0;
     game.initial = () => ({ ...initial(), tick: calls++ });
   `;
-  assert.equal(command(args, 1, unstable).code, "repeatability");
+  const mismatch = command(args, 1, unstable);
+  assert.equal(mismatch.code, "repeatability");
+  assert.equal(mismatch.tick, 0);
+  assert.match(mismatch.reason, /\$\.tick/);
+  assert.equal(existsSync(file), false);
+
+  // A replay mismatch must not replace the original runner failure.
+  const both = command(args, 1, unstable + "game.step = state => state;");
+  assert.equal(both.code, "budget");
+  assert.equal(both.tick, 500);
   assert.equal(existsSync(file), false);
 });
 
