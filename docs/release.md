@@ -356,7 +356,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/predict` | experimental | PredictionOptions, PredictionStats, createPredictor |
 | `simwren/project` | stable | Project, defineProject |
 | `simwren/project3d` | experimental | Project, parseProject, projectLevel, readProject |
-| `simwren/rooms` | stable | Admission, RoomClose, RoomEvents, RoomSnapshot, Seat, connectRoom |
+| `simwren/rooms` | stable | Admission, RoomClose, RoomEvents, RoomSnapshot, Seat, connectRoom, partialDecoder |
 | `simwren/rpg` | experimental | Character, RpgInput, RpgRules, createRpg |
 | `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, RoomRecovery, SaveError, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createPersistentRoomHost, createPostgresSaveStore, createRoomHost, createSqliteSaveStore, openWorld, roomClientFiles, upgradeSave |
 | `simwren/spatial3d` | experimental | spatialMix |

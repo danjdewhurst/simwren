@@ -6,7 +6,7 @@ export type Database = Parameters<typeof createPersistentRoomHost>[2]["database"
 
 export async function start(
   database: Database,
-  options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs"> & {
+  options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs" | "partial"> & {
     cadence?: typeof tally.cadence;
     batch?: typeof tally.batch;
   } = {},
@@ -22,7 +22,13 @@ export async function start(
   });
   const { cadence, batch, ...roomOptions } = options;
   const host = await createPersistentRoomHost(
-    { ...tally, ...(batch ? { batch } : {}), ...(cadence ? { cadence } : {}) },
+    options.partial
+      ? {
+          ...tally,
+          cadence: { every: 2 },
+          view: (state: Tally, slot: number) => ({ entities: [], critical: [slot, state.steps] }),
+        }
+      : { ...tally, ...(batch ? { batch } : {}), ...(cadence ? { cadence } : {}) },
     {},
     {
       database,

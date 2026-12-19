@@ -1,3 +1,6 @@
+import { partialStream } from "../../src/server/rooms.ts";
+import { partialDecoder } from "../../src/client/rooms.ts";
+import type { RoomSnapshot } from "../../src/room.ts";
 import assert from "node:assert/strict";
 import { type PrivateGame, projectInterest } from "../../src/game.ts";
 import { createMatch } from "../../src/server/match.ts";
@@ -89,11 +92,48 @@ function measure(filtered: boolean, count: number) {
   };
 }
 
+function idleCrowd(slot: number) {
+  const stream = partialStream();
+  const decode = partialDecoder(() => assert.fail());
+  const visible = scene(true).view(0, slot);
+  let fullBytes = 0,
+    partialBytes = 0;
+  for (let tick = 1; tick <= ticks; tick++) {
+    const state = { entities: visible.map((entity, i) => (i === 0 ? { ...entity, x: tick } : entity)) };
+    const frame: RoomSnapshot<typeof state> = {
+      type: "snapshot",
+      phase: "playing",
+      slot,
+      connected,
+      tick,
+      epoch: 1,
+      roomId: "crowd",
+      ack: 0,
+      state,
+    };
+    const json = stream.encode(frame, 0);
+    assert(json);
+    assert.deepEqual(decode(JSON.parse(json)), frame);
+    fullBytes += Buffer.byteLength(JSON.stringify(frame));
+    partialBytes += Buffer.byteLength(json);
+  }
+  assert(partialBytes < fullBytes);
+  return { slot, count: visible.length, fullBytes, partialBytes };
+}
+
 measure(false, period);
 measure(true, period);
 const full = measure(false, ticks);
 const filtered = measure(true, ticks);
 assert(filtered.bytesPerPlayer.every((n, i) => n < (full.bytesPerPlayer[i] ?? 0)));
 console.log(
-  JSON.stringify({ slots, ticks, entities: entities.length, teleportEveryTicks: period, full, filtered }),
+  JSON.stringify({
+    slots,
+    ticks,
+    entities: entities.length,
+    teleportEveryTicks: period,
+    full,
+    filtered,
+    idle: connected.map((_, i) => idleCrowd(i)),
+  }),
 );

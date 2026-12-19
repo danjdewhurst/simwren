@@ -16,6 +16,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - Both hosts support [snapshot cadence](docs/rooms.md#snapshot-cadence) and bounded catch-up ([#286](https://github.com/danjdewhurst/simwren/issues/286)).
 
+- **Breaking wire change for opt-in rooms.** Upgrade the host and client together for version 1. Private hosts can send [partial entity snapshots](docs/rooms.md#partial-entity-snapshots) to paired clients ([#289](https://github.com/danjdewhurst/simwren/issues/289)).
+
 - Combat games can [rewind hitscan targets](docs/sdk-rules.md#optional-hitscan-rewind) by up to 250 ms ([#285](https://github.com/danjdewhurst/simwren/issues/285)).
 
 - Find nearby points with `spatial` from `simwren/physics`. ([#284](https://github.com/danjdewhurst/simwren/issues/284)).
