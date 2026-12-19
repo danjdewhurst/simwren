@@ -139,3 +139,26 @@ test("the exact fractional cutoff survives subtraction and stale delay cannot ex
   shooter.generation = -0;
   assert.equal(createCombat({ ...options, fighters: state.fighters }).initial().fighters[1]?.generation, 0);
 });
+
+test("fractional claims match display interpolation at cover and at the cutoff", () => {
+  const fighters = game.initial().fighters;
+  const target = fighters[0];
+  assert.ok(target);
+  target.center.x = 11;
+  target.generation = undefined;
+  const covered = createCombat({
+    ...options,
+    fighters,
+    tickMs: 100,
+    rewindMs: 70,
+    cover: [{ center: { x: 4, y: 0, z: 0 }, half: target.half, layer: 1 }],
+  });
+  const initial = covered.initial();
+  createTraceRecorder("cover", "1", initial);
+  const state = covered.step(initial, [null, null]);
+  const moving = state.fighters[0];
+  assert.ok(moving);
+  moving.center = { ...moving.center, x: 1 };
+  assert.ok(acceptsCommand(covered, state, 1, { ...shot, renderTick: 0.3 }));
+  assert.deepEqual(covered.step(state, [null, { ...shot, renderTick: 0.7 }]).hits, []);
+});

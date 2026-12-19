@@ -130,7 +130,10 @@ function historicalCenter(state: CombatState, slot: number, tick: number): Point
     b = sample(Math.ceil(tick));
   if (!a || !b) return;
   const t = tick - Math.floor(tick);
-  const blend = (k: keyof Point) => (a[k] === b[k] ? a[k] : a[k] * (1 - t) + b[k] * t);
+  const blend = (k: keyof Point) => {
+    const delta = b[k] - a[k];
+    return Number.isFinite(delta) ? a[k] + delta * t : a[k] * (1 - t) + b[k] * t;
+  };
   return { x: blend("x"), y: blend("y"), z: blend("z") };
 }
 
@@ -169,7 +172,8 @@ export function createCombat(options: {
     if (fighter) {
       // A caller may start a fresh match from another match's fighter list.
       Reflect.deleteProperty(fighter, "rewindDelay");
-      if (fighter.generation !== undefined) {
+      if (fighter.generation === undefined) Reflect.deleteProperty(fighter, "generation");
+      else {
         if (!Number.isSafeInteger(fighter.generation)) throw new RangeError("Use a safe integer generation");
         fighter.generation += 0;
       }
@@ -198,13 +202,13 @@ export function createCombat(options: {
 
   function legal(state: CombatState, slot: number, input: Fire) {
     const fighter = state.fighters[slot];
+    const elapsed = state.tick * tickMs;
+    const oldest = Number.isSafeInteger(elapsed) ? (elapsed - rewindMs) / tickMs : state.tick - windowTicks;
     return (
       !!fighter &&
       fighter.health > 0 &&
       (input.renderTick === undefined ||
-        (rewindMs > 0 &&
-          fighter.weapon.kind === "hitscan" &&
-          input.renderTick >= state.tick - windowTicks)) &&
+        (rewindMs > 0 && fighter.weapon.kind === "hitscan" && input.renderTick >= oldest)) &&
       fighter.readyAt <= state.tick &&
       input.tick > fighter.lastFire &&
       input.tick <= state.tick &&
