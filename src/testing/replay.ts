@@ -76,6 +76,7 @@ function firstDifference(expected: unknown, actual: unknown, path = "$"): Differ
  * match that restored saved progress. Replay then starts from its recorded initial state,
  * reports `restored: true` and does not compare tick 0 with game.initial(). To check
  * tick 0 too, pass the expected restored state as initialState.
+ * An explicit null is a state. Only an omitted or undefined argument selects the default.
  *
  * @example
  * const result = replayTrace(game, trace, "r2");
@@ -105,7 +106,12 @@ export function replayFrames<State, Input>(
     rulesRevision,
     ...(restored ? { restored: true as const } : {}),
   };
-  let state = initialState ?? (restored ? (structuredClone(trace.initialState) as State) : game.initial());
+  let state =
+    initialState !== undefined
+      ? initialState
+      : restored
+        ? (structuredClone(trace.initialState) as State)
+        : game.initial();
   validateResult(state, 0);
   const initial = firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };

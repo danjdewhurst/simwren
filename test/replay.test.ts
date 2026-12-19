@@ -232,3 +232,29 @@ test("rule output cannot inherit a JSON hook from an array subclass", () => {
     TraceValidationError,
   );
 });
+
+test("explicit null overrides the default initial state for ordinary and restored traces", () => {
+  const nullable: Game<number | null, number> = {
+    ...game,
+    initial: () => 2,
+    step: () => assert.fail("unexpected step"),
+  };
+  for (const mode of [{}, { restored: true }]) {
+    const recorded = { ...trace, ...mode, initialState: 2, steps: [] };
+    assert.deepEqual(replayTrace(nullable, recorded, "r2", null), {
+      ok: false,
+      code: "initial",
+      ...revisions,
+      ...mode,
+      tick: 0,
+      inputs: null,
+      path: "$",
+      expected: 2,
+      actual: null,
+    });
+    const empty = { ...recorded, initialState: null };
+    assert.equal(replayTrace(nullable, empty, "r2", null).ok, true);
+    assert.equal(replayTrace(nullable, empty, "r2").ok, !!mode.restored);
+    assert.equal(replayTrace(nullable, empty, "r2", undefined).ok, !!mode.restored);
+  }
+});
