@@ -16,7 +16,7 @@ Use this command between edits. It skips the format check, other tests and the s
 
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.
 
-Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has nine parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 2 also runs the benchmark tests. Shard 8 runs lint, format check, standalone playtest and data checks.
+Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has nine parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 1 checks the full TypeScript project. Other jobs use `node build.mjs --shard` to emit the same SDK and examples without duplicate library checks or test output. Node runs the tests from source. Shard 2 also runs the benchmark tests. Shard 8 runs lint, format check, standalone playtest and data checks.
 
 After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with a number from 1 to 9. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that every file runs exactly once per version. Each Node job uses a temporary Node compile cache for child processes.
 
