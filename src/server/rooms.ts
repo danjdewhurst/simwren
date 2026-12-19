@@ -546,7 +546,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
   }
 
-  /** Resolves after the final save writes finish or time out and the store closes. Never rejects. */
+  /** Wait for final writes and then store closure, each with a deadline. Never rejects. */
   function stop() {
     if (stopping) return stopping;
     // Publish one promise before close callbacks can re-enter stop. A room that called
