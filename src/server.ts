@@ -2,7 +2,7 @@ import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import type { Game, PrivateGame } from "./game.ts";
-import { createMatch, type RoomCapture } from "./server/match.ts";
+import { roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
@@ -72,6 +72,7 @@ export function attachRoom<State, Input, View = State>(
   startCapture?: (initialState: State) => RoomCapture<State, Input>,
   policy?: ChatPolicy<State>,
 ) {
+  const cadence = roomTimer(game);
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
   const players = Array<WebSocket | null>(game.slots).fill(null);
   let chatRevision = 0;
@@ -91,6 +92,7 @@ export function attachRoom<State, Input, View = State>(
       handled.forEach((ack, i) => {
         applied[i] = ack;
       });
+    if (advanced && !cadence.due(match.tick, match.state)) return;
     const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
@@ -129,7 +131,7 @@ export function attachRoom<State, Input, View = State>(
     } catch {
       // A callback may have partially changed the state. Never reuse this match.
       failed = true;
-      clearInterval(timer);
+      stopTimer();
       match.clear();
       match.finish();
       for (const player of players) player?.close(1011, "Game failed");
@@ -192,8 +194,8 @@ export function attachRoom<State, Input, View = State>(
     observer.step(stepped - started, performance.now() - stepped, match.tick);
   }
 
-  const timer = setInterval(() => run("tick", tick), game.tickMs);
+  const stopTimer = cadence.start(() => run("tick", tick));
 
-  server.once("close", () => clearInterval(timer));
+  server.once("close", () => stopTimer());
   return sockets;
 }

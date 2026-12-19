@@ -14,6 +14,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - [Persistent room hosts](docs/rooms.md#save-players-and-matches-together) can commit player progress, seat ownership and match state in a single SQLite or PostgreSQL transaction.
 
+- Both hosts support [snapshot cadence](docs/rooms.md#snapshot-cadence) and bounded catch-up ([#286](https://github.com/danjdewhurst/simwren/issues/286)).
+
 - Combat games can [rewind hitscan targets](docs/sdk-rules.md#optional-hitscan-rewind) by up to 250 ms ([#285](https://github.com/danjdewhurst/simwren/issues/285)).
 
 - Find nearby points with `spatial` from `simwren/physics`. ([#284](https://github.com/danjdewhurst/simwren/issues/284)).

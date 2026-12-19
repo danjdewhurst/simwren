@@ -2,6 +2,8 @@
 export interface Rules<State, Input> {
   readonly slots: number;
   readonly tickMs: number;
+  /** Opt in to fixed deadlines and periodic snapshots. Roster changes always publish. */
+  readonly cadence?: { every: number; maxCatchUp?: number; urgent?: (state: State) => boolean };
   /** Live rooms only. Wait for every slot before accepting commands or advancing. Defaults to false. */
   readonly requireFullRoom?: boolean;
   /** Live rooms only. Keep the first or last valid command per slot per tick. Defaults to last. */

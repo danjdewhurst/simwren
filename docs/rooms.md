@@ -85,7 +85,7 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `saves` | absent | Optional [player progress](#save-player-progress) adapter. |
 | `recovery` | absent | Optional [SQLite room recovery](#recover-private-matches). Choose either this or `saves`. |
 
-Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The private host supports 1–64 player slots. Unless you opt into an [open co-op roster](#open-co-op-roster), it requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
+Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The optional [snapshot cadence](#snapshot-cadence) also permits fractional tick durations. The private host supports 1–64 player slots. Unless you opt into an [open co-op roster](#open-co-op-roster), it requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
 
 - `rooms.capacity` gives the total player slots across all allowed rooms, including rooms the host has yet to create.
 - `rooms.list()` returns copies of `{ roomId, phase, tick, connected }` for diagnosis. No game state, invites or credentials appear in this list.
@@ -342,3 +342,11 @@ Upgrade the host and client together before you enable this option. The opt-in v
 Record seat changes in order alongside accepted frames for replay. The host rejects fixed-roster capture, saves and recovery with this option. Fixed-roster messages, defaults and saved formats stay unchanged. No extra dependency is required.
 
 Run `node --test test/rooms.test.ts test/burrowbound.test.ts`. The controlled-clock trial advanced the first score through a disconnect, restored slot 1, rejected duplicate and stale tokens, then replaced slot 1 at expiry. Replay reproduced all four scores after a JSON round trip.
+
+## Snapshot cadence
+
+Set `tickMs: 1000 / 30, cadence: { every: 2, maxCatchUp: 4, urgent: state => state.finished }` on a game for 30 steps and 15 regular updates per second. Both [single](https://github.com/danjdewhurst/simwren/blob/main/src/server.ts) and [private](https://github.com/danjdewhurst/simwren/blob/main/src/server/rooms.ts) hosts use the same fixed deadlines and publish roster changes immediately. Use the optional urgent predicate to publish final states between regular updates. It runs on skipped ticks. Input, capture and persistence still run per step. A resumed private room starts a fresh clock.
+
+Use a positive safe integer for every, 1–2147483647 ms for tickMs and 1–64 for maxCatchUp (default 4). After a stall the clock drops excess elapsed intervals. Omit cadence for the original interval timer and one update per step. No protocol, trace or dependency changes.
+
+The controlled clock in `node --test test/cadence.test.ts test/rooms.test.ts` produced identical 1,800-frame traces over 60 seconds with 1,800 and 900 periodic snapshots. The socket test covers independent rooms, pause, resume and teardown.

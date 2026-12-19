@@ -1,4 +1,11 @@
-import { acceptsCommand, type Game, type PrivateGame, playerView, type Snapshot } from "../game.ts";
+import {
+  acceptsCommand,
+  type Rules,
+  type Game,
+  type PrivateGame,
+  playerView,
+  type Snapshot,
+} from "../game.ts";
 
 export interface RoomCapture<State, Input> {
   record(inputs: readonly (Input | null)[], state: State): void;
@@ -99,6 +106,57 @@ export function createMatch<State, Input, View>(
         );
       }
       capture = undefined;
+    },
+  };
+}
+
+/** Compute deadlines from a fixed origin. Drop excess debt after a stall. */
+export function stepClock(tickMs: number, origin: number, limit: number) {
+  let elapsed = 0;
+  return (now: number) => {
+    const due = Math.floor((now - origin) / tickMs + 1e-9);
+    const steps = Math.min(limit, due - elapsed);
+    elapsed = due;
+    return { steps, delay: Math.max(1, Math.ceil(origin + (elapsed + 1) * tickMs - now)) };
+  };
+}
+
+export function roomTimer<State>(game: Pick<Rules<State, unknown>, "tickMs" | "cadence">) {
+  const { tickMs, cadence } = game;
+  const limit = cadence?.maxCatchUp ?? 4;
+  if (
+    cadence &&
+    (!Number.isSafeInteger(cadence.every) ||
+      cadence.every < 1 ||
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > 64 ||
+      !(tickMs >= 1 && tickMs <= 2147483647))
+  )
+    throw new RangeError(
+      "Use a positive integer cadence.every, 1–64 catch-up steps and tickMs from 1 to 2147483647.",
+    );
+  return {
+    due(tick: number, state: State) {
+      return !cadence || tick % cadence.every === 0 || cadence.urgent?.(state) === true;
+    },
+    start(step: () => void) {
+      if (!cadence) {
+        const timer = setInterval(step, tickMs);
+        return () => clearInterval(timer);
+      }
+      const clock = stepClock(tickMs, performance.now(), limit);
+      let stopped = false;
+      function wake() {
+        const { steps, delay } = clock(performance.now());
+        timer = setTimeout(wake, delay);
+        for (let i = 0; i < steps && !stopped; i++) step();
+      }
+      let timer = setTimeout(wake, Math.ceil(tickMs));
+      return () => {
+        stopped = true;
+        clearTimeout(timer);
+      };
     },
   };
 }
