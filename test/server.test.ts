@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -54,3 +55,9 @@ test("server owns slots, ignores invalid commands and resets on leave", { timeou
   assert.deepEqual(solo.state, game.initial());
   assert.equal((await until(connect(), () => true)).slot, 0);
 });
+
+for (const phase of ["validation", "step", "snapshot"]) {
+  test(`a thrown ${phase} callback stops only its own room`, () => {
+    execFileSync(process.execPath, ["test/room-failure.ts", phase], { timeout: 10000, stdio: "pipe" });
+  });
+}
