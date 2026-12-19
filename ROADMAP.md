@@ -1,8 +1,45 @@
 # Simwren roadmap
 
-**First release goal** — Give an agent a short brief and a clean checkout. It creates a 2D browser game, tests it with bots, fixes a defect from a replay and deploys a private match that two people can finish.
+Simwren helps an agent build a browser game from a brief, test it with bots, diagnose a defect from a replay and host a private match. The next priority is to make that workflow easier to follow and verify.
 
-The speed target remains open. Further author studies are on hold while work continues on private matches. The earlier study reports record the decisions at the time of each trial. The milestones below describe the intended build order and the evidence for each step.
+## What authors can use
+
+| Source | Available capabilities |
+| --- | --- |
+| **npm 0.1.0** (`latest`) | Create Last Light, run bots, replay and inspect matches, and host private rooms with reconnects. This first public release has 13 package entry points. |
+| **npm 0.2.0-rc.1** (`next`) | The candidate retains those paths and expands the [SDK inventory](docs/release.md#sdk-inventory) to 36 entry points. It adds solo templates, inventory, RPG rules and [public lobbies and matchmaking](docs/matchmaking.md) on a host you operate. The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
+| **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [platform builds](docs/platform.md), example games and benchmark drivers. The checkout also contains changes since the candidate. |
+
+See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) separates unreleased changes from published versions.
+
+## Current priorities
+
+The [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) tracks work before the next feature cycle. The first fixes cover replay, room failures, installation instructions and test reliability.
+
+1. Separate author and contributor guides, split the SDK reference by task and index examples and historical evidence.
+2. Add a fast local check and a browser smoke test in CI. Separate save tests by responsibility.
+3. Refactor the room server, browser UI, development host and Studio in separate steps. Preserve public imports, wire messages, saves and traces.
+4. Check the package against the SDK inventory and [repeat the standalone trials](https://github.com/danjdewhurst/simwren/issues/249). Require a second use case before adding a shared abstraction.
+
+## Standalone candidate trials
+
+Three projects used the exact npm candidate outside the engine checkout. Each passed its own acceptance checks.
+
+- [Emberstead](docs/trials/emberstead.md) upgraded from 0.1.0, verified a shared camp checkpoint and replayed all 18 turns. Both players kept their seats across a disconnect.
+- [Switchback Race](docs/trials/race.md) reproduced both live results with two clients. Across 200 races with swapped assignments, each slot won 100 times.
+- [Rye & Hearth](docs/trials/bakery.md) restored a bakery queue mid-job. Follow-up tests covered malformed saves and unavailable or full browser storage.
+
+## Open goals
+
+| Goal | Evidence still needed |
+| --- | --- |
+| Faster game creation | The [paired studies](#measure-the-benefit) have yet to show a 50% reduction in median time at the required pass rate. Further author studies remain on hold. The standalone trials did not compare author time against plain TypeScript. |
+| Desktop and mobile packages [#149](https://github.com/danjdewhurst/simwren/issues/149) | The Linux launcher ran and the Android package passed build checks. Install and play the same game on a physical Android device. Verify native pause, resume and USB recovery. Record startup time and package size. |
+| Private deployment [#215](https://github.com/danjdewhurst/simwren/issues/215) | Use a separate host behind a production TLS proxy. Join from a desktop and phone, recover a seat after a disconnect and finish a round. Rehearse a failed update and rollback, then verify a fresh match. |
+
+## Milestone history
+
+The sections below preserve the original goals, acceptance criteria and results. Earlier study reports record the decisions at the time of each trial.
 
 ## Original starting point
 
@@ -114,9 +151,9 @@ The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) c
 
 ## Engine roadmap
 
-The first five milestones built the alpha engine. Simwren 0.1.0 is its first public npm release. These ten features extend the reusable engine. Each issue defines its scope, acceptance criteria and verification steps.
+These ten issues trace the development of the reusable engine through the first public npm release. Each issue records the original scope and acceptance criteria.
 
-F1–F6 focus on the 2D toolkit. Start with asset management because sprites and audio share the loader. Keep the browser tools optional so authors can supply their own renderer and run the same rules in headless tests.
+F1–F6 cover the 2D toolkit. Sprites and audio share the asset loader. Browser tools remain optional so authors can supply their own renderer and run the same rules in headless tests.
 
 | ID | Feature | What game authors can do | Issue |
 | --- | --- | --- | --- |
@@ -154,7 +191,7 @@ Use benchmark and playtest reports to decide whether to extend the engine furthe
 | Evidence | Candidate work |
 | --- | --- |
 | Snapshot size limits responsiveness after F7 | Evaluate smaller snapshots |
-| Players need to find opponents outside their group | Accounts, public lobbies and matchmaking |
-| Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate an optional MCP adapter over the same SDK |
+| Public lobbies need identities that persist across host restarts | Evaluate account support beyond the in-memory matchmaker |
+| Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate live SDK tools beyond the local Studio project operations |
 
 The [MIT licence](LICENSE) covers Simwren. Managed hosting and public game submissions remain separate decisions.
