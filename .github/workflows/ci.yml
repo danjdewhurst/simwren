@@ -30,10 +30,27 @@ jobs:
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9]
         node: [24, 26]
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Fresh public runners need only the event commit and the preinstalled Node binary.
+      - if: runner.environment == 'github-hosted'
+        id: hosted
+        run: |
+          git init -q
+          git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
+          git checkout -q --detach "$GITHUB_SHA"
+          for bin in "$RUNNER_TOOL_CACHE"/node/${{ matrix.node }}.*/x64/bin; do
+            if [[ -x "$bin/node" && -x "$bin/npm" ]]; then
+              echo "$bin" >> "$GITHUB_PATH"
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              "$bin/node" --version
+              break
+            fi
+          done
+      - if: runner.environment == 'self-hosted'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      - if: steps.hosted.outputs.ready != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
@@ -41,6 +58,7 @@ jobs:
       - run: npm run build
       - run: node test/ci-shard.ts ${{ matrix.shard }}
         env:
+          GOMAXPROCS: 1
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
       - if: matrix.shard == 2
         run: |
