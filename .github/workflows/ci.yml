@@ -22,7 +22,7 @@ jobs:
            (github.event_name == 'pull_request' &&
             github.event.pull_request.head.repo.full_name == github.repository &&
             github.event.pull_request.user.login != 'dependabot[bot]')) &&
-          'simwren-trusted' || 'ubuntu-24.04-arm' }}
+          'simwren-trusted' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -37,7 +37,7 @@ jobs:
           git init -q
           git fetch -q --no-tags --depth=1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$GITHUB_SHA"
           git checkout -q --detach "$GITHUB_SHA"
-          for bin in "$RUNNER_TOOL_CACHE"/node/${{ matrix.node }}.*/*64/bin; do
+          for bin in "$RUNNER_TOOL_CACHE"/node/${{ matrix.node }}.*/x64/bin; do
             if [[ -x "$bin/node" && -x "$bin/npm" ]]; then
               echo "$bin" >> "$GITHUB_PATH"
               echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -59,7 +59,7 @@ jobs:
       - run: node test/ci-shard.ts ${{ matrix.shard }}
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
-      - if: matrix.shard == 2
+      - if: matrix.shard == 8
         run: |
           npm run lint
           npm run format:check

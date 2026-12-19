@@ -32,13 +32,13 @@ test("only main pushes and trusted same-repository PRs use Simwren workers", () 
   const main = "refs/heads/main",
     pr = "refs/pull/1/merge";
   assert.equal(route("push", main), "simwren-trusted");
-  assert.equal(route("push", main, "", "", 2), "ubuntu-24.04-arm");
-  assert.equal(route("pull_request", pr, repo, "owner", 2), "ubuntu-24.04-arm");
-  assert.equal(route("push", "refs/heads/dev"), "ubuntu-24.04-arm");
+  assert.equal(route("push", main, "", "", 2), "ubuntu-24.04");
+  assert.equal(route("pull_request", pr, repo, "owner", 2), "ubuntu-24.04");
+  assert.equal(route("push", "refs/heads/dev"), "ubuntu-24.04");
   assert.equal(route("pull_request", pr, repo, "owner"), "simwren-trusted");
-  assert.equal(route("pull_request", pr, "other/fork", "guest"), "ubuntu-24.04-arm");
-  assert.equal(route("pull_request", pr, repo, "dependabot[bot]"), "ubuntu-24.04-arm");
-  assert.equal(route("workflow_dispatch", main), "ubuntu-24.04-arm");
+  assert.equal(route("pull_request", pr, "other/fork", "guest"), "ubuntu-24.04");
+  assert.equal(route("pull_request", pr, repo, "dependabot[bot]"), "ubuntu-24.04");
+  assert.equal(route("workflow_dispatch", main), "ubuntu-24.04");
 });
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {

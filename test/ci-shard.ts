@@ -6,11 +6,11 @@ import { spec } from "node:test/reporters";
 // Discover the suite on every run so new files never need a matrix edit.
 const groups = [
   ["package", "guides-layout", "guides-reuse", "dev-build"],
-  ["cli", "dev-host", "rooms", "studio-panels"],
+  ["cli", "dev-host", "rooms"],
   ["create", "watch-assets", "dev-check", "study"],
   ["dev-assets", "guides-starter", "watch", "deploy"],
   ["watch-build", "guides-examples", "dev-watch", "host"],
-  ["guides-projects", "cli-tide", "watch-save", "verify"],
+  ["guides-projects", "cli-tide", "watch-save", "verify", "studio-panels"],
   ["guides", "watch-inputs", "dev-reload", "lantern-yard"],
   ["guides-checkout", "watch-errors", "dev", "save-failures"],
   ["package-templates", "watch-import", "guides-create", "capture"],
