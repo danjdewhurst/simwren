@@ -1,0 +1,217 @@
+import assert from "node:assert/strict";
+import type { Page } from "playwright-core";
+import { sample } from "../../examples/studio/sample.ts";
+import { withGame } from "../studio-export.ts";
+import { type StudioFixture, exportLevel } from "./fixture.ts";
+
+export async function rules({ browser, open }: StudioFixture) {
+  async function author(page: Page) {
+    await page.locator("#routes").click();
+    await page.locator("#routeReport").filter({ hasText: "Spawn 1 · solved" }).waitFor();
+    await page.locator("#routes").click();
+    await page.locator("#new").click();
+    assert(await page.locator("#routeReport").isHidden());
+    await page.locator("#startLevel").click();
+    const canvas = page.locator("canvas");
+    const bounds = await canvas.boundingBox();
+    assert(bounds);
+    // Two cells north of the first spawn, then two more.
+    for (const [dx, dy] of [
+      [-40, 31],
+      [-22, 2],
+    ] as const) {
+      await page.locator('[data-tool="asset:crate"]').click();
+      await canvas.click({ position: { x: bounds.width / 2 + dx, y: bounds.height / 2 + dy } });
+      await page.locator("#role").selectOption("switch");
+      await page.locator("#saveObject").click();
+    }
+    assert.deepEqual(
+      (await exportLevel(page)).level.objects.map(({ x, z }) => [x, z]),
+      [
+        [9, 10],
+        [9, 8],
+      ],
+    );
+    // Open Rules while an earlier file read is still in flight.
+    await page.evaluate(() => {
+      const input = document.querySelector<HTMLInputElement>("#json");
+      const rules = document.querySelector<HTMLButtonElement>("#rules");
+      if (!input || !rules) throw new Error("Missing editor controls");
+      const files = new DataTransfer();
+      files.items.add(new File(["{}"], "late.json"));
+      input.files = files.files;
+      input.dispatchEvent(new Event("change"));
+      rules.click();
+    });
+    await page.locator("#notice").filter({ hasText: "Workspace changed" }).waitFor();
+    const editor = page.getByRole("dialog");
+    const click = (name: string) => editor.getByRole("button", { name, exact: true }).click();
+    const field = (label: string) => editor.getByLabel(label, { exact: true });
+    await click("+ Variable");
+    await click("+ Rule");
+    await field("Action").selectOption("Add");
+    await click("+ Variable");
+    for (const [i, name] of ["count", "value1"].entries()) {
+      await field("Name").nth(i).fill(name);
+      await field("Name").nth(i).blur();
+    }
+    await field("Amount").fill("");
+    await field("Counter").selectOption("value1");
+    assert.equal(await field("Counter").inputValue(), "count");
+    await field("Amount").fill("1");
+    await editor.getByRole("button", { name: "Remove" }).last().click();
+    // Simulate engines that preserve the sign of zero in number inputs.
+    await field("Initial").evaluate(input => {
+      Object.defineProperty(input, "valueAsNumber", { value: -0 });
+      input.dispatchEvent(new Event("change"));
+    });
+    await click("+ Equals");
+    assert.equal(await field("Variable").inputValue(), "count");
+    await editor.getByRole("button", { name: "Remove" }).first().click();
+    await editor.getByRole("button", { name: "Remove" }).last().click();
+    assert.match(await editor.innerText(), /Rule 1 uses count/);
+    await click("Duplicate");
+    await click("Delete");
+    for (const z of [10, 8]) {
+      if (z === 8) {
+        await click("Duplicate");
+        await field("Source").selectOption("switch · 9, 8");
+        await field("Event").selectOption("On");
+        await field("Amount").fill("1");
+      }
+      await click("Duplicate");
+      await field("Event").selectOption("Off");
+      assert.match(await editor.locator("[aria-pressed=true]").innerText(), /Off$/);
+      await field("Amount").fill("-1");
+    }
+    await click("+ Rule");
+    await click("+ Equals");
+    await field("Equals").fill("2");
+    await click("Duplicate");
+    await field("Source").selectOption("switch · 9, 8");
+    await click("Apply rules");
+    await page.locator("#undo").click();
+    assert.equal((await exportLevel(page)).level.rules, undefined);
+    await page.locator("#redo").click();
+    const saved = page.waitForEvent("download");
+    await page.locator("#saveProject").click();
+    await page.locator("#json").setInputFiles(await (await saved).path());
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    const level = (await exportLevel(page)).level;
+    assert.equal(level.rules?.handlers.length, 6);
+    await page.locator("#logic button").first().click();
+    await page.locator("#role").selectOption("objective");
+    await page.locator("#saveObject").click();
+    assert.match(await page.locator("#notice").innerText(), /Rule 1 needs the switch/);
+    async function solve(player: Page) {
+      await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+      await player.keyboard.down("ArrowUp");
+      await player.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 12000 });
+      await player.keyboard.up("ArrowUp");
+    }
+    await page.locator("#appearance summary").click();
+    await page.check("#calendar");
+    await page.locator("#test").click();
+    await solve(page);
+    const log = page.locator("#inspector");
+    assert.equal(await log.locator("dd").innerText(), "2");
+    assert.match(await log.innerText(), /#6 .*tick .*\n#3 .*tick .*\n#1 /);
+    await page.click("#retry");
+    await log.getByText("No events yet").waitFor();
+    await page.locator("#stop").click();
+    assert(await log.isHidden());
+    await page.uncheck("#calendar");
+    const archive = page.waitForEvent("download");
+    await page.locator("#exportGame").click();
+    await withGame(await (await archive).path(), async url => {
+      assert.equal((await fetch(url + "/rules.js")).status, 404);
+      const player = await browser.newPage();
+      const counts = new Set<number>();
+      let terminal: unknown;
+      player.on("websocket", socket =>
+        socket.on("framereceived", ({ payload }) => {
+          const { state } = JSON.parse(payload.toString());
+          if (state?.won) terminal = state.custom;
+          else if (state?.custom) counts.add(state.custom.variables.count);
+        }),
+      );
+      await player.goto(url);
+      await solve(player);
+      assert(counts.has(1));
+      assert.deepEqual(terminal, { variables: { count: 2 }, channels: {}, lost: false });
+      assert.equal(await player.locator("#inspector").count(), 0);
+      await player.close();
+    });
+    await page.close();
+  }
+  await author(await open());
+  async function splitRoutes(page: Page) {
+    const split = {
+      ...sample,
+      name: "Split crossing",
+      heights: sample.heights.map(row => row.map(() => 0)),
+      spawns: [
+        { x: 4, z: 8 },
+        { x: 12, z: 8 },
+      ],
+      gems: [{ x: 13, z: 8 }],
+      objects: [
+        ...Array.from({ length: 15 }, (_, i) => ({
+          asset: "crate",
+          x: 10,
+          z: i + 1,
+          ...(i === 7 ? { role: "door", channel: 2 } : {}),
+        })),
+        { asset: "crate", role: "switch", channel: 2, x: 14, z: 8 },
+      ],
+    };
+    await page.locator("#json").setInputFiles({
+      name: "split.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(split)),
+    });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    const report = page.locator("#routeReport");
+    await page.locator("#routes").click();
+    await report.filter({ hasText: "Spawn 1 · impossible" }).waitFor();
+    assert.match(
+      await report.innerText(),
+      /Locked door · channel 2 at 10, 8\nBlocked · 13, 8\nSpawn 2 · solved/,
+    );
+    async function outlines() {
+      const png = await page.locator("canvas").screenshot();
+      return page.evaluate(async data => {
+        const image = await createImageBitmap(await (await fetch("data:image/png;base64," + data)).blob());
+        const ctx = new OffscreenCanvas(image.width, image.height).getContext("2d");
+        if (!ctx) throw new Error("Missing 2D context");
+        ctx.drawImage(image, 0, 0);
+        const pixels = ctx.getImageData(0, 0, image.width, image.height).data;
+        let count = 0;
+        for (let i = 0; i < pixels.length; i += 4)
+          if (pixels[i] === 255 && pixels[i + 1] === 35 && pixels[i + 2] === 81) count++;
+        return count;
+      }, png.toString("base64"));
+    }
+    assert((await outlines()) > 20);
+    await page.locator("#new").click();
+    assert(await report.isHidden());
+    assert.equal(await outlines(), 0);
+    const optional = {
+      ...split,
+      name: "Optional door",
+      objects: [{ asset: "crate", role: "door", channel: 8, x: 7, z: 6 }],
+    };
+    await page.locator("#json").setInputFiles({
+      name: "optional.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(optional)),
+    });
+    await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+    await page.locator("#routes").click();
+    await report.filter({ hasText: "Spawn 1 · solved" }).waitFor();
+    assert.match(await report.innerText(), /Locked door · channel 8/);
+    assert((await outlines()) > 20);
+    await page.close();
+  }
+  await splitRoutes(await open());
+}
