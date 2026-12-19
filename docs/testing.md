@@ -18,7 +18,7 @@ See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browse
 
 Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has nine parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 2 also runs the benchmark tests, lint, format check, standalone playtest and data checks.
 
-After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with a number from 1 to 9. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that every file runs exactly once per version. Each CI job uses a temporary Node compile cache for child processes.
+After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with a number from 1 to 9. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that every file runs exactly once per version. Each Node job uses a temporary Node compile cache for child processes.
 
 A separate [browser smoke test](#browser-smoke-test) checks Last Light in Chrome. CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
@@ -26,7 +26,7 @@ A new PR run cancels earlier first attempts for the same PR. Retries use the run
 
 ### CI runners
 
-For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04-arm`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
+For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other Node shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04-arm`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
@@ -265,7 +265,7 @@ The JSON reports total UTF-8 bytes per slot, process CPU milliseconds for host s
 
 ## Solo game templates
 
-After a build, run `node --test test/create.test.ts test/package.test.ts`. The tests check menu selection, invalid options and four projects from the installed tarball. Each project compiles, wins with the bot, replays every tick and exports. The tests also check invalid actions, prior state, defeat and restart.
+After a build, run `node --test test/create.test.ts test/package*.test.ts`. The tests check menu selection, invalid options and four projects from the installed tarball. Each project compiles, wins with the bot, replays every tick and exports. The tests also check invalid actions, prior state, defeat and restart.
 
 Run `CHROME_PATH=/path/to/chrome npm run test:templates`. The test copies each HTML export out of its project and removes the project. Offline Chrome then plays to victory with keys, restarts by touch and taps an action at 390 × 844. This uses touch emulation.
 

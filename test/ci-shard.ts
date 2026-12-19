@@ -1,19 +1,19 @@
+import { globSync } from "node:fs";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
-import { globSync } from "node:fs";
 
 // Spread long integration tests across workers. Names are scheduling hints only.
 // Discover the suite on every run so new files never need a matrix edit.
 const groups = [
-  ["package", "guides-layout", "guides-reuse"],
-  ["cli", "dev-host", "rooms"],
+  ["package", "guides-layout", "guides-reuse", "dev-build"],
+  ["cli", "dev-host", "rooms", "studio-panels"],
   ["create", "watch-assets", "dev-check", "study"],
   ["dev-assets", "guides-starter", "watch", "deploy"],
   ["watch-build", "guides-examples", "dev-watch", "host"],
-  ["guides-projects", "watch-save", "dev-build", "verify"],
+  ["guides-projects", "cli-tide", "watch-save", "verify"],
   ["guides", "watch-inputs", "dev-reload", "lantern-yard"],
   ["guides-checkout", "watch-errors", "dev", "save-failures"],
-  ["watch-import", "guides-create", "capture", "studio-panels"],
+  ["package-templates", "watch-import", "guides-create", "capture"],
 ];
 
 export function shards() {

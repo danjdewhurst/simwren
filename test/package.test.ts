@@ -1,29 +1,28 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  existsSync,
-  linkSync,
-  renameSync,
-  mkdirSync,
-  readdirSync,
-  symlinkSync,
   copyFileSync,
   cpSync,
+  existsSync,
+  mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
-import { sample } from "../examples/studio/sample.ts";
 import { writeMedia } from "../examples/assets/media.ts";
-import { publishProblems } from "./prepublish.ts";
-import { inventory } from "./guides.ts";
-import { checkSdkInventory } from "./package-inventory.ts";
+import { sample } from "../examples/studio/sample.ts";
 import { npm } from "./guide-npm.ts";
+import { inventory } from "./guides.ts";
+import { installPackage } from "./package-fixture.ts";
+import { checkSdkInventory } from "./package-inventory.ts";
+import { publishProblems } from "./prepublish.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -158,12 +157,8 @@ test("SDK inventory rejects omitted and unexpected entries", () => {
 });
 
 test("a separate game compiles and runs against only the SDK tarball", t => {
-  const directory = mkdtempSync(join(tmpdir(), "simwren consumer "));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   const options = { encoding: "utf8", timeout: 30000 } as const;
-  // npm test has already built the package. Avoid a second compiler writing to dist during parallel tests.
-  const [archive] = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"));
+  const { directory, manifest, archive } = installPackage(t);
   const packed = archive.files.map((file: { path: string }) => file.path).sort();
   assert.deepEqual(packed, ["LICENSE", "README.md", "package.json", ...manifest.files].sort());
   const docs = [
@@ -230,19 +225,8 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     } else assert(file.startsWith("dist/src/"), file);
   }
 
-  writeFileSync(
-    join(directory, "package.json"),
-    JSON.stringify({ name: "consumer", private: true, type: "module" }),
-  );
   for (const name of ["game.ts", "main.ts", "simwren.ts"])
     copyFileSync(join("test/consumer", name), join(directory, name));
-  // Resolve all dependencies from npm ci, including when the runner has no registry cache.
-  npm(
-    directory,
-    "install",
-    join(directory, archive.filename),
-    ...Object.keys(manifest.dependencies).map(name => resolve("node_modules", name)),
-  );
   const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
   checkSdkInventory(installed.exports, packed);
   assert.deepEqual(installed.bin, manifest.bin);
@@ -270,65 +254,6 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   compile("main.ts", "simwren.ts");
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
-  const bin = join(directory, "node_modules/.bin/simwren");
-  for (const [genre, loss] of Object.entries({
-    platformer: ["right", "right"],
-    rpg: Array(5).fill("strike"),
-    shooter: Array(14).fill("fire"),
-    survival: Array(4).fill("chop"),
-  })) {
-    const cwd = join(directory, genre);
-    execFileSync(bin, ["create", cwd, "--template", genre], { cwd: directory });
-    npm(cwd, "install", "--no-save", resolve("node_modules/typescript"), resolve("node_modules/@types/node"));
-    const options = { cwd, encoding: "utf8", timeout: 30000 } as const;
-    const check = JSON.parse(execFileSync(bin, ["check", "--json"], options));
-    assert.equal(check.repeatable, true);
-    assert.equal(check.report.result, "won");
-    assert.deepEqual(JSON.parse(execFileSync(bin, ["playtest", "--json"], options)), check);
-    const target = join(cwd, "dist/play.html");
-    const original = join(cwd, "previous.html");
-    writeFileSync(original, "previous");
-    linkSync(original, target);
-    const html = join(cwd, "index.html");
-    writeFileSync(html, readFileSync(html, "utf8").replace("</body>", "</BODY>"));
-    execFileSync(process.execPath, ["export.mjs"], options);
-    assert.equal(readFileSync(original, "utf8"), "previous");
-    if (genre === "platformer") {
-      const saved = readFileSync(target);
-      renameSync(join(cwd, "client.ts"), join(cwd, "scene.ts"));
-      assert.notEqual(spawnSync(process.execPath, ["export.mjs"], options).status, 0);
-      assert.deepEqual(readFileSync(target), saved);
-    }
-    const standalone = readFileSync(join(cwd, "dist/play.html"), "utf8");
-    assert.match(standalone, /data:text\/javascript;base64,/);
-    assert.doesNotMatch(standalone, /\/client\.js|\/simwren-client\.js|\{\{/);
-    assert.match(standalone, /MIT License/);
-    execFileSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "--eval",
-        `
-      import assert from "node:assert/strict";
-      import {game} from "./dist/game.js";
-      for (const invalid of [null,{},["reset"],"cheat",42]) assert(!game.accepts(invalid));
-      let state=game.initial();
-      for (const move of ${JSON.stringify(loss)}) {
-        assert(game.accepts(move));
-        const previous=structuredClone(state);
-        const next=game.step(state,[move]);
-        assert.deepEqual(state,previous);
-        assert.notEqual(state,next);
-        state=next;
-      }
-      assert.equal(state.result,"lost");
-      assert.deepEqual(game.step(state,[null]),state);
-      assert.deepEqual(game.step(state,["reset"]),game.initial());
-    `,
-      ],
-      options,
-    );
-  }
   verifyStaging(directory);
 
   // Add the optional renderer only after the headless consumer and image tests.

@@ -51,3 +51,9 @@ export function command(args: string[], status = 0, preload?: string) {
   }
   return result;
 }
+
+export function temporaryTrace(t: import("node:test").TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), "simwren-match-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  return join(dir, "my match.json");
+}
