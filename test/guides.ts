@@ -38,6 +38,7 @@ const languages: Record<string, string[]> = {
 export function scan(file: string, markdown: string, classify = true) {
   const links: string[] = [];
   const headings = new Set<string>();
+  const headingLinks = new Map<string, string>();
   const slugger = new GithubSlugger();
   const snippets: Snippet[] = [];
   let kind = "";
@@ -54,7 +55,14 @@ export function scan(file: string, markdown: string, classify = true) {
       }
     }
     if (token.type === "link" || token.type === "image") links.push(token.href);
-    if (token.type === "heading") headings.add(slugger.slug(token.text));
+    if (token.type === "heading") {
+      // A linked heading gets its GitHub anchor from the visible label, without the URL.
+      const first = token.tokens?.[0];
+      const link = token.tokens?.length === 1 && first?.type === "link" ? first : undefined;
+      const anchor = slugger.slug(link?.text ?? token.text);
+      headings.add(anchor);
+      if (link) headingLinks.set(anchor, link.href);
+    }
     if (token.type === "code" && classify) {
       const source = file + " block " + (snippets.length + 1);
       const language = token.lang ?? "";
@@ -66,7 +74,7 @@ export function scan(file: string, markdown: string, classify = true) {
     assert(!kind, file + ": orphan guide marker");
   });
   assert(!kind, file + ": orphan guide marker");
-  return { links, headings, snippets };
+  return { links, headings, headingLinks, snippets };
 }
 
 export function inventory(shipped?: Set<string>) {

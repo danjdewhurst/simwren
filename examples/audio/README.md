@@ -71,7 +71,7 @@ addEventListener("pagehide", event => {
 });
 ```
 
-`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. While sound does not run, the next button press or shortcut tries again. Only **Sound on** and **Retry sound** load a failed clip again, so a missing clip does not load on every move. The [reference](../../docs/reference.md#music-and-sound-effects) lists every method and problem code.
+`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. While sound does not run, the next button press or shortcut tries again. Only **Sound on** and **Retry sound** load a failed clip again, so a missing clip does not load on every move. The [reference](../../docs/sdk-media.md#music-and-sound-effects) lists every method and problem code.
 
 ## Accessibility
 
@@ -95,4 +95,4 @@ Expand **Controls and accessibility** below Sound. Each local player slot has a 
 
 Choose a free key or pad button for each action. The menu disables choices that another action uses. To exchange two occupied shortcuts, assign a spare to one first. **First touch button** exchanges both move buttons and their Tab order. Native buttons also accept Enter and Space.
 
-For a silent match, leave sound off in both tabs. Select **Reduce motion** to suppress the star movement. Use the same shortcut for Take 1 on each turn until Player 1 wins. The status, count, speaker and move cue identify the result without colour or sound. The last cue remains until the next move. Try High contrast or Ocean and 200% subtitles, then reload to check the saved choices. The [UI reference](../../docs/reference.md#browser-ui) describes the reusable profile API.
+For a silent match, leave sound off in both tabs. Select **Reduce motion** to suppress the star movement. Use the same shortcut for Take 1 on each turn until Player 1 wins. The status, count, speaker and move cue identify the result without colour or sound. The last cue remains until the next move. Try High contrast or Ocean and 200% subtitles, then reload to check the saved choices. The [UI reference](../../docs/sdk-ui.md#browser-ui) describes the reusable profile API.

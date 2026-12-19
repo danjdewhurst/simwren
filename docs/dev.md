@@ -1,6 +1,6 @@
 # Check and run a local game
 
-Use Node.js 24 or 26 and npm. Run these commands from the root of a [standalone game project](reference.md#run-a-trusted-game-project) with Simwren installed locally.
+Use Node.js 24 or 26 and npm. Run these commands from the root of a [standalone game project](sdk-projects.md#run-a-trusted-game-project) with Simwren installed locally.
 
 <!-- guide: starter -->
 ```sh
@@ -80,10 +80,10 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/` | `index.html` with the [developer overlay](#measure-simulation-and-frame-time) script before the last `</body>`, or at the end without one |
 | `/client.js` | `dist/client.js` |
 | `/simwren-client.js` | The installed SDK's `simwren/client` entry |
-| `/simwren-ui.js` | The optional [browser UI](reference.md#browser-ui) module from `simwren/ui` |
-| `/simwren-level.js` | The optional [level](reference.md#levels-and-scenes) module from `simwren/level` |
-| `/simwren-assets.js` | The optional [asset loader](reference.md#game-assets) from `simwren/assets` |
-| `/simwren-audio.js` | The optional [audio player](reference.md#music-and-sound-effects) from `simwren/audio` |
+| `/simwren-ui.js` | The optional [browser UI](sdk-ui.md#browser-ui) module from `simwren/ui` |
+| `/simwren-level.js` | The optional [level](sdk-rules.md#levels-and-scenes) module from `simwren/level` |
+| `/simwren-assets.js` | The optional [asset loader](sdk-media.md#game-assets) from `simwren/assets` |
+| `/simwren-audio.js` | The optional [audio player](sdk-media.md#music-and-sound-effects) from `simwren/audio` |
 | `/simwren-predict.js` | The optional [prediction and smoothing](prediction.md) module from `simwren/predict` |
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |
@@ -156,7 +156,7 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. |
-| 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](reference.md#game-assets). |
+| 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](sdk-media.md#game-assets). |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |
 
 ## Capture a player's view

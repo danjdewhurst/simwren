@@ -1,0 +1,97 @@
+# Standalone games
+
+[Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [Local development](dev.md)
+
+[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project)
+
+## Create a standalone game
+
+Use Node.js 24 or 26 and npm. Run these commands in the directory that will contain the new game. No Simwren checkout or global installation is necessary.
+
+<!-- guide: create -->
+```sh
+(
+  set -e
+  npx simwren create last-light --json
+  cd last-light
+  npm install
+  npm run --silent check
+  npm run --silent playtest -- --record match.json
+  ./node_modules/.bin/simwren replay match.json --json
+  ./node_modules/.bin/simwren inspect match.json --tick 1 --json
+)
+```
+
+`npx simwren` can reuse a local or global executable. Use `npx simwren@0.1.0 create last-light --json` for the exact stable CLI. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. To keep the exact registry candidate in the generated game, run the [exact candidate install command](reference.md#use-the-sdk) inside it instead of `npm install`. For local archives, preserve the generated file dependency. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+
+A global npm install also writes `^VERSION`, because npm keeps no record of the source of a global package. A global install of a local archive thus needs that version in the registry. Any other SDK copy, such as a checkout, a local directory or a local archive installed in a project, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
+
+`create DIRECTORY [--layout responsive | --template NAME] [--json]` only writes files. Use a trusted, writable parent directory. Keep exclusive access until the command finishes. An existing directory, file or symbolic link fails with exit 1 and code `create`. Missing or extra arguments, an unknown layout or a repeated option exit 2. Success returns `ok`, the absolute `directory` and a `nextStep`. Use `create --help` for syntax.
+
+The default starter uses a minimal HTML page. For a responsive canvas, two player labels, match scores, live status and touch controls, use `simwren create ../last-light --layout responsive`. This replaces only `index.html` and `client.ts`. Both layouts use the same rules, bots, dependencies and trace format.
+
+In [Last Light](../templates/starter/README.md), take one or two lights per turn. The player who takes the last light wins. The two bots finish in seven ticks. Edit `game.ts` for rules, `simwren.ts` for bots and replay identity, and `client.ts` and `index.html` for controls and appearance.
+
+From the new directory, run `npm run dev` and open the root page on port 3177 in two tabs. Each saved edit rebuilds the game and reloads both tabs. A compile error names the file on the page until the next successful build. Open `/simwren-dev/debugger` to step through a trace and replay it with the current rules. Stop with Ctrl+C. Use `npm run --silent dev -- --port 0 --json` for a free port. See [local builds and matches](dev.md) for asset paths, compiler requirements and exit codes.
+
+For [a private screenshot](dev.md#capture-a-players-view), install `playwright-core` in the new project and set `CHROME_PATH` to a local Chromium executable. Run `./node_modules/.bin/simwren screenshot first.png --json` there. From the SDK checkout, [test all three games in two browser contexts](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#optional-browser-checks) with `npm run test:browser`.
+
+## Solo game templates
+
+The npm 0.1.0 release lacks solo templates. With the [candidate SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+
+<!-- guide: checkout -->
+```sh
+npm run simwren -- create ../my-game --template platformer
+cd ../my-game
+npm install
+npm run check
+npm run playtest
+npm run export
+```
+
+| Genre | Game | Objective | Keys |
+| --- | --- | --- | --- |
+| `platformer` | Sunset Skip | Cross three gaps to reach the flag. Jump from each edge. | A/D step left/right, W jumps three tiles forward |
+| `rpg` | Vault of Thorns | Defeat two guardians. Guard against 6 damage and gain a level after the first fight. | A strikes, S guards, D drinks your tonic |
+| `shooter` | Orbit Patrol | Clear all five lanes before the drones land. Each action uses one of 14 moves. | A/D move left/right, F fires |
+| `survival` | Frostwatch | Keep food and heat above zero for 12 hours. Every third hour costs two heat. | F catches fish, C chops wood, S feeds the fire |
+
+Tap the buttons or use the keys. R resets the game. Each tick lasts 100 ms and uses the last valid action. Wait for a jump to finish before the next step. The other games wait for each choice.
+
+Use `npm run dev` for live edits with one local player. The SDK runs the rules on the server and checks the bot route against a replay. Each game imports only the core types, project helper and browser connection. The original Canvas art ships under the SDK's MIT licence.
+
+Change the rules and solution in `game.ts`, increment the rules revision in `simwren.ts` and edit the pixel patterns in `client.ts`. The generated README explains how to add an action. After each change, run `npm run check` and `npm run export`. The export replaces `dist/play.html`. Copy that file alone and open it directly in a modern browser with import map support. It embeds the game, art, controls, local tick loop and licence. No SDK, network or server is necessary for play. The offline file has no shared scores or multiplayer authority. Extend `export.mjs` if you add external assets or runtime imports.
+
+## Run a trusted game project
+
+In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
+
+<!-- guide: project -->
+```ts
+import { defineProject } from "simwren/project";
+import { game } from "./game.ts";
+
+export default defineProject(game, {
+  gameId: "counter",
+  rulesRevision: "1",
+  bots: [() => 1, () => 1],
+  maxTicks: 20,
+  done: score => score >= 10,
+  report: score => ({ score }),
+});
+```
+
+Use the locally installed executable from the game directory. These commands take the game from the project. The checkout's separate example CLI still accepts `--game` and `--seed`.
+
+<!-- guide: counter -->
+```sh
+./node_modules/.bin/simwren --help
+./node_modules/.bin/simwren playtest --record match.json --json
+./node_modules/.bin/simwren replay match.json --json
+./node_modules/.bin/simwren inspect match.json --tick 1 --json
+```
+
+Use only trusted projects. Playtest and replay import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+
+The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.

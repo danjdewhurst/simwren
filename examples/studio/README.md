@@ -75,7 +75,7 @@ Each level can store this optional field in its JSON.
 
 Use whole numbers for all six fields. Days take 4–1,000,000 ticks. Seasons take 1–1,000 days. Forecasts last 1–1,000,000 ticks. A seed from 0 to 4,294,967,295 selects clear sky, mist or snow and separate gusts in each half of the island. Consecutive forecasts can match. Set wind limits from −10 to 10 m/s for X below 10 and X at or above 10. Positive values blow east. Gusts use one third, two thirds or all of the signed limit.
 
-Dawn, day, dusk and night each occupy a quarter of a day. Seasons cycle from spring through winter and tint the sun. Dawn and dusk override sun direction. The forecast and phase control fog. Snow replaces the selected particle effect during snowfall. Other forecasts use the selected effect. Wind moves particles. **Reduce effects** leaves the calendar and [gameplay events](../../docs/reference.md#environment) intact. Weather does not move players or NPCs. **Restore daylight** removes both optional fields.
+Dawn, day, dusk and night each occupy a quarter of a day. Seasons cycle from spring through winter and tint the sun. Dawn and dusk override sun direction. The forecast and phase control fog. Snow replaces the selected particle effect during snowfall. Other forecasts use the selected effect. Wind moves particles. **Reduce effects** leaves the calendar and [gameplay events](../../docs/sdk-rules.md#environment) intact. Weather does not move players or NPCs. **Restore daylight** removes both optional fields.
 
 The host keeps a calendar match across seat changes and pauses it while empty. A new player receives the current phase. Level entry, Retry and Restart start at tick zero. A win or loss freezes the phase. A project or game export stores the calendar configuration. To resume a match, save the game state separately and pass it back to the same rules. The Studio host keeps live state in memory only.
 
@@ -242,7 +242,7 @@ npm run start:studio -- project.json
 
 Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has no exits, calendar or quest. Browser edits stay local.
 
-See the [level format](../../docs/reference.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
+See the [level format](../../docs/sdk-studio.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
 
 ## Player interface
 
@@ -253,7 +253,7 @@ Open **Player UI** on the active level. **Load sample** replaces the panel draft
 3. Choose **Apply**, then **Playtest**. Use Tab and Enter or tap **Talk to the ranger**. Choose a gift. The inventory shows the new item. Collapse **Panels** to see the map. Exit play and undo to revert the whole edit.
 4. Use **Set start** if necessary, then **Export game**. Extract the archive and run `node start.mjs`. Open two tabs before either player chooses. Take different gifts and compare inventories.
 
-The host validates each action and sends each player only their own current page and item. The level file lists all possible choices and rewards. Keep secrets out of panel text and game rules. See [panel fields and reset behavior](../../docs/reference.md#studio-player-panels).
+The host validates each action and sends each player only their own current page and item. The level file lists all possible choices and rewards. Keep secrets out of panel text and game rules. See [panel fields and reset behavior](../../docs/sdk-studio.md#studio-player-panels).
 
 ## Quests
 
@@ -262,7 +262,7 @@ Open **Quests** on the level strip. Choose **Load sample**, **Apply quest**, the
 - Write the first objective. Add a branch for each choice. Give each branch a unique ID, a parent (`start` or another ID), a button label and the next objective or ending. A branch without children ends the story. The quest is optional and leaves the level win condition intact.
 - To lock a choice until a switch fires, use **Rules** to set a boolean on activation. Select that variable under **Prerequisite**. A false or zero value disables the button. **Apply quest** reports missing references and branches outside the tree rooted at `start`. It cannot prove that players can trigger a rule on the map.
 - Enter a reward name to grant a collectible once per quest and owner. Leave it blank for no reward. **Individual** keeps each seat's path and collection private. **Shared** gives everyone the same path and collection. The lowest slot wins simultaneous choices.
-- Apply records one undo step. Save the project or export the game to keep the quest definition. [Quest state and saves](../../docs/reference.md#studio-quests) describes the separate host journal.
+- Apply records one undo step. Save the project or export the game to keep the quest definition. [Quest state and saves](../../docs/sdk-studio.md#studio-quests) describes the separate host journal.
 
 ## Level rules
 
@@ -279,7 +279,7 @@ Choose **Rules** for the active level. Each rule listens to one switch, pressure
 5. Add a rule for the first switch **On**. Choose **+ Equals**, set `count` to 2 in the condition and leave **Outcome** at **win**. Duplicate this rule and select the second switch.
 6. Choose **Apply rules**, then **Playtest**. Hold Up. The inspector shows `count` rise to 2 and the last six rule matches, newest first. Rule 6 wins. Exit and restart to reset the values and history.
 
-Only local Playtest records this history. The standalone player still receives the public game state, including variable values. See the [rule limits and execution order](../../docs/reference.md#custom-studio-rules).
+Only local Playtest records this history. The standalone player still receives the public game state, including variable values. See the [rule limits and execution order](../../docs/sdk-studio.md#custom-studio-rules).
 
 ## Two-switch puzzle
 

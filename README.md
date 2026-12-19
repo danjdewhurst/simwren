@@ -86,9 +86,9 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 - **Make a solo game.** [Build from source](#run-the-latest-engine-from-source) and pick a platformer, RPG, shooter or survival game. Each comes with pixel art and a bot that can finish it. Run `npm run export` in the generated project to share one offline HTML file.
 - **Play with friends.** Stop `npm run dev` with Ctrl+C, then run `npm run rooms` in Last Light on the same port. Test [invite codes and reconnects](docs/rooms.md) in two local tabs. [Host a match](docs/deploy.md#verify-a-game-on-two-devices) for players on separate devices. Give each player a [private view](docs/agent-guide.md#change-the-game) for secret hands or hidden choices.
-- **Design a 3D world.** Import models, wire switches to doors and test levels in [Studio](docs/reference.md#try-studio). Connect your agent through [MCP](docs/studio-mcp.md) to inspect scenes, preview edits and playtest a route.
+- **Design a 3D world.** Import models, wire switches to doors and test levels in [Studio](docs/sdk-demos.md#try-studio). Connect your agent through [MCP](docs/studio-mcp.md) to inspect scenes, preview edits and playtest a route.
 
-[![Simwren Studio with a 3D island, an asset library and an object inspector](https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/export-after.png)](docs/reference.md#try-studio)
+[![Simwren Studio with a 3D island, an asset library and an object inspector](https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/export-after.png)](docs/sdk-demos.md#try-studio)
 
 ### Run the latest engine from source
 
@@ -106,13 +106,13 @@ From the repository root, choose a command.
 
 | Goal | Command |
 | --- | --- |
-| Create a [solo game](docs/reference.md#solo-game-templates) | `npm run simwren -- create ../my-solo --template pick` |
-| Race two [Seed Dash](docs/reference.md#try-seed-dash) bots | `npm run --silent playtest` |
+| Create a [solo game](docs/sdk-projects.md#solo-game-templates) | `npm run simwren -- create ../my-solo --template pick` |
+| Race two [Seed Dash](docs/sdk-demos.md#try-seed-dash) bots | `npm run --silent playtest` |
 | Compare two sets of race rules | `npm run --silent balance` |
 | Explore five dungeon floors in [Burrowbound](https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound) | `npm run start:burrowbound` |
-| Jump the ravine in [Wildwood](docs/reference.md#try-wildwood) | `npm run start:wildwood` |
-| Solve co-op puzzles in [Echo Valley](docs/reference.md#try-echo-valley) | `npm run start:valley` |
-| Open the [Studio editor](docs/reference.md#try-studio) | `npm run start:studio` |
+| Jump the ravine in [Wildwood](docs/sdk-demos.md#try-wildwood) | `npm run start:wildwood` |
+| Solve co-op puzzles in [Echo Valley](docs/sdk-demos.md#try-echo-valley) | `npm run start:valley` |
+| Open the [Studio editor](docs/sdk-demos.md#try-studio) | `npm run start:studio` |
 
 ## Share your game
 
