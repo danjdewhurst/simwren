@@ -59,3 +59,14 @@ test("only newer runs for the same PR cancel earlier CI runs", () => {
     assert.deepEqual(policy(event, "refs/heads/main", "5"), ["5", "false"]);
   }
 });
+
+test("browser smoke runs on an isolated hosted worker without artifact uploads", () => {
+  const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
+  const job = yaml.split("\n  browser:\n")[1]?.split(/\n {2}\w+:/)[0];
+  assert(job);
+  assert.match(job, /^ {4}runs-on: ubuntu-24\.04$/m);
+  assert.match(job, /persist-credentials: false/);
+  assert.match(job, /timeout-minutes: 5/);
+  assert.match(job, /npm ci[\s\S]*playwright-core install --only-shell chromium[\s\S]*npm run test:smoke/);
+  assert.doesNotMatch(job, /upload-artifact|continue-on-error/);
+});

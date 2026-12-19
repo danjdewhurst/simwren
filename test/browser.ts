@@ -1,9 +1,9 @@
 import { createServer } from "node:http";
-import { spawn, execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, writeFileSync, readFileSync, rmSync, statSync, mkdtempSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { pathToFileURL, fileURLToPath } from "node:url";
+import { installStarter, starterHost } from "./last-light.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type Browser, type Page, firefox, webkit } from "playwright-core";
@@ -497,25 +497,8 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
 async function starter(browser: Browser, layout: "minimal" | "responsive") {
   const root = mkdtempSync(join(tmpdir(), "simwren browser "));
   const cwd = join(root, "new game");
-  const flags = { encoding: "utf8", timeout: 45000 } as const;
   try {
-    const args = layout === "responsive" ? ["--layout", "responsive"] : [];
-    execFileSync(process.execPath, ["dist/src/cli/bin.js", "create", cwd, ...args, "--json"], flags);
-    const npm = process.env.npm_execpath;
-    execFileSync(
-      npm ? process.execPath : "npm",
-      [
-        ...(npm ? [npm] : []),
-        "install",
-        "--offline",
-        "--no-save",
-        "--no-audit",
-        "--no-fund",
-        "--ignore-scripts",
-        ...["typescript", "@types/node", "playwright-core"].map(pkg => resolve("node_modules", pkg)),
-      ],
-      { ...flags, cwd },
-    );
+    installStarter(cwd, layout);
     const screenshot = async (status: number, ...args: string[]) => {
       const child = spawn(join(cwd, "node_modules/.bin/simwren"), ["screenshot", ...args, "--json"], {
         cwd,
@@ -544,16 +527,7 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
     assert.equal((await screenshot(1, file)).code, "write");
     assert.deepEqual(readFileSync(file), png);
-    const { default: project } = await import(pathToFileURL(join(cwd, "simwren.ts")).href);
-    const files = {
-      "/": ["text/html", join(cwd, "index.html")],
-      "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
-      "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
-    };
-    const host: Host = project.createHost({
-      ...files,
-      "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
-    });
+    const { project, files, host } = await starterHost(cwd);
     // Count commands before the room can combine two restarts in a single tick.
     let restarts = 0;
     let moves = 0;
@@ -567,6 +541,7 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     await smoke(browser, host, (a, b) => lastLight(a, b, layout === "responsive"));
     assert.equal(restarts, 1, "Only the deliberate rematch tap should send a restart");
     assert.equal(moves, 7, "Each press of any device should send one move");
+    assert(project.createRoomHost);
     const privateHost = project.createRoomHost({ ...files, ...roomClientFiles() });
     await smoke(browser, privateHost, async (a, b) => {
       if (layout === "responsive") {

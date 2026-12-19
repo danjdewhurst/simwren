@@ -18,19 +18,19 @@ See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browse
 
 Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the same commands on Node.js 24 and 26 for pull requests and pushes to main.
 
-CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
+A separate [browser smoke test](#browser-smoke-test) checks Last Light in Chrome. CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
-A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. Both Node jobs must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
+A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. Both Node jobs and Last Light (Chrome) must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
 
 ### CI runners
 
-Pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. Fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-latest`. A manual run can check a branch while the shared host is offline.
+For the Node matrix, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. Fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-latest`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
 The two persistent workers on `gh-runner` have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and a three-CPU quota. This lets Node run two test files at once by default. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
-To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and both job results. For a PR, replace PR_NUMBER with its number. For trusted runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
+To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and all three job results. For a PR, replace PR_NUMBER with its number. For trusted Node matrix runs expect `gh-runner-simwren-1` or `gh-runner-simwren-2`. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
 <!-- guide: privileged -->
 ```sh
@@ -39,7 +39,7 @@ gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .
 gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .labels, .started_at, .completed_at, .conclusion]'
 ```
 
-If checks queue, inspect repository Actions runners and `systemctl status simwren-worker@{1,2}` on the host. Check the affected unit's journal. To restore hosted CI, set `runs-on: ubuntu-latest` and submit a new commit. A rerun uses the original workflow. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Obtain host approval before any runner stop. Verify service restrictions and network filters before registration, then confirm both jobs on a fresh trusted run.
+If checks queue, inspect repository Actions runners and `systemctl status simwren-worker@{1,2}` on the host. Check the affected unit's journal. To restore hosted CI, set `runs-on: ubuntu-latest` and submit a new commit. A rerun uses the original workflow. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Obtain host approval before any runner stop. Verify service restrictions and network filters before registration, then confirm all three jobs on a fresh trusted run.
 
 | Command | What it verifies |
 | --- | --- |
@@ -76,7 +76,17 @@ The [verification tests](../test/verify.test.ts) exercise real room connections,
 
 ## Browser smoke test
 
-This check is manual today. Use `npm start` and the [example instructions](sdk-demos.md#try-seed-dash). Restart after edits.
+CI runs the [Last Light smoke test](../test/browser-smoke.ts) on Node 24. To repeat it after `npm ci`, leave `CHROME_PATH` and `CHROME` unset and run `./node_modules/.bin/playwright-core install --only-shell chromium`, then `npm run test:smoke`. The lockfile pins Playwright and its Chrome Headless Shell revision. For other local browsers see [executable selection](#optional-browser-checks).
+
+Two isolated pages join the generated minimal starter. Player 1 clicks **Take 2**. The test checks the outgoing command, compares the two WebSocket states at game step 1 and verifies that both pages show nine lights and pass control to Player 2. CI allows five minutes for setup and execution, with a two-minute limit on the build and test step. A local Node 24 run took 3.6 seconds including the build, excluding setup.
+
+If the check fails, use the last phase and failed selector or assertion in the job log. For a launch failure, repeat the browser install and check system libraries. For a move failure, check the starter button handler and the server rules. The job uploads no screenshots, traces or artifacts.
+
+Use the [full browser suite](#optional-browser-checks) for responsive controls, complete matches, rematches and reconnects. Check real touch, assistive technology and [two-device access](deploy.md#verify-a-game-on-two-devices) separately.
+
+### Manual Seed Dash check
+
+Use `npm start` and the [example instructions](sdk-demos.md#try-seed-dash). Restart after edits.
 
 1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command.
 2. Join with a second client. Verify distinct slots and a fresh round. Move one player to a seed. Both clients must show the same score.

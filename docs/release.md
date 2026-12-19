@@ -122,7 +122,7 @@ Each release has an entry in [CHANGELOG.md](../CHANGELOG.md) with the heading `#
 
 ## Publish a release
 
-Publish from an up-to-date `main` after both CI jobs pass. Use an npm account with write access to `simwren` and two-factor authentication. The package sets `publishConfig.access` to `public`.
+Publish from an up-to-date `main` after all three CI jobs pass. Use an npm account with write access to `simwren` and two-factor authentication. The package sets `publishConfig.access` to `public`.
 
 Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
 
