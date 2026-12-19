@@ -1,4 +1,4 @@
-import { simulate } from "../../src/game.ts";
+import { replayTrace } from "../../src/testing/replay.ts";
 import { runBots } from "../../src/testing/runner.ts";
 import { createTraceRecorder } from "../../src/testing/trace.ts";
 import { type Field, game, type Point } from "./game.ts";
@@ -6,8 +6,8 @@ import { gameId, rulesRevision } from "./revision.ts";
 
 /**
  * Run and replay one bot match. The budget counts steps and defaults to 500.
- * The trace contains completed steps. A runner failure gives the tick and reason in result.
- * summary.ok requires both a completed match and an identical final state on replay.
+ * The trace contains completed steps. A runner or replay failure gives the tick and reason in result.
+ * summary.ok requires both a completed match and identical states at every replay tick.
  */
 export function runSeedDashMatch(maxTicks = 500) {
   const initialState = game.initial();
@@ -25,11 +25,8 @@ export function runSeedDashMatch(maxTicks = 500) {
 
   const { state, ticks } = result;
   const trace = recorder.snapshot();
-  const replay = simulate(
-    game,
-    trace.steps.map(step => step.inputs),
-  );
-  const repeatable = JSON.stringify(replay) === JSON.stringify(state);
+  const replay = replayTrace(game, trace, rulesRevision);
+  const repeatable = replay.ok;
   const summary = {
     ok: repeatable && result.ok,
     repeatable,
@@ -37,5 +34,13 @@ export function runSeedDashMatch(maxTicks = 500) {
     winner: state.winner,
     scores: state.birds.map(b => b.score),
   };
+  if (result.ok && !replay.ok) {
+    const reason = replay.code === "input" ? replay.reason : `Replay differs at ${replay.path}`;
+    return {
+      result: { ...result, ok: false as const, code: "repeatability", tick: replay.tick, reason },
+      trace,
+      summary,
+    };
+  }
   return { result, trace, summary };
 }
