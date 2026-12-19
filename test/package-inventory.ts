@@ -59,9 +59,21 @@ const internal = [
     name => "cli/" + name,
   ),
   ...["build", "debugger", "model", "overlay", "reload", "server", "watch"].map(name => "devtools/" + name),
-  ...["assets", "chat", "client-files", "host", "listen", "match", "profiles", "rooms", "saves", "world"].map(
-    name => "server/" + name,
-  ),
+  ...[
+    "assets",
+    "chat",
+    "client-files",
+    "host",
+    "listen",
+    "match",
+    "postgres",
+    "profiles",
+    "recovery",
+    "rooms",
+    "saves",
+    "sqlite",
+    "world",
+  ].map(name => "server/" + name),
   ...["explore", "regression", "replay", "runner", "trace"].map(name => "testing/" + name),
 ];
 

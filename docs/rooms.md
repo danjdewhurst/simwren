@@ -34,7 +34,7 @@ Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal 
 2. Copy the code. In the other tab, enter it and choose **Join room**. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.
-5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. All rooms live in this process and disappear on restart. A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
+5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. The CLI keeps rooms in memory. A custom SDK host can [recover full matches](#recover-private-matches). A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
 
 For a problem report, open **Room options** and **Match reference**. **Copy reference** copies only the room ID and tick at menu open. The host can use them to [find a saved Seed Dash turn](capture.md#find-a-reported-turn) if capture is enabled.
 
@@ -82,7 +82,8 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
 | `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |
 | `capture(initial, roomId, start)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. `start.restored` is true when `initial` holds restored saved progress. |
-| `saves` | absent | Optional [player progress](#save-player-progress) adapter. Without it, all progress stays in memory. |
+| `saves` | absent | Optional [player progress](#save-player-progress) adapter. |
+| `recovery` | absent | Optional [SQLite room recovery](#recover-private-matches). Choose either this or `saves`. |
 
 Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The private host supports 1–64 player slots. It always requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
 
@@ -122,6 +123,29 @@ The world folder holds format 1 JSON files with 64-digit stems. The all-zero jou
 2. After a process crash, restart with the same rules. The journal rename commits the revision. A stray newer checkpoint has no effect. If the current checkpoint is missing or damaged, the host replays from the journal and repairs it only after the digest matches. A dead PID permits lock recovery. Inspect ambiguous locks only after all hosts stop.
 3. For changed rules, raise `schema` and supply a pure `migrate(oldSchema, oldState)`. Validate the old shape and throw for unknown schemas. The host checks the result and publishes a new revision with empty history. Repair a damaged checkpoint with the old build first. Downgrades and unknown journal versions fail closed.
 4. For journal damage, an older rollback or a failed upgrade, stop all hosts. Preserve the damaged directory separately. Restore the complete verified backup with its matching build and private permissions. Discard queued requests and require fresh sessions before reopening admissions because a restored backup can reuse revisions. Changes since that backup are lost. Never combine files from different backups.
+
+### Recover private matches
+
+Use `createRoomHost` or `attachRooms` with a dedicated SQLite file in an existing private local directory. For a game with a nonnegative integer state, add this option to the host:
+
+<!-- guide: fragment -->
+```ts
+const recovery = {
+  path: "./private/rooms.sqlite",
+  gameId: "counter-v1",
+  acceptsState: (value: unknown): value is number =>
+    typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+};
+const host = createRoomHost(game, files, { recovery, reconnectMs: 120_000 });
+```
+
+Use a pure validator for the full game state. Include the rules revision in the game ID. One host holds the file exclusively until stop. SQLite commits the room ID, state, tick, epoch, seat hashes and deadlines before each full-room snapshot. Writes block the event loop. Measure tick latency on your disk and keep the whole record under 1 MiB. Keep the file private. It contains hidden game state.
+
+A full roster starts recovery. Unused invites, incomplete rosters, verification rooms and queued commands stay in memory. A graceful stop saves full matches. After a crash the last committed tick survives. Restart with the same file, ID, slot count and compatible rules. Invalid records or insufficient capacity prevent startup. The host restores each match paused with a new epoch and starts a new capture. Clients resume with their usual tokens. A confirmed replacement invalidates its predecessor. Play resumes when all seats reconnect.
+
+Downtime counts toward each deadline. For connected players the window starts at the last checkpoint, so choose `reconnectMs` well above the tick interval and expected restart time. Keep the system clock accurate. Leave, operator closure and expiry remove the record. A storage failure can leave an old record on disk. Inspect the database before restart after an error. Never restore an old backup with live seats. It could revive retired tokens.
+
+Room recovery and per-player saves have separate lifecycles. A host rejects both options together because it cannot atomically restore profile ownership with a match.
 
 ### Save player progress
 
@@ -191,6 +215,12 @@ All hosts that share a directory must use the same updated lock protocol. Older 
 After a crash, a store can replace a lock only if it confirms that its owner process has exited. The store keeps the old file open to prevent inode reuse. It takes a temporary guard (`.lock.1`), checks that the directory still names the same file, then renames the guard over the old lock in one operation. A second store cannot move a live lock aside. If a crash leaves a guard, the next store recovers it by the same procedure with `.lock.2` and so on. Recovery stops after 16 guard levels to bound open files. A live or reused process ID, an unreadable or malformed lock, or an uncertain process check blocks takeover. Stop all hosts before you remove any lock or guard by hand.
 
 Any client can present a new profile key, so clients can add files to the directory. Each file holds up to 1 MiB. The store refuses a new profile when the directory already holds `maxProfiles` saves, 10000 by default. The host logs that refusal and stops saves for that seat. Existing profiles still save. Choose a limit that fits your disk, keep the directory on its own volume if you can and delete files you no longer need.
+
+For SQLite, replace the local store in the example with `createSqliteSaveStore("./private/players.sqlite")` from `simwren/server`. Node loads its built-in SQLite module on first use. Use a trusted local directory and a private file (Unix mode 0600). Each write runs synchronously. Use one host per file.
+
+For PostgreSQL, install `pg` in your host project. Pass a connected client or pool in autocommit mode to `await createPostgresSaveStore(pool)` from `simwren/server`. The adapter creates `simwren_saves` in the current schema. Use a trusted schema, UTF-8 and a consistent search path. Grant table creation at setup and read, insert and update access for play. The caller owns the connection. Await `rooms.stop()` and drain the pool with `await pool.end()` before a replacement host takes ownership. Multiple hosts can share the database if each game and profile pair has one writer. Route each profile to one host. Concurrent writes to the same profile replace each other.
+
+Both adapters preserve save text and the 1 MiB limit. Neither imports old files automatically. The CLI and deployment image retain their defaults.
 
 For other storage, implement `SaveStore`. `read(gameId, key)` returns the text or `undefined` when no save exists. `write(gameId, key, text)` must replace the text atomically and reject on failure. The key is the profile ID. Reject with a `SaveError` to refuse a save for good, for example above a limit. The optional `close()` runs once when the final writes of `rooms.stop()` finish or time out. It must wait for writes that still run. A write must not replace the text after `close()` starts.
 

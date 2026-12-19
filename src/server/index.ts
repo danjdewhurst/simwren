@@ -7,3 +7,6 @@ export { AssetListError, assetFiles, type AssetDeclaration } from "./assets.ts";
 export { createLocalSaveStore, SaveError, type SaveOptions, type SaveStore, upgradeSave } from "./saves.ts";
 export { openWorld, WorldConflict, type WorldRules } from "./world.ts";
 export type { ChatPolicy } from "./chat.ts";
+export { createSqliteSaveStore } from "./sqlite.ts";
+export { createPostgresSaveStore } from "./postgres.ts";
+export type { RoomRecovery } from "./recovery.ts";

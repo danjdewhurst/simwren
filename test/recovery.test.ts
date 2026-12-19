@@ -1,0 +1,132 @@
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import test, { type TestContext } from "node:test";
+import { WebSocket } from "ws";
+import { createRoomHost } from "../src/server/host.ts";
+import { listenHost } from "../src/server/listen.ts";
+import { peer } from "./room-peer.ts";
+import { game, recovery } from "./recovery-host.ts";
+import { bounded, directory } from "./save-fixtures.ts";
+
+async function serve(t: TestContext, path: string) {
+  const host = createRoomHost(game, {}, { recovery: recovery(path), verifyScore: () => false });
+  const listener = await listenHost(host, 0, "127.0.0.1");
+  let stopped: Promise<void> | undefined;
+  const stop = () => (stopped ??= listener.close());
+  t.after(stop);
+  return { rooms: host.rooms, url: "ws://127.0.0.1:" + listener.port + "/play", stop };
+}
+
+async function pair(url: string) {
+  const a = peer<number>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer<number>(url, { type: "join", invite: a.seat.invite });
+  await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
+  a.send(1);
+  await b.until(f => f.state === 1);
+  return { a, b };
+}
+
+test("a killed host restores the published state and rotates both seat keys", bounded, async t => {
+  const path = directory();
+  const child = fork(new URL("./recovery-host.ts", import.meta.url), [path]);
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  const [port] = await once(child, "message", { signal: t.signal });
+  const { a, b } = await pair("ws://127.0.0.1:" + port + "/play");
+  const before = b.frame;
+  const exit = once(child, "exit");
+  child.kill("SIGKILL");
+  await exit;
+  const bytes = readFileSync(path);
+  for (const p of [a, b]) assert(!bytes.includes(p.seat.token));
+  const host = await serve(t, path);
+  assert.throws(() => createRoomHost(game, {}, { recovery: recovery(path) }), /locked/);
+  assert.equal(host.rooms.list()[0]?.phase, "paused");
+  const resume = (token: string) => peer<number>(host.url, { type: "resume", token });
+  const first = resume(a.seat.token);
+  const paused = await first.until(f => f.phase === "paused");
+  assert.equal(paused.roomId, before.roomId);
+  assert.equal(paused.slot, 0);
+  assert.equal(paused.state, 1);
+  assert(paused.tick >= before.tick && paused.epoch > before.epoch);
+  assert.equal(await resume(a.seat.token).closed, 4003);
+  const second = resume(b.seat.token);
+  await first.until(f => f.phase === "playing");
+  first.send(1);
+  await second.until(f => f.state === 2);
+  await host.stop();
+  const next = await serve(t, path);
+  assert.equal(await peer(next.url, { type: "resume", token: b.seat.token }).closed, 4003);
+  const back = peer<number>(next.url, { type: "resume", token: second.seat.token });
+  assert.equal((await back.until(f => f.phase === "paused")).state, 2);
+  back.socket.send(JSON.stringify({ type: "leave" }));
+  assert.equal(await back.closed, 4004);
+  await next.stop();
+  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+test("recovery rejects incompatible records and counts downtime toward expiry", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path);
+  await pair(host.url);
+  await host.stop();
+  assert.throws(
+    () => createRoomHost(game, {}, { recovery: { ...recovery(path), gameId: "different" } }),
+    /another game/,
+  );
+  assert.throws(
+    () =>
+      createRoomHost(game, {}, { recovery: { ...recovery(path), acceptsState: (_): _ is number => false } }),
+    /rejected/,
+  );
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 61000);
+  const next = await serve(t, path);
+  assert.deepEqual(next.rooms.list(), []);
+  await next.stop();
+  clock.mock.restore();
+  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+test("incomplete invitations and verification sessions stay ephemeral", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path);
+  const a = peer(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const check = host.rooms.verify();
+  assert(check.ok);
+  const b = peer(host.url, { type: "join", invite: check.invite });
+  await b.until(f => f.phase === "waiting");
+  const c = peer(host.url, { type: "join", invite: check.invite });
+  await c.until(f => f.phase === "playing");
+  await host.stop();
+  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+test("an interrupted rotation keeps both keys until a client confirms", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path);
+  const { a, b } = await pair(host.url);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  const pending = new WebSocket(host.url);
+  await once(pending, "open");
+  pending.send(JSON.stringify({ type: "resume", token: a.seat.token }));
+  const [response] = await once(pending, "message");
+  const offered = JSON.parse(response.toString()).token;
+  assert.equal(typeof offered, "string");
+  await host.stop();
+  const next = await serve(t, path);
+  const back = peer(next.url, { type: "resume", token: offered });
+  await back.until(f => f.phase === "paused");
+  assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 4003);
+  assert.equal(await peer(next.url, { type: "resume", token: offered }).closed, 4003);
+  assert(next.rooms.close(back.frame.roomId));
+  await next.stop();
+  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});

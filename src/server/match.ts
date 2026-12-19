@@ -14,13 +14,14 @@ export function createMatch<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   startCapture?: (initialState: State, start: { restored: boolean }) => RoomCapture<State, Input>,
   deferCapture = false,
+  checkpoint?: { state: State; tick: number },
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
-  let state = game.initial();
-  let tick = 0;
+  let state = checkpoint ? checkpoint.state : game.initial();
+  let tick = checkpoint?.tick ?? 0;
   let capture: RoomCapture<State, Input> | undefined;
   let started = false;
-  let restored = false;
+  let restored = !!checkpoint;
   function begin() {
     if (started) return;
     started = true;

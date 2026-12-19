@@ -107,6 +107,8 @@ A disconnect starts a monotonic deadline. The host keeps committed state and a s
 
 A game can opt in to [saved progress](docs/rooms.md#save-player-progress). The [save module](src/server/saves.ts) validates a versioned format and stores it through an adapter outside the simulation. A secret profile key selects a save. It stays separate from seat credentials. Each host shares one [profile registry](src/server/profiles.ts) across its rooms. It owns profile claims, restores progress before the first step and queues changed progress after each step. The room host controls admission, reconnect deadlines and match closure. It releases each claim when the seat ends and waits for final writes at shutdown. One seat holds a profile at a time, and writes for one profile never overlap. The local store keeps one folder per game and locks its directory to one host process.
 
+A private SDK host can instead opt into [SQLite room recovery](src/server/recovery.ts). One exclusive database stores full matches before publication. A restart restores the last committed state and tick with paused seats and hashed credentials. The transport enforces the remaining reconnect time. The default host keeps rooms in memory. Player saves can use the local file store, SQLite or a host-supplied PostgreSQL client.
+
 The [room protocol](src/room.ts) separates private admission from game snapshots. The [browser SDK](src/client/rooms.ts) handles one connection. The [lobby](src/client/lobby.ts) owns tab storage, retries and invitations. Only private hosts serve the lobby under the game's existing client import. See [private rooms](docs/rooms.md) for the CLI, wire contract and trust boundary.
 
 ## Self-hosted games
