@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 import { sample } from "../../examples/studio/sample.ts";
 import { withGame } from "../studio-export.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function rules({ browser, open }: StudioFixture) {
   async function author(page: Page) {
@@ -93,9 +93,8 @@ export async function rules({ browser, open }: StudioFixture) {
     await page.locator("#undo").click();
     assert.equal((await exportLevel(page)).level.rules, undefined);
     await page.locator("#redo").click();
-    const saved = page.waitForEvent("download");
-    await page.locator("#saveProject").click();
-    await page.locator("#json").setInputFiles(await (await saved).path());
+    const saved = await downloadFrom(page, "#saveProject");
+    await page.locator("#json").setInputFiles(await saved.path());
     await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
     const level = (await exportLevel(page)).level;
     assert.equal(level.rules?.handlers.length, 6);
@@ -121,9 +120,8 @@ export async function rules({ browser, open }: StudioFixture) {
     await page.locator("#stop").click();
     assert(await log.isHidden());
     await page.uncheck("#calendar");
-    const archive = page.waitForEvent("download");
-    await page.locator("#exportGame").click();
-    await withGame(await (await archive).path(), async url => {
+    const archive = await downloadFrom(page, "#exportGame");
+    await withGame(await archive.path(), async url => {
       assert.equal((await fetch(url + "/rules.js")).status, 404);
       const player = await browser.newPage();
       const counts = new Set<number>();

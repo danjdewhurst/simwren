@@ -1,14 +1,13 @@
 import { inspectLayout, runLayout, seeds } from "../layout-corpus.ts";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function layouts({ open }: StudioFixture) {
   const editor = await open();
   async function savedProject() {
-    const pending = editor.waitForEvent("download");
-    await editor.click("#saveProject");
-    return JSON.parse(await readFile(await (await pending).path(), "utf8"));
+    const pending = await downloadFrom(editor, "#saveProject");
+    return JSON.parse(await readFile(await pending.path(), "utf8"));
   }
   const original = await savedProject();
   await editor.click("#layouts");

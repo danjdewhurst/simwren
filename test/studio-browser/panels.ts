@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { withGame } from "../studio-export.ts";
-import type { StudioFixture } from "./fixture.ts";
+import { downloadFrom, type StudioFixture } from "./fixture.ts";
 
 export async function panels({ browser, open, errors }: StudioFixture) {
   const editor = await open();
@@ -73,9 +73,8 @@ export async function panels({ browser, open, errors }: StudioFixture) {
   await editor.keyboard.press("Enter");
   await ui.getByText("Trail map").waitFor();
   await editor.click("#stop");
-  const download = editor.waitForEvent("download");
-  await editor.click("#exportGame");
-  await withGame(await (await download).path(), async url => {
+  const download = await downloadFrom(editor, "#exportGame");
+  await withGame(await download.path(), async url => {
     const phone = await browser.newPage({ viewport: { width: 320, height: 568 }, hasTouch: true });
     phone.on("pageerror", e => errors.push(e.message));
     await phone.goto(url);

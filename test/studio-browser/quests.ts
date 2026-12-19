@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { crossroads, sample } from "../../examples/studio/sample.ts";
 import { puzzle } from "../../examples/studio/two-switch.ts";
 import { withGame } from "../studio-export.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function quests({ browser, open, serve }: StudioFixture) {
   {
@@ -51,9 +51,7 @@ export async function quests({ browser, open, serve }: StudioFixture) {
       quest: crossroads,
     });
     const source = await open(host.port);
-    const download = source.waitForEvent("download");
-    await source.click("#exportGame");
-    const file = await download;
+    const file = await downloadFrom(source, "#exportGame");
     async function replacement(url: string, studio: boolean) {
       const player = await browser.newPage();
       try {

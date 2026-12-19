@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { sample } from "../../examples/studio/sample.ts";
 import { compileLevel } from "../../src/level3d.ts";
 import { gltfFixture } from "../gltf-fixture.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function journey({ open, port, serve, closeHost }: StudioFixture) {
   const page = await open();
@@ -45,9 +45,7 @@ export async function journey({ open, port, serve, closeHost }: StudioFixture) {
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1100, height: 800 });
   await page.locator("#redo").click();
-  const projectDownload = page.waitForEvent("download");
-  await page.locator("#saveProject").click();
-  const savedProject = await projectDownload;
+  const savedProject = await downloadFrom(page, "#saveProject");
   assert.equal(savedProject.suggestedFilename(), "project.json");
   const fileBytes = await readFile(await savedProject.path());
   const saved = JSON.parse(fileBytes.toString());
@@ -74,9 +72,8 @@ export async function journey({ open, port, serve, closeHost }: StudioFixture) {
   await page.locator("#reset").click();
   await page.locator("#notice").filter({ hasText: "Hosted project restored" }).waitFor();
   const model = page.locator('[data-tool="asset:tent"]');
-  const choose = page.waitForEvent("filechooser");
-  await page.locator("#obj").click();
-  await (await choose).setFiles({
+  const [choose] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#obj").click()]);
+  await choose.setFiles({
     name: "tent.obj",
     mimeType: "text/plain",
     buffer: Buffer.from("v 0 0 0\nv 1 0 0\nv 0 1 1\nf 1 2 3"),
@@ -284,9 +281,8 @@ export async function journey({ open, port, serve, closeHost }: StudioFixture) {
     .setInputFiles({ name: "bad.json", mimeType: "application/json", buffer: invalid });
   await page.locator('#notice[data-error="true"]').waitFor();
   assert.equal(await model.count(), 0);
-  const reopen = page.waitForEvent("filechooser");
-  await page.locator("#open").click();
-  await (await reopen).setFiles({ name: "level.json", mimeType: "application/json", buffer: bytes });
+  const [reopen] = await Promise.all([page.waitForEvent("filechooser"), page.locator("#open").click()]);
+  await reopen.setFiles({ name: "level.json", mimeType: "application/json", buffer: bytes });
   await model.waitFor();
   assert.deepEqual((await exportLevel(page)).level, level);
 

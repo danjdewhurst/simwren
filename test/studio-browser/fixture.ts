@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { listenHost } from "../../src/server/listen.ts";
 import { readFile } from "node:fs/promises";
 import type { Browser, Page } from "playwright-core";
 import { createStudioHost } from "../../examples/studio/serve.ts";
 import { parseLevel } from "../../src/level3d.ts";
 
+export async function downloadFrom(page: Page, selector: string) {
+  const [file] = await Promise.all([page.waitForEvent("download"), page.locator(selector).click()]);
+  return file;
+}
+
 export async function exportLevel(page: Page) {
-  const download = page.waitForEvent("download");
-  await page.locator("#export").click();
-  const file = await download;
+  const file = await downloadFrom(page, "#export");
   assert.equal(file.suggestedFilename(), "level.json");
   const bytes = await readFile(await file.path());
   return { bytes, level: parseLevel(JSON.parse(bytes.toString())) };
@@ -26,26 +29,8 @@ export async function trackParticles(page: Page) {
   });
 }
 
-async function serve(input?: unknown, port = 0) {
-  const { server, sockets } = createStudioHost(input);
-  async function close() {
-    for (const client of sockets.clients) client.terminate();
-    sockets.close();
-    const done = once(server, "close");
-    server.close();
-    server.closeAllConnections();
-    await done;
-  }
-  try {
-    server.listen(port, "127.0.0.1");
-    await once(server, "listening");
-    const address = server.address();
-    assert(address && typeof address === "object");
-    return { port: address.port, close };
-  } catch (error) {
-    await close();
-    throw error;
-  }
+export function serveStudio(input?: unknown, port = 0) {
+  return listenHost(createStudioHost(input), port, "127.0.0.1");
 }
 
 export interface StudioFixture {
@@ -53,15 +38,15 @@ export interface StudioFixture {
   errors: string[];
   port: number;
   open(port?: number): Promise<Page>;
-  serve: typeof serve;
+  serve: typeof serveStudio;
   closeHost(): Promise<void>;
 }
 
 /** Suites run serially. Each owns every context and Studio host it creates. */
 export async function runSuite(browser: Browser, check: (fixture: StudioFixture) => Promise<void>) {
-  const hosts = new Set<Awaited<ReturnType<typeof serve>>>();
+  const hosts = new Set<Awaited<ReturnType<typeof serveStudio>>>();
   async function start(input?: unknown, port?: number) {
-    const host = await serve(input, port);
+    const host = await serveStudio(input, port);
     hosts.add(host);
     return host;
   }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { sample } from "../../examples/studio/sample.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function drafts({ browser, port, errors }: StudioFixture) {
   const context = await browser.newContext();
@@ -93,24 +93,20 @@ export async function drafts({ browser, port, errors }: StudioFixture) {
     await rename(editor, fault);
     await status("Autosave failed");
     assert.equal(await snapshot(), original);
-    const download = editor.waitForEvent("download");
-    await editor.locator("#saveProject").click();
-    assert.equal(JSON.parse(await readFile(await (await download).path(), "utf8")).levels[1].name, fault);
+    const download = await downloadFrom(editor, "#saveProject");
+    assert.equal(JSON.parse(await readFile(await download.path(), "utf8")).levels[1].name, fault);
     await editor.reload();
     await status("Autosave paused");
     await editor.locator("#recover").click();
     assert.equal(await editor.locator("#name").inputValue(), "First draft");
   }
   await rename(editor, "Manual export");
-  const download = editor.waitForEvent("download");
-  await editor.locator("#saveProject").click();
-  const buffer = await readFile(await (await download).path());
+  const download = await downloadFrom(editor, "#saveProject");
+  const buffer = await readFile(await download.path());
   await status("Download copy saved");
   await editor.locator("#json").setInputFiles({ name: "project.json", mimeType: "application/json", buffer });
   await status("Autosave ready");
-  const copy = editor.waitForEvent("download");
-  await editor.locator("#saveProject").click();
-  await copy;
+  await downloadFrom(editor, "#saveProject");
   await status("Download copy saved");
   await editor.locator("#levels button").last().click();
   await status("Download copy saved");
