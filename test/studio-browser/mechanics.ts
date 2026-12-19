@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { sample } from "../../examples/studio/sample.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function mechanics({ open }: StudioFixture) {
   {
@@ -159,9 +159,8 @@ export async function mechanics({ open }: StudioFixture) {
   assert(await prefabs.isEnabled("#redo"));
   await prefabs.click("#redo");
   await checkBoth(3, 0.5);
-  const download = prefabs.waitForEvent("download");
-  await prefabs.click("#saveProject");
-  const buffer = await readFile(await (await download).path());
+  const download = await downloadFrom(prefabs, "#saveProject");
+  const buffer = await readFile(await download.path());
   await prefabs.click("#deleteLevel");
   await prefabs
     .locator("#json")

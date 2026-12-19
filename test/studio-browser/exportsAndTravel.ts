@@ -6,7 +6,7 @@ import { puzzle } from "../../examples/studio/two-switch.ts";
 import { parseLevel } from "../../src/level3d.ts";
 import { gltfFixture } from "../gltf-fixture.ts";
 import { withGame } from "../studio-export.ts";
-import { type StudioFixture, trackParticles } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, trackParticles } from "./fixture.ts";
 
 export async function exportsAndTravel({ browser, open, serve, errors }: StudioFixture) {
   const loss = structuredClone(puzzle);
@@ -36,9 +36,7 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
   assert.match(await lossPage.locator("#roleHelp").innerText(), /Custom rules/);
   await lossPage.locator("#new").click();
   assert.equal(await lossPage.locator("#levels button").count(), 2);
-  const gameDownload = lossPage.waitForEvent("download");
-  await lossPage.locator("#exportGame").click();
-  const game = await gameDownload;
+  const game = await downloadFrom(lossPage, "#exportGame");
   assert.equal(game.suggestedFilename(), "game.tar");
   await withGame(await game.path(), async url => {
     const exported = parseLevel(await (await fetch(url + "/level.json")).json());
@@ -169,9 +167,8 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
   await editor.fill("#name", "Landing copy");
   await editor.locator("#name").blur();
   // Only the destination uses the model. A shared model would stay in the viewport cache.
-  const localProject = editor.waitForEvent("download");
-  await editor.click("#saveProject");
-  const course = JSON.parse(await readFile(await (await localProject).path(), "utf8"));
+  const localProject = await downloadFrom(editor, "#saveProject");
+  const course = JSON.parse(await readFile(await localProject.path(), "utf8"));
   course.levels.find((l: { id: string }) => l.id === course.start).objects = [];
   await editor.locator("#json").setInputFiles({
     name: "gates.json",
@@ -179,9 +176,8 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
     buffer: Buffer.from(JSON.stringify(course)),
   });
   await editor.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
-  const archive = editor.waitForEvent("download");
-  await editor.click("#exportGame");
-  await withGame(await (await archive).path(), async url => {
+  const archive = await downloadFrom(editor, "#exportGame");
+  await withGame(await archive.path(), async url => {
     const player = await browser.newPage();
     player.on("pageerror", error => errors.push(error.message));
     await player.addInitScript(() => {
