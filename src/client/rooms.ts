@@ -197,10 +197,21 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       let frame: unknown = JSON.parse(event.data);
       if (!isObject(frame)) throw new Error();
       if (!seat) {
-        if (!isSeat(frame)) throw new Error();
-        seat = frame;
-        events.seat({ ...frame });
-        if (socket.readyState === WebSocket.OPEN) send({ type: "ready" });
+        const { journalV1, ...offer } = frame;
+        if (!isSeat(offer)) throw new Error();
+        seat = offer;
+        events.seat({ ...offer });
+        if (journalV1 !== undefined) {
+          if (
+            request.type !== "resume" ||
+            !isObject(journalV1) ||
+            !events.partial ||
+            events.partial({ ...journalV1, type: "journal", version: 1 }) !== null
+          )
+            throw new Error();
+          if (socket.readyState === WebSocket.OPEN)
+            socket.send(JSON.stringify({ type: "ready", receivedV1: journalV1.tick }));
+        } else if (socket.readyState === WebSocket.OPEN) send({ type: "ready" });
         return;
       }
       if (tick >= 0 && frame.type === "pong" && Object.keys(frame).length === 1) return live();
@@ -260,36 +271,96 @@ export function partialDecoder(onEvents: (tick: number, events: readonly unknown
   let tick = -1;
   let epoch = -1;
   let handled = -1;
+  let entityBytes = 0;
+  const encoder = new TextEncoder();
+  const size = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
   return (message: Record<string, unknown>) => {
     const { version, base, fields, changed, removed, order, retained, ...header } = message;
     if (
       version !== 1 ||
+      !Array.isArray(retained) ||
+      retained.length > 64 ||
+      typeof header.tick !== "number" ||
+      !Number.isSafeInteger(header.tick) ||
+      header.tick < 0
+    )
+      throw new Error("Invalid partial header.");
+    let last = -1;
+
+    for (const entry of retained) {
+      if (
+        !Number.isSafeInteger(entry?.tick) ||
+        entry.tick <= last ||
+        entry.tick > header.tick ||
+        !Array.isArray(entry.events) ||
+        size(entry.events) > 1024
+      )
+        throw new Error("Invalid retained events.");
+      last = entry.tick;
+    }
+    function dispatch(batches: readonly { tick: number; events: unknown[] }[]) {
+      for (const entry of batches)
+        if (entry.tick > handled) {
+          onEvents(entry.tick, entry.events);
+          handled = entry.tick;
+        }
+    }
+    if (message.type === "journal") {
+      if (last !== header.tick) throw new Error("Incomplete journal.");
+      dispatch(retained);
+      return null;
+    }
+    if (
       message.type !== "partial" ||
       !isObject(fields) ||
       !Array.isArray(changed) ||
       !Array.isArray(removed) ||
       !Array.isArray(order) ||
-      !Array.isArray(retained) ||
-      typeof header.tick !== "number" ||
-      typeof header.epoch !== "number"
+      changed.length > 4096 ||
+      removed.length > 4096 ||
+      order.length > 4096 ||
+      typeof header.epoch !== "number" ||
+      !Number.isSafeInteger(header.epoch) ||
+      header.epoch < 0 ||
+      (base !== null &&
+        (typeof base !== "number" || !Number.isSafeInteger(base) || base < 0 || base >= header.tick))
     )
       throw new Error("Invalid partial snapshot.");
     if (base !== null && (tick !== base || epoch !== header.epoch)) return;
     const next = base === null ? new Map() : new Map(entities);
-    for (const id of removed) next.delete(id);
-    for (const entity of changed) next.set(entity.id, entity);
-    if (next.size !== order.length || new Set(order).size !== order.length || order.some(id => !next.has(id)))
-      throw new Error("Invalid entity order.");
-    for (const entry of retained) {
-      if (!Number.isSafeInteger(entry.tick) || entry.tick > header.tick || !Array.isArray(entry.events))
-        throw new Error("Invalid retained events.");
-      if (entry.tick > handled) {
-        onEvents(entry.tick, entry.events);
-        handled = entry.tick;
-      }
+    let bytes = base === null ? 0 : entityBytes;
+    const seen = new Set();
+    for (const id of removed) {
+      if (next.has(id)) bytes -= size(next.get(id));
+      if (!next.delete(id)) throw new Error("Invalid removal.");
+      seen.add(id);
     }
+    for (const entity of changed) {
+      if (
+        !isObject(entity) ||
+        !(
+          typeof entity.id === "string" ||
+          (typeof entity.id === "number" && Number.isSafeInteger(entity.id))
+        ) ||
+        seen.has(entity.id)
+      )
+        throw new Error("Invalid entity ID.");
+      seen.add(entity.id);
+      if (next.has(entity.id)) bytes -= size(next.get(entity.id));
+      bytes += size(entity);
+      next.set(entity.id, entity);
+    }
+    if (
+      bytes > 1048576 ||
+      next.size !== order.length ||
+      new Set(order).size !== order.length ||
+      order.some(id => !next.has(id))
+    )
+      throw new Error("Invalid entity order.");
+    dispatch(retained);
     tick = header.tick;
     epoch = header.epoch;
+    entityBytes = bytes;
     entities = next;
     return { ...header, type: "snapshot", state: { ...fields, entities: order.map(id => next.get(id)) } };
   };

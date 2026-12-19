@@ -1,3 +1,4 @@
+import { peer } from "./room-peer.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
@@ -488,5 +489,53 @@ test("the paired SDK client resyncs a missing baseline and handles skipped event
   assert.deepEqual(
     seen.slice(0, recovered),
     Array.from({ length: recovered }, (_, i) => i + 1),
+  );
+});
+
+test("a paired client drains the full journal before the first resumed step", { timeout: 8000 }, async t => {
+  const { server, sockets, rooms } = createRoomHost(
+    {
+      slots: 1,
+      tickMs: 5,
+      cadence: { every: 64, maxCatchUp: 4 },
+      initial: () => 0,
+      accepts: (_): _ is never => false,
+      step: n => n + 1,
+      view: n => ({ entities: [], critical: [n] }),
+    },
+    {},
+    { partial: true },
+  );
+  t.after(() => {
+    rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  locationAt(t, address.port);
+  const old = peer("ws://127.0.0.1:" + address.port + "/play", { type: "create" });
+  await old.until(f => f.tick === 32);
+  await old.closed;
+  const seen: unknown[] = [];
+  await new Promise<void>((resolve, reject) => {
+    connectRoom(
+      { type: "resume", token: old.seat.token },
+      {
+        seat() {},
+        partial: partialDecoder((_, events) => seen.push(...events)),
+        draw(frame) {
+          if (frame.tick > 64) resolve();
+        },
+        closed: r => reject(new Error(r)),
+      },
+    );
+  });
+  assert.deepEqual(
+    seen.slice(0, 96),
+    Array.from({ length: 96 }, (_, i) => i + 1),
   );
 });
