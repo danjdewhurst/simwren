@@ -6,6 +6,7 @@ These records describe specific builds. Use the [test strategy](../testing.md#cu
 
 | Scope and report | Revision and environment | Result and limits |
 | --- | --- | --- |
+| [Post-maintenance archive](../trials/compatibility.md) | Local SDK `9e4d58a`, Linux, Node 26.15.1 | Both starters and all three games passed. Physical device and proxy checks remain separate. |
 | [Beacon Link pilot](../pilot/README.md) | Private SDK `fee2688`, Node 26.15.0, Linux Chrome 156 | Two players completed three beacons and reset after disconnect. One agent, no human control group. The checked-in game includes review fixes. |
 | [Emberstead upgrade](../trials/emberstead.md) | Game `a77eb12`, SDK 0.1.0 to 0.2.0-rc.1, Node 26.15.1, two Chromium profiles | The candidate restored a shared checkpoint and replayed 18 turns. The report separates the disposable upgrade from later test corrections. |
 | [Switchback Race](../trials/race.md) | Game `b445470`, SDK 0.2.0-rc.1, Linux, Node 26.15.1 | Both live replays agreed. Each seat won 100 of 200 mirrored races. This comparison covers the tested bots and rules only. |

@@ -4,6 +4,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
+The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/compatibility.md) at `9e4d58a` passed both Last Light layouts, Emberstead seat recovery and replay, Switchback Race balance and Rye & Hearth save restoration. The registry candidate remains unchanged.
+
 ### Changed
 
 - The [example index](docs/examples.md) now lists player counts and separates solo games, multiplayer games, tutorials, demos and benchmarks ([#238](https://github.com/danjdewhurst/simwren/issues/238)).

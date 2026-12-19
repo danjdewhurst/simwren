@@ -14,12 +14,9 @@ See the [installation guide](docs/reference.md#use-the-sdk) for exact versions a
 
 ## Current priorities
 
-The [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) tracks work before the next feature cycle. The first fixes cover replay, room failures, installation instructions and test reliability.
+The [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) covered the author guides, CI smoke test, save tests and module boundaries. Keep the [package inventory](test/package-inventory.ts) and [two-consumer rule](CONTRIBUTING.md#shared-sdk-proposals) in place as the SDK evolves.
 
-1. Separate author and contributor guides, split the SDK reference by task and index examples and historical evidence.
-2. Add a fast local check and a browser smoke test in CI. Separate save tests by responsibility.
-3. Refactor the room server, browser UI, development host and Studio in separate steps. Preserve public imports, wire messages, saves and traces.
-4. Check the package against the SDK inventory and [repeat the standalone trials](https://github.com/danjdewhurst/simwren/issues/249). Require a second use case before adding a shared abstraction.
+The [post-maintenance archive check](docs/trials/compatibility.md) passed both starter layouts and all three standalone games. The local archive has the same version as the npm candidate. The results below describe the original registry trials.
 
 ## Standalone candidate trials
 
