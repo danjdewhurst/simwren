@@ -110,7 +110,15 @@ test("studio serves the validated project and hosts its second level when select
   const host = await startStudio(t, { ...project, ignored: "omit me" });
   assert.deepEqual(await (await fetch(`http://${host}/project.json`)).json(), project);
   assert.deepEqual(await (await fetch(`http://${host}/level.json`)).json(), { version, assets, ...start });
-  for (const path of ["/src/project3d.js", "/src/rules3d.js", "/workspace.js"]) {
+  for (const path of [
+    "/src/project3d.js",
+    "/src/rules3d.js",
+    "/workspace.js",
+    "/editor-ui.js",
+    "/editor-session.js",
+    "/object-inspector.js",
+    "/play-session.js",
+  ]) {
     const response = await fetch(`http://${host}${path}`);
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type") ?? "", /javascript/);
