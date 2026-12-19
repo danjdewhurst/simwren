@@ -26,7 +26,7 @@ A new PR run cancels earlier first attempts for the same PR. Retries use the run
 
 ### CI runners
 
-For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
+For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04-arm`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
