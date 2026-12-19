@@ -213,7 +213,7 @@ Use `simwren host CONTAINER --json` with the full container ID to see room count
 
 ### Optional 3D modules
 
-These entry points are unreleased. [Install a local archive](#use-the-sdk) to try them. The controller has no graphics dependencies. For the Three.js display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
+[Install the candidate or a local archive](#use-the-sdk) to use these entry points. The controller has no graphics dependencies. For the Three.js display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
 
 #### Character movement
 
@@ -838,7 +838,7 @@ Use Node.js 24 or 26 and npm. Run these commands in the directory that will cont
 )
 ```
 
-`npx` can reuse a local installation. In a fresh directory the unqualified command uses the npm default tag. Use `npx simwren@0.1.0 create` for an exact version. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+`npx simwren` can reuse a local or global executable. Use `npx simwren@0.1.0 create last-light --json` for the exact stable CLI. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. To keep the exact registry candidate in the generated game, run `npm install --save-exact simwren@0.2.0-rc.1` inside it instead of `npm install`. For local archives, preserve the generated file dependency. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
 
 A global npm install also writes `^VERSION`, because npm keeps no record of the source of a global package. A global install of a local archive thus needs that version in the registry. Any other SDK copy, such as a checkout, a local directory or a local archive installed in a project, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 

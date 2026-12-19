@@ -16,7 +16,7 @@ Give the MCP client the executable and the real path of a trusted Studio export.
 ./node_modules/.bin/simwren-studio-mcp /path/to/project.json
 ```
 
-From a checkout, run `npm run build`, then use `node dist/examples/studio/mcp.js /path/to/project.json`. Only append `--write` if the client may change that file. This grants commit authority without a separate human prompt. Use a private directory with no other writers. Trust all parent directories. Supply a real path without symbolic links or `..` components. A client can read project content, so check its data policy first.
+From a fresh checkout, run `npm ci` and `npm run build`, then use `node dist/examples/studio/mcp.js /path/to/project.json`. Only append `--write` if the client may change that file. This grants commit authority without a separate human prompt. Use a private directory with no other writers. Trust all parent directories. Supply a real path without symbolic links or `..` components. A client can read project content, so check its data policy first.
 
 ## Session
 

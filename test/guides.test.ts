@@ -99,6 +99,7 @@ test("guide commands reject unsafe copies, extra npm options and stale scripts o
 });
 
 test("the offline archive cannot mask a stale SDK or MCP installation command", () => {
+  assert.doesNotMatch(readFileSync("docs/reference.md", "utf8"), /simwren-\d+\.\d+\.\d+[^\s`]*\.tgz/);
   const installs = inventory().filter(block => block.kind === "install");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   checkInstallGuides(installs, version);
