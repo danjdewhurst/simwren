@@ -34,7 +34,12 @@ export interface SeatProfile<Progress> {
  */
 interface Writer<Progress> {
   id: string;
-  owner?: { profile: SeatProfile<Progress>; roomId: string; live(): boolean; end(): void };
+  owner?: {
+    profile: SeatProfile<Progress>;
+    roomId: string;
+    live(): boolean;
+    end(transfer: () => void): void;
+  };
   loading?: { expired: boolean };
   persisted?: string;
   wanted?: string;
@@ -330,10 +335,12 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
           // Keep the old seat and its retry queue until the destination is ready.
           if (stale(seat, profile)) return admission.reject("unavailable");
           if (!admission.prepare()) return;
-          profile.owner?.end();
-          profile.loading = undefined;
-          // The closed event can synchronously stop the host.
-          if (admission.waiting()) admission.accept(seat);
+          const transfer = () => {
+            profile.loading = undefined;
+            admission.accept(seat);
+          };
+          if (profile.owner) profile.owner.end(transfer);
+          else transfer();
         } finally {
           if (profile.loading === lease) profile.loading = undefined;
           drop(profile);

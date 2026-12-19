@@ -122,6 +122,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     invite: string;
     /** A verification room never reads or changes saves. */
     verification: boolean;
+    expired(): boolean;
     vacant(): boolean;
     info(): RoomInfo;
     progress(): {
@@ -198,7 +199,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       return { roomId, phase, connected, tick: match.tick };
     }
     const waitingForGuests = (): boolean => invites.get(invite) === room;
-    function close(code = 4004, reason = "Match ended") {
+    function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
       closed = true;
       closeCode = code;
@@ -206,7 +207,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       clearTimeout(expiry);
       rooms.delete(roomId);
       if (waitingForGuests()) invites.delete(invite);
-      report({ ...info(), type: "closed", code });
+      const event = { ...info(), type: "closed", code } as const;
+      if (!transfer) report(event);
       for (const player of players) {
         tokens.delete(player.token);
         if (player.replacement) tokens.delete(player.replacement);
@@ -216,6 +218,12 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         player.confirming = undefined;
         progress?.release(player.profile);
         player.profile = undefined;
+      }
+      // The closed handler or capture hook can consume capacity or pause creation.
+      // Reserve the replacement after release and before either callback.
+      if (transfer) {
+        transfer();
+        report(event);
       }
       match.finish();
     }
@@ -315,7 +323,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           profile: claim,
           roomId,
           live: () => player.profile === claim && (open(player) || !!player.confirming),
-          end: () => close(4004, "Match ended"),
+          end: transfer => close(4004, "Match ended", transfer),
         });
         if (failure) return rejectProfile(socket, failure);
         player.profile = claim;
@@ -428,9 +436,9 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       roomId,
       invite,
       verification: !!checks,
+      expired,
       vacant: (): boolean =>
         !closed &&
-        remaining() > 0 &&
         waitingForGuests() &&
         (!!checks || !!players[0]?.token) &&
         players.some(p => !p.token && !p.confirming),
@@ -548,7 +556,9 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       }
       return;
     }
-    if (!invites.get(request.invite)?.vacant()) return [4001, "Room unavailable"];
+    const target = invites.get(request.invite);
+    if (!target?.vacant()) return [4001, "Room unavailable"];
+    if (target.expired()) return [4003, "Room expired"];
   }
 
   function admit(

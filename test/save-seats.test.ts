@@ -443,3 +443,56 @@ test("a failed game initializer keeps the original profile seat resumable", boun
   await resumed.until(frame => frame.phase === "playing");
   assert.equal(resumed.seat.roomId, roomId);
 });
+
+test("a closed callback cannot take the replacement room's capacity", bounded, async t => {
+  let verification: string | undefined;
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      maxRooms: 1,
+      saves: tallySaves(createLocalSaveStore(directory())),
+      verifyScore: () => false,
+      onEvent(event) {
+        if (event.type !== "closed" || verification) return;
+        const result = host.rooms.verify();
+        verification = result.ok ? "opened" : result.code;
+        host.rooms.setDraining(true);
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const replacement = peer<Tally>(url, { type: "create", profile });
+  assert.equal(await b.closed, 4004);
+  assert.equal(verification, "full");
+  await replacement.until(frame => frame.phase === "waiting");
+  assert.equal(host.rooms.list().length, 1);
+});
+
+test("a known invite past its deadline expires before a profile read", bounded, async t => {
+  const read = t.mock.fn(async () => undefined);
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      inviteMs: 30000,
+      saves: tallySaves({ read, async write() {} }),
+    },
+  );
+  const url = await serve(t, host);
+  const creator = peer<Tally>(url, { type: "create" });
+  await creator.until(frame => frame.phase === "waiting");
+  const invite = creator.seat.invite;
+  assert(invite);
+  const late = performance.now() + 31000;
+  t.mock.method(performance, "now", () => late);
+  const guest = peer(url, { type: "join", invite, profile: createProfileKey() });
+  assert.equal(await guest.closed, 4003);
+  assert.equal(await creator.closed, 4003);
+  assert.equal(read.mock.callCount(), 0);
+});
