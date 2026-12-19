@@ -365,3 +365,67 @@ export function stepBodies<B extends Body>(
     .map(([key, axis]) => ({ first: Math.floor(key / n), second: key % n, axis: axisNames[axis] }));
   return { bodies: results, touching, contacts, overlaps: overlapList };
 }
+
+type Point = { x: number; y: number };
+function valid(p: Point) {
+  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) throw new RangeError("Expected finite coordinates");
+}
+
+// Index only the current player's projected points. IDs are local to this view.
+export function spatial(cellSize: number) {
+  if (!Number.isFinite(cellSize) || cellSize <= 0)
+    throw new RangeError("Expected a positive finite cell size");
+  const points = new Map<number, Point>();
+  const buckets = new Map<string, Set<number>>();
+  function cell(value: number) {
+    const index = Math.floor(value / cellSize);
+    if (!Number.isSafeInteger(index)) throw new RangeError("Cell index outside safe integer range");
+    return index;
+  }
+  const key = (p: Point) => `${cell(p.x)},${cell(p.y)}`;
+  function remove(id: number) {
+    const old = points.get(id);
+    if (!old) return;
+    const k = key(old);
+    const bucket = buckets.get(k);
+    bucket?.delete(id);
+    if (!bucket?.size) buckets.delete(k);
+    points.delete(id);
+  }
+  function put(id: number, p: Point) {
+    if (!Number.isSafeInteger(id)) throw new RangeError("Expected a safe integer ID");
+    valid(p);
+    const k = key(p);
+    remove(id);
+    const bucket = buckets.get(k) ?? new Set<number>();
+    bucket.add(id);
+    buckets.set(k, bucket);
+    points.set(id, { x: p.x, y: p.y });
+  }
+  function query(min: Point, max: Point, match: (p: Point) => boolean = () => true) {
+    valid(min);
+    valid(max);
+    if (min.x > max.x || min.y > max.y) throw new RangeError("Inverted bounds");
+    const left = cell(min.x),
+      right = cell(max.x),
+      top = cell(min.y),
+      bottom = cell(max.y);
+    const ids: number[] = [];
+    function collect(id: number) {
+      const p = points.get(id);
+      if (p && p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && match(p)) ids.push(id);
+    }
+    if ((right - left + 1) * (bottom - top + 1) > points.size) {
+      for (const id of points.keys()) collect(id);
+    } else {
+      for (let x = left; x <= right; x++)
+        for (let y = top; y <= bottom; y++) buckets.get(`${x},${y}`)?.forEach(collect);
+    }
+    return ids.sort((a, b) => a - b);
+  }
+  function radius({ x, y }: Point, r: number) {
+    if (!Number.isFinite(r) || r < 0) throw new RangeError("Expected a finite non-negative radius");
+    return query({ x: x - r, y: y - r }, { x: x + r, y: y + r }, p => Math.hypot(x - p.x, y - p.y) <= r);
+  }
+  return { put, remove, bounds: (min: Point, max: Point) => query(min, max), radius };
+}

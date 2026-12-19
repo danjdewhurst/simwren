@@ -37,7 +37,7 @@ import {
   inspectTick,
   reviewReplayFix,
 } from "simwren/testing";
-import { physicsUnit, snap, stepBodies } from "simwren/physics";
+import { spatial, physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
 import { enablePlugin, type Plugin } from "simwren/plugins";
@@ -365,6 +365,10 @@ const plugin = enablePlugin(request, [double]);
 assert.equal(plugin.run(3), 6);
 plugin.unload();
 
+
+const nearby = spatial(2);
+nearby.put(4, { x: 1, y: 0 });
+assert.deepEqual(nearby.radius({ x: 0, y: 0 }, 1), [4]);
 // @ts-expect-error A number-only handler cannot serve a host that also supplies strings.
 const _wider: Plugin<number | string, number> = double;
 // @ts-expect-error An active handle must retain the same input constraint.
