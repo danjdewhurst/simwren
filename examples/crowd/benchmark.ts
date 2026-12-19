@@ -72,6 +72,16 @@ function percentiles(samples: number[]) {
   return { p50: at(0.5), p95: at(0.95), p99: at(0.99) };
 }
 
+export function collectionTimes(
+  events: readonly Pick<PerformanceEntry, "startTime" | "duration">[],
+  begin: number,
+  finish: number,
+) {
+  return events
+    .map(e => Math.min(finish, e.startTime + e.duration) - Math.max(begin, e.startTime))
+    .filter(n => n > 0);
+}
+
 export async function measure(slots: number, count: number, ticks: number, capture: boolean) {
   const game = scenario(slots, count);
   const recorder = capture ? createTraceRecorder<State, number>("crowd", "1", game.initial()) : undefined;
@@ -111,9 +121,7 @@ export async function measure(slots: number, count: number, ticks: number, captu
   await setImmediate();
   for (const e of observer.takeRecords()) events.push(e);
   observer.disconnect();
-  const gc = events
-    .map(e => Math.min(finish, e.startTime + e.duration) - Math.max(begin, e.startTime))
-    .filter(n => n > 0);
+  const gc = collectionTimes(events, begin, finish);
   if (recorder) {
     const trace = recorder.snapshot();
     assert.equal(trace.steps.length, ticks);
