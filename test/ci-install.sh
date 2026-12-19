@@ -10,4 +10,5 @@ node -e '
   process.stdout.write(JSON.stringify(manifest));
 ' > "$stage/package.json"
 (cd "$stage" && npm ci --prefer-offline --no-audit --no-fund)
+test ! -d "$stage/node_modules/@biomejs/biome"
 mv -T "$stage/node_modules" node_modules

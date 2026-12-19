@@ -80,7 +80,7 @@ The [verification tests](../test/verify.test.ts) exercise real room connections,
 
 CI builds the SDK and installs Chrome in parallel before the [Last Light smoke test](../test/browser-smoke.ts) on Node 24. To repeat it after `npm ci`, leave `CHROME_PATH` and `CHROME` unset and run `./node_modules/.bin/playwright-core install --only-shell chromium`, then `npm run test:smoke`. The lockfile pins Playwright and its Chrome Headless Shell revision. For other local browsers see [executable selection](#optional-browser-checks).
 
-Two isolated pages join the generated minimal starter. Player 1 clicks **Take 2**. The test checks the outgoing command, compares the two WebSocket states at game step 1 and verifies that both pages show nine lights and pass control to Player 2. CI allows five minutes for setup and execution, with a two-minute limit on the build and test step. A local Node 24 run took 3.6 seconds including the build, excluding setup.
+Two isolated pages join the generated minimal starter. Player 1 clicks **Take 2**. The test checks the outgoing command, compares the two WebSocket states at game step 1 and verifies that both pages show nine lights and pass control to Player 2. CI allows five minutes for setup and execution, with a two-minute limit on the smoke test alone. A local Node 24 run took 3.6 seconds including the build, excluding setup.
 
 If the check fails, use the last phase and failed selector or assertion in the job log. For a launch failure, repeat the browser install and check system libraries. For a move failure, check the starter button handler and the server rules. The job uploads no screenshots, traces or artifacts.
 

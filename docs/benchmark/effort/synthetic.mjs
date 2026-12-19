@@ -8,5 +8,6 @@ export function syntheticMs(ms) {
 }
 
 export function syntheticProbe(kind, port) {
-  return probe(kind, port, ms => delay(syntheticMs(ms)));
+  // Retain the full stale-command observation window for delayed Chord frames.
+  return probe(kind, port, ms => delay(kind === "chord" && ms === 650 ? ms : syntheticMs(ms)));
 }

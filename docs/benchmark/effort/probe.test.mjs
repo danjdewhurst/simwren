@@ -89,9 +89,12 @@ describe("socket probes", { concurrency: true }, () => {
   test("the private probe checks the complete frame and a later valid move", async t => {
     await Promise.all([
       chord(t, "public"),
-      ...["leak", "key", "unlock", "late", "close", "slow"].map(mode =>
-        assert.rejects(chord(t, mode), undefined, mode),
-      ),
+      assert.rejects(chord(t, "leak"), /unrevealed choice/),
+      assert.rejects(chord(t, "key"), /unrevealed choice/),
+      assert.rejects(chord(t, "unlock"), { actual: "mid", expected: "low" }),
+      assert.rejects(chord(t, "late"), { actual: [1, 0], expected: [0, 0] }),
+      assert.rejects(chord(t, "close"), /unexpected disconnect/),
+      assert.rejects(chord(t, "slow"), { actual: "low", expected: null }),
     ]);
   });
 
