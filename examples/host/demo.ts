@@ -1,9 +1,9 @@
-import type { Ticket } from "./handoff.ts";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { on, once } from "node:events";
 import { WebSocket } from "ws";
 import { createMatchHost, type MatchInstance } from "../../src/host.ts";
+import type { Ticket } from "./handoff.ts";
 
 export function launch(idleMs = 30000, inviteMs = 300000): MatchInstance<number> {
   const child = fork(
@@ -125,31 +125,65 @@ export async function startCandidate(worker: URL, path: string, ticket?: Ticket,
     env: {},
     execArgv: [],
   });
-  const exited = once(child, "exit");
-  async function receive() {
-    const [message] = await once(child, "message", { signal: AbortSignal.timeout(5000) });
-    return message;
+  const closed = new Promise<void>(resolve => child.once("close", () => resolve()));
+  async function kill() {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await closed;
+  }
+  function receive(command?: "release" | "drain") {
+    return new Promise<unknown>((resolve, reject) => {
+      const timer = setTimeout(() => fail(new Error("Candidate response timed out.")), 5000);
+      function cleanup() {
+        clearTimeout(timer);
+        child.off("message", reply);
+        child.off("close", gone);
+        child.off("error", fail);
+      }
+      function reply(value: unknown) {
+        cleanup();
+        resolve(value);
+      }
+      function fail(error: Error) {
+        cleanup();
+        reject(error);
+      }
+      function gone() {
+        fail(new Error("Candidate closed without a response."));
+      }
+      child.once("message", reply);
+      child.once("error", fail);
+      child.once("close", gone);
+      if (command) {
+        if (!child.connected) return gone();
+        child.send(command, error => {
+          if (error) fail(error);
+        });
+      }
+    });
   }
   try {
     const port = await receive();
     if (typeof port !== "number") throw new Error("Candidate refused ownership.");
+    let busy = false;
     async function command(name: "drain" | "release"): Promise<Ticket> {
-      const response = receive();
-      child.send(name);
-      const result = await response;
-      if (name === "release") await exited;
-      return result;
+      if (busy) throw new Error("Candidate busy.");
+      busy = true;
+      try {
+        const result = await receive(name).catch(async error => {
+          await kill();
+          throw error;
+        });
+        if (!result || typeof result !== "object" || !("generation" in result))
+          throw new Error("Candidate refused command.");
+        if (name === "release") await closed;
+        return result as Ticket;
+      } finally {
+        busy = false;
+      }
     }
-    return {
-      url: "ws://127.0.0.1:" + port + "/play",
-      command,
-      async kill() {
-        child.kill("SIGKILL");
-        await exited;
-      },
-    };
+    return { url: "ws://127.0.0.1:" + port + "/play", command, kill };
   } catch (error) {
-    child.kill();
+    await kill();
     throw error;
   }
 }
