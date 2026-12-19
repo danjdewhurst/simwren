@@ -39,7 +39,7 @@ Choose the size of a world unit, for example one canvas pixel or one tile. Every
 The step also throws if a result leaves the range. Under gravity 0.5, a body in free fall passes 2^30 after about 65,536 ticks, or 55 minutes at 20 ticks per second. Reset or remove such a body in game rules, as the example above does. A throw from `game.step` stops the match:
 
 - A [private room host](rooms.md) closes that room with WebSocket code 1011 "Game failed". Its players see the `invalid` status. Other rooms on the host continue.
-- The single-room host from `createHost` or `attachRoom` does not catch the error. The error ends the Node process.
+- The [single-room host](rooms.md#single-room-failures) from `createHost` or `attachRoom` closes the room with code 1011. Node stays up. Fix the game and restart the affected host.
 - `playtest` and `replay` report a game failure.
 
 Bodies and solids are JSON data. Store bodies in game state. The step never changes its arguments. Each returned body is a shallow copy of its input body with new `x`, `y`, `vx` and `vy`. Extra fields such as `id` keep their values. Nested values such as a `tags` array stay shared with the input, so copy them before you change them.

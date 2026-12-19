@@ -122,7 +122,7 @@ export function attachRoom<State, Input, View = State>(
   }
 
   let failed = false;
-  function run(action: () => void) {
+  function run(operation: string, action: () => void) {
     if (failed) return;
     try {
       action();
@@ -134,6 +134,9 @@ export function attachRoom<State, Input, View = State>(
       match.finish();
       for (const player of players) player?.close(1011, "Game failed");
       players.fill(null);
+      console.error(
+        `Room failed during ${operation} at tick ${match.tick}. Check game callbacks and restart the affected host.`,
+      );
     }
   }
 
@@ -144,11 +147,11 @@ export function attachRoom<State, Input, View = State>(
     if (slot === -1) return socket.close(4001, "Room full");
     players[slot] = socket;
     handled[slot] = 0;
-    run(() => reset(slot));
+    run("roster reset", () => reset(slot));
     if (failed) return;
 
     socket.on("message", (data, binary) =>
-      run(() => {
+      run("message", () => {
         if (binary && chat) {
           if (players[slot] === socket && isOpen(socket))
             chat.receive(match.state, slot, data.toString(), chatRevision);
@@ -167,7 +170,7 @@ export function attachRoom<State, Input, View = State>(
     );
     socket.on("close", () => {
       players[slot] = null;
-      run(() => reset(slot));
+      run("roster reset", () => reset(slot));
     });
   });
 
@@ -189,7 +192,7 @@ export function attachRoom<State, Input, View = State>(
     observer.step(stepped - started, performance.now() - stepped, match.tick);
   }
 
-  const timer = setInterval(() => run(tick), game.tickMs);
+  const timer = setInterval(() => run("tick", tick), game.tickMs);
 
   server.once("close", () => clearInterval(timer));
   return sockets;
