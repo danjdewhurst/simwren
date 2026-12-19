@@ -5,8 +5,25 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 ## Design rules
 
 1. **Keep the simulation independent.** Given the same initial state and sequence of input frames, the rules must produce the same state at every tick. Keep clocks, sockets, files, browser APIs and unseeded randomness outside the rules.
-2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The [CLI](examples/cli.ts) handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
+2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The [CLI](src/cli/cli.ts) handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
 3. **Test each boundary.** Test rules with input frames, rooms with real WebSocket clients and CLI commands in separate processes. Use browser tests for controls, visual feedback and agreement between players.
+
+## Repository map
+
+Start at the caller. The CLI, Studio and example hosts use the SDK. The SDK calls game code through the [rules contract](src/game.ts), so the simulation never needs to import an application. For example, [Seed Dash](examples/seed-dash/serve.ts) supplies its game to the host, which passes the rules to a match. The match calls `step` without knowing what a bird is.
+
+| Boundary | Responsibility and dependencies |
+| --- | --- |
+| Engine | [Game contracts and simulation](src/game.ts) define frames, command checks and player views. Each [game](examples/seed-dash/game.ts) owns its state transitions, scores and win conditions. |
+| Public SDK | [Package exports](package.json) expose the rules at `simwren` and separate imports for the [server](src/server/index.ts), [browser connection](src/client/connection.ts), [testing](src/testing/index.ts) and [other modules](docs/sdk-api.md). The [project adapter](src/project.ts) combines rules and bots with hosts and replay. |
+| Live hosts | The [single room](src/server.ts) and [private rooms](src/server/rooms.ts) own connections, seats and timing. Both use the [match](src/server/match.ts) for pending inputs, authoritative state, snapshots and capture. |
+| CLI and development host | The [installed command](src/cli/bin.ts) and [checkout command](examples/cli.ts) share [argument handling](src/cli/cli.ts). [Project commands](src/cli/project.ts) use the [development host](src/dev.ts) to compile trusted projects. It manages reloads and [developer routes](src/devtools/server.ts) outside the rules. |
+| Templates and examples | [Create](src/cli/create.ts) generates a standalone SDK consumer from [starter](templates/starter) or [arcade](templates/arcade) files. [Examples](examples) use repository sources directly and supply their own hosts, controls and bots. |
+| Studio | The [editor](examples/studio/editor.ts) and [Studio host](examples/studio/serve.ts) use the [level](src/level3d.ts) and [project](src/project3d.ts) models. The [MCP executable](examples/studio/mcp.ts) provides a separate entry point for agents. |
+| Deployment | The [deployment CLI](deploy/cli.ts) uses the [Docker adapter](deploy/docker.ts). [Project staging](deploy/stage.ts) prepares the game files for the [image](docker/Dockerfile). The [runtime](deploy/runtime.ts) hosts the game independently of the development server. |
+| Tests | [Socket tests](test/capture.test.ts) exercise live capture. [CLI tests](test/cli.test.ts) run commands in child processes. [Package tests](test/package.test.ts) use an installed archive and [consumer fixtures](test/consumer). See [coverage by change](docs/testing.md#choose-coverage-by-change). |
+
+**Package or checkout?** In [package.json](package.json), `exports` defines supported imports, `bin` names executables and `files` selects distribution files. The package includes compiled SDK and CLI code, declarations, templates, selected guides, deployment support and the Studio MCP command with its runtime modules. Use a checkout for the Studio editor, example hosts, benchmarks and repository tests. A file in the archive is not automatically a public import. See [SDK installation](docs/reference.md#use-the-sdk) and [checkout setup](CONTRIBUTING.md#set-up-a-checkout).
 
 ## How a match runs today
 
@@ -21,16 +38,17 @@ Bot trace ────► replayTrace() ───► check tick 0 ─► game.st
 
 A tick is one call to `game.step(state, inputs)`. A frame holds one command or `null` per player slot in slot order. The room controls when a tick occurs. The headless test advances as fast as it can.
 
-1. The [browser](examples/seed-dash/client.ts) sends a target tile to `/play`. The room assigns the slot from the connection and checks the command with `game.accepts`.
-2. At each tick, the room takes the last valid command per slot by default. For example, `[{"x":6,"y":4},null]` gives slot 0 a new destination. Slot 1 keeps its previous destination under Seed Dash rules.
-3. The rules return a new state with positions, scores and the round result. Keep state and inputs JSON-compatible and leave prior frames and states unchanged.
-4. The room sends each browser its slot, the connected slots and the slot's view. Seed Dash exposes the full field. The browser draws that snapshot. A join or departure clears pending commands and resets the single room. Tide Call generates a new private deal on each reset. Its browser imports only types from the Node rules module.
+1. **Receive.** The [Seed Dash client](examples/seed-dash/client.ts) sends a target tile through the [connection](src/client/connection.ts). The [single room](src/server.ts) assigns the slot from the socket and parses the JSON message on `/play`. The player cannot choose a slot in the command.
+2. **Validate.** If the game defines `normalizeInput`, the [match queue](src/server/match.ts) checks the raw input with `game.accepts` before normalization. [`acceptsCommand`](src/game.ts) checks the resulting command for shape and applies the optional `legal` predicate against the slot and pre-step state. [Seed Dash](examples/seed-dash/game.ts) normalizes signed zero to tile 0.
+3. **Advance.** On the next active tick, the match copies the pending slots into a frame, calls `game.step` and clears the queue. During play, with `[{"x":6,"y":4},null]`, the first bird targets tile (6, 4) and the second keeps its previous destination. The rules return fresh JSON-compatible state.
+4. **Project.** The room publishes a snapshot for each slot. [`playerView`](src/game.ts) returns the full field for Seed Dash or calls the game's `view(state, slot)` for a private game such as [Tide Call](examples/tide-call/game.ts). A join or departure resets this single room and clears pending commands. Tide Call deals a new hand on reset. [Independent private rooms](#independent-private-rooms) have a different roster lifecycle.
+5. **Replay.** With [capture enabled](docs/capture.md), the match records the selected frame and full result during advance, before projection. The [replayer](src/testing/replay.ts) checks tick zero, validates each non-null command against the current replay state, calls the same `step` and compares every result. It needs neither socket timing nor browser snapshots. Keep the trace private because it can include information hidden from players.
 
 A game can set `inputPolicy: "first"` to reserve each slot's first valid command until the next tick. A malformed or illegal command never reserves a slot. Further commands for that slot are ignored until the tick or a roster reset. Other slots stay independent. For a choice that must stay locked across ticks, store the choice in state and reject replacements in `legal` until the round ends. The default `"last"` suits movement and lets a player revise a destination. This policy only selects live input. Bots, simulation and replay already have one frame per tick. See the [room tests](test/private.test.ts).
 
 A game can set `requireFullRoom: true` beside `slots` and `tickMs`. The room then ignores commands and skips simulation until every assigned slot has an open socket. It still sends snapshots so a waiting player can see the roster. In this mode, `connected` reports open sockets. A closing socket appears disconnected even before the room releases its slot. The default mode reports occupied slots until close. A roster change resets the state and clears pending commands as usual. The room adds no steps during a wait. A roster that never starts produces a zero-step capture. The flag has no effect on bots, simulation or replay. The default is false so a game can support solo practice. See the [private SDK consumer](test/consumer/game.ts) and [room regression](test/capture.test.ts).
 
-The [bot test](examples/seed-dash/playtest.ts) keeps frames in memory. It calls `replayTrace()` to check the initial state and every step. It reports the first mismatch even if the final states agree. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes. A game can supply `normalizeInput` for network commands. The room validates the command before and after normalization. Seed Dash uses this to represent signed zero as tile 0 before both simulation and capture.
+The [bot match](examples/seed-dash/match.ts) keeps frames in memory. It calls `replayTrace()` to check the initial state and every step. It reports the first mismatch even if the final states agree. By default, rooms discard each frame after use. The [opt-in capture guide](docs/capture.md) explains how to keep private traces across roster changes.
 
 ## Levels and scenes
 
@@ -98,12 +116,6 @@ The [browser UI module](src/client/ui.ts) draws sprite sheet clips, layers and a
 
 Keep one package while the components share a release cycle. Create a directory with its first implementation. Extract shared helpers once a second game demonstrates the need.
 
-| When | Where new code belongs |
-| --- | --- |
-| Replay and CLI | `src/core/` for game contracts, `src/testing/` for reusable runners and traces, `src/cli/` for commands. Keep regression tests in [test/](test). |
-| Second game | Keep rules, visuals and bots in [examples/](examples). Move shared browser and room code into `src/client/` and `src/server/`. |
-| Project creation | Add `templates/` for starters and `skills/` for agent workflows. Expose the SDK from the same package. |
-| Multiple rooms | Separate the wire protocol in `src/network/` from room lifecycle in `src/rooms/` when those concerns need separate tests. |
-| Deployment | Keep the CLI adapter and runtime in `deploy/`. Keep the image recipe and its file list in `docker/`. |
+Use the [repository map](#repository-map) to find the current owner before adding a module. Keep new game-specific behaviour in the game. For a new public import, update the [package manifest](package.json), [SDK reference](docs/reference.md) and [consumer tests](test/consumer) together.
 
-Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](docs/sdk-cli.md#agent-workflow) to verify the current build, rules, WebSocket room and bot replay.
+Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](docs/testing.md#current-checks) to verify the current build, rules, WebSocket room and bot replay.
