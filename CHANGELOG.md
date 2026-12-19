@@ -8,6 +8,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 ### Added
 
+- Private hosts can opt into [late co-op joins and seat replacement](docs/rooms.md#open-co-op-roster) ([#288](https://github.com/danjdewhurst/simwren/issues/288)).
+
 - [Persistent room hosts](docs/rooms.md#save-players-and-matches-together) can commit player progress, seat ownership and match state in a single SQLite or PostgreSQL transaction.
 
 - Combat games can [rewind hitscan targets](docs/sdk-rules.md#optional-hitscan-rewind) by up to 250 ms ([#285](https://github.com/danjdewhurst/simwren/issues/285)).

@@ -1,3 +1,4 @@
+import { roster } from "../examples/burrowbound/roster.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { game, initial, limit } from "../examples/burrowbound/game.ts";
@@ -100,4 +101,14 @@ test("a survivor can detour beyond the tether after a fall on floor three", () =
 test("late attacks cannot dismiss an expedition result", () => {
   const end = game.step({ ...initial(3), tick: limit - 1 }, idle);
   assert.deepEqual(game.step(end, ["act", null]), end);
+});
+
+test("late Burrowbound partners return to the entrance without losing shared gold", () => {
+  const before = { ...initial(1), gold: 9, players: [player(3, 4), player(6, 6, 1)] };
+  const away = roster(before, 1, "disconnected", 8);
+  assert.deepEqual(away.players, [player(3, 4), player(2, 6, 1)]);
+  assert.deepEqual(roster(away, 1, "resumed", 10), away);
+  const fresh = roster(away, 1, "joined", 20);
+  assert.equal(fresh.gold, 9);
+  assert.deepEqual(fresh.players[1], player(2, 6));
 });
