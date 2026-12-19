@@ -228,9 +228,10 @@ function staticImports(entry: string) {
     if (seen.has(file)) continue;
     seen.add(file);
     const source = readFileSync(file, "utf8");
-    for (const [, specifier = ""] of source.matchAll(
+    for (const [, from, sideEffect] of source.matchAll(
       /^\s*(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']|^\s*import\s*["']([^"']+)["']/gm,
     )) {
+      const specifier = from ?? sideEffect ?? "";
       if (specifier.startsWith(".")) pending.push(resolve(dirname(file), specifier));
       else if (specifier.startsWith("simwren")) pending.push(fileURLToPath(import.meta.resolve(specifier)));
     }
@@ -438,7 +439,7 @@ esac
 });
 
 test("the examples Docker image includes every static server import", async () => {
-  const rules = (await readFile("docker/Dockerfile.dockerignore", "utf8")).split("\n");
+  const rules = (await readFile("docker/Dockerfile.dockerignore", "utf8")).split(/\r?\n/);
   for (const file of staticImports("dist/deploy/serve.js")) {
     assert(rules.includes("!" + file), `Add !${file} to docker/Dockerfile.dockerignore`);
   }
