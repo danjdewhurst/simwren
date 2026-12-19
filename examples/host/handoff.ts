@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
-import { openPrivateDatabase } from "../../src/server/sqlite.ts";
 import type { createRoomHost } from "../../src/server/host.ts";
 import { listenHost } from "../../src/server/listen.ts";
+import { openPrivateDatabase } from "../../src/server/sqlite.ts";
 
 export type Ticket = { generation: number; roomId: string; tick: number };
 
@@ -45,9 +45,12 @@ export async function takeOver(
     const listener = await listenHost(host, 0, "127.0.0.1");
     const rooms = host.rooms;
     function drain() {
-      rooms.setDraining(true);
       const [room] = rooms.list();
-      if (!room || room.phase === "waiting") throw new Error("No active match to transfer.");
+      // An initial creator can disconnect before the guest ever confirms.
+      // A played tick proves that both seats reached the durable checkpoint.
+      if (!room || room.phase === "waiting" || (!expected && room.phase === "paused" && !room.tick))
+        throw new Error("No active match to transfer.");
+      rooms.setDraining(true);
       return { generation: generation + 1, roomId: room.roomId, tick: room.tick };
     }
     return {

@@ -1,5 +1,5 @@
 import { takeOver } from "../examples/host/handoff.ts";
-import type { PrivateGame, Game } from "../src/game.ts";
+import type { Game, PrivateGame } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 
@@ -42,7 +42,7 @@ async function transferWorker(path: string) {
         maxRooms: 1,
         recovery: {
           path,
-          gameId: process.argv[5] ?? "rewards-v1",
+          gameId: process.argv[5] === "drop-ready" ? "rewards-v1" : (process.argv[5] ?? "rewards-v1"),
           acceptsState: (s): s is number[] =>
             Array.isArray(s) && s.length === 2 && s.every(n => Number.isSafeInteger(n) && n >= 0),
         },
@@ -50,13 +50,17 @@ async function transferWorker(path: string) {
     ),
   );
   process.on("message", async command => {
-    if (command === "drain") process.send?.(worker.drain());
-    if (command === "release") {
-      const ticket = await worker.release();
-      process.send?.(ticket, () => process.disconnect());
+    try {
+      if (command === "drain") process.send?.(worker.drain());
+      if (command === "release") {
+        const ticket = await worker.release();
+        process.send?.(ticket, () => process.disconnect());
+      }
+    } catch {
+      process.send?.("refused");
     }
   });
-  process.send?.(worker.port);
+  if (process.argv[5] !== "drop-ready") process.send?.(worker.port);
 }
 if (
   process.send &&

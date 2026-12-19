@@ -95,3 +95,29 @@ test("lost release and readiness responses recover only the current generation",
   await replacement.command("release");
   assert.throws(() => reconcile(path, pending), /generation/);
 });
+
+test("a paused creator without a checkpoint cannot release the only match", bounded, async t => {
+  const host = await startCandidate(new URL("./recovery-host.ts", import.meta.url), directory());
+  t.after(host.kill);
+  const a = peer(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  a.socket.terminate();
+  await a.closed;
+  await assert.rejects(host.command("release"), /refused/);
+  const back = peer(host.url, { type: "resume", token: a.seat.token });
+  await back.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer(host.url, { type: "join", invite: a.seat.invite });
+  await b.until(f => f.tick > 0);
+  await host.command("release");
+});
+
+test("readiness timeout waits for the exclusive owner to exit", { timeout: 20000 }, async t => {
+  const { host, launch, path } = await setup(t);
+  const ticket = await host.command("release");
+  await assert.rejects(launch(ticket, "drop-ready"), /timed out/);
+  const recovered = reconcile(path, ticket);
+  assert.equal(recovered.generation, ticket.generation + 1);
+  const next = await launch(recovered);
+  await next.command("release");
+});
