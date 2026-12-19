@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { initial } from "../examples/burrowbound/game.ts";
+import { game } from "../examples/seed-dash/game.ts";
+import { isometric } from "../src/client/ui.ts";
+
+test("CSS centres and boundary taps across resize, pan, zoom and density", () => {
+  assert.throws(() => isometric({ x: 0, y: 0 }, 0), RangeError);
+  for (const width of [390, 960])
+    for (const density of [1, 2, 3])
+      for (const zoom of [0.5, 1, 2]) {
+        const camera = isometric({ x: width / 2 - 71, y: 36 }, 32 * zoom);
+        for (let x = -7; x <= 7; x++)
+          for (let y = -7; y <= 7; y++) {
+            const screen = camera.project({ x, y });
+            assert.deepEqual(
+              camera.tile({ x: (screen.x * density) / density, y: (screen.y * density) / density }),
+              { x, y },
+            );
+          }
+        for (const x of [-0.501, -0.5, 0.499, 0.5]) {
+          const screen = camera.project({ x, y: 0 });
+          const pointer = { clientX: screen.x + 12, clientY: screen.y + 31 };
+          const touch = { touches: [pointer] };
+          for (const input of [pointer, touch.touches[0] ?? pointer])
+            assert.deepEqual(camera.tile({ x: input.clientX - 12, y: input.clientY - 31 }), {
+              x: Math.floor(x + 0.5),
+              y: 0,
+            });
+        }
+      }
+});
+
+test("Burrowbound wall and Seed Dash pillar hide only overlapping actors behind them", () => {
+  const camera = isometric({ x: 0, y: 0 }, 20);
+  for (const [actors, span] of [
+    [initial(291).players, 2],
+    [game.initial().birds, 1],
+  ] as const) {
+    const props = Array.from({ length: span }, (_, id) => ({ id, x: 3 + id, y: 3 }));
+    for (const [id, p] of actors.entries()) {
+      assert.deepEqual(camera.tile(camera.project(p)), { x: p.x, y: p.y });
+      for (const [x, y, hidden] of [
+        [2 + (id % span), 2, true],
+        [4, 4, false],
+        [0, 3, false],
+      ] as const) {
+        const actor = { id: 10 + id, x, y };
+        const items = camera.order([actor, ...props]);
+        assert.equal(
+          camera.hidden(items, actor, (item, point) => {
+            const foot = camera.project(item);
+            return Math.abs(point.x - foot.x) < 20 && point.y > foot.y - 40 && point.y <= foot.y;
+          }),
+          hidden,
+        );
+      }
+    }
+    const tie = { id: 9, x: 2, y: 4 };
+    assert.deepEqual(camera.order([tie, ...props]), camera.order([...props, tie]));
+    assert.throws(() => camera.hidden(props, tie, () => false), RangeError);
+  }
+});

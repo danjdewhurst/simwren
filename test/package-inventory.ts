@@ -93,7 +93,7 @@ export function checkSdkInventory(entries: Record<string, unknown>, files: strin
     "dist/src/" + name + ".d.ts",
   ]);
   // The browser UI bundles these modules into ui.js. Their declarations remain separate.
-  for (const name of ["canvas", "controls", "preferences", "scoreboard"])
+  for (const name of ["canvas", "controls", "isometric", "preferences", "scoreboard"])
     sdk.push("dist/src/client/ui/" + name + ".d.ts");
   assert.deepEqual(files.filter(file => file.startsWith("dist/src/")).sort(), sdk.sort());
 }

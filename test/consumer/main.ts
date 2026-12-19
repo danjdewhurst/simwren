@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { simulate, playerView, projectInterest } from "simwren";
 import {
+  isometric,
   bindControls,
   canvas2d,
   follow,
@@ -368,6 +369,9 @@ const double: Plugin<number, number> = {
 const plugin = enablePlugin(request, [double]);
 assert.equal(plugin.run(3), 6);
 plugin.unload();
+
+const board = isometric({ x: 32, y: 16 }, 8);
+assert.deepEqual(board.tile(board.project({ x: 0.5, y: 0.5 })), { x: 1, y: 1 });
 
 // @ts-expect-error A number-only handler cannot serve a host that also supplies strings.
 const _wider: Plugin<number | string, number> = double;

@@ -18,7 +18,7 @@
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
-| `simwren/ui` | Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas with animated sprites, layers and a 2D camera. Each helper works independently. |
+| `simwren/ui` | Project and select tiles and check occlusion with `isometric` from `simwren/ui`. Display scores, bind buttons to mouse, touch, keyboard and gamepad input, and draw a canvas with animated sprites, layers and a 2D camera. Each helper works independently. |
 | `simwren/assets` | Load declared images, sprite sheets, fonts and audio by name in the browser, and release them. |
 | `simwren/construction` | [Preview, build, remove and restore modular parts](sdk-demos.md#try-beam-yard). |
 | `simwren/physics` | Find nearby points with `spatial` from `simwren/physics`. Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
