@@ -1,12 +1,12 @@
 # Simwren reference
 
-[Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use Node.js 24 or 26 and npm.
+[Simwren](../README.md) uses the same TypeScript rules for local bot matches, replay and live play. Use a [supported Node.js version](release.md#supported-nodejs-versions) and npm.
 
 [Start with Last Light](sdk-projects.md#create-a-standalone-game) · [Find an example by task](examples.md) · [Look up an import](sdk-api.md) · [Check CLI commands](sdk-cli.md#local-cli)
 
 ## Use the SDK
 
-Use Node.js 24 or 26 in an ESM project. The [stable npm release](https://www.npmjs.com/package/simwren) 0.1.0 supports Last Light. Install it with `npm install --save-exact simwren@0.1.0` for that starter.
+Use an ESM project. The [stable npm release](https://www.npmjs.com/package/simwren) 0.1.0 supports Last Light. Install it with `npm install --save-exact simwren@0.1.0` for that starter.
 
 For all [SDK entry points](sdk-api.md), including inventory and RPG, install this release candidate. The exact version also supplies the Studio MCP command.
 
@@ -19,7 +19,7 @@ See the [release guide](release.md) for upgrades and trace compatibility. Use th
 
 Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports as in the [host example](sdk-api.md#attach-a-host). Import only documented entry points. The package blocks deep imports such as `simwren/dist/src/game.js`.
 
-To test unreleased SDK changes, build an archive from a clean checkout with `npm ci`, `npm run check` and `npm pack`. In a separate ESM project, run `npm install /absolute/path/to/ARCHIVE`. Replace the path with the checkout directory and the filename that `npm pack` prints. Rebuild and reinstall after SDK changes.
+To test unreleased SDK changes, build an archive in a clean directory. First, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout). Then run `npm run check` and `npm pack`. In a separate ESM project, run `npm install /absolute/path/to/ARCHIVE`. Replace the path with the checkout directory and the filename that `npm pack` prints. Rebuild and reinstall after SDK changes.
 
 ## Guides by task
 

@@ -1,6 +1,26 @@
 # Contribute to Simwren
 
-Start with the [roadmap](ROADMAP.md) for scope and the [architecture](ARCHITECTURE.md) for module boundaries. Use Node.js 24 or 26 and npm. Run `npm ci` in a fresh checkout.
+For a game of your own, follow the [game author guide](docs/agent-guide.md). For engine work, check the [roadmap](ROADMAP.md) for scope and the [architecture](ARCHITECTURE.md) for module boundaries.
+
+## Set up a checkout
+
+Use a [supported Node.js version](docs/release.md#supported-nodejs-versions) and npm. In an existing checkout, start at the repository root and skip the first two commands.
+
+<!-- guide: privileged -->
+```sh
+git clone https://github.com/danjdewhurst/simwren.git
+cd simwren
+npm ci
+npm run build
+```
+
+Run `npm run --silent playtest` for a Seed Dash bot match. Choose a [checkout example](docs/examples.md#checkout-only-examples) to exercise another part of the engine.
+
+## Test and release
+
+- Before a PR, [choose coverage for your change](docs/testing.md#choose-coverage-by-change) and run `npm run check`. See [local checks and CI jobs](docs/testing.md#current-checks) for coverage and [optional browser checks](docs/testing.md#optional-browser-checks) for visual changes.
+- Before a release, check the [version policy](docs/release.md#version-policy) and [trace and save compatibility](docs/release.md#trace-and-save-compatibility). Run the [release check](docs/testing.md#release-check) in a clean environment.
+- Release maintainers follow the [publication procedure](docs/release.md#publish-a-release) and [rollback procedure](docs/release.md#roll-back-a-release).
 
 ## Work from an issue
 
@@ -30,7 +50,7 @@ The SDK, CLI, wire messages and saved traces each have consumers. Treat their do
 | How to handle failure | Give callers a structured result or typed error they can distinguish without parsing prose. With `--json`, keep stdout parseable on success and failure. Send human diagnostics to stderr. |
 | How to evolve a contract | Prefer compatible additions. Document breaking changes and migration steps. Version saved formats, validate on read and test unsupported versions. Never silently reinterpret old data. |
 
-The [roadmap](ROADMAP.md#cli-first) describes the planned CLI. The current entry points are the [npm scripts](docs/sdk-cli.md#agent-workflow).
+Document command syntax in the [CLI reference](docs/sdk-cli.md#local-cli), project options in the [development guide](docs/dev.md#project-files-and-trust) and compatibility rules in the [release guide](docs/release.md). Link to these sections from tutorials.
 
 ## Definition of done
 
