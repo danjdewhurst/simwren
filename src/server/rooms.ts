@@ -223,6 +223,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     let busy = false;
     let closing = false;
     let owed = 0;
+    let batchWindow = 0;
     const deferred: (() => void)[] = [];
     function failed() {
       storageFailed = true;
@@ -494,6 +495,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
               if (owed < cadence.backlog) {
                 const scheduledEpoch = epoch;
                 owed++;
+                batchWindow++;
                 deferred.push(() => {
                   owed--;
                   if (scheduledEpoch === epoch) advance();
@@ -681,7 +683,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
       if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
-      let held: { sequence: number; inputs: unknown[] } | undefined;
+      let held: { window: number; sequence: number; inputs: unknown[] } | undefined;
       function afterCommit(action: () => void, input = false) {
         if (!busy) return run(action);
         if (input && deferred.length - owed >= slots * 8) return socket.terminate();
@@ -724,14 +726,14 @@ export function attachManagedRooms<State, Input, View, Progress>(
             active()
           );
         };
-        // Reserve one callback per seat while storage owns the tick. Overflow still advances the ack.
+        // Reserve one callback per seat and queued tick. Overflow still advances the ack.
         if (busy && match.batchLimit) {
-          if (!held) {
-            held = { sequence, inputs: [] };
+          if (!held || held.window !== batchWindow) {
+            held = { window: batchWindow, sequence, inputs: [] };
+            const batch = held;
             afterCommit(() => {
-              const batch = held;
-              held = undefined;
-              if (!batch || !current()) return;
+              if (held === batch) held = undefined;
+              if (!current()) return;
               player.sequence = batch.sequence;
               for (const input of batch.inputs) match.queue(slot, input);
             });
