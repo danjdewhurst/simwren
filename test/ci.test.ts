@@ -102,6 +102,7 @@ test("the CI matrix runs every test file once per Node version", () => {
   );
   assert.match(yaml, /^ +node: \[24, 26\]$/m);
   assert.match(yaml, /node test\/ci-shard\.ts \$\{\{ matrix.shard \}\}/);
+  assert(yaml.includes("node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}"));
   assert(jobs.every(files => files.length > 0));
   assert.deepEqual(
     jobs.flat().sort(),

@@ -59,7 +59,7 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: |
           npm ci --prefer-offline --no-audit --no-fund
-          node build.mjs
+          node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
           GOMAXPROCS=2 node test/ci-shard.ts ${{ matrix.shard }}
       - if: matrix.shard == 8
         run: |

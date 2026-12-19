@@ -18,7 +18,9 @@ process.on("SIGTERM", stop);
 mkdirSync("dist", { recursive: true });
 const stage = mkdtempSync("dist/.build-");
 try {
-  compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", "--outDir", stage], {
+  // Shard 1 checks the full project. Other shards run tests directly from source.
+  const project = process.argv.includes("--shard") ? ["--project", "tsconfig.shard.json"] : [];
+  compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", ...project, "--outDir", stage], {
     stdio: "inherit",
   });
   const [code] = await once(compiler, "close");
