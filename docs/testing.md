@@ -214,9 +214,26 @@ Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts
 
 After `npm run build`, run `CHROME_PATH=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
 
-Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser check](../test/studio-browser.ts). It covers project edits, shared assets, start selection, invalid imports, a textured animated joint in both glTF formats, drag and duplicate, channel and body edits, OBJ placement, undo and redo, export and reopen, solo play and two clients in a hosted match.
+Run `CHROME_PATH=/path/to/chrome npm run test:studio` for all ten [Studio browser suites](../test/studio-browser.ts).
 
-The Studio browser check also opens two tabs in one profile, tests draft conflicts and reload recovery, injects lock and quota failures, and verifies manual downloads, import isolation and corrupt draft discard. The [draft tests](../test/studio-drafts.test.ts) check project identity and rejection of invalid records.
+To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts`. Supply several names to run a subset in the order below. After a build, `CHROME_PATH=/path/to/chrome node test/studio-browser.ts journey` skips recompilation. An unknown name stops the command before Chrome starts.
+
+| Suite | Checks |
+| --- | --- |
+| [layouts](../test/studio-browser/layouts.ts) | Generate seeded layouts and compare the browser and Node results. |
+| [drafts](../test/studio-browser/drafts.ts) | Recover drafts, handle conflicts across tabs and test storage failures. |
+| [panels](../test/studio-browser/panels.ts) | Check keyboard focus, touch targets and the exported phone layout. |
+| [appearance](../test/studio-browser/appearance.ts) | Change lighting, particles, seasons and reduced effects. |
+| [mechanics](../test/studio-browser/mechanics.ts) | Edit NPC behaviour, joints and linked prefab instances. |
+| [rules](../test/studio-browser/rules.ts) | Author custom rules and check routes for both players. |
+| [exportsAndTravel](../test/studio-browser/exportsAndTravel.ts) | Check loss conditions and travel between scenes in the editor and standalone game. |
+| [assets](../test/studio-browser/assets.ts) | Review, import and place generated models. |
+| [quests](../test/studio-browser/quests.ts) | Check branches, rewards and seat replacement. |
+| [journey](../test/studio-browser/journey.ts) | Edit a project, export and reopen it, play solo, replace the host and join with two clients. |
+
+The [fixture](../test/studio-browser/fixture.ts) shares one Chrome process across the selected suites. Each suite starts a fresh Studio host on an available port. The fixture closes browser contexts and hosts after each suite, including after a failure. Tabs share storage only within the same browser context. The author journey reuses its own port to test host replacement.
+
+The [draft tests](../test/studio-drafts.test.ts) check project identity and rejection of invalid records.
 
 For a manual check, follow the [Studio guide](../examples/studio/README.md) and import its pyramid. Choose **＋ Level** to keep the library on flat terrain. Place two copies on adjacent cells in the same row (equal Z). Increase their width to 2 m and apply the change. Check that the editor rejects the overlap. Move one copy away and try again. Both copies should change. Export, reopen the JSON and check the models without the OBJ file. Restart the host with the export. Join in two tabs and check that both players see the same gem count after either player collects a gem.
 
