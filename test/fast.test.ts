@@ -22,11 +22,11 @@ test("the fast check selects exact files and propagates failures", t => {
 
   const defaults = ["game", "replay", "hosts"];
   for (const name of defaults) {
-    writeFileSync(join(cwd, "test", name + ".test.ts"), `console.log("ran ${name}");`);
+    writeFileSync(join(cwd, "test", `${name}.test.ts`), `console.log("ran ${name}");`);
   }
   const smoke = run();
   assert.equal(smoke.status, 0, smoke.stdout + smoke.stderr);
-  for (const name of defaults) assert(smoke.stdout.includes("ran " + name));
+  for (const name of defaults) assert(smoke.stdout.includes(`ran ${name}`));
 
   const pass = run("./test/pass.test.ts");
   assert.equal(pass.status, 0, pass.stdout + pass.stderr);
@@ -38,4 +38,15 @@ test("the fast check selects exact files and propagates failures", t => {
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /missing\.test\.ts/);
   assert.equal(run("--test-only").status, 2);
+
+  writeFileSync(
+    join(cwd, "test/replace.test.ts"),
+    `import { renameSync, mkdirSync } from "node:fs";
+    renameSync("test/fail.test.ts", "renamed.ts");
+    mkdirSync("test/fail.test.ts");`,
+  );
+  const replaced = run("test/replace.test.ts", "test/fail.test.ts", "test/pass.test.ts");
+  assert.equal(replaced.status, 2, replaced.stdout + replaced.stderr);
+  assert.match(replaced.stderr, /Invalid test file: test\/fail/);
+  assert.doesNotMatch(replaced.stdout, /selected fixture/);
 });
