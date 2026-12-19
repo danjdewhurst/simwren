@@ -63,25 +63,79 @@ test("rewind is opt-in, bounded and restricted to hitscan", () => {
   state = duel.step(state, [null, null]);
   state = duel.step(state, [null, { ...fire(12, -1), renderTick: 12 }]);
   assert.equal(state.fighters[1]?.rewindDelay, 4.5);
+  state = duel.step(state, [null, null]);
+  state = duel.step(state, [null, fire(14, -1)]);
+  assert.equal(state.fighters[1]?.rewindDelay, 4);
 });
 
-test("a gallery shot uses the display clock and reaches the live target beyond a decoy", () => {
+test("a gallery round uses published poses, delayed commands and the display clock", () => {
   const gallery = createCombat({
     ...options,
     fighters: [...options.fighters, ...options.fighters.slice(0, 1)],
   });
   const display = createPredictor<number, Fire>({ tickMs: 50, blend: (a, b, t) => a + (b - a) * t });
-  let state = gallery.initial();
-  for (const [tick, y] of [-3, 3].entries()) {
-    state = move(state, y);
-    const decoy = state.fighters[2];
-    assert.ok(decoy);
-    state.fighters[2] = { ...decoy, center: { x: 4, y: 6, z: 0 } };
-    display.receive({ tick, slot: 1, connected: [true, true, true], state: y }, tick * 50);
-    if (!tick) state = gallery.step(state, [null, null, null]);
+  // Targets cross the lane once. The player scores for a hit on the first and loses for a hit on the second.
+  const round = {
+    ...gallery,
+    initial() {
+      const initial = move(gallery.initial(), -3);
+      const decoy = initial.fighters[2];
+      assert.ok(decoy);
+      decoy.center = { x: 4, y: 6, z: 0 };
+      return { ...initial, score: 0 };
+    },
+    step(state: CombatState & { score: number }, inputs: readonly (Fire | null)[]) {
+      const result = gallery.step(state, inputs);
+      const score = state.score + result.hits.reduce((sum, hit) => sum + (hit.target === 0 ? 1 : -1), 0);
+      return { ...move(result, 6 * result.tick - 3), score };
+    },
+  };
+  let state = round.initial();
+  const recorder = createTraceRecorder<typeof state, Fire>("gallery", "1", state);
+  for (let tick = 0; tick < 2; tick++) {
+    const target = state.fighters[0];
+    assert.ok(target);
+    display.receive({ tick, slot: 1, connected: [true, true, true], state: target.center.y }, tick * 50);
+    state = round.step(state, [null, null, null]);
+    recorder.record([null, null, null], state);
   }
   assert.equal(display.view(75), 0);
   const { tick, aheadTicks } = display.stats();
-  const result = gallery.step(state, [null, { ...fire(tick, -1), renderTick: tick + aheadTicks }, null]);
-  assert.equal(result.hits[0]?.target, 0);
+  const frame = [null, { ...fire(tick, -1), renderTick: tick + aheadTicks }, null];
+  assert.equal(state.tick, tick + 1);
+  state = round.step(state, frame);
+  recorder.record(frame, state);
+  assert.equal(state.score, 1);
+  assert.ok(replayTrace(round, recorder.snapshot(), "1").ok);
+});
+
+test("interpolation preserves stationary cover ties", () => {
+  const center = { x: 5.7, y: 0, z: 0 };
+  const fighters = game.initial().fighters;
+  const target = fighters[0];
+  assert.ok(target);
+  target.center = center;
+  const covered = createCombat({ ...options, fighters, cover: [{ center, half: target.half, layer: 1 }] });
+  const state = covered.step(covered.initial(), [null, null]);
+  assert.deepEqual(covered.step(state, [null, { ...shot, renderTick: 0.13 }]).hits, []);
+});
+
+test("the exact fractional cutoff survives subtraction and stale delay cannot exceed it", () => {
+  const small = createCombat({ ...options, tickMs: 100, rewindMs: 10 });
+  const state = { ...small.initial(), tick: 2 };
+  const command = { ...fire(2, -1), renderTick: 1.9 };
+  assert.ok(acceptsCommand(small, state, 1, command));
+  assert.ok(!acceptsCommand(small, state, 1, { ...command, renderTick: 1.899 }));
+  const shooter = state.fighters[1];
+  assert.ok(shooter);
+  shooter.rewindDelay = 5;
+  assert.equal(small.step(state, [null, command]).fighters[1]?.rewindDelay, 0.1);
+  assert.equal(
+    createCombat({ ...options, fighters: state.fighters }).initial().fighters[1]?.rewindDelay,
+    undefined,
+  );
+  shooter.generation = Infinity;
+  assert.throws(() => createCombat({ ...options, fighters: state.fighters }), RangeError);
+  shooter.generation = -0;
+  assert.equal(createCombat({ ...options, fighters: state.fighters }).initial().fighters[1]?.generation, 0);
 });
