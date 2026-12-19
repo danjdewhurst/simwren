@@ -16,6 +16,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - Measure [crowd simulation and trace capture costs](https://github.com/danjdewhurst/simwren/blob/main/examples/crowd/README.md) with one or four players ([#293](https://github.com/danjdewhurst/simwren/issues/293)).
 
+- The host example demonstrates [controlled local match transfer](docs/host.md#controlled-local-handoff) ([#292](https://github.com/danjdewhurst/simwren/issues/292)).
+
 ### Changed
 
 - The [example index](docs/examples.md) now lists player counts and separates solo games, multiplayer games, tutorials, demos and benchmarks ([#238](https://github.com/danjdewhurst/simwren/issues/238)).

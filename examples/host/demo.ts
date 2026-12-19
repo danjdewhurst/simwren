@@ -1,3 +1,4 @@
+import type { Ticket } from "./handoff.ts";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { on, once } from "node:events";
@@ -116,3 +117,39 @@ export async function demo() {
 }
 
 if (import.meta.main) console.log(JSON.stringify(await demo()));
+
+// The controller routes peers only after the candidate reports its bound port.
+// Keep the drain ticket until release succeeds so a crash can use its tick as a floor.
+export async function startCandidate(worker: URL, path: string, ticket?: Ticket, revision = "rewards-v1") {
+  const child = fork(worker, [path, "transfer", ticket ? JSON.stringify(ticket) : "", revision], {
+    env: {},
+    execArgv: [],
+  });
+  const exited = once(child, "exit");
+  async function receive() {
+    const [message] = await once(child, "message", { signal: AbortSignal.timeout(5000) });
+    return message;
+  }
+  try {
+    const port = await receive();
+    if (typeof port !== "number") throw new Error("Candidate refused ownership.");
+    async function command(name: "drain" | "release"): Promise<Ticket> {
+      const response = receive();
+      child.send(name);
+      const result = await response;
+      if (name === "release") await exited;
+      return result;
+    }
+    return {
+      url: "ws://127.0.0.1:" + port + "/play",
+      command,
+      async kill() {
+        child.kill("SIGKILL");
+        await exited;
+      },
+    };
+  } catch (error) {
+    child.kill();
+    throw error;
+  }
+}
