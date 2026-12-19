@@ -176,6 +176,8 @@ Each save is UTF-8 JSON of at most 1 MiB. New profiles use v1. The host preserve
 
 The host restores a save only if every check passes: valid UTF-8 JSON, the exact v1 fields above or the [v2 fields and valid checksum](release.md#upgrade-a-player-save), the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration.
 
+Each room host allows up to 16 simultaneous profile loads. A load includes the wait for earlier writes and any retry of the read. At capacity the host refuses additional loads with 4013 instead of queuing them. A disconnect or timeout does not release capacity until the underlying operation settles. If all 16 operations stall, new loads remain unavailable until storage recovers. A seat resume uses memory and needs no load.
+
 A storage error closes the admission with 4013, so the player can retry. So does a load that takes more than five seconds. This limit covers both the wait for earlier writes of that profile and the read. A link in place of a save file is a storage error, so that admission also closes with 4013 until you remove the link. The host checks invites, room capacity and paused creation before it reads a save. An invalid request never reads storage.
 
 Each diagnostic names the first 12 characters of the profile ID, never the key. It also gives the error message and, for a refused save, the `SaveError` code: `corrupt`, `unsupported`, `owner`, `progress`, `size` or `limit`. The host logs at most one write failure a minute and counts the rest.
@@ -257,7 +259,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 | 4010 | `busy` | Host at capacity or stopped |
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
 | 4012 | `verification` | The operator ended the verification room. Check the CLI report for the result. |
-| 4013 | `storage` | Save storage failed or took more than five seconds. Retry later. |
+| 4013 | `storage` | The host reached its profile load limit, storage failed or the wait exceeded five seconds. Retry later. |
 | 1008, 1009, 1011, 4002, 4008 | `invalid` | Policy, payload, game, snapshot or admission failure |
 | Other | `disconnected` | Transport loss or server shutdown |
 

@@ -131,7 +131,7 @@ Run `node --test test/save-*.test.ts` for all save suites or pass one file, such
 | [Storage](../test/save-storage.test.ts) | Check permissions, file types, size limits, atomic replacement, slow shutdown and profile limits. |
 | [Locks](../test/save-locks.test.ts) | Reject competing owners and unreadable locks. Race two stores to recover a stale lock. |
 | [Recovery](../test/save-recovery.test.ts) | Restore identities across host restarts, flush queued writes on SIGTERM, protect rejected files and replay restored rooms. |
-| [Failures](../test/save-failures.test.ts) | Observe failed writes before retry, preserve the previous save, bound hung operations and isolate faulty game callbacks. |
+| [Failures](../test/save-failures.test.ts) | Observe failed writes before retry, preserve the previous save, check host-wide load limits after disconnects and timeouts, and isolate faulty game callbacks. |
 | [Seats](../test/save-seats.test.ts) | Check ownership across joins, disconnects, pending writes, failed loads and verification rooms. |
 
 The [directory fixture](../test/save-fixtures.ts) removes temporary files after host shutdown. [Socket helpers](../test/save-peers.ts) use ephemeral ports. The [child host fixture](../test/save-process.ts) waits for process and stream closure. The [store observer](../test/save-store.ts) distinguishes attempted writes from completed writes.

@@ -340,3 +340,118 @@ test("stop from a closed event waits for that room's write and shares nested shu
   await host.rooms.stop();
   assert.deepEqual(events, ["started", "saved", "closed", "stopped"]);
 });
+
+test(
+  "each host bounds profile loads until storage settles, even after disconnect and timeout",
+  bounded,
+  async t => {
+    const pending: Array<{ finish(): void; fail(): void }> = [];
+    let closes = 0;
+    const store: SaveStore = {
+      read: () =>
+        new Promise((resolve, reject) => {
+          pending.push({ finish: () => resolve(undefined), fail: () => reject(new Error("Offline")) });
+        }),
+      async write() {},
+      async close() {
+        closes++;
+      },
+    };
+    const original = storage.ms;
+    t.after(() => {
+      storage.ms = original;
+      for (const read of pending) read.finish();
+    });
+    t.mock.method(console, "error", () => {});
+    const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    const { token } = a.seat;
+    a.socket.terminate();
+    await b.until(frame => frame.phase === "paused");
+    const first = createProfileKey();
+    const load = (profile = createProfileKey()) => peer<Tally>(url, { type: "create", profile });
+    const abandoned = load(first);
+    await poll(() => pending.length === 1);
+    abandoned.socket.terminate();
+    await abandoned.closed;
+    storage.ms = 100;
+    const timeouts = Array.from({ length: 15 }, () => load().closed);
+    for (const code of await Promise.all(timeouts)) assert.equal(code, 4013);
+    assert.equal(pending.length, 16);
+    assert.equal(await load(first).closed, 4009);
+    assert.equal(await load().closed, 4013);
+    assert.equal(pending.length, 16);
+    storage.ms = original;
+    const resumed = peer<Tally>(url, { type: "resume", token });
+    await resumed.until(frame => frame.phase === "playing");
+    const other = createRoomHost(tally, {}, { saves: tallySaves(createLocalSaveStore(directory())) });
+    const independent = peer(await serve(t, other), { type: "create", profile: first });
+    await independent.until(frame => frame.phase === "waiting");
+
+    // Late success and failure each free one slot. Neither admits the expired request.
+    pending[1]?.finish();
+    const next = load();
+    await poll(() => pending.length === 17);
+    pending[2]?.fail();
+    const last = load();
+    await poll(() => pending.length === 18);
+    pending[16]?.finish();
+    await next.until(frame => frame.phase === "waiting");
+    assert.equal(host.rooms.list().length, 2);
+    await host.rooms.stop();
+    assert.equal(await last.closed, 1001);
+    assert.equal(closes, 1);
+    for (const read of pending) read.finish();
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(host.rooms.list(), []);
+    assert.equal(closes, 1);
+  },
+);
+
+test("a late profile read cannot retry against a closed store", bounded, async t => {
+  let finish!: () => void;
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const events: string[] = [];
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        async read() {
+          events.push("read");
+          await gate;
+          return undefined;
+        },
+        async write() {
+          events.push("write");
+        },
+        async close() {
+          events.push("close");
+        },
+      }),
+    },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile, token } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const replacement = peer(url, { type: "create", profile });
+  try {
+    await poll(() => events.includes("read"));
+    // A write during the read normally triggers a second read of the new generation.
+    const resumed = peer<Tally>(url, { type: "resume", token });
+    await resumed.until(frame => frame.phase === "playing");
+    await score(resumed, 1);
+    await host.rooms.stop();
+    assert.equal(await replacement.closed, 1001);
+  } finally {
+    finish();
+  }
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.deepEqual(events, ["read", "write", "close"]);
+});

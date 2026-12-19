@@ -91,6 +91,9 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     );
   }
   const writers = new Map<string, Writer<Progress>>();
+  // Match the host's 16 extra admission sockets, but count work that outlives a socket too.
+  const maxLoads = 16;
+  let loads = 0;
   /** Final writes for ended seats. stop() waits for them. */
   const finals = new Set<Promise<void>>();
   // Log at most one write failure a minute. Count the rest.
@@ -192,15 +195,20 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     forget(writer);
   }
   /** Read and check one save. A rejected save admits the player without progress and is never written. */
-  async function readProfile(writer: Writer<Progress>): Promise<SeatProfile<Progress>> {
+  async function readProfile(
+    writer: Writer<Progress>,
+    waiting: () => boolean,
+  ): Promise<SeatProfile<Progress> | undefined> {
     const { id } = writer;
     for (let attempt = 0; ; attempt++) {
       // Read only after earlier writes for this profile are complete.
       await flush(writer);
+      if (!waiting()) return;
       const generation = writer.generation;
       let profile: SeatProfile<Progress>;
       try {
         const text = await saves.store.read(saves.gameId, id);
+        if (!waiting()) return;
         if (text === undefined) profile = { id, writable: true, generation };
         else {
           const { progress, version } = readSave(text, saves.gameId, id, saves.accepts);
@@ -310,6 +318,10 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       return owner && (owner.live() || admission.targetRoom() === owner.roomId);
     }
     if (occupied()) return admission.reject("busy");
+    if (loads >= maxLoads) {
+      forget(profile);
+      return admission.reject("unavailable");
+    }
     const lease = { expired: false };
     profile.loading = lease;
     const unlock = () => {
@@ -318,7 +330,12 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       // A failed load also drops text that an ended seat could not write.
       drop(profile);
     };
-    const loaded = readProfile(profile);
+    // Count the flush and any retry as one load. Only the underlying operation
+    // releases capacity, never the deadline or a socket close.
+    loads++;
+    const loaded = readProfile(profile, () => !lease.expired && admission.waiting()).finally(() => {
+      loads--;
+    });
     // Keep the lease until the storage answers, so one profile never has two reads.
     // A read in time keeps the lease until the seat handoff below.
     loaded.then(() => {
@@ -328,7 +345,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     within(loaded).then(
       seat => {
         try {
-          if (!admission.waiting()) return;
+          if (!seat || !admission.waiting()) return;
           if (occupied()) return admission.reject("busy");
           // A resume can change progress and disconnect again while the read is pending.
           // Keep the old seat and its retry queue until the destination is ready.
