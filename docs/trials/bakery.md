@@ -1,6 +1,6 @@
 # Rye & Hearth on Simwren 0.2.0-rc.1
 
-Before implementation, [#211](https://github.com/danjdewhurst/simwren/issues/211) set the pass criteria and a four-hour limit. The local trial passed at game revision `e71483ed6a95399d91f4c943c73be8ec00503761` in mill. The lockfile pins the registry release `simwren@0.2.0-rc.1`. No engine checkout, deep imports, links or engine changes. After the timed trial, review found that a malformed local save could supply markup through the job list. Revision `89f2631af6c3de6dbcf0ec7f6843d571e34ce7c6` validates saves and adds a browser regression test. Review revision `bcd0b5438e0ff82a169ecf0b8cc047d39075193b` also corrects the lockfile name, checks worker phases and resource conservation, and handles unavailable or full storage. A fresh copy passed the commands below. The original timings exclude these corrections.
+Before implementation, [#211](https://github.com/danjdewhurst/simwren/issues/211) set the pass criteria and a four-hour limit. The local trial passed at game revision `e71483ed6a95399d91f4c943c73be8ec00503761` in mill. The lockfile pins the registry release `simwren@0.2.0-rc.1`. No engine checkout, deep imports, links or engine changes. After the timed trial, review found that a malformed local save could supply markup through the job list. Revision `89f2631af6c3de6dbcf0ec7f6843d571e34ce7c6` validates saves and adds a browser regression test. Review revision `bcd0b5438e0ff82a169ecf0b8cc047d39075193b` also corrects the lockfile name, checks worker phases and resource conservation, and handles unavailable or full storage. Final revision `72f91ac106fccc2798e4b5462f345e4e4bc01e0e` applies the same checks before each write. A fresh copy passed the commands below. The original timings exclude these corrections.
 
 ## Time and setup
 
@@ -19,7 +19,7 @@ mkdir bakery
 cd bakery
 git init -q
 git apply --index ../bakery.patch
-test "$(git write-tree)" = 9cd963f5b6cd9d5cd412ed30a20ed9842ccf5a6e
+test "$(git write-tree)" = d4ce43f81929fcfd44e358c84262e47c8a3e4b9e
 npm ci --ignore-scripts
 npm exec -- playwright install chromium
 AFTER=../211-after.png npm test
@@ -70,3 +70,9 @@ A simulated quota error at tick 1 left the previous success message on screen. T
 ![Before](quota-before.png)
 
 ![After](quota-after.png)
+
+The second pair shows tick 2 after storage access returns. The old warning persisted for one simulated read failure. The fix clears it after the next successful read. Both captures use the same test data and viewport. A separate test advances an artificial ledger past the counter limit and confirms that Save preserves the previous valid entry.
+
+![Before](recover-before.png)
+
+![After](recover-after.png)

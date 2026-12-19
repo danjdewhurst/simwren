@@ -55,10 +55,10 @@ index 0000000000000000000000000000000000000000..6dc3c47c331652ddbf12759e8a6af340
 +SOFTWARE.
 diff --git a/browser.mjs b/browser.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..f968491a15d7052b70ebbd168d4dbd3537ea6bb8
+index 0000000000000000000000000000000000000000..638dc0a27ae0f2fa0f01f2153db57f542ff1efb8
 --- /dev/null
 +++ b/browser.mjs
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,162 @@
 +import { chromium } from "playwright";
 +import { build } from "esbuild";
 +import { mill, order, advance } from "./game.ts";
@@ -109,6 +109,12 @@ index 0000000000000000000000000000000000000000..f968491a15d7052b70ebbd168d4dbd35
 +        document.querySelector("#tick").textContent !== "1" || !document.querySelector("li").textContent.includes("left"))
 +      throw Error("Cannot play without storage");
 +  });
++  await blocked.evaluate(() => {
++    Storage.prototype.getItem = () => null;
++    window.tickOnce();
++    if (document.querySelector("#save").disabled || document.querySelector("#status").textContent)
++      throw Error("Storage warning persisted");
++  });
 +  await blocked.close();
 +  const bundle = await build({
 +    entryPoints: ["client.ts"],
@@ -136,6 +142,16 @@ index 0000000000000000000000000000000000000000..f968491a15d7052b70ebbd168d4dbd35
 +        document.querySelector("#restore").click();
 +        if (document.querySelector("#tick").textContent !== before ||
 +            !document.querySelector("#status").textContent.includes("Cannot restore")) throw Error("Invalid restore");
++      }
++      if (state.workers.length === 1000) {
++        const previous = JSON.stringify({ ...state, tick: 59999999940, grain: 999999999012 });
++        localStorage.setItem(key, previous);
++        document.querySelector("#restore").click();
++        if (document.querySelector("#tick").textContent !== "59999999940") throw Error("Valid save rejected");
++        for (let i = 0; i < 60; i++) window.tickOnce();
++        document.querySelector("#save").click();
++        if (localStorage.getItem(key) !== previous || !document.querySelector("#status").textContent.includes("Save failed"))
++          throw Error("Unrestorable save replaced previous save");
 +      }
 +      localStorage.removeItem(key);
 +    }, game.initial());
@@ -207,10 +223,10 @@ index 0000000000000000000000000000000000000000..f968491a15d7052b70ebbd168d4dbd35
 +}
 diff --git a/client.ts b/client.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98bb978618
+index 0000000000000000000000000000000000000000..b797fecbf775618518c5cd316c262d8fec980452
 --- /dev/null
 +++ b/client.ts
-@@ -0,0 +1,92 @@
+@@ -0,0 +1,98 @@
 +import { acceptsCommand } from "simwren";
 +import { advance, mill, type Move, type State } from "./game.ts";
 +
@@ -224,6 +240,7 @@ index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98
 +let pending: Move | null = null;
 +const actions = ["queue", "cancel", "collect"] as const;
 +
++const unavailable = "Storage unavailable. You can still play.";
 +export function render(s: State) {
 +  for (const id of ["grain", "bread", "tick"] as const)
 +    document.getElementById(id)!.textContent = String(s[id]);
@@ -241,10 +258,11 @@ index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98
 +  button("save").disabled = !!pending;
 +  try {
 +    button("restore").disabled = !localStorage.getItem(key());
++    if (status.textContent === unavailable) status.textContent = "";
 +  } catch {
 +    button("restore").disabled = true;
 +    button("save").disabled = true;
-+    status.textContent = "Storage unavailable. You can still play.";
++    status.textContent = unavailable;
 +  }
 +}
 +for (const action of actions)
@@ -253,8 +271,27 @@ index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98
 +    status.textContent = "Order due next tick";
 +    render(state);
 +  };
++function validateSave(saved: State) {
++  if (
++    ![saved.tick, saved.grain, saved.bread].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e12) ||
++    !Array.isArray(saved.workers) || saved.workers.length !== Number(size.value) ||
++    !saved.workers.every(n => Number.isInteger(n) && n >= 0 && n < 60) ||
++    !Array.isArray(saved.jobs) || saved.jobs.length > 4 ||
++    !saved.jobs.every((n, i) => Number.isInteger(n) && (i ? n === 8 : n >= 0 && n <= 8))
++  ) throw Error("Invalid save");
++  const initial = game.initial();
++  const harvested = initial.workers.reduce((sum, phase, i) => {
++    const elapsed = phase + saved.tick;
++    if (saved.workers[i] !== elapsed % 60) throw Error("Invalid worker");
++    return sum + Math.floor(elapsed / 60);
++  }, 0);
++  if (saved.bread % 3 !== 0 ||
++      saved.grain + 2 * saved.bread + 6 * saved.jobs.length !== initial.grain + harvested)
++    throw Error("Invalid ledger");
++}
 +button("save").onclick = () => {
 +  try {
++    validateSave(state);
 +    localStorage.setItem(key(), JSON.stringify(state));
 +    status.textContent = "Saved at " + state.tick + " s";
 +  } catch {
@@ -271,22 +308,7 @@ index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98
 +button("restore").onclick = () => {
 +  try {
 +    const saved: State = JSON.parse(localStorage.getItem(key()) ?? "null");
-+    if (
-+      ![saved.tick, saved.grain, saved.bread].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e12) ||
-+      !Array.isArray(saved.workers) || saved.workers.length !== Number(size.value) ||
-+      !saved.workers.every(n => Number.isInteger(n) && n >= 0 && n < 60) ||
-+      !Array.isArray(saved.jobs) || saved.jobs.length > 4 ||
-+      !saved.jobs.every((n, i) => Number.isInteger(n) && (i ? n === 8 : n >= 0 && n <= 8))
-+    ) throw Error("Invalid save");
-+    const initial = game.initial();
-+    const harvested = initial.workers.reduce((sum, phase, i) => {
-+      const elapsed = phase + saved.tick;
-+      if (saved.workers[i] !== elapsed % 60) throw Error("Invalid worker");
-+      return sum + Math.floor(elapsed / 60);
-+    }, 0);
-+    if (saved.bread % 3 !== 0 ||
-+        saved.grain + 2 * saved.bread + 6 * saved.jobs.length !== initial.grain + harvested)
-+      throw Error("Invalid ledger");
++    validateSave(saved);
 +    reset(saved);
 +  } catch {
 +    status.textContent = "Cannot restore this save. Current game kept.";
