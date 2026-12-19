@@ -9,13 +9,13 @@ Ubuntu 24.04.5 LTS, x86-64, Node 26.15.1 and npm 11.16.0. The browser checks use
 | Consumer | Local archive result | Comparison |
 | --- | --- | --- |
 | Last Light | Both default and responsive starters built, passed the CLI check and repeated a slot 0 win. Both traces replayed all seven ticks. | Fresh projects from the packed CLI. |
-| [Emberstead](emberstead.md) | Seven tests passed. Bots won with HP 10 and shelter 3. Replay verified 18 turns. Both browser runs restored the camp at day 2, turn 7, recovered both seats and retained wins after restart. | Matches the candidate, including the delayed observer check. |
+| [Emberstead](emberstead.md) | Seven tests passed. Bots won with HP 10 and shelter 3. Replay verified 18 turns. In both browser runs Sage reclaimed the same seat. Both players saw the same day 2 camp at turn 7 and kept their wins after restart. | Matches the candidate, including the delayed observer check. |
 | [Switchback Race](race.md) | Seven tests passed. Steady beat Boost at 0 and 75 ms delay each way. Replays verified 141 and 144 ticks. The 200 mirrored races gave Steady 114 wins and Boost 86. Each seat won 100. No draws or timeouts. | Matches the corrected baseline, including the mean of 140.43 ticks. |
 | [Rye & Hearth](bakery.md) | Three Node tests passed. At 100 and 1,000 villagers, a tick 50 save restored mid-job and matched uninterrupted play through tick 100. All 200 browser samples agreed. | Both queues ended at `[4,8,8,8]` with 36 bread and respectively 76 and 1,572 grain, as before. |
 
 ## Regressions and limits
 
-No functional regression appeared in these checks. Live timings varied. In the delayed race the harness excluded one outstanding Steady command instead of one Boost command. Boost finished in 7.164 s versus 7.180 s. Neither the order nor the replay result changed. A second clean run of the commands below produced the same archive hash and passed all checks. Boost finished in 7.172 s at the same delay. These runs establish no performance guarantee.
+No functional regression appeared in these checks. Emberstead reopened a disk checkpoint for comparison. The live room kept its state in memory while Sage disconnected. The other player stayed online. No seat credentials were restored after restart. Live timings varied. In the delayed race the harness excluded one outstanding Steady command instead of one Boost command. Boost finished in 7.164 s versus 7.180 s. Neither the order nor the replay result changed. A second clean run of the commands below produced the same archive hash and passed all checks. Boost finished in 7.172 s at the same delay. These runs establish no performance guarantee.
 
 This check covers the local archive on one Linux host. It does not repeat the registry upgrade or measure author time. Physical Android checks remain in [#149](https://github.com/danjdewhurst/simwren/issues/149). The desktop and phone trial behind a production TLS proxy remains in [#215](https://github.com/danjdewhurst/simwren/issues/215).
 
@@ -50,7 +50,7 @@ test "$(git -C race write-tree)" = fb5975221e462fc749d61e0497e48b718f8dcdc1
 test "$(git -C bakery write-tree)" = d4ce43f81929fcfd44e358c84262e47c8a3e4b9e
 ```
 
-Continue in the same shell. Install the tarball explicitly even if the generated manifest already names a local directory. For each installation, the lockfile integrity matched the archive and the installed SDK matched its extracted files. If Chromium is absent, install the browser for each project's Playwright version first.
+Continue in the same shell. Install the tarball explicitly even if the generated manifest already names a local directory. For each game installation, the lockfile integrity matched the archive and the installed SDK matched its extracted files. If Chromium is absent, install the browser for each project's Playwright version first.
 
 <!-- guide: manual -->
 ```sh
