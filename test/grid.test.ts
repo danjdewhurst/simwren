@@ -1,0 +1,93 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { initial, type Point } from "../examples/burrowbound/game.ts";
+import { columns, game, rows } from "../examples/seed-dash/game.ts";
+import { firstHit, slide } from "../src/physics.ts";
+
+const p = (x: number, y: number) => ({ x, y });
+const edge = (x: number, y: number) => x < 0 || y < 0 || x >= columns || y >= rows;
+
+test("continuous axis sweeps slide and stop at edges, corners and gaps", () => {
+  const wall = (x: number, y: number) => x === 3 || edge(x, y);
+  const from = p(1.5, 1.5);
+  assert.deepEqual(slide(from, p(80, 1), 0.5, wall), p(2.5, 2.5));
+  assert.deepEqual(slide(from, p(-10, -10), 0.5, edge), p(0.5, 0.5));
+  assert.deepEqual(slide(p(3, 1), p(-1, 2), 0.5, wall), p(3, 1));
+  const gap = (x: number, y: number) => x === 3 && y !== 1;
+  assert.deepEqual(slide(from, p(6, 0), 0.5, gap), p(7.5, 1.5));
+  assert.deepEqual(slide(from, p(6, 0), 0.625, gap), p(2.625, 1.5));
+  assert.throws(() => slide(from, from, 0, wall), RangeError);
+});
+
+test("rays include endpoints, floor grid lines and skip corner-only neighbours", () => {
+  const from = p(1, 1);
+  assert.deepEqual(
+    firstHit(from, p(5, 1), (x, y) => x === 3 && y === 1),
+    { x: 3, y: 1, t: 0.5 },
+  );
+  assert.equal(
+    firstHit(from, p(3, 3), (x, y) => x !== y),
+    null,
+  );
+  assert.deepEqual(
+    firstHit(p(3, 3), from, (x, y) => x === 2 && y === 2),
+    { x: 2, y: 2, t: 0 },
+  );
+  assert.equal(firstHit(from, from, edge), null);
+  assert.deepEqual(firstHit(p(-1, 2), from, edge), { x: -1, y: 2, t: 0 });
+  assert.deepEqual(
+    firstHit(from, from, () => true),
+    { ...from, t: 0 },
+  );
+  assert.deepEqual(
+    firstHit(from, p(3, 1), x => x === 3),
+    { x: 3, y: 1, t: 1 },
+  );
+  const low = (x: number, y: number) => x === 2 || edge(x, y);
+  assert.equal(slide(from, p(3, 0), 0.25, low).x, 1.75);
+  assert.equal(firstHit(from, p(4, 1), edge), null);
+});
+
+test("seeded prediction matches host movement and shots after input serialization", () => {
+  const chamber = initial(290);
+  const field = game.initial();
+  let seed = 290;
+  function random() {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 2 ** 29 - 4;
+  }
+  const commands = Array.from({ length: 256 }, () => p(random(), random()));
+  function trial(start: Point, solid: (x: number, y: number) => boolean, cover: Point[]) {
+    const stops = (x: number, y: number) => solid(x, y) || cover.some(c => c.x === x && c.y === y);
+    const center = p(start.x + 0.5, start.y + 0.5);
+    function step(pos: Point, d: Point) {
+      return { pos: slide(pos, d, 0.3, stops), hit: firstHit(pos, p(pos.x + d.x, pos.y + d.y), solid) };
+    }
+    let predicted = center;
+    const frames = commands.map(d => {
+      const frame = step(predicted, d);
+      predicted = frame.pos;
+      return frame;
+    });
+    let host = center;
+    for (const [i, d] of commands.entries()) {
+      const frame = step(host, JSON.parse(JSON.stringify(d)));
+      assert.deepEqual(frame, frames[i]);
+      assert.ok(!stops(Math.floor(frame.pos.x), Math.floor(frame.pos.y)));
+      host = frame.pos;
+    }
+    assert.ok(frames.some(f => f.hit) && frames.some(f => !f.hit));
+  }
+  for (const player of chamber.players)
+    trial(player, (x, y) => chamber.walls.some(w => w.x === x && w.y === y), chamber.traps);
+  for (const bird of field.birds) trial(bird, edge, [field.seed]);
+});
+
+test("map queries reject excessive work before traversal", () => {
+  const start = p(0, 0),
+    far = p(1e12, 0);
+  const never = () => assert.fail("unexpected traversal");
+  assert.throws(() => slide(start, far, 1, never), RangeError);
+  assert.throws(() => slide(start, start, 1e9, never), RangeError);
+  assert.throws(() => firstHit(start, far, never), RangeError);
+});

@@ -351,7 +351,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/matchmaking` | experimental | PublicLobby, RatedPlayer, createMatchmaker |
 | `simwren/model3d` | experimental | animateCharacter, loadModel |
 | `simwren/package.json` | internal | default |
-| `simwren/physics` | stable | Body, BodyContact, Box, PhysicsOptions, PhysicsStep, Sides, overlaps, physicsLimit, physicsUnit, snap, spatial, stepBodies |
+| `simwren/physics` | stable | Body, BodyContact, Box, PhysicsOptions, PhysicsStep, Sides, firstHit, overlaps, physicsLimit, physicsUnit, slide, snap, spatial, stepBodies |
 | `simwren/plugins` | experimental | Plugin, PluginError, PluginRequest, enablePlugin |
 | `simwren/predict` | experimental | PredictionOptions, PredictionStats, createPredictor |
 | `simwren/project` | stable | Project, defineProject |

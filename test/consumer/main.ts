@@ -38,7 +38,7 @@ import {
   inspectTick,
   reviewReplayFix,
 } from "simwren/testing";
-import { spatial, physicsUnit, snap, stepBodies } from "simwren/physics";
+import { spatial, firstHit, slide, physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
 import { enablePlugin, type Plugin } from "simwren/plugins";
@@ -179,6 +179,11 @@ await assert.rejects(import(internal), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" }
 const nearby = spatial(2);
 nearby.put(4, { x: 1, y: 0 });
 assert.deepEqual(nearby.radius({ x: 0, y: 0 }, 1), [4]);
+
+const wall = (x: number) => x === 1;
+const centre = { x: 0.5, y: 0.5 };
+assert.deepEqual(slide(centre, { x: 1, y: 0 }, 0.25, wall), { x: 0.75, y: 0.5 });
+assert.deepEqual(firstHit(centre, { x: 1.5, y: 0.5 }, wall), { x: 1, y: 0, t: 0.5 });
 
 const fall = stepBodies([{ x: 0, y: 0, width: 1, height: 1, vx: 0, vy: 0 }], {
   gravity: snap(0.5),
