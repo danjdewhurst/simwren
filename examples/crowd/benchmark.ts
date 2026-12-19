@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { arch, cpus, platform } from "node:os";
-import { PerformanceObserver } from "node:perf_hooks";
+import { type PerformanceEntry, PerformanceObserver } from "node:perf_hooks";
 import { setImmediate } from "node:timers/promises";
 import type { PrivateGame } from "../../src/game.ts";
 import { createMatch } from "../../src/server/match.ts";
@@ -44,7 +44,7 @@ export function scenario(slots: number, count: number): PrivateGame<State, numbe
     step(state, inputs) {
       const players = state.players.map((p, i) => ({ ...p, y: p.y + (inputs[i] ?? 0) }));
       const crowd = state.crowd.map((actor, i) => {
-        if (!actor.hp) return actor;
+        if (!actor.hp) return { x: i % 2 ? 0 : 63, y: i % 64, hp: 8 };
         const target = players[i % slots];
         if (!target) throw new RangeError("Missing target");
         const dx = target.x - actor.x,
@@ -82,11 +82,13 @@ export async function measure(slots: number, count: number, ticks: number, captu
     publish: number[] = [],
     total: number[] = [];
   await setImmediate();
-  const gc: number[] = [];
+  const events: PerformanceEntry[] = [];
   const observer = new PerformanceObserver(list => {
-    for (const e of list.getEntries()) gc.push(e.duration);
+    for (const e of list.getEntries()) events.push(e);
   });
   observer.observe({ entryTypes: ["gc"] });
+  const live: number[] = [];
+  const begin = performance.now();
   const heap = process.memoryUsage().heapUsed;
   for (let t = 0; t < ticks; t++) {
     const start = performance.now();
@@ -101,12 +103,17 @@ export async function measure(slots: number, count: number, ticks: number, captu
     step.push(mid - start);
     publish.push(end - mid);
     total.push(end - start);
+    live.push(match.state.crowd.reduce((n, a) => n + Number(a.hp > 0), 0));
   }
+  const finish = performance.now();
   const heapDeltaBytes = process.memoryUsage().heapUsed - heap;
   await setImmediate();
   await setImmediate();
-  for (const e of observer.takeRecords()) gc.push(e.duration);
+  for (const e of observer.takeRecords()) events.push(e);
   observer.disconnect();
+  const gc = events
+    .map(e => Math.min(finish, e.startTime + e.duration) - Math.max(begin, e.startTime))
+    .filter(n => n > 0);
   if (recorder) {
     const trace = recorder.snapshot();
     assert.equal(trace.steps.length, ticks);
@@ -124,6 +131,7 @@ export async function measure(slots: number, count: number, ticks: number, captu
       totalMs: percentiles(total),
       missed: total.filter(t => t > game.tickMs).length,
       heapDeltaBytes,
+      live,
       gcCount: gc.length,
       gcMs: gc.reduce((a, b) => a + b, 0),
       bytes,
