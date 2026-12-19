@@ -159,6 +159,15 @@ test("only hosted non-lint shards use the reduced install", () => {
     yaml,
     /if \[\[ "\$\{\{ runner\.environment \}\}" == github-hosted && "\$\{\{ matrix\.shard \}\}" != 8 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci /,
   );
+  const flags = yaml.match(/npm ci --prefer-offline --no-fund \$\{\{ (.+?) \}\}$/m)?.[1];
+  assert(flags);
+  const expression = new Parser(new Lexer(flags).lex().tokens, ["matrix"], []).parse();
+  function auditFlag(shard: number) {
+    const context = JSON.parse(JSON.stringify({ matrix: { shard } }), data.reviver);
+    return new Evaluator(expression, context).evaluate().coerceString();
+  }
+  assert.equal(auditFlag(1), "--no-audit");
+  assert.equal(auditFlag(8), "");
 });
 
 test("fresh workers omit only Biome and preserve the checkout manifests", {
