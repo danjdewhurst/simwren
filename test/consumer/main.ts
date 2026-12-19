@@ -175,6 +175,10 @@ assert.deepEqual(enterLevel(levels, "a", 0).entities, []);
 const internal = "simwren/dist/src/testing/trace.js";
 await assert.rejects(import(internal), { code: "ERR_PACKAGE_PATH_NOT_EXPORTED" });
 
+const nearby = spatial(2);
+nearby.put(4, { x: 1, y: 0 });
+assert.deepEqual(nearby.radius({ x: 0, y: 0 }, 1), [4]);
+
 const fall = stepBodies([{ x: 0, y: 0, width: 1, height: 1, vx: 0, vy: 0 }], {
   gravity: snap(0.5),
   solids: [{ x: 0, y: 1.25, width: 1, height: 1 }],
@@ -365,10 +369,6 @@ const plugin = enablePlugin(request, [double]);
 assert.equal(plugin.run(3), 6);
 plugin.unload();
 
-
-const nearby = spatial(2);
-nearby.put(4, { x: 1, y: 0 });
-assert.deepEqual(nearby.radius({ x: 0, y: 0 }, 1), [4]);
 // @ts-expect-error A number-only handler cannot serve a host that also supplies strings.
 const _wider: Plugin<number | string, number> = double;
 // @ts-expect-error An active handle must retain the same input constraint.
