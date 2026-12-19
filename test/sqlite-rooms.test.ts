@@ -90,3 +90,15 @@ test("SQLite bounds checkpoint bytes on write and load", async t => {
   t.after(() => next.close());
   await assert.rejects(next.load(), /Invalid room record/);
 });
+
+test("SQLite rejects a malformed oversized room ID before recovery", async t => {
+  const path = directory();
+  const db = await openSqliteRooms(path);
+  await db.close();
+  const connection = new DatabaseSync(path);
+  connection.prepare("INSERT INTO simwren_rooms VALUES (?,?)").run("x".repeat(37), "record");
+  connection.close();
+  const next = openSqliteRooms(path);
+  t.after(() => next.close());
+  await assert.rejects(next.load(), /Invalid room record/);
+});

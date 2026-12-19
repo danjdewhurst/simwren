@@ -12,7 +12,7 @@ export function openSqliteRooms(path: string): RoomDatabase {
     const profiles = sqliteSaveStatements(db);
     db.exec("COMMIT");
     const load = db.prepare(
-      "SELECT id, CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END AS data FROM simwren_rooms",
+      "SELECT CASE WHEN length(CAST(id AS BLOB)) <= 36 THEN id END AS id, CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END AS data FROM simwren_rooms",
     );
     const remove = db.prepare("DELETE FROM simwren_rooms WHERE id = ?");
     const put = db.prepare("INSERT OR REPLACE INTO simwren_rooms(id, data) VALUES (?, ?)");

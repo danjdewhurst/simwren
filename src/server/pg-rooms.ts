@@ -66,7 +66,7 @@ export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
     load: (limit = 1024) =>
       run(async () => {
         const { rows } = await client.query(
-          "SELECT id, CASE WHEN octet_length(data) <= $1 THEN data END AS data FROM simwren_rooms ORDER BY id LIMIT $2",
+          "SELECT CASE WHEN octet_length(id)<=36 THEN id END AS id, CASE WHEN octet_length(data) <= $1 THEN data END AS data FROM simwren_rooms ORDER BY id LIMIT $2",
           [String(maxSaveBytes), String(limit + 1)],
         );
         if (rows.length > limit) throw new Error("Increase maxRooms to load all checkpoints.");

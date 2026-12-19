@@ -234,7 +234,7 @@ for (const mode of ["shutdown", "leave", "expiry"])
       {
         client: {
           async query(sql: string) {
-            if (sql.startsWith("SELECT id,")) return { rows: [], rowCount: 0 };
+            if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
             if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
             if (sql === "COMMIT" && ++commits === 2) {
               notify();
@@ -331,7 +331,7 @@ test("automatic shutdown handles a failed unlock and explicit stop still rejects
         client: {
           async query(sql) {
             if (sql.includes("pg_advisory_unlock")) throw new Error("lost connection");
-            return { rows: sql.startsWith("SELECT id,") ? [] : [{ ok: true }], rowCount: 1 };
+            return { rows: sql.startsWith("SELECT CASE WHEN") ? [] : [{ ok: true }], rowCount: 1 };
           },
         },
       },
@@ -351,4 +351,60 @@ test("automatic shutdown handles a failed unlock and explicit stop still rejects
   assert.equal(errors.length, 1);
   await assert.rejects(host.rooms.stop(), /lost connection/);
   host.server.close();
+});
+
+test("a pending or failed deletion keeps a disconnected player's token retryable", bounded, async t => {
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  let notify = () => {};
+  const blocked = new Promise<void>(resolve => {
+    notify = resolve;
+  });
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql.startsWith("DELETE")) {
+          notify();
+          await gate;
+          throw new Error("lost database");
+        }
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  t.mock.method(console, "error", () => {});
+  try {
+    const { a, b } = await pair(host.url);
+    a.socket.terminate();
+    await b.until(frame => frame.phase === "paused");
+    b.socket.send(JSON.stringify({ type: "leave" }));
+    await blocked;
+    const resume = () => peer(host.url, { type: "resume", token: a.seat.token }).closed;
+    assert.equal(await resume(), 4010);
+    finish();
+    assert.equal(await b.closed, 1012);
+    assert.equal(await resume(), 1012);
+  } finally {
+    finish();
+  }
+});
+
+test("listener observes unlock rejection while player sockets close", bounded, async () => {
+  const host = await start({
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.includes("pg_advisory_unlock")) throw new Error("unlock failed");
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  const a = peer(url(host.port), { type: "create" });
+  await a.until(frame => frame.phase === "waiting");
+  await assert.rejects(host.close(), /unlock failed/);
+  await a.closed;
 });
