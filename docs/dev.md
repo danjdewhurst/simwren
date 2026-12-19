@@ -53,7 +53,7 @@ Use this `tsconfig.json` for a full build.
 }
 ```
 
-Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory. Keep project sources fixed until the command finishes or reports readiness. After readiness, `dev` [rebuilds after each saved edit](#reload-after-an-edit). The host imports live source from disk after compilation. A stop signal during compilation cancels the direct compiler process and returns a build failure. On Windows or if a compiler wrapper starts a separate process, that process can survive. Wait for its exit before a new build.
+Both commands compile in strict mode before they import the project. They require fresh output for `client.ts`, `game.ts` and `simwren.ts` in `dist`. A failed or incomplete build stops the command even if old files remain. Avoid incremental builds that skip unchanged files. Run one build at a time per game directory. Keep project sources fixed until the command finishes or reports readiness. After readiness, `dev` [rebuilds after each saved edit](#reload-after-an-edit). The host imports live source from disk after compilation. A stop signal during compilation cancels the compiler and returns a build failure. The host stops the compiler process group on Unix and uses `taskkill /T` on Windows. If Windows cannot stop the tree, the host stops the direct child. A custom wrapper that detaches its own workers must arrange their cleanup.
 
 ## Check without a browser
 
