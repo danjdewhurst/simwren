@@ -48,7 +48,7 @@ export async function takeOver(
       const [room] = rooms.list();
       // An initial creator can disconnect before the guest ever confirms.
       // A played tick proves that both seats reached the durable checkpoint.
-      if (!room || room.phase === "waiting" || (!expected && room.phase === "paused" && !room.tick))
+      if (!room || room.phase === "waiting" || (!expected && !room.tick))
         throw new Error("No active match to transfer.");
       rooms.setDraining(true);
       return { generation: generation + 1, roomId: room.roomId, tick: room.tick };

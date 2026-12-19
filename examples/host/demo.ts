@@ -130,7 +130,9 @@ export async function startCandidate(worker: URL, path: string, ticket?: Ticket,
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
     await closed;
   }
+  let sequence = 0;
   function receive(command?: "release" | "drain") {
+    const id = ++sequence;
     return new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => fail(new Error("Candidate response timed out.")), 5000);
       function cleanup() {
@@ -140,6 +142,17 @@ export async function startCandidate(worker: URL, path: string, ticket?: Ticket,
         child.off("error", fail);
       }
       function reply(value: unknown) {
+        if (command) {
+          if (
+            !value ||
+            typeof value !== "object" ||
+            !("id" in value) ||
+            value.id !== id ||
+            !("result" in value)
+          )
+            return;
+          value = value.result;
+        }
         cleanup();
         resolve(value);
       }
@@ -150,12 +163,12 @@ export async function startCandidate(worker: URL, path: string, ticket?: Ticket,
       function gone() {
         fail(new Error("Candidate closed without a response."));
       }
-      child.once("message", reply);
+      child.on("message", reply);
       child.once("error", fail);
       child.once("close", gone);
       if (command) {
         if (!child.connected) return gone();
-        child.send(command, error => {
+        child.send({ command, id }, error => {
           if (error) fail(error);
         });
       }
@@ -170,7 +183,7 @@ export async function startCandidate(worker: URL, path: string, ticket?: Ticket,
       busy = true;
       try {
         const result = await receive(name).catch(async error => {
-          await kill();
+          if (name === "release") await kill();
           throw error;
         });
         if (!result || typeof result !== "object" || !("generation" in result))

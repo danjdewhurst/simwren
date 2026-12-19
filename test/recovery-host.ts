@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 import { takeOver } from "../examples/host/handoff.ts";
 import type { Game, PrivateGame } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
@@ -40,24 +41,38 @@ async function transferWorker(path: string) {
       {},
       {
         maxRooms: 1,
+        onEvent(event) {
+          if (process.argv[5] === "pause-test" && event.type === "disconnected" && event.phase === "paused")
+            writeFileSync(path + ".paused", "");
+        },
         recovery: {
           path,
-          gameId: process.argv[5] === "drop-ready" ? "rewards-v1" : (process.argv[5] ?? "rewards-v1"),
+          gameId: process.argv[5]?.startsWith("drop-") ? "rewards-v1" : (process.argv[5] ?? "rewards-v1"),
           acceptsState: (s): s is number[] =>
             Array.isArray(s) && s.length === 2 && s.every(n => Number.isSafeInteger(n) && n >= 0),
         },
       },
     ),
   );
-  process.on("message", async command => {
+  let skip = process.argv[5] === "drop-drain";
+  process.on("message", async (message: unknown) => {
+    if (!message || typeof message !== "object" || !("id" in message) || !("command" in message)) return;
+    const { id, command } = message;
     try {
-      if (command === "drain") process.send?.(worker.drain());
+      if (command === "drain") {
+        const result = worker.drain();
+        if (skip) {
+          skip = false;
+          return;
+        }
+        process.send?.({ id, result });
+      }
       if (command === "release") {
         const ticket = await worker.release();
-        process.send?.(ticket, () => process.disconnect());
+        process.send?.({ id, result: ticket }, () => process.disconnect());
       }
     } catch {
-      process.send?.("refused");
+      process.send?.({ id, result: "refused" });
     }
   });
   if (process.argv[5] !== "drop-ready") process.send?.(worker.port);

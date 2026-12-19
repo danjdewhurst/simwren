@@ -1,19 +1,20 @@
+import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { startCandidate } from "../examples/host/demo.ts";
 import { reconcile, type Ticket } from "../examples/host/handoff.ts";
 import { rewards } from "./recovery-host.ts";
 import { peer } from "./room-peer.ts";
-import { bounded, directory } from "./save-fixtures.ts";
+import { bounded, directory, poll } from "./save-fixtures.ts";
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, revision?: string) {
   const path = directory();
   async function launch(ticket?: Ticket, revision?: string) {
     const host = await startCandidate(new URL("./recovery-host.ts", import.meta.url), path, ticket, revision);
     t.after(host.kill);
     return host;
   }
-  const host = await launch();
+  const host = await launch(undefined, revision);
   const a = peer<number>(host.url, { type: "create" });
   await a.until(f => f.phase === "waiting");
   assert(a.seat.invite);
@@ -97,12 +98,19 @@ test("lost release and readiness responses recover only the current generation",
 });
 
 test("a paused creator without a checkpoint cannot release the only match", bounded, async t => {
-  const host = await startCandidate(new URL("./recovery-host.ts", import.meta.url), directory());
+  const path = directory();
+  const host = await startCandidate(
+    new URL("./recovery-host.ts", import.meta.url),
+    path,
+    undefined,
+    "pause-test",
+  );
   t.after(host.kill);
   const a = peer(host.url, { type: "create" });
   await a.until(f => f.phase === "waiting");
   a.socket.terminate();
   await a.closed;
+  await poll(() => existsSync(path + ".paused"));
   await assert.rejects(host.command("release"), /refused/);
   const back = peer(host.url, { type: "resume", token: a.seat.token });
   await back.until(f => f.phase === "waiting");
@@ -120,4 +128,12 @@ test("readiness timeout waits for the exclusive owner to exit", { timeout: 20000
   assert.equal(recovered.generation, ticket.generation + 1);
   const next = await launch(recovered);
   await next.command("release");
+});
+
+test("a lost drain reply leaves the live owner available for retry", { timeout: 20000 }, async t => {
+  const { host, a } = await setup(t, "drop-drain");
+  await assert.rejects(host.command("drain"), /timed out/);
+  const retry = await host.command("drain");
+  assert.equal(retry.roomId, a.seat.roomId);
+  await host.command("release");
 });
