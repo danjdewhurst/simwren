@@ -1,3 +1,5 @@
+import { projectInterest } from "./game.ts";
+
 /**
  * Deterministic movement and collisions for axis-aligned boxes. See docs/physics.md.
  *
@@ -406,11 +408,16 @@ export function spatial(cellSize: number) {
     valid(min);
     valid(max);
     if (min.x > max.x || min.y > max.y) throw new RangeError("Inverted bounds");
+    const ids: number[] = [];
+    // A finite radius can span cells beyond safe indexing. Stored cells remain safe.
+    if (![min.x, min.y, max.x, max.y].every(v => Number.isSafeInteger(Math.floor(v / cellSize)))) {
+      for (const id of points.keys()) collect(id);
+      return ids.sort((a, b) => a - b);
+    }
     const left = cell(min.x),
       right = cell(max.x),
       top = cell(min.y),
       bottom = cell(max.y);
-    const ids: number[] = [];
     function collect(id: number) {
       const p = points.get(id);
       if (p && p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y && match(p)) ids.push(id);
@@ -425,7 +432,21 @@ export function spatial(cellSize: number) {
   }
   function radius({ x, y }: Point, r: number) {
     if (!Number.isFinite(r) || r < 0) throw new RangeError("Expected a finite non-negative radius");
-    return query({ x: x - r, y: y - r }, { x: x + r, y: y + r }, p => Math.hypot(x - p.x, y - p.y) <= r);
+    valid({ x, y });
+    const min = { x: Math.max(-Number.MAX_VALUE, x - r), y: Math.max(-Number.MAX_VALUE, y - r) };
+    const max = { x: Math.min(Number.MAX_VALUE, x + r), y: Math.min(Number.MAX_VALUE, y + r) };
+    const distance = { from: { x, y }, radius: r };
+    return query(min, max, p => {
+      const dx = x - p.x,
+        dy = y - p.y;
+      const square = dx * dx + dy * dy,
+        limit = r * r;
+      const scale = Math.max(square, limit);
+      if (scale >= 2 ** -1022 && Math.abs(square - limit) > 16 * Number.EPSILON * scale)
+        return square < limit;
+      // Reuse the engine's exact binary64 comparison for boundary and extreme cases.
+      return projectInterest([p], q => q, { distance }).length === 1;
+    });
   }
   return { put, remove, bounds: (min: Point, max: Point) => query(min, max), radius };
 }
