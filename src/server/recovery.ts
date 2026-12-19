@@ -15,7 +15,7 @@ export interface Checkpoint<State> {
   state: State;
   tick: number;
   epoch: number;
-  seats: { token: string; replacement?: string; expires: number; profile?: string }[];
+  seats: { token: string; replacement?: string; expires: number; profile?: string; version?: 1 | 2 }[];
 }
 
 export function fingerprint(token: string) {
@@ -91,7 +91,9 @@ export function checkpointCodec<State>(
         seat =>
           seat &&
           (combined
-            ? typeof seat.profile === "string" && /^[a-f0-9]{64}$/.test(seat.profile)
+            ? (seat.version === 1 || seat.version === 2) &&
+              typeof seat.profile === "string" &&
+              /^[a-f0-9]{64}$/.test(seat.profile)
             : seat.profile === undefined) &&
           natural(seat.expires) &&
           typeof seat.token === "string" &&

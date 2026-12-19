@@ -1,3 +1,7 @@
+import { createProfileKey, profileId, encodeSave } from "../src/server/saves.ts";
+import { createSqliteSaveStore } from "../src/server/sqlite.ts";
+import { createPersistentRoomHost } from "../src/server/index.ts";
+import { game, recovery } from "./recovery-host.ts";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
@@ -14,8 +18,13 @@ function url(port: number) {
   return `ws://127.0.0.1:${port}/play`;
 }
 
-async function serve(t: TestContext, database: Database) {
-  const host = await start(database);
+async function serve(
+  t: TestContext,
+  database: Database,
+  options?: Parameters<typeof start>[1],
+  restored?: () => void,
+) {
+  const host = await start(database, options, restored);
   let stop: Promise<void> | undefined;
   const close = () => (stop ??= host.close());
   t.after(close);
@@ -33,7 +42,8 @@ async function play(address: string) {
 async function recover(t: TestContext, database: Database, match: Awaited<ReturnType<typeof play>>) {
   const { a, b, steps } = match;
   assert(a.profile && b.profile);
-  const host = await serve(t, database);
+  let restores = 0;
+  const host = await serve(t, database, {}, () => restores++);
   assert.deepEqual(
     host.rooms.list().map(room => room.phase),
     ["paused"],
@@ -51,6 +61,7 @@ async function recover(t: TestContext, database: Database, match: Awaited<Return
   await score(second, 2);
   assert.deepEqual(second.frame.state.points, [2, 2]);
   await score(first, 3);
+  assert.equal(restores, 0);
   first.socket.send(JSON.stringify({ type: "leave" }));
   assert.equal(await second.closed, 4004);
   await host.close();
@@ -118,6 +129,31 @@ test("PostgreSQL restores a paused match and releases both profiles on leave", {
     await client.query(`CREATE SCHEMA ${schema}`);
     try {
       await client.query(`SET search_path TO ${schema}`);
+      await t.test("an uncertain first commit keeps seat tokens retryable until restart", async context => {
+        context.mock.method(console, "error", () => {});
+        const lost = await serve(context, {
+          client: {
+            async query(sql: string, values?: string[]) {
+              const response = await client.query(sql, values);
+              if (sql === "COMMIT") throw new Error("reply lost");
+              return response;
+            },
+          },
+        });
+        const a = peer(lost.url, { type: "create" });
+        await a.until(f => f.phase === "waiting");
+        assert(a.seat.invite);
+        const b = peer(lost.url, { type: "join", invite: a.seat.invite });
+        assert.equal(await b.closed, 1012);
+        for (const user of [a, b])
+          assert.equal(await peer(lost.url, { type: "resume", token: user.seat.token }).closed, 1012);
+        await lost.close();
+        const next = await serve(context, { client });
+        const users = [a, b].map(user => peer(next.url, { type: "resume", token: user.seat.token }));
+        await Promise.all(users.map(user => user.until(frame => frame.phase === "playing")));
+        assert(next.rooms.close(a.frame.roomId));
+        await next.close();
+      });
       await t.test("restart on a dedicated client", async context => {
         const host = await serve(context, { client });
         const match = await play(host.url);
@@ -181,44 +217,138 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-test("a slow commit delays the visible tick and shutdown waits for the lock", bounded, async t => {
-  let unblock = () => {};
-  const gate = new Promise<void>(resolve => {
-    unblock = resolve;
-  });
-  let notify = () => {};
-  const blocked = new Promise<void>(resolve => {
-    notify = resolve;
-  });
-  let commits = 0;
-  let unlocked = false;
-  const host = await serve(t, {
-    client: {
-      async query(sql: string) {
-        if (sql.startsWith("SELECT id, data")) return { rows: [], rowCount: 0 };
-        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
-        if (sql === "COMMIT" && ++commits === 2) {
-          notify();
-          await gate;
-        }
-        if (sql.includes("pg_advisory_unlock")) unlocked = true;
-        return { rows: [{ ok: true }], rowCount: 1 };
+for (const mode of ["shutdown", "leave", "expiry"])
+  test("slow commit during " + mode, bounded, async t => {
+    let unblock = () => {};
+    const gate = new Promise<void>(resolve => {
+      unblock = resolve;
+    });
+    let notify = () => {};
+    const blocked = new Promise<void>(resolve => {
+      notify = resolve;
+    });
+    let commits = 0;
+    let unlocked = false;
+    const host = await serve(
+      t,
+      {
+        client: {
+          async query(sql: string) {
+            if (sql.startsWith("SELECT id,")) return { rows: [], rowCount: 0 };
+            if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+            if (sql === "COMMIT" && ++commits === 2) {
+              notify();
+              await gate;
+            }
+            if (sql.includes("pg_advisory_unlock")) unlocked = true;
+            return { rows: [{ ok: true }], rowCount: 1 };
+          },
+        },
       },
+      { reconnectMs: mode === "expiry" ? 100 : 60000 },
+    );
+    try {
+      const { a, b } = await pair(host.url);
+      await blocked;
+      assert.equal(a.frame.tick, 0);
+      assert.equal(host.rooms.list()[0]?.tick, 0);
+      if (mode !== "shutdown") {
+        if (mode === "leave") a.socket.send(JSON.stringify({ type: "leave" }));
+        a.socket.close();
+        await a.closed;
+        if (mode === "expiry") await new Promise(resolve => setTimeout(resolve, 250));
+        unblock();
+        assert.equal(await b.closed, mode === "leave" ? 4004 : 4003);
+        assert.equal(commits, 2);
+        return;
+      }
+      const stopped = host.rooms.stop();
+      await new Promise(resolve => setImmediate(resolve));
+      assert(!unlocked);
+      unblock();
+      await stopped;
+      assert(unlocked);
+      assert.equal(commits, 3);
+    } finally {
+      unblock();
+    }
+  });
+
+test("a capture factory can end the room before its first step", bounded, async t => {
+  const database = { path: directory() };
+  const host = await serve(t, database, {
+    capture: (_, id) => {
+      host.rooms.close(id);
+      return { record() {}, finish() {} };
     },
   });
+  const { a } = await pair(host.url);
+  assert.equal(await a.closed, 4004);
+  await host.close();
+  const next = await serve(t, database);
+  assert.deepEqual(next.rooms.list(), []);
+});
+
+test("mixed save versions survive full checkpoints and seat recovery", bounded, async t => {
+  const database = { path: directory() };
+  const key = createProfileKey();
+  const id = profileId(key);
+  const db = createSqliteSaveStore(database.path);
+  await db.write("tally", id, encodeSave("tally", id, { points: 1 }, 2));
+  await db.close();
+  const host = await serve(t, database);
+  const { a, b } = await pair(host.url, key);
+  assert(b.seat.profile);
+  const other = profileId(b.seat.profile);
+  await host.close();
+  const next = await serve(t, database);
+  const users = [a, b].map(user => peer<Tally>(next.url, { type: "resume", token: user.seat.token }));
+  await Promise.all(users.map(user => user.until(frame => frame.phase === "playing")));
+  await next.close();
+  const store = createSqliteSaveStore(database.path);
   try {
-    const { a } = await pair(host.url);
-    await blocked;
-    assert.equal(a.frame.tick, 0);
-    assert.equal(host.rooms.list()[0]?.tick, 0);
-    const stopped = host.rooms.stop();
-    await new Promise(resolve => setImmediate(resolve));
-    assert(!unlocked);
-    unblock();
-    await stopped;
-    assert(unlocked);
-    assert.equal(commits, 3);
+    for (const [profile, version] of [
+      [id, 2],
+      [other, 1],
+    ] as const) {
+      const text = await store.read("tally", profile);
+      assert(text);
+      assert.equal(JSON.parse(text).version, version);
+    }
   } finally {
-    unblock();
+    await store.close();
   }
+});
+
+test("automatic shutdown handles a failed unlock and explicit stop still rejects", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (text: string) => errors.push(text));
+  const host = await createPersistentRoomHost(
+    game,
+    {},
+    {
+      database: {
+        client: {
+          async query(sql) {
+            if (sql.includes("pg_advisory_unlock")) throw new Error("lost connection");
+            return { rows: sql.startsWith("SELECT id,") ? [] : [{ ok: true }], rowCount: 1 };
+          },
+        },
+      },
+      recovery: recovery("unused"),
+      saves: {
+        gameId: "counter",
+        progress: state => state,
+        accepts: (x): x is number => typeof x === "number",
+        restore: (_, __, value) => value,
+      },
+    },
+  );
+  const closed = once(host.sockets, "close");
+  host.sockets.close();
+  await closed;
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(errors.length, 1);
+  await assert.rejects(host.rooms.stop(), /lost connection/);
+  host.server.close();
 });

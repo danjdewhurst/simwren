@@ -52,10 +52,12 @@ test("PostgreSQL reserves the schema and commits the room and all profiles toget
       await assert.rejects(openPgRooms(first), /dedicated/);
       await assert.rejects(openPgRooms(second), /another host/);
       assert.equal(await db.read(game, a), "old");
+      await assert.rejects(db.commit("large", "x".repeat(1024 * 1024 + 1), game, []), { code: "23514" });
       await db.commit("r", "first", game, [
         { key: a, text: "one" },
         { key: b, text: "two" },
       ]);
+      await assert.rejects(db.load(0), /maxRooms/);
       const failed = db.commit("r", "replacement", game, [
         { key: a, text: "changed" },
         { key: b, text: "blocked" },

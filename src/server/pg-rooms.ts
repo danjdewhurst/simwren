@@ -1,6 +1,6 @@
 import { createPostgresSaveStore } from "./postgres.ts";
 import type { RoomDatabase } from "./room-db.ts";
-import type { SaveStore } from "./saves.ts";
+import { maxSaveBytes, type SaveStore } from "./saves.ts";
 
 /** A dedicated, connected pg.Client in autocommit mode. Disable reconnect and client query timeouts. */
 export interface RoomClient {
@@ -34,7 +34,7 @@ export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
     try {
       profiles = await createPostgresSaveStore(client);
       await client.query(
-        'CREATE TABLE IF NOT EXISTS simwren_rooms (id text COLLATE "C" PRIMARY KEY, data text NOT NULL)',
+        `CREATE TABLE IF NOT EXISTS simwren_rooms (id text COLLATE "C" PRIMARY KEY, data text NOT NULL CHECK(octet_length(data)<=${maxSaveBytes}))`,
       );
     } catch (error) {
       await lock(false);
@@ -63,9 +63,13 @@ export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
   }
 
   return {
-    load: () =>
+    load: (limit = 1024) =>
       run(async () => {
-        const { rows } = await client.query("SELECT id, data FROM simwren_rooms ORDER BY id");
+        const { rows } = await client.query(
+          "SELECT id, CASE WHEN octet_length(data) <= $1 THEN data END AS data FROM simwren_rooms ORDER BY id LIMIT $2",
+          [String(maxSaveBytes), String(limit + 1)],
+        );
+        if (rows.length > limit) throw new Error("Increase maxRooms to load all checkpoints.");
         return rows.map(row => {
           if (
             !row ||
