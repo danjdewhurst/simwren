@@ -74,8 +74,9 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
   assert.match(job, /^ {4}runs-on: ubuntu-24\.04$/m);
   assert.match(job, /persist-credentials: false/);
   assert.match(job, /^ {4}timeout-minutes: 5$/m);
-  assert.match(job, /^ {6}- run: npm run test:smoke\n {8}timeout-minutes: 2$/m);
-  assert.match(job, /npm ci[\s\S]*playwright-core install --only-shell chromium[\s\S]*npm run test:smoke/);
+  assert.match(job, /^ {6}- run: node test\/browser-smoke\.ts\n {8}timeout-minutes: 2$/m);
+  assert.match(job, /bash test\/ci-install\.sh[\s\S]*playwright-core install --only-shell chromium &/);
+  assert.match(job, /browser=\$!\s+node build\.mjs --shard\s+wait "\$browser"/);
   assert.doesNotMatch(job, /upload-artifact|continue-on-error/);
 });
 
@@ -150,4 +151,32 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   const result = run("1");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /unfinished/);
+});
+
+test("fresh workers omit only Biome and preserve the checkout manifests", {
+  skip: process.platform !== "linux",
+}, t => {
+  const cwd = mkdtempSync(join(tmpdir(), "simwren-ci-install-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const manifest = readFileSync("package.json", "utf8");
+  const lock = readFileSync("package-lock.json", "utf8");
+  writeFileSync(join(cwd, "package.json"), manifest);
+  writeFileSync(join(cwd, "package-lock.json"), lock);
+  writeFileSync(
+    join(cwd, "npm"),
+    '#!/bin/sh\nset -e\ntest "$1" = ci\nmkdir node_modules\ncp package*.json node_modules/\n',
+    { mode: 0o755 },
+  );
+  const result = spawnSync("bash", [join(import.meta.dirname, "ci-install.sh")], {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, PATH: cwd + ":" + process.env.PATH },
+  });
+  assert.equal(result.status, 0, result.stderr);
+  const expected = JSON.parse(manifest);
+  delete expected.devDependencies["@biomejs/biome"];
+  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "node_modules/package.json"), "utf8")), expected);
+  assert.equal(readFileSync(join(cwd, "node_modules/package-lock.json"), "utf8"), lock);
+  assert.equal(readFileSync(join(cwd, "package.json"), "utf8"), manifest);
+  assert.equal(readFileSync(join(cwd, "package-lock.json"), "utf8"), lock);
 });

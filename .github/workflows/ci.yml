@@ -60,7 +60,11 @@ jobs:
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: |
-          npm ci --prefer-offline --no-audit --no-fund
+          if [[ "${{ runner.environment }}" == github-hosted && "${{ matrix.shard }}" != 8 ]]; then
+            bash test/ci-install.sh
+          else
+            npm ci --prefer-offline --no-audit --no-fund
+          fi
           node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
           GOMAXPROCS=2 node test/ci-shard.ts ${{ matrix.shard }}
       - if: matrix.shard == 8
@@ -84,7 +88,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: npm ci
-      - run: ./node_modules/.bin/playwright-core install --only-shell chromium
-      - run: npm run test:smoke
+      - run: bash test/ci-install.sh
+      - name: Build and install Chrome in parallel
+        run: |
+          ./node_modules/.bin/playwright-core install --only-shell chromium &
+          browser=$!
+          node build.mjs --shard
+          wait "$browser"
+      - run: node test/browser-smoke.ts
         timeout-minutes: 2

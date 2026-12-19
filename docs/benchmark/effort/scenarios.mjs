@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
-import { setTimeout as delay } from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 
 export function checkTramStops(stops) {
   assert.deepEqual(stops, ["2", "6"], "trams must score at the active markets");
@@ -142,7 +142,7 @@ function checkPrivateFrames(player, start, committed, choice, reply, round) {
 }
 
 // Use a separate fresh server from the browser run. Keep every frame in memory only.
-export async function probe(kind, port) {
+export async function probe(kind, port, delay = sleep) {
   const players = [];
   let failed = false;
   function connected() {
