@@ -496,3 +496,34 @@ test("a known invite past its deadline expires before a profile read", bounded, 
   assert.equal(await creator.closed, 4003);
   assert.equal(read.mock.callCount(), 0);
 });
+
+test("a guest transfer reserves before the invite expires during old room cleanup", bounded, async t => {
+  const host = createRoomHost(
+    tally,
+    {},
+    { inviteMs: 30000, saves: tallySaves(createLocalSaveStore(directory())) },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const target = peer<Tally>(url, { type: "create" });
+  await target.until(frame => frame.phase === "waiting");
+  const invite = target.seat.invite;
+  assert(invite);
+  const now = performance.now.bind(performance);
+  let offset = 0;
+  t.mock.method(performance, "now", () => now() + offset);
+  const close = WebSocket.prototype.close;
+  t.mock.method(WebSocket.prototype, "close", function (this: WebSocket, code?: number, reason?: string) {
+    if (code === 4004) offset = 31000;
+    close.call(this, code, reason);
+  });
+  const guest = peer(url, { type: "join", invite, profile });
+  assert.equal(await b.closed, 4004);
+  // The seat offer commits before cleanup. Confirmation still obeys the original deadline.
+  assert.equal(await guest.closed, 4003);
+  assert.equal(guest.seat.roomId, target.seat.roomId);
+});
