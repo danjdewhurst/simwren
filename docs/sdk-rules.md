@@ -44,7 +44,7 @@ Only send `view(state, slot)` to the assigned player. It copies that player's ba
 
 ## Combat
 
-`createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. A game with movement can pass a fresh state with updated centers to the combat step before each tick.
+`createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. With rewind off, a game can update centers before combat. With rewind on, call combat with the published centers first, then move fighters for the next snapshot.
 
 <!-- guide: sdk -->
 ```ts
@@ -72,7 +72,7 @@ The latest step replaces `hits`. Each event records owner slot, target slot, wea
 
 ### Optional hitscan rewind
 
-Set `rewindMs` to a whole number from 1 to 250 to accept a third field on hitscan commands. Zero disables rewind. Keep `tick` as the latest observed tick and send `renderTick` as the world tick shown under the crosshair, for example `{ tick: 12, renderTick: 9.5, aim: { x: -1, y: 0, z: 0 } }`. The render tick must be finite, nonnegative, no later than the observed tick and within the rewind window at acceptance. The separate `maxDelay` check still applies to `tick`. The first claim sets the delay. Each subsequent claim can move it by at most half a tick per accepted shot. An omitted claim uses current positions and leaves the delay unchanged.
+Set `rewindMs` to a whole number from 1 to 250 to accept a third field on hitscan commands. Zero disables rewind. Keep `tick` as the latest observed tick and send `renderTick` as the world tick shown under the crosshair, for example `{ tick: 12, renderTick: 9.5, aim: { x: -1, y: 0, z: 0 } }`. The render tick must be finite, nonnegative, no later than the observed tick and within the rewind window at acceptance. The separate `maxDelay` check still applies to `tick`. The first claim sets the delay. Each subsequent claim can move it by at most half a tick per accepted shot. An omitted claim requests zero delay under the same limit. This prevents jumps through alternate command shapes.
 
 The host samples target centers before each combat step. It interpolates between adjacent centers and keeps at most `ceil(rewindMs / tickMs)` earlier frames. Current shooter position, cover, layers, box sizes and health apply. A missing sample or a different occupant excludes that target. Assign a new unique integer `generation` on each respawn or slot replacement (default 0) and reset the new fighter's cooldown, last shot and delay. Preserve history and delay in saves. Bump the rules revision when you enable rewind. Public snapshots include history, so project private views before use with hidden actors.
 

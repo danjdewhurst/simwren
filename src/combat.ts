@@ -130,7 +130,7 @@ function historicalCenter(state: CombatState, slot: number, tick: number): Point
     b = sample(Math.ceil(tick));
   if (!a || !b) return;
   const t = tick - Math.floor(tick);
-  const blend = (k: keyof Point) => a[k] * (1 - t) + b[k] * t;
+  const blend = (k: keyof Point) => (a[k] === b[k] ? a[k] : a[k] * (1 - t) + b[k] * t);
   return { x: blend("x"), y: blend("y"), z: blend("z") };
 }
 
@@ -165,6 +165,15 @@ export function createCombat(options: {
   }
   let capacity = 0;
   for (const [slot, { health, weapon: w }] of fighters.entries()) {
+    const fighter = fighters[slot];
+    if (fighter) {
+      // A caller may start a fresh match from another match's fighter list.
+      Reflect.deleteProperty(fighter, "rewindDelay");
+      if (fighter.generation !== undefined) {
+        if (!Number.isSafeInteger(fighter.generation)) throw new RangeError("Use a safe integer generation");
+        fighter.generation += 0;
+      }
+    }
     if (
       !Number.isSafeInteger(health) ||
       !positive(health) ||
@@ -195,7 +204,7 @@ export function createCombat(options: {
       (input.renderTick === undefined ||
         (rewindMs > 0 &&
           fighter.weapon.kind === "hitscan" &&
-          state.tick - input.renderTick <= windowTicks)) &&
+          input.renderTick >= state.tick - windowTicks)) &&
       fighter.readyAt <= state.tick &&
       input.tick > fighter.lastFire &&
       input.tick <= state.tick &&
@@ -249,10 +258,14 @@ export function createCombat(options: {
         const f = next.fighters[owner];
         if (!f || !valid(input) || !legal(state, owner, input))
           throw new RangeError(`Illegal fire at slot ${owner}`);
-        if (input.renderTick !== undefined) {
-          const delay = state.tick - input.renderTick;
+        if (rewindMs && f.weapon.kind === "hitscan") {
+          const delay = state.tick - (input.renderTick ?? state.tick);
           const previous = f.rewindDelay ?? delay;
-          f.rewindDelay = Math.max(previous - 0.5, Math.min(previous + 0.5, delay));
+          f.rewindDelay = Math.min(
+            windowTicks,
+            state.tick,
+            Math.max(0, previous - 0.5, Math.min(previous + 0.5, delay)),
+          );
         }
         f.lastFire = input.tick + 0;
         f.readyAt = state.tick + f.weapon.cooldown;
@@ -280,10 +293,7 @@ export function createCombat(options: {
         for (const box of state.cover) nearest = Math.min(nearest, distance(shot, box, start, end));
         for (const [slot, f] of state.fighters.entries()) {
           if (slot === owner || f.health <= 0) continue;
-          const delay =
-            weapon.kind === "hitscan" && inputs[owner]?.renderTick !== undefined
-              ? next.fighters[owner]?.rewindDelay
-              : undefined;
+          const delay = weapon.kind === "hitscan" && rewindMs ? next.fighters[owner]?.rewindDelay : undefined;
           const center = delay ? historicalCenter(state, slot, state.tick - delay) : f.center;
           if (!center) continue;
           const hit = distance(shot, { ...f, center }, start, end);
