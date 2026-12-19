@@ -93,3 +93,8 @@ test("blocked goals disappear without changing earlier fields", () => {
   assert.deepEqual(closed(0), { distance: -1, next: -1 });
   assert.deepEqual(open(0), { distance: 1, next: 1 });
 });
+
+test("grid and goal limits apply before the obstacle scan", () => {
+  assert.throws(() => distanceFields(1025, 1024), RangeError);
+  assert.throws(() => distanceFields(1024, 1024)([-1], () => assert.fail()), RangeError);
+});

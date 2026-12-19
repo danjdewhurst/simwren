@@ -371,26 +371,28 @@ export function sceneTracker(handlers: { enter(level: string): void; leave?(leve
 // Zero-based row-major cells. The caller owns movement and map edits.
 export function distanceFields(width: number, height: number) {
   const size = width * height;
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || size > 0x7fffffff)
-    throw new RangeError("Use positive grid dimensions with at most 2147483647 cells");
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || size > 1_048_576)
+    throw new RangeError("Use positive grid dimensions with at most 1048576 cells");
   function build(cells: Uint8Array) {
     const distance = new Int32Array(size).fill(-1);
     const next = new Int32Array(size).fill(-1);
-    const queue: number[] = [];
+    const queue = new Int32Array(size);
+    let tail = 0;
     cells.forEach((kind, i) => {
       if (kind === 2) {
         distance[i] = 0;
-        queue.push(i);
+        queue[tail++] = i;
       }
     });
     function visit(from: number, to: number) {
       if (cells[to] === 0 && distance[to] === -1) {
         distance[to] = (distance[from] ?? 0) + 1;
         next[to] = from;
-        queue.push(to);
+        queue[tail++] = to;
       }
     }
-    for (const i of queue) {
+    for (let head = 0; head < tail; head++) {
+      const i = queue[head] as number;
       visit(i, i - width);
       if (i % width) visit(i, i - 1);
       if (i % width < width - 1) visit(i, i + 1);
@@ -400,10 +402,13 @@ export function distanceFields(width: number, height: number) {
   }
   let last: { cells: Uint8Array; read: ReturnType<typeof build> } | undefined;
   return (goals: readonly number[], blocked: (index: number) => boolean) => {
-    const cells = Uint8Array.from({ length: size }, (_, i) => Number(blocked(i)));
     for (const goal of goals) {
       if (!Number.isInteger(goal) || goal < 0 || goal >= size)
         throw new RangeError("Goal outside distance field");
+    }
+    const cells = new Uint8Array(size);
+    for (let i = 0; i < size; i++) if (blocked(i)) cells[i] = 1;
+    for (const goal of goals) {
       if (!cells[goal]) cells[goal] = 2;
     }
     if (!last || cells.some((kind, i) => kind !== last?.cells[i])) last = { cells, read: build(cells) };
