@@ -128,7 +128,7 @@ Run third-party code only from the lockfile on the machine that holds the publis
 
 ### Standalone trial candidate
 
-Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify both Node jobs on that commit before publication.
+Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify both Node jobs and Last Light (Chrome) on that commit before publication.
 
 Allow only one publisher at a time, including automation. Hold exclusive access from the first tag check through final verification for both publication and rollback. Stop if you cannot guarantee exclusive access.
 

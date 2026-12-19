@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import type { Browser, WebSocket } from "playwright-core";
+import { readFrame, checkOpeningMove } from "./smoke-frame.ts";
 import { launchChrome } from "./chrome.ts";
 import { installStarter, starterHost } from "./last-light.ts";
 
@@ -13,23 +14,36 @@ async function player(browser: Browser, url: string, number: number) {
   const page = await browser.newPage();
   page.setDefaultTimeout(10000);
   const errors: string[] = [];
-  page.on("pageerror", error => errors.push(`Player ${number}: ${error.name} in starter client`));
+  page.on("pageerror", () => {
+    const message = `Player ${number}: uncaught exception in starter client`;
+    console.error(message);
+    errors.push(message);
+  });
   const [socket] = await Promise.all([page.waitForEvent("websocket"), page.goto(url)]);
   await page.getByText(`Player ${number} ·`, { exact: false }).waitFor();
   return { page, socket, errors };
 }
 
 async function afterMove(socket: WebSocket, slot: number) {
-  const { payload } = await socket.waitForEvent("framereceived", {
-    timeout: 10000,
-    predicate: frame => JSON.parse(frame.payload.toString()).state.step === 1,
-  });
-  const { state, connected, slot: actual } = JSON.parse(payload.toString());
-  assert.equal(actual, slot, "Snapshot went to the wrong player");
-  assert.deepEqual(connected, [true, true]);
-  assert.equal(state.lights, 9, "Take 2 must remove two lights");
-  assert.equal(state.turn, 1, "Player 2 must have the next turn");
-  assert.equal(state.winner, null);
+  const label = `Player ${slot + 1} snapshot`;
+  let lastStep = "none";
+  const { payload } = await socket
+    .waitForEvent("framereceived", {
+      timeout: 10000,
+      predicate: frame => {
+        const step = readFrame(frame.payload, label)?.state?.step;
+        lastStep = Number.isSafeInteger(step) ? String(step) : "invalid";
+        return step === 1;
+      },
+    })
+    .catch(cause => {
+      throw new Error(`${label}: expected step 1, last step ${lastStep}`, { cause });
+    });
+  const { state, connected, slot: actual } = readFrame(payload, label);
+  assert(actual === slot, `${label}: wrong slot`);
+  assert(isDeepStrictEqual(connected, [true, true]), `${label}: expected both players`);
+  assert(state.lights === 9, `${label}: Take 2 must remove two lights`);
+  assert(state.turn === 1 && state.winner === null, `${label}: expected Player 2's turn`);
   return state;
 }
 
@@ -40,17 +54,22 @@ async function play(browser: Browser, url: string) {
   await b.page.getByText("Player 2 · Rival’s turn").waitFor();
   for (const page of [a.page, b.page]) await page.getByText("11 lights left", { exact: true }).waitFor();
   console.log("Both players joined. Waiting for Take 2 and step 1 on both sockets.");
-  const [first, second, sent] = await Promise.all([
+  const [first, second] = await Promise.all([
     afterMove(a.socket, 0),
     afterMove(b.socket, 1),
-    a.socket.waitForEvent("framesent", { timeout: 10000 }),
-    a.page.getByRole("button", { name: "Take 2" }).click(),
+    a.socket.waitForEvent("framesent", { timeout: 7000 }).then(
+      frame => checkOpeningMove(frame.payload),
+      () => {
+        throw new Error("Player 1 sent no command after Take 2");
+      },
+    ),
+    a.page.getByRole("button", { name: "Take 2" }).click({ timeout: 5000 }),
   ]);
-  const move = JSON.parse(sent.payload.toString());
-  assert(move.take === 2 && move.step === 0, "Expected Take 2 on the opening turn");
   // Never print the match identifier or raw frames.
   assert(isDeepStrictEqual(first, second), "Players received different states at step 1");
   for (const page of [a.page, b.page]) await page.getByText("9 lights left", { exact: true }).waitFor();
+  await a.page.getByText("Player 1 · Rival’s turn").waitFor();
+  await b.page.getByText("Player 2 · Your turn").waitFor();
   await a.page.locator("#two:disabled").waitFor();
   await b.page.locator("#two:enabled").waitFor();
   assert.deepEqual([...a.errors, ...b.errors], []);
