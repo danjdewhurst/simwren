@@ -485,3 +485,17 @@ test("a private room reference selects its exact replay and tick across a reconn
   }
   assert.equal(captures(directory).length, 2);
 });
+
+test("Seed Dash keeps both a room trace and its recovered segment", t => {
+  const path = mkdtempSync(join(tmpdir(), "simwren-segments-"));
+  t.after(() => rmSync(path, { recursive: true, force: true }));
+  const roomId = "13bcd900-a083-403f-84cf-afe5683d2401";
+  const segmentId = "0ee7c628-e201-41b6-9592-45c853753724";
+  const capture = createCapture(path);
+  capture(game.initial(), roomId).finish();
+  capture(game.initial(), roomId, { restored: true, recovery: { tick: 5, segmentId } }).finish();
+  assert.deepEqual(readdirSync(path).sort(), [
+    `${gameId}-${roomId}-from-5-${segmentId}.json`,
+    `${gameId}-${roomId}.json`,
+  ]);
+});

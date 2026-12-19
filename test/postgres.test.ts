@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { createPostgresSaveStore } from "../src/server/postgres.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { tally, tallySaves } from "./save-game.ts";
+import { serve, pair, score } from "./save-peers.ts";
+import { bounded, poll } from "./save-fixtures.ts";
 import { encodeSave, maxSaveBytes } from "../src/server/saves.ts";
 
 const game = "orchard";
@@ -38,7 +42,7 @@ test("PostgreSQL refuses invalid keys, oversized text and corrupt rows", async (
   assert.equal(calls, 1);
   await assert.rejects(store.read(game, profile), { code: "size" });
   await assert.rejects(store.read(game, profile), { code: "corrupt" });
-  await assert.rejects(store.write(game, profile, save), /did not save/);
+  await assert.rejects(store.write(game, profile, save), /did not confirm/);
 });
 
 test("PostgreSQL surfaces setup, read and write failures", async () => {
@@ -55,32 +59,75 @@ test("PostgreSQL surfaces setup, read and write failures", async () => {
   const store = await createPostgresSaveStore(client);
   online = false;
   await assert.rejects(store.read(game, profile), failure);
-  await assert.rejects(store.write(game, profile, save), failure);
+  await assert.rejects(store.write(game, profile, save), { cause: failure });
 });
 
 const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL isolates profiles and retains the last save after a rejected replacement", {
   skip: !connectionString,
 }, async () => {
-  const { Client } = createRequire(import.meta.url)("pg");
+  const { Client, Pool } = createRequire(import.meta.url)("pg");
   const client = new Client({ connectionString });
+  const schema = "simwren_test_" + process.pid;
   await client.connect();
   try {
-    await client.query("BEGIN");
-    await client.query(`CREATE SCHEMA simwren_test_${process.pid}`);
-    await client.query(`SET LOCAL search_path TO simwren_test_${process.pid}`);
-    const store = await createPostgresSaveStore(client);
-    await store.write(game, profile, "old");
-    await store.write(game, profile, save);
-    const reopened = await createPostgresSaveStore(client);
-    assert.equal(await reopened.read("Orchard", profile), undefined);
-    assert.equal(await reopened.read(game, "b".repeat(64)), undefined);
-    await client.query("ALTER TABLE simwren_saves ADD CHECK (save_text <> 'blocked')");
-    await client.query("SAVEPOINT before_write");
-    await assert.rejects(reopened.write(game, profile, "blocked"), { code: "23514" });
-    await client.query("ROLLBACK TO before_write");
-    assert.equal(await reopened.read(game, profile), save);
+    await client.query("CREATE SCHEMA " + schema);
+    try {
+      await client.query("SET search_path TO " + schema);
+      const store = await createPostgresSaveStore(client);
+      await store.write(game, profile, "old");
+      await store.write(game, profile, save);
+      await client.query("ALTER TABLE simwren_saves ADD CHECK (save_text <> 'blocked')");
+      const pool = new Pool({ connectionString, options: "-c search_path=" + schema });
+      try {
+        const reopened = await createPostgresSaveStore(pool, { createTable: false });
+        assert.equal(await reopened.read("Orchard", profile), undefined);
+        assert.equal(await reopened.read(game, "b".repeat(64)), undefined);
+        await assert.rejects(
+          reopened.write(game, profile, "blocked"),
+          (error: unknown) =>
+            error instanceof Error &&
+            error.cause instanceof Error &&
+            "code" in error.cause &&
+            error.cause.code === "23514",
+        );
+        assert.equal(await reopened.read(game, profile), save);
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      await client.query("DROP TABLE IF EXISTS " + schema + ".simwren_saves");
+      await client.query("DROP SCHEMA " + schema);
+    }
   } finally {
-    await client.end(); // Disconnect rolls back the test schema and its data.
+    await client.end();
   }
+});
+
+test("a lost PostgreSQL reply invalidates the previous cached score", bounded, async t => {
+  const writes: number[] = [];
+  const store = await createPostgresSaveStore(
+    {
+      async query(sql, values) {
+        assert(sql.startsWith("INSERT"));
+        const text = values?.[2];
+        assert(text);
+        writes.push(JSON.parse(text).progress.points);
+        if (writes.length === 2) throw new Error("lost reply");
+        return { rows: [], rowCount: 1 };
+      },
+    },
+    { createTable: false },
+  );
+  const saves = tallySaves(store);
+  saves.progress = (state, slot) => ({ points: (state.points[slot] ?? 0) % 2 });
+  const host = createRoomHost(tally, {}, { saves });
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const { a } = await pair(await serve(t, host));
+  await score(a, 2);
+  await poll(() => errors.length === 1);
+  await score(a, 3);
+  await host.rooms.stop();
+  assert.deepEqual(writes, [1, 0, 1]);
 });

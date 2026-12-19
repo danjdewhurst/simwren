@@ -94,7 +94,15 @@ export function openRecovery<State>(options: RoomRecovery<State>, slots: number,
       restored,
       write(record: Checkpoint<State>) {
         if (!valid(record)) throw new Error("Game rejected room checkpoint.");
-        put.run(record.roomId, encodeSave(gameId, fingerprint(record.roomId), record, 2));
+        const text = encodeSave(gameId, fingerprint(record.roomId), record, 2);
+        // Leave room for all provisional SHA-256 hashes and wider counters on resume.
+        const reserve = record.seats.reduce(
+          (bytes, seat) => bytes + (seat.replacement ? 0 : 81) + 16 - String(seat.expires).length,
+          32 - String(record.tick).length - String(record.epoch).length,
+        );
+        if (Buffer.byteLength(text) + reserve > maxSaveBytes)
+          throw new Error("Reduce room state to leave space for seat rotation.");
+        put.run(record.roomId, text);
       },
       remove(id: string) {
         remove.run(id);

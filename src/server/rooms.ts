@@ -17,7 +17,11 @@ export interface RoomOptions<State, Input, Progress = unknown> {
   /** A point or a win in a dedicated verification match. Never sent to players. */
   verifyScore?: (before: State, after: State, slot: number) => boolean;
   /** `start.restored` is true when the initial state holds restored saved progress. */
-  capture?: (initial: State, roomId: string, start: { restored: boolean }) => RoomCapture<State, Input>;
+  capture?: (
+    initial: State,
+    roomId: string,
+    start: { restored: boolean; recovery?: { tick: number; segmentId: string } },
+  ) => RoomCapture<State, Input>;
   /** Optional host policy for upgrades and, with createRoomHost, public assets. */
   allowRequest?: (request: IncomingMessage) => boolean;
   /** Observe roster changes and cleanup without access to game state or credentials. */
@@ -162,7 +166,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     const progress = score ? undefined : profiles;
     const match = createMatch(
       game,
-      capture && ((initial, start) => capture(initial, roomId, start)),
+      capture &&
+        ((initial, start) =>
+          capture(
+            initial,
+            roomId,
+            saved ? { ...start, recovery: { tick: saved.tick, segmentId: randomUUID() } } : start,
+          )),
       !!progress,
       saved,
     );
@@ -180,22 +190,31 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
     let durable = !!saved;
+    let storageFailed = false;
     function checkpoint() {
       if (!journal || !players.every(player => player.token)) return;
       const wall = Date.now();
       const now = performance.now();
-      journal.write({
-        roomId,
-        state: match.state,
-        tick: match.tick,
-        epoch,
-        seats: players.map(player => ({
-          token: player.token,
-          ...(player.replacement ? { replacement: player.replacement } : {}),
-          expires: wall + Math.ceil(Math.min(reconnectMs, player.deadline - now)),
-        })),
-      });
-      durable = true;
+      try {
+        journal.write({
+          roomId,
+          state: match.state,
+          tick: match.tick,
+          epoch,
+          seats: players.map(player => ({
+            token: player.token,
+            ...(player.replacement ? { replacement: player.replacement } : {}),
+            expires: wall + Math.ceil(Math.min(reconnectMs, player.deadline - now)),
+          })),
+        });
+        durable = true;
+      } catch {
+        // Keep the last committed record. Never delete it on a failed replacement.
+        storageFailed = true;
+        draining = true;
+        console.error("Room checkpoint failed. Check the state, record size and storage before restart.");
+        throw new Error("Room storage failed");
+      }
     }
     let timer: NodeJS.Timeout | undefined;
     let expiry: NodeJS.Timeout | undefined;
@@ -228,7 +247,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
       closed = true;
-      if (durable && journal) {
+      if (durable && journal && !storageFailed) {
         try {
           if (code === 1001) checkpoint();
           else journal.remove(roomId);
@@ -274,8 +293,11 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       const ms = remaining();
       if (Number.isFinite(ms)) expiry = setTimeout(scheduleExpiry, Math.ceil(ms));
     }
-    function publish() {
+    function publish(event?: RoomEvent) {
+      if (closed) return;
       checkpoint();
+      if (event) report(event);
+      if (closed) return;
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
       players.forEach(({ socket }, slot) => {
@@ -303,11 +325,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       try {
         action();
       } catch {
-        close(1011, "Game failed");
+        if (storageFailed) close(1012, "Room storage failed");
+        else close(1011, "Game failed");
       }
     }
 
-    function rosterChanged() {
+    function rosterChanged(event: RoomEvent) {
+      if (!journal) report(event);
       epoch++;
       match.clear();
       clearInterval(timer);
@@ -324,7 +348,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           tickMs,
         );
       }
-      publish();
+      publish(journal ? event : undefined);
     }
 
     function offer(socket: WebSocket, slot: number, token: string, profile?: string) {
@@ -386,8 +410,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         try {
           checkpoint();
         } catch {
-          close(1011, "Room storage failed");
-          return socket.close(1011, "Room storage failed");
+          close(1012, "Room storage failed");
+          return socket.close(1012, "Room storage failed");
         }
       }
       player.confirming = socket;
@@ -448,8 +472,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           if (player.socket !== socket) return;
           player.socket = null;
           player.deadline = performance.now() + reconnectMs;
-          report({ ...info(), type: "disconnected", slot });
-          rosterChanged();
+          rosterChanged({ ...info(), type: "disconnected", slot });
         }),
       );
       socket.on("message", (data, binary) =>
@@ -480,8 +503,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       );
       run(() => {
         if (admission === "joined" && player.profile) progress?.restore(player.profile, slot, match);
-        report({ ...info(), type: admission, slot });
-        rosterChanged();
+        rosterChanged({ ...info(), type: admission, slot });
       });
     }
 

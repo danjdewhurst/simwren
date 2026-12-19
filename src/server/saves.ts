@@ -14,6 +14,9 @@ import {
 import { join, resolve } from "node:path";
 import { validateJson } from "../testing/trace.ts";
 
+/** A remote store may commit before a lost acknowledgement. */
+export class UnconfirmedWrite extends Error {}
+
 /** Saves larger than 1 MiB are refused on write and on read. */
 export const maxSaveBytes = 1024 * 1024;
 
@@ -21,7 +24,7 @@ export const maxSaveBytes = 1024 * 1024;
  * Durable text storage. `gameId` is the game's save ID and `key` is the 64-character
  * lowercase hex profile ID. `read` returns undefined when no save exists. `write` must
  * replace the text atomically and keep the previous text after a failure. Reject on any
- * storage error. Reject with a SaveError to refuse a save for good, for example above a
+ * storage error. A lost remote acknowledgement can leave commit status unknown. Reject with a SaveError to refuse a save for good, for example above a
  * size or profile limit. `rooms.stop()` calls the optional `close` after the final writes
  * finish or time out. `close` must wait for writes that still run, and a write must not
  * replace the text after `close` starts.
