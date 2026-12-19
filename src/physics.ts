@@ -458,26 +458,44 @@ function validate(...values: number[]) {
     throw new RangeError("Use finite map coordinates within half the safe integer range");
 }
 
+// Keep a positive clearance even when adding it would round back onto the tile edge.
+function contact(edge: number, offset: number) {
+  const result = edge + offset;
+  if (result !== edge) return result;
+  const bits = new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0, edge);
+  bits.setBigUint64(0, bits.getBigUint64(0) + (Math.sign(edge) === Math.sign(offset) ? 1n : -1n));
+  return bits.getFloat64(0);
+}
+
 // Sweep each axis against the rounded expansion of every candidate unit square.
 export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
   validate(start.x, start.y, delta.x, delta.y, r, start.x + delta.x, start.y + delta.y);
   if (r <= 0) throw new RangeError("Circle radius must be positive");
   function sweep(a: number, b: number, move: number, vertical: boolean) {
-    const first = Math.floor(Math.min(a, a + move) - r);
+    const first = Math.floor(contact(Math.min(a, a + move), -r));
     const last = Math.floor(Math.max(a, a + move) + r);
-    if ((last - first + 1) * (Math.floor(b + r) - Math.floor(b - r) + 1) > maxTileChecks)
+    if ((last - first + 1) * (Math.floor(b + r) - Math.floor(contact(b, -r)) + 1) > maxTileChecks)
       throw new RangeError("Sweep exceeds the tile budget");
     let end = a + move;
-    for (let j = Math.floor(b - r); j <= Math.floor(b + r); j++) {
+    for (let j = Math.floor(contact(b, -r)); j <= Math.floor(b + r); j++) {
+      // Compare against the same rounded contacts used by the other axis.
+      if (b <= contact(j, -r) || b >= contact(j + 1, r)) continue;
       const gap = Math.max(0, j - b, b - j - 1);
       if (gap >= r) continue;
-      const reach = Math.sqrt(r * r - gap * gap);
+      const reach = gap === 0 ? r : Math.sqrt(r - gap) * Math.sqrt(r + gap);
       for (let i = first; i <= last; i++) {
         if (!(vertical ? blocks(j, i) : blocks(i, j))) continue;
-        const low = i - reach,
-          high = i + 1 + reach;
-        if (a > low && a < high) return null;
-        if (a <= low) end = Math.min(end, low);
+        const low = contact(i, -reach),
+          high = contact(i + 1, reach);
+        if (a > low && a < high) {
+          // At a rounded corner, the reverse sweep can differ by a few ulps.
+          const along = Math.max(i - a, a - i - 1, 0);
+          const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), r);
+          if (!gap || !along || Math.hypot(along, gap) < r - Math.min(r * 1e-8, tolerance)) return null;
+          if (a < i) end = Math.min(end, a);
+          else end = Math.max(end, a);
+        } else if (a <= low) end = Math.min(end, low);
         else end = Math.max(end, high);
       }
     }
@@ -487,6 +505,25 @@ export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
   if (x === null) return { ...start };
   const y = sweep(start.y, x, delta.y, true);
   return { x, y: y ?? start.y };
+}
+
+// Compare near-simultaneous crossings before any subtraction can round away a difference.
+// Express each finite coordinate as an integer multiple of the smallest binary64 unit.
+function crossingOrder(from: Point, to: Point, x: number, y: number) {
+  const bits = new DataView(new ArrayBuffer(8));
+  function units(value: number) {
+    bits.setFloat64(0, Math.abs(value));
+    const exponent = bits.getUint16(0) >> 4;
+    const fraction = bits.getBigUint64(0) & ((1n << 52n) - 1n);
+    const magnitude = exponent === 0 ? fraction : ((1n << 52n) | fraction) << BigInt(exponent - 1);
+    return value < 0 ? -magnitude : magnitude;
+  }
+  const fx = units(from.x),
+    fy = units(from.y);
+  const left = (units(x) - fx) * (units(to.y) - fy);
+  const right = (units(y) - fy) * (units(to.x) - fx);
+  const direction = to.x > from.x === to.y > from.y ? 1 : -1;
+  return left === right ? 0 : left < right ? -direction : direction;
 }
 
 // Half-open cells. Simultaneous crossings enter the diagonal directly.
@@ -506,8 +543,12 @@ export function firstHit(from: Point, to: Point, blocks: Blocks) {
     if (x === endX && y === endY) return null;
     const tx = x === endX ? Infinity : (x + Number(dx > 0) - from.x) / dx;
     const ty = y === endY ? Infinity : (y + Number(dy > 0) - from.y) / dy;
-    if (tx <= ty) x += Math.sign(dx);
-    if (ty <= tx) y += Math.sign(dy);
-    t = Math.max(0, Math.min(tx, ty));
+    let order = tx - ty;
+    if (Number.isFinite(order) && Math.abs(order) <= 8 * Number.EPSILON) {
+      order = crossingOrder(from, to, x + Number(dx > 0), y + Number(dy > 0));
+    }
+    if (order <= 0) x += Math.sign(dx);
+    if (order >= 0) y += Math.sign(dy);
+    t = Math.max(0, order <= 0 ? tx : ty);
   }
 }

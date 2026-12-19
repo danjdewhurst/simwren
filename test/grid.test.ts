@@ -91,3 +91,34 @@ test("map queries reject excessive work before traversal", () => {
   assert.throws(() => slide(start, start, 1e9, never), RangeError);
   assert.throws(() => firstHit(start, far, never), RangeError);
 });
+
+test("decimal contact permits wall slides, retreat and rounded corner motion", () => {
+  const wall = (x: number) => x === 3;
+  const pos = slide(p(1.5, 1.5), p(2, 1), 0.3, wall);
+  assert.deepEqual(pos, p(2.7, 2.5));
+  assert.deepEqual(slide(pos, p(-1, 1), 0.3, wall), p(pos.x - 1, 3.5));
+  const floor = (_: number, y: number) => y === 3;
+  assert.deepEqual(slide(p(2, 4.3), p(1, 1), 0.3, floor), p(3, 5.3));
+  assert.equal(slide(p(0, 1.994), p(4, -1), 0.3, (x, y) => x === 2 && y === 2).y, 1.994 - 1);
+  assert.deepEqual(
+    slide(p(0, 0.5), p(-1, 0), 1e-200, x => x === 0),
+    p(0, 0.5),
+  );
+  assert.deepEqual(
+    slide(p(1, 0.5), p(1, 0), 1e-200, x => x === 0),
+    p(1, 0.5),
+  );
+  const n = 2 ** 51;
+  assert.equal(slide(p(n + 0.5, 0.5), p(1, 0), 0.2, x => x === n + 1).x, n + 0.5);
+});
+test("exact and near corner crossings preserve their order after rounding", () => {
+  const d = 2 ** -53;
+  const side = (x: number, y: number) => x === -1 && y === 0;
+  assert.equal(firstHit(p(-1, -3), p(d, 3 * d), side), null);
+  assert.equal(firstHit(p(-0.7, -0.5), p(1.4, 1), side), null);
+  assert.equal(firstHit(p(1.4, 1), p(-0.7, -0.5), side), null);
+  assert.deepEqual(
+    firstHit(p(-1, -1), p(1, 1 - d), (x, y) => x === 0 && y === -1),
+    { x: 0, y: -1, t: 0.5 },
+  );
+});

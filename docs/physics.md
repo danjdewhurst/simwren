@@ -118,6 +118,6 @@ Use `const index = spatial(2)` from `simwren/physics` for two-world-unit cells. 
 
 Import `slide` and `firstHit` from `simwren/physics`. Both take points as `{ x, y }` in tiles and a game predicate `blocks(x, y)` on integer tile coordinates. Include exterior tiles for solid map edges. Choose separate predicates for movement and shots.
 
-- `slide(start, delta, radius, blocks)` returns a new centre after a horizontal sweep then a vertical sweep. Initial penetration cancels motion. Tangency allows a slide. Radius must be positive.
+- `slide(start, delta, radius, blocks)` returns a new centre after a horizontal sweep then a vertical sweep. Initial penetration cancels motion. Tangency allows a slide. The two sweeps use the same rounded wall contacts. A corner within four scaled machine epsilons of contact counts as tangent, capped at one hundred-millionth of the radius. Radius must be positive.
 - `firstHit(from, to, blocks)` returns the first blocked tile as `{ x, y, t }` with segment fraction t from 0 to 1, or `null`. Both endpoints count, even for a stationary ray. Floor coordinates select tiles. Equal crossing times enter the diagonal directly.
 - These functions use floating-point tile units independent of the box grid. Nonfinite inputs, magnitudes above half the maximum safe integer (including intended endpoints) and invalid radii throw `RangeError`. Each axis sweep allows up to 1,048,576 candidate tiles in its bounding rectangle. Rays allow the same limit for one plus the Manhattan distance between endpoint cells. Larger requests throw `RangeError`.
