@@ -265,7 +265,7 @@ The JSON reports total UTF-8 bytes per slot, process CPU milliseconds for host s
 
 ## Solo game templates
 
-After a build, run `node --test test/create.test.ts test/package*.test.ts`. The tests check menu selection, invalid options and four projects from the installed tarball. Each project compiles, wins with the bot, replays every tick and exports. The tests also check invalid actions, prior state, defeat and restart.
+After a build, run `node --test test/create*.test.ts test/package*.test.ts`. The tests check menu selection, invalid options and four projects from the installed tarball. Each project compiles, wins with the bot, replays every tick and exports. The tests also check invalid actions, prior state, defeat and restart.
 
 Run `CHROME_PATH=/path/to/chrome npm run test:templates`. The test copies each HTML export out of its project and removes the project. Offline Chrome then plays to victory with keys, restarts by touch and taps an action at 390 × 844. This uses touch emulation.
 

@@ -8,10 +8,10 @@ import { spec } from "node:test/reporters";
 const groups = [
   ["package", "guides-layout", "guides-reuse", "dev-build"],
   ["cli", "dev-host", "rooms"],
-  ["create", "watch-assets", "dev-check", "study"],
+  ["create", "watch-assets", "dev-check", "study", "studio-panels"],
   ["dev-assets", "guides-starter", "watch", "deploy"],
-  ["watch-build", "guides-examples", "dev-watch", "host"],
-  ["guides-projects", "cli-tide", "watch-save", "verify", "studio-panels"],
+  ["watch-build", "create-media", "guides-examples", "dev-watch", "host"],
+  ["guides-projects", "package-survival", "cli-tide", "watch-save", "verify"],
   ["guides", "watch-inputs", "dev-reload", "lantern-yard"],
   ["guides-checkout", "watch-errors", "dev", "save-failures"],
   ["package-templates", "watch-import", "guides-create", "capture"],
