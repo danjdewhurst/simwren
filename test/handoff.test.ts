@@ -1,0 +1,97 @@
+import assert from "node:assert/strict";
+import test, { type TestContext } from "node:test";
+import { startCandidate } from "../examples/host/demo.ts";
+import { reconcile, type Ticket } from "../examples/host/handoff.ts";
+import { rewards } from "./recovery-host.ts";
+import { peer } from "./room-peer.ts";
+import { bounded, directory } from "./save-fixtures.ts";
+
+async function setup(t: TestContext) {
+  const path = directory();
+  async function launch(ticket?: Ticket, revision?: string) {
+    const host = await startCandidate(new URL("./recovery-host.ts", import.meta.url), path, ticket, revision);
+    t.after(host.kill);
+    return host;
+  }
+  const host = await launch();
+  const a = peer<number>(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer<number>(host.url, { type: "join", invite: a.seat.invite });
+  await a.until(f => f.phase === "playing");
+  a.send(1);
+  await a.until(f => f.state === 1 && f.ack === 1);
+  const acknowledged = a.frame.tick;
+  await b.until(f => f.tick >= acknowledged && f.state === 0);
+  return { host, launch, a, b, path };
+}
+
+test("controlled transfer preserves private seats and acknowledged rewards", bounded, async t => {
+  const { host, launch, a, b } = await setup(t);
+  await host.command("drain");
+  assert.equal(await peer(host.url, { type: "create" }).closed, 4011);
+  const start = performance.now();
+  const ticket = await host.command("release");
+  const next = await launch(ticket);
+  const first = peer<number>(next.url, { type: "resume", token: a.seat.token });
+  const restored = await first.until(f => f.phase === "paused");
+  assert.equal(restored.slot, 0);
+  assert.equal(restored.tick, ticket.tick);
+  assert.equal(restored.state, 1);
+  const second = peer<number>(next.url, { type: "resume", token: b.seat.token });
+  await first.until(f => f.tick > ticket.tick);
+  t.diagnostic("Release request to first resumed tick: " + Math.round(performance.now() - start) + " ms");
+  await second.until(f => f.slot === 1 && f.state === 0);
+  assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 4003);
+  first.send(1);
+  await first.until(f => f.ack === 1);
+  assert.equal(first.frame.state, 1);
+  first.send(2);
+  second.send(1);
+  await first.until(f => f.state === 2);
+  await second.until(f => f.state === 1);
+  const end = await next.command("release");
+  let baseline = rewards.initial();
+  for (let i = 0; i < end.tick; i++)
+    baseline = rewards.step(baseline, i === 0 ? [1, null] : i === 1 ? [2, 1] : [null, null]);
+  assert.deepEqual([first.frame.state, second.frame.state], baseline);
+});
+
+test("interrupted drain, failed candidate, crash and rollback fence stale owners", bounded, async t => {
+  const { host, launch, a, b } = await setup(t);
+  const ticket = await host.command("drain");
+  await assert.rejects(launch(ticket), /refused/);
+  await host.kill();
+  await assert.rejects(launch(ticket, "rewards-v2"), /refused/);
+  await assert.rejects(launch({ ...ticket, tick: -1 }), /refused/);
+  await assert.rejects(launch({ ...ticket, tick: Number.MAX_SAFE_INTEGER }), /refused/);
+  const next = await launch(ticket);
+  const rollback = await next.command("drain");
+  const resumed = peer<number>(next.url, { type: "resume", token: a.seat.token });
+  await resumed.until(f => f.phase === "paused");
+  await next.kill();
+  await assert.rejects(launch(ticket), /refused/);
+  const previous = await launch(rollback);
+  const first = peer<number>(previous.url, { type: "resume", token: resumed.seat.token });
+  await first.until(f => f.state === 1);
+  const second = peer<number>(previous.url, { type: "resume", token: b.seat.token });
+  await second.until(f => f.phase === "playing" && f.state === 0);
+  await previous.command("release");
+});
+
+test("lost release and readiness responses recover only the current generation", bounded, async t => {
+  const { host, launch, a, path } = await setup(t);
+  const pending = await host.command("drain");
+  await host.command("release");
+  assert.deepEqual(reconcile(path, pending), pending);
+  const candidate = await launch(pending);
+  assert.throws(() => reconcile(path, pending), /locked/);
+  await candidate.kill();
+  const current = reconcile(path, pending);
+  assert.equal(current.generation, pending.generation + 1);
+  const replacement = await launch(current);
+  const seat = peer<number>(replacement.url, { type: "resume", token: a.seat.token });
+  await seat.until(f => f.state === 1 && f.phase === "paused");
+  await replacement.command("release");
+  assert.throws(() => reconcile(path, pending), /generation/);
+});
