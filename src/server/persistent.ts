@@ -22,16 +22,19 @@ export async function createPersistentRoomHost<State, Input, View = State, Progr
   const gameId = saves.gameId;
   if (!isSaveGameId(gameId)) throw new Error("Supply a save game ID.");
   const server = serveAssets(files, options.allowRequest);
-  const codec = checkpointCodec(recovery, game.slots, options.maxRooms ?? 32, true);
+  const limit = options.maxRooms ?? 32;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1024)
+    throw new RangeError("Use maxRooms from 1 to 1024.");
+  const codec = checkpointCodec(recovery, game.slots, limit, true);
   const db = "path" in database ? openSqliteRooms(database.path) : await openPgRooms(database.client);
   try {
-    const { restored, expired } = codec.load(await db.load());
+    const { restored, expired } = codec.load(await db.load(limit));
     function rows(record: Checkpoint<State>) {
-      return record.seats.map(({ profile: key }, slot) => {
+      return record.seats.map(({ profile: key, version }, slot) => {
         if (!key) throw new Error("A persistent seat needs a profile.");
         const value = saves.progress(record.state, slot);
         if (!saves.accepts(value)) throw new Error("Game rejected player progress.");
-        return { key, text: encodeSave(gameId, key, value, 2) };
+        return { key, text: encodeSave(gameId, key, value, version) };
       });
     }
     const owners = new Set<string>();

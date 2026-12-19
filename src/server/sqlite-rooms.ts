@@ -17,10 +17,11 @@ export function openSqliteRooms(path: string): RoomDatabase {
     const remove = db.prepare("DELETE FROM simwren_rooms WHERE id = ?");
     const put = db.prepare("INSERT OR REPLACE INTO simwren_rooms(id, data) VALUES (?, ?)");
     return {
-      async load() {
+      async load(limit = 1024) {
         const rooms = [];
         for (const { id, data } of load.iterate(maxSaveBytes)) {
           if (typeof id !== "string" || typeof data !== "string") throw new Error("Invalid room record.");
+          if (rooms.length >= limit) throw new Error("Increase maxRooms to load all checkpoints.");
           rooms.push({ id, data });
         }
         return rooms;

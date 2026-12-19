@@ -16,6 +16,7 @@ test("SQLite room ownership excludes a second host until close", async t => {
   assert.throws(() => openSqliteRooms(path), /locked/);
   assert.throws(() => createSqliteSaveStore(path), /locked/);
   await rooms.commit("one", "checkpoint", "game", []);
+  await assert.rejects(rooms.load(0), /maxRooms/);
   await rooms.close();
   const next = openSqliteRooms(path);
   t.after(() => next.close());

@@ -1,10 +1,14 @@
-import { createPersistentRoomHost } from "../src/server/index.ts";
+import { createPersistentRoomHost, type RoomOptions } from "../src/server/index.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
 
 export type Database = Parameters<typeof createPersistentRoomHost>[2]["database"];
 
-export async function start(database: Database) {
+export async function start(
+  database: Database,
+  options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs"> = {},
+  restored?: () => void,
+) {
   const { gameId, progress, accepts, restore } = tallySaves({
     async read() {
       throw new Error("Unexpected separate read");
@@ -18,7 +22,16 @@ export async function start(database: Database) {
     {},
     {
       database,
-      saves: { gameId, progress, accepts, restore },
+      ...options,
+      saves: {
+        gameId,
+        progress,
+        accepts,
+        restore(state, slot, progress) {
+          restored?.();
+          return restore(state, slot, progress);
+        },
+      },
       recovery: {
         gameId,
         acceptsState: (value: unknown): value is Tally =>
