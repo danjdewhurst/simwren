@@ -217,10 +217,10 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch"])
+for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split"])
   test("slow commit during " + mode, bounded, async t => {
     let now = 0;
-    if (mode === "backlog") t.mock.method(performance, "now", () => now);
+    if (mode === "backlog" || mode === "split") t.mock.method(performance, "now", () => now);
     let unblock = () => {};
     const gate = new Promise<void>(resolve => {
       unblock = resolve;
@@ -250,6 +250,9 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch"])
       {
         reconnectMs: mode === "expiry" ? 100 : 60000,
         ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
+        ...(mode === "split"
+          ? { cadence: { every: 1 }, batch: { limit: 1, select: (xs: readonly number[]) => xs[0] ?? null } }
+          : {}),
         ...(mode === "batch"
           ? { batch: { limit: 64, select: (xs: readonly number[]) => xs[0] ?? null } }
           : {}),
@@ -257,7 +260,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch"])
     );
     try {
       const { a, b } = await pair(host.url);
-      now = 360;
+      now = mode === "split" ? 20 : 360;
       await blocked;
       assert.equal(a.frame.tick, 0);
       assert.equal(host.rooms.list()[0]?.tick, 0);
@@ -270,6 +273,28 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch"])
         assert.equal(caughtUp.ack, 0);
         now = 380;
         assert.equal((await a.until(f => f.ack === 1)).state.points[0], 1);
+        return;
+      }
+      if (mode === "split") {
+        const epoch = a.frame.epoch;
+        const send = async () => {
+          a.send(1, epoch);
+          a.socket.send(JSON.stringify({ type: "ping" }));
+          await once(a.socket, "message");
+        };
+        await send();
+        now = 40;
+        // Allow the already scheduled 20 ms timeout to enqueue tick two.
+        await new Promise(resolve => setTimeout(resolve, 50));
+        await send();
+        unblock();
+        const second = await a.until(f => f.tick === 2);
+        assert.equal(second.ack, 1);
+        assert.equal(second.state.points[0], 1);
+        now = 60;
+        const third = await a.until(f => f.tick === 3);
+        assert.equal(third.ack, 2);
+        assert.equal(third.state.points[0], 2);
         return;
       }
       if (mode === "batch") {
