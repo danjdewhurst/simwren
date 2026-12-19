@@ -73,3 +73,7 @@ test("edge ties at decimal zoom select the positive tile on both axes", () => {
       assert.deepEqual(zoomed.tile(zoomed.project({ x: at, y: 0 })), { x: Math.round(at) + 0, y: 0 });
     }
 });
+
+test("large finite pixel sums normalize before overflow", () => {
+  assert.deepEqual(isometric({ x: 0, y: 0 }, 1e308).tile({ x: 1.2e308, y: 1.2e308 }), { x: 2, y: 1 });
+});

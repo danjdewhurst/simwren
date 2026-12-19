@@ -20,8 +20,12 @@ export function isometric(origin: Point, halfWidth: number) {
         Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(origin.x), Math.abs(origin.y))) /
         halfWidth,
     );
-    const index = (pixels: number) => Math.round(pixels / halfWidth + tolerance) + 0;
-    return { x: index(dy + dx), y: index(dy - dx) };
+    const index = (offset: number) => {
+      const pixels = dy + offset;
+      const units = Number.isFinite(pixels) ? pixels / halfWidth : dy / halfWidth + offset / halfWidth;
+      return Math.round(units + tolerance) + 0;
+    };
+    return { x: index(dx), y: index(-dx) };
   }
   // Split wide props into tile-sized faces. Use a persistent ID to break depth ties.
   function order<T extends Item>(items: readonly T[]) {
