@@ -6,6 +6,7 @@ import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
 import {
   type Admission,
   connectRoom,
+  partialDecoder,
   type RoomClose,
   type RoomSnapshot,
   type Seat,
@@ -431,4 +432,61 @@ test("open roster SDK accepts partial play and resumes after disconnect", {
   const back = player(t, { type: "resume", token });
   await back.until(s => s.connected.every(Boolean));
   assert.notEqual(back.seat.token, token);
+});
+
+test("the paired SDK client resyncs a missing baseline and handles skipped events once", {
+  timeout: 8000,
+}, async t => {
+  const { server, sockets, rooms } = createRoomHost(
+    {
+      slots: 1,
+      tickMs: 25,
+      cadence: { every: 2 },
+      initial: () => 0,
+      accepts: (_): _ is never => false,
+      step: n => n + 1,
+      view: n => ({ entities: [{ id: 1, x: n }], critical: [n] }),
+    },
+    {},
+    { partial: true },
+  );
+  t.after(() => {
+    rooms.stop();
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  locationAt(t, address.port);
+  const seen: unknown[] = [];
+  const decode = partialDecoder((_, events) => seen.push(...events));
+  let lost = false;
+  const recovered = await new Promise<number>((resolve, reject) => {
+    connectRoom<{ entities: { x: number }[] }, never>(
+      { type: "create" },
+      {
+        seat() {},
+        partial(packet) {
+          if (packet.tick === 2) {
+            lost = true;
+            return;
+          }
+          return decode(packet);
+        },
+        draw(frame) {
+          if (frame.tick > 0 && frame.state.entities[0]?.x === frame.tick) resolve(frame.tick);
+        },
+        closed: reason => reject(new Error(reason)),
+      },
+    );
+  });
+  assert(lost);
+  assert(recovered >= 4);
+  assert.deepEqual(
+    seen.slice(0, recovered),
+    Array.from({ length: recovered }, (_, i) => i + 1),
+  );
 });

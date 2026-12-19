@@ -12,6 +12,8 @@ import { isProfileKey, type SaveOptions } from "./saves.ts";
 export interface RoomOptions<State, Input, Progress = unknown> {
   /** Start with one player. Apply each seat transition before its first projection. */
   roster?: (state: State, slot: number, change: "joined" | "resumed" | "disconnected", tick: number) => State;
+  /** Version 1 entity deltas for projected views. Requires a paired client. */
+  partial?: boolean;
   maxRooms?: number;
   inviteMs?: number;
   reconnectMs?: number;
@@ -213,6 +215,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       { length: slots },
       (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
     );
+    const streams = options.partial && !score ? players.map(() => partialStream()) : undefined;
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
     const atomic = score ? undefined : combined;
@@ -429,20 +432,29 @@ export function attachManagedRooms<State, Input, View, Progress>(
       const ms = remaining();
       if (Number.isFinite(ms)) expiry = setTimeout(scheduleExpiry, Math.ceil(ms));
     }
-    function publish(event?: RoomEvent) {
+    function publishStep() {
+      const due = cadence.due(match.tick, match.state);
+      if (due || streams) publish(undefined, true, due);
+    }
+    function publish(event?: RoomEvent, periodic = false, deliver = true) {
       if (closed || closing) return;
       if (event)
         return checkpoint(() => {
           report(event);
           publish();
         });
-      if (atomic && players.some(player => player.socket && !open(player))) return;
+      // A socket can close during a commit. Journal the step for every seat but wait for the roster frame to send.
+      if (atomic && players.some(player => player.socket && !open(player))) {
+        if (!periodic || !streams) return;
+        deliver = false;
+      }
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
       players.forEach(({ socket }, slot) => {
-        if (socket?.readyState !== WebSocket.OPEN) return;
+        if (!socket || (deliver && socket.readyState !== WebSocket.OPEN)) return;
         // A pause can be the last frame for a minute. Recover a slow peer instead of losing that transition.
-        if (socket.bufferedAmount > 65_536) {
+        const stream = streams?.[slot];
+        if (!stream && socket.bufferedAmount > 65_536) {
           socket.terminate();
           return;
         }
@@ -457,7 +469,13 @@ export function attachManagedRooms<State, Input, View, Progress>(
           ...match.snapshot(slot, status.connected),
           ack: players[slot]?.sequence ?? 0,
         };
-        socket.send(JSON.stringify(frame));
+        if (!stream) {
+          socket.send(JSON.stringify(frame));
+          return;
+        }
+        const data = stream.encode(frame, socket.bufferedAmount, periodic, deliver);
+        if (data === false) socket.terminate();
+        else if (data) socket.send(data);
       });
     }
 
@@ -474,6 +492,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
 
     function rosterChanged(event: RoomEvent) {
       if (roster && event.type !== "closed") {
+        // Retain private events for resume only. A replacement owns a new journal.
+        if (streams && event.type === "joined") streams[event.slot] = partialStream();
         started = true;
         match.clear(event.slot, (state, slot) => roster(state, slot, event.type, match.tick));
       }
@@ -503,17 +523,23 @@ export function attachManagedRooms<State, Input, View, Progress>(
               }
               return;
             }
+            // A resumed client must drain a full journal before another step can add events.
+            const full = streams?.findIndex((stream, i) => stream.full() && open(players[i]));
+            if (full !== undefined && full >= 0) {
+              players[full]?.socket?.terminate();
+              return;
+            }
             if (atomic) {
               const next = match.prepare();
               if (closed || closing || busy) return;
               return checkpoint(() => {
                 next.commit();
-                if (cadence.due(match.tick, match.state)) publish();
+                publishStep();
               }, next);
             }
             // The observer runs after the step but before capture records the frame.
             match.advance(journal ? () => checkpoint() : step);
-            if (cadence.due(match.tick, match.state)) publish();
+            publishStep();
           });
         }
         stopTimer = cadence.start(advance);
@@ -703,6 +729,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
         const message = read(data.toString());
         if (!message) return;
         const fields = Object.keys(message).length;
+        if (streams && message.version === 1 && message.epoch === epoch) {
+          if (message.type === "resync" && fields === 3) return streams[slot]?.resync();
+          if (message.type === "received" && fields === 4) return streams[slot]?.acknowledge(message.tick);
+        }
         if (message.type === "ping" && fields === 1) {
           if (socket.bufferedAmount <= 65536) socket.send('{"type":"pong"}');
           return;
@@ -997,6 +1027,90 @@ export function attachManagedRooms<State, Input, View, Progress>(
         return !!room;
       },
       stop,
+    },
+  };
+}
+
+/** One projected entity baseline and a bounded delivery journal per seat. */
+export function partialStream() {
+  let baseline = new Map<string | number, string>();
+  let base: number | null = null;
+  let blocked = 0;
+  let sent = -1;
+  let acknowledged = -1;
+  let retained: { tick: number; events: unknown[] }[] = [];
+  function reset() {
+    base = null;
+    baseline.clear();
+    blocked = 0;
+  }
+  return {
+    reset,
+    resync() {
+      base = null;
+    },
+    full: () => retained.length >= 64,
+    acknowledge(tick: unknown) {
+      if (typeof tick === "number" && Number.isSafeInteger(tick) && tick <= sent && tick > acknowledged) {
+        acknowledged = tick;
+        retained = retained.filter(entry => entry.tick > tick);
+      }
+    },
+    encode(frame: RoomSnapshot<unknown>, buffered: number, periodic = true, deliver = true) {
+      const { state, ...header } = frame;
+      if (!state || typeof state !== "object" || !("entities" in state) || !Array.isArray(state.entities))
+        throw new Error("Partial snapshots require projected entities.");
+      const { entities, ...fields } = state;
+      const critical = "critical" in fields ? fields.critical : undefined;
+      if (critical !== undefined) {
+        if (!Array.isArray(critical)) throw new Error("Use an array of critical events.");
+        Reflect.deleteProperty(fields, "critical");
+        if (periodic && critical.length) {
+          const json = JSON.stringify(critical);
+          if (Buffer.byteLength(json) > 1024)
+            throw new Error("Use at most 1024 bytes of critical events per step.");
+          retained.push({ tick: frame.tick, events: JSON.parse(json) });
+        }
+      }
+      // Keep the last batch for resume. A client must acknowledge it before further play.
+      if (periodic && retained.length >= 64) return false;
+      if (!deliver) return;
+      if (!periodic) reset();
+      if (buffered > 65536) {
+        base = null;
+        if (!periodic || ++blocked >= 4) return false;
+        return;
+      }
+      blocked = 0;
+      const next = new Map<string | number, string>();
+      const changed = [];
+      if (entities.length > 4096) return false;
+      let bytes = 0;
+      for (const entity of entities) {
+        const id: unknown = entity?.id;
+        if (!(typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id))) || next.has(id))
+          throw new Error("Use unique string or integer entity IDs.");
+        const json = JSON.stringify(entity);
+        bytes += Buffer.byteLength(json);
+        if (bytes > 1048576) return false;
+        next.set(id, json);
+        if (base === null || baseline.get(id) !== json) changed.push(entity);
+      }
+      const removed = base === null ? [] : [...baseline.keys()].filter(id => !next.has(id));
+      const message = {
+        ...header,
+        type: "partial",
+        version: 1,
+        base,
+        fields,
+        changed,
+        removed,
+        order: [...next.keys()],
+        retained,
+      };
+      baseline = next;
+      base = sent = frame.tick;
+      return JSON.stringify(message);
     },
   };
 }

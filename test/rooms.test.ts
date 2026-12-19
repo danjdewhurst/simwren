@@ -813,3 +813,70 @@ test("an expired invite cancels an unconfirmed guest without ending open play", 
   a.send(1);
   assert.deepEqual((await a.until(f => f.state[0] === 1)).connected, [true, false]);
 });
+
+test("partial rooms isolate congested peers and never expose another projection", bounded, async t => {
+  const host = createRoomHost(
+    { ...counter, view: (_, slot) => ({ entities: [{ id: slot, secret: "seat-" + slot }] }) },
+    {},
+    { partial: true },
+  );
+  const { a, b } = await pair(await serve(t, host));
+  const [slow] = host.sockets.clients;
+  assert(slow);
+  const start = b.frame.tick;
+  Object.defineProperty(slow, "bufferedAmount", { value: 65537 });
+  const next = await b.until(f => f.tick >= start + 2);
+  assert(!JSON.stringify(next).includes("seat-0"));
+  assert.equal(next.phase, "playing");
+  assert.equal(await a.closed, 1006);
+  const paused = await b.until(f => f.phase === "paused");
+  assert("base" in paused && paused.base === null);
+  assert(JSON.stringify(paused).includes("seat-1"));
+  const back = peer(a.socket.url, { type: "resume", token: a.seat.token });
+  const full = await back.until(f => f.phase === "playing");
+  assert("base" in full && full.base === null);
+  assert(!JSON.stringify(full).includes("seat-1"));
+});
+
+test(
+  "replacement seats never inherit partial events and a full journal cannot stop peers",
+  bounded,
+  async t => {
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    const host = createRoomHost(
+      {
+        ...counter,
+        view: (s, slot) => ({
+          entities: [],
+          critical: slot === 1 && s[1] === 2 ? ["old private event"] : [],
+        }),
+      },
+      {},
+      {
+        roster: (state, slot, change) =>
+          state.map((score, i) => (slot === i && change === "joined" ? 0 : score)),
+        partial: true,
+        reconnectMs: 1000,
+      },
+    );
+    const url = await serve(t, host);
+    const a = peer(url, { type: "create" });
+    await a.until(f => f.tick > 0);
+    const invite = a.seat.invite;
+    assert(invite);
+    const b = peer(url, { type: "join", invite });
+    await b.until(f => f.connected[1] === true);
+    b.send(2);
+    await b.until(f => JSON.stringify(f).includes("old private event"));
+    // This raw peer never acknowledges. A full journal disconnects it.
+    await b.closed;
+    const alone = await a.until(f => !f.connected[1]);
+    await a.until(f => f.tick > alone.tick + 1);
+    now = 1000;
+    const c = peer(url, { type: "join", invite });
+    const first = await c.until(f => f.slot === 1);
+    assert(!JSON.stringify(first).includes("old private event"));
+    assert(!JSON.stringify(await c.until(f => f.tick > first.tick)).includes("old private event"));
+  },
+);

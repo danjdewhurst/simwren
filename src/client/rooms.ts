@@ -17,6 +17,7 @@ export type RoomClose =
 export interface RoomEvents<View> {
   /** Save the token synchronously. The SDK confirms receipt after this callback returns. */
   seat: (seat: Seat) => void;
+  partial?: ReturnType<typeof partialDecoder>;
   draw: (frame: RoomSnapshot<View>) => void | Promise<void>;
   /** Start recovery immediately, even if an outstanding draw delays closed. */
   transportClosed?: (reason: RoomClose) => void;
@@ -193,7 +194,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   socket.onmessage = event => {
     if (ended || socket.readyState !== WebSocket.OPEN || leaving) return;
     try {
-      const frame: unknown = JSON.parse(event.data);
+      let frame: unknown = JSON.parse(event.data);
       if (!isObject(frame)) throw new Error();
       if (!seat) {
         if (!isSeat(frame)) throw new Error();
@@ -203,7 +204,20 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         return;
       }
       if (tick >= 0 && frame.type === "pong" && Object.keys(frame).length === 1) return live();
-      if (!isFrame(frame, seat, epoch, tick, slots)) throw new Error();
+      if (frame.type === "partial" && events.partial) {
+        const probe = { ...frame, type: "snapshot", state: null };
+        for (const key of ["version", "base", "fields", "changed", "removed", "order", "retained"])
+          Reflect.deleteProperty(probe, key);
+        if (!isFrame(probe, seat, epoch, tick, slots)) throw new Error();
+        const decoded = events.partial(frame);
+        if (!decoded) {
+          socket.send(JSON.stringify({ type: "resync", version: 1, epoch: probe.epoch }));
+          return;
+        }
+        socket.send(JSON.stringify({ type: "received", version: 1, epoch: probe.epoch, tick: probe.tick }));
+        frame = decoded;
+      }
+      if (!isObject(frame) || !isFrame(frame, seat, epoch, tick, slots)) throw new Error();
       live();
       slots = frame.connected.length;
       epoch = frame.epoch;
@@ -237,5 +251,46 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       leaving = true;
       return send({ type: "leave" });
     },
+  };
+}
+
+/** Keep one decoder per seat across reconnects. Handle critical events before draw coalescing. */
+export function partialDecoder(onEvents: (tick: number, events: readonly unknown[]) => void) {
+  let entities = new Map<string | number, unknown>();
+  let tick = -1;
+  let epoch = -1;
+  let handled = -1;
+  return (message: Record<string, unknown>) => {
+    const { version, base, fields, changed, removed, order, retained, ...header } = message;
+    if (
+      version !== 1 ||
+      message.type !== "partial" ||
+      !isObject(fields) ||
+      !Array.isArray(changed) ||
+      !Array.isArray(removed) ||
+      !Array.isArray(order) ||
+      !Array.isArray(retained) ||
+      typeof header.tick !== "number" ||
+      typeof header.epoch !== "number"
+    )
+      throw new Error("Invalid partial snapshot.");
+    if (base !== null && (tick !== base || epoch !== header.epoch)) return;
+    const next = base === null ? new Map() : new Map(entities);
+    for (const id of removed) next.delete(id);
+    for (const entity of changed) next.set(entity.id, entity);
+    if (next.size !== order.length || new Set(order).size !== order.length || order.some(id => !next.has(id)))
+      throw new Error("Invalid entity order.");
+    for (const entry of retained) {
+      if (!Number.isSafeInteger(entry.tick) || entry.tick > header.tick || !Array.isArray(entry.events))
+        throw new Error("Invalid retained events.");
+      if (entry.tick > handled) {
+        onEvents(entry.tick, entry.events);
+        handled = entry.tick;
+      }
+    }
+    tick = header.tick;
+    epoch = header.epoch;
+    entities = next;
+    return { ...header, type: "snapshot", state: { ...fields, entities: order.map(id => next.get(id)) } };
   };
 }

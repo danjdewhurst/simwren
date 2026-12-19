@@ -217,7 +217,7 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split"])
+for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", "resume"])
   test("slow commit during " + mode, bounded, async t => {
     let now = 0;
     if (mode === "backlog" || mode === "split") t.mock.method(performance, "now", () => now);
@@ -248,6 +248,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split"])
         },
       },
       {
+        partial: mode === "resume",
         reconnectMs: mode === "expiry" ? 100 : 60000,
         ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
         ...(mode === "split"
@@ -318,6 +319,16 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split"])
         await a.closed;
         if (mode === "expiry") await new Promise(resolve => setTimeout(resolve, 250));
         unblock();
+        if (mode === "resume") {
+          const paused = await b.until(f => f.phase === "paused");
+          const resumed = peer(host.url, { type: "resume", token: a.seat.token });
+          const playing = await resumed.until(f => f.phase === "playing");
+          for (const frame of [paused, playing]) {
+            assert("retained" in frame);
+            assert.deepEqual(frame.retained, [{ tick: 1, events: [frame.slot, 1] }]);
+          }
+          return;
+        }
         assert.equal(await b.closed, mode === "leave" ? 4004 : 4003);
         assert.equal(commits, 2);
         return;
