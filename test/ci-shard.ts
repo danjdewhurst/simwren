@@ -1,3 +1,4 @@
+import { availableParallelism } from "node:os";
 import { globSync } from "node:fs";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
@@ -23,7 +24,12 @@ export function shards() {
   );
   const rest = [...files];
   jobs.forEach((job, index) => {
-    if (index === 1) job.push(...globSync("docs/benchmark/{effort,layout,reuse}/*.test.mjs").sort());
+    if (index === 1) {
+      // Start the socket probes immediately so their deadlines overlap the CLI tests.
+      const studies = globSync("docs/benchmark/{effort,layout,reuse}/*.test.mjs").sort();
+      job.unshift(...studies.filter(file => file.endsWith("/probe.test.mjs")));
+      job.push(...studies.filter(file => !file.endsWith("/probe.test.mjs")));
+    }
     job.push(...rest.filter((_, i) => i % jobs.length === index));
   });
   return jobs;
@@ -34,7 +40,7 @@ if (process.argv[1] === import.meta.filename) {
   if (!files?.length) throw Error("Expected a valid CI shard number");
   console.log(files.join("\n"));
   // Explicit file order starts the longest tests first. The CLI sorts paths.
-  run({ files, concurrency: true })
+  run({ files, concurrency: availableParallelism() })
     .on("test:fail", () => {
       process.exitCode = 1;
     })
