@@ -358,7 +358,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/project3d` | experimental | Project, parseProject, projectLevel, readProject |
 | `simwren/rooms` | stable | Admission, RoomClose, RoomEvents, RoomSnapshot, Seat, connectRoom |
 | `simwren/rpg` | experimental | Character, RpgInput, RpgRules, createRpg |
-| `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, RoomRecovery, SaveError, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createPostgresSaveStore, createRoomHost, createSqliteSaveStore, openWorld, roomClientFiles, upgradeSave |
+| `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, RoomRecovery, SaveError, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createPersistentRoomHost, createPostgresSaveStore, createRoomHost, createSqliteSaveStore, openWorld, roomClientFiles, upgradeSave |
 | `simwren/spatial3d` | experimental | spatialMix |
 | `simwren/spectators` | experimental | SpectatorOptions, attachSpectators |
 | `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, validateTrace |

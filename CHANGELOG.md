@@ -8,6 +8,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 ### Added
 
+- [Persistent room hosts](docs/rooms.md#save-players-and-matches-together) can commit player progress, seat ownership and match state in a single SQLite or PostgreSQL transaction.
+
 - Private SDK hosts can [recover full matches](docs/rooms.md#recover-private-matches) from SQLite after a restart. Player saves now support SQLite and a caller-supplied PostgreSQL client.
 
 ### Changed

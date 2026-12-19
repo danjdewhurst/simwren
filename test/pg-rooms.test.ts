@@ -1,0 +1,82 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import test from "node:test";
+import { openPgRooms } from "../src/server/pg-rooms.ts";
+import { createPostgresSaveStore } from "../src/server/postgres.ts";
+
+for (const lost of ["COMMIT", "ROLLBACK"]) {
+  test(`a lost ${lost} reply stops queued PostgreSQL room operations`, async () => {
+    const queries: string[] = [];
+    const db = await openPgRooms({
+      async query(sql) {
+        queries.push(sql);
+        if (
+          (sql === lost && queries.indexOf(sql) === queries.length - 1) ||
+          (lost === "ROLLBACK" && sql.startsWith("INSERT"))
+        )
+          throw new Error(sql);
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    });
+    const first = db.commit("a", "one", "game", []);
+    const second = db.remove("b");
+    await assert.rejects(first, new RegExp(lost));
+    await assert.rejects(second, /outcome unknown/);
+    assert.equal(queries.at(-1), lost);
+    await db.close();
+    await assert.rejects(db.load(), /closed/);
+  });
+}
+
+const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
+test("PostgreSQL reserves the schema and commits the room and all profiles together", {
+  skip: !connectionString,
+}, async () => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const schema = `simwren_rooms_test_${process.pid}`;
+  const first = new Client({ connectionString });
+  const second = new Client({ connectionString, options: `-c search_path=${schema}` });
+  await first.connect();
+  try {
+    await first.query(`CREATE SCHEMA ${schema}`);
+    try {
+      await first.query(`SET search_path TO ${schema}`);
+      const game = "orchard";
+      const a = "a".repeat(64);
+      const b = "b".repeat(64);
+      const legacy = await createPostgresSaveStore(first);
+      await legacy.write(game, a, "old");
+      await first.query("ALTER TABLE simwren_saves ADD CHECK (save_text <> 'blocked')");
+      await second.connect();
+      const db = await openPgRooms(first);
+      await assert.rejects(openPgRooms(first), /dedicated/);
+      await assert.rejects(openPgRooms(second), /another host/);
+      assert.equal(await db.read(game, a), "old");
+      await db.commit("r", "first", game, [
+        { key: a, text: "one" },
+        { key: b, text: "two" },
+      ]);
+      const failed = db.commit("r", "replacement", game, [
+        { key: a, text: "changed" },
+        { key: b, text: "blocked" },
+      ]);
+      const load = db.load();
+      await assert.rejects(failed, /did not confirm/);
+      assert.deepEqual(await load, [{ id: "r", data: "first" }]);
+      assert.equal(await db.read(game, a), "one");
+      assert.equal(await db.read(game, b), "two");
+      await db.close();
+      const reopened = await openPgRooms(second);
+      assert.deepEqual(await reopened.load(), [{ id: "r", data: "first" }]);
+      await reopened.remove("r");
+      assert.deepEqual(await reopened.load(), []);
+      await reopened.close();
+      assert.equal(await legacy.read(game, a), "one");
+      assert.equal(await legacy.read(game, b), "two");
+    } finally {
+      await first.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  } finally {
+    await Promise.all([first.end(), second.end()]);
+  }
+});

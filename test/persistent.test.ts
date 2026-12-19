@@ -1,0 +1,224 @@
+import { DatabaseSync } from "node:sqlite";
+import assert from "node:assert/strict";
+import { fork } from "node:child_process";
+import { once } from "node:events";
+import { createRequire } from "node:module";
+import test, { type TestContext } from "node:test";
+import { type Database, start } from "./persistent-child.ts";
+import { peer } from "./room-peer.ts";
+import { bounded, directory } from "./save-fixtures.ts";
+import type { Tally } from "./save-game.ts";
+import { pair, score } from "./save-peers.ts";
+
+function url(port: number) {
+  return `ws://127.0.0.1:${port}/play`;
+}
+
+async function serve(t: TestContext, database: Database) {
+  const host = await start(database);
+  let stop: Promise<void> | undefined;
+  const close = () => (stop ??= host.close());
+  t.after(close);
+  return { rooms: host.rooms, url: url(host.port), close };
+}
+
+async function play(address: string) {
+  const { a, b } = await pair(address);
+  await score(a, 2);
+  await score(b, 1);
+  assert.deepEqual(b.frame.state.points, [2, 1]);
+  return { a: a.seat, b: b.seat, steps: b.frame.state.steps };
+}
+
+async function recover(t: TestContext, database: Database, match: Awaited<ReturnType<typeof play>>) {
+  const { a, b, steps } = match;
+  assert(a.profile && b.profile);
+  const host = await serve(t, database);
+  assert.deepEqual(
+    host.rooms.list().map(room => room.phase),
+    ["paused"],
+  );
+  for (const profile of [a.profile, b.profile]) {
+    assert.equal(await peer(host.url, { type: "create", profile }).closed, 4009);
+  }
+  const first = peer<Tally>(host.url, { type: "resume", token: a.token });
+  const paused = await first.until(f => f.phase === "paused");
+  assert.equal(paused.roomId, a.roomId);
+  assert(paused.state.steps >= steps);
+  assert.deepEqual(paused.state.points, [2, 1]);
+  const second = peer<Tally>(host.url, { type: "resume", token: b.token });
+  await second.until(f => f.phase === "playing");
+  await score(second, 2);
+  assert.deepEqual(second.frame.state.points, [2, 2]);
+  await score(first, 3);
+  first.socket.send(JSON.stringify({ type: "leave" }));
+  assert.equal(await second.closed, 4004);
+  await host.close();
+
+  const next = await serve(t, database);
+  assert.deepEqual(next.rooms.list(), []);
+  const again = await pair(next.url, b.profile, a.profile);
+  assert.deepEqual(again.a.frame.state.points, [2, 3]);
+}
+
+test("SQLite restores a killed match and releases both profiles on leave", bounded, async t => {
+  const path = directory();
+  const child = fork(new URL("./persistent-child.ts", import.meta.url), [path]);
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  const [port] = await once(child, "message", { signal: t.signal });
+  const match = await play(url(port));
+  const exit = once(child, "exit", { signal: t.signal });
+  child.kill("SIGKILL");
+  await exit;
+  await recover(t, { path }, match);
+});
+
+test("expiry releases the saved profiles and verification leaves them untouched", bounded, async t => {
+  const database = { path: directory() };
+  const host = await serve(t, database);
+  const { a, b } = await play(host.url);
+  assert(a.profile && b.profile);
+  await host.close();
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 61000);
+  const next = await serve(t, database);
+  clock.mock.restore();
+  assert.deepEqual(next.rooms.list(), []);
+  assert.equal(await peer(next.url, { type: "resume", token: a.token }).closed, 4003);
+  const check = next.rooms.verify();
+  assert(check.ok);
+  const users = [a.profile, b.profile].map(profile =>
+    peer<Tally>(next.url, { type: "join", invite: check.invite, profile }),
+  );
+  await Promise.all(users.map(user => user.until(frame => frame.phase === "playing")));
+  const first = users[0];
+  assert(first);
+  assert.equal(first.seat.profile, undefined);
+  assert.deepEqual(first.frame.state.points, [0, 0]);
+  await score(first, 3);
+  await next.close();
+  const reopened = await serve(t, database);
+  assert.deepEqual(reopened.rooms.list(), []);
+  const again = await pair(reopened.url, a.profile, b.profile);
+  assert.deepEqual(again.a.frame.state.points, [2, 1]);
+});
+
+const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
+test("PostgreSQL restores a paused match and releases both profiles on leave", {
+  ...bounded,
+  skip: !connectionString,
+}, async t => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const client = new Client({ connectionString });
+  const schema = `simwren_persistent_${process.pid}`;
+  await client.connect();
+  try {
+    await client.query(`CREATE SCHEMA ${schema}`);
+    try {
+      await client.query(`SET search_path TO ${schema}`);
+      await t.test("restart on a dedicated client", async context => {
+        const host = await serve(context, { client });
+        const match = await play(host.url);
+        await host.close();
+        await recover(context, { client }, match);
+      });
+    } finally {
+      await client.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  } finally {
+    await client.end();
+  }
+});
+
+test(
+  "a failed save publishes no new tick and retains both profiles for simultaneous resume",
+  bounded,
+  async t => {
+    const database = { path: directory() };
+    const first = await serve(t, database);
+    const match = await play(first.url);
+    await first.close();
+    const db = new DatabaseSync(database.path);
+    db.exec(`CREATE TRIGGER block BEFORE INSERT ON simwren_saves
+    WHEN json_extract(CAST(NEW.data AS TEXT),'$.progress.points') = 3
+    BEGIN SELECT RAISE(IGNORE); END`);
+    db.close();
+    const second = await serve(t, database);
+    const resume = async (address: string, tokens: string[]) => {
+      const users = tokens.map(token => peer<Tally>(address, { type: "resume", token }));
+      await Promise.all(users.map(user => user.until(f => f.phase === "playing")));
+      return users;
+    };
+    const users = await resume(second.url, [match.a.token, match.b.token]);
+    const a = users[0];
+    assert(a);
+    t.mock.method(console, "error", () => {});
+    a.send(1);
+    assert.equal(await a.closed, 1012);
+    assert.equal(a.frame.state.points[0], 2);
+    assert(second.rooms.draining);
+    await second.close();
+    const third = await serve(t, database);
+    const back = await resume(
+      third.url,
+      users.map(user => user.seat.token),
+    );
+    for (const user of back) assert.deepEqual(user.frame.state.points, [2, 1]);
+  },
+);
+
+test("startup rejects a mismatched profile and releases the database lock", bounded, async t => {
+  const database = { path: directory() };
+  const host = await serve(t, database);
+  await play(host.url);
+  await host.close();
+  const db = new DatabaseSync(database.path);
+  db.exec("DELETE FROM simwren_saves");
+  db.close();
+  await assert.rejects(start(database), /ownership or progress/);
+  await assert.rejects(start(database), /ownership or progress/);
+});
+
+test("a slow commit delays the visible tick and shutdown waits for the lock", bounded, async t => {
+  let unblock = () => {};
+  const gate = new Promise<void>(resolve => {
+    unblock = resolve;
+  });
+  let notify = () => {};
+  const blocked = new Promise<void>(resolve => {
+    notify = resolve;
+  });
+  let commits = 0;
+  let unlocked = false;
+  const host = await serve(t, {
+    client: {
+      async query(sql: string) {
+        if (sql.startsWith("SELECT id, data")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql === "COMMIT" && ++commits === 2) {
+          notify();
+          await gate;
+        }
+        if (sql.includes("pg_advisory_unlock")) unlocked = true;
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  try {
+    const { a } = await pair(host.url);
+    await blocked;
+    assert.equal(a.frame.tick, 0);
+    assert.equal(host.rooms.list()[0]?.tick, 0);
+    const stopped = host.rooms.stop();
+    await new Promise(resolve => setImmediate(resolve));
+    assert(!unlocked);
+    unblock();
+    await stopped;
+    assert(unlocked);
+    assert.equal(commits, 3);
+  } finally {
+    unblock();
+  }
+});

@@ -23,39 +23,14 @@ export function openPrivateDatabase(path: string) {
  */
 export function createSqliteSaveStore(path: string): SaveStore & { close(): Promise<void> } {
   const database = openPrivateDatabase(path);
-  function check(gameId: string, key: string) {
-    if (!database.isOpen) throw new Error("The save store is closed.");
-    if (!isSaveGameId(gameId)) throw new RangeError("Use a valid save game ID.");
-    if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
-      throw new RangeError("Use a 64-character hex profile ID as the save key.");
-  }
   try {
-    database.exec(`CREATE TABLE IF NOT EXISTS simwren_saves (
-      game TEXT NOT NULL, profile TEXT NOT NULL, data BLOB NOT NULL,
-      PRIMARY KEY (game, profile)
-    ) STRICT`);
-    const read = database.prepare(
-      "SELECT CASE WHEN length(data) <= ? THEN data END AS data FROM simwren_saves WHERE game = ? AND profile = ?",
-    );
-    const write = database.prepare(`INSERT INTO simwren_saves (game, profile, data) VALUES (?, ?, ?)
-      ON CONFLICT (game, profile) DO UPDATE SET data = excluded.data`);
+    const saves = sqliteSaveStatements(database);
     return {
       async read(gameId, key) {
-        check(gameId, key);
-        const row = read.get(maxSaveBytes, gameId, key);
-        if (!row) return undefined;
-        if (row.data === null) throw new SaveError("size", "Save exceeds 1 MiB.");
-        if (!(row.data instanceof Uint8Array)) throw new SaveError("corrupt", "Invalid SQLite save data.");
-        try {
-          return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(row.data);
-        } catch (cause) {
-          throw new SaveError("corrupt", "Save is not UTF-8 text.", { cause });
-        }
+        return saves.read(gameId, key);
       },
       async write(gameId, key, text) {
-        check(gameId, key);
-        if (Buffer.byteLength(text) > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
-        write.run(gameId, key, Buffer.from(text));
+        saves.write(gameId, key, text);
       },
       async close() {
         if (database.isOpen) database.close();
@@ -65,4 +40,43 @@ export function createSqliteSaveStore(path: string): SaveStore & { close(): Prom
     database.close();
     throw error;
   }
+}
+
+/** Keep all statements synchronous so a room can include saves in its transaction. */
+export function sqliteSaveStatements(database: ReturnType<typeof openPrivateDatabase>) {
+  function check(gameId: string, key: string) {
+    if (!database.isOpen) throw new Error("The save store is closed.");
+    if (!isSaveGameId(gameId)) throw new RangeError("Use a valid save game ID.");
+    if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
+      throw new RangeError("Use a 64-character hex profile ID as the save key.");
+  }
+  database.exec(`CREATE TABLE IF NOT EXISTS simwren_saves (
+      game TEXT NOT NULL, profile TEXT NOT NULL, data BLOB NOT NULL,
+      PRIMARY KEY (game, profile)
+    ) STRICT`);
+  const read = database.prepare(
+    "SELECT CASE WHEN length(data) <= ? THEN data END AS data FROM simwren_saves WHERE game = ? AND profile = ?",
+  );
+  const write = database.prepare(`INSERT INTO simwren_saves (game, profile, data) VALUES (?, ?, ?)
+      ON CONFLICT (game, profile) DO UPDATE SET data = excluded.data`);
+  return {
+    read(gameId: string, key: string) {
+      check(gameId, key);
+      const row = read.get(maxSaveBytes, gameId, key);
+      if (!row) return undefined;
+      if (row.data === null) throw new SaveError("size", "Save exceeds 1 MiB.");
+      if (!(row.data instanceof Uint8Array)) throw new SaveError("corrupt", "Invalid SQLite save data.");
+      try {
+        return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(row.data);
+      } catch (cause) {
+        throw new SaveError("corrupt", "Save is not UTF-8 text.", { cause });
+      }
+    },
+    write(gameId: string, key: string, text: string) {
+      check(gameId, key);
+      if (Buffer.byteLength(text) > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
+      if (write.run(gameId, key, Buffer.from(text)).changes !== 1)
+        throw new Error("Player save was not written.");
+    },
+  };
 }

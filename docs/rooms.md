@@ -145,7 +145,41 @@ A full roster starts recovery. Unused invites, incomplete rosters, verification 
 
 Downtime counts toward each deadline. For connected players the window starts at the last checkpoint, so choose `reconnectMs` well above the tick interval and expected restart time. Keep the system clock accurate. Leave, operator closure and expiry remove the record. The host reserves space for token rotation within the record limit. A failed checkpoint closes the affected sockets with 1012, pauses new rooms and retains the last committed tick. During a storage outage, clients with saved seats receive retryable responses until the saved deadline. A failed deletion can leave an old record on disk. Inspect the database before restart after an error. Never restore an old backup with live seats. It could revive retired tokens.
 
-Room recovery and per-player saves have separate lifecycles. A host rejects both options together because it cannot atomically restore profile ownership with a match.
+Use the following host when a game needs both features. The synchronous `createRoomHost` and `attachRooms` APIs still reject two independent stores.
+
+### Save players and matches together
+
+Use `await createPersistentRoomHost(game, files, options)` from `simwren/server`. It opens a single database for the room and all its player saves. For a two-player game with one nonnegative integer score per slot, use these options.
+
+<!-- guide: fragment -->
+```ts
+import { createPersistentRoomHost } from "simwren/server";
+
+const score = (x: unknown): x is number =>
+  typeof x === "number" && Number.isSafeInteger(x) && x >= 0;
+const host = await createPersistentRoomHost(game, files, {
+  database: { path: "./private/game.sqlite" },
+  recovery: {
+    gameId: "counter-v1",
+    acceptsState: (value: unknown): value is number[] =>
+      Array.isArray(value) && value.length === 2 && value.every(score),
+  },
+  saves: {
+    gameId: "counter",
+    progress: (state, slot) => state[slot] ?? 0,
+    accepts: score,
+    restore: (state, slot, saved) => state.map((n, i) => i === slot ? saved : n),
+  },
+});
+```
+
+For PostgreSQL, replace `database` with `{ client }`. Supply a dedicated connected `pg.Client` in autocommit mode with a fixed trusted schema. Disable client query timeouts and automatic reconnect. Do not share the connection with other operations or use a pool. The host creates `simwren_rooms` and `simwren_saves`. It holds a session advisory lock on the schema. Handle client errors, await `host.rooms.stop()` before shutdown and end the client in a `finally` block even if startup or shutdown fails. The host waits for outstanding transactions. Set database-side statement and lock timeouts for your deployment.
+
+Use one host per private SQLite file or PostgreSQL schema. Keep other writers out, including standalone profile stores. Existing player saves work with the same game ID and compatible rules. Use a database without active standalone room records. Back up both tables together. Change the recovery ID when rules change and drain active matches before incompatible upgrades.
+
+A full roster starts the first transaction. Each tick, disconnect and seat rotation commits the checkpoint, hashed seat credentials, profile IDs and all players’ validated progress together. The host waits for commit before it sends the result or records a tick. Slow storage reduces the tick rate. Each save and the room record have separate 1 MiB limits. Incomplete matches and verification sessions never write these records.
+
+Restart checks that each active profile matches the saved state and belongs to one seat. Keep the progress function deterministic. The room resumes from that state without a second call to restore. Even disconnected players must use their seat tokens to return. An attempt to use the same profile in a different match receives 4009 until leave, operator closure or expiry. Those actions remove the room and retain the scores. A failed transaction pauses new rooms. Check the database and restart to resolve the last commit before players return.
 
 ### Save player progress
 

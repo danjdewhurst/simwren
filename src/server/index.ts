@@ -10,3 +10,4 @@ export type { ChatPolicy } from "./chat.ts";
 export { createSqliteSaveStore } from "./sqlite.ts";
 export { createPostgresSaveStore } from "./postgres.ts";
 export type { RoomRecovery } from "./recovery.ts";
+export { createPersistentRoomHost } from "./persistent.ts";

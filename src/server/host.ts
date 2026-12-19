@@ -18,7 +18,7 @@ function matches(header: string | string[] | undefined, etag: string) {
   });
 }
 
-function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown>["allowRequest"]) {
+export function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown>["allowRequest"]) {
   const assets = new Map<string, { headers: Record<string, string>; body: Buffer }>();
   for (const [path, [mime, file]] of Object.entries(files)) {
     const type = mime.startsWith("text/") ? mime + "; charset=utf-8" : mime;

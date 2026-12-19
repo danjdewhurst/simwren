@@ -63,20 +63,31 @@ export function createMatch<State, Input, View>(
       restored = true;
       pending.fill(null);
     },
-    advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
+    /** Prepare without changing the visible tick until persistent storage commits. */
+    prepare() {
       begin();
       const inputs = pending.slice();
-      const before = state;
-      state = game.step(state, inputs);
+      const next = game.step(state, inputs);
       pending.fill(null);
-      tick++;
-      observe?.(before, state, inputs);
-      try {
-        capture?.record(inputs, state);
-      } catch {
-        capture = undefined;
-        console.error("Discarded room capture. Check session limits and JSON compatibility.");
-      }
+      return {
+        state: next,
+        tick: tick + 1,
+        commit(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
+          const before = state;
+          state = next;
+          tick++;
+          observe?.(before, state, inputs);
+          try {
+            capture?.record(inputs, state);
+          } catch {
+            capture = undefined;
+            console.error("Discarded room capture. Check session limits and JSON compatibility.");
+          }
+        },
+      };
+    },
+    advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
+      this.prepare().commit(observe);
     },
     finish() {
       begin();

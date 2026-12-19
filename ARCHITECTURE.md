@@ -109,6 +109,8 @@ A game can opt in to [saved progress](docs/rooms.md#save-player-progress). The [
 
 A private SDK host can instead opt into [SQLite room recovery](src/server/recovery.ts). One exclusive database stores full matches before publication. A restart restores the last committed state and tick with paused seats and hashed credentials. The transport enforces the remaining reconnect time. The default host keeps rooms in memory. Player saves can use the local file store, SQLite or a host-supplied PostgreSQL client.
 
+The [persistent host](src/server/persistent.ts) uses one SQLite file or a dedicated PostgreSQL session. Each transaction updates a checkpoint and every profile in its roster. The room serializes admission and socket events around that commit. The match prepares a step before the write and publishes it to capture and players after success. On restart the host validates the profile rows against the checkpoint and claims those seats before admission. No independent profile writer runs in this mode.
+
 The [room protocol](src/room.ts) separates private admission from game snapshots. The [browser SDK](src/client/rooms.ts) handles one connection. The [lobby](src/client/lobby.ts) owns tab storage, retries and invitations. Only private hosts serve the lobby under the game's existing client import. See [private rooms](docs/rooms.md) for the CLI, wire contract and trust boundary.
 
 ## Self-hosted games
