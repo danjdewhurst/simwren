@@ -332,3 +332,13 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 ## Trust boundary
 
 Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. Keep credentials out of URLs, logs, public reports and traces. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
+
+## Open co-op roster
+
+Pass a synchronous `roster(state, slot, change, tick)` function to `createRoomHost` to start with one confirmed player. Return fresh state before the next projection. The host calls it for `joined` (also replacements), `disconnected` and `resumed`. Reset all personal fields on join. Only the game can select safe spawns and absent-player rules. The [Burrowbound trial](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/roster.ts) parks partners at the entrance with the usual tether and keeps team gold. The [four-seat trial](https://github.com/danjdewhurst/simwren/blob/main/test/rooms.test.ts) resets a private score on replacement. Both need seat changes between steps because a null command can also mean idle.
+
+The original invite admits guests until inviteMs even after the room fills. Each disconnected seat stays reserved for reconnectMs. An empty room pauses until someone joins or resumes, then closes if all reservations expire first. Explicit leave still ends the match. Roster changes invalidate pending inputs and advance the epoch. Verification rooms retain full-roster rules.
+
+Record seat changes in order alongside accepted frames for replay. The host rejects fixed-roster capture, saves and recovery with this option. Defaults, messages and saved formats stay unchanged. No extra dependency is required.
+
+Run `node --test test/rooms.test.ts test/burrowbound.test.ts`. The controlled-clock trial advanced the first score through a disconnect, restored slot 1, rejected duplicate and stale tokens, then replaced slot 1 at expiry. Replay reproduced all four scores after a JSON round trip.

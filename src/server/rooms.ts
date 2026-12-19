@@ -10,6 +10,8 @@ import { fingerprint, openRecovery, type RoomRecovery, type Checkpoint } from ".
 import { isProfileKey, type SaveOptions } from "./saves.ts";
 
 export interface RoomOptions<State, Input, Progress = unknown> {
+  /** Start with one player. Apply each seat transition before its first projection. */
+  roster?: (state: State, slot: number, change: "joined" | "resumed" | "disconnected", tick: number) => State;
   maxRooms?: number;
   inviteMs?: number;
   reconnectMs?: number;
@@ -138,6 +140,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
   const saves = options.saves;
+  if (options.roster && (saves || options.recovery || options.capture))
+    throw new Error("Use a roster-aware event log instead of fixed-roster saves, recovery or capture.");
   if (saves && options.recovery)
     throw new Error("Use createPersistentRoomHost to commit player saves and room recovery together.");
   const recovery = combined ?? (options.recovery && openRecovery(options.recovery, slots, maxRooms));
@@ -199,6 +203,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
   }
 
   function openRoom({ roomId, match, score, progress, saved } = prepareMatch()): Room {
+    const roster = score ? undefined : options.roster;
+    let started = false;
     let invite = invitation();
     while (invites.has(invite)) invite = invitation();
     const deadline = performance.now() + inviteMs;
@@ -304,9 +310,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
         : undefined;
     const open = (player: Player<Progress> | undefined) => player?.socket?.readyState === WebSocket.OPEN;
     const step = progress ? (before: State, after: State) => progress.save(players, before, after) : observe;
+    const active = () => (roster ? players.some(open) : players.every(open));
     function info(): RoomInfo {
       const connected = players.map(open);
-      const phase = connected.every(Boolean)
+      const phase = active()
         ? "playing"
         : players.some((player, i) => player.token && !connected[i])
           ? "paused"
@@ -389,6 +396,27 @@ export function attachManagedRooms<State, Input, View, Progress>(
       );
     }
     function expired() {
+      if (roster && started && !closed) {
+        const now = performance.now();
+        if (now >= deadline && waitingForGuests()) {
+          invites.delete(invite);
+          for (const player of players) {
+            if (!player.token) player.confirming?.close(4003, "Invite expired");
+          }
+        }
+        for (const player of players) {
+          if (now < player.deadline) continue;
+          tokens.delete(player.token);
+          if (player.replacement) tokens.delete(player.replacement);
+          player.confirming?.close(4003, "Seat expired");
+          player.confirming = undefined;
+          player.replacement = undefined;
+          player.token = "";
+          player.deadline = Infinity;
+        }
+        if (!players.some(player => player.token)) close(4003, "Room expired");
+        return closed;
+      }
       if (!closed && !closing && remaining() <= 0) close(4003, "Room expired");
       return closed || closing;
     }
@@ -439,17 +467,24 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function rosterChanged(event: RoomEvent) {
+      if (roster && event.type !== "closed") {
+        started = true;
+        match.clear(event.slot, (state, slot) => roster(state, slot, event.type, match.tick));
+      }
       if (!journal) report(event);
       epoch++;
       match.clear();
-      clearInterval(timer);
+      if (!roster || !active()) {
+        clearInterval(timer);
+        timer = undefined;
+      }
       scheduleExpiry();
       if (closed || closing) return;
-      if (players.every(open)) {
+      if (!timer && active()) {
         timer = setInterval(
           () =>
             run(() => {
-              if (busy || !players.every(open)) return;
+              if (busy || !active()) return;
               if (atomic) {
                 const next = match.prepare();
                 if (closed || closing || busy) return;
@@ -488,6 +523,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (atomic && closing && presented) return socket.close(4010, "Room closure pending");
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
+      if (presented && !tokens.has(presented)) return socket.close(4003, "Seat unavailable");
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
       if (busy && presented) {
@@ -577,7 +613,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
           progress?.release(claim);
           player.profile = undefined;
         }
-        if (!presented && slot === 0 && !checks) close(4003, "Room expired");
+        if (!presented && slot === 0 && !checks && !started) close(4003, "Room expired");
       };
       const timeout = setTimeout(() => {
         socket.close(4000, "Confirmation timed out");
@@ -585,7 +621,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }, 5000);
       socket.once("close", abandon);
       socket.once("message", (data, binary) => {
-        if (socket.readyState !== WebSocket.OPEN || player.confirming !== socket || expired()) return;
+        if (socket.readyState !== WebSocket.OPEN || expired() || player.confirming !== socket) return;
         const message = binary ? undefined : read(data.toString());
         if (message?.type !== "ready" || Object.keys(message).length !== 1) {
           socket.close(4008, "Expected confirmation");
@@ -606,7 +642,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function accept(socket: WebSocket, slot: number, offered: string) {
-      if (expired()) return socket.close(4003, "Room expired");
+      if (!roster && expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
@@ -624,7 +660,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.token = fingerprint(offered);
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
-      if (waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
+      if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
       function afterCommit(action: () => void, input = false) {
         if (!busy) return run(action);
         if (input && deferred.length >= slots * 8) return socket.terminate();
@@ -656,7 +692,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
             fields !== 4 ||
             !("input" in message) ||
             message.epoch !== epoch ||
-            !players.every(open)
+            !active()
           )
             return;
           const sequence = message.sequence;
@@ -674,7 +710,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function guestSlot() {
-      return !closed && waitingForGuests() && (checks || players[0]?.token)
+      if (roster) expired();
+      return !closed && waitingForGuests() && (checks || started || players[0]?.token)
         ? players.findIndex(p => !p.token && !p.confirming)
         : -1;
     }

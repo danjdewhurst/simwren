@@ -6,7 +6,10 @@ import { attachManagedRooms, type RoomOptions } from "./rooms.ts";
 import { encodeSave, isSaveGameId, type SaveOptions } from "./saves.ts";
 import { openSqliteRooms } from "./sqlite-rooms.ts";
 
-type Options<State, Input, Progress> = Omit<RoomOptions<State, Input, Progress>, "saves" | "recovery"> & {
+type Options<State, Input, Progress> = Omit<
+  RoomOptions<State, Input, Progress>,
+  "saves" | "recovery" | "roster"
+> & {
   database: { path: string } | { client: RoomClient };
   recovery: Omit<RoomRecovery<State>, "path">;
   saves: Omit<SaveOptions<State, Progress>, "store">;

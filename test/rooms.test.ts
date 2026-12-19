@@ -9,6 +9,7 @@ import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
 import { createTideCall, type View, type Choice, type Deal } from "../examples/tide-call/game.ts";
 import { peer } from "./room-peer.ts";
+import { poll } from "./save-fixtures.ts";
 
 const counter: Game<number[], number> = {
   slots: 2,
@@ -687,3 +688,97 @@ test(
     assert.deepEqual((await resumed.until(f => f.ack === 1)).state, [home]);
   },
 );
+
+test("open roster reserves seats while peers play and replays private replacements", bounded, async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const log: (readonly (number | null)[] | { slot: number; change: string })[] = [];
+  const transition = (s: number[], slot: number, change: string) =>
+    s.map((v, i) => (i === slot && change === "joined" ? 0 : v));
+  const game: PrivateGame<number[], number, number> = {
+    ...counter,
+    slots: 4,
+    initial: () => [0, 0, 0, 0],
+    view: (s, i) => s[i] ?? 0,
+    step(s, inputs) {
+      log.push(inputs);
+      return counter.step(s, inputs);
+    },
+  };
+  const host = createRoomHost(
+    game,
+    {},
+    {
+      reconnectMs: 1000,
+      roster(s, slot, change) {
+        log.push({ slot, change });
+        return transition(s, slot, change);
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const a = peer<number>(url, { type: "create" });
+  await a.until(f => f.tick > 0);
+  a.send(1);
+  await a.until(f => f.state === 1);
+  const invite = a.seat.invite;
+  assert(invite);
+  const b = peer<number>(url, { type: "join", invite });
+  await b.until(f => f.phase === "playing");
+  assert.equal(b.frame.state, 0);
+  b.send(2);
+  await b.until(f => f.state === 2);
+  const token = b.seat.token;
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
+  b.socket.terminate();
+  await a.until(f => !f.connected[1] && f.epoch > b.frame.epoch);
+  a.send(1);
+  await a.until(f => f.state === 2);
+  const back = peer<number>(url, { type: "resume", token });
+  await back.until(f => f.slot === 1 && f.state === 2);
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
+  back.socket.terminate();
+  await a.until(f => f.epoch > back.frame.epoch);
+  now = 1000;
+  assert.equal(await peer(url, { type: "resume", token: back.seat.token }).closed, 4003);
+  const fresh = peer<number>(url, { type: "join", invite });
+  await fresh.until(f => f.slot === 1 && f.state === 0);
+  await a.until(f => f.connected[1] === true);
+  assert.equal(a.frame.state, 2);
+  fresh.socket.terminate();
+  await a.until(f => !f.connected[1]);
+  a.socket.terminate();
+  await a.closed;
+  await poll(() => host.rooms.list()[0]?.phase === "paused");
+  const tick = host.rooms.list()[0]?.tick;
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.equal(host.rooms.list()[0]?.tick, tick);
+  let state = game.initial();
+  for (const event of JSON.parse(JSON.stringify(log)) as typeof log)
+    state = "slot" in event ? transition(state, event.slot, event.change) : counter.step(state, event);
+  assert.deepEqual(state, [2, 0, 0, 0]);
+  now = 2000;
+  assert.equal(await peer(url, { type: "resume", token: a.seat.token }).closed, 4003);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("an expired invite cancels an unconfirmed guest without ending open play", bounded, async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const host = createRoomHost(counter, {}, { inviteMs: 1000, roster: state => [...state] });
+  const url = await serve(t, host);
+  const a = peer<number[]>(url, { type: "create" });
+  await a.until(f => f.phase === "playing");
+  const invite = a.seat.invite;
+  assert(invite);
+  const guest = new WebSocket(url);
+  await once(guest, "open");
+  guest.send(JSON.stringify({ type: "join", invite }));
+  await once(guest, "message");
+  now = 1000;
+  guest.send(JSON.stringify({ type: "ready" }));
+  assert.equal((await once(guest, "close"))[0], 4003);
+  assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
+  a.send(1);
+  assert.deepEqual((await a.until(f => f.state[0] === 1)).connected, [true, false]);
+});
