@@ -164,6 +164,6 @@ See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/
 
 Import `isometric` from `simwren/ui`. Call `const board = isometric(origin, halfWidth)` with the centre of tile (0,0) and the zoomed half-width in CSS pixels. Nonfinite camera values or a nonpositive width throw `RangeError`.
 
-- `board.project({ x, y })` maps tile coordinates to a 2:1 diamond board. `board.tile(point)` maps canvas-relative CSS pixels back to integer tiles. Half ties round toward positive infinity. Apply board limits yourself.
+- `board.project({ x, y })` maps tile coordinates to a 2:1 diamond board. `board.tile(point)` maps canvas-relative CSS pixels back to integer tiles. Half ties round toward positive infinity. The inverse treats points within floating-point error of an edge as ties (at most 1e-8 tile). Apply board limits yourself.
 - `board.order(items)` returns a new array sorted by foot depth (x + y), then unique numeric ID (`id`). Split wide props into tile faces.
 - `board.hidden(ordered, actor, covers)` checks whether any later item covers the projected foot via `covers(item, anchor)`. Pass the same actor object as in the array or get a `RangeError`.
