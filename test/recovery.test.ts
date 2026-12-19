@@ -197,6 +197,8 @@ test("a failed checkpoint keeps the previous tick and pauses new rooms", bounded
   t.mock.method(console, "error", () => {});
   assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 1012);
   assert(next.rooms.draining);
+  assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 1012);
+  assert.equal(await peer(next.url, { type: "resume", token: "invalid" }).closed, 4003);
   await next.stop();
   const repair = new DatabaseSync(path);
   repair.exec("DROP TRIGGER refuse");
@@ -259,4 +261,29 @@ test("recovered captures use a unique segment and the committed tick", bounded, 
     await host.stop();
   }
   assert.equal(ids.size, 2);
+});
+
+test("capture and the close event stop at the last committed tick", bounded, async t => {
+  const path = directory();
+  let recorded = 0;
+  let closedTick = -1;
+  const host = await serve(t, path, {
+    recovery: { ...recovery(path), acceptsState: (value): value is number => value === 0 || value === 1 },
+    capture: () => ({
+      record() {
+        recorded++;
+      },
+      finish() {},
+    }),
+    onEvent(event) {
+      if (event.type === "closed") closedTick = event.tick;
+    },
+  });
+  t.mock.method(console, "error", () => {});
+  const { a } = await pair(host.url);
+  a.send(1);
+  assert.equal(await a.closed, 1012);
+  assert.equal(closedTick, recorded);
+  await host.stop();
+  assert.equal((await serve(t, path)).rooms.list()[0]?.tick, recorded);
 });

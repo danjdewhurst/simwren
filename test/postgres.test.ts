@@ -18,13 +18,14 @@ test("PostgreSQL preserves exact text and binds values separately", async () => 
     async query(sql, values = []) {
       calls.push(values);
       assert.ok(!sql.includes(profile) && !sql.includes(save));
-      return { rows: calls.length === 4 ? [{ save_text: save }] : [], rowCount: 1 };
+      if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+      return { rows: calls.length === 5 ? [{ save_text: save }] : [], rowCount: 1 };
     },
   });
   assert.equal(await store.read(game, profile), undefined);
   await store.write(game, profile, save);
   assert.equal(await store.read(game, profile), save);
-  assert.deepEqual(calls, [[], [game, profile], [game, profile, save], [game, profile]]);
+  assert.deepEqual(calls, [[], [game, profile], [], [game, profile, save, "1"], [game, profile]]);
 });
 
 test("PostgreSQL refuses invalid keys, oversized text and corrupt rows", async () => {
@@ -92,6 +93,22 @@ test("PostgreSQL isolates profiles and retains the last save after a rejected re
             error.cause.code === "23514",
         );
         assert.equal(await reopened.read(game, profile), save);
+        let delayed: (() => Promise<{ rowCount: number }>) | undefined;
+        const slow = await createPostgresSaveStore(
+          {
+            async query(sql, values) {
+              if (!sql.startsWith("INSERT")) return client.query(sql, values);
+              delayed = () => client.query(sql, values);
+              throw new Error("timeout");
+            },
+          },
+          { createTable: false },
+        );
+        await assert.rejects(slow.write(game, profile, "late"));
+        await reopened.write(game, profile, "latest");
+        assert(delayed);
+        assert.equal((await delayed()).rowCount, 0);
+        assert.equal(await reopened.read(game, profile), "latest");
       } finally {
         await pool.end();
       }
@@ -109,6 +126,8 @@ test("a lost PostgreSQL reply invalidates the previous cached score", bounded, a
   const store = await createPostgresSaveStore(
     {
       async query(sql, values) {
+        if (sql.startsWith("SELECT nextval"))
+          return { rows: [{ revision: String(writes.length + 1) }], rowCount: 1 };
         assert(sql.startsWith("INSERT"));
         const text = values?.[2];
         assert(text);
@@ -130,4 +149,37 @@ test("a lost PostgreSQL reply invalidates the previous cached score", bounded, a
   await score(a, 3);
   await host.rooms.stop();
   assert.deepEqual(writes, [1, 0, 1]);
+});
+
+test("release retries newer progress after an in-flight write loses its reply", bounded, async t => {
+  const writes: number[] = [];
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const store = await createPostgresSaveStore(
+    {
+      async query(sql, values) {
+        if (sql.startsWith("SELECT nextval"))
+          return { rows: [{ revision: String(writes.length + 1) }], rowCount: 1 };
+        const text = values?.[2];
+        assert(text);
+        writes.push(JSON.parse(text).progress.points);
+        if (writes.length === 1) {
+          await gate;
+          throw new Error("lost reply");
+        }
+        return { rows: [], rowCount: 1 };
+      },
+    },
+    { createTable: false },
+  );
+  t.mock.method(console, "error", () => {});
+  const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+  const { a } = await pair(await serve(t, host));
+  await score(a, 2);
+  const stopped = host.rooms.stop();
+  release();
+  await stopped;
+  assert.deepEqual(writes, [1, 2]);
 });
