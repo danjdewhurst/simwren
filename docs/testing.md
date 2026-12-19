@@ -117,11 +117,24 @@ Run `npm run start:burrow` and open the root page on port 3179 in two tabs. Move
 
 ## Private room checks
 
-Run `node --test test/saves.test.ts` for saved progress. It starts a separate host process three times on one temporary directory with two player identities. A third identity starts with no progress and cannot read the first player's save. A fourth process stops with a write still queued. The file tests cover corrupt, unsupported, mismatched, oversized and linked saves, a failed write or rename, the directory lock, an unreadable lock, two stores that race for an ended lock, a store that stops during a slow write and the profile limit. The retry test delays a write until the next snapshot, observes the failure and checks the previous file before storage recovers. It verifies that the host retries the latest progress after the room closes. The host tests cover a write that lands during a load, a seat without a connection, a join to that seat's own room, a failed load that keeps the old match, a final write that fails after its time limit, verification rooms, storage time limits, faulty game functions and replay from a restored state.
-
 Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and both checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
 
 For real expiry intervals, run `npm run test:rooms` separately. One cycle uses about five minutes. To repeat, pass a count from 1 to 24, for example `npm run test:rooms -- 3`. One Tide Call choice stays locked across cycles. Each cycle plays another five-round match, abandons a third match and lets a fourth invitation expire. The [session test](../test/room-session.ts) asserts that only the original pair remains after each cycle and no rooms remain at the end. It uses actual timeouts and stays outside CI.
+
+### Saved progress
+
+Run `node --test test/save-*.test.ts` for all save suites or pass one file, such as `node --test test/save-seats.test.ts`. Keep Node's default process isolation. The lock and failure tests temporarily change filesystem functions or storage deadlines.
+
+| Suite | Coverage |
+| --- | --- |
+| [Format and upgrades](../test/save-format.test.ts) | Validate game, owner and progress. Interrupt an upgrade, retry it and reopen the result in a new process. |
+| [Storage](../test/save-storage.test.ts) | Check permissions, file types, size limits, atomic replacement, slow shutdown and profile limits. |
+| [Locks](../test/save-locks.test.ts) | Reject competing owners and unreadable locks. Race two stores to recover a stale lock. |
+| [Recovery](../test/save-recovery.test.ts) | Restore identities across host restarts, flush queued writes on SIGTERM, protect rejected files and replay restored rooms. |
+| [Failures](../test/save-failures.test.ts) | Observe failed writes before retry, preserve the previous save, bound hung operations and isolate faulty game callbacks. |
+| [Seats](../test/save-seats.test.ts) | Check ownership across joins, disconnects, pending writes, failed loads and verification rooms. |
+
+The [directory fixture](../test/save-fixtures.ts) removes temporary files after host shutdown. [Socket helpers](../test/save-peers.ts) use ephemeral ports. The [child host fixture](../test/save-process.ts) waits for process and stream closure. The [store observer](../test/save-store.ts) distinguishes attempted writes from completed writes.
 
 ### Local acceptance results
 
