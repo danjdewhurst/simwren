@@ -148,6 +148,8 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
     { ...frame, tick: 13, invite: "ABCDE" },
     { ...frame, tick: 13, epoch: 3, connected: [true, true, true] },
     { ...frame, tick: 13, ack: -1 },
+    { ...frame, tick: 13, rosterV1: -1 },
+    { ...frame, tick: 13, rosterV2: 30 },
     { ...frame, tick: 13, ack: "1" },
     { ...frame, tick: 13, ack: 1.5 },
     frame,
@@ -416,7 +418,7 @@ test("open roster SDK accepts partial play and resumes after disconnect", {
   locationAt(t, address.port);
   const a = player(t, { type: "create" });
   const solo = await a.until(s => s.tick > 0);
-  assert.equal(solo.roster, "open");
+  assert.ok(solo.rosterV1 && solo.rosterV1 > 0);
   assert.deepEqual(solo.connected, [true, false]);
   const invite = a.seat.invite;
   assert(invite);

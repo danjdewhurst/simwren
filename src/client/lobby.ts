@@ -227,6 +227,7 @@ export function connect<View, Input>(
   const key = "simwren.seat:" + location.pathname;
   // A durable profile key selects saved progress. It never resumes a seat.
   const profileKey = "simwren.profile:" + location.pathname;
+  let expiry: ReturnType<typeof setTimeout> | undefined;
   let token: string | undefined;
   let seat: Seat | undefined;
   let current: ReturnType<typeof connectRoom<View, Input>> | undefined;
@@ -372,9 +373,16 @@ export function connect<View, Input>(
       async draw(frame) {
         failures = 0;
         tick = frame.tick;
-        if (seat?.invite && frame.phase === "playing" && frame.roster !== "open") {
-          delete seat.invite;
-          if (ui.dialog.open && phase === "playing") status();
+        if (seat?.invite && frame.phase === "playing") {
+          const owner = seat;
+          clearTimeout(expiry);
+          const expire = () => {
+            if (owner !== seat || stopped) return;
+            delete owner.invite;
+            if (ui.dialog.open && phase === "playing") status();
+          };
+          if (frame.rosterV1) expiry = setTimeout(expire, frame.rosterV1);
+          else expire();
         }
         if (phase !== "playing" || frame.phase !== phase) {
           phase = frame.phase;
@@ -406,6 +414,7 @@ export function connect<View, Input>(
     if (stopped) return;
     stopped = true;
     listeners.abort();
+    clearTimeout(expiry);
     ui.dispose();
     clearTimeout(retry);
     current?.close();

@@ -446,7 +446,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
         const frame: RoomSnapshot<State | View> = {
           type: "snapshot",
           ...status,
-          ...(roster ? { roster: waitingForGuests() ? ("open" as const) : ("closed" as const) } : {}),
+          ...(roster
+            ? { rosterV1: waitingForGuests() ? Math.max(0, Math.ceil(deadline - performance.now())) : 0 }
+            : {}),
           ...(Number.isFinite(ms) ? { expiresInMs: Math.max(0, Math.ceil(ms)) } : {}),
           epoch,
           ...match.snapshot(slot, status.connected),

@@ -26,8 +26,8 @@ export interface Seat {
 export interface RoomSnapshot<View> extends Snapshot<View> {
   type: "snapshot";
   roomId: string;
-  /** Absent on fixed rosters. Open means the invite is still valid. */
-  roster?: "open" | "closed";
+  /** Absent on fixed rosters. Milliseconds left for a late join, zero after expiry. */
+  rosterV1?: number;
   phase: "waiting" | "playing" | "paused";
   /** Time to the earliest outstanding deadline when the host sent this snapshot. */
   expiresInMs?: number;
