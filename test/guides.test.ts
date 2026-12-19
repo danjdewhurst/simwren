@@ -5,7 +5,14 @@ import { tmpdir } from "node:os";
 import { readFileSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { inventory, scan, checkLinks } from "./guides.ts";
 import { checkSdk } from "./guide-sdk.ts";
-import { checkCommands, copyMedia, benchmarkFiles, starterCommand, devExecutable } from "./guide-cli.ts";
+import {
+  checkInstallGuides,
+  checkCommands,
+  copyMedia,
+  benchmarkFiles,
+  starterCommand,
+  devExecutable,
+} from "./guide-cli.ts";
 import { npm } from "./guide-npm.ts";
 
 test("guide examples use the packed SDK or a clean checkout fixture", async t => {
@@ -89,4 +96,20 @@ test("guide commands reject unsafe copies, extra npm options and stale scripts o
   assert.throws(() => benchmarkFiles(process.cwd(), "docs/benchmark/absent/*.test.mjs"), /absent/);
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: {} }));
   assert.throws(() => devExecutable(root), assert.AssertionError);
+});
+
+test("the offline archive cannot mask a stale SDK or MCP installation command", () => {
+  const installs = inventory().filter(block => block.kind === "install");
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  checkInstallGuides(installs, version);
+  for (const block of installs) {
+    for (const code of [
+      "npm install simwren",
+      "npm install --save-exact simwren@0.1.0",
+      "npm install --save-exact simwren@next",
+    ]) {
+      const stale = installs.map(item => (item === block ? { ...item, code } : item));
+      assert.throws(() => checkInstallGuides(stale, version), assert.AssertionError);
+    }
+  }
 });

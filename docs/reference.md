@@ -63,16 +63,18 @@ After `npm ci`, run `npm run start:burrow`. Open the root page on port 3179 in t
 
 ## Use the SDK
 
-Install the [npm package](https://www.npmjs.com/package/simwren) in an ESM project with Node.js 24 or 26.
+Use Node.js 24 or 26 in an ESM project. The [stable npm release](https://www.npmjs.com/package/simwren) 0.1.0 supports Last Light. Install it with `npm install --save-exact simwren@0.1.0` for that starter.
+
+For all entry points below, including inventory and RPG, install this release candidate. The exact version also supplies the Studio MCP command.
 
 <!-- guide: install -->
 ```sh
-npm install simwren
+npm install --save-exact simwren@0.2.0-rc.1
 ```
 
 The package includes this reference, the agent guide, the [room guide](rooms.md), the [capture guide](capture.md), the [deployment guide](deploy.md), the [local build guide](dev.md), the [release guide](release.md), the changelog and the README banner. Use the [full repository](https://github.com/danjdewhurst/simwren) for the examples, tests, artwork and other guides. The [release guide](release.md) describes the version policy, upgrades and trace compatibility. Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelativeImportExtensions: true` when compiling relative `.ts` imports such as the one below. Import only the entry points below. The package blocks deep imports such as `simwren/dist/src/game.js`.
 
-To test unreleased SDK changes, build an archive from a clean checkout with `npm ci`, `npm run check` and `npm pack`. Install the archive by path in a separate ESM project, for example `npm install /path/to/simwren-0.1.0.tgz`. Rebuild and reinstall after SDK changes.
+To test unreleased SDK changes, build an archive from a clean checkout with `npm ci`, `npm run check` and `npm pack`. In a separate ESM project, run `npm install /absolute/path/to/ARCHIVE`. Replace the path with the checkout directory and the filename that `npm pack` prints. Rebuild and reinstall after SDK changes.
 
 | Entry point | Use |
 | --- | --- |
@@ -836,7 +838,7 @@ Use Node.js 24 or 26 and npm. Run these commands in the directory that will cont
 )
 ```
 
-`npx` runs the newest release. Use `npx simwren@0.1.0 create` for an exact version. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+`npx` can reuse a local installation. In a fresh directory the unqualified command uses the npm default tag. Use `npx simwren@0.1.0 create` for an exact version. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
 
 A global npm install also writes `^VERSION`, because npm keeps no record of the source of a global package. A global install of a local archive thus needs that version in the registry. Any other SDK copy, such as a checkout, a local directory or a local archive installed in a project, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. In a checkout, run `npm ci`, `npm run build` and `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 
@@ -852,7 +854,7 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 ### Solo game templates
 
-The npm 0.1.0 release lacks solo templates. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+The npm 0.1.0 release lacks solo templates. With the [candidate SDK](#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
 <!-- guide: checkout -->
 ```sh

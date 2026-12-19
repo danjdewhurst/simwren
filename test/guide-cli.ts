@@ -87,8 +87,25 @@ async function serve(cwd: string, args: string[], capture = false) {
   }
 }
 
+// The offline fixture substitutes the local archive only for its exact registry version.
+export function checkInstallGuides(blocks: Snippet[], version: string) {
+  const installs = blocks.filter(block => block.kind === "install");
+  for (const file of ["docs/reference.md", "docs/studio-mcp.md"]) {
+    assert(
+      installs.some(block => block.source.startsWith(file + " block ")),
+      file,
+    );
+  }
+  for (const { code, source } of installs) {
+    assert.equal(code, `npm install --save-exact simwren@${version}`, source);
+  }
+}
+
 // Interpret the supported commands as argv. Never evaluate guide text in a shell.
 export async function checkCommands(directory: string, blocks: Snippet[]) {
+  const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
+  assert.equal(installed.name, "simwren");
+  checkInstallGuides(blocks, installed.version);
   checkSave(directory, blocks);
   blocks = blocks.filter(block => block.kind !== "upgrade" && block.kind !== "recover");
   const bin = join(directory, "node_modules/.bin/simwren");
@@ -154,9 +171,7 @@ export async function checkCommands(directory: string, blocks: Snippet[]) {
       cwd = join(cwd, "game");
       if (!code.startsWith("npm install")) install();
     } else if (kind === "install") {
-      assert.equal(code, "npm install simwren");
-      // The parent fixture installed this archive offline.
-      assert.equal(run("-p", "require('simwren/package.json').name").trim(), "simwren");
+      run("--input-type=module", "-e", 'import "simwren/inventory"; import "simwren/rpg";');
       continue;
     } else if (kind === "mcp") {
       assert.equal(code, "./node_modules/.bin/simwren-studio-mcp /path/to/project.json");
