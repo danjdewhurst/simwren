@@ -70,6 +70,7 @@ type Failure = "busy" | "unavailable";
 interface Admission<Progress> {
   waiting(): boolean;
   targetRoom(): string | undefined;
+  prepare(): boolean;
   accept(profile: SeatProfile<Progress>): void;
   reject(reason: Failure): void;
 }
@@ -241,14 +242,23 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     });
   }
 
+  function stale(claim: SeatProfile<Progress>, owner: Writer<Progress>) {
+    return (
+      claim.generation !== undefined &&
+      (claim.generation !== owner.generation || owner.busy !== undefined || owner.wanted !== owner.persisted)
+    );
+  }
+
+  function replacementRoom(key: string) {
+    const owner = writers.get(profileId(key))?.owner;
+    return owner && !owner.live() ? owner.roomId : undefined;
+  }
+
   function claimSeat(seat: NonNullable<Writer<Progress>["owner"]>): Failure | undefined {
     const claim = seat.profile;
     const owner = writer(claim.id);
     if (owner.owner || owner.loading) return "busy";
-    if (
-      claim.generation !== undefined &&
-      (claim.generation !== owner.generation || owner.busy || owner.wanted !== owner.persisted)
-    ) {
+    if (stale(claim, owner)) {
       // A write landed or started after the read. Refuse rather than restore old progress.
       forget(owner);
       return "unavailable";
@@ -313,14 +323,21 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     // Storage runs outside the admission deadline, so bound it separately. The limit covers the flush too.
     within(loaded).then(
       seat => {
-        const waiting = admission.waiting();
-        const busy = waiting && occupied();
-        // Only a successful read may replace an absent seat. Keep the lease while it ends.
-        if (waiting && !busy) profile.owner?.end();
-        if (profile.loading === lease) profile.loading = undefined;
-        if (busy) admission.reject("busy");
-        else if (waiting) admission.accept(seat);
-        forget(profile);
+        try {
+          if (!admission.waiting()) return;
+          if (occupied()) return admission.reject("busy");
+          // A resume can change progress and disconnect again while the read is pending.
+          // Keep the old seat and its retry queue until the destination is ready.
+          if (stale(seat, profile)) return admission.reject("unavailable");
+          if (!admission.prepare()) return;
+          profile.owner?.end();
+          profile.loading = undefined;
+          // The closed event can synchronously stop the host.
+          if (admission.waiting()) admission.accept(seat);
+        } finally {
+          if (profile.loading === lease) profile.loading = undefined;
+          drop(profile);
+        }
       },
       error => {
         lease.expired = true;
@@ -341,5 +358,5 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     }
   }
 
-  return { issue, load, claimSeat, release, restore, save, stop };
+  return { issue, load, replacementRoom, claimSeat, release, restore, save, stop };
 }

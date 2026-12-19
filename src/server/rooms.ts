@@ -146,11 +146,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
   }
 
-  function openRoom(score?: RoomOptions<State, Input>["verifyScore"]): Room {
+  // Run game initialization before ending an absent player's match. Do not allocate
+  // an invite, a timer or room capacity until the transfer commits.
+  function prepareMatch(score?: RoomOptions<State, Input>["verifyScore"]) {
     const roomId = randomUUID();
-    let invite = invitation();
-    while (invites.has(invite)) invite = invitation();
-    const deadline = performance.now() + inviteMs;
     const capture = score ? undefined : options.capture;
     // Verification playtests never read or change player saves.
     const progress = score ? undefined : profiles;
@@ -159,6 +158,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       capture && ((initial, start) => capture(initial, roomId, start)),
       !!progress,
     );
+    return { roomId, match, score, progress };
+  }
+
+  function openRoom({ roomId, match, score, progress } = prepareMatch()): Room {
+    let invite = invitation();
+    while (invites.has(invite)) invite = invitation();
+    const deadline = performance.now() + inviteMs;
     const players = Array.from(
       { length: slots },
       (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
@@ -424,6 +430,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       verification: !!checks,
       vacant: (): boolean =>
         !closed &&
+        remaining() > 0 &&
         waitingForGuests() &&
         (!!checks || !!players[0]?.token) &&
         players.some(p => !p.token && !p.confirming),
@@ -496,13 +503,28 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       // Verification playtests never read or change player saves.
       if (room?.verification) return room.join(socket);
       if (!request.profile) return admit(socket, request, profiles.issue());
+      let prepared: ReturnType<typeof prepareMatch> | undefined;
       profiles.load(request.profile, {
         waiting: () => socket.readyState === WebSocket.OPEN && !stopped,
         targetRoom: () => (request.type === "join" ? invites.get(request.invite)?.roomId : undefined),
-        accept(seat) {
+        prepare() {
           const refused = refuse(request);
-          if (refused) socket.close(...refused);
-          else admit(socket, request, seat);
+          if (refused) {
+            socket.close(...refused);
+            return false;
+          }
+          if (request.type === "create") {
+            try {
+              prepared = prepareMatch();
+            } catch {
+              socket.close(1011, "Game failed");
+              return false;
+            }
+          }
+          return !stopped && socket.readyState === WebSocket.OPEN;
+        },
+        accept(seat) {
+          admit(socket, request, seat, prepared);
         },
         reject(reason) {
           if (socket.readyState === WebSocket.OPEN) rejectProfile(socket, reason);
@@ -520,7 +542,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   function refuse(request: Exclude<Request, { type: "resume" }>): [number, string] | undefined {
     if (request.type === "create") {
       if (draining) return [4011, "New rooms paused"];
-      if (rooms.size >= maxRooms) return [4010, "Host busy"];
+      if (rooms.size >= maxRooms) {
+        const previous = request.profile && profiles?.replacementRoom(request.profile);
+        if (!previous || !rooms.has(previous)) return [4010, "Host busy"];
+      }
       return;
     }
     if (!invites.get(request.invite)?.vacant()) return [4001, "Room unavailable"];
@@ -530,12 +555,15 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     socket: WebSocket,
     request: Exclude<Request, { type: "resume" }>,
     profile?: SeatProfile<Progress>,
+    prepared?: ReturnType<typeof prepareMatch>,
   ) {
     if (request.type === "create") {
       if (draining) return socket.close(4011, "New rooms paused");
       if (rooms.size >= maxRooms) return socket.close(4010, "Host busy");
       try {
-        openRoom().reserve(socket, 0, undefined, profile);
+        const room = openRoom(prepared);
+        room.reserve(socket, 0, undefined, profile);
+        if (socket.readyState !== WebSocket.OPEN) room.close();
       } catch {
         socket.close(1011, "Game failed");
       }
@@ -569,7 +597,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         if (!options.verifyScore || slots !== 2) return { ok: false, code: "unsupported" } as const;
         if (stopped || draining) return { ok: false, code: "draining" } as const;
         if (rooms.size >= maxRooms) return { ok: false, code: "full" } as const;
-        const room = openRoom(options.verifyScore);
+        const room = openRoom(prepareMatch(options.verifyScore));
         return {
           ok: true,
           invite: room.invite,
