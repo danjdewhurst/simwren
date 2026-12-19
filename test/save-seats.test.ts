@@ -55,28 +55,29 @@ test("a new seat waits for the previous seat's last write before it reads the sa
   assert.deepEqual(next.frame.state.points, [3, 0]);
 });
 
-test("a profile whose seat lost its connection can start again and ends the old match", bounded, async t => {
-  const path = directory();
-  const disk = observed(createLocalSaveStore(path));
-  const host = createRoomHost(tally, {}, { saves: tallySaves(disk.store) });
-  const url = await serve(t, host);
-  const { a, b } = await pair(url);
-  const key = a.seat.profile;
-  assert(key);
-  // The same key cannot join its own room while that seat is live.
-  assert.equal(await peer(url, { type: "join", invite: "AAAAAAAAAAAA", profile: key }).closed, 4001);
-  const own = peer(url, { type: "create", profile: key });
-  assert.equal(await own.closed, 4009);
-  await score(a, 2);
-  a.socket.terminate();
-  await b.until(frame => frame.phase === "paused");
-  // The player closed the tab. A new create with the saved key replaces the absent seat.
-  const again = peer<Tally>(url, { type: "create", profile: key });
-  assert.equal(await b.closed, 4004);
-  await again.until(frame => frame.phase === "waiting");
-  assert.deepEqual(again.frame.state.points, [2, 0]);
-  assert.equal(host.rooms.list().length, 1);
-});
+for (const maxRooms of [1, 2])
+  test("a profile can replace its absent seat with maxRooms " + maxRooms, bounded, async t => {
+    const path = directory();
+    const disk = observed(createLocalSaveStore(path));
+    const host = createRoomHost(tally, {}, { maxRooms, saves: tallySaves(disk.store) });
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    const key = a.seat.profile;
+    assert(key);
+    // The same key cannot join its own room while that seat is live.
+    assert.equal(await peer(url, { type: "join", invite: "AAAAAAAAAAAA", profile: key }).closed, 4001);
+    const own = peer(url, { type: "create", profile: key });
+    assert.equal(await own.closed, maxRooms === 1 ? 4010 : 4009);
+    await score(a, 2);
+    a.socket.terminate();
+    await b.until(frame => frame.phase === "paused");
+    // The player closed the tab. A new create with the saved key replaces the absent seat.
+    const again = peer<Tally>(url, { type: "create", profile: key });
+    assert.equal(await b.closed, 4004);
+    await again.until(frame => frame.phase === "waiting");
+    assert.deepEqual(again.frame.state.points, [2, 0]);
+    assert.equal(host.rooms.list().length, 1);
+  });
 
 test("an absent seat's key cannot join its own room and keeps that room", bounded, async t => {
   const reads: string[] = [];
@@ -263,22 +264,8 @@ test("games without a save adapter keep in-memory rooms and ignore profile keys"
 });
 
 test("a seat that resumes during a profile read keeps its match", bounded, async t => {
-  let start!: () => void;
-  const started = new Promise<void>(resolve => {
-    start = resolve;
-  });
-  let finish!: () => void;
-  const pending = new Promise<void>(resolve => {
-    finish = resolve;
-  });
-  const store: SaveStore = {
-    async read() {
-      start();
-      await pending;
-      return undefined;
-    },
-    async write() {},
-  };
+  const { started, finish, read } = heldRead();
+  const store: SaveStore = { read, async write() {} };
   const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
   const url = await serve(t, host);
   const { a, b } = await pair(url);
@@ -322,4 +309,137 @@ test("a host opens and closes one save store from a lazy option", async () => {
   host.sockets.close();
   assert.equal(opened, 1);
   assert.equal(closed, 1);
+});
+
+function heldRead() {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => {
+    start = resolve;
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  return {
+    started,
+    finish,
+    async read() {
+      start();
+      await pending;
+      return undefined;
+    },
+  };
+}
+
+for (const scenario of ["full invite", "paused creation", "failed write"] as const) {
+  test("profile transfer keeps the original seat after " + scenario, bounded, async t => {
+    const read = heldRead();
+    const errors = t.mock.method(console, "error", () => {});
+    let writes = 0;
+    const host = createRoomHost(
+      tally,
+      {},
+      {
+        saves: tallySaves({
+          read: read.read,
+          async write() {
+            if (++writes === 1) throw new Error("Temporary failure");
+          },
+        }),
+      },
+    );
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    const { profile, roomId } = a.seat;
+    assert(profile);
+    let token = a.seat.token;
+    a.socket.terminate();
+    await b.until(frame => frame.phase === "paused");
+    const target = peer<Tally>(url, { type: "create" });
+    await target.until(frame => frame.phase === "waiting");
+    const invite = target.seat.invite;
+    assert(invite);
+    const replacement = peer(
+      url,
+      scenario === "full invite" ? { type: "join", invite, profile } : { type: "create", profile },
+    );
+    await read.started;
+    if (scenario === "full invite") {
+      const guest = peer<Tally>(url, { type: "join", invite });
+      await guest.until(frame => frame.phase === "playing");
+    } else if (scenario === "paused creation") host.rooms.setDraining(true);
+    else {
+      const resumed = peer<Tally>(url, { type: "resume", token });
+      await resumed.until(frame => frame.phase === "playing");
+      token = resumed.seat.token;
+      await score(resumed, 1);
+      await poll(() => errors.mock.callCount() > 0);
+      resumed.socket.terminate();
+      await b.until(frame => frame.phase === "paused" && frame.state.points[0] === 1);
+    }
+    read.finish();
+    assert.equal(
+      await replacement.closed,
+      scenario === "full invite" ? 4001 : scenario === "paused creation" ? 4011 : 4013,
+    );
+    assert.deepEqual(
+      host.rooms.list().map(room => room.roomId),
+      [roomId, target.seat.roomId],
+    );
+    const again = peer<Tally>(url, { type: "resume", token });
+    await again.until(frame => frame.phase === "playing");
+    assert.equal(again.seat.roomId, roomId);
+    if (scenario === "failed write") {
+      assert.equal(again.frame.state.points[0], 1);
+      assert.equal(writes, 1);
+    }
+  });
+}
+
+test("a profile transfer cannot create a room after its closed handler stops the host", bounded, async t => {
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves(createLocalSaveStore(directory())),
+      onEvent(event) {
+        if (event.type === "closed") void host.rooms.stop();
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const replacement = peer(url, { type: "create", profile });
+  assert.equal(await replacement.closed, 1001);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("a failed game initializer keeps the original profile seat resumable", bounded, async t => {
+  let fail = false;
+  const host = createRoomHost(
+    {
+      ...tally,
+      initial() {
+        if (fail) throw new Error("Game unavailable");
+        return tally.initial();
+      },
+    },
+    {},
+    { maxRooms: 1, saves: tallySaves(createLocalSaveStore(directory())) },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile, token, roomId } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  fail = true;
+  assert.equal(await peer(url, { type: "create", profile }).closed, 1011);
+  const resumed = peer<Tally>(url, { type: "resume", token });
+  await resumed.until(frame => frame.phase === "playing");
+  assert.equal(resumed.seat.roomId, roomId);
 });
