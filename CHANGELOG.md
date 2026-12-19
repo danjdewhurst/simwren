@@ -4,6 +4,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
+### Changed
+
+- The [SDK reference](docs/reference.md) now links to nine packaged guides by task. Existing section anchors remain available ([#234](https://github.com/danjdewhurst/simwren/issues/234)).
+
 ### Fixed
 
 - Seed Dash playtests now report the first replay mismatch even if the final scores agree ([#230](https://github.com/danjdewhurst/simwren/issues/230)).

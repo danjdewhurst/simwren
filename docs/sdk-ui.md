@@ -1,0 +1,161 @@
+# Controls and Canvas
+
+[Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md)
+
+## Browser UI
+
+Both starter import maps include `simwren/ui`. The responsive layout uses the scoreboard, controls and canvas helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
+
+This example expects a canvas, a score container, a status paragraph and a button with ID `boost`. The server supplies each player's scores, turn and result. Keep command validation in the game rules.
+
+<!-- guide: fragment -->
+```ts
+import { connect } from "simwren/client";
+import { bindControls, canvas2d, scoreboard, type MatchDisplay } from "simwren/ui";
+
+const show = scoreboard(document.querySelector<HTMLElement>("#scores")!,
+  document.querySelector<HTMLElement>("#status")!, ["Coral", "Sky"]);
+const boost = document.querySelector<HTMLButtonElement>("#boost")!;
+const art = canvas2d(document.querySelector("canvas")!);
+boost.disabled = true;
+const room = connect<MatchDisplay & { fuel: number }, { boost: true }>(snapshot => {
+  const { state, connected, slot } = snapshot;
+  show(snapshot, state);
+  boost.disabled = !connected.every(Boolean) || state.winner != null || state.turn !== slot;
+  art.clear();
+  art.bar({ x: 8, y: 8, width: 100, height: 12 }, state.fuel / 100, "gold", "navy");
+}, () => {
+  boost.disabled = true;
+});
+const unbind = bindControls([{ button: boost, key: "b", run: () => room.send({ boost: true }) }]);
+```
+
+`room.send(command)` returns `number | false`: the command's sequence on this connection, from 1, or `false` when the socket is closed. A truthy check still works. Each snapshot also carries `tick` and `ack`, the steps in the current match and the latest command sequence that the room handled. [Prediction](prediction.md#acknowledgements-on-the-wire) uses them.
+
+**Scores.** Create `scoreboard(root, status, names?)` once with two separate elements. Call its return value with a snapshot and a `MatchDisplay`. Supply one numeric score per slot in absolute order. Names default to Player 1, Player 2 and so on. The helper creates a `.player[data-slot]` row with a name span and a score in `strong`. It marks the local name with “(you)” and writes all labels as text. It reuses the rows until the slot count changes.
+
+The live status shows a wait if a slot is vacant. Otherwise it shows the result, turn or active play, in that order. `winner` accepts a zero-based slot, `"all"` for a shared win or `"draw"`. Omit `winner` or use `null` during play. Omit `turn` or use `null` for simultaneous play. An optional `message` overrides automatic status text. Invalid slots and mismatched list lengths throw `RangeError`.
+
+**Controls.** Each `Control` supplies a native `button`, a `run` callback, a `hold` callback or both, an optional exact `KeyboardEvent.key` and an optional `gamepad` button index. TypeScript and the runtime reject a control without `run` or `hold`. Use distinct buttons from one document, and unique shortcuts and gamepad buttons per call. Release a button before you bind it again. Invalid bindings throw before registration. Keep Enter, Space and Tab for native keyboard use. Shortcuts ignore repeats, composition, editable fields, unavailable buttons and keys with Ctrl, Alt or Meta. Shift can produce a matching printable character. The helper sets `aria-keyshortcuts`. Call `unbind()` when you remove the controls to detach the listeners and restore prior shortcut labels.
+
+All devices share one action. `run` executes once per activation. A mouse click, a tap, Enter or Space on the focused button and assistive technology use the native click. A shortcut runs on its first keydown. A gamepad button runs when it changes to pressed. A tap and its compatibility click count as one activation. A pointer that leaves the button before release does not run the action. Keep validation in the game rules, because the server still checks each command.
+
+For a shortcut or a gamepad press, `hold(true)` runs before `run`. A pointer reports `hold(true)` on press and `hold(false)` on release, then its click runs `run`. The helper passes an error from a callback to `reportError` and continues, so other controls and later presses still work. If two bindings in one document use the same shortcut or gamepad button, a press reaches only the earliest binding whose control is available.
+
+While a modal dialog is open, a shortcut or a gamepad press can only activate a button in the top modal. This includes a modal in an open shadow root, such as **Room options** on a private host. The browser keeps focus in the top modal, so the helper uses focus to find it. If focus is outside every modal and one modal is open, only buttons in that modal respond. If focus is outside every modal and two or more modals are open, no control responds, because the helper cannot tell which modal is on top. The helper cannot see a dialog in a closed shadow root. Without `:modal` support, an open dialog limits shortcuts and gamepad presses only while focus is inside it.
+
+`gamepad` uses the [standard layout](https://w3c.github.io/gamepad/#remapping) index, for example 0 for the bottom face button, 9 for Start and 14 or 15 for left or right on the directional pad. The helper reads the same index from every connected gamepad, and each gamepad presses separately. A gamepad with `mapping` set to `"standard"` follows that layout. Other gamepads report an empty `mapping` and can number their buttons differently. A gamepad press counts only while the document has focus and is visible. The helper polls gamepads on each animation frame while one is connected, so it misses a press and release between two frames. A button already down at binding, during focus loss or while the page is hidden must rise before it counts.
+
+Browsers expose gamepads only in a secure context, such as HTTPS or `localhost`. A page on a plain HTTP network address, or one that a permissions policy blocks, gets no gamepad input. Keyboard and pointer input still work. A gamepad press is not a user activation. A `run` callback from a gamepad cannot open a popup, enter full screen or start audio that needs one.
+
+`hold(true)` reports the start of a hold from a pointer, a key or a gamepad button. `hold(false)` reports the end after the last of these releases the control. Focus loss, a hidden page, `pagehide` and `unbind()` end every hold. Removal of a gamepad ends the holds of that gamepad. Meta, or Command on macOS, ends key holds, because macOS sends no keyup for a key that is down while Command changes. A pointer hold also ends on `pointercancel`, `lostpointercapture`, a context menu, or a later pointer event with no buttons down, for example after the button becomes disabled. A held button has a `data-held` attribute for styling. Give a held control a shortcut for keyboard players, and add `touch-action: none` to stop a touch scroll from cancelling the hold.
+
+For a control with `run`, native Enter and Space activation runs the action without a hold. A control with only `hold` has no click action. While it has focus, Enter or Space holds it from keydown until keyup or blur. A click without a pointer or key, for example from assistive technology or `button.click()`, toggles its hold. The first click starts the hold and the next click ends it. Enter and Space with Ctrl, Alt or Meta neither hold the control nor activate it natively, so they cannot toggle the hold. A modifier pressed during a key hold does not keep the hold, and a keyup outside the button still ends it, for example after `hold(true)` disables the button. If the button becomes disabled, hidden or removed during a toggled hold, the hold ends at the next key or pointer press in the document. If the binding has gamepad buttons and a gamepad is connected, the next gamepad poll also ends it. Without such an event, it ends at focus loss, a hidden page, `pagehide` or `unbind()`. Show the held state in the game so that assistive technology users can follow it.
+
+<!-- guide: fragment -->
+```ts
+const thrust = document.querySelector<HTMLButtonElement>("#thrust")!;
+const unbindThrust = bindControls([
+  { button: thrust, key: "ArrowUp", gamepad: 7, hold: held => room.send({ thrust: held }) },
+]);
+```
+
+`Control` was an interface with a required `run` before gamepad and hold support. It is now a type alias. Code that reads `control.run` from a `Control` must handle `undefined`. An interface cannot extend `Control`. Use an intersection type instead.
+
+**Player preferences.** Import `playerPreferences`, `preferenceProblem`, `subtitle` and the `PlayerPreferences` type from `simwren/ui`. The [Last Light audio example](https://github.com/danjdewhurst/simwren/tree/main/examples/audio) shows a complete editor and game.
+
+<!-- guide: fragment -->
+```ts
+const profile = playerPreferences("my-game:player-a", {
+  controls: { boost: { key: "b", gamepad: 0, touch: "left" } },
+  sound: { on: false, muted: false, music: 0.5, effects: 0.8 },
+  reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+  palette: "default", subtitles: true, subtitleScale: 1,
+});
+const next = profile.read();
+next.subtitleScale = 1.5;
+const { problem, persisted } = profile.save(next);
+subtitle(captionElement, profile.read(), { speaker: "Pilot", text: "Boost ready" });
+```
+
+Use a nonempty game and player identifier, without credentials. Each profile reads version 1 from local storage once. An optional third argument supplies `getItem` and `setItem`. Missing, corrupt, incompatible or inaccessible data selects the supplied defaults. Invalid defaults throw. `read()` returns a copy. `save(next)` and `reset()` return a null problem on success, including in-memory changes when storage fails (`persisted: false`). Reset restores the original defaults. An invalid edit leaves the active profile unchanged. `preferenceProblem(defaults, candidate)` checks without saving and returns null or a reason (`invalid` or `conflict`) with the action and field when known.
+
+Keep the same action names and assign each a unique lowercase ASCII letter, digit or arrow key name, standard gamepad index (0–16) and named touch position from the defaults. Swap touch positions together and move the native buttons in DOM order to preserve keyboard order. Unbind before each new `bindControls` call. Pass `{ foldCase: true }` as the second argument to match uppercase input to lowercase shortcuts. The default stays case-sensitive.
+
+Music and effect volumes range from 0 to 1. Use the sound values with `createAudio` and keep browser activation separate. The game applies its own `default`, `contrast` and `ocean` colours and skips optional motion when requested. Call `subtitle(node, preferences, cue)` on game events regardless of sound availability. It writes plain text with a speaker label at 1–2 rem. A null cue or disabled subtitles clears and hides the node.
+
+**Canvas.** `canvas2d(canvas)` requires a 2D context. Coordinates use the canvas bitmap size before CSS scaling. Use `art.ctx` for custom work. The helpers preserve drawing styles and the current path. Supply a text equivalent alongside visual information.
+
+| Method | Effect |
+| --- | --- |
+| `clear()` | Clear the canvas rectangle under the current transform and clip. |
+| `rect(x, y, width, height, color)`, `circle(x, y, radius, color)` | Fill a rectangle from its top left or a circle about its center. |
+| `text(value, x, y, font, color)` | Center a string at the point with a canvas font such as `"24px system-ui"`. |
+| `grid(columns, rows, draw)` | Visit each cell in row order with zero-based `column`, `row` and its box. Both counts must be positive safe integers. |
+| `bar(box, fraction, color, track)` | Fill from left to right. Clamp a finite fraction to 0–1. |
+| `sprite(image, box, source?)` | Scale a loaded image or canvas into the destination. Use an optional source box for a sprite sheet. |
+| `animate(sheet, box, clip, ms)` | Draw the frame of a clip that shows `ms` milliseconds after the clip starts. |
+| `camera(view, draw)` | Run `draw` in world coordinates. The world point `view.x`, `view.y` appears at the canvas top left, scaled by `view.zoom`. |
+| `layers(items)` | Draw each item's `draw` callback in order of `layer`, then `depth`, then list position. |
+
+A box has `x`, `y`, `width` and `height`. Invalid grid counts and nonfinite fractions throw `RangeError`. The helpers never fetch assets or send commands on their own.
+
+**Sprites, layers and camera.** Animation time and the camera are display state. Keep them in the browser and out of game state, so the same inputs give the same states with or without graphics. Draw the world through `camera`, then fixed overlays such as edge markers after it in canvas pixels. Keep scores and other text in HTML beside the canvas, so zoom, text size and forced colors apply to them. Give the canvas `role="img"` and point `aria-describedby` at that text.
+
+<!-- guide: fragment -->
+```html
+<div id="scores"></div>
+<canvas width="320" height="240" role="img" aria-label="Level" aria-describedby="scores"></canvas>
+<p id="status"></p>
+```
+
+<!-- guide: fragment -->
+```ts
+import { openAssets } from "simwren/assets";
+import { connect } from "simwren/client";
+import { canvas2d, type Clip, follow, type Layered, scoreboard } from "simwren/ui";
+
+type State = { hero: { x: number; y: number }; scores: number[] };
+const canvas = document.querySelector("canvas")!;
+const art = canvas2d(canvas);
+art.ctx.imageSmoothingEnabled = false; // Sharp pixel art.
+const show = scoreboard(document.querySelector("#scores")!, document.querySelector("#status")!);
+const sheet = await (await openAssets()).sheet("sprites");
+const walk: Clip = { frames: [0, 1, 2, 3], fps: 8 };
+const world = { width: 640, height: 480 };
+let hero = { x: 320, y: 240 }; // World units: the center of the hero.
+connect<State, never>(
+  snapshot => {
+    hero = snapshot.state.hero;
+    show(snapshot, { scores: snapshot.state.scores }); // Real text, not canvas pixels.
+  },
+  () => {},
+);
+
+const started = performance.now();
+function frame(now: number) {
+  // No other transform is active, so the canvas bitmap size is the view size in canvas pixels.
+  const view = follow(hero, canvas, world);
+  const heroBox = { x: hero.x - 16, y: hero.y - 16, width: 32, height: 32 };
+  art.clear();
+  art.camera(view, () => {
+    const items: Layered[] = [
+      { layer: 0, draw: () => art.rect(0, 0, world.width, world.height, "#2b5946") },
+      { layer: 1, depth: hero.y, draw: () => art.animate(sheet, heroBox, walk, now - started) },
+    ];
+    art.layers(items);
+  });
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+- `animate(sheet, box, clip, ms)` takes its arguments in the order of `sprite(image, box, source?)`: what to draw, where, then which frame.
+- A `Sheet` has an `image`, a frame `count` and `frame(index)`, which returns a source `Box`. `SpriteSheet` from `simwren/assets` fits. A `Clip` lists zero-based sheet frame indices and a positive `fps`. `loop` is true, false or omitted, and defaults to true. `Box`, `Sheet`, `Clip`, `Camera` and `Layered` are exported read-only types.
+- `frameAt(clip, ms)` returns the sheet frame index. Clip frame k starts at exactly (k × 1000) / fps ms. A looping clip repeats. Otherwise the last frame stays. A negative time shows the first frame, because an animation frame timestamp can come before the start time. A nonfinite time, an empty clip, an invalid fps, a `loop` that is not a boolean or a frame index that is not a non-negative integer throws `RangeError`.
+- `animate` also throws `RangeError` before it draws if the sheet `count` is not a positive safe integer or any clip frame is outside the sheet, even a frame the clip does not show yet.
+- `follow(point, canvas, world)` centers a camera on a world point and keeps the view inside a world from (0, 0) to `world.width` and `world.height`. `canvas` is the drawing size in the units that `camera` uses and an optional `zoom`. A world smaller than the view stays centered. Nonfinite values, a size that is not positive and a zoom that is not positive and finite throw `RangeError`.
+- `camera` rounds its offset to whole units of the current coordinates. With no other transform, those are canvas pixels. If you scale the context first, for example by the device pixel ratio, pass `follow` the canvas size in the scaled units. The offset then rounds to whole scaled units, which are whole device pixels only for an integer scale.
+- Each `layers` item draws between `save` and `restore`, so it starts with the canvas state from before the call. `camera` and `layers` restore the canvas state even when a callback throws. A callback that calls `ctx.save()` must restore it before it returns or throws, or its state stays on the stack. Both check every position, layer and depth before they draw. Equal layers and depths keep list order.
+
+See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.

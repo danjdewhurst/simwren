@@ -1,0 +1,128 @@
+# Game rules and worlds
+
+[Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [RPG progression](rpg.md) · [Physics](physics.md)
+
+[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Levels and scenes](#levels-and-scenes)
+
+## Inventory
+
+In a checkout, run `node examples/inventory/run.ts`. In the [workshop](https://github.com/danjdewhurst/simwren/blob/main/examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
+
+<!-- guide: sdk -->
+```ts
+import { createInventory } from "simwren/inventory";
+
+const stock = createInventory({
+  revision: "quarry-1", slots: 2, capacity: 3, equipment: ["hand"],
+  items: [
+    { id: "stone", limit: 4, slot: null },
+    { id: "hammer", limit: 1, slot: "hand" },
+  ],
+  resources: [{ id: "rock", yield: { item: "stone", count: 2 } }],
+  recipes: [{ id: "tool", inputs: [{ item: "stone", count: 2 }], output: { item: "hammer", count: 1 } }],
+});
+const game = { ...stock, tickMs: 100 };
+const state = game.step(game.initial(), [{ type: "collect", resource: "rock" }, null]);
+const restored = stock.restore(JSON.parse(JSON.stringify(state)));
+```
+
+The optional module copies the catalogue. Use 1–256 player slots and 1–1,024 stacks per bag. The [private room host](rooms.md) supports at most 64 players. All counts and stack limits are integers from 1 to 1,000,000. Use 1–64 ASCII letters, digits, underscores or hyphens for IDs and the revision. IDs must be unique within each list. Give each item one equipment slot or `null`. Each recipe needs at least one input and one output. List each ingredient once. Quantities can span stacks. Credits fill earlier stacks first and debits use later stacks first.
+
+Use the rules as a private game or call them from your own rules. The host assigns zero-based frame positions. Send one command or `null` per slot. The host checks exact fields and catalogue references with `accepts`, then checks `legal` against the prior state. Add game-specific checks such as distance or trade permission there. A sender can infer which items fit from the outcome of a transfer. Require prior recipient consent when that information is private.
+
+| Command | Effect |
+| --- | --- |
+| `{type:"collect", resource:"rock"}` | Claim a resource once per match. All resources start available and bags start empty. |
+| `{type:"transfer", to:1, item:"stone", count:2}` | Give items from the sender's bag to another player. |
+| `{type:"craft", recipe:"tool"}` | Exchange bag ingredients for the specified output. |
+| `{type:"equip", item:"hammer"}` | Wear one unit and return the previous tool to the bag. |
+| `{type:"unequip", slot:"hand"}` | Return the tool to the bag. |
+
+`step` resolves commands in ascending slot order. Each must succeed against both the original state and the result of earlier commands. A failed command changes nothing, even if only part of a yield fits. A later slot may still claim that resource. Malformed frames or commands throw `TypeError`. The engine's `simulate` also rejects frames with illegal commands before the step.
+
+Only send `view(state, slot)` to the assigned player. It copies that player's bag, equipped IDs and the public list of available resource IDs. An invalid slot throws `RangeError`. Keep complete version 1 snapshots and traces on the host. Change the revision when rules change. Invalid JSON data shapes, references, version or revision cause `createInventory` or `restore` to throw `TypeError`. Restore only trusted host saves. Validation cannot prove that a player earned an item.
+
+## Combat
+
+`createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. A game with movement can pass a fresh state with updated centers to the combat step before each tick.
+
+<!-- guide: sdk -->
+```ts
+import { createCombat } from "simwren/combat";
+
+const body = { half: { x: 0.25, y: 1, z: 0.25 }, layer: 1, health: 10 };
+const weapon = { cooldown: 2, damage: 5, range: 12, mask: 3 };
+const game = createCombat({
+  tickMs: 50,
+  maxDelay: 2,
+  fighters: [
+    { ...body, center: { x: 0, y: 0, z: 0 }, weapon: { ...weapon, kind: "projectile", speed: 5 } },
+    { ...body, center: { x: 8, y: 0, z: 0 }, weapon: { ...weapon, kind: "hitscan" } },
+  ],
+});
+```
+
+Use at least one fighter and a positive integer tick duration in milliseconds. Optional `cover` defaults to an empty array. Fighters and cover use axis-aligned boxes with finite centers and positive half extents in world units. A shot tests a box when its weapon mask and the box layer share a bit. Both use nonzero unsigned 32-bit integers. Invalid numeric settings throw `RangeError`.
+
+Health and damage use positive safe integers. Use a smaller unit for fractional damage, such as ten points per heart. Range must be finite and positive. Cooldown counts whole ticks between shots, minimum one. Hitscan tests a ray segment up to range. Melee sweeps a cube of positive half width `radius` along that segment. A projectile travels at positive `speed` in units per tick from the launch tick. Its lifetime in ticks must fit a safe integer. The sum of each projectile weapon’s lifetime divided by its cooldown, rounded up per weapon, cannot exceed 256 concurrent shots. Each shot retains its launch origin. Its current distance from that point is age times speed. Each tick tests the full path up to range against the current boxes. Shots start at the fighter center and ignore their owner and dead fighters. The nearest contact wins. Cover wins ties, then the lowest fighter slot.
+
+Send only `{ tick: 0, aim: { x: 1, y: 0, z: 0 } }` with the latest observed state tick and a direction. Each component must be in [−1, 1] and the vector length must be at least 0.000001. The host normalizes it. A null frame entry means no fire. The room takes the first valid command per slot. It rejects extra fields, dead shooters, cooldown violations, future ticks and ticks at or before the last accepted shot from that slot. The nonnegative integer `maxDelay` defaults to zero. Delayed fire within that many ticks uses current positions and starts cooldown on acceptance. Tick numbers start at zero per match. Use a match identifier in a wrapper if commands can cross resets.
+
+The latest step replaces `hits`. Each event records owner slot, target slot, weapon kind and nominal damage before health clamps at zero. Older projectiles resolve first, then new shots in slot order. All use the same pre-step targets, so both fighters can die together.
+
+Run `node examples/combat/run.ts` in the checkout for a headless duel. Run `node --test test/combat.test.ts` to compare both WebSocket clients with replay after every tick.
+
+## Environment
+
+Use the optional `simwren/environment` entry in game rules, a replay or a renderer. It has no runtime dependencies. Supply all six integer fields. Use 4–1,000,000 ticks per day, 1–1,000 days per season, 1–1,000,000 ticks per forecast, an unsigned 32-bit seed and signed wind limits from −10 to 10 m/s. Studio uses the west limit below X = 10 and the east limit elsewhere. Positive wind blows east.
+
+<!-- guide: sdk -->
+```ts
+import { environmentAt, parseCalendar } from "simwren/environment";
+
+const calendar = parseCalendar({
+  ticksPerDay: 400, daysPerSeason: 2, weatherTicks: 100,
+  seed: 42, westWind: 3, eastWind: -3,
+});
+const saved = JSON.stringify({ calendar, tick: 800 });
+const restored = JSON.parse(saved);
+const sky = environmentAt(restored.calendar, restored.tick);
+const newSeason = sky.events.includes("season"); // true, summer starts on day 3
+```
+
+`parseCalendar` returns a fresh configuration. It throws `TypeError` for a non-object or array and `RangeError` for invalid or absent numbers. `environmentAt` checks the same fields and requires a non-negative safe integer tick or throws `RangeError`. It returns a fresh JSON value with `tick`, one-based `day`, `season`, `phase`, `weather`, `wind.west`, `wind.east` and `events`. Each changed field contributes its name once in day, season, phase, weather, wind order. Tick zero has no events. Seeking a tick reproduces just that tick's events. Consume them once per simulation step, since multiple snapshots can describe one tick. Studio exposes this value as `state.environment` on configured levels only.
+
+## Levels and scenes
+
+`simwren/level` describes a world as JSON data. It has no Node or browser imports, so rules, bots, replay and clients can share it. Game state refers to a level by ID. The level data stays outside state and never changes.
+
+<!-- guide: data -->
+```json
+{
+  "format": "simwren-level",
+  "version": 1,
+  "id": "meadow",
+  "legend": { "#": { "name": "wall", "solid": true }, ".": { "name": "grass" } },
+  "tiles": ["#####", "#...#", "#####"],
+  "spawns": [{ "id": "door", "kind": "door", "x": 3, "y": 1, "data": { "to": "hollow" } }]
+}
+```
+
+Each legend key is one printable ASCII character. `tiles` lists rows from top to bottom. All rows have the same length. Coordinates are zero-based tile columns `x` and rows `y`. A spawn ID uses 1–64 ASCII letters, digits, underscores or hyphens and must be unique in its level. Optional `data` must be JSON.
+
+| Function | Effect |
+| --- | --- |
+| `parseLevel(value)` | Validate one level, usually from `JSON.parse`, and return a frozen copy. The input stays unchanged. |
+| `parseLevels(values)` | Validate several levels and return a `Map` by level ID. Duplicate level IDs fail. |
+| `tileAt(level, x, y)`, `solid(level, x, y)` | Read a legend entry, or `null` outside the map. `solid` is true for solid tiles and every position outside the map. |
+| `enterLevel(levels, id, serial, { carry, skipKinds, removed })` | Return a fresh `World` with `level`, `entities` and `serial`. Carried entities come first, with their IDs and data. Spawns follow in file order with the ID `levelId/spawnId`. `skipKinds` leaves out kinds such as start points. `removed` leaves out IDs that must not return, such as collected items. |
+| `addEntity(world, { kind, x, y, data })` | Add a runtime entity with the ID `kind#serial` and increase the serial. |
+| `sceneTracker({ enter, leave })` | Browser display only. Call `show(levelId)` with each snapshot and `end()` on shutdown. `leave` runs for the old scene before `enter` runs for the new one. Repeated snapshots of the same level call nothing. |
+
+Invalid data throws `LevelError` with a `code` (`format`, `version`, `tile`, `bounds`, `duplicate` or `level`), a JSON `path` such as `$.tiles[1][2]` and a `detail` message. Both functions return fresh data and never change their inputs, so a failure leaves the caller's state as it was. `enterLevel` checks the serial, each carried entity's `id`, `kind`, integer position and other fields, and duplicate IDs. It keeps extra fields such as `hp`. Every field must be JSON without `-0` or array holes. A carried entity outside the target map or on a solid tile fails with `bounds`. `parseLevel` does not check spawns against solid tiles. `addEntity` applies the same entity checks and checks for duplicate IDs. It cannot check tiles, because a world holds only the level ID, so call `solid()` first. JSON data must not contain `-0`, because JSON loses its sign. Spawn and carried coordinates at `-0` become `0`.
+
+A live room has no recovery from an exception in `step`. Check every possible transition when the game loads, as Burrow Run does in `checkDoors`, so a broken level link fails before the first match.
+
+**In the browser.** Generated projects map `simwren/level` to `/simwren-level.js`, and the Docker image includes it. There is no bundler, so `client.ts` cannot import `game.ts` at runtime. Keep the tile data that the client draws in `client.ts`, or serve it from a custom host.
+
+**What survives a transition.** The game decides. Pass the entities that survive in `carry` and set their positions. Keep scores, collected IDs and other progress in your own state fields beside the world. Every other entity comes again from the target level's spawns. Keep the serial so runtime IDs never repeat. In the browser, keep animation, music and other display state outside game state and reset it in the scene tracker's `leave` handler.

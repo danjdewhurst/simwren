@@ -51,7 +51,7 @@ The Simwren CLI is the primary interface for agents, developers and CI. Keep the
 
 Each command must support `--help` and non-interactive use. With `--json`, write machine-readable results to stdout and diagnostics to stderr. Document stable exit codes and include a concrete next step in each error.
 
-Use the [local CLI](docs/reference.md#local-cli) for playtest, replay and inspection. For local project creation, checks, browser play and screenshots, see the [agent guide](docs/agent-guide.md).
+Use the [local CLI](docs/sdk-cli.md#local-cli) for playtest, replay and inspection. For local project creation, checks, browser play and screenshots, see the [agent guide](docs/agent-guide.md).
 
 ## Build order
 
@@ -116,11 +116,11 @@ The [paired benchmark](docs/benchmark/README.md) recorded 36 builds in two serie
 
 The [author time study](docs/benchmark/effort/README.md) found that interface work took the most time in all nine SDK builds. Both arms passed 9/9. The SDK median of 148.12 seconds exceeded the target of 88.40 seconds.
 
-The [layout benchmark](docs/benchmark/layout/README.md) tested the [optional responsive starter](docs/reference.md#create-a-standalone-game) against minimal HTML and plain TypeScript. All 27 builds passed. The minimal starter was faster in seven of nine comparisons with the responsive starter. The medians were 157.17 seconds for minimal, 187.49 for responsive and 201.57 for plain TypeScript. Neither starter met the 100.78 second target.
+The [layout benchmark](docs/benchmark/layout/README.md) tested the [optional responsive starter](docs/sdk-projects.md#create-a-standalone-game) against minimal HTML and plain TypeScript. All 27 builds passed. The minimal starter was faster in seven of nine comparisons with the responsive starter. The medians were 157.17 seconds for minimal, 187.49 for responsive and 201.57 for plain TypeScript. Neither starter met the 100.78 second target.
 
 The [prompt comparison](docs/benchmark/reuse/README.md) used the same responsive starter for all 18 builds. All passed. Explicit reuse instructions reduced median interface time from 103.14 to 87.53 seconds. Median total time rose from 164.62 to 169.39 seconds. This trial had no plain TypeScript baseline. Keep the minimal default. Further trials are on hold. Human feedback on controls and clarity remains open.
 
-The [browser UI helpers](docs/reference.md#browser-ui) share controls, a scoreboard and Canvas operations. The responsive starter uses all three. Their effect on author time remains unknown. The earlier layout trials predate these helpers.
+The [browser UI helpers](docs/sdk-ui.md#browser-ui) share controls, a scoreboard and Canvas operations. The responsive starter uses all three. Their effect on author time remains unknown. The earlier layout trials predate these helpers.
 
 ### 4. Support private rooms and reconnection
 

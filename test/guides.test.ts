@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
-import { readFileSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { globSync, readFileSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { inventory, scan, checkLinks } from "./guides.ts";
 import { checkSdk } from "./guide-sdk.ts";
 import {
@@ -50,6 +50,11 @@ test("guide examples use the packed SDK or a clean checkout fixture", async t =>
       ]),
     /ERR_MODULE_NOT_FOUND[\s\S]*game\.js/,
   );
+  // Run each example once. The package must contain the same reference text and code.
+  const packed = join(directory, "node_modules/simwren");
+  for (const file of ["docs/reference.md", ...globSync("docs/sdk-*.md")]) {
+    assert.equal(readFileSync(join(packed, file), "utf8"), readFileSync(file, "utf8"), file);
+  }
   const index = scan(
     "docs/examples.md",
     readFileSync(join(directory, "node_modules/simwren/docs/examples.md"), "utf8"),
@@ -111,6 +116,33 @@ test("the offline archive cannot mask a stale SDK or MCP installation command", 
     ]) {
       const stale = installs.map(item => (item === block ? { ...item, code } : item));
       assert.throws(() => checkInstallGuides(stale, version), assert.AssertionError);
+    }
+  }
+});
+
+test("original reference anchors still lead to the corresponding guide sections", () => {
+  const file = "docs/reference.md";
+  const page = scan(file, readFileSync(file, "utf8"));
+  const anchors = `
+    try-seed-dash try-tide-call try-beam-yard construction-rules
+    try-lantern-yard try-wildwood try-echo-valley try-terrain-studio
+    try-studio try-burrow-run use-the-sdk inventory
+    player-interest private-rooms self-host-a-game optional-3d-modules
+    character-movement terrain-and-scene-entry studio-projects combat
+    environment studio-levels studio-quests studio-player-panels
+    custom-studio-rules blocks-platforms-and-triggers directional-sound models-and-cameras
+    local-camera-direction browser-ui levels-and-scenes game-assets
+    music-and-sound-effects create-a-standalone-game solo-game-templates run-a-trusted-game-project
+    explore-a-level agent-workflow local-cli structure
+    scope further-reading
+  `
+    .trim()
+    .split(/\s+/);
+  for (const anchor of anchors) {
+    assert(page.headings.has(anchor), anchor);
+    if (anchor !== "use-the-sdk") {
+      const target = page.headingLinks.get(anchor);
+      assert(target?.startsWith("sdk-") && target.endsWith("#" + anchor), anchor);
     }
   }
 });

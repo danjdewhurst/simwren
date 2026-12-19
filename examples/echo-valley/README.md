@@ -32,4 +32,4 @@ The [rules](game.ts) run every 50 ms. They validate the direction and sprint fla
 
 The [scene](scene.ts) builds its mesh from the same triangles that the rules use for slopes. The trees and rocks share their positions with the collision boxes. The fox model and [controls](../trail-controls.ts) also serve [Wildwood](../wildwood/README.md). The [sound module](sound.ts) synthesises wind, footsteps and the bird call in the browser. The listener follows the local fox and faces the camera’s view direction.
 
-See the [SDK reference](../../docs/reference.md#terrain-and-scene-entry) for standalone imports and the [test guide](../../docs/testing.md#echo-valley) for replay and browser checks.
+See the [SDK reference](../../docs/sdk-3d.md#terrain-and-scene-entry) for standalone imports and the [test guide](../../docs/testing.md#echo-valley) for replay and browser checks.

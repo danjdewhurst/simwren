@@ -37,7 +37,7 @@ Put `assets.json` beside `simwren.ts`. Each name must be unique. A game without 
 }
 ```
 
-The [game assets reference](../../docs/reference.md#game-assets) lists the fields, file types, limits, error codes and custom host setup. The SDK package ships that reference.
+The [game assets reference](../../docs/sdk-media.md#game-assets) lists the fields, file types, limits, error codes and custom host setup. The SDK package ships that reference.
 
 ## Load and release assets
 
