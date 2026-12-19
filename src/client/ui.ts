@@ -17,3 +17,4 @@ export {
   preferenceProblem,
   subtitle,
 } from "./ui/preferences.ts";
+export { isometric } from "./ui/isometric.ts";

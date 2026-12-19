@@ -159,3 +159,11 @@ requestAnimationFrame(frame);
 - Each `layers` item draws between `save` and `restore`, so it starts with the canvas state from before the call. `camera` and `layers` restore the canvas state even when a callback throws. A callback that calls `ctx.save()` must restore it before it returns or throws, or its state stays on the stack. Both check every position, layer and depth before they draw. Equal layers and depths keep list order.
 
 See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
+
+## Isometric boards
+
+Import `isometric` from `simwren/ui`. Call `const board = isometric(origin, halfWidth)` with the centre of tile (0,0) and the zoomed half-width in CSS pixels. Nonfinite camera values or a nonpositive width throw `RangeError`.
+
+- `board.project({ x, y })` maps tile coordinates to a 2:1 diamond board. `board.tile(point)` maps canvas-relative CSS pixels back to integer tiles. Half ties round toward positive infinity. Apply board limits yourself.
+- `board.order(items)` returns a new array sorted by foot depth (x + y), then unique numeric ID (`id`). Split wide props into tile faces.
+- `board.hidden(ordered, actor, covers)` checks whether any later item covers the projected foot via `covers(item, anchor)`. Pass the same actor object as in the array or get a `RangeError`.

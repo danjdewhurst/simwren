@@ -14,6 +14,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - Private SDK hosts can [recover full matches](docs/rooms.md#recover-private-matches) from SQLite after a restart. Player saves now support SQLite and a caller-supplied PostgreSQL client.
 
+- Project and select tiles and check occlusion with `isometric` from `simwren/ui`. ([#291](https://github.com/danjdewhurst/simwren/issues/291)).
+
 - Measure [crowd simulation and trace capture costs](https://github.com/danjdewhurst/simwren/blob/main/examples/crowd/README.md) with one or four players ([#293](https://github.com/danjdewhurst/simwren/issues/293)).
 
 ### Changed

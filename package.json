@@ -374,6 +374,7 @@
     "dist/src/client/ui/scoreboard.d.ts",
     "dist/src/client/ui/controls.d.ts",
     "dist/src/client/ui/canvas.d.ts",
+    "dist/src/client/ui/isometric.d.ts",
     "dist/src/client/ui/preferences.d.ts",
     "dist/src/client/assets.js",
     "dist/src/client/assets.d.ts",
