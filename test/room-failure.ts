@@ -107,8 +107,13 @@ try {
   assert(cleared.mock.calls.some(call => call.arguments[0] === broken.timer));
   assert.deepEqual(broken.captures, [1, 1]);
   assert.equal(errors.mock.callCount(), 1);
+  const operation = failure === "validation" ? "message" : failure === "step" ? "tick" : "roster reset";
+  const args = errors.mock.calls[0]?.arguments;
+  assert.equal(args?.length, 1);
+  assert.equal(typeof args[0], "string");
+  assert(args[0].startsWith(`Room failed during ${operation} at tick `));
   assert.match(
-    errors.mock.calls[0]?.arguments[0],
+    args[0],
     /^Room failed during (message|tick|roster reset) at tick [0-9]+\. Check game callbacks and restart the affected host\.$/,
   );
 } finally {
