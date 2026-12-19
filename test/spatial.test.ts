@@ -124,6 +124,7 @@ test("radius is inclusive without overflow or a rounded hypotenuse", () => {
   index.put(2, { x: 131072, y: 1 / 1024 });
   const origin = { x: 0, y: 0 };
   for (const radius of [125, 131072]) assert.deepEqual(index.radius(origin, radius), [1]);
+  assert.deepEqual(index.bounds(origin, { x: 1e308, y: 1e308 }), [1, 2]);
   const large = spatial(1e308);
   large.put(1, origin);
   assert.deepEqual(large.radius({ x: 1e308, y: 0 }, 1e308), [1]);

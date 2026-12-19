@@ -112,4 +112,4 @@ Use `const index = spatial(2)` from `simwren/physics` for two-world-unit cells. 
 
 - `index.put(id, { x, y })` copies or replaces one point. `index.remove(id)` ignores absent IDs.
 - `index.bounds(min, max)` and `index.radius(centre, r)` include their boundaries and return unique IDs in ascending order. Radius uses Euclidean distance.
-- Use finite coordinates, positive finite cell size, safe integer IDs and safe integer cell indices. Invalid positions, IDs on insertion, cell sizes, inverted bounds and negative or nonfinite radii throw `RangeError`.
+- Use finite coordinates, positive finite cell size, safe integer IDs and safe integer cell indices for stored points. Queries beyond safe cell indices scan stored points. Invalid positions, IDs on insertion, cell sizes, inverted bounds and negative or nonfinite radii throw `RangeError`.
