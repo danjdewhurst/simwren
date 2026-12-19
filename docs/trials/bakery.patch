@@ -1,0 +1,1625 @@
+diff --git a/.gitignore b/.gitignore
+new file mode 100644
+index 0000000000000000000000000000000000000000..44a104fe666e800a2295ca9f9b9dbd6afb43e7e6
+--- /dev/null
++++ b/.gitignore
+@@ -0,0 +1,5 @@
++node_modules/
++dist/
++match.json
++/first.[pP][nN][gG]
++/.screenshots/
+diff --git a/README.md b/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3a278d784a7ae974dabbf655b2ac767a5b46623
+--- /dev/null
++++ b/README.md
+@@ -0,0 +1,11 @@
++# Rye & Hearth
++
++Use Node 24+ and npm. Run `npm ci` and `npm run build`. Open index.html in Chromium with local storage enabled. No server is required. Each population has a separate save in this browser profile. Use only trusted local saves.
++
++Queue a batch for six grain. Cancel the newest unfinished batch for a full refund. Collect three loaves after eight ticks to free the oven. The next batch starts on the collection tick. Each command takes effect on the next one-second tick. Save records the last completed tick. Restore discards pending input. The population menu resets play. Each villager contributes one grain every 60 ticks at an offset from seed 17.
++
++## Checks
++
++Run `npm exec -- playwright install chromium` once if Chromium is absent. Run `npm test`, `npm run --silent playtest` and `npm run check`. Set AFTER to an output PNG path for the browser test to capture tick 100.
++
++The SDK project runs the 100-person bot. The tests cover both 100 and 1000 people. The bot fills four slots, cancels once and collects as soon as possible. The Node test restores a JSON checkpoint at tick 50 and compares full state on every subsequent tick. Chromium checks a real timer, then advances the callback manually to check the menus, save, restore and displayed ledger against Node. It times 100 Node simulation steps and 100 separate DOM updates with synchronous layout. These measurements exclude paint, browser automation and idle time.
+diff --git a/SIMWREN-NOTICE b/SIMWREN-NOTICE
+new file mode 100644
+index 0000000000000000000000000000000000000000..6dc3c47c331652ddbf12759e8a6af340dd222bad
+--- /dev/null
++++ b/SIMWREN-NOTICE
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2026 Daniel Dewhurst
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/browser.mjs b/browser.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..e521a1af977aa8cc0ab3d2f519de4ccb1c228326
+--- /dev/null
++++ b/browser.mjs
+@@ -0,0 +1,122 @@
++import { chromium } from "playwright";
++import { build } from "esbuild";
++import { mill, order, advance } from "./game.ts";
++import assert from "node:assert/strict";
++
++const browser = await chromium.launch();
++try {
++  console.log("Chromium", browser.version());
++  const page = await browser.newPage({
++    viewport: { width: 1280, height: 720 },
++  });
++  page.setDefaultTimeout(3000);
++  const url = new URL("index.html", import.meta.url).href;
++  await page.goto(url);
++  await page.click("#queue");
++  await page.waitForFunction(() =>
++    document.querySelector("li").textContent.includes("left"),
++  );
++  console.log("Real timer advanced");
++  // Use the actual client with a manual timer for repeatable interaction tests.
++  await page.addInitScript(() => {
++    window.setInterval = (callback, ms) => {
++      window.tickOnce = callback;
++      window.period = ms;
++      return 1;
++    };
++  });
++  const bundle = await build({
++    entryPoints: ["client.ts"],
++    bundle: true,
++    write: false,
++    globalName: "client",
++  });
++  await page.route("**/dist/mill.js", (route) =>
++    route.fulfill({
++      body: bundle.outputFiles[0].text,
++      contentType: "text/javascript",
++    }),
++  );
++  for (const n of [100, 1000]) {
++    await page.goto(url);
++    await page.selectOption("select", String(n));
++    assert.equal(await page.evaluate(() => window.period), 1000);
++    const game = mill(n);
++    await page.evaluate((state) => {
++      const key = "mill-v1-" + state.workers.length;
++      for (const text of ["{", JSON.stringify({ ...state, grain: -1 }), JSON.stringify({ ...state, jobs: ["<b>bad</b>"] })]) {
++        localStorage.setItem(key, text);
++        window.tickOnce();
++        const before = document.querySelector("#tick").textContent;
++        document.querySelector("#restore").click();
++        if (document.querySelector("#tick").textContent !== before ||
++            !document.querySelector("#status").textContent.includes("Cannot restore")) throw Error("Invalid restore");
++      }
++      localStorage.removeItem(key);
++    }, game.initial());
++    await page.selectOption("select", String(n));
++    let s = game.initial();
++    const frames = [];
++    for (let i = 1; i <= 100; i++) {
++      const move = order(s);
++      const start = performance.now();
++      s = advance(game, s, move);
++      const sim = performance.now() - start;
++      frames.push({ s, sim });
++      const observed = await page.evaluate(
++        ({ move, i }) => {
++          function click(id) {
++            const el = document.getElementById(id);
++            if (el.disabled) throw Error(id);
++            el.click();
++          }
++          if (move) click(move);
++          window.tickOnce();
++          if (i === 50) {
++            click("save");
++            window.tickOnce();
++            click("restore");
++          }
++          return ["grain", "bread", "tick"]
++            .map((id) => Number(document.getElementById(id).textContent))
++            .concat(
++              [...document.querySelectorAll("li")]
++                .filter((li) => !li.textContent.includes("Empty"))
++                .map((li) => 8 - li.querySelector("progress").value),
++            );
++        },
++        { move, i },
++      );
++      assert.deepEqual(observed, [s.grain, s.bread, i, ...s.jobs]);
++    }
++    if (n === 100 && process.env.AFTER)
++      await page.screenshot({ path: process.env.AFTER });
++    const ui = await page.evaluate(
++      (states) =>
++        states.map((s) => {
++          const t = performance.now();
++          client.render(s);
++          void document.body.offsetHeight;
++          return performance.now() - t;
++        }),
++      frames.map((f) => f.s),
++    );
++    function stats(samples) {
++      const sorted = samples.toSorted((a, b) => a - b);
++      return {
++        mean: samples.reduce((a, b) => a + b) / samples.length,
++        p95: sorted[94],
++        total: samples.reduce((a, b) => a + b),
++      };
++    }
++    console.log(
++      JSON.stringify({
++        n,
++        simMs: stats(frames.map((f) => f.sim)),
++        uiMs: stats(ui),
++      }),
++    );
++  }
++} finally {
++  await browser.close();
++}
+diff --git a/client.ts b/client.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..5dbf42f00ac4170cd09918fa082fbfbe889aafff
+--- /dev/null
++++ b/client.ts
+@@ -0,0 +1,73 @@
++import { acceptsCommand } from "simwren";
++import { advance, mill, type Move, type State } from "./game.ts";
++
++const button = (id: string) =>
++  document.querySelector<HTMLButtonElement>("#" + id)!;
++const size = document.querySelector("select")!;
++const status = document.querySelector("#status")!;
++const key = () => "mill-v1-" + size.value;
++let game = mill(100);
++let state = game.initial();
++let pending: Move | null = null;
++const actions = ["queue", "cancel", "collect"] as const;
++
++export function render(s: State) {
++  for (const id of ["grain", "bread", "tick"] as const)
++    document.getElementById(id)!.textContent = String(s[id]);
++  document.querySelector("ol")!.innerHTML = Array.from(
++    { length: 4 },
++    (_, i) => {
++      const t = s.jobs[i];
++      const label =
++        t === undefined ? "Empty" : i ? "Queued" : t ? t + " s left" : "Ready";
++      return `<li>${i + 1} · ${label}<progress max="8" value="${8 - (t ?? 8)}"></progress></li>`;
++    },
++  ).join("");
++  for (const action of actions)
++    button(action).disabled = !!pending || !acceptsCommand(game, s, 0, action);
++  button("save").disabled = !!pending;
++  button("restore").disabled = !localStorage.getItem(key());
++}
++for (const action of actions)
++  button(action).onclick = () => {
++    pending = action;
++    status.textContent = "Order due next tick";
++    render(state);
++  };
++button("save").onclick = () => {
++  localStorage.setItem(key(), JSON.stringify(state));
++  status.textContent = "Saved at " + state.tick + " s";
++  render(state);
++};
++function reset(next: State) {
++  pending = null;
++  status.textContent = "";
++  state = next;
++  render(state);
++}
++button("restore").onclick = () => {
++  try {
++    const saved: State = JSON.parse(localStorage.getItem(key()) ?? "null");
++    if (
++      ![saved.tick, saved.grain, saved.bread].every(n => Number.isSafeInteger(n) && n >= 0 && n < Number.MAX_SAFE_INTEGER - 1000) ||
++      !Array.isArray(saved.workers) || saved.workers.length !== Number(size.value) ||
++      !saved.workers.every(n => Number.isInteger(n) && n >= 0 && n < 60) ||
++      !Array.isArray(saved.jobs) || saved.jobs.length > 4 ||
++      !saved.jobs.every((n, i) => Number.isInteger(n) && (i ? n === 8 : n >= 0 && n <= 8))
++    ) throw Error("Invalid save");
++    reset(saved);
++  } catch {
++    status.textContent = "Cannot restore this save. Current game kept.";
++  }
++};
++size.onchange = () => {
++  game = mill(size.value === "100" ? 100 : 1000);
++  reset(game.initial());
++};
++render(state);
++setInterval(() => {
++  state = advance(game, state, pending);
++  if (pending) status.textContent = "";
++  pending = null;
++  render(state);
++}, game.tickMs);
+diff --git a/game.ts b/game.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6e2be295abafafcc3b4f8a2f4efe8f7f3427862
+--- /dev/null
++++ b/game.ts
+@@ -0,0 +1,69 @@
++import { simulate, type Game } from "simwren";
++
++export type Move = "queue" | "cancel" | "collect";
++export type State = {
++  tick: number;
++  grain: number;
++  bread: number;
++  workers: number[];
++  jobs: number[];
++};
++export const seed = 17;
++export function mill(population: 100 | 1000): Game<State, Move> {
++  return {
++    slots: 1,
++    tickMs: 1000,
++    initial() {
++      let n = seed;
++      const workers = Array.from({ length: population }, () => {
++        n = (Math.imul(n, 1664525) + 1013904223) >>> 0;
++        return n % 60;
++      });
++      return { tick: 0, grain: 12, bread: 0, workers, jobs: [] };
++    },
++    accepts(value): value is Move {
++      return value === "queue" || value === "cancel" || value === "collect";
++    },
++    legal(state, slot, move) {
++      if (slot !== 0) return false;
++      if (move === "queue") return state.grain >= 6 && state.jobs.length < 4;
++      return move === "collect"
++        ? state.jobs[0] === 0
++        : state.jobs.length > 0 && state.jobs.at(-1) !== 0;
++    },
++    step(state, [move]) {
++      const jobs = state.jobs.slice();
++      let { grain, bread } = state;
++      if (move === "queue") {
++        jobs.push(8);
++        grain -= 6;
++      } else if (move === "cancel") {
++        jobs.pop();
++        grain += 6;
++      } else if (move === "collect") {
++        jobs.shift();
++        bread += 3;
++      }
++      if (jobs[0]) jobs[0]--;
++      const workers = state.workers.map((phase) => {
++        if (phase === 59) grain++;
++        return (phase + 1) % 60;
++      });
++      return { tick: state.tick + 1, grain, bread, workers, jobs };
++    },
++  };
++}
++
++export function advance(
++  game: Game<State, Move>,
++  state: State,
++  move: Move | null,
++) {
++  return simulate({ ...game, initial: () => state }, [[move]]);
++}
++
++export function order(s: State): Move | null {
++  if (s.jobs[0] === 0) return "collect";
++  if (s.tick === 2) return "cancel";
++  return s.jobs.length < 4 && s.grain >= 6 ? "queue" : null;
++}
+diff --git a/index.html b/index.html
+new file mode 100644
+index 0000000000000000000000000000000000000000..745ac6b64d079285dd7caed9be3815cdab41f2e7
+--- /dev/null
++++ b/index.html
+@@ -0,0 +1,143 @@
++<!doctype html>
++<html lang="en">
++  <meta charset="utf-8" />
++  <meta name="viewport" content="width=device-width,initial-scale=1" />
++  <title>Rye & Hearth</title>
++  <style>
++    body {
++      background: #f5efdf;
++      color: #243f36;
++      font: 16px system-ui;
++      margin: 6vh auto;
++      width: min(92%, 780px);
++    }
++    header,
++    section,
++    footer,
++    nav {
++      display: flex;
++      align-items: center;
++      justify-content: space-between;
++      gap: 12px;
++      flex-wrap: wrap;
++    }
++    header {
++      border-bottom: 4px double;
++      padding-bottom: 14px;
++    }
++    h1 {
++      font: italic 50px Georgia;
++      margin: 0;
++    }
++    small,
++    label {
++      font: bold 12px system-ui;
++      letter-spacing: 2px;
++      text-transform: uppercase;
++    }
++    section {
++      padding: 22px 0;
++    }
++    strong {
++      display: block;
++      font: 42px Georgia;
++    }
++    article {
++      background: #21483c;
++      color: #fff8df;
++      border-radius: 16px;
++      padding: 28px;
++    }
++    h2 {
++      font: 30px Georgia;
++      margin: 10px 0;
++    }
++    ol {
++      padding: 0;
++      display: grid;
++      grid-template-columns: repeat(auto-fit, minmax(125px, 1fr));
++      gap: 10px;
++      margin: 24px 0;
++    }
++    li {
++      display: block;
++      background: #31594c;
++      padding: 16px;
++      border-radius: 8px;
++      border: 1px solid #759383;
++    }
++    progress {
++      display: block;
++      width: 100%;
++      accent-color: #f6bc54;
++      margin-top: 10px;
++    }
++    button,
++    select {
++      font: bold 15px system-ui;
++      background: transparent;
++      color: inherit;
++      border: 1px solid;
++      border-radius: 7px;
++      padding: 11px 16px;
++      cursor: pointer;
++    }
++    button:enabled:hover {
++      outline: 2px solid;
++    }
++    button:disabled {
++      opacity: 0.55;
++      cursor: default;
++    }
++    #queue,
++    #collect:enabled {
++      background: #ffce75;
++      color: #223d33;
++      border-color: #ffce75;
++    }
++    footer {
++      margin-top: 20px;
++    }
++  </style>
++  <header>
++    <div>
++      <small>Village bakery &nbsp; / &nbsp; Seed 17</small>
++      <h1>Rye &amp; Hearth</h1>
++    </div>
++    <label
++      >Population
++      <select id="size">
++        <option>100</option>
++        <option>1000</option>
++      </select></label
++    >
++  </header>
++  <section>
++    <div><small>Grain</small><strong id="grain"></strong></div>
++    <div><small>Bread</small><strong id="bread"></strong></div>
++    <div><small>Time (s)</small><strong id="tick"></strong></div>
++  </section>
++  <article>
++    <small>Oven queue</small>
++    <h2>Country loaf</h2>
++    6 grain per batch &nbsp; / &nbsp; 8 seconds &nbsp; / &nbsp; 3 loaves
++    <ol></ol>
++    <nav>
++      <button id="queue">+ Queue batch</button
++      ><button id="cancel">Cancel last</button
++      ><button id="collect">Collect bread</button>
++    </nav>
++  </article>
++  <footer>
++    <nav>
++      <button id="save">Save</button><button id="restore">Restore</button>
++    </nav>
++    <span id="status" role="status"></span>
++  </footer>
++  <p>
++    Each villager harvests one grain per minute. Collect bread to free the
++    oven.<br />Change population to start a new village. Each size has its own
++    save.
++  </p>
++  <script src="dist/mill.js"></script>
++</html>
+diff --git a/package-lock.json b/package-lock.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a4d630fd35d5756cb31884ce377ed258495e07b
+--- /dev/null
++++ b/package-lock.json
+@@ -0,0 +1,1019 @@
++{
++  "name": "last-light",
++  "lockfileVersion": 3,
++  "requires": true,
++  "packages": {
++    "": {
++      "name": "last-light",
++      "dependencies": {
++        "simwren": "0.2.0-rc.1"
++      },
++      "devDependencies": {
++        "@types/node": "^24.19.5",
++        "esbuild": "0.28.2",
++        "playwright": "1.56.1",
++        "typescript": "^7.0.2"
++      },
++      "engines": {
++        "node": ">=24"
++      }
++    },
++    "node_modules/@esbuild/aix-ppc64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/aix-ppc64/-/aix-ppc64-0.28.2.tgz",
++      "integrity": "sha512-XExcO+dvLKvVtNTibSTBej1NCAbaGhWn9Ww1ZPx80qsahhPFe/8jgWP0IchNe0F3HwkU7n8ejhH8bjonqht8mQ==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "aix"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm/-/android-arm-0.28.2.tgz",
++      "integrity": "sha512-kXXoiPVVGQcnIYGOeaovwOURpniDBpSq4A03qkQ+BMQqtGG6HYap3xne9C1O1yo4TR3qxlCX5IqqmX6fFo2Lqg==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-arm64/-/android-arm64-0.28.2.tgz",
++      "integrity": "sha512-5YfKeeI8qWfBZIX+u2xZC3Zlb3Os/gLS2sbEKM+I4ZOcsWmHS2WLysCcQZDAFRslDUU5Oiq44gf6PYN1vGwG5A==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/android-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/android-x64/-/android-x64-0.28.2.tgz",
++      "integrity": "sha512-O387ite7SzUyCcy3JQX4P4bLtEA7bLLkx+esve5JHnyYfNTxcVpXZo9jhdB0lTKN44gztELTdU7nS8Nr16Fs1Q==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-arm64/-/darwin-arm64-0.28.2.tgz",
++      "integrity": "sha512-n4KqkOQrraxHJcgjM1RvwbigfQKIKJVpM7xp+KsxiyUSrRdIXnt73VhrPAx0fV44hgfmIVKjxMN9J1t5jySVkw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/darwin-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/darwin-x64/-/darwin-x64-0.28.2.tgz",
++      "integrity": "sha512-uq6suIWYP37qzGddBKPw5QEQPi6HiLGsO7UmkpfyaYNQ3D+rN6w6WfwH+nuqcGXWvawGwxOEroO4YGnFh95azw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-arm64/-/freebsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-n+I0BTSRIoy+d6RPKnEVwql5UwBJolytvY4mAOIEJorKlqgPII8ix6slVVrfZ5Tnj7glIZvloylbB/EJPMWEXw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/freebsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/freebsd-x64/-/freebsd-x64-0.28.2.tgz",
++      "integrity": "sha512-78XJTJkvPs0kz2w61301PJjXl4g7q3JqiYMZ/M/yVI73EHBrCRTgkhu9oqG7vPqq+a/yadEW8aD+agKlk5xrmg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm/-/linux-arm-0.28.2.tgz",
++      "integrity": "sha512-XlDnu2q5yoqems+xay6wSAcg9DDD7K9RLKZEBOMZm3ckNpJBvOX20tSfby8KfrrhINDyv9V2YVZKY/SpoGJI8w==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-arm64/-/linux-arm64-0.28.2.tgz",
++      "integrity": "sha512-pW4AC0P3it8c7do9MVM4p51FzHzdM/TZrerurgRcHJ2WTa1VQ1CIq18xncfpBJw4ojkiZZrKW2yIBWBP92j6Ug==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ia32": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ia32/-/linux-ia32-0.28.2.tgz",
++      "integrity": "sha512-CYbnj78HsIeA+DhgUKgFCfvNsTHFhMMrinUrMZpDXJXKN8T3XViTZ/+wtHeVxEWY8ewSzTFN+nRmSwO2tZaLUQ==",
++      "cpu": [
++        "ia32"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-loong64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-loong64/-/linux-loong64-0.28.2.tgz",
++      "integrity": "sha512-buwkd8nsph4R+ajRvw0qM5Hja/TXQow3ptzWO2EbG/cqcIkHloRrdlBtQlshyYGTNFvfkfJ5tpPLVkY4DtsPfQ==",
++      "cpu": [
++        "loong64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-mips64el": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-mips64el/-/linux-mips64el-0.28.2.tgz",
++      "integrity": "sha512-ZVykbDyk7519VwiNb9Lcj9m8XM6v5V9uKPvrEMkkEedVewf+0itkhahp4HDpgERXhwLRpWFypsGbG/J8s0QjJA==",
++      "cpu": [
++        "mips64el"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-ppc64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-ppc64/-/linux-ppc64-0.28.2.tgz",
++      "integrity": "sha512-CAXl+Dtd9UUuJd8pKKdwh6MLm3MUMiqMPmhZ3tTSXPqfyQ3vDl6R5hZdZ/kYojK4ofXtdfSv1tFq8XzWx3heNQ==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-riscv64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-riscv64/-/linux-riscv64-0.28.2.tgz",
++      "integrity": "sha512-GeXCej4IQtU1B+QlDV8W/RRvbzI3O/Stss+/bCXv4lZls5WGRtu2a+3JkA3i4qIUlMXpcHebWpF8AkJhATowuA==",
++      "cpu": [
++        "riscv64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-s390x": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-s390x/-/linux-s390x-0.28.2.tgz",
++      "integrity": "sha512-3H1weTYZPxt/WOhByszQZybS9w5lKzUn1FDMsgEChbHWQwHYQQRfBxgCcZvPhjHfKyJjIievvMmEUawJrdY9Dg==",
++      "cpu": [
++        "s390x"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/linux-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz",
++      "integrity": "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-arm64/-/netbsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-sSATRjPeDBg3pdgHoQfoYBob11Kk1FGa9lui5RIHZCoCkJa9QKlvl3/vKz2usCmYYjs7ymJR/2Nnsqe+Hjt5nw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/netbsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/netbsd-x64/-/netbsd-x64-0.28.2.tgz",
++      "integrity": "sha512-lqnzCV+mM0gIADaKihiCg6ifgfU2L3h5E33rNQBN1Y4MaVGnzryzmvvf7UHxprpQdE8hpqLolJ9Rl+SkIRDpyw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-arm64/-/openbsd-arm64-0.28.2.tgz",
++      "integrity": "sha512-AL2qJILH7lNjrDmCQDvdxMfAUIv8KMNZOvrwAQ8i8//ntL9FflhOyMJ8OZSMBb8/AWXe3/5v5S20y3zCoZWKoQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openbsd-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openbsd-x64/-/openbsd-x64-0.28.2.tgz",
++      "integrity": "sha512-QtiuPytchRyC4rwUKhexJdQKvDuZ6hWloi3igqPQNUJCS1/v9EiO3UTOXR6A3FoMo4fnAKbWJdqaIwhOzh8qEw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/openharmony-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/openharmony-arm64/-/openharmony-arm64-0.28.2.tgz",
++      "integrity": "sha512-WkhYDmpTjLvGlScA1rwjRUmhl4k8oXR3cIbtqWmELgU/dFeHHlEllxDvdWcNJV9rbzCexB5vz8gtNewWLgCT7Q==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "openharmony"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/sunos-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/sunos-x64/-/sunos-x64-0.28.2.tgz",
++      "integrity": "sha512-GPMSkTOtMnv2U2F8gxe4Io6qmVs+YKyp832Etqqxr0hFngmXQ3rzwytelm3GIn7T4VviRUlf3sOgBOiTdvaf7g==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "sunos"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-arm64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-arm64/-/win32-arm64-0.28.2.tgz",
++      "integrity": "sha512-PIhhEkE9uPBleRBrQEJpUn7MBnibZzbGzYWPmY3x+YoVg/95zbjB4CxPPOQ8l5tYYM4mMaCthF8/1DIfBQQyWQ==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-ia32": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-ia32/-/win32-ia32-0.28.2.tgz",
++      "integrity": "sha512-YmJbfTlvU7Sdn9BB+4PRES4oB6pxgS37MAONj+hBr/cpXS1aBPKXxNnDbu+QCWPj0o9dgyxeq79g6c5P8KeuYA==",
++      "cpu": [
++        "ia32"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@esbuild/win32-x64": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.28.2.tgz",
++      "integrity": "sha512-5ebpxr3nWMzrL/rnUI755Jkuee0bHL/Gq0WTF9lvcpv73wAp5eu8MfBUgWK9bhWvZjj7yX8etf/8tI8Ney695g==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/@types/node": {
++      "version": "24.19.5",
++      "resolved": "https://registry.npmjs.org/@types/node/-/node-24.19.5.tgz",
++      "integrity": "sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==",
++      "license": "MIT",
++      "dependencies": {
++        "undici-types": ">=7.24.0 <7.24.7"
++      }
++    },
++    "node_modules/@types/ws": {
++      "version": "8.18.2",
++      "resolved": "https://registry.npmjs.org/@types/ws/-/ws-8.18.2.tgz",
++      "integrity": "sha512-67MQl+fpWKVTT1NYdnmo3U4sc/xPo/zQBncVnI74qmQa0z/b+1g6iYqNmGCPbxO+zz2aklb08a0oHfegiVd0/w==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": "*"
++      }
++    },
++    "node_modules/@typescript/typescript-aix-ppc64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-aix-ppc64/-/typescript-aix-ppc64-7.1.2.tgz",
++      "integrity": "sha512-YsNgZa+GznqU44qLeZgixR7cwSCJO9WHuI0bf7CtPV8Z1knfzy5kIU/I+P5b4BLtNNLyz6OAbDHLzCFN+jJLpg==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "aix"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-android-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-android-arm64/-/typescript-android-arm64-7.1.2.tgz",
++      "integrity": "sha512-n2PyVOnlJtU4vqVxi2U3DknIcKjuGwGgXBiOjo3UOmF2isK3a14iZGTeNBjUZSGcmaU2t8OBuEXOtq3oPv5Iqw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "android"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-darwin-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-darwin-arm64/-/typescript-darwin-arm64-7.1.2.tgz",
++      "integrity": "sha512-ROVgh8dtipoZEPF/9iT0KXjmSYYqEvJkE0lZ04hCOXuJM7aaZk/cqorkjTTxTg5flNNmgTkinIMKLso7xsqQAA==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-darwin-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-darwin-x64/-/typescript-darwin-x64-7.1.2.tgz",
++      "integrity": "sha512-M6lYqP/RRk/R7qhC1/1w529Ta9j+xPmPC07VVqJffPRDcSeV6gapFu3z6kpjv8pt5D3ukjjonG7OZ+6laa4A9Q==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-freebsd-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-freebsd-arm64/-/typescript-freebsd-arm64-7.1.2.tgz",
++      "integrity": "sha512-HwXqnoIqGZw5Tqkg6rErOfs2LSsvQDJ1+QwoPVVVlS5UI9mUIc0/h+yAO6guvSn4gg9RqfcvxP2kcIIV4CxGGw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-freebsd-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-freebsd-x64/-/typescript-freebsd-x64-7.1.2.tgz",
++      "integrity": "sha512-rrb0b6dPAgqvLCu6/dz7+urwmnikpWlbo7f75GjZTL1yZzM0KTiDH3o+2uKorWW0U2+EoUHnzDxMKKWOFXB/0A==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "freebsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-arm": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-arm/-/typescript-linux-arm-7.1.2.tgz",
++      "integrity": "sha512-FyanH4+/SarhqHEKDgTEObfKxoIWAlyMCwU37gAoZY9S3Fz6IOttqXQzL4QWac2hGZglbLw8RWyNiDcU9gGO0Q==",
++      "cpu": [
++        "arm"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-arm64/-/typescript-linux-arm64-7.1.2.tgz",
++      "integrity": "sha512-zq0kYEeJC23DfgGqh8muxOJEAhNxbWpsHpjz1iSex7sO7mX5tGZsLPmIGQO7IkJPQYNLxSQRX4FHpvH094uT1w==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-loong64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-loong64/-/typescript-linux-loong64-7.1.2.tgz",
++      "integrity": "sha512-0KSGwfqibTsLMvWZ7Y7jqZNeGYLpi8ckcbW9Ucm9/nuyIrbo305TcQcpDw0Cr+Mq5+LNnCLyYBjAsqtOb9q13w==",
++      "cpu": [
++        "loong64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-mips64el": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-mips64el/-/typescript-linux-mips64el-7.1.2.tgz",
++      "integrity": "sha512-XOOBsphHfdsTli6N7YE7NjkEVimdEABnlM1uebgI7nkmPJfJNjWcx9+y90UnKL/vY6w84XriVtClZySTb4VUTQ==",
++      "cpu": [
++        "mips64el"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-ppc64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-ppc64/-/typescript-linux-ppc64-7.1.2.tgz",
++      "integrity": "sha512-39qp4v0NxL4XMmTpFks6IMSgsDmJnXKXCF7X/QQav3saRdETDIqd2CVN+z3zr/h9xywlwSt3/d+Wf7lmcn3Yow==",
++      "cpu": [
++        "ppc64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-riscv64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-riscv64/-/typescript-linux-riscv64-7.1.2.tgz",
++      "integrity": "sha512-DLoZiLLG20x0PijSJ6dNzxrrzyTNRSzxg5tJQitP1kUp7noNuaZgVR2LGBnv0/wZQzvTNJZZ1JY5Accsu5GLXQ==",
++      "cpu": [
++        "riscv64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-s390x": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-s390x/-/typescript-linux-s390x-7.1.2.tgz",
++      "integrity": "sha512-QM2qw0r6ipAknjGP+MAudLz8A6AWOy+Omy0MI7sFGRfP4XqcHOStZLS4IQa24wyfB6IilEo0jBnEcBpmIcRwyQ==",
++      "cpu": [
++        "s390x"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-linux-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-linux-x64/-/typescript-linux-x64-7.1.2.tgz",
++      "integrity": "sha512-LSv/JtN5OWFCbptROBUlqgGaYF1f7oF8jDCvrZiGIUQJZZEfCWI6QPVzV3L/o8at0PavPSzrjVhfUPdpJvg0cg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "linux"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-netbsd-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-netbsd-arm64/-/typescript-netbsd-arm64-7.1.2.tgz",
++      "integrity": "sha512-SIdelBM3Ez7gnKRKX7E+G3amRZxOfFOXNBG1+ctQ2o1WwXu1xv9vFUJZMNtEphmAA+X/kn1qMICra3Ere6xnBw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-netbsd-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-netbsd-x64/-/typescript-netbsd-x64-7.1.2.tgz",
++      "integrity": "sha512-2ARc0RcV2C4ZMk5IGY2F7CwxQG109haDqKhW/ipjcqwcpirBA6Hsco80Fd1BEmEsEZZxRCNRsOTYDmry4hmvjg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "netbsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-openbsd-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-openbsd-arm64/-/typescript-openbsd-arm64-7.1.2.tgz",
++      "integrity": "sha512-7jGJg4ONS55EDZ1XM9NjAh8KMzs12d8Z5D9fNmXZCENUV9w9DsbTi6+tuJkZz+duv/2qwG4DN/uAjl/Hjld/mw==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-openbsd-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-openbsd-x64/-/typescript-openbsd-x64-7.1.2.tgz",
++      "integrity": "sha512-9eVxgWWbFYKitj1QdWooGuGtkRi9/G0voRkavzDSofnCeKk66fGTRnpl77JoeQvrQURQu2NdbE6W+1giO6Mpnw==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "openbsd"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-sunos-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-sunos-x64/-/typescript-sunos-x64-7.1.2.tgz",
++      "integrity": "sha512-o38jupUDH8Q+JE1i8CKZU4Qo54LTmpwXec0zajQ9L/hxSR/C/9NRYWa1oTM5KOBIAiPKThx5zCWNs0UNEfIeLg==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "sunos"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-win32-arm64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-win32-arm64/-/typescript-win32-arm64-7.1.2.tgz",
++      "integrity": "sha512-rX04yghyJ/j+MHeTZ4tF+UEGxJd5ou3vN8/MhEP1HyiGwxDx+di6AWv7jfQppBW5L31d9eIraIgkI64SDwYiFA==",
++      "cpu": [
++        "arm64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/@typescript/typescript-win32-x64": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/@typescript/typescript-win32-x64/-/typescript-win32-x64-7.1.2.tgz",
++      "integrity": "sha512-SNVdGaIOq1Ju3DwgbFp6ZgO3mLjR2Glav8VZkTVcfl3yrVVnU5XXKHLHzSNuuQzh/eB72A/+ekqeJ3vr8ofvgQ==",
++      "cpu": [
++        "x64"
++      ],
++      "dev": true,
++      "license": "Apache-2.0",
++      "optional": true,
++      "os": [
++        "win32"
++      ],
++      "engines": {
++        "node": ">=16.20.0"
++      }
++    },
++    "node_modules/esbuild": {
++      "version": "0.28.2",
++      "resolved": "https://registry.npmjs.org/esbuild/-/esbuild-0.28.2.tgz",
++      "integrity": "sha512-HKVLS8dvII+xoKW9kmqxbRKrnWEXfJJr/FZhhJmiqIB0e053QNYFqOBouTMO/k5sID4MvCiUCvv8b9M4h32wIA==",
++      "dev": true,
++      "hasInstallScript": true,
++      "license": "MIT",
++      "bin": {
++        "esbuild": "bin/esbuild"
++      },
++      "engines": {
++        "node": ">=18"
++      },
++      "optionalDependencies": {
++        "@esbuild/aix-ppc64": "0.28.2",
++        "@esbuild/android-arm": "0.28.2",
++        "@esbuild/android-arm64": "0.28.2",
++        "@esbuild/android-x64": "0.28.2",
++        "@esbuild/darwin-arm64": "0.28.2",
++        "@esbuild/darwin-x64": "0.28.2",
++        "@esbuild/freebsd-arm64": "0.28.2",
++        "@esbuild/freebsd-x64": "0.28.2",
++        "@esbuild/linux-arm": "0.28.2",
++        "@esbuild/linux-arm64": "0.28.2",
++        "@esbuild/linux-ia32": "0.28.2",
++        "@esbuild/linux-loong64": "0.28.2",
++        "@esbuild/linux-mips64el": "0.28.2",
++        "@esbuild/linux-ppc64": "0.28.2",
++        "@esbuild/linux-riscv64": "0.28.2",
++        "@esbuild/linux-s390x": "0.28.2",
++        "@esbuild/linux-x64": "0.28.2",
++        "@esbuild/netbsd-arm64": "0.28.2",
++        "@esbuild/netbsd-x64": "0.28.2",
++        "@esbuild/openbsd-arm64": "0.28.2",
++        "@esbuild/openbsd-x64": "0.28.2",
++        "@esbuild/openharmony-arm64": "0.28.2",
++        "@esbuild/sunos-x64": "0.28.2",
++        "@esbuild/win32-arm64": "0.28.2",
++        "@esbuild/win32-ia32": "0.28.2",
++        "@esbuild/win32-x64": "0.28.2"
++      }
++    },
++    "node_modules/fsevents": {
++      "version": "2.3.2",
++      "resolved": "https://registry.npmjs.org/fsevents/-/fsevents-2.3.2.tgz",
++      "integrity": "sha512-xiqMQR4xAeHTuB9uWm+fFRcIOgKBMiOBP+eXiyT7jsgVCq1bkVygt00oASowB7EdtpOHaaPgKt812P9ab+DDKA==",
++      "dev": true,
++      "hasInstallScript": true,
++      "license": "MIT",
++      "optional": true,
++      "os": [
++        "darwin"
++      ],
++      "engines": {
++        "node": "^8.16.0 || ^10.6.0 || >=11.0.0"
++      }
++    },
++    "node_modules/playwright": {
++      "version": "1.56.1",
++      "resolved": "https://registry.npmjs.org/playwright/-/playwright-1.56.1.tgz",
++      "integrity": "sha512-aFi5B0WovBHTEvpM3DzXTUaeN6eN0qWnTkKx4NQaH4Wvcmc153PdaY2UBdSYKaGYw+UyWXSVyxDUg5DoPEttjw==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "dependencies": {
++        "playwright-core": "1.56.1"
++      },
++      "bin": {
++        "playwright": "cli.js"
++      },
++      "engines": {
++        "node": ">=18"
++      },
++      "optionalDependencies": {
++        "fsevents": "2.3.2"
++      }
++    },
++    "node_modules/playwright-core": {
++      "version": "1.56.1",
++      "resolved": "https://registry.npmjs.org/playwright-core/-/playwright-core-1.56.1.tgz",
++      "integrity": "sha512-hutraynyn31F+Bifme+Ps9Vq59hKuUCz7H1kDOcBs+2oGguKkWTU50bBWrtz34OUWmIwpBTWDxaRPXrIXkgvmQ==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "bin": {
++        "playwright-core": "cli.js"
++      },
++      "engines": {
++        "node": ">=18"
++      }
++    },
++    "node_modules/qr": {
++      "version": "0.7.2",
++      "resolved": "https://registry.npmjs.org/qr/-/qr-0.7.2.tgz",
++      "integrity": "sha512-yovYRuacJBJkG9fWSwcB2bKZhr58c04DpOXguDU+rAAoJZdi6/J3DtlomkKqdd1MutIptIK+kigWmT7LKz8y7A==",
++      "license": "(MIT OR Apache-2.0)",
++      "engines": {
++        "node": ">= 20.19.0"
++      }
++    },
++    "node_modules/simwren": {
++      "version": "0.2.0-rc.1",
++      "resolved": "https://registry.npmjs.org/simwren/-/simwren-0.2.0-rc.1.tgz",
++      "integrity": "sha512-sRbbioHLIVLlXxINKvOhqRP/Qfzc2Saj4fGQPLXirBiLTGenMTqXNZ8uVxae4284rxTkum/tQzJERsV1sJQRMg==",
++      "license": "MIT",
++      "dependencies": {
++        "@types/node": ">=24",
++        "@types/ws": "^8.18.2",
++        "qr": "~0.7.2",
++        "ws": "^8.23.2"
++      },
++      "bin": {
++        "simwren": "dist/src/cli/bin.js",
++        "simwren-studio-mcp": "dist/examples/studio/mcp.js"
++      },
++      "engines": {
++        "node": ">=24"
++      }
++    },
++    "node_modules/typescript": {
++      "version": "7.1.2",
++      "resolved": "https://registry.npmjs.org/typescript/-/typescript-7.1.2.tgz",
++      "integrity": "sha512-cdQgy9zeZD9/O33DgeCRmRCC2Krndfwy28I/iE3smiIe94nXIxVHOHTWDa/uVFOXVjsUlc6IWAgtn7cGAVIEog==",
++      "dev": true,
++      "license": "Apache-2.0",
++      "bin": {
++        "tsc": "bin/tsc"
++      },
++      "engines": {
++        "node": ">=16.20.0"
++      },
++      "optionalDependencies": {
++        "@typescript/typescript-aix-ppc64": "7.1.2",
++        "@typescript/typescript-android-arm64": "7.1.2",
++        "@typescript/typescript-darwin-arm64": "7.1.2",
++        "@typescript/typescript-darwin-x64": "7.1.2",
++        "@typescript/typescript-freebsd-arm64": "7.1.2",
++        "@typescript/typescript-freebsd-x64": "7.1.2",
++        "@typescript/typescript-linux-arm": "7.1.2",
++        "@typescript/typescript-linux-arm64": "7.1.2",
++        "@typescript/typescript-linux-loong64": "7.1.2",
++        "@typescript/typescript-linux-mips64el": "7.1.2",
++        "@typescript/typescript-linux-ppc64": "7.1.2",
++        "@typescript/typescript-linux-riscv64": "7.1.2",
++        "@typescript/typescript-linux-s390x": "7.1.2",
++        "@typescript/typescript-linux-x64": "7.1.2",
++        "@typescript/typescript-netbsd-arm64": "7.1.2",
++        "@typescript/typescript-netbsd-x64": "7.1.2",
++        "@typescript/typescript-openbsd-arm64": "7.1.2",
++        "@typescript/typescript-openbsd-x64": "7.1.2",
++        "@typescript/typescript-sunos-x64": "7.1.2",
++        "@typescript/typescript-win32-arm64": "7.1.2",
++        "@typescript/typescript-win32-x64": "7.1.2"
++      }
++    },
++    "node_modules/undici-types": {
++      "version": "7.24.6",
++      "resolved": "https://registry.npmjs.org/undici-types/-/undici-types-7.24.6.tgz",
++      "integrity": "sha512-WRNW+sJgj5OBN4/0JpHFqtqzhpbnV0GuB+OozA9gCL7a993SmU+1JBZCzLNxYsbMfIeDL+lTsphD5jN5N+n0zg==",
++      "license": "MIT"
++    },
++    "node_modules/ws": {
++      "version": "8.23.4",
++      "resolved": "https://registry.npmjs.org/ws/-/ws-8.23.4.tgz",
++      "integrity": "sha512-fCvBW950sCPQdxt9hnxMvBNfEuoVX+yoX47AfFV1lrNkH2UVa51ek9M44MbNYqJ8yL6akB3JNdzSYGjeDv3DMw==",
++      "license": "MIT",
++      "engines": {
++        "node": ">=10.0.0"
++      },
++      "peerDependencies": {
++        "bufferutil": "^4.0.1",
++        "utf-8-validate": ">=5.0.2"
++      },
++      "peerDependenciesMeta": {
++        "bufferutil": {
++          "optional": true
++        },
++        "utf-8-validate": {
++          "optional": true
++        }
++      }
++    }
++  }
++}
+diff --git a/package.json b/package.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..09c70803fdc8f02257b7698ebc992f8315a78e52
+--- /dev/null
++++ b/package.json
+@@ -0,0 +1,23 @@
++{
++  "name": "mill",
++  "private": true,
++  "type": "module",
++  "engines": {
++    "node": ">=24"
++  },
++  "scripts": {
++    "build": "tsc && esbuild client.ts --bundle --outfile=dist/mill.js",
++    "check": "simwren check --json",
++    "playtest": "simwren playtest --json",
++    "test": "npm run build && node --test test.mjs && node browser.mjs"
++  },
++  "devDependencies": {
++    "@types/node": "^24.19.5",
++    "esbuild": "0.28.2",
++    "playwright": "1.56.1",
++    "typescript": "^7.0.2"
++  },
++  "dependencies": {
++    "simwren": "0.2.0-rc.1"
++  }
++}
+diff --git a/simwren.ts b/simwren.ts
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d0c5a22b821b66b950f134d698c1c00212c210f
+--- /dev/null
++++ b/simwren.ts
+@@ -0,0 +1,10 @@
++import { defineProject } from "simwren/project";
++import { mill, order } from "./game.ts";
++export default defineProject(mill(100), {
++  gameId: "mill",
++  rulesRevision: "1",
++  bots: [order],
++  maxTicks: 100,
++  done: (state) => state.tick === 100,
++  report: ({ grain, bread, jobs }) => ({ grain, bread, jobs }),
++});
+diff --git a/test.mjs b/test.mjs
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee846436ca6e0e7d1397be8aa5966a57738c4d67
+--- /dev/null
++++ b/test.mjs
+@@ -0,0 +1,41 @@
++import test from "node:test";
++import assert from "node:assert/strict";
++import { advance, mill, order } from "./game.ts";
++import { simulate } from "simwren";
++
++test("invalid orders fail and cancellation refunds the full reservation", () => {
++  const g = mill(100);
++  const s = g.initial();
++  for (const move of ["cancel", "collect", "cheat"])
++    assert.throws(() => advance(g, s, move), /Invalid input/);
++  assert.throws(() => advance(g, { ...s, grain: 5 }, "queue"));
++  assert.throws(() => advance(g, { ...s, jobs: [1, 8, 8, 8] }, "queue"));
++  assert.deepEqual(
++    advance(g, advance(g, s, "queue"), "cancel"),
++    simulate(g, [[null], [null]]),
++  );
++  assert.deepEqual(s, g.initial());
++});
++for (const n of [100, 1000])
++  test("restart at tick 50, population " + n, () => {
++    const g = mill(n);
++    let s = g.initial(),
++      resumed;
++    const frames = [];
++    while (s.tick < 100) {
++      const move = order(s);
++      frames.push([move]);
++      s = advance(g, s, move);
++      assert.ok(s.grain >= 0 && s.bread >= 0);
++      if (s.tick === 50) {
++        assert.ok(s.jobs[0] > 0 && s.jobs[0] < 8);
++        resumed = JSON.parse(JSON.stringify(s));
++        console.log("checkpoint", n, s.grain, s.bread, s.jobs);
++      } else if (resumed) {
++        resumed = advance(g, resumed, move);
++        assert.deepEqual(resumed, s);
++      }
++    }
++    assert.deepEqual(simulate(g, frames), s);
++    console.log("final", n, s.grain, s.bread, s.jobs);
++  });
+diff --git a/tsconfig.json b/tsconfig.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..01054557018f4d264a2b203770371778f4552559
+--- /dev/null
++++ b/tsconfig.json
+@@ -0,0 +1,16 @@
++{
++  "compilerOptions": {
++    "target": "ES2023",
++    "module": "NodeNext",
++    "rootDir": ".",
++    "outDir": "dist",
++    "types": ["node"],
++    "strict": true,
++    "noUncheckedIndexedAccess": true,
++    "erasableSyntaxOnly": true,
++    "rewriteRelativeImportExtensions": true,
++    "verbatimModuleSyntax": true,
++    "noEmitOnError": true
++  },
++  "include": ["*.ts"]
++}
