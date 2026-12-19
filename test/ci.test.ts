@@ -1,5 +1,9 @@
+import { shards } from "./ci-shard.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { checkOpeningMove, readFrame } from "./smoke-frame.ts";
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
@@ -8,9 +12,9 @@ test("only main pushes and trusted same-repository PRs use Simwren workers", () 
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   const source = yaml.match(/^ {4}runs-on: >-\s+\$\{\{([\s\S]*?)\}\}/m)?.[1];
   assert(source);
-  const expression = new Parser(new Lexer(source).lex().tokens, ["github"], []).parse();
+  const expression = new Parser(new Lexer(source).lex().tokens, ["github", "matrix"], []).parse();
   const repo = "owner/simwren";
-  function route(event_name: string, ref: string, head = "", author = "") {
+  function route(event_name: string, ref: string, head = "", author = "", shard = 1) {
     const github = {
       event_name,
       ref,
@@ -22,12 +26,14 @@ test("only main pushes and trusted same-repository PRs use Simwren workers", () 
             }
           : {},
     };
-    const context = JSON.parse(JSON.stringify({ github }), data.reviver);
+    const context = JSON.parse(JSON.stringify({ github, matrix: { shard } }), data.reviver);
     return new Evaluator(expression, context).evaluate().coerceString();
   }
   const main = "refs/heads/main",
     pr = "refs/pull/1/merge";
   assert.equal(route("push", main), "simwren-trusted");
+  assert.equal(route("push", main, "", "", 2), "ubuntu-latest");
+  assert.equal(route("pull_request", pr, repo, "owner", 2), "ubuntu-latest");
   assert.equal(route("push", "refs/heads/dev"), "ubuntu-latest");
   assert.equal(route("pull_request", pr, repo, "owner"), "simwren-trusted");
   assert.equal(route("pull_request", pr, "other/fork", "guest"), "ubuntu-latest");
@@ -83,4 +89,42 @@ test("smoke diagnostics reject stale commands and omit malformed frame contents"
   assert.throws(() => readFrame("private-data", "Player 2 snapshot"), {
     message: "Player 2 snapshot: invalid JSON",
   });
+});
+
+test("the CI matrix runs every test file once per Node version", () => {
+  const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
+  const matrix = yaml.match(/^ +shard: (\[.*\])$/m);
+  assert(matrix?.[1]);
+  const jobs = shards();
+  assert.deepEqual(
+    JSON.parse(matrix[1]),
+    jobs.map((_, index) => index + 1),
+  );
+  assert.match(yaml, /^ +node: \[24, 26\]$/m);
+  assert.match(yaml, /run: node test\/ci-shard\.ts \$\{\{ matrix.shard \}\}/);
+  assert(jobs.every(files => files.length > 0));
+  assert.deepEqual(
+    jobs.flat().sort(),
+    [
+      ...globSync("test/*.test.ts"),
+      ...["effort", "layout", "reuse"].flatMap(name => globSync(`docs/benchmark/${name}/*.test.mjs`)),
+    ].sort(),
+  );
+});
+
+test("a CI shard reports a failing test and rejects an empty selection", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "simwren-shard-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, "test"));
+  writeFileSync(join(cwd, "test/package.test.ts"), 'throw Error("fixture failed");');
+  const run = (index: string) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, "ci-shard.ts"), index], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+    });
+  const failed = run("1");
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout + failed.stderr, /fixture failed/);
+  assert.equal(run("0").status, 1);
 });

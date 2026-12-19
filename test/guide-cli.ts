@@ -3,21 +3,21 @@ import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
 import {
   copyFileSync,
-  globSync,
-  readFileSync,
-  realpathSync,
-  lstatSync,
   existsSync,
+  globSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
+  realpathSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { puzzle } from "../examples/studio/two-switch.ts";
-import { counter } from "./guide-sdk.ts";
 import { npm } from "./guide-npm.ts";
+import { counter } from "./guide-sdk.ts";
 import type { Snippet } from "./guides.ts";
 
 export function devExecutable(cwd: string) {
@@ -101,17 +101,38 @@ export function checkInstallGuides(blocks: Snippet[], version: string) {
   }
 }
 
-// Interpret the supported commands as argv. Never evaluate guide text in a shell.
-export async function checkCommands(directory: string, blocks: Snippet[]) {
-  const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
-  assert.equal(installed.name, "simwren");
-  checkInstallGuides(blocks, installed.version);
-  checkSave(directory, blocks);
-  blocks = blocks.filter(block => block.kind !== "upgrade" && block.kind !== "recover");
-  const bin = join(directory, "node_modules/.bin/simwren");
-  for (const { source, kind, code, language } of blocks) {
-    if (language !== "sh" || ["manual", "privileged", "fragment"].includes(kind)) continue;
+// Give each command block one owner. Keep all snippets available for cross-block checks.
+export function commandGroup({ source, kind }: Snippet) {
+  if (kind === "starter") return source.startsWith("docs/") ? "projects" : "starter";
+  if (kind === "create") return "create";
+  if (kind === "checkout") {
+    if (source.startsWith("docs/benchmark/layout/")) return "layout";
+    if (source.startsWith("docs/benchmark/reuse/")) return "reuse";
+    return source.startsWith("examples/") ? "examples" : "checkout";
+  }
+  if (kind === "export") return "examples";
+  return "sdk";
+}
 
+export type CommandGroup = ReturnType<typeof commandGroup>;
+
+// Interpret the supported commands as argv. Never evaluate guide text in a shell.
+export async function checkCommands(directory: string, blocks: Snippet[], group: CommandGroup) {
+  if (group === "sdk") {
+    const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
+    assert.equal(installed.name, "simwren");
+    checkInstallGuides(blocks, installed.version);
+    checkSave(directory, blocks);
+  }
+  const commands = blocks.filter(
+    block =>
+      block.language === "sh" &&
+      !["upgrade", "recover", "manual", "privileged", "fragment"].includes(block.kind) &&
+      commandGroup(block) === group,
+  );
+  assert(commands.length, group);
+  const bin = join(directory, "node_modules/.bin/simwren");
+  for (const { source, kind, code } of commands) {
     // Parse only. The command adapters below control what actually runs.
     execFileSync("sh", ["-n"], { input: code, timeout: 5000 });
     const root = mkdtempSync(join(directory, "guide-"));

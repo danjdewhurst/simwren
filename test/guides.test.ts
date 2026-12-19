@@ -1,36 +1,24 @@
 import assert from "node:assert/strict";
-import test from "node:test";
-import { join, resolve } from "node:path";
+import { globSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { globSync, readFileSync, symlinkSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { inventory, scan, checkLinks } from "./guides.ts";
-import { checkSdk } from "./guide-sdk.ts";
+import { join, resolve } from "node:path";
+import test from "node:test";
 import {
-  checkInstallGuides,
-  checkCommands,
-  copyMedia,
   benchmarkFiles,
-  starterCommand,
+  checkCommands,
+  checkInstallGuides,
+  commandGroup,
+  copyMedia,
   devExecutable,
+  starterCommand,
 } from "./guide-cli.ts";
-import { npm } from "./guide-npm.ts";
+import { guideFixture } from "./guide-fixture.ts";
+import { checkSdk } from "./guide-sdk.ts";
+import { checkLinks, inventory, scan } from "./guides.ts";
 
-test("guide examples use the packed SDK or a clean checkout fixture", async t => {
+test("SDK examples use the packed SDK", async t => {
   const blocks = inventory();
-  const directory = mkdtempSync(join(tmpdir(), "simwren-guides-"));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const manifest = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"))[0];
-  writeFileSync(join(directory, "package.json"), JSON.stringify({ private: true, type: "module" }));
-  npm(
-    directory,
-    "install",
-    join(directory, manifest.filename),
-    ...[
-      "three",
-      "@types/three",
-      ...Object.keys(JSON.parse(readFileSync("package.json", "utf8")).dependencies),
-    ].map(name => resolve("node_modules", name)),
-  );
+  const directory = guideFixture(t, true);
   assert.throws(
     () =>
       checkSdk(directory, [
@@ -68,8 +56,23 @@ test("guide examples use the packed SDK or a clean checkout fixture", async t =>
         block.code.includes("npm run dev"),
     ),
   );
-  await checkCommands(directory, blocks);
+  await checkCommands(directory, blocks, "sdk");
   checkSdk(directory, blocks);
+});
+
+test("each guide command group has one test file", () => {
+  const groups = new Set(
+    inventory()
+      .filter(block => block.language === "sh")
+      .map(commandGroup),
+  );
+  groups.delete("sdk"); // This file runs the SDK commands.
+  const files = globSync("test/guides-*.test.ts");
+  assert.deepEqual(files.sort(), [...groups].map(group => `test/guides-${group}.test.ts`).sort());
+  for (const group of groups) {
+    const source = readFileSync(`test/guides-${group}.test.ts`, "utf8");
+    assert(source.includes(`testCommands("${group}")`), group);
+  }
 });
 
 test("new fences require a classification, also in lists", () => {

@@ -1,0 +1,78 @@
+import assert from "node:assert/strict";
+import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import test from "node:test";
+
+import { entry, fixture } from "./project-fixture.ts";
+import { startDev } from "./dev-process.ts";
+
+test("dev rebuilds for build inputs only, including nested helpers, renames and new directories", {
+  timeout: 60000,
+}, async t => {
+  const { cwd, bin, write, file, run } = fixture(t);
+  // The rules revision reads a nested helper and a level module in their own directories.
+  mkdirSync(file("rules"));
+  mkdirSync(file("levels"));
+  write("rules/bonus.ts", "export const bonus = 0;\n");
+  write("levels/one.ts", 'export const level = "one";\n');
+  write(
+    "simwren.ts",
+    entry
+      .replace(
+        'import { game } from "./game.ts";',
+        'import { game } from "./game.ts";\nimport { bonus } from "./rules/bonus.ts";\nimport { level } from "./levels/one.ts";',
+      )
+      .replace('rulesRevision: "1"', 'rulesRevision: "1-" + bonus + "-" + level'),
+  );
+  const { child, exited, port, until } = await startDev(t, cwd, bin);
+  try {
+    const dev = `http://127.0.0.1:${port}/simwren-dev/`;
+    const json = { "Content-Type": "application/json" };
+    assert.equal((await until()).generation, 1);
+    // Record a match while dev runs, as the starter README suggests. The recording does not rebuild.
+    run(["playtest", "--record", "match.json"]);
+    const opened = await fetch(`${dev}trace`, {
+      method: "POST",
+      headers: json,
+      body: readFileSync(file("match.json"), "utf8"),
+    });
+    const body = JSON.stringify({ trace: (await opened.json()).trace });
+    const rules = async () =>
+      (await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json()).rulesRevision;
+    assert.equal(await rules(), "1-0-one");
+
+    // Editor files, dependencies, output and docs do not rebuild. A real edit after them is the barrier.
+    mkdirSync(file("node_modules/x"), { recursive: true });
+    write("node_modules/x/x.js", "x");
+    write("game.ts.swp", "x");
+    write("README.md", "# Edited");
+    mkdirSync(file("dist"), { recursive: true });
+    write("dist/x.js", "x");
+    write("rules/bonus.ts", "export const bonus = 1;\n");
+    const nested = await until(data => data.generation === 2);
+    assert.deepEqual(nested.changed, ["rules/bonus.ts"]);
+    assert.equal(nested.attempt, 2);
+    assert.equal(await rules(), "1-1-one");
+
+    // A rename save replaces the file in one step.
+    write("rules/bonus.ts.tmp", "export const bonus = 2;\n");
+    renameSync(file("rules/bonus.ts.tmp"), file("rules/bonus.ts"));
+    const renamed = await until(data => data.generation === 3);
+    assert(renamed.changed.includes("rules/bonus.ts"), renamed.changed.join());
+    assert.equal(await rules(), "1-2-one");
+
+    // rm -rf levels && mkdir levels: later edits in the new directory still reload.
+    rmSync(file("levels"), { recursive: true });
+    mkdirSync(file("levels"));
+    write("levels/one.ts", 'export const level = "two";\n');
+    await until(data => !data.building && data.build.ok && data.generation > 3);
+    assert.equal(await rules(), "1-2-two");
+    const generation = (await (await fetch(`${dev}status`)).json()).generation;
+    write("levels/one.ts", 'export const level = "three";\n');
+    const edited = await until(data => !data.building && data.generation > generation);
+    assert(edited.changed.includes("levels/one.ts"), edited.changed.join());
+    assert.equal(await rules(), "1-2-three");
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
+});

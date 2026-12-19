@@ -1,0 +1,43 @@
+import { run } from "node:test";
+import { spec } from "node:test/reporters";
+import { globSync } from "node:fs";
+
+// Spread long integration tests across workers. Names are scheduling hints only.
+// Discover the suite on every run so new files never need a matrix edit.
+const groups = [
+  ["package", "guides-layout", "guides-reuse"],
+  ["cli", "dev-host", "rooms"],
+  ["create", "watch-assets", "dev-check", "study"],
+  ["dev-assets", "guides-starter", "watch", "deploy"],
+  ["watch-build", "guides-examples", "dev-watch", "host"],
+  ["guides-projects", "watch-save", "dev-build", "verify"],
+  ["guides", "watch-inputs", "dev-reload", "lantern-yard"],
+  ["guides-checkout", "watch-errors", "dev", "save-failures"],
+  ["watch-import", "guides-create", "capture", "studio-panels"],
+];
+
+export function shards() {
+  const files = new Set(globSync("test/*.test.ts").sort());
+  const jobs = groups.map(group =>
+    group.map(name => `test/${name}.test.ts`).filter(file => files.delete(file)),
+  );
+  const rest = [...files];
+  jobs.forEach((job, index) => {
+    if (index === 1) job.push(...globSync("docs/benchmark/{effort,layout,reuse}/*.test.mjs").sort());
+    job.push(...rest.filter((_, i) => i % jobs.length === index));
+  });
+  return jobs;
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const files = shards()[Number(process.argv[2]) - 1];
+  if (!files?.length) throw Error("Expected a valid CI shard number");
+  console.log(files.join("\n"));
+  // Explicit file order starts the longest tests first. The CLI sorts paths.
+  run({ files, concurrency: true })
+    .on("test:fail", () => {
+      process.exitCode = 1;
+    })
+    .compose(spec)
+    .pipe(process.stdout);
+}
