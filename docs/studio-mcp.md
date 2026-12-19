@@ -2,7 +2,14 @@
 
 Use the optional `simwren-studio-mcp` command with Node 24+ on a POSIX host. It accepts one existing Studio export and speaks newline-delimited MCP JSON-RPC over stdin and stdout. It opens no port, registers no service and runs no project code. The regular CLI handles one-shot game tests and trace inspection. It lacks Studio project operations and cannot retain a preview and undo record between calls.
 
-After `npm install simwren`, give a local MCP client this executable and the real path of a trusted project. For example, from the install directory:
+Stable Simwren 0.1.0 lacks this executable. Install the exact release candidate in your project or use the [local archive procedure](reference.md#use-the-sdk).
+
+<!-- guide: install -->
+```sh
+npm install --save-exact simwren@0.2.0-rc.1
+```
+
+Give the MCP client the executable and the real path of a trusted Studio export. From the install directory, replace the example path below with that file.
 
 <!-- guide: mcp -->
 ```sh

@@ -146,7 +146,7 @@ npm view simwren versions --json   # E404 before the first release
 node -p 'require("./package.json").version'
 ```
 
-Choose the next version from the [policy](#version-policy). It must not exist on npm, because npm never accepts a version number twice. To change it, run `npm version VERSION --no-git-tag-version`. This updates `package.json` and `package-lock.json`. Add the changelog entry in the same pull request.
+Choose the next version from the [policy](#version-policy). It must not exist on npm, because npm never accepts a version number twice. To change it, run `npm version VERSION --no-git-tag-version`. This updates `package.json` and `package-lock.json`. Add the changelog entry in the same pull request. Update the exact package pins in the SDK and Studio MCP install blocks. Check version labels in the README and example index. Before publication, verify these instructions with the local archive.
 
 Compare the changelog with the changes since the last release. For the first release, compare it with the closed issues and merged pull requests instead.
 

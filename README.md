@@ -92,7 +92,7 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 ### Run the latest engine from source
 
-The solo templates, balance tools and Studio are in this repository. The npm 0.1.0 release includes the two-player starter.
+Stable Simwren 0.1.0 includes the two-player starter. The [0.2.0-rc.1 installation guide](docs/reference.md#use-the-sdk) covers the solo templates, balance SDK and Studio MCP executable. Use this checkout for the Studio editor, example games and benchmark drivers.
 
 <!-- guide: privileged -->
 ```sh
@@ -116,7 +116,7 @@ From the repository root, choose a command.
 
 ## Share your game
 
-For an existing TypeScript ESM project, run `npm install simwren` and [connect the SDK](docs/reference.md#use-the-sdk). For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
+For an existing TypeScript ESM project, use `npm install simwren` for the default npm release. [Choose the exact SDK version](docs/reference.md#use-the-sdk) before you use a candidate API. For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
 
 [Host a multiplayer game with Docker](docs/deploy.md) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
 
