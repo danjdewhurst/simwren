@@ -1,11 +1,12 @@
 // The watch host in this process. Each test changes the working directory, so this file runs alone.
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { connect } from "node:net";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import { assetFailure } from "../src/cli/project.ts";
 import { gameFailure } from "../src/cli/commands.ts";
@@ -306,4 +307,64 @@ test("a build that its own tools keep changing stops after a few attempts and sa
   write("simwren.ts", revision("3"));
   await until(status => status.generation > generation && !status.building);
   assert.equal(loaded.at(-1), "3");
+});
+
+test("close stops an active compiler and removes its process listeners", { timeout: 30000 }, async t => {
+  const signals = ["SIGINT", "SIGTERM"] as const;
+  const listeners = () => signals.map(signal => process.listenerCount(signal));
+  const before = listeners();
+  const { watch, file, write, reports } = await host(t);
+  // Replace only the fixture's link, never the checkout compiler.
+  rmSync(file("node_modules/typescript"));
+  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+  write(
+    "node_modules/typescript/bin/tsc",
+    `
+    import { writeFileSync, renameSync } from "node:fs";
+    writeFileSync("compiler.tmp", String(process.pid));
+    renameSync("compiler.tmp", "compiler.pid");
+    setTimeout(() => process.exit(1), 5000);
+  `,
+  );
+  write("simwren.ts", revision("2"));
+  while (!existsSync(file("compiler.pid"))) await delay(20, undefined, { signal: t.signal });
+  const pid = Number(readFileSync(file("compiler.pid"), "utf8"));
+  await watch.close();
+  assert.deepEqual(listeners(), before);
+  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+  assert.deepEqual(reports, []);
+});
+
+test("a late import failure cannot report after close", { timeout: 30000 }, async t => {
+  let rejectLoad!: (error: Error) => void;
+  const { watch, reports, write } = await host(t, {
+    load: () =>
+      new Promise((_, reject) => {
+        rejectLoad = reject;
+      }),
+  });
+  write("simwren.ts", revision("2"));
+  while (!rejectLoad) await delay(20, undefined, { signal: t.signal });
+  await watch.close();
+  rejectLoad(new Error("late import"));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(reports, []);
+});
+
+test("an edit during import discards the stale room before publication", { timeout: 30000 }, async t => {
+  let first = true;
+  const { load, loaded, write, reports, until } = await host(t, {
+    async load(key) {
+      const candidate = await load(key);
+      if (first) {
+        first = false;
+        write("simwren.ts", revision("3"));
+      }
+      return candidate;
+    },
+  });
+  write("simwren.ts", revision("2"));
+  await until(status => status.generation === 2);
+  assert.deepEqual(loaded, ["1", "2", "3"]);
+  assert.deepEqual(reports, [{ ok: true, generation: 2 }]);
 });

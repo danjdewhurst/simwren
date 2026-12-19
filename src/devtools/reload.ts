@@ -1,0 +1,340 @@
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import { assetListFile } from "../server/assets.ts";
+import type { Project } from "../project.ts";
+import type { Trace } from "../testing/trace.ts";
+import type { BuildStatus, createDevTools } from "./server.ts";
+import { compile, compilerError } from "./build.ts";
+import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
+
+/** Replace the project root in a message with ".", so pages and logs show relative paths. */
+export function localPaths(text: string, root = resolve(".")) {
+  const url = pathToFileURL(root).href;
+  return text
+    .replaceAll(/\?simwren-import=\d+/g, "")
+    .replaceAll(url, ".")
+    .replaceAll(root, ".");
+}
+
+/** The message and first project stack frame of an import error, for stderr only. */
+export function errorDetail(error: unknown, root = resolve(".")) {
+  if (!(error instanceof Error)) return localPaths(String(error), root);
+  const lines = [`${error.name}: ${error.message.split("\n").slice(0, 6).join("\n")}`];
+  const url = pathToFileURL(root).href;
+  const frame = error.stack
+    ?.split("\n")
+    .find(line => /^\s+at /.test(line) && (line.includes(url) || line.includes(root)));
+  if (frame) lines.push(frame.trim());
+  return localPaths(lines.join("\n"), root);
+}
+
+type Failure = Exclude<BuildStatus, { ok: true }>;
+
+export interface WatchOptions {
+  /** Import a fresh copy of the project. Each call passes a new key above 1. */
+  load(key: number): Promise<Project>;
+  /** Replay a trace with the current project and return the JSON of `simwren replay`. */
+  replay(project: Project, trace: Trace): Promise<Record<string, unknown>>;
+  /** Describe an error from project import or host creation. */
+  describe(error: unknown): Failure;
+  /** Report each reload and failure. `diagnostics` holds compiler or import details for stderr. */
+  report(event: { ok: true; generation: number } | (Failure & { diagnostics?: string })): void;
+  /** The files that the first build read. Later builds replace them. */
+  inputs?: readonly string[];
+  /** The files that the first build wrote. Changes to them never rebuild. */
+  emitted?: readonly string[];
+  /** Add the overlay to the page. Default true. */
+  overlay?: boolean;
+  /** Rebuild after saved edits. Default true. */
+  watch?: boolean;
+  /** Give up on an import that does not settle. Default 10 seconds. */
+  loadTimeoutMs?: number;
+  /** @internal Test hook. Runs after a successful compile, before the import. */
+  compiled?(): void | Promise<void>;
+}
+
+class LoadTimeout extends Error {}
+
+/** A stat signature of each file, so a build can tell whether its sources changed under it. */
+function signatures(files: Iterable<string>) {
+  const result = new Map<string, string>();
+  for (const file of files) {
+    try {
+      const stats = statSync(file, { throwIfNoEntry: false });
+      result.set(file, stats ? `${stats.ino}:${stats.size}:${stats.mtimeMs}` : "none");
+    } catch {
+      result.set(file, "unreadable");
+    }
+  }
+  return result;
+}
+
+/**
+ * The files that `assets.json` names, as absolute paths. A missing or invalid file still counts, so
+ * its return or fix rebuilds. The room checks the list itself.
+ */
+function declaredAssets() {
+  try {
+    const list: unknown = JSON.parse(readFileSync(assetListFile, "utf8"));
+    const assets = (list as { assets?: unknown } | null)?.assets;
+    if (!Array.isArray(assets)) return [];
+    return assets.flatMap((asset: { file?: unknown } | null) =>
+      typeof asset?.file === "string" ? [resolve(asset.file)] : [],
+    );
+  } catch {
+    return [];
+  }
+}
+
+/** Give up after this many builds in a row whose inputs changed before they could run. */
+export const maxStaleBuilds = 5;
+
+function keepsRunning(status: Failure): Failure {
+  return { ...status, nextStep: `${status.nextStep} The last successful build keeps running.` };
+}
+
+/** Clear advice for the watcher errors that a developer can fix. */
+function watchFailure(error: unknown): Failure {
+  const code = errorCode(error);
+  const nextStep =
+    code === "ENOSPC"
+      ? "Raise fs.inotify.max_user_watches or stop other file watchers, then restart dev."
+      : code === "EMFILE"
+        ? "Raise the open file limit or stop other file watchers, then restart dev."
+        : "Check the project directory permissions, then restart dev.";
+  return {
+    ok: false,
+    code: "watch",
+    reason: "Cannot watch the project for changes. Saved edits do not rebuild.",
+    nextStep,
+  };
+}
+
+/** Own the watcher, debounce timer and current build. Only publish a checked, fresh project. */
+export function startReload(
+  options: WatchOptions,
+  devtools: ReturnType<typeof createDevTools>,
+  current: () => Project,
+  replace: (next: Project, generation: number) => void,
+) {
+  const controller = new AbortController();
+  let compiler: ReturnType<typeof compile> | undefined;
+  let cancelLoad: (() => void) | undefined;
+  const loadTimeoutMs = options.loadTimeoutMs ?? 10000;
+  let generation = 1;
+  let attempt = 1;
+  let imports = 1;
+  let closed = false;
+  let sources = options.inputs ?? [];
+  let emitted = new Set(options.emitted ?? []);
+  let inputs = new Set<string>();
+  /** Join the compiler inputs and the declared assets, which tsc does not read. */
+  const refreshInputs = () => {
+    inputs = new Set([...sources, ...declaredAssets()]);
+  };
+  refreshInputs();
+  /** The last attempt failed. A file that it could not find may appear under any name. */
+  let failing = false;
+  function fail(status: Failure, diagnostics?: string) {
+    if (closed) return;
+    const local = {
+      ...status,
+      reason: localPaths(status.reason),
+      nextStep: localPaths(status.nextStep),
+      ...(status.message ? { message: localPaths(status.message) } : {}),
+    };
+    failing = true;
+    discarded = 0;
+    devtools.failed(local);
+    options.report(diagnostics ? { ...local, diagnostics } : local);
+  }
+
+  let timer: NodeJS.Timeout | undefined;
+  let building = false;
+  let dirty = false;
+  /** Build inputs changed since start. The watcher counts each change as it arrives. */
+  let changes = 0;
+  /** Builds in a row that a change made stale. */
+  let discarded = 0;
+  const pending = new Set<string>();
+
+  async function rebuild() {
+    const seen = changes;
+    const files = [...pending].sort();
+    pending.clear();
+    devtools.building(++attempt, files);
+    const watched = new Set([...inputs, ...projectFiles.map(file => resolve(file))]);
+    const before = signatures(watched);
+    // A save during the build or import makes this attempt stale. Build again instead of running
+    // sources that the compiler did not check. A tool that writes sources during every build would
+    // keep this going forever, so give up after a few attempts and say so.
+    const stale = () => {
+      if (
+        changes === seen &&
+        [...signatures(before.keys())].every(([file, sign]) => before.get(file) === sign)
+      )
+        return false;
+      if (++discarded < maxStaleBuilds) {
+        dirty = true;
+        return true;
+      }
+      dirty = false;
+      clearTimeout(timer);
+      pending.clear();
+      fail({
+        ok: false,
+        code: "build",
+        reason: `Build inputs changed during each of ${maxStaleBuilds} builds in a row, so none of them ran.`,
+        nextStep:
+          "Stop tools that write project sources during the build, such as declaration output inside the project, then save again. The last successful build keeps running.",
+      });
+      return true;
+    };
+    compiler = compile(controller.signal);
+    const build = await compiler;
+    compiler = undefined;
+    if (closed) return;
+    if (build.inputs.length) sources = build.inputs;
+    if (build.ok) emitted = new Set(build.emitted);
+    refreshInputs();
+    if (stale()) return;
+    if (!build.ok) {
+      const { diagnostics, inputs: _inputs, ...failure } = build;
+      const located = compilerError(diagnostics);
+      const where = located.file ? `${located.file}:${located.line}:${located.column}` : undefined;
+      // Keep compiler messages. Drop the file lists that the build reads.
+      const messages = diagnostics
+        .split(/\r?\n/)
+        .filter(line => line.trim() && !line.startsWith("TSFILE: ") && !isAbsolute(line))
+        .join("\n");
+      return fail(
+        {
+          ...failure,
+          ...(where ? { reason: `TypeScript compilation failed in ${where}.` } : {}),
+          nextStep: where
+            ? "Fix the error and save. The last successful build keeps running."
+            : `${failure.nextStep} The last successful build keeps running.`,
+          ...located,
+        },
+        messages,
+      );
+    }
+    let next: Project;
+    try {
+      await options.compiled?.();
+      if (closed || stale()) return;
+      // Node caches failed imports too, so every attempt needs a new key.
+      let timeout: NodeJS.Timeout | undefined;
+      try {
+        next = await Promise.race([
+          new Promise<never>((_, reject) => {
+            cancelLoad = () => reject(new Error("Host closed."));
+            timeout = setTimeout(() => reject(new LoadTimeout()), loadTimeoutMs);
+          }),
+          options.load(++imports),
+        ]);
+      } finally {
+        cancelLoad = undefined;
+        clearTimeout(timeout);
+      }
+      if (closed || stale()) return;
+      if (next === current()) {
+        return fail({
+          ok: false,
+          code: "game",
+          reason: "The reload returned the same project as before.",
+          nextStep:
+            "Keep project sources in the game directory, or restart dev after edits outside it. The last successful build keeps running.",
+        });
+      }
+      replace(next, generation + 1);
+    } catch (error) {
+      if (closed) return;
+      if (error instanceof LoadTimeout) {
+        return fail({
+          ok: false,
+          code: "game",
+          reason: `The project did not finish loading within ${loadTimeoutMs / 1000} s.`,
+          nextStep:
+            "Check top-level await in simwren.ts and its imports. The last successful build keeps running.",
+        });
+      }
+      return fail(keepsRunning(options.describe(error)), errorDetail(error));
+    }
+    generation++;
+    failing = false;
+    discarded = 0;
+    devtools.reloaded(generation);
+    options.report({ ok: true, generation });
+  }
+
+  async function drain() {
+    if (building) {
+      dirty = true;
+      return;
+    }
+    building = true;
+    try {
+      do {
+        dirty = false;
+        await rebuild();
+      } while (dirty && !closed);
+    } finally {
+      building = false;
+    }
+  }
+
+  let watchBroken = false;
+  const watcher =
+    options.watch !== false
+      ? watchProject({
+          changed(path, event) {
+            // After a failure, a new file of any type can be the module that the build could not find.
+            const created = failing && event === "rename" && existsSync(path);
+            if (!isBuildInput(path, inputs, { emitted, any: created })) return;
+            const name = relative(".", resolve(path)).split(sep).join("/");
+            if (name === assetListFile) refreshInputs();
+            changes++;
+            pending.add(name);
+            clearTimeout(timer);
+            timer = setTimeout(() => {
+              drain().catch(error => fail(keepsRunning(options.describe(error)), errorDetail(error)));
+            }, 100);
+          },
+          failed(error) {
+            // Report the first failure. Later ones usually repeat it for each directory.
+            if (closed || watchBroken) return;
+            watchBroken = true;
+            const status = watchFailure(error);
+            devtools.watchFailed(status);
+            options.report({ ...status, diagnostics: errorDetail(error) });
+          },
+          warn(error) {
+            // One event failed. The watchers still work, so only stderr hears about it.
+            if (closed) return;
+            options.report({
+              ok: false,
+              code: "watch",
+              reason: "Cannot check one changed path. That change may not rebuild.",
+              nextStep: "Check the project directory permissions, then save again.",
+              diagnostics: errorDetail(error),
+            });
+          },
+          recovered() {
+            if (closed || !watchBroken) return;
+            watchBroken = false;
+            devtools.watchFailed({ ok: true });
+          },
+        })
+      : undefined;
+
+  return function stop() {
+    closed = true;
+    watcher?.close();
+    clearTimeout(timer);
+    controller.abort();
+    cancelLoad?.();
+    return compiler;
+  };
+}
