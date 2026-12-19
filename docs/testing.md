@@ -16,7 +16,7 @@ Use this command between edits. It skips the format check, other tests and the s
 
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.
 
-Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has nine parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 2 also runs the benchmark tests, lint, format check, standalone playtest and data checks.
+Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has nine parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 2 also runs the benchmark tests. Shard 8 runs lint, format check, standalone playtest and data checks.
 
 After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with a number from 1 to 9. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that every file runs exactly once per version. Each Node job uses a temporary Node compile cache for child processes.
 
@@ -26,7 +26,7 @@ A new PR run cancels earlier first attempts for the same PR. Retries use the run
 
 ### CI runners
 
-For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other Node shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04-arm`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
+For shard 1 on each Node version, pushes to `main` and pull requests from branches in this repository use the repository-only `simwren-trusted` label. All other Node shards, fork PRs, Dependabot PRs and manual runs use GitHub-hosted `ubuntu-24.04`. The browser job always uses a fresh GitHub-hosted Ubuntu 24.04 runner. A manual run can check a branch while the shared host is offline.
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors` before registration. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
