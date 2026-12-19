@@ -87,3 +87,14 @@ test("the journal sends early, stops at 64 and validates each event before dispa
     assert.throws(() => decode(packet));
   assert.deepEqual(seen, []);
 });
+
+test("resync after a lost early snapshot bypasses sparse cadence", () => {
+  const stream = partialStream();
+  for (let i = 1; i <= 32; i++) stream.encode(frame(i, [], [i]), 0, true, false);
+  stream.resync();
+  const recovered = parse(stream.encode(frame(33, [], [33]), 0, true, false));
+  assert.equal(recovered.base, null);
+  assert.equal(recovered.retained.length, 33);
+  stream.acknowledge(33);
+  assert.equal(stream.encode(frame(34, [], [34]), 0, true, false), undefined);
+});

@@ -1095,7 +1095,11 @@ export function partialStream() {
       // Keep the last batch for resume. A client must acknowledge it before further play.
       if (periodic && retained.length >= 64) return false;
       // A very sparse snapshot cadence must still give healthy peers time to acknowledge.
-      if (!deliver && !(allowEarly && retained.length >= 32 && sent < (retained[31]?.tick ?? 0))) return;
+      if (
+        !deliver &&
+        !(allowEarly && retained.length >= 32 && (base === null || sent < (retained[31]?.tick ?? 0)))
+      )
+        return;
       if (!periodic) reset();
       if (buffered > 65536) {
         base = null;
