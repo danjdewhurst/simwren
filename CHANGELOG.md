@@ -10,6 +10,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - **Breaking wire change for opt-in rooms.** Upgrade both peers before you enable `rosterV1` snapshots. Private hosts can opt into [late co-op joins and seat replacement](docs/rooms.md#open-co-op-roster) ([#288](https://github.com/danjdewhurst/simwren/issues/288)).
 
+- Route groups to the nearest reachable goal with `distanceFields` from `simwren/level`. ([#283](https://github.com/danjdewhurst/simwren/issues/283)).
+
 - [Persistent room hosts](docs/rooms.md#save-players-and-matches-together) can commit player progress, seat ownership and match state in a single SQLite or PostgreSQL transaction.
 
 - Combat games can [rewind hitscan targets](docs/sdk-rules.md#optional-hitscan-rewind) by up to 250 ms ([#285](https://github.com/danjdewhurst/simwren/issues/285)).

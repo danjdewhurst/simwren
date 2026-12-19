@@ -7,7 +7,7 @@
 | Entry point | Use |
 | --- | --- |
 | `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
-| `simwren/level` | Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
+| `simwren/level` | Route groups to the nearest reachable goal with `distanceFields` from `simwren/level`. Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
 | `simwren/balance` | Compare [seeded two-player batches](balance.md) in Node workers and replay sample matches. |
@@ -102,3 +102,9 @@ Use `./node_modules/.bin/simwren deploy --port 0 --json` in a trusted generated 
 Use [`simwren verify CONTAINER --json`](deploy.md#verify-a-game-on-two-devices) for a guided two-player test on that deployment. Supply the full container ID. Use a private HTTPS origin for separate devices or rehearse on the same host. The command returns one report after both players join, move, score and reconnect.
 
 Use `simwren host CONTAINER --json` with the full container ID to see room counts. Add `--action drain` to pause new rooms or `--action open` to accept new ones again. Invitations and seat recovery still work. Check [the update procedure](deploy.md#update-or-roll-back) before a traffic change.
+
+## Tile routes
+
+Call `distanceFields(width, height)` from `simwren/level` once per grid. For example, `const fields = distanceFields(3, 1)` and `const read = fields([2], i => i === 0)` give `read(1)` a distance of 1 and next cell 2. Each request scans all cells and reuses the last lookup for identical effective goals and obstacles. Older lookups retain their results.
+
+Use positive integer dimensions with at most 2,147,483,647 cells and zero-based row-major goal indices. Invalid dimensions or goals throw `RangeError`. Search starts at unblocked goals in row-major order and expands north, west, east, south. Distance counts cardinal steps. Blocked, unreachable and out-of-range cells return -1 for both fields. Goals return distance 0 and next -1.

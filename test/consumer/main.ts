@@ -13,7 +13,7 @@ import {
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { createAudio, type AudioChannel, type AudioProblem, type GameAudio } from "simwren/audio";
 import { connect } from "simwren/client";
-import { enterLevel, parseLevels, tileAt } from "simwren/level";
+import { distanceFields, enterLevel, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
 import {
   assetFiles,
@@ -369,3 +369,6 @@ plugin.unload();
 const _wider: Plugin<number | string, number> = double;
 // @ts-expect-error An active handle must retain the same input constraint.
 const _widerHandle: { run: (value: number | string) => number } = plugin;
+
+const route = distanceFields(3, 1)([2], () => false);
+assert.deepEqual(route(0), { distance: 2, next: 1 });
