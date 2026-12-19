@@ -114,7 +114,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
-  const profiles = options.saves && createProfiles(options.saves);
+  const saves = options.saves;
+  const profiles = saves && createProfiles(saves);
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
     roomId: string;

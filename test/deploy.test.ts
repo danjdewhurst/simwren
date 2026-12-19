@@ -436,3 +436,10 @@ esac
     assert.equal(await readFile(join(dir, "removed"), "utf8"), "rm --force " + id + "\n");
   }
 });
+
+test("the examples Docker image includes every static server import", async () => {
+  const rules = (await readFile("docker/Dockerfile.dockerignore", "utf8")).split("\n");
+  for (const file of staticImports("dist/deploy/serve.js")) {
+    assert(rules.includes("!" + file), `Add !${file} to docker/Dockerfile.dockerignore`);
+  }
+});

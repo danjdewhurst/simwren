@@ -296,3 +296,30 @@ test("a seat that resumes during a profile read keeps its match", bounded, async
   await score(resumed, 1);
   await b.until(frame => frame.state.points[0] === 1);
 });
+
+test("a host opens and closes one save store from a lazy option", async () => {
+  let opened = 0;
+  let closed = 0;
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      get saves() {
+        opened++;
+        return tallySaves({
+          async read() {
+            return undefined;
+          },
+          async write() {},
+          async close() {
+            closed++;
+          },
+        });
+      },
+    },
+  );
+  await host.rooms.stop();
+  host.sockets.close();
+  assert.equal(opened, 1);
+  assert.equal(closed, 1);
+});
