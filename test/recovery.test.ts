@@ -3,6 +3,11 @@ import { fork } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { openRecovery, fingerprint } from "../src/server/recovery.ts";
+import { encodeSave, maxSaveBytes } from "../src/server/saves.ts";
+import { randomUUID } from "node:crypto";
+import type { RoomOptions } from "../src/server/rooms.ts";
 import { WebSocket } from "ws";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
@@ -10,8 +15,8 @@ import { peer } from "./room-peer.ts";
 import { game, recovery } from "./recovery-host.ts";
 import { bounded, directory } from "./save-fixtures.ts";
 
-async function serve(t: TestContext, path: string) {
-  const host = createRoomHost(game, {}, { recovery: recovery(path), verifyScore: () => false });
+async function serve(t: TestContext, path: string, options: RoomOptions<number, number> = {}) {
+  const host = createRoomHost(game, {}, { recovery: recovery(path), verifyScore: () => false, ...options });
   const listener = await listenHost(host, 0, "127.0.0.1");
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= listener.close());
@@ -32,16 +37,10 @@ async function pair(url: string) {
 
 test("a killed host restores the published state and rotates both seat keys", bounded, async t => {
   const path = directory();
-  const child = fork(new URL("./recovery-host.ts", import.meta.url), [path]);
-  t.after(() => {
-    child.kill("SIGKILL");
-  });
-  const [port] = await once(child, "message", { signal: t.signal });
-  const { a, b } = await pair("ws://127.0.0.1:" + port + "/play");
+  const { url, kill } = await separateHost(t, path);
+  const { a, b } = await pair(url);
   const before = b.frame;
-  const exit = once(child, "exit");
-  child.kill("SIGKILL");
-  await exit;
+  await kill();
   const bytes = readFileSync(path);
   for (const p of [a, b]) assert(!bytes.includes(p.seat.token));
   const host = await serve(t, path);
@@ -108,25 +107,156 @@ test("incomplete invitations and verification sessions stay ephemeral", bounded,
   assert.deepEqual((await serve(t, path)).rooms.list(), []);
 });
 
-test("an interrupted rotation keeps both keys until a client confirms", bounded, async t => {
+async function separateHost(t: TestContext, path: string) {
+  const child = fork(new URL("./recovery-host.ts", import.meta.url), [path]);
+  t.after(() => {
+    child.kill("SIGKILL");
+  });
+  const [port] = await once(child, "message", { signal: t.signal });
+  return {
+    url: "ws://127.0.0.1:" + port + "/play",
+    async kill() {
+      const exit = once(child, "exit");
+      child.kill("SIGKILL");
+      await exit;
+    },
+  };
+}
+
+for (const original of [true, false])
+  test(
+    "a crash before confirmation preserves the " + (original ? "original" : "offered") + " key",
+    bounded,
+    async t => {
+      const path = directory();
+      const host = await separateHost(t, path);
+      const { a, b } = await pair(host.url);
+      a.socket.terminate();
+      await b.until(f => f.phase === "paused");
+      const pending = new WebSocket(host.url);
+      await once(pending, "open");
+      pending.send(JSON.stringify({ type: "resume", token: a.seat.token }));
+      const [response] = await once(pending, "message");
+      const offered = JSON.parse(response.toString()).token;
+      assert.equal(typeof offered, "string");
+      await host.kill();
+      const next = await serve(t, path);
+      const back = peer(next.url, { type: "resume", token: original ? a.seat.token : offered });
+      await back.until(f => f.phase === "paused");
+      assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 4003);
+      assert.equal(await peer(next.url, { type: "resume", token: offered }).closed, 4003);
+      assert(next.rooms.close(back.frame.roomId));
+      await next.stop();
+      assert.deepEqual((await serve(t, path)).rooms.list(), []);
+    },
+  );
+
+test("a capture that closes a room cannot resurrect it after the step", bounded, async t => {
   const path = directory();
-  const host = await serve(t, path);
-  const { a, b } = await pair(host.url);
-  a.socket.terminate();
-  await b.until(f => f.phase === "paused");
-  const pending = new WebSocket(host.url);
-  await once(pending, "open");
-  pending.send(JSON.stringify({ type: "resume", token: a.seat.token }));
-  const [response] = await once(pending, "message");
-  const offered = JSON.parse(response.toString()).token;
-  assert.equal(typeof offered, "string");
+  const host = await serve(t, path, {
+    capture: (_, id) => ({
+      record(_inputs, state) {
+        if (state === 2) host.rooms.close(id);
+      },
+      finish() {},
+    }),
+  });
+  const { a } = await pair(host.url);
+  a.send(1);
+  assert.equal(await a.closed, 4004);
+  await host.stop();
+  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+test("the last join commits before a shutdown callback", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path, {
+    onEvent(event) {
+      if (event.type === "joined" && event.phase === "playing") void host.rooms.stop();
+    },
+  });
+  const a = peer(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer(host.url, { type: "join", invite: a.seat.invite });
+  assert.equal(await b.closed, 1001);
   await host.stop();
   const next = await serve(t, path);
-  const back = peer(next.url, { type: "resume", token: offered });
-  await back.until(f => f.phase === "paused");
-  assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 4003);
-  assert.equal(await peer(next.url, { type: "resume", token: offered }).closed, 4003);
-  assert(next.rooms.close(back.frame.roomId));
+  assert.equal(next.rooms.list()[0]?.roomId, a.frame.roomId);
+});
+
+test("a failed checkpoint keeps the previous tick and pauses new rooms", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path);
+  const { a } = await pair(host.url);
+  await host.stop();
+  const db = new DatabaseSync(path);
+  db.exec("CREATE TRIGGER refuse BEFORE INSERT ON simwren_rooms BEGIN SELECT RAISE(ABORT,'failed'); END");
+  db.close();
+  const next = await serve(t, path);
+  t.mock.method(console, "error", () => {});
+  assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 1012);
+  assert(next.rooms.draining);
   await next.stop();
-  assert.deepEqual((await serve(t, path)).rooms.list(), []);
+  const repair = new DatabaseSync(path);
+  repair.exec("DROP TRIGGER refuse");
+  repair.close();
+  const back = await serve(t, path);
+  assert.equal(back.rooms.list()[0]?.roomId, a.frame.roomId);
+});
+
+test("a checkpoint reserves space for every provisional credential before publication", () => {
+  const path = directory();
+  const gameId = "counter-v1";
+  const roomId = randomUUID();
+  const store = openRecovery(
+    { path, gameId, acceptsState: (value): value is string => typeof value === "string" },
+    2,
+    1,
+  );
+  try {
+    const record = {
+      roomId,
+      state: "",
+      tick: 1,
+      epoch: 1,
+      seats: [0, 1].map(slot => ({ token: fingerprint(String(slot)), expires: Date.now() + 60000 })),
+    };
+    const overhead = Buffer.byteLength(encodeSave(gameId, fingerprint(roomId), record, 2));
+    record.state = "x".repeat(maxSaveBytes - overhead - 40);
+    assert.throws(() => store.write(record), /seat rotation/);
+    record.state = record.state.slice(200);
+    store.write(record);
+    store.write({
+      ...record,
+      epoch: 10,
+      seats: record.seats.map(seat => ({ ...seat, replacement: fingerprint(seat.token) })),
+    });
+  } finally {
+    store.close();
+  }
+});
+
+test("recovered captures use a unique segment and the committed tick", bounded, async t => {
+  const path = directory();
+  const first = await serve(t, path);
+  const { a } = await pair(first.url);
+  await first.stop();
+  const ids = new Set<string>();
+  for (let i = 0; i < 2; i++) {
+    let tick: number | undefined;
+    const host = await serve(t, path, {
+      capture(initial, id, start) {
+        assert.equal(initial, 1);
+        assert.equal(id, a.frame.roomId);
+        assert(start.restored && start.recovery);
+        tick = start.recovery.tick;
+        ids.add(start.recovery.segmentId);
+        return { record() {}, finish() {} };
+      },
+    });
+    assert.equal(tick, host.rooms.list()[0]?.tick);
+    await host.stop();
+  }
+  assert.equal(ids.size, 2);
 });

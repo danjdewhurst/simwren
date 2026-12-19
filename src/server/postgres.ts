@@ -1,4 +1,4 @@
-import { isSaveGameId, maxSaveBytes, SaveError, type SaveStore } from "./saves.ts";
+import { UnconfirmedWrite, isSaveGameId, maxSaveBytes, SaveError, type SaveStore } from "./saves.ts";
 
 interface PostgresClient {
   query(sql: string, values?: string[]): Promise<{ rows: unknown[]; rowCount: number | null }>;
@@ -20,9 +20,13 @@ function checkText(text: unknown): asserts text is string {
  * autocommit mode. The caller owns it and must drain it after the host stops.
  * Use one writer per profile. Concurrent hosts can overwrite each other's progress.
  */
-export async function createPostgresSaveStore(client: PostgresClient): Promise<SaveStore> {
+export async function createPostgresSaveStore(
+  client: PostgresClient,
+  options: { createTable?: boolean } = {},
+): Promise<SaveStore> {
   // Text preserves the exact JSON used for the version 2 checksum.
-  await client.query(`CREATE TABLE IF NOT EXISTS simwren_saves (
+  if (options.createTable !== false)
+    await client.query(`CREATE TABLE IF NOT EXISTS simwren_saves (
     game_id text COLLATE "C" NOT NULL,
     profile_id text COLLATE "C" NOT NULL,
     save_text text NOT NULL CHECK (octet_length(save_text) <= ${maxSaveBytes}),
@@ -46,13 +50,19 @@ export async function createPostgresSaveStore(client: PostgresClient): Promise<S
     async write(gameId, key, text) {
       checkKey(gameId, key);
       checkText(text);
-      const { rowCount } = await client.query(
-        `INSERT INTO simwren_saves (game_id, profile_id, save_text) VALUES ($1, $2, $3)
+      try {
+        const { rowCount } = await client.query(
+          `INSERT INTO simwren_saves (game_id, profile_id, save_text) VALUES ($1, $2, $3)
          ON CONFLICT (game_id, profile_id) DO UPDATE SET save_text = EXCLUDED.save_text`,
-        [gameId, key, text],
-      );
-      if (rowCount !== 1)
-        throw new Error("PostgreSQL did not save one profile. Check the table and triggers.");
+          [gameId, key, text],
+        );
+        if (rowCount !== 1)
+          throw new Error("PostgreSQL did not save one profile. Check the table and triggers.");
+      } catch (cause) {
+        throw new UnconfirmedWrite("PostgreSQL did not confirm the save. Check the connection and table.", {
+          cause,
+        });
+      }
     },
   };
 }

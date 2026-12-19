@@ -1,4 +1,5 @@
 import {
+  UnconfirmedWrite,
   createProfileKey,
   encodeSave,
   isSaveGameId,
@@ -135,10 +136,14 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       return;
     }
     quietUntil = now + 60_000;
+    const status =
+      error instanceof UnconfirmedWrite
+        ? "The database may have committed the write."
+        : "The previous save remains.";
     const more = suppressed ? ` ${suppressed} more write failures were not logged.` : "";
     suppressed = 0;
     console.error(
-      `Could not save player progress for profile ${short(writer.id)}: ${describe(error)}. The previous save remains. Check storage permissions and free space.${more}`,
+      `Could not save player progress for profile ${short(writer.id)}: ${describe(error)}. ${status} Check storage permissions and free space.${more}`,
     );
   }
   async function drain(writer: Writer<Progress>, store: (typeof saves)["store"], gameId: string) {
@@ -149,6 +154,11 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       try {
         await store.write(gameId, writer.id, text);
       } catch (error) {
+        if (error instanceof UnconfirmedWrite) {
+          // A lost reply can hide a commit. Even a return to the previous value must write again.
+          writer.persisted = undefined;
+          writer.generation++;
+        }
         if (!(error instanceof SaveError)) throw error;
         // The store refuses this save for good. Stop saving the profile in this seat.
         if (writer.owner) writer.owner.profile.writable = false;

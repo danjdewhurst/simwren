@@ -13,7 +13,9 @@ The host keeps each active trace in memory. Use short local sessions. The exampl
 
 ## Private rooms
 
-Run `npm run build`, then `SIMWREN_CAPTURE=1 npm run --silent simwren -- rooms --game seed-dash`. Each [private room](rooms.md) starts a separate capture at creation. On a host with [saves](rooms.md#save-player-progress), for example with `SIMWREN_SAVES=1`, the capture starts at the first step instead, after the host restores saved progress. A trace from such a room has `restored: true` and starts from the restored state at tick 0. `replay` then starts from that recorded state and says so in its output. A pause adds no steps. A resume preserves the trace. End the match through the room menu to save it. Expiry and orderly CLI shutdown also finish captures. Only a new room starts a fresh trace. Each active trace uses memory, so keep the number of simultaneous captures small. The same time and file limits apply.
+Run `npm run build`, then `SIMWREN_CAPTURE=1 npm run --silent simwren -- rooms --game seed-dash`. Each [private room](rooms.md) starts a separate capture at creation. On a host with [saves](rooms.md#save-player-progress), for example with `SIMWREN_SAVES=1`, the capture starts at the first step instead, after the host restores saved progress. A trace from such a room has `restored: true` and starts from the restored state at tick 0. `replay` then starts from that recorded state and says so in its output. A pause adds no steps. A resume preserves the trace. End the match through the room menu to save it. Expiry and orderly CLI shutdown also finish captures. A new room starts a fresh trace. Each active trace uses memory, so keep the number of simultaneous captures small. The same time and file limits apply.
+
+With [SDK recovery](rooms.md#recover-private-matches), each restart starts a separate trace. The capture callback receives `start.recovery.tick` and a unique `start.recovery.segmentId`. Seed Dash writes `seed-dash-<roomId>-from-<tick>-<segmentId>.json` for the recovered segment. Subtract its start tick from the match tick to find the local replay tick. A crash loses any unfinished trace.
 
 ### Find a reported turn
 
