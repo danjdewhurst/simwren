@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { createRoomHost } from "../src/server/host.ts";
-import { storage } from "../src/server/rooms.ts";
+import { storage } from "../src/server/profiles.ts";
 import {
   createLocalSaveStore,
   createProfileKey,
