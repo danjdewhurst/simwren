@@ -20,6 +20,14 @@ test("the fast check selects exact files and propagates failures", t => {
     });
   }
 
+  const defaults = ["game", "replay", "hosts"];
+  for (const name of defaults) {
+    writeFileSync(join(cwd, "test", name + ".test.ts"), `console.log("ran ${name}");`);
+  }
+  const smoke = run();
+  assert.equal(smoke.status, 0, smoke.stdout + smoke.stderr);
+  for (const name of defaults) assert(smoke.stdout.includes("ran " + name));
+
   const pass = run("./test/pass.test.ts");
   assert.equal(pass.status, 0, pass.stdout + pass.stderr);
   assert.match(pass.stdout, /selected fixture/);
@@ -29,5 +37,5 @@ test("the fast check selects exact files and propagates failures", t => {
   const missing = run("test/pass.test.ts", "test/missing.test.ts");
   assert.equal(missing.status, 2);
   assert.match(missing.stderr, /missing\.test\.ts/);
-  assert.equal(run("--watch").status, 2);
+  assert.equal(run("--test-only").status, 2);
 });

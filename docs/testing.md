@@ -8,7 +8,7 @@ Use the smallest test that can reproduce the problem. Add a boundary test when d
 
 After `npm ci`, run `npm run check:fast` at the checkout root. It runs Biome lint, the strict TypeScript build and the game, replay and host tests. The build emits files in `dist/` so host tests can serve browser assets even on a fresh checkout. Each stage stops on failure.
 
-To replace the default selection, pass one or more test files after `--`. For example, run `npm run check:fast -- test/hosts.test.ts test/server.test.ts`. Use explicit paths to top-level `test/*.test.ts` files. The [runner](../test/fast.ts) rejects missing files and Node options.
+To replace the default selection, pass one or more test files after `--`. For example, run `npm run check:fast -- test/hosts.test.ts test/server.test.ts`. Use explicit paths to top-level `test/*.test.ts` files with ASCII letters, digits, dots, hyphens or underscores in the filename. Each file runs separately in order until the first failure. The [runner](../test/fast.ts) rejects missing files and Node options.
 
 Use this command between edits. It skips the format check, other tests and the standalone playtest. Keep `npm run check` for CI and every handoff.
 
