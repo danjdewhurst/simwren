@@ -689,6 +689,24 @@ test(
   },
 );
 
+test("batch overflow consumes sequence numbers and disconnect discards the batch", bounded, async t => {
+  const host = createRoomHost(
+    { ...counter, tickMs: 250, batch: { limit: 2, select: inputs => inputs[0] ?? null } },
+    {},
+  );
+  const { a, b } = await pair(await serve(t, host));
+  a.send(0);
+  a.send(0);
+  a.send(1);
+  const result = await a.until(f => f.ack === 3);
+  assert.equal(result.state[0], 0);
+  a.send(1);
+  b.socket.terminate();
+  const paused = await a.until(f => f.phase === "paused");
+  peer(a.socket.url, { type: "resume", token: b.seat.token });
+  assert.equal((await a.until(f => f.tick > paused.tick)).state[0], 0);
+});
+
 test("open roster reserves seats while peers play and replays private replacements", bounded, async t => {
   let now = 0;
   t.mock.method(performance, "now", () => now);

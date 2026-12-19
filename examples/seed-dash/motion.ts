@@ -62,3 +62,12 @@ export function scene({ slot, connected, state }: Snapshot<Field>, shown: Field)
           : "Solo practice · Open a second tab to start a match.",
   };
 }
+
+/** Trial: remember a tap even if the pointer moves before the next step. */
+export type PointerCommand = Point & { button: "press" | "release" | "move" };
+export const taps = {
+  limit: 8,
+  select(commands: readonly PointerCommand[]) {
+    return commands.find(c => c.button === "press") ?? commands.at(-1) ?? null;
+  },
+};

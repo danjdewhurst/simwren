@@ -28,6 +28,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - The host example demonstrates [controlled local match transfer](docs/host.md#controlled-local-handoff) ([#292](https://github.com/danjdewhurst/simwren/issues/292)).
 
+- Games can select one replay command from [ordered input batches](docs/rooms.md#ordered-input-batches) ([#287](https://github.com/danjdewhurst/simwren/issues/287)).
+
 ### Changed
 
 - The [example index](docs/examples.md) now lists player counts and separates solo games, multiplayer games, tutorials, demos and benchmarks ([#238](https://github.com/danjdewhurst/simwren/issues/238)).
