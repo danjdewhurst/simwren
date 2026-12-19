@@ -1,16 +1,29 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { build } from "esbuild";
 
 // Hosts cache assets at startup. Never expose TypeScript's intermediate UI entry,
 // even when the Docker build and npm pack compile the checkout at the same time.
+let compiler;
+let cancelled = false;
+function stop() {
+  cancelled = true;
+  compiler?.kill();
+}
+process.on("SIGINT", stop);
+process.on("SIGTERM", stop);
+
 mkdirSync("dist", { recursive: true });
 const stage = mkdtempSync("dist/.build-");
 try {
-  execFileSync(process.execPath, ["node_modules/typescript/bin/tsc", "--outDir", stage], {
+  compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", "--outDir", stage], {
     stdio: "inherit",
   });
+  const [code] = await once(compiler, "close");
+  compiler = undefined;
+  if (cancelled || code !== 0) throw new Error("Checkout compilation stopped.");
   await build({
     entryPoints: ["src/client/ui.ts"],
     outfile: join(stage, "src/client/ui.js"),
@@ -18,6 +31,8 @@ try {
     format: "esm",
     target: "es2023",
   });
+
+  if (cancelled) throw new Error("Checkout build cancelled.");
 
   // Publish each complete file on the same filesystem. Other builds have their own stage.
   for (const file of readdirSync(stage, { recursive: true, withFileTypes: true })) {
