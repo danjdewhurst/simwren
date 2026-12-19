@@ -153,6 +153,14 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   assert.match(result.stdout, /unfinished/);
 });
 
+test("only hosted non-lint shards use the reduced install", () => {
+  const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
+  assert.match(
+    yaml,
+    /if \[\[ "\$\{\{ runner\.environment \}\}" == github-hosted && "\$\{\{ matrix\.shard \}\}" != 8 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci /,
+  );
+});
+
 test("fresh workers omit only Biome and preserve the checkout manifests", {
   skip: process.platform !== "linux",
 }, t => {
@@ -162,15 +170,15 @@ test("fresh workers omit only Biome and preserve the checkout manifests", {
   const lock = readFileSync("package-lock.json", "utf8");
   writeFileSync(join(cwd, "package.json"), manifest);
   writeFileSync(join(cwd, "package-lock.json"), lock);
-  writeFileSync(
-    join(cwd, "npm"),
-    '#!/bin/sh\nset -e\ntest "$1" = ci\nmkdir node_modules\ncp package*.json node_modules/\n',
-    { mode: 0o755 },
-  );
-  const result = spawnSync("bash", [join(import.meta.dirname, "ci-install.sh")], {
+  const stub = `npm() {
+    test "$1" = ci
+    mkdir node_modules
+    cp package*.json node_modules/
+  }
+  source "$1"`;
+  const result = spawnSync("bash", ["-c", stub, "bash", join(import.meta.dirname, "ci-install.sh")], {
     cwd,
     encoding: "utf8",
-    env: { ...process.env, PATH: cwd + ":" + process.env.PATH },
   });
   assert.equal(result.status, 0, result.stderr);
   const expected = JSON.parse(manifest);

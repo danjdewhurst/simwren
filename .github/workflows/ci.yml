@@ -63,7 +63,7 @@ jobs:
           if [[ "${{ runner.environment }}" == github-hosted && "${{ matrix.shard }}" != 8 ]]; then
             bash test/ci-install.sh
           else
-            npm ci --prefer-offline --no-audit --no-fund
+            npm ci --prefer-offline --no-fund ${{ matrix.shard != 8 && '--no-audit' || '' }}
           fi
           node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
           GOMAXPROCS=2 node test/ci-shard.ts ${{ matrix.shard }}
