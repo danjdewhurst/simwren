@@ -24,6 +24,24 @@ export function createMatch<State, Input, View>(
   checkpoint?: { state: State; tick: number },
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
+  const batch = game.batch;
+  if (
+    batch &&
+    (game.inputPolicy !== undefined || !Number.isInteger(batch.limit) || batch.limit < 1 || batch.limit > 64)
+  )
+    throw new RangeError("Use batch.limit from 1 to 64 without inputPolicy.");
+  const queues = batch
+    ? Array.from({ length: game.slots }, () => ({ attempts: 0, inputs: [] as Input[] }))
+    : undefined;
+  function clearPending(slot?: number) {
+    if (slot === undefined) pending.fill(null);
+    else pending[slot] = null;
+    queues?.forEach((q, i) => {
+      if (slot !== undefined && slot !== i) return;
+      q.attempts = 0;
+      q.inputs = [];
+    });
+  }
   let state = checkpoint ? checkpoint.state : game.initial();
   let tick = checkpoint?.tick ?? 0;
   let capture: RoomCapture<State, Input> | undefined;
@@ -51,31 +69,44 @@ export function createMatch<State, Input, View>(
       return { slot, connected, state: playerView(game, state, slot) };
     },
     queue(slot: number, input: unknown) {
+      const queue = queues?.[slot];
+      if (batch && queue) {
+        if (queue.attempts >= batch.limit) return;
+        queue.attempts++;
+      }
       if (input === null || (game.inputPolicy === "first" && pending[slot] !== null)) return;
       if (game.normalizeInput) {
         if (!game.accepts(input)) return;
         input = game.normalizeInput(input);
       }
-      if (acceptsCommand(game, state, slot, input)) pending[slot] = input;
+      if (!acceptsCommand(game, state, slot, input)) return;
+      if (queue) queue.inputs.push(input);
+      else pending[slot] = input;
     },
     clear(slot?: number, resetSeat?: (state: State, slot: number) => State) {
       if (slot !== undefined && resetSeat) state = resetSeat(state, slot);
-      if (slot === undefined) pending.fill(null);
-      else pending[slot] = null;
+      clearPending(slot);
     },
     /** Replace the state before the first step only. Pending commands are cleared. */
     restore(update: (state: State) => State) {
       if (tick !== 0 || started) throw new Error("Restore progress before the first step and capture.");
       state = update(state);
       restored = true;
-      pending.fill(null);
+      clearPending();
     },
     /** Prepare without changing the visible tick until persistent storage commits. */
     prepare() {
       begin();
-      const inputs = pending.slice();
+      const inputs =
+        queues && batch
+          ? queues.map(({ inputs }, slot) => {
+              if (!inputs.length) return null;
+              const selected = batch.select(inputs);
+              return acceptsCommand(game, state, slot, selected) ? selected : null;
+            })
+          : pending.slice();
       const next = game.step(state, inputs);
-      pending.fill(null);
+      clearPending();
       return {
         state: next,
         tick: tick + 1,

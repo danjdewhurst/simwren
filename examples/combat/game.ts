@@ -11,3 +11,11 @@ export const game = createCombat({
   ],
 });
 export const fire = (tick: number, x: number) => ({ tick, aim: { x, y: 0, z: 0 } });
+
+/** Trial: fire once along the first trigger press, ignoring later aim changes. */
+export const trigger = {
+  limit: 8,
+  select(commands: readonly (ReturnType<typeof fire> & { pressed: boolean })[]) {
+    return commands.find(c => c.pressed) ?? null;
+  },
+};
