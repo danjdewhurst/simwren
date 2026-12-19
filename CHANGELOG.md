@@ -12,6 +12,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - Combat games can [rewind hitscan targets](docs/sdk-rules.md#optional-hitscan-rewind) by up to 250 ms ([#285](https://github.com/danjdewhurst/simwren/issues/285)).
 
+- Find nearby points with `spatial` from `simwren/physics`. ([#284](https://github.com/danjdewhurst/simwren/issues/284)).
+
 - Private SDK hosts can [recover full matches](docs/rooms.md#recover-private-matches) from SQLite after a restart. Player saves now support SQLite and a caller-supplied PostgreSQL client.
 
 - Measure [crowd simulation and trace capture costs](https://github.com/danjdewhurst/simwren/blob/main/examples/crowd/README.md) with one or four players ([#293](https://github.com/danjdewhurst/simwren/issues/293)).

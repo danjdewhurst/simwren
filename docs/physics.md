@@ -105,3 +105,11 @@ node ../../../src/cli/bin.ts inspect trace.json --tick 34 --json
 ```
 
 Tick 33 shows the crates 2 units apart and moving together at 3 units per tick. Tick 34 shows them touching, with exchanged velocities. The [fixture test](https://github.com/danjdewhurst/simwren/blob/main/test/crate-drop.test.ts) runs these commands and compares the new trace with the reviewed file. The [physics tests](https://github.com/danjdewhurst/simwren/blob/main/test/physics.test.ts) cover edge contact, overlap, stacking, rows, simultaneous collisions in shuffled order and invalid values. Every step in the tests checks that no pair overlaps unless the step reports it in `overlaps`.
+
+## Nearby points
+
+Use `const index = spatial(2)` from `simwren/physics` for two-world-unit cells. Only insert points from the player's permitted view. Build a fresh index on restore or visibility change. The index does no permission checks.
+
+- `index.put(id, { x, y })` copies or replaces one point. `index.remove(id)` ignores absent IDs.
+- `index.bounds(min, max)` and `index.radius(centre, r)` include their boundaries and return unique IDs in ascending order. Radius uses Euclidean distance.
+- Use finite coordinates, positive finite cell size, safe integer IDs and safe integer cell indices. Invalid positions, IDs on insertion, cell sizes, inverted bounds and negative or nonfinite radii throw `RangeError`.
