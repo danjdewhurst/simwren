@@ -1,6 +1,6 @@
 # Find an example by task
 
-Use Find in your browser or editor. All examples need Node.js 24 or 26 and npm.
+Use Find in your browser or editor. Use Node.js 24 or 26 and npm. For the asset and audio generators, host load test, spectator demo and Seed Dash latency benchmark, use Node.js 24.2 or later in the 24 series, or Node.js 26. Those commands rely on `import.meta.main`.
 
 ## Play a standalone game
 
@@ -52,7 +52,7 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 
 ## Checkout-only examples
 
-Use the repository revision that contains this guide. [Set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout) with development dependencies, then run one command at a time from the root. Open the reported game page in one tab per player. Stop the host with Ctrl+C before you switch examples.
+Use the repository revision that contains this guide. [Set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout) with development dependencies, then run one command at a time from the root. Open the reported game page in one tab per player. Close the game tabs first, then stop the host with Ctrl+C before you switch examples.
 
 ### Complete games
 
@@ -60,7 +60,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | --- | --- | --- | --- |
 | [Seed Dash](sdk-demos.md#try-seed-dash) | Race for seeds and try movement prediction | 1 practice or 2 competitive | `npm start` |
 | [Tide Call](sdk-demos.md#try-tide-call) | Win a five-round card match with private hands | 2 | `npm run start:tide-call` |
-| [Burrow Run](sdk-demos.md#try-burrow-run) | Collect seeds across linked levels | 2 slots | `npm run start:burrow` |
+| [Burrow Run](sdk-demos.md#try-burrow-run) | Collect seeds across linked levels | 1 practice or 2 competitive | `npm run start:burrow` |
 | [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | Escape five floors with one lantern | 2 required | `npm run start:burrowbound` |
 | [Wildwood](sdk-demos.md#try-wildwood) | Collect five gems with a follow camera | 1–2, WebGL 2 | `npm run start:wildwood` |
 | [Echo Valley](sdk-demos.md#try-echo-valley) | Rescue two birds with directional sound cues | 1–2, WebGL 2 | `npm run start:valley` |
@@ -69,7 +69,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 
 | Demo | Purpose | Players or tabs | Launch |
 | --- | --- | --- | --- |
-| [Seed Dash capture](capture.md) | Record a private trace | 1–2 | `SIMWREN_CAPTURE=1 npm start` in a POSIX shell |
+| [Seed Dash capture](capture.md) | Record a private trace | 1–2 | `SIMWREN_CAPTURE=1 npm start` in a POSIX shell. Close the tabs and check `.simwren/traces/` before Ctrl+C or you lose the active trace. |
 | [Chat](chat.md) | Try text and optional microphone input | 2 | `npm run start:chat` |
 | [Beam Yard](sdk-demos.md#try-beam-yard) | Build a bridge and remove its supports | 1–2 | `npm run start:construction` |
 | [Lantern Yard](sdk-demos.md#try-lantern-yard) | Push crates and throw balls | 1–2, WebGL 2 | `npm run start:yard` |
@@ -77,7 +77,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) | Paint and test a landscape | 1 | `npm run start:terrain` |
 | [Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) | Stream terrain in a private room | 2, join by code | `npm run start:trail` |
 | [Materials](https://github.com/danjdewhurst/simwren/blob/main/examples/materials/README.md) | Edit a material graph | 1 editor tab, WebGL 2 | `node dist/examples/materials/serve.js` |
-| [Marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) | Verify and install a pack | 1 tab, secure context and site storage | `python3 -m http.server 8080 --bind 127.0.0.1`, open `/examples/marketplace/` |
+| [Marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) | Verify and install a pack | 1 tab, secure context, Web Locks and site storage | `python3 -m http.server 8080 --bind 127.0.0.1`, open `/examples/marketplace/` |
 
 ### Checkout tutorials
 
