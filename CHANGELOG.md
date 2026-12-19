@@ -20,6 +20,8 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 - Find nearby points with `spatial` from `simwren/physics`. ([#284](https://github.com/danjdewhurst/simwren/issues/284)).
 
+- Sweep circles and trace tile rays with `slide` and `firstHit` from `simwren/physics`. ([#290](https://github.com/danjdewhurst/simwren/issues/290)).
+
 - Private SDK hosts can [recover full matches](docs/rooms.md#recover-private-matches) from SQLite after a restart. Player saves now support SQLite and a caller-supplied PostgreSQL client.
 
 - Project and select tiles and check occlusion with `isometric` from `simwren/ui`. ([#291](https://github.com/danjdewhurst/simwren/issues/291)).

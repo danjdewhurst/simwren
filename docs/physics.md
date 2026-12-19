@@ -113,3 +113,11 @@ Use `const index = spatial(2)` from `simwren/physics` for two-world-unit cells. 
 - `index.put(id, { x, y })` copies or replaces one point. `index.remove(id)` ignores absent IDs.
 - `index.bounds(min, max)` and `index.radius(centre, r)` include their boundaries and return unique IDs in ascending order. Radius uses Euclidean distance.
 - Use finite coordinates, positive finite cell size, safe integer IDs and safe integer cell indices for stored points. Queries beyond safe cell indices scan stored points. Invalid positions, IDs on insertion, cell sizes, inverted bounds and negative or nonfinite radii throw `RangeError`.
+
+## Tile motion and sight
+
+Import `slide` and `firstHit` from `simwren/physics`. Both take points as `{ x, y }` in tiles and a game predicate `blocks(x, y)` on integer tile coordinates. Include exterior tiles for solid map edges. Choose separate predicates for movement and shots.
+
+- `slide(start, delta, radius, blocks)` returns a new centre after a horizontal sweep then a vertical sweep. Initial penetration cancels motion. Tangency allows a slide. Radius must be positive.
+- `firstHit(from, to, blocks)` returns the first blocked tile as `{ x, y, t }` with segment fraction t from 0 to 1, or `null`. Both endpoints count, even for a stationary ray. Floor coordinates select tiles. Equal crossing times enter the diagonal directly.
+- These functions use floating-point tile units independent of the box grid. Nonfinite inputs, magnitudes above half the maximum safe integer (including intended endpoints) and invalid radii throw `RangeError`. Each axis sweep allows up to 1,048,576 candidate tiles in its bounding rectangle. Rays allow the same limit for one plus the Manhattan distance between endpoint cells. Larger requests throw `RangeError`.
