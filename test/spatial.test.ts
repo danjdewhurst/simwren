@@ -45,11 +45,15 @@ test("negative edges, overlapping points, moves, removals and fresh restore", ()
 test("Interest projects before indexing, including after ownership changes", () => {
   const actors = [
     { x: 0, y: 0, owner: 0 },
-    { x: 0, y: 0, owner: 1 },
+    { x: 8, y: 0, owner: 1 },
   ];
-  for (const slot of [0, 1]) {
+  const slot = 0;
+  for (const x of [0, 8]) {
     const view = projectInterest(actors, p => (p.owner === slot ? { x: p.x, y: p.y } : null), {});
-    assert.deepEqual(restore(view).radius({ x: 0, y: 0 }, 1), [0]);
+    const index = restore(view);
+    assert.deepEqual(index.radius({ x, y: 0 }, 1), [0]);
+    assert.deepEqual(index.radius({ x: 8 - x, y: 0 }, 1), []);
+    for (const actor of actors) actor.owner = 1 - actor.owner;
   }
 });
 
@@ -95,6 +99,13 @@ test("sparse and crowded point scenes", () => {
         hits,
       });
       assert.ok(hits >= 256);
+      for (const center of points.slice(0, 256)) {
+        const expected: number[] = [];
+        points.forEach((p, i) => {
+          if ((p.x + 1 - center.x) ** 2 + (p.y - center.y) ** 2 <= 9) expected.push(i);
+        });
+        assert.deepEqual(index.radius(center, 3), expected);
+      }
     }
 });
 
@@ -105,4 +116,15 @@ test("a rejected move preserves the copied position", () => {
   pos.x = Infinity;
   assert.throws(() => index.put(3, pos), RangeError);
   assert.deepEqual(index.radius({ x: 1, y: 0 }, 0), [3]);
+});
+
+test("radius is inclusive without overflow or a rounded hypotenuse", () => {
+  const index = spatial(1);
+  index.put(1, { x: 35, y: 120 });
+  index.put(2, { x: 131072, y: 1 / 1024 });
+  const origin = { x: 0, y: 0 };
+  for (const radius of [125, 131072]) assert.deepEqual(index.radius(origin, radius), [1]);
+  const large = spatial(1e308);
+  large.put(1, origin);
+  assert.deepEqual(large.radius({ x: 1e308, y: 0 }, 1e308), [1]);
 });
