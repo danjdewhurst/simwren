@@ -451,7 +451,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
       players.forEach(({ socket }, slot) => {
-        if (!socket || (deliver && socket.readyState !== WebSocket.OPEN)) return;
+        if (!socket || (socket.readyState !== WebSocket.OPEN && !(atomic && periodic))) return;
         // A pause can be the last frame for a minute. Recover a slow peer instead of losing that transition.
         const stream = streams?.[slot];
         if (!stream && socket.bufferedAmount > 65_536) {
@@ -473,7 +473,13 @@ export function attachManagedRooms<State, Input, View, Progress>(
           socket.send(JSON.stringify(frame));
           return;
         }
-        const data = stream.encode(frame, socket.bufferedAmount, periodic, deliver);
+        const data = stream.encode(
+          frame,
+          socket.bufferedAmount,
+          periodic,
+          deliver,
+          !atomic || players.every(open),
+        );
         if (data === false) socket.terminate();
         else if (data) socket.send(data);
       });
@@ -523,12 +529,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
               }
               return;
             }
-            // A resumed client must drain a full journal before another step can add events.
-            const full = streams?.findIndex((stream, i) => stream.full() && open(players[i]));
-            if (full !== undefined && full >= 0) {
-              players[full]?.socket?.terminate();
-              return;
-            }
             if (atomic) {
               const next = match.prepare();
               if (closed || closing || busy) return;
@@ -547,7 +547,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       publish(journal ? event : undefined);
     }
 
-    function offer(socket: WebSocket, slot: number, token: string, profile?: string) {
+    function offer(socket: WebSocket, slot: number, token: string, profile?: string, journalV1?: unknown) {
       const seat: Seat = {
         type: "seat",
         roomId,
@@ -557,7 +557,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         ...(!checks && slot === 0 && slots > 1 && waitingForGuests() ? { invite } : {}),
         ...(profile ? { profile } : {}),
       };
-      socket.send(JSON.stringify(seat));
+      socket.send(JSON.stringify({ ...seat, journalV1 }));
     }
 
     // A dropped response must not strand the only copy of a rotated credential.
@@ -665,26 +665,34 @@ export function attachManagedRooms<State, Input, View, Progress>(
         socket.close(4000, "Confirmation timed out");
         abandon();
       }, 5000);
+      // Drain a large journal before activation, under the original confirmation and seat deadlines.
+      const stream = presented ? streams?.[slot] : undefined;
+      const journal = stream?.resumeJournal();
       socket.once("close", abandon);
       socket.once("message", (data, binary) => {
         if (socket.readyState !== WebSocket.OPEN || expired() || player.confirming !== socket) return;
         if (roster && started && !presented && (!waitingForGuests() || performance.now() >= deadline))
           return socket.close(4003, "Invite expired");
         const message = binary ? undefined : read(data.toString());
-        if (message?.type !== "ready" || Object.keys(message).length !== 1) {
+        if (
+          message?.type !== "ready" ||
+          Object.keys(message).length !== (journal ? 2 : 1) ||
+          (journal && message.receivedV1 !== journal.tick)
+        ) {
           socket.close(4008, "Expected confirmation");
           return abandon();
         }
         clearTimeout(timeout);
         const ready = () => {
           if (player.confirming !== socket || socket.readyState !== WebSocket.OPEN) return;
+          if (journal) stream?.acknowledge(journal.tick);
           player.confirming = undefined;
           accept(socket, slot, offered);
         };
         if (busy) deferred.push(ready);
         else ready();
       });
-      offer(socket, slot, offered, claim?.issued);
+      offer(socket, slot, offered, claim?.issued, journal);
       // Keep no copy of a new profile key after it leaves.
       if (claim) claim.issued = undefined;
     }
@@ -1049,14 +1057,25 @@ export function partialStream() {
     resync() {
       base = null;
     },
-    full: () => retained.length >= 64,
+    resumeJournal() {
+      const last = retained.at(-1);
+      if (retained.length < 32 || !last) return;
+      sent = last.tick;
+      return { tick: sent, retained };
+    },
     acknowledge(tick: unknown) {
       if (typeof tick === "number" && Number.isSafeInteger(tick) && tick <= sent && tick > acknowledged) {
         acknowledged = tick;
         retained = retained.filter(entry => entry.tick > tick);
       }
     },
-    encode(frame: RoomSnapshot<unknown>, buffered: number, periodic = true, deliver = true) {
+    encode(
+      frame: RoomSnapshot<unknown>,
+      buffered: number,
+      periodic = true,
+      deliver = true,
+      allowEarly = true,
+    ) {
       const { state, ...header } = frame;
       if (!state || typeof state !== "object" || !("entities" in state) || !Array.isArray(state.entities))
         throw new Error("Partial snapshots require projected entities.");
@@ -1066,6 +1085,7 @@ export function partialStream() {
         if (!Array.isArray(critical)) throw new Error("Use an array of critical events.");
         Reflect.deleteProperty(fields, "critical");
         if (periodic && critical.length) {
+          if (retained.length >= 64) return false;
           const json = JSON.stringify(critical);
           if (Buffer.byteLength(json) > 1024)
             throw new Error("Use at most 1024 bytes of critical events per step.");
@@ -1074,7 +1094,8 @@ export function partialStream() {
       }
       // Keep the last batch for resume. A client must acknowledge it before further play.
       if (periodic && retained.length >= 64) return false;
-      if (!deliver) return;
+      // A very sparse snapshot cadence must still give healthy peers time to acknowledge.
+      if (!deliver && !(allowEarly && retained.length >= 32 && sent < (retained[31]?.tick ?? 0))) return;
       if (!periodic) reset();
       if (buffered > 65536) {
         base = null;

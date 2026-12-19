@@ -64,3 +64,26 @@ test("omissions, backlog and resume restore full state and deduplicate events", 
   assert.equal(stalled.encode(frame(64, [], [64]), 0), false);
   assert.equal(parse(stalled.encode(frame(64), 0, false)).retained.length, 64);
 });
+
+test("the journal sends early, stops at 64 and validates each event before dispatch", () => {
+  const stream = partialStream();
+  for (let i = 1; i < 32; i++) assert.equal(stream.encode(frame(i, [], [i]), 0, true, false), undefined);
+  const early = parse(stream.encode(frame(32, [], [32]), 0, true, false));
+  assert.equal(early.retained.length, 32);
+  for (let i = 33; i <= 65; i++) stream.encode(frame(i, [], [i]), 0, true, false);
+  const journal = stream.resumeJournal();
+  assert.equal(journal?.retained.length, 64);
+  assert.equal(journal?.tick, 64);
+  const seen: number[] = [];
+  const decode = partialDecoder(tick => seen.push(tick));
+  for (const packet of [
+    { ...early, retained: [...early.retained].reverse() },
+    { ...early, retained: [...early.retained, { tick: 32, events: [] }] },
+    { ...early, changed: [{ id: 1 }, { id: 1 }], order: [1] },
+    { ...early, changed: [{ id: 1, data: "x".repeat(1048576) }], order: [1] },
+    { ...early, changed: [{ id: 1.5 }], order: [1.5] },
+    { ...early, retained: [...early.retained.slice(0, 2), { tick: 3, events: ["x".repeat(1024)] }] },
+  ])
+    assert.throws(() => decode(packet));
+  assert.deepEqual(seen, []);
+});

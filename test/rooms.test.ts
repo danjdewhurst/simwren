@@ -872,7 +872,19 @@ test(
     // This raw peer never acknowledges. A full journal disconnects it.
     await b.closed;
     const alone = await a.until(f => !f.connected[1]);
-    await a.until(f => f.tick > alone.tick + 1);
+    const delayed = new WebSocket(url);
+    await once(delayed, "open");
+    delayed.send(JSON.stringify({ type: "resume", token: b.seat.token }));
+    const [packet] = await once(delayed, "message");
+    const offer = JSON.parse(packet.toString());
+    assert.equal(offer.journalV1.retained.length, 64);
+    await a.until(f => f.tick > alone.tick + 3);
+    assert(!a.frame.connected[1]);
+    delayed.send(JSON.stringify({ type: "ready", receivedV1: offer.journalV1.tick }));
+    const resumed = await a.until(f => f.connected[1] === true);
+    await a.until(f => f.tick > resumed.tick);
+    delayed.terminate();
+    await a.until(f => !f.connected[1]);
     now = 1000;
     const c = peer(url, { type: "join", invite });
     const first = await c.until(f => f.slot === 1);
