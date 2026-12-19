@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Changed
 
+- The [example index](docs/examples.md) now lists player counts and separates solo games, multiplayer games, tutorials, demos and benchmarks ([#238](https://github.com/danjdewhurst/simwren/issues/238)).
+
 - The README now separates the game author walkthrough from engine setup, CI and release tasks ([#235](https://github.com/danjdewhurst/simwren/issues/235)).
 
 - The [SDK reference](docs/reference.md) now links to nine packaged guides by task. Existing section anchors remain available ([#234](https://github.com/danjdewhurst/simwren/issues/234)).

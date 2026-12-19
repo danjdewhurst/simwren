@@ -4,7 +4,7 @@ Use Find in your browser or editor. All examples need Node.js 24 or 26 and npm.
 
 ## Play a standalone game
 
-Start in an empty directory. Last Light needs only the published package (first available in **simwren 0.1.0**). The [starter source](../templates/starter/game.ts) defines the rules. Two bots play a complete match before you open a browser.
+**Last Light is a complete game for two players.** Start in an empty directory. Last Light needs only the published package (first available in **simwren 0.1.0**). The [starter source](../templates/starter/game.ts) defines the rules. Two bots play a complete match before you open a browser.
 
 <!-- guide: create -->
 ```sh
@@ -18,7 +18,17 @@ npm run dev
 
 Expect a win for player 0 after seven ticks. Open the root page on the reported port in two tabs. Take one or two lights per turn. Stop the server with Ctrl+C. Keep the trace private and use a fresh filename for another run.
 
+### Play a solo template
+
+**One player, one tab.** Choose a complete game from the [solo templates](sdk-projects.md#solo-game-templates). Use the [candidate SDK](reference.md#use-the-sdk) or a [built checkout](#checkout-only-examples). Stable 0.1.0 lacks these templates.
+
+From a project with the candidate installed, run `./node_modules/.bin/simwren create ../my-game --template platformer`. Choose `platformer` to jump gaps, `rpg` to defeat guardians, `shooter` to clear lanes or `survival` to keep a fire lit. From a checkout, use `npm run simwren -- create ../my-game --template platformer` instead.
+
+Run `cd ../my-game`, `npm install` and `npm run dev`. Open the reported page once. A second live tab cannot claim the occupied seat. Stop with Ctrl+C. For offline play, run `npm run export` and open `dist/play.html` in a browser with import map support.
+
 ## Use the SDK without a checkout
+
+These tutorials need no live players unless you start Last Light. Use two tabs for its live match. For a private room, create a room in one tab and join by code in the other.
 
 **Package** means the [exact 0.2.0-rc.1 candidate or a matching checkout archive](reference.md#use-the-sdk). Stable 0.1.0 supports Last Light but lacks inventory, RPG and Studio MCP.
 
@@ -28,8 +38,8 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 | --- | --- | --- |
 | [Create a game and check the rules](agent-guide.md) | Package | Change the bots in Last Light, then run the proof commands. |
 | [Inspect the first turn](sdk-projects.md#create-a-standalone-game) | Package | Run the full Last Light block in a new directory. |
-| [Serve a private room](rooms.md#play-locally) | Package | Run the standalone command in Last Light. |
-| [Check the client and reload edits](dev.md) | Package | Run the first block in Last Light. |
+| [Serve a private room](rooms.md#play-locally) | Package | Run `./node_modules/.bin/simwren rooms --port 0 --json` in Last Light. |
+| [Check the client and reload edits](dev.md) | Package | Run `npm run dev` in Last Light. |
 | [Move a crate under gravity](physics.md) | Package | Append `console.log(game.step(game.initial(), [{ push: 1 }]))`. |
 | [Collect and restore items](sdk-rules.md#inventory) | Package | Print `restored`. |
 | [Filter objects per player](sdk-api.md#player-interest) | Package | Call `view` with your items, players and slot. |
@@ -42,24 +52,56 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 
 ## Checkout-only examples
 
-Use the repository revision that contains this guide. First, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout). For a browser game open the host in two tabs. The links below lead to source or to recipes with extra files.
+Use the repository revision that contains this guide. [Set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout) with development dependencies, then run one command at a time from the root. Open the reported game page in one tab per player. Stop the host with Ctrl+C before you switch examples.
 
-| Task | Checkout source | Start at the root |
+### Complete games
+
+| Game | Goal | Players | Launch |
+| --- | --- | --- | --- |
+| [Seed Dash](sdk-demos.md#try-seed-dash) | Race for seeds and try movement prediction | 1 practice or 2 competitive | `npm start` |
+| [Tide Call](sdk-demos.md#try-tide-call) | Win a five-round card match with private hands | 2 | `npm run start:tide-call` |
+| [Burrow Run](sdk-demos.md#try-burrow-run) | Collect seeds across linked levels | 2 slots | `npm run start:burrow` |
+| [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | Escape five floors with one lantern | 2 required | `npm run start:burrowbound` |
+| [Wildwood](sdk-demos.md#try-wildwood) | Collect five gems with a follow camera | 1–2, WebGL 2 | `npm run start:wildwood` |
+| [Echo Valley](sdk-demos.md#try-echo-valley) | Rescue two birds with directional sound cues | 1–2, WebGL 2 | `npm run start:valley` |
+
+### Interactive demonstrations
+
+| Demo | Purpose | Players or tabs | Launch |
+| --- | --- | --- | --- |
+| [Seed Dash capture](capture.md) | Record a private trace | 1–2 | `SIMWREN_CAPTURE=1 npm start` in a POSIX shell |
+| [Chat](chat.md) | Try text and optional microphone input | 2 | `npm run start:chat` |
+| [Beam Yard](sdk-demos.md#try-beam-yard) | Build a bridge and remove its supports | 1–2 | `npm run start:construction` |
+| [Lantern Yard](sdk-demos.md#try-lantern-yard) | Push crates and throw balls | 1–2, WebGL 2 | `npm run start:yard` |
+| [Studio](sdk-demos.md#try-studio) | Edit and export a level | 1 editor tab or 2 players in the hosted sample, WebGL 2 | `npm run start:studio` |
+| [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) | Paint and test a landscape | 1 | `npm run start:terrain` |
+| [Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) | Stream terrain in a private room | 2, join by code | `npm run start:trail` |
+| [Materials](https://github.com/danjdewhurst/simwren/blob/main/examples/materials/README.md) | Edit a material graph | 1 editor tab, WebGL 2 | `node dist/examples/materials/serve.js` |
+| [Marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) | Verify and install a pack | 1 tab, secure context and site storage | `python3 -m http.server 8080 --bind 127.0.0.1`, open `/examples/marketplace/` |
+
+### Checkout tutorials
+
+| Tutorial | Prerequisites and players | Launch |
 | --- | --- | --- |
-| Upgrade and recover a player save | [Tally](release.md#upgrade-a-player-save) | Run the two blocks in order in one shell. |
-| Share a persistent garden | [Shared world](rooms.md#persist-a-shared-world) | `node examples/shared-world/run.ts .simwren/garden ana bo` |
-| Capture a match | [Seed Dash capture](capture.md) | `SIMWREN_CAPTURE=1 npm start` |
-| Use room chat | [Chat demo](chat.md) | `npm run start:chat` |
-| Build a Linux game | [Studio desktop](https://github.com/danjdewhurst/simwren/blob/main/docs/platform.md) | Run the first block with GNU tar. |
-| Predict movement or play cards | [Seed Dash](sdk-demos.md#try-seed-dash), [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md) | `npm start` or `npm run start:tide-call` |
-| Switch levels or solve a dungeon | [Burrow Run](sdk-demos.md#try-burrow-run), [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | `npm run start:burrow` or `npm run start:burrowbound` |
-| Build a structure or throw balls | [Beam Yard](sdk-demos.md#try-beam-yard), [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) | `npm run start:construction` or `npm run start:yard` |
-| Orbit a camera or hear directional sound | [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/README.md), [Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/README.md) | `npm run start:wildwood` or `npm run start:valley` |
-| Create a level or export a game | [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md) | `npm run start:studio` |
-| Edit a landscape or walk a trail | [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md), [Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) | `npm run start:terrain` or `npm run start:trail` |
-| Add sprites or music | [Assets](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md), [Audio](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) | Run the first block to generate media and start a game. |
-| Edit a material or import a pack | [Materials](https://github.com/danjdewhurst/simwren/blob/main/examples/materials/README.md), [Marketplace](https://github.com/danjdewhurst/simwren/blob/main/examples/marketplace/README.md) | Run `node dist/examples/materials/serve.js` or follow the local Python server instructions. |
-| Export a solo game | [Platformer, RPG, shooter and survival](sdk-projects.md#solo-game-templates) | Run the template block with the chosen genre. |
-| Compare strategies or replay a defect | [Race](balance.md), [replay review](https://github.com/danjdewhurst/simwren/blob/main/docs/regression.md) | `npm run --silent balance -- 1` or `npm run --silent regression` |
+| [Assets](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md) or [audio](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) | Add sprites or music to Last Light, 2 players | Run the first block in the chosen guide to generate media, install and start with `npm run dev`. |
+| [Studio desktop](https://github.com/danjdewhurst/simwren/blob/main/docs/platform.md) | Package a game on Linux with GNU tar, no players | Generate the sample JSON in the first block, then run `npm run package:studio -- two-switch.json desktop linux`. |
+| [Tally](release.md#upgrade-a-player-save) | Upgrade and recover a player save, no live players | Run both shell blocks in order in one shell. |
+| [Shared world](rooms.md#persist-a-shared-world) | Persist a garden for two scripted visitors, no live players | `node examples/shared-world/run.ts .simwren/garden ana bo` |
+
+### Headless demonstrations and benchmarks
+
+These commands need no human players or open tabs. Benchmarks measure a workload. Use the same host and settings for comparisons.
+
+| Type | Purpose | Launch |
+| --- | --- | --- |
+| Demo | [Inspect private inventory](sdk-rules.md#inventory) or [restore a character](rpg.md) | `node examples/inventory/run.ts` or `node examples/rpg/run.ts` |
+| Demo | [Simulate combat](sdk-rules.md#combat) or [replay vehicle courses](vehicles.md) | `node examples/combat/run.ts` or `node examples/vehicles/run.ts` |
+| Demo | [Match parties](matchmaking.md) or [load-test workers](host.md) on a trusted host | `npm run --silent matchmaking` or `npm run --silent demo:host` |
+| Demo | [Observe a match](spectators.md) or [review movement](fair-play.md) | `node examples/spectators/demo.ts` or `node examples/fair-play/run.ts` |
+| Demo | [Replay mirrored controls](plugins.md) or [locate a regression](https://github.com/danjdewhurst/simwren/blob/main/docs/regression.md) | `node --test test/plugin-game.test.ts` or `npm run --silent regression` |
+| Benchmark | [Compare race strategies](balance.md) | `npm run --silent balance -- 1` |
+| Benchmark | [Measure snapshot filtering](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#player-interest-benchmark) | `npm run --silent benchmark:interest` |
+| Benchmark | [Measure prediction](prediction.md) in Seed Dash or Wildwood | `npm run --silent latency` or `npm run --silent latency:wildwood` |
+| Benchmark | [Time Studio edits](https://github.com/danjdewhurst/simwren/blob/main/docs/benchmark/studio.md) | Use Git and set `CHROME_PATH` to Chrome, then run `npm run --silent benchmark:studio -- rename 3`. |
 
 See the [guide checks](https://github.com/danjdewhurst/simwren/blob/main/docs/testing.md#guide-examples) for the full block inventory and the limits of automated tests.
