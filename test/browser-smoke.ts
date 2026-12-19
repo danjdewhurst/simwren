@@ -53,12 +53,16 @@ async function play(browser: Browser, url: string) {
   await a.page.getByText("Player 1 · Your turn").waitFor();
   await b.page.getByText("Player 2 · Rival’s turn").waitFor();
   for (const page of [a.page, b.page]) await page.getByText("11 lights left", { exact: true }).waitFor();
+  const initial = await a.socket.waitForEvent("framereceived", { timeout: 10000 });
+  const { connected, state } = readFrame(initial.payload, "Player 1 opening snapshot");
+  assert(isDeepStrictEqual(connected, [true, true]) && state?.step === 0, "Expected a new two-player match");
+  assert(typeof state.match === "string" && state.match.length > 0, "Missing opening match ID");
   console.log("Both players joined. Waiting for Take 2 and step 1 on both sockets.");
   const [first, second] = await Promise.all([
     afterMove(a.socket, 0),
     afterMove(b.socket, 1),
     a.socket.waitForEvent("framesent", { timeout: 7000 }).then(
-      frame => checkOpeningMove(frame.payload),
+      frame => checkOpeningMove(frame.payload, state.match),
       () => {
         throw new Error("Player 1 sent no command after Take 2");
       },
@@ -66,6 +70,7 @@ async function play(browser: Browser, url: string) {
     a.page.getByRole("button", { name: "Take 2" }).click({ timeout: 5000 }),
   ]);
   // Never print the match identifier or raw frames.
+  assert(first.match === state.match, "Match changed during the first move");
   assert(isDeepStrictEqual(first, second), "Players received different states at step 1");
   for (const page of [a.page, b.page]) await page.getByText("9 lights left", { exact: true }).waitFor();
   await a.page.getByText("Player 1 · Rival’s turn").waitFor();
