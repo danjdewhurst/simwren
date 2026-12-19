@@ -309,35 +309,53 @@ test("a build that its own tools keep changing stops after a few attempts and sa
   assert.equal(loaded.at(-1), "3");
 });
 
-test("close stops an active compiler and removes its process listeners", { timeout: 30000 }, async t => {
-  const signals = ["SIGINT", "SIGTERM"] as const;
-  const listeners = () => signals.map(signal => process.listenerCount(signal));
-  const before = listeners();
-  const { watch, file, write, reports } = await host(t);
-  // Replace only the fixture's link, never the checkout compiler.
-  rmSync(file("node_modules/typescript"));
-  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
-  write(
-    "node_modules/typescript/bin/tsc",
-    `
-    import { execFileSync } from "node:child_process";
-    execFileSync(process.execPath, ["-e", \`
+for (const orphan of [false, true]) {
+  test(orphan
+    ? "close stops a Unix compiler worker after its launcher exits"
+    : "close stops an active compiler and removes its process listeners", {
+    timeout: 30000,
+    skip: orphan && process.platform === "win32",
+  }, async t => {
+    const signals = ["SIGINT", "SIGTERM"] as const;
+    const listeners = () => signals.map(signal => process.listenerCount(signal));
+    const before = listeners();
+    const { watch, file, write, reports } = await host(t);
+    // Replace only the fixture's link, never the checkout compiler.
+    rmSync(file("node_modules/typescript"));
+    mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+    write(
+      "node_modules/typescript/bin/tsc",
+      `
+    import { execFileSync, spawn } from "node:child_process";
+    ${orphan ? "spawn" : "execFileSync"}(process.execPath, ["-e", \`
     const { writeFileSync, renameSync } = require("node:fs");
-    writeFileSync("compiler.tmp", String(process.ppid));
+    writeFileSync("compiler.tmp", String(process.argv[1]));
     renameSync("compiler.tmp", "compiler.pid");
     setTimeout(() => writeFileSync("natural.exit", "compiler completed"), 3000);
-    \`], { stdio: "inherit" });
+    \`, String(process.pid)], { stdio: "inherit" })${orphan ? ".unref()" : ""};
   `,
-  );
-  write("simwren.ts", revision("2"));
-  while (!existsSync(file("compiler.pid"))) await delay(20, undefined, { signal: t.signal });
-  const pid = Number(readFileSync(file("compiler.pid"), "utf8"));
-  await watch.close();
-  assert(!existsSync(file("natural.exit")));
-  assert.deepEqual(listeners(), before);
-  assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-  assert.deepEqual(reports, []);
-});
+    );
+    write("simwren.ts", revision("2"));
+    while (!existsSync(file("compiler.pid"))) await delay(20, undefined, { signal: t.signal });
+    const pid = Number(readFileSync(file("compiler.pid"), "utf8"));
+    if (orphan) {
+      while (true) {
+        try {
+          process.kill(pid, 0);
+        } catch (error) {
+          assert.equal((error as NodeJS.ErrnoException).code, "ESRCH");
+          break;
+        }
+        await delay(20, undefined, { signal: t.signal });
+      }
+    }
+    await watch.close();
+    assert(!existsSync(file("natural.exit")));
+    assert.deepEqual(listeners(), before);
+    assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
+    assert.deepEqual(reports, []);
+  });
+}
 
 test("a late import failure cannot report after close", { timeout: 30000 }, async t => {
   let rejectLoad!: (error: Error) => void;
@@ -410,4 +428,38 @@ test("a failed first room releases the developer interval", async t => {
   );
   const timer = intervals.mock.calls.find(call => call.arguments[1] === 1000)?.result;
   assert(timer && cleared.mock.calls.some(call => call.arguments[0] === timer));
+});
+
+test("a new JSON input gets a full checked build before import", { timeout: 30000 }, async t => {
+  const { write, until, loaded, file } = await host(t, {}, ({ write }) => {
+    write(
+      "tsconfig.json",
+      JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, resolveJsonModule: true } }),
+    );
+    write("level.json", '{"name":"safe"}');
+  });
+  // Change the newly imported JSON after tsc reads it but before it reports its file list.
+  rmSync(file("node_modules/typescript"));
+  mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
+  write(
+    "node_modules/typescript/bin/tsc",
+    `
+    import { spawnSync } from "node:child_process";
+    import { existsSync, writeFileSync } from "node:fs";
+    const result = spawnSync(process.execPath, [${JSON.stringify(resolve(start, "node_modules/typescript/bin/tsc"))}, ...process.argv.slice(2)], { stdio: "inherit" });
+    if (!existsSync("updated")) {
+      writeFileSync("updated", "");
+      writeFileSync("level.json", '{"name":42}');
+    }
+    process.exitCode = result.status;
+  `,
+  );
+  write(
+    "simwren.ts",
+    `import level from "./level.json" with { type: "json" };\n${entry.replace('rulesRevision: "1"', "rulesRevision: level.name")}`,
+  );
+  const result = await until(status => !status.building && status.attempt > 1);
+  assert.equal(result.build.ok, false);
+  assert.equal(result.build.code, "build");
+  assert.deepEqual(loaded, ["1"]);
 });
