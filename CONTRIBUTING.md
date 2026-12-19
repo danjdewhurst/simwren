@@ -20,6 +20,7 @@ Run `npm run --silent playtest` for a Seed Dash bot match. Choose a [checkout ex
 
 The [evidence archive](docs/archive/README.md) indexes past trials, benchmark results and screenshots. Keep new results separate from the current procedures.
 
+- Between edits, use [the fast local check](docs/testing.md#fast-local-check) with the default tests or your own selection.
 - Before a PR, [choose coverage for your change](docs/testing.md#choose-coverage-by-change) and run `npm run check`. See [local checks and CI jobs](docs/testing.md#current-checks) for coverage and [optional browser checks](docs/testing.md#optional-browser-checks) for visual changes.
 - Before a release, check the [version policy](docs/release.md#version-policy) and [trace and save compatibility](docs/release.md#trace-and-save-compatibility). Run the [release check](docs/testing.md#release-check) in a clean environment.
 - Release maintainers follow the [publication procedure](docs/release.md#publish-a-release) and [rollback procedure](docs/release.md#roll-back-a-release).
