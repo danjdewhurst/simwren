@@ -2,7 +2,8 @@ import { readFile } from "node:fs/promises";
 import { once } from "node:events";
 import { cpus, totalmem, release, availableParallelism } from "node:os";
 import { execFileSync } from "node:child_process";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "../chrome.ts";
 import { createStudioHost } from "../../examples/studio/serve.ts";
 import {
   deadline,
@@ -84,8 +85,7 @@ async function trial(page: Page, url: string, task: Task, phase: Trial["phase"])
 
 async function pair(task: Task) {
   const { server, sockets } = createStudioHost(fixture(task));
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH,
+  const browser = await launchChrome({
     args: ["--enable-unsafe-swiftshader"],
   });
   try {

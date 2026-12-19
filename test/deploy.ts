@@ -12,7 +12,7 @@ import type { View } from "../examples/tide-call/game.ts";
 import { peer } from "./room-peer.ts";
 import { addAssetExample, checkAssets } from "./asset-browser.ts";
 import { writeMedia } from "../examples/assets/media.ts";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 
 const execute = promisify(execFile);
 const proxy = { headers: { Host: "game.invalid:7443" }, origin: "https://game.invalid:7443" };
@@ -204,7 +204,7 @@ async function checkProject() {
   assert.equal(predictor.status, 200);
   assert.equal(await predictor.text(), await readFile("dist/src/predict.js", "utf8"));
   if (process.env.CHROME_PATH) {
-    const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+    const browser = await launchChrome();
     try {
       await checkAssets(browser, base + "/", false);
     } finally {

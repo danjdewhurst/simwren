@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { withGame } from "./studio-export.ts";
 
 const [linux, apk] = process.argv.slice(2);
@@ -15,8 +15,7 @@ try {
   execFileSync("tar", ["-xzf", linux, "-C", dir]);
   const archive = join(dir, "game.tar");
   execFileSync("tar", ["-cf", archive, "-C", join(dir, "game"), "."]);
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH,
+  const browser = await launchChrome({
     args: ["--enable-unsafe-swiftshader"],
   });
   try {

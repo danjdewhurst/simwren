@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { type Browser, type Page, chromium, firefox, webkit } from "playwright-core";
+import { type Browser, type Page, firefox, webkit } from "playwright-core";
+import { chromePath, launchChrome } from "./chrome.ts";
 import { createConstructionHost } from "../examples/construction/serve.ts";
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
 import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
@@ -518,6 +519,7 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     const screenshot = async (status: number, ...args: string[]) => {
       const child = spawn(join(cwd, "node_modules/.bin/simwren"), ["screenshot", ...args, "--json"], {
         cwd,
+        env: { ...process.env, CHROME_PATH: chromePath() },
         timeout: 45000,
       });
       let stdout = "",
@@ -710,14 +712,14 @@ async function privateExamples(browser: Browser) {
   );
 }
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await launchChrome();
 try {
   await starter(browser, "minimal");
   await starter(browser, "responsive");
   console.log("Last Light and private screenshot checks passed.");
   await assetGame(browser);
   console.log("Declared assets passed through dev and private rooms.");
-  await audioGame(process.env.CHROME_PATH);
+  await audioGame();
   console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
   await devTools(browser);
   console.log("Live reload, diagnostics and the replay debugger passed.");

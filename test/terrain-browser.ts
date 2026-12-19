@@ -4,11 +4,11 @@ import { readFile } from "node:fs/promises";
 import { WebSocket } from "ws";
 import { simulate } from "../src/game.ts";
 import { walker } from "../examples/terrain/game.ts";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { terrainHost } from "../examples/terrain/serve.ts";
 import { parseLandscape, sample } from "../examples/terrain/landscape.ts";
 const { server, sockets } = terrainHost();
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await launchChrome();
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

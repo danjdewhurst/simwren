@@ -6,7 +6,8 @@ import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
-import { type Browser, type Page, chromium } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { loop, writeAudio } from "../examples/audio/media.ts";
 
 /** Turn a generated Last Light project into the audio example with synthetic clips. */
@@ -581,12 +582,11 @@ async function checkPreferences(browser: Browser, url: string) {
 }
 
 /** Generate a game, add the audio example and check it through simwren dev in a fresh Chromium. */
-export async function audioGame(executablePath: string | undefined) {
+export async function audioGame() {
   const root = mkdtempSync(join(tmpdir(), "simwren audio "));
   const cwd = join(root, "audio game");
   const flags = { encoding: "utf8", timeout: 45000 } as const;
-  const browser = await chromium.launch({
-    executablePath,
+  const browser = await launchChrome({
     args: ["--autoplay-policy=user-gesture-required"],
   });
   try {
@@ -632,6 +632,6 @@ export async function audioGame(executablePath: string | undefined) {
 }
 
 if (import.meta.main) {
-  await audioGame(process.env.CHROME_PATH);
+  await audioGame();
   console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
 }

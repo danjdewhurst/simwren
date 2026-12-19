@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdtempSync, rmSync } from "
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 
 const routes = {
   platformer: "dwdwdwdd",
@@ -14,7 +14,7 @@ const routes = {
   shooter: "fafafdddfdf",
   survival: "fscfscfscfsf",
 };
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await launchChrome();
 const root = mkdtempSync(join(tmpdir(), "simwren-export-"));
 try {
   for (const [genre, route] of Object.entries(routes)) {

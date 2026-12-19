@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { withGame } from "./studio-export.ts";
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME,
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 process.env.SIMWREN_PROFILE = "1";

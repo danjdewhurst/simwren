@@ -20,7 +20,7 @@ The optional third argument to `connect` receives direction and byte count only.
 
 ## Reproduce the checks
 
-After `npm ci` and `npm run build`, set `CHROME` to a Chrome executable. Run `node test/profile-browser.ts` for local play, filters, peak selection, download and the exported server. Run `node test/profile-load.ts` for the off/on comparison. The Node suite checks physics attribution, snapshot privacy, eviction and delayed GPU results.
+After `npm ci` and `npm run build`, set `CHROME_PATH` to a Chrome executable. Run `node test/profile-browser.ts` for local play, filters, peak selection, download and the exported server. Run `node test/profile-load.ts` for the off/on comparison. The Node suite checks physics attribution, snapshot privacy, eviction and delayed GPU results.
 
 Chrome 156 on Linux with SwiftShader, Sunrise Grove at 1280 × 800, recorded a frame of at least 175 ms after a 180 ms main-thread stall. Six synchronous camera fits produced 2,082 draw calls in one interval. Local play reported zero traffic. Holding D in the exported game produced repeated sends and incoming tick snapshots. The browser lacked usable GPU timings in the screenshot.
 

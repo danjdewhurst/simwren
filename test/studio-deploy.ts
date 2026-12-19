@@ -4,7 +4,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { deploy, manage } from "../deploy/docker.ts";
 import type { State } from "../examples/studio/game.ts";
 import { starter } from "../examples/studio/sample.ts";
@@ -30,8 +30,7 @@ async function healthy(image: string) {
 }
 
 async function browserCheck(base: string, container: string) {
-  const browser = await chromium.launch({
-    executablePath: process.env.CHROME_PATH,
+  const browser = await launchChrome({
     args: ["--enable-unsafe-swiftshader"],
   });
   try {

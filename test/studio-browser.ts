@@ -4,7 +4,8 @@ import { inspectLayout, runLayout, seeds } from "./layout-corpus.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { crossroads, sample } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
@@ -22,8 +23,7 @@ async function exportLevel(page: Page) {
 }
 
 const { server, sockets } = createStudioHost();
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ?? process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {

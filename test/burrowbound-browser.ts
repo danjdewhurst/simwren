@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { once, EventEmitter } from "node:events";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import { moves } from "../examples/burrowbound/bot.ts";
 import type { State } from "../examples/burrowbound/game.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchChrome();
 const { server, sockets } = createBurrowboundHost();
 try {
   server.listen(0, "127.0.0.1");

@@ -1,10 +1,9 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { chatHost } from "../examples/seed-dash/chat-host.ts";
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
 });
 const { server, sockets } = chatHost();

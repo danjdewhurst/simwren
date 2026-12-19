@@ -4,7 +4,7 @@ import { once } from "node:events";
 import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import decodeQR from "qr/decode.js";
 import type { Field } from "../examples/seed-dash/game.ts";
 import { peer } from "./room-peer.ts";
@@ -35,7 +35,7 @@ async function play(url: string, invite: string) {
 }
 
 async function browsers(file: string, link: string) {
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  const browser = await launchChrome();
   try {
     const card = await browser.newPage({ viewport: { width: 390, height: 844 } });
     await card.goto(pathToFileURL(file).href);

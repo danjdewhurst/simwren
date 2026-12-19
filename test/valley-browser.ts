@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
 import type { Snapshot } from "../src/game.ts";
@@ -25,8 +26,7 @@ declare global {
 }
 
 const { server, sockets } = createValleyHost();
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ?? process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {

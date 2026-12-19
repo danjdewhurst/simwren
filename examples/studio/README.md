@@ -313,7 +313,7 @@ This is a puzzle model. Each tick sweeps X then Z in placement order and applies
 
 ### Replay and cost
 
-Run `npm run build` and `CHROME=/path/to/chrome node test/studio-momentum.ts`. The [benchmark](../../test/studio-momentum.ts) compares each Node state with a fresh Chrome replay. The [room test](../../test/studio-momentum.test.ts) queues the same commands in the live match and checks each snapshot against a JSON round trip. Slot one moves east for eight ticks then idles. Slot two idles throughout.
+Run `npm run build` and `CHROME_PATH=/path/to/chrome node test/studio-momentum.ts`. The [benchmark](../../test/studio-momentum.ts) compares each Node state with a fresh Chrome replay. The [room test](../../test/studio-momentum.test.ts) queues the same commands in the live match and checks each snapshot against a JSON round trip. Slot one moves east for eight ticks then idles. Slot two idles throughout.
 
 On Linux with Node 26.15.1 and headless Chrome 156.0.8078.47, all 240 states matched. The stack stayed fixed for the last 200 ticks. With five dynamic bodies and two players, the largest JSON state was 619 bytes. Mean simulation time was 5.8 µs/tick in Node and 5.1 µs/tick in Chrome over 100 traces after ten warmups. This includes one reset per trace and excludes rendering, transport and JSON conversion. Timings vary with host load.
 

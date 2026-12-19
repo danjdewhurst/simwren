@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { archives } from "../examples/marketplace/archives.ts";
-import { chromium } from "playwright-core";
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+import { launchChrome } from "./chrome.ts";
+const browser = await launchChrome();
 try {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { readProject } from "../src/project3d.ts";
 
@@ -11,8 +12,7 @@ const members = ["Ada", "Bo", "Cy"].map((name, i) => ({
   token: name.repeat(16),
 }));
 const { server, sockets } = createStudioHost(undefined, members);
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {

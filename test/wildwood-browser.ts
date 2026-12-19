@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type Move, type State } from "../examples/wildwood/game.ts";
 import { createWildwoodHost } from "../examples/wildwood/serve.ts";
@@ -27,8 +28,7 @@ async function scene(page: Page, previous: number[] = []) {
   return colors;
 }
 
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ?? process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 let trace = createTraceRecorder<State, Move>("wildwood", "1", game.initial());
