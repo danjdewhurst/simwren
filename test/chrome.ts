@@ -1,11 +1,14 @@
-import { resolve } from "node:path";
+import { isAbsolute, resolve } from "node:path";
 import { chromium, type LaunchOptions } from "playwright-core";
 
 /** An unset path lets Playwright select its own Chromium build. */
 export function chromePath(env: NodeJS.ProcessEnv = process.env) {
   // Screenshot subprocesses run in a generated project with a different working directory.
   const path = env.CHROME_PATH || env.CHROME;
-  return path ? resolve(path) : undefined;
+  if (!path) return undefined;
+  if (process.platform === "win32") return resolve(path);
+  // Let the OS follow symlinks before interpreting any subsequent "..".
+  return isAbsolute(path) ? path : `${process.cwd()}/${path}`;
 }
 
 export async function launchChrome(options: Omit<LaunchOptions, "executablePath"> = {}) {
