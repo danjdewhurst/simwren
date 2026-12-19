@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Changed
 
+- The README now separates the game author walkthrough from engine setup, CI and release tasks ([#235](https://github.com/danjdewhurst/simwren/issues/235)).
+
 - The [SDK reference](docs/reference.md) now links to nine packaged guides by task. Existing section anchors remain available ([#234](https://github.com/danjdewhurst/simwren/issues/234)).
 
 ### Fixed

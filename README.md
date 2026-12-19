@@ -9,7 +9,8 @@ Simwren is an open-source **TypeScript game engine** for solo and multiplayer ga
 <p align="center">
   <a href="#make-your-first-game"><strong>Make your first game</strong></a> ·
   <a href="docs/examples.md">Examples by task</a> ·
-  <a href="docs/agent-guide.md">Agent guide</a> ·
+  <a href="docs/agent-guide.md">Game authors</a> ·
+  <a href="https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md">Engine contributors</a> ·
   <a href="docs/reference.md">SDK &amp; CLI</a> ·
   <a href="https://www.npmjs.com/package/simwren">npm</a> ·
   <a href="LICENSE">MIT licence</a>
@@ -26,7 +27,7 @@ Simwren is an open-source **TypeScript game engine** for solo and multiplayer ga
 
 ## Make your first game
 
-With Node.js 24 or 26 and npm, create **Last Light**, a two-player game with touch controls, a WebSocket server and two bots.
+Use a [supported Node.js version](docs/release.md#supported-nodejs-versions) and npm. Start in an empty directory. Create **Last Light**, a two-player game with touch controls, a WebSocket server and two bots.
 
 <!-- guide: create -->
 ```sh
@@ -92,32 +93,12 @@ The original game returns this playtest result. Player 0 wins in seven ticks.
 
 ### Run the latest engine from source
 
-Stable Simwren 0.1.0 includes the two-player starter. The [0.2.0-rc.1 installation guide](docs/reference.md#use-the-sdk) covers the solo templates, balance SDK and Studio MCP executable. Use this checkout for the Studio editor, example games and benchmark drivers.
-
-<!-- guide: privileged -->
-```sh
-git clone https://github.com/danjdewhurst/simwren.git
-cd simwren
-npm ci
-npm run build
-```
-
-From the repository root, choose a command.
-
-| Goal | Command |
-| --- | --- |
-| Create a [solo game](docs/sdk-projects.md#solo-game-templates) | `npm run simwren -- create ../my-solo --template pick` |
-| Race two [Seed Dash](docs/sdk-demos.md#try-seed-dash) bots | `npm run --silent playtest` |
-| Compare two sets of race rules | `npm run --silent balance` |
-| Explore five dungeon floors in [Burrowbound](https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound) | `npm run start:burrowbound` |
-| Jump the ravine in [Wildwood](docs/sdk-demos.md#try-wildwood) | `npm run start:wildwood` |
-| Solve co-op puzzles in [Echo Valley](docs/sdk-demos.md#try-echo-valley) | `npm run start:valley` |
-| Open the [Studio editor](docs/sdk-demos.md#try-studio) | `npm run start:studio` |
+Check [which SDK version you need](docs/reference.md#use-the-sdk) first. For unreleased features, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout), then choose a [checkout example](docs/examples.md#checkout-only-examples) or [create a solo game](docs/sdk-projects.md#solo-game-templates).
 
 ## Share your game
 
 For a TypeScript ESM project without a Simwren dependency, use `npm install simwren` for the default npm release. [Choose the exact SDK version](docs/reference.md#use-the-sdk) before you use a candidate API. For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
 
-[Host a multiplayer game with Docker](docs/deploy.md) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
+[Check your game and replay a match](docs/agent-guide.md#prove-the-result), [deploy the standalone game with Docker](docs/deploy.md#deploy-a-standalone-game) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
 
 [Release notes](CHANGELOG.md) · [Compatibility](docs/release.md) · [Architecture](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md) · [Roadmap](https://github.com/danjdewhurst/simwren/blob/main/ROADMAP.md) · [Contributing](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md)

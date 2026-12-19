@@ -26,7 +26,7 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 
 | Task and source | Version | Launch or input |
 | --- | --- | --- |
-| [Create a game and check the rules](agent-guide.md) | Package | Run the first block, then change the bots. |
+| [Create a game and check the rules](agent-guide.md) | Package | Change the bots in Last Light, then run the proof commands. |
 | [Inspect the first turn](sdk-projects.md#create-a-standalone-game) | Package | Run the full Last Light block in a new directory. |
 | [Serve a private room](rooms.md#play-locally) | Package | Run the standalone command in Last Light. |
 | [Check the client and reload edits](dev.md) | Package | Run the first block in Last Light. |
@@ -42,7 +42,7 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 
 ## Checkout-only examples
 
-Use the repository revision that contains this guide. Run `npm ci` and `npm run build` at the root first. For a browser game open the host in two tabs. The links below lead to source or to recipes with extra files.
+Use the repository revision that contains this guide. First, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout). For a browser game open the host in two tabs. The links below lead to source or to recipes with extra files.
 
 | Task | Checkout source | Start at the root |
 | --- | --- | --- |
