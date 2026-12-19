@@ -345,12 +345,12 @@ test(
   "each host bounds profile loads until storage settles, even after disconnect and timeout",
   bounded,
   async t => {
-    const pending: Array<{ finish(): void; fail(): void }> = [];
+    const pending: Array<{ id: string; finish(): void; fail(): void }> = [];
     let closes = 0;
     const store: SaveStore = {
-      read: () =>
+      read: (_, id) =>
         new Promise((resolve, reject) => {
-          pending.push({ finish: () => resolve(undefined), fail: () => reject(new Error("Offline")) });
+          pending.push({ id, finish: () => resolve(undefined), fail: () => reject(new Error("Offline")) });
         }),
       async write() {},
       async close() {
@@ -376,7 +376,8 @@ test(
     abandoned.socket.terminate();
     await abandoned.closed;
     storage.ms = 100;
-    const timeouts = Array.from({ length: 15 }, () => load().closed);
+    const keys = Array.from({ length: 15 }, () => createProfileKey());
+    const timeouts = keys.map(key => load(key).closed);
     for (const code of await Promise.all(timeouts)) assert.equal(code, 4013);
     assert.equal(pending.length, 16);
     assert.equal(await load(first).closed, 4009);
@@ -390,11 +391,16 @@ test(
     await independent.until(frame => frame.phase === "waiting");
 
     // Late success and failure each free one slot. Neither admits the expired request.
+    const retry = (index: number) => {
+      const key = keys.find(key => profileId(key) === pending[index]?.id);
+      assert(key);
+      return load(key);
+    };
     pending[1]?.finish();
-    const next = load();
+    const next = retry(1);
     await poll(() => pending.length === 17);
     pending[2]?.fail();
-    const last = load();
+    const last = retry(2);
     await poll(() => pending.length === 18);
     pending[16]?.finish();
     await next.until(frame => frame.phase === "waiting");
@@ -409,49 +415,57 @@ test(
   },
 );
 
-test("a late profile read cannot retry against a closed store", bounded, async t => {
-  let finish!: () => void;
-  const gate = new Promise<void>(resolve => {
-    finish = resolve;
+for (const result of ["success", "SaveError"])
+  test("a late profile read cannot retry against a closed store: " + result, bounded, async t => {
+    t.mock.method(console, "error", () => {});
+    let writes = 0;
+    let finish!: () => void;
+    const gate = new Promise<void>(resolve => {
+      finish = resolve;
+    });
+    const events: string[] = [];
+    const host = createRoomHost(
+      tally,
+      {},
+      {
+        saves: tallySaves({
+          async read() {
+            events.push("read");
+            await gate;
+            if (result === "SaveError") throw new SaveError("size", "Save too large");
+            return undefined;
+          },
+          async write() {
+            events.push("write");
+            if (++writes > 1) throw new Error("Offline");
+          },
+          async close() {
+            events.push("close");
+          },
+        }),
+      },
+    );
+    const url = await serve(t, host);
+    const { a, b } = await pair(url);
+    const { profile, token } = a.seat;
+    assert(profile);
+    a.socket.terminate();
+    await b.until(frame => frame.phase === "paused");
+    const replacement = peer(url, { type: "create", profile });
+    try {
+      await poll(() => events.includes("read"));
+      // A write during the read normally triggers a second read of the new generation.
+      const resumed = peer<Tally>(url, { type: "resume", token });
+      await resumed.until(frame => frame.phase === "playing");
+      await score(resumed, 1);
+      // Leave unsaved progress after both the next change and the final retry fail.
+      await score(resumed, 2);
+      await poll(() => writes === 2);
+      await host.rooms.stop();
+      assert.equal(await replacement.closed, 1001);
+    } finally {
+      finish();
+    }
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ["read", "write", "write", "write", "close"]);
   });
-  const events: string[] = [];
-  const host = createRoomHost(
-    tally,
-    {},
-    {
-      saves: tallySaves({
-        async read() {
-          events.push("read");
-          await gate;
-          return undefined;
-        },
-        async write() {
-          events.push("write");
-        },
-        async close() {
-          events.push("close");
-        },
-      }),
-    },
-  );
-  const url = await serve(t, host);
-  const { a, b } = await pair(url);
-  const { profile, token } = a.seat;
-  assert(profile);
-  a.socket.terminate();
-  await b.until(frame => frame.phase === "paused");
-  const replacement = peer(url, { type: "create", profile });
-  try {
-    await poll(() => events.includes("read"));
-    // A write during the read normally triggers a second read of the new generation.
-    const resumed = peer<Tally>(url, { type: "resume", token });
-    await resumed.until(frame => frame.phase === "playing");
-    await score(resumed, 1);
-    await host.rooms.stop();
-    assert.equal(await replacement.closed, 1001);
-  } finally {
-    finish();
-  }
-  await new Promise<void>(resolve => setImmediate(resolve));
-  assert.deepEqual(events, ["read", "write", "close"]);
-});

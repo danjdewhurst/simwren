@@ -200,7 +200,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     waiting: () => boolean,
   ): Promise<SeatProfile<Progress> | undefined> {
     const { id } = writer;
-    for (let attempt = 0; ; attempt++) {
+    for (let attempt = 0; waiting(); attempt++) {
       // Read only after earlier writes for this profile are complete.
       await flush(writer);
       if (!waiting()) return;
