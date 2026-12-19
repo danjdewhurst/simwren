@@ -123,7 +123,7 @@ For real expiry intervals, run `npm run test:rooms` separately. One cycle uses a
 
 ### Saved progress
 
-Run `node --test test/save-*.test.ts` for all save suites or pass one file, such as `node --test test/save-seats.test.ts`. Keep Node's default process isolation. The lock and failure tests temporarily change filesystem functions or storage deadlines.
+Run `node --test test/save-*.test.ts` for all save suites or pass one file, such as `node --test test/save-seats.test.ts`. Keep Node's default process isolation. The format, storage, lock and failure suites temporarily change filesystem functions or storage deadlines.
 
 | Suite | Coverage |
 | --- | --- |
