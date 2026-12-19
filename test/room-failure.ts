@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { mock } from "node:test";
 import { WebSocket } from "ws";
 import type { PrivateGame } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
@@ -20,7 +21,10 @@ const rules: PrivateGame<number, number, number> = {
   slots: 2,
   tickMs: 5,
   requireFullRoom: true,
-  initial: () => 0,
+  initial: () => {
+    check("initial");
+    return 0;
+  },
   accepts(value): value is number {
     check("validation");
     return typeof value === "number";
@@ -37,12 +41,27 @@ const rules: PrivateGame<number, number, number> = {
 
 async function host(game: typeof rules) {
   const server = createServer();
-  const sockets = attachRoom(server, game);
+  const captures: number[] = [];
+  const intervals = mock.method(globalThis, "setInterval");
+  const sockets = attachRoom(server, game, () => {
+    const index = captures.push(0) - 1;
+    return {
+      record() {},
+      finish() {
+        captures[index] = (captures[index] ?? 0) + 1;
+      },
+    };
+  });
+  const timer = intervals.mock.calls[0]?.result;
+  assert(timer);
+  intervals.mock.restore();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address === "object");
   return {
+    timer,
+    captures,
     connect: () => new WebSocket("ws://127.0.0.1:" + address.port + "/play"),
     close() {
       for (const socket of sockets.clients) socket.terminate();
@@ -58,8 +77,16 @@ async function expectFailure(socket: WebSocket) {
   assert.equal(reason.toString(), "Game failed");
 }
 
-const healthy = await host({ ...rules, requireFullRoom: false, step: n => n + 1, view: n => n });
+const healthy = await host({
+  ...rules,
+  initial: () => 0,
+  requireFullRoom: false,
+  step: n => n + 1,
+  view: n => n,
+});
 const broken = await host(rules);
+const cleared = mock.method(globalThis, "clearInterval");
+const errors = mock.method(console, "error", () => {});
 try {
   const a = broken.connect();
   await once(a, "message");
@@ -77,6 +104,13 @@ try {
   const [frame] = await once(peer, "message");
   assert(JSON.parse(frame.toString()).state > 0);
   assert.equal(callsAfterFailure, 0);
+  assert(cleared.mock.calls.some(call => call.arguments[0] === broken.timer));
+  assert.deepEqual(broken.captures, [1, 1]);
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(
+    errors.mock.calls[0]?.arguments[0],
+    /^Room failed during (message|tick|roster reset) at tick [0-9]+\. Check game callbacks and restart the affected host\.$/,
+  );
 } finally {
   broken.close();
   healthy.close();
