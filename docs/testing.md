@@ -2,7 +2,15 @@
 
 Use the smallest test that can reproduce the problem. Add a boundary test when data passes between components. Keep a regression test for each fix.
 
-[Current checks](#current-checks) · [Coverage by change](#choose-coverage-by-change) · [Optional browser checks](#optional-browser-checks) · [Evidence archive](archive/README.md)
+[Fast local check](#fast-local-check) · [Current checks](#current-checks) · [Coverage by change](#choose-coverage-by-change) · [Optional browser checks](#optional-browser-checks) · [Evidence archive](archive/README.md)
+
+## Fast local check
+
+After `npm ci`, run `npm run check:fast` at the checkout root. It runs Biome lint, the strict TypeScript build and the game, replay and host tests. The build emits files in `dist/` so host tests can serve browser assets even on a fresh checkout. Each stage stops on failure.
+
+To replace the default selection, pass one or more test files after `--`. For example, run `npm run check:fast -- test/hosts.test.ts test/server.test.ts`. Use explicit paths to top-level `test/*.test.ts` files. The [runner](../test/fast.ts) rejects missing files and Node options.
+
+Use this command between edits. It skips the format check, other tests and the standalone playtest. Keep `npm run check` for CI and every handoff.
 
 ## Current checks
 
