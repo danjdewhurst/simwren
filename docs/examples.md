@@ -22,7 +22,7 @@ Expect a win for player 0 after seven ticks. Open the root page on the reported 
 
 **Package** means the [exact 0.2.0-rc.1 candidate or a matching checkout archive](reference.md#use-the-sdk). Stable 0.1.0 supports Last Light but lacks inventory, RPG and Studio MCP.
 
-In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install command from that guide. For an archive, use the filename from `npm pack`. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
+In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install command from that guide. For an archive, use the filename from `npm pack`. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For a new game, [pin the registry candidate inside the game or keep the local archive link](reference.md#create-a-standalone-game). For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
 
 | Task and source | Version | Launch or input |
 | --- | --- | --- |

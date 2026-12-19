@@ -116,7 +116,7 @@ From the repository root, choose a command.
 
 ## Share your game
 
-For an existing TypeScript ESM project, use `npm install simwren` for the default npm release. [Choose the exact SDK version](docs/reference.md#use-the-sdk) before you use a candidate API. For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
+For a TypeScript ESM project without a Simwren dependency, use `npm install simwren` for the default npm release. [Choose the exact SDK version](docs/reference.md#use-the-sdk) before you use a candidate API. For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
 
 [Host a multiplayer game with Docker](docs/deploy.md) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
 
