@@ -75,8 +75,7 @@ type Failure = "busy" | "unavailable";
 interface Admission<Progress> {
   waiting(): boolean;
   targetRoom(): string | undefined;
-  prepare(): boolean;
-  accept(profile: SeatProfile<Progress>): void;
+  prepare(): ((profile: SeatProfile<Progress>) => void) | undefined;
   reject(reason: Failure): void;
 }
 
@@ -334,10 +333,11 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
           // A resume can change progress and disconnect again while the read is pending.
           // Keep the old seat and its retry queue until the destination is ready.
           if (stale(seat, profile)) return admission.reject("unavailable");
-          if (!admission.prepare()) return;
+          const accept = admission.prepare();
+          if (!accept) return;
           const transfer = () => {
             profile.loading = undefined;
-            admission.accept(seat);
+            accept(seat);
           };
           if (profile.owner) profile.owner.end(transfer);
           else transfer();
