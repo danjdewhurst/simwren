@@ -122,3 +122,9 @@ test("exact and near corner crossings preserve their order after rounding", () =
     { x: 0, y: -1, t: 0.5 },
   );
 });
+
+test("a coarse coordinate cannot round the circle into a corner", () => {
+  const n = 2 ** 50;
+  const end = slide(p(n, 0.75), p(3, -1), 0.4, (x, y) => x === n + 2 && y === 1);
+  assert.deepEqual(end, p(n + 1.5, -0.25));
+});
