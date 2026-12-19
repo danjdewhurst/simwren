@@ -97,7 +97,12 @@ async function score(player: ReturnType<typeof peer<Tally>>, target: number) {
 
 /** Observe each attempt separately from completed writes. */
 function observed(store: SaveStore) {
-  type Attempt = { id: string; points: number; status: "pending" | "failed" | "saved" };
+  type Attempt = {
+    id: string;
+    points: number;
+    status: "pending" | "disk full" | "saved" | "error";
+    error?: unknown;
+  };
   const attempts: Attempt[] = [];
   const writes: Points[] = [];
   const changes = new EventTarget();
@@ -111,7 +116,12 @@ function observed(store: SaveStore) {
     },
     async until(check: (writes: Points[]) => boolean) {
       const signal = AbortSignal.timeout(4000);
-      while (!check(writes)) await once(changes, "change", { signal });
+      for (;;) {
+        const unexpected = attempts.find(attempt => attempt.status === "error");
+        if (unexpected) throw unexpected.error;
+        if (check(writes)) return;
+        await once(changes, "change", { signal });
+      }
     },
     store: {
       read: (game, key) => store.read(game, key),
@@ -119,15 +129,24 @@ function observed(store: SaveStore) {
         const progress: Points = JSON.parse(text).progress;
         const attempt: Attempt = { id: key, points: progress.points, status: "pending" };
         attempts.push(attempt);
-        if (disk.beforeWrite) await disk.beforeWrite(attempt);
-        if (failing) {
-          attempt.status = "failed";
-          throw new Error("Disk full");
+        try {
+          if (disk.beforeWrite) await disk.beforeWrite(attempt);
+          if (failing) {
+            attempt.status = "disk full";
+            throw new Error("Disk full");
+          }
+          await store.write(game, key, text);
+          attempt.status = "saved";
+          writes.push(progress);
+        } catch (error) {
+          if (attempt.status !== "disk full") {
+            attempt.status = "error";
+            attempt.error = error;
+          }
+          throw error;
+        } finally {
+          changes.dispatchEvent(new Event("change"));
         }
-        await store.write(game, key, text);
-        attempt.status = "saved";
-        writes.push(progress);
-        changes.dispatchEvent(new Event("change"));
       },
     } satisfies SaveStore,
   };
@@ -856,7 +875,12 @@ test(
 
     // Hold the five-point write across another game step before the disk rejects it.
     const previous = readFileSync(file, "utf8");
-    const attempts = () => disk.attempts.filter(w => w.id === id && w.points === 5).map(w => w.status);
+    const start = disk.attempts.length;
+    const attempts = () =>
+      disk.attempts
+        .slice(start)
+        .filter(w => w.id === id)
+        .map(w => [w.points, w.status]);
     disk.fail(true);
     disk.beforeWrite = async attempt => {
       if (attempt.id !== id || attempt.points !== 5) return;
@@ -864,20 +888,23 @@ test(
       await a.until(f => f.state.steps > frame.state.steps);
     };
     await score(a, 5);
-    await poll(() => attempts()[0] === "failed");
+    await disk.until(() => attempts()[0]?.[1] === "disk full");
     assert.equal(readFileSync(file, "utf8"), previous);
     let roomsAtRetry: number | undefined;
     disk.beforeWrite = async attempt => {
       if (attempt.id === id && attempt.points === 5) roomsAtRetry = host.rooms.list().length;
     };
     disk.fail(false);
-    assert.deepEqual(attempts(), ["failed"]);
+    assert.deepEqual(attempts(), [[5, "disk full"]]);
     a.socket.send(JSON.stringify({ type: "leave" }));
     const [code] = await once(b.socket, "close", { signal: AbortSignal.timeout(4000) });
     assert.equal(code, 4004);
     await disk.until(writes => writes.some(w => w.points === 5));
     assert.equal(roomsAtRetry, 0);
-    assert.deepEqual(attempts(), ["failed", "saved"]);
+    assert.deepEqual(attempts(), [
+      [5, "disk full"],
+      [5, "saved"],
+    ]);
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).progress, { points: 5 });
 
     // A storage outage refuses new admissions with its own close code instead of a stale profile.
