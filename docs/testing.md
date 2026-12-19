@@ -144,7 +144,9 @@ See the [archived room recovery results](archive/local.md#room-recovery).
 
 The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations with library checks enabled. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The [stage test](../test/stage.test.ts) checks that the image receives every public entry and the modules it imports. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
 
-A second package test checks the release metadata. The package is public, the version matches the newest [changelog](../CHANGELOG.md) heading and the lockfile, `bin` names a shipped file, and `files` lists no tests, examples, sources, traces, local configuration or archives. `npm publish` runs `npm run check` first.
+The [SDK package inventory](../test/package-inventory.ts) pins the public paths, their JavaScript and declaration targets, and the internal SDK files in the archive. Update it deliberately when the package changes. The [symbol test](../test/sdk-inventory.test.ts) compares the declaration exports with the release guide. Keep the consumer examples independent of these lists.
+
+The metadata test checks the release settings. The package is public, the version matches the newest [changelog](../CHANGELOG.md) heading and the lockfile, both commands name shipped files with Node shebangs, and `files` excludes repository tests, raw example checkouts, private traces, local configuration and archives. Run `npm run check` before release. The publish guard checks the date and build without another test run.
 
 ## Release check
 

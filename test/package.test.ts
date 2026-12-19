@@ -22,6 +22,7 @@ import { sample } from "../examples/studio/sample.ts";
 import { writeMedia } from "../examples/assets/media.ts";
 import { publishProblems } from "./prepublish.ts";
 import { inventory } from "./guides.ts";
+import { checkSdkInventory } from "./package-inventory.ts";
 import { npm } from "./guide-npm.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
@@ -59,11 +60,15 @@ test("the manifest describes a public release that matches the changelog", () =>
   assert.equal(lock.version, manifest.version);
   assert.equal(lock.packages[""].version, manifest.version);
 
-  // The bin entry is a shipped, compiled file with a Node shebang in its source.
-  assert.deepEqual(Object.keys(manifest.bin), ["simwren", "simwren-studio-mcp"]);
-  assert.equal(manifest.bin.simwren, "dist/src/cli/bin.js");
-  assert(manifest.files.includes(manifest.bin.simwren));
-  assert.match(readFileSync("src/cli/bin.ts", "utf8"), /^#!\/usr\/bin\/env node\n/);
+  // Both compiled commands need a Node shebang in the archive.
+  assert.deepEqual(manifest.bin, {
+    simwren: "dist/src/cli/bin.js",
+    "simwren-studio-mcp": "dist/examples/studio/mcp.js",
+  });
+  for (const file of Object.values(manifest.bin) as string[]) {
+    assert(manifest.files.includes(file), file);
+    assert.match(readFileSync(file, "utf8"), /^#!\/usr\/bin\/env node\n/, file);
+  }
 
   const forbidden =
     /^(test|examples|scratch|coverage|node_modules|src|deploy\/(?!health\.json$))\/|(^|\/)\.(simwren|env|git)|traces?\/|\.tgz$|\.log$/;
@@ -131,6 +136,27 @@ test("each relative link in a shipped markdown file names a shipped file and hea
   inventory(shipped);
 });
 
+test("SDK inventory rejects omitted and unexpected entries", () => {
+  const { exports, files } = JSON.parse(readFileSync("package.json", "utf8"));
+  checkSdkInventory(exports, files);
+  const missing = { ...exports };
+  delete missing["./client"];
+  assert.throws(() => checkSdkInventory(missing, files), assert.AssertionError);
+  assert.throws(
+    () => checkSdkInventory({ ...exports, "./extra": exports["."] }, files),
+    assert.AssertionError,
+  );
+  assert.throws(
+    () =>
+      checkSdkInventory(
+        exports,
+        files.filter((file: string) => file !== "dist/src/game.d.ts"),
+      ),
+    assert.AssertionError,
+  );
+  assert.throws(() => checkSdkInventory(exports, [...files, "dist/src/extra.js"]), assert.AssertionError);
+});
+
 test("a separate game compiles and runs against only the SDK tarball", t => {
   const directory = mkdtempSync(join(tmpdir(), "simwren consumer "));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
@@ -138,10 +164,8 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   const options = { encoding: "utf8", timeout: 30000 } as const;
   // npm test has already built the package. Avoid a second compiler writing to dist during parallel tests.
   const [archive] = JSON.parse(npm(process.cwd(), "pack", "--pack-destination", directory, "--json"));
-  assert.deepEqual(
-    archive.files.map((file: { path: string }) => file.path).sort(),
-    ["LICENSE", "README.md", "package.json", ...manifest.files].sort(),
-  );
+  const packed = archive.files.map((file: { path: string }) => file.path).sort();
+  assert.deepEqual(packed, ["LICENSE", "README.md", "package.json", ...manifest.files].sort());
   const docs = [
     "docs/agent-guide.md",
     "docs/examples.md",
@@ -203,7 +227,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
         file,
         /^templates\/starter\/(README\.md|index\.html|(game|client|simwren)\.ts|(package|tsconfig)\.json)$/,
       );
-    } else assert.match(file, /^dist\/src\/[\w/-]+\.(js|d\.ts)$/);
+    } else assert(file.startsWith("dist/src/"), file);
   }
 
   writeFileSync(
@@ -219,6 +243,9 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     join(directory, archive.filename),
     ...Object.keys(manifest.dependencies).map(name => resolve("node_modules", name)),
   );
+  const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
+  checkSdkInventory(installed.exports, packed);
+  assert.deepEqual(installed.bin, manifest.bin);
   const compile = (...files: string[]) =>
     execFileSync(
       process.execPath,
