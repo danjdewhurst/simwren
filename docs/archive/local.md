@@ -6,7 +6,7 @@ Each commit below identifies a report revision, not necessarily the binary under
 
 Report history at 351bd49b and 0b79defc. See the [current procedure](../testing.md#tide-call-browser-check).
 
-For #20, a temporary Playwright script exercised the compiled hosts on Linux. Chrome 156 and Firefox 162 passed the Tide Call flow at 1440×900 and 390×844 with emulated touch. The script checked one outbound choice per round, both reveals and the scores after every round. It checked the full room, rematch, replacement and disconnect states. The hand fit the viewport at 320×568, 568×320, 844×390, 768×1024, 820×820, 1024×768 and 1280×720. Chrome also passed the [Seed Dash check](../testing.md#browser-smoke-test). No page errors or console warnings appeared. WebKit lacked system libraries. Physical devices and assistive technology remain unverified.
+For #20, a temporary Playwright script exercised the compiled hosts on Linux. Chrome 156 and Firefox 162 passed the Tide Call flow at 1440×900 and 390×844 with emulated touch. The script checked one outbound choice per round, both reveals and the scores after every round. It checked the full room, rematch, replacement and disconnect states. The hand fit the viewport at 320×568, 568×320, 844×390, 768×1024, 820×820, 1024×768 and 1280×720. Chrome also passed the [original Seed Dash check](https://github.com/danjdewhurst/simwren/blob/351bd49bbc74861a826ccd4c3bf44ea6e0f0b820/docs/testing.md#browser-smoke-test). No page errors or console warnings appeared. WebKit lacked system libraries. Physical devices and assistive technology remain unverified.
 
 The private example checks passed on Linux with Chromium 156, Firefox 162 and WebKit 27.2. The test uses separate contexts within each engine.
 
