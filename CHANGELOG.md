@@ -16,6 +16,7 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 ### Fixed
 
+- A room’s `closed` handler can call `rooms.stop()` without an early or duplicate save store close. The host waits for final writes or their deadline ([#266](https://github.com/danjdewhurst/simwren/issues/266)).
 - Seed Dash playtests now report the first replay mismatch even if the final scores agree ([#230](https://github.com/danjdewhurst/simwren/issues/230)).
 - The SDK and Studio MCP guides now distinguish the stable starter from the exact release candidate and local archive ([#229](https://github.com/danjdewhurst/simwren/issues/229)).
 - Single-room hosts now contain game callback failures and close the affected room with code 1011 ([#228](https://github.com/danjdewhurst/simwren/issues/228)).

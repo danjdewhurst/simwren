@@ -290,3 +290,53 @@ test("faulty progress or restore functions stop saves for that profile, not the 
   await host.rooms.stop();
   assert(!disk.attempts.some(attempt => attempt.id === profileId(key)));
 });
+
+test("stop from a closed event waits for that room's write and shares nested shutdown", bounded, async t => {
+  const stops: Promise<void>[] = [];
+  const events: string[] = [];
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        async read() {
+          return undefined;
+        },
+        async write() {
+          events.push("started");
+          await gate;
+          events.push("saved");
+        },
+        async close() {
+          events.push("closed");
+        },
+      }),
+      onEvent(event) {
+        if (event.type === "closed") stops.push(host.rooms.stop());
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const { a } = await pair(url);
+  // Stopping from the first room closes the second and calls stop again on the same stack.
+  await pair(url);
+  try {
+    await score(a, 1);
+    assert.deepEqual(events, ["started"]);
+    assert(host.rooms.close(a.seat.roomId));
+    const stopped = host.rooms.stop();
+    void stopped.then(() => events.push("stopped"));
+    await new Promise<void>(resolve => setImmediate(resolve));
+    assert.deepEqual(events, ["started"]);
+    assert.equal(stops.length, 2);
+    for (const completion of stops) assert.equal(completion, stopped);
+  } finally {
+    release();
+  }
+  await host.rooms.stop();
+  assert.deepEqual(events, ["started", "saved", "closed", "stopped"]);
+});
