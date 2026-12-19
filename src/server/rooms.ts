@@ -6,6 +6,7 @@ import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket } from "../server.ts";
 import { createMatch, type RoomCapture } from "./match.ts";
 import { createProfiles, type SeatProfile } from "./profiles.ts";
+import { fingerprint, openRecovery, type RoomRecovery, type Checkpoint } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
 
 export interface RoomOptions<State, Input, Progress = unknown> {
@@ -22,6 +23,8 @@ export interface RoomOptions<State, Input, Progress = unknown> {
   /** Observe roster changes and cleanup without access to game state or credentials. */
   onEvent?: (event: RoomEvent) => void;
   /** Opt in to durable player progress. Without it, all progress stays in memory. */
+  /** Recover full private matches from a dedicated SQLite file. Exclusive with player saves. */
+  recovery?: RoomRecovery<State>;
   saves?: SaveOptions<State, Progress>;
 }
 
@@ -115,6 +118,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
   const saves = options.saves;
+  if (saves && options.recovery) throw new Error("Choose player saves or room recovery for this host.");
+  const recovery = options.recovery && openRecovery(options.recovery, slots, maxRooms);
   const profiles = saves && createProfiles(saves);
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
@@ -150,8 +155,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
 
   // Run game initialization before ending an absent player's match. Do not allocate
   // an invite, a timer or room capacity until the transfer commits.
-  function prepareMatch(score?: RoomOptions<State, Input>["verifyScore"]) {
-    const roomId = randomUUID();
+  function prepareMatch(score?: RoomOptions<State, Input>["verifyScore"], saved?: Checkpoint<State>) {
+    const roomId = saved?.roomId ?? randomUUID();
     const capture = score ? undefined : options.capture;
     // Verification playtests never read or change player saves.
     const progress = score ? undefined : profiles;
@@ -159,11 +164,12 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       game,
       capture && ((initial, start) => capture(initial, roomId, start)),
       !!progress,
+      saved,
     );
-    return { roomId, match, score, progress };
+    return { roomId, match, score, progress, saved };
   }
 
-  function openRoom({ roomId, match, score, progress } = prepareMatch()): Room {
+  function openRoom({ roomId, match, score, progress, saved } = prepareMatch()): Room {
     let invite = invitation();
     while (invites.has(invite)) invite = invitation();
     const deadline = performance.now() + inviteMs;
@@ -171,7 +177,26 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       { length: slots },
       (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
     );
-    let epoch = 0;
+    let epoch = saved ? saved.epoch + 1 : 0;
+    const journal = score ? undefined : recovery;
+    let durable = !!saved;
+    function checkpoint() {
+      if (!journal || !players.every(player => player.token)) return;
+      const wall = Date.now();
+      const now = performance.now();
+      journal.write({
+        roomId,
+        state: match.state,
+        tick: match.tick,
+        epoch,
+        seats: players.map(player => ({
+          token: player.token,
+          ...(player.replacement ? { replacement: player.replacement } : {}),
+          expires: wall + Math.ceil(Math.min(reconnectMs, player.deadline - now)),
+        })),
+      });
+      durable = true;
+    }
     let timer: NodeJS.Timeout | undefined;
     let expiry: NodeJS.Timeout | undefined;
     let closed = false;
@@ -203,6 +228,14 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
       closed = true;
+      if (durable && journal) {
+        try {
+          if (code === 1001) checkpoint();
+          else journal.remove(roomId);
+        } catch {
+          console.error("Room storage failed. Inspect the recovery database before restart.");
+        }
+      }
       closeCode = code;
       clearInterval(timer);
       clearTimeout(expiry);
@@ -242,6 +275,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       if (Number.isFinite(ms)) expiry = setTimeout(scheduleExpiry, Math.ceil(ms));
     }
     function publish() {
+      checkpoint();
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
       players.forEach(({ socket }, slot) => {
@@ -346,9 +380,15 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         tokens.delete(player.token);
         if (player.replacement) tokens.delete(player.replacement);
         player.token = presented;
-        player.replacement = offered;
+        player.replacement = fingerprint(offered);
         tokens.set(presented, { room, slot });
-        tokens.set(offered, { room, slot });
+        tokens.set(player.replacement, { room, slot });
+        try {
+          checkpoint();
+        } catch {
+          close(1011, "Room storage failed");
+          return socket.close(1011, "Room storage failed");
+        }
       }
       player.confirming = socket;
       // Do not wait for the peer to acknowledge a close before freeing the slot.
@@ -399,7 +439,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       player.socket = socket;
       player.deadline = Infinity;
       player.sequence = 0;
-      player.token = offered;
+      player.token = fingerprint(offered);
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
       if (waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
@@ -476,9 +516,26 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         reserve(socket, guestSlot(), undefined, profile),
     };
     rooms.set(roomId, room);
-    invites.set(invite, room);
+    if (saved) {
+      const wall = Date.now();
+      const now = performance.now();
+      players.forEach((player, slot) => {
+        const seat = saved.seats[slot];
+        if (!seat) throw new Error("Missing saved seat.");
+        player.deadline = now + Math.min(reconnectMs, seat.expires - wall);
+        player.token = seat.token;
+        player.replacement = seat.replacement;
+        tokens.set(player.token, { room, slot });
+        if (player.replacement) tokens.set(player.replacement, { room, slot });
+      });
+    } else invites.set(invite, room);
     scheduleExpiry();
     return room;
+  }
+
+  if (recovery) {
+    for (const saved of recovery.restored) openRoom(prepareMatch(undefined, saved));
+    recovery.restored.length = 0;
   }
 
   const pendingPong = new WeakSet<WebSocket>();
@@ -512,9 +569,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       if (!request) return socket.close(4008, "Invalid admission");
       if (request.type === "resume") {
         // A resume restores the seat from memory. It never reads a save or takes a profile key.
-        const seat = tokens.get(request.token);
+        const key = fingerprint(request.token);
+        const seat = tokens.get(key);
         if (!seat) return socket.close(4003, "Seat unavailable");
-        return seat.room.reserve(socket, seat.slot, request.token);
+        return seat.room.reserve(socket, seat.slot, key);
       }
       if (!profiles) return admit(socket, request);
       // Refuse an invalid request before any storage access.
@@ -615,6 +673,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     stopped = true;
     clearInterval(heartbeat);
     for (const room of rooms.values()) room.close(1001, "Server stopped");
+    recovery?.close();
     for (const socket of sockets.clients) socket.close(1001, "Server stopped");
     return stopping;
   }

@@ -24,6 +24,8 @@ import {
   attachRoom,
   attachRooms,
   createLocalSaveStore,
+  createPostgresSaveStore,
+  createSqliteSaveStore,
   type SaveStore,
 } from "simwren/server";
 import {
@@ -129,6 +131,8 @@ privateHost.rooms.stop();
 privateHost.sockets.close();
 privateHost.server.close();
 // Saves are opt-in. The store is never read before a player arrives.
+assert.equal(typeof createSqliteSaveStore, "function");
+assert.equal(typeof createPostgresSaveStore, "function");
 const store: SaveStore = createLocalSaveStore("never-created");
 const savingHost = createRoomHost(
   game,
