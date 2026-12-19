@@ -9,9 +9,19 @@ export function isometric(origin: Point, halfWidth: number) {
     return { x: origin.x + (x - y) * halfWidth, y: origin.y + ((x + y) * halfWidth) / 2 };
   }
   function tile(point: Point) {
-    const a = (point.x - origin.x) / halfWidth / 2;
-    const b = (point.y - origin.y) / halfWidth;
-    return { x: Math.floor(b + a + 0.5), y: Math.floor(b - a + 0.5) };
+    const dx = (point.x - origin.x) / 2;
+    const dy = point.y - origin.y;
+    // Subtract pixel offsets before division. Fractional zoom and pan can still
+    // lose a few ulps when a projected edge is mapped back to its tile.
+    const tolerance = Math.min(
+      1e-8,
+      (4 *
+        Number.EPSILON *
+        Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(origin.x), Math.abs(origin.y))) /
+        halfWidth,
+    );
+    const index = (pixels: number) => Math.round(pixels / halfWidth + tolerance) + 0;
+    return { x: index(dy + dx), y: index(dy - dx) };
   }
   // Split wide props into tile-sized faces. Use a persistent ID to break depth ties.
   function order<T extends Item>(items: readonly T[]) {

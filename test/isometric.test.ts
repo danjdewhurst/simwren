@@ -61,3 +61,15 @@ test("Burrowbound wall and Seed Dash pillar hide only overlapping actors behind 
     assert.throws(() => camera.hidden(props, tie, () => false), RangeError);
   }
 });
+
+test("edge ties at decimal zoom select the positive tile on both axes", () => {
+  const board = isometric({ x: 200, y: 100 }, 10);
+  assert.deepEqual(board.tile({ x: 182, y: 114 }), { x: 1, y: 2 });
+  assert.deepEqual(board.tile({ x: 218, y: 114 }), { x: 2, y: 1 });
+  const zoomed = isometric({ x: 100, y: 100 }, 20.2);
+  for (const x of [-0.5, 0.5])
+    for (const delta of [-1e-7, 0, 1e-7]) {
+      const at = x + delta;
+      assert.deepEqual(zoomed.tile(zoomed.project({ x: at, y: 0 })), { x: Math.round(at) + 0, y: 0 });
+    }
+});
