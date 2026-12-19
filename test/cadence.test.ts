@@ -47,3 +47,20 @@ test("stalls drop excess debt and urgent results bypass cadence", () => {
   assert(!timer.due(1, false));
   assert.throws(() => roomTimer({ tickMs: 10, cadence: { every: 0 } }), RangeError);
 });
+
+test("the timeout scheduler reaches tick 1800 at exactly one minute", t => {
+  let now = 0;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.method(performance, "now", () => now);
+  let ticks = 0;
+  let sent = 0;
+  const timer = roomTimer({ tickMs: 1000 / 30, cadence: { every: 2 } });
+  const stop = timer.start(() => {
+    if (timer.due(++ticks, null)) sent++;
+  });
+  for (now = 1; now <= 60000; now++) t.mock.timers.tick(1);
+  stop();
+  assert.equal(ticks, 1800);
+  assert.equal(sent, 900);
+  assert.throws(() => roomTimer({ tickMs: Number.NaN, cadence: { every: 1 } }), RangeError);
+});

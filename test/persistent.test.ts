@@ -408,3 +408,14 @@ test("listener observes unlock rejection while player sockets close", bounded, a
   await assert.rejects(host.close(), /unlock failed/);
   await a.closed;
 });
+
+test("persistent rooms commit each catch-up step before the next snapshot", bounded, async t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const host = await serve(t, { path: directory() }, { cadence: { every: 3, maxCatchUp: 3 } });
+  const { a } = await pair(host.url);
+  now = 200;
+  const frame = await a.until(f => f.tick > 0);
+  assert.equal(frame.tick, 3);
+  assert.equal(frame.state.steps, 3);
+});

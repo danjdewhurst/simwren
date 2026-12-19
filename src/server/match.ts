@@ -117,7 +117,7 @@ export function stepClock(tickMs: number, origin: number, limit: number) {
     const due = Math.floor((now - origin) / tickMs + 1e-9);
     const steps = Math.min(limit, due - elapsed);
     elapsed = due;
-    return { steps, delay: Math.max(1, Math.ceil(origin + (elapsed + 1) * tickMs - now)) };
+    return { steps, delay: Math.max(1, Math.ceil((elapsed + 1) * tickMs - (now - origin) - 1e-9)) };
   };
 }
 
@@ -131,12 +131,14 @@ export function roomTimer<State>(game: Pick<Rules<State, unknown>, "tickMs" | "c
       !Number.isInteger(limit) ||
       limit < 1 ||
       limit > 64 ||
+      !Number.isFinite(tickMs) ||
       !(tickMs >= 1 && tickMs <= 2147483647))
   )
     throw new RangeError(
       "Use a positive integer cadence.every, 1–64 catch-up steps and tickMs from 1 to 2147483647.",
     );
   return {
+    backlog: cadence ? limit : 0,
     due(tick: number, state: State) {
       return !cadence || tick % cadence.every === 0 || cadence.urgent?.(state) === true;
     },
@@ -152,7 +154,7 @@ export function roomTimer<State>(game: Pick<Rules<State, unknown>, "tickMs" | "c
         timer = setTimeout(wake, delay);
         for (let i = 0; i < steps && !stopped; i++) step();
       }
-      let timer = setTimeout(wake, Math.ceil(tickMs));
+      let timer = setTimeout(wake, Math.ceil(tickMs - 1e-9));
       return () => {
         stopped = true;
         clearTimeout(timer);

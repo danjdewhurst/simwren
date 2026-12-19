@@ -6,7 +6,9 @@ export type Database = Parameters<typeof createPersistentRoomHost>[2]["database"
 
 export async function start(
   database: Database,
-  options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs"> = {},
+  options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs"> & {
+    cadence?: typeof tally.cadence;
+  } = {},
   restored?: () => void,
 ) {
   const { gameId, progress, accepts, restore } = tallySaves({
@@ -17,12 +19,13 @@ export async function start(
       throw new Error("Unexpected separate write");
     },
   });
+  const { cadence, ...roomOptions } = options;
   const host = await createPersistentRoomHost(
-    tally,
+    { ...tally, ...(cadence ? { cadence } : {}) },
     {},
     {
       database,
-      ...options,
+      ...roomOptions,
       saves: {
         gameId,
         progress,
