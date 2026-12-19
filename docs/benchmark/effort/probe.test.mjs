@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { describe, test } from "node:test";
 import { WebSocketServer } from "ws";
-import { probe } from "./scenarios.mjs";
+import { syntheticMs, syntheticProbe } from "./synthetic.mjs";
 
 async function run(t, mode) {
   const room = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
@@ -20,7 +20,7 @@ async function run(t, mode) {
       for (const peer of room.clients) peer.send(frame(1));
     });
   });
-  await probe("orbit", room.address().port);
+  await syntheticProbe("orbit", room.address().port);
 }
 
 async function chord(t, mode) {
@@ -58,7 +58,7 @@ async function chord(t, mode) {
           setTimeout(() => {
             mine = move.note;
             publish();
-          }, 500);
+          }, syntheticMs(500));
         return;
       }
       if (slot) {
@@ -69,12 +69,12 @@ async function chord(t, mode) {
         locked = true;
         setTimeout(() => {
           locked = false;
-        }, 40);
+        }, syntheticMs(40));
       }
       publish();
     });
   });
-  await probe("chord", room.address().port);
+  await syntheticProbe("chord", room.address().port);
 }
 
 describe("socket probes", { concurrency: true }, () => {
@@ -116,7 +116,7 @@ describe("socket probes", { concurrency: true }, () => {
         for (const peer of room.clients) peer.send(frame());
       });
     });
-    await assert.rejects(probe("lift", room.address().port), /expected state not observed/);
+    await assert.rejects(syntheticProbe("lift", room.address().port), /expected state not observed/);
     assert.equal(altitude, 5);
   });
 });

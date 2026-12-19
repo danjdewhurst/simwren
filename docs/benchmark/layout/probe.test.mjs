@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test from "node:test";
 import { WebSocketServer } from "ws";
-import { checkTramStops, probe } from "../effort/scenarios.mjs";
+import { checkTramStops } from "../effort/scenarios.mjs";
+import { syntheticProbe } from "../effort/synthetic.mjs";
 
 test("tram points must come at the specified markets on each screen", () => {
   checkTramStops(["2", "6"]);
@@ -56,7 +57,7 @@ async function exercise(t, kind, defect) {
       publish();
     });
   });
-  await probe(kind, room.address().port);
+  await syntheticProbe(kind, room.address().port);
 }
 
 test("new socket controls reject solo points, a private seal leak and a missing final point", async t => {
