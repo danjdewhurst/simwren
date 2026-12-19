@@ -8,6 +8,7 @@ export async function start(
   database: Database,
   options: Pick<RoomOptions<Tally, number>, "capture" | "reconnectMs"> & {
     cadence?: typeof tally.cadence;
+    batch?: typeof tally.batch;
   } = {},
   restored?: () => void,
 ) {
@@ -19,9 +20,9 @@ export async function start(
       throw new Error("Unexpected separate write");
     },
   });
-  const { cadence, ...roomOptions } = options;
+  const { cadence, batch, ...roomOptions } = options;
   const host = await createPersistentRoomHost(
-    { ...tally, ...(cadence ? { cadence } : {}) },
+    { ...tally, ...(batch ? { batch } : {}), ...(cadence ? { cadence } : {}) },
     {},
     {
       database,
