@@ -16,6 +16,7 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 
 ### Fixed
 
+- Room hosts now limit concurrent profile loads to 16, including storage operations that outlive the connection or timeout. Extra loads receive 4013 ([#268](https://github.com/danjdewhurst/simwren/issues/268)).
 - A failed profile transfer now preserves the original seat if the destination fills, creation pauses or a write fails temporarily during the read. A replacement can reuse its old room’s capacity ([#267](https://github.com/danjdewhurst/simwren/issues/267)).
 - A room’s `closed` handler can call `rooms.stop()` without an early or duplicate save store close. The host waits for final writes or their deadline ([#266](https://github.com/danjdewhurst/simwren/issues/266)).
 - Seed Dash playtests now report the first replay mismatch even if the final scores agree ([#230](https://github.com/danjdewhurst/simwren/issues/230)).
