@@ -74,8 +74,12 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
 });
 
 test("smoke diagnostics reject stale commands and omit malformed frame contents", () => {
-  checkOpeningMove('{"step":0,"take":2}');
-  assert.throws(() => checkOpeningMove('{"step":1,"take":2}'), /Player 1 must send Take 2 at step 0/);
+  const move = { step: 0, take: 2, match: "current" };
+  const check = (overrides: object) => checkOpeningMove(JSON.stringify({ ...move, ...overrides }), "current");
+  check({});
+  assert.throws(() => check({ step: 1 }), /Player 1 must send Take 2 at step 0/);
+  assert.throws(() => check({ match: undefined }), /missing or stale match ID/);
+  assert.throws(() => check({ match: "old" }), /missing or stale match ID/);
   assert.throws(() => readFrame("private-data", "Player 2 snapshot"), {
     message: "Player 2 snapshot: invalid JSON",
   });
