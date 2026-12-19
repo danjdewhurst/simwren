@@ -14,12 +14,15 @@ export interface Collider {
   layer: number;
 }
 export interface Fighter extends Collider {
+  /** Change on every reuse of a slot when rewind is enabled. */
+  generation?: number;
   health: number;
   weapon: Weapon;
 }
 export interface Fire {
   tick: number;
   aim: Point;
+  renderTick?: number;
 }
 interface Shot {
   owner: number;
@@ -28,9 +31,19 @@ interface Shot {
   weapon: Weapon;
   age: number;
 }
-export interface CombatState {
+interface Pose {
+  center: Point;
+  generation: number;
+}
+interface HistoryFrame {
   tick: number;
-  fighters: (Fighter & { lastFire: number; readyAt: number })[];
+  poses: (Pose | null)[];
+}
+export interface CombatState {
+  history?: HistoryFrame[];
+
+  tick: number;
+  fighters: (Fighter & { lastFire: number; readyAt: number; rewindDelay?: number })[];
   cover: Collider[];
   projectiles: Shot[];
   hits: { owner: number; target: number; damage: number; kind: Weapon["kind"] }[];
@@ -40,11 +53,17 @@ const axes = ["x", "y", "z"] as const;
 function record(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
-function accepts(value: unknown): value is Fire {
+function accepts(value: unknown, rewind = false): value is Fire {
   if (
     !record(value) ||
-    Object.keys(value).length !== 2 ||
     !Number.isSafeInteger(value.tick) ||
+    (rewind && Object.hasOwn(value, "renderTick")
+      ? Object.keys(value).length !== 3 ||
+        typeof value.renderTick !== "number" ||
+        !Number.isFinite(value.renderTick) ||
+        value.renderTick < 0 ||
+        value.renderTick > Number(value.tick)
+      : Object.keys(value).length !== 2) ||
     Number(value.tick) < 0
   )
     return false;
@@ -97,13 +116,36 @@ function bits(n: number) {
   return Number.isInteger(n) && n > 0 && n <= 0xffffffff;
 }
 
+function historicalCenter(state: CombatState, slot: number, tick: number): Point | undefined {
+  const fighter = state.fighters[slot];
+  if (!fighter) return;
+  function sample(at: number) {
+    if (at === state.tick) return fighter?.center;
+
+    const frame = state.history?.[state.history.length - (state.tick - at)];
+    const pose = frame?.poses[slot];
+    if (frame?.tick === at && pose && pose.generation === (fighter?.generation ?? 0)) return pose.center;
+  }
+  const a = sample(Math.floor(tick)),
+    b = sample(Math.ceil(tick));
+  if (!a || !b) return;
+  const t = tick - Math.floor(tick);
+  const blend = (k: keyof Point) => a[k] * (1 - t) + b[k] * t;
+  return { x: blend("x"), y: blend("y"), z: blend("z") };
+}
+
 export function createCombat(options: {
   fighters: readonly Fighter[];
   cover?: readonly Collider[];
   tickMs: number;
   maxDelay?: number;
+  rewindMs?: number;
 }): Game<CombatState, Fire> {
-  const { tickMs, maxDelay = 0 } = options;
+  const { tickMs, maxDelay = 0, rewindMs = 0 } = options;
+  if (!Number.isSafeInteger(rewindMs) || rewindMs < 0 || rewindMs > 250)
+    throw new RangeError("Use 0–250 whole milliseconds of rewind");
+  const windowTicks = rewindMs / tickMs;
+  const valid = (value: unknown): value is Fire => accepts(value, rewindMs > 0);
   const fighters = structuredClone([...options.fighters]);
   const cover = structuredClone([...(options.cover ?? [])]);
   if (
@@ -150,6 +192,10 @@ export function createCombat(options: {
     return (
       !!fighter &&
       fighter.health > 0 &&
+      (input.renderTick === undefined ||
+        (rewindMs > 0 &&
+          fighter.weapon.kind === "hitscan" &&
+          state.tick - input.renderTick <= windowTicks)) &&
       fighter.readyAt <= state.tick &&
       input.tick > fighter.lastFire &&
       input.tick <= state.tick &&
@@ -168,9 +214,13 @@ export function createCombat(options: {
       projectiles: [],
       hits: [],
     }),
-    accepts,
-    normalizeInput({ tick, aim }) {
-      return { tick: tick + 0, aim: { x: aim.x + 0, y: aim.y + 0, z: aim.z + 0 } };
+    accepts: valid,
+    normalizeInput({ tick, aim, renderTick }) {
+      return {
+        ...(renderTick === undefined ? {} : { renderTick: renderTick + 0 }),
+        tick: tick + 0,
+        aim: { x: aim.x + 0, y: aim.y + 0, z: aim.z + 0 },
+      };
     },
     legal,
     step(state, inputs) {
@@ -181,12 +231,29 @@ export function createCombat(options: {
         projectiles: [],
         hits: [],
       };
+      if (rewindMs) {
+        const history = state.history ?? [];
+        next.history = [
+          ...history.slice(Math.max(0, history.length + 1 - Math.ceil(windowTicks))),
+          {
+            tick: state.tick,
+            poses: state.fighters.map(f =>
+              f.health > 0 ? { center: { ...f.center }, generation: f.generation ?? 0 } : null,
+            ),
+          },
+        ];
+      }
       const shots = [...state.projectiles];
       for (const [owner, input] of inputs.entries()) {
         if (input === null) continue;
         const f = next.fighters[owner];
-        if (!f || !accepts(input) || !legal(state, owner, input))
+        if (!f || !valid(input) || !legal(state, owner, input))
           throw new RangeError(`Illegal fire at slot ${owner}`);
+        if (input.renderTick !== undefined) {
+          const delay = state.tick - input.renderTick;
+          const previous = f.rewindDelay ?? delay;
+          f.rewindDelay = Math.max(previous - 0.5, Math.min(previous + 0.5, delay));
+        }
         f.lastFire = input.tick + 0;
         f.readyAt = state.tick + f.weapon.cooldown;
         const { x, y, z } = input.aim;
@@ -213,7 +280,13 @@ export function createCombat(options: {
         for (const box of state.cover) nearest = Math.min(nearest, distance(shot, box, start, end));
         for (const [slot, f] of state.fighters.entries()) {
           if (slot === owner || f.health <= 0) continue;
-          const hit = distance(shot, f, start, end);
+          const delay =
+            weapon.kind === "hitscan" && inputs[owner]?.renderTick !== undefined
+              ? next.fighters[owner]?.rewindDelay
+              : undefined;
+          const center = delay ? historicalCenter(state, slot, state.tick - delay) : f.center;
+          if (!center) continue;
+          const hit = distance(shot, { ...f, center }, start, end);
           if (hit < nearest) {
             nearest = hit;
             target = slot;
