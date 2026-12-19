@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { bindControls, canvas2d, type Control, follow, frameAt, scoreboard } from "../src/client/ui.ts";
 
@@ -685,4 +686,11 @@ test("follow centers a point and keeps the view inside the world", () => {
       assert.throws(() => follow({ x: 0, y: 0 }, canvas, area), /positive canvas and world/);
     }
   }
+});
+
+test("a custom host can serve the complete UI at one URL", async () => {
+  const source = readFileSync("dist/src/client/ui.js", "base64");
+  const standalone = await import("data:text/javascript;base64," + source);
+  const entry = await import("../src/client/ui.ts");
+  assert.deepEqual(Object.keys(standalone), Object.keys(entry));
 });
