@@ -927,7 +927,7 @@ With seed 138 the solo player toggles a switch. In co-op the second player holds
 ## Agent workflow
 
 1. Edit [the rules](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/game.ts). The browser only submits a target tile. The server assigns the slot and calculates movement and scores.
-2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or the final state differs on replay.
+2. Run `npm run --silent playtest`. The command emits one JSON object and exits with a failure code if the match stalls or any state differs on replay.
 3. Run `npm run check` to check lint and formatting, compile, test the simulation and WebSocket room, and repeat the bot match. Restart the example after edits.
 
 The default bots produce this result. Slots start at zero.
@@ -950,7 +950,7 @@ npm run --silent simwren -- replay match.json --json
 npm run --silent simwren -- inspect match.json --tick 12 --json
 ```
 
-Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` compares the final state.
+Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` checks tick 0 and every step. A mismatch exits with code 1. The npm script reports the first mismatch on stderr. The CLI returns `repeatability` with the tick and reason in JSON mode.
 
 For [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md), save the trace in a private directory that Git ignores. Use a trusted parent directory that other users cannot replace. The command below does not change permissions on existing directories.
 

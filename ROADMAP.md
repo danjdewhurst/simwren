@@ -6,7 +6,7 @@ The speed target remains open. Further author studies are on hold while work con
 
 ## Original starting point
 
-[Seed Dash](examples/seed-dash) runs in one authoritative WebSocket room. Its two bots finish in 51 ticks with a 5–1 score. The [playtest](examples/seed-dash/playtest.ts) compares the final state after replay. It discards the input history on exit. Every client sees the full state, and each roster change resets the match.
+[Seed Dash](examples/seed-dash) runs in one authoritative WebSocket room. Its two bots finish in 51 ticks with a 5–1 score. The [playtest](examples/seed-dash/playtest.ts) checks tick 0 and each step on replay. It discards the input history on exit. Every client sees the full state, and each roster change resets the match.
 
 ## CLI first
 

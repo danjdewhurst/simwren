@@ -40,7 +40,7 @@ If checks queue, inspect repository Actions runners and `systemctl status simwre
 
 `npm test` also runs the [prediction tests](../test/predict.test.ts). They compare the Seed Dash display with and without prediction under three simulated network profiles against fixed targets. Run `npm run --silent latency` for the full JSON report. See [prediction and smoothing](prediction.md#measure-seed-dash).
 
-Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The npm playtest checks the final state. The [CLI regression](../test/cli.test.ts) compares each tick. The [capture tests](../test/capture.test.ts) also replay a two-client match after the host stops.
+Run a single file with `node --test test/game.test.ts`. Put new test files directly under `test/` with the `.test.ts` suffix so CI discovers them. The [Seed Dash playtest regression](../test/seed-dash-match.test.ts) checks that both the npm script and CLI detect a score error at tick 12 even if it disappears at tick 13. The [capture tests](../test/capture.test.ts) also replay a two-client match after the host stops.
 
 Run `npm run --silent regression` for a [replay fix review](regression.md) with a temporary score defect and an unaffected match.
 
