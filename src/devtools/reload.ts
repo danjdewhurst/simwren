@@ -171,8 +171,9 @@ export function startReload(
     // A save during the build or import makes this attempt stale. Build again instead of running
     // sources that the compiler did not check. A tool that writes sources during every build would
     // keep this going forever, so give up after a few attempts and say so.
-    const stale = () => {
+    const stale = (discovered = false) => {
       if (
+        !discovered &&
         changes === seen &&
         [...signatures(before.keys())].every(([file, sign]) => before.get(file) === sign)
       )
@@ -200,7 +201,11 @@ export function startReload(
     if (build.inputs.length) sources = build.inputs;
     if (build.ok) emitted = new Set(build.emitted);
     refreshInputs();
-    if (stale()) return;
+    // A new dependency could change while tsc runs without a watcher event.
+    // Check it again with its signature in the baseline before any import.
+    const discovered = build.ok && build.inputs.some(file => !before.has(file) && !emitted.has(file));
+    if (discovered) for (const file of files) pending.add(file);
+    if (stale(discovered)) return;
     if (!build.ok) {
       const { diagnostics, inputs: _inputs, ...failure } = build;
       const located = compilerError(diagnostics);
@@ -222,7 +227,7 @@ export function startReload(
         messages,
       );
     }
-    // The compiler may have discovered new inputs. Check them across the import too,
+    // A changed asset list can introduce new paths. Check them across the import too,
     // even if the watcher has not yet delivered a change event.
     for (const [file, sign] of signatures([...inputs].filter(file => !before.has(file)))) {
       before.set(file, sign);

@@ -5,9 +5,10 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // TypeScript can run its native compiler in a second process with inherited pipes.
 function stopCompiler(child: ChildProcess) {
-  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  if (!child.pid) return;
   try {
     if (process.platform === "win32") {
+      if (child.exitCode !== null || child.signalCode !== null) return;
       const root = process.env.SystemRoot;
       if (!root || !isAbsolute(root)) return child.kill("SIGKILL");
       execFileSync(join(root, "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], {
@@ -15,7 +16,7 @@ function stopCompiler(child: ChildProcess) {
         timeout: 5000,
       });
     } else {
-      // Only the detached compiler and its descendants share this process group.
+      // Workers can retain the pipes and group after the launcher exits.
       process.kill(-child.pid, "SIGKILL");
     }
   } catch {
@@ -99,10 +100,12 @@ export async function compile(signal?: AbortSignal) {
       { detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] },
     );
     child = compilerRun;
+    // A failed spawn can omit its pipes and emit an asynchronous error.
+    const closed = once(compilerRun, "close");
     let overflow = false;
     for (const stream of ["stdout", "stderr"] as const) {
       let bytes = 0;
-      compilerRun[stream].setEncoding("utf8").on("data", (text: string) => {
+      compilerRun[stream]?.setEncoding("utf8").on("data", (text: string) => {
         if (overflow) return;
         bytes += Buffer.byteLength(text);
         if (bytes > 4 * 1024 * 1024) {
@@ -111,7 +114,7 @@ export async function compile(signal?: AbortSignal) {
         } else output[stream] += text;
       });
     }
-    const [code] = await once(compilerRun, "close");
+    const [code] = await closed;
     if (cancelled) return failure("Build stopped.", "Retry the command.");
     if (overflow || code !== 0) throw new Error("Compilation failed.");
   } catch {

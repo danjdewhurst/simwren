@@ -841,3 +841,33 @@ test("dev --no-overlay serves the page unchanged and --no-watch keeps the first 
     await exited;
   }
 });
+
+test("a compiler spawn failure without pipes returns a build failure", t => {
+  const { cwd } = fixture(t);
+  // Isolate the built-in module override from other builds. EMFILE can leave both pipes absent.
+  const result = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+    import assert from "node:assert/strict";
+    import childProcess from "node:child_process";
+    import { EventEmitter } from "node:events";
+    import { syncBuiltinESMExports } from "node:module";
+    import { buildProject } from "./node_modules/simwren/dist/src/dev.js";
+    childProcess.spawn = () => {
+      const child = new EventEmitter();
+      process.nextTick(() => child.emit("error", new Error("EMFILE")));
+      return child;
+    };
+    syncBuiltinESMExports();
+    const result = await buildProject();
+    assert.equal(result.ok, false);
+    assert.equal(result.code, "build");
+  `,
+    ],
+    { cwd, encoding: "utf8", timeout: 10000 },
+  );
+  assert.equal(result.status, 0, result.stderr);
+});
