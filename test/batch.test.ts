@@ -106,7 +106,14 @@ test("combat takes one shot at press aim and drops release-only batches", () => 
 });
 
 test("fresh selections normalize before simulation and JSON replay", () => {
-  const batch = { limit: 1, select: () => -0 };
+  class Policy {
+    limit = 1;
+    #value = -0;
+    select() {
+      return this.#value;
+    }
+  }
+  const batch = new Policy();
   const rules: Game<number, number> = {
     slots: 1,
     tickMs: 20,

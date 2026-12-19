@@ -24,7 +24,8 @@ export function createMatch<State, Input, View>(
   checkpoint?: { state: State; tick: number },
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
-  const batch = game.batch && { ...game.batch };
+  const batch = game.batch;
+  const batchLimit = batch?.limit;
   if (
     batch &&
     (game.inputPolicy !== undefined || !Number.isInteger(batch.limit) || batch.limit < 1 || batch.limit > 64)
@@ -59,7 +60,7 @@ export function createMatch<State, Input, View>(
   if (!deferCapture) begin();
 
   return {
-    batchLimit: batch?.limit,
+    batchLimit,
     get state() {
       return state;
     },
@@ -71,8 +72,8 @@ export function createMatch<State, Input, View>(
     },
     queue(slot: number, input: unknown) {
       const queue = queues?.[slot];
-      if (batch && queue) {
-        if (queue.attempts >= batch.limit) return;
+      if (batchLimit !== undefined && queue) {
+        if (queue.attempts >= batchLimit) return;
         queue.attempts++;
       }
       if (input === null || (game.inputPolicy === "first" && pending[slot] !== null)) return;
