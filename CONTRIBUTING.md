@@ -50,7 +50,7 @@ The SDK, CLI, wire messages and saved traces each have consumers. Treat their do
 | How to handle failure | Give callers a structured result or typed error they can distinguish without parsing prose. With `--json`, keep stdout parseable on success and failure. Send human diagnostics to stderr. |
 | How to evolve a contract | Prefer compatible additions. Document breaking changes and migration steps. Version saved formats, validate on read and test unsupported versions. Never silently reinterpret old data. |
 
-Document command syntax in the [CLI reference](docs/sdk-cli.md#local-cli), project options in the [development guide](docs/dev.md#project-files-and-trust) and compatibility rules in the [release guide](docs/release.md). Link to these sections from tutorials.
+Document checkout commands in the [local CLI reference](docs/sdk-cli.md#local-cli). Keep standalone commands and `defineProject` options in the [project reference](docs/sdk-projects.md#run-a-trusted-game-project), file requirements in the [development guide](docs/dev.md#project-files-and-trust) and compatibility rules in the [release guide](docs/release.md). Link to these sections from tutorials.
 
 ## Definition of done
 

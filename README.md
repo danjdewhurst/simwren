@@ -99,6 +99,6 @@ Check [which SDK version you need](docs/reference.md#use-the-sdk) first. For unr
 
 For a TypeScript ESM project without a Simwren dependency, use `npm install simwren` for the default npm release. [Choose the exact SDK version](docs/reference.md#use-the-sdk) before you use a candidate API. For a complete standalone game, see how [Emberstead](https://github.com/danjdewhurst/emberstead/blob/main/simwren.ts) connects bots, private rooms and saved wins.
 
-[Check your game and replay a match](docs/agent-guide.md#prove-the-result), [deploy the standalone game with Docker](docs/deploy.md#deploy-a-standalone-game) and [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
+[Check your game and replay a match](docs/agent-guide.md#prove-the-result). For remote play, [choose a private origin and deploy with Docker](docs/agent-guide.md#deploy-a-verified-game), then [verify a match on two devices](docs/deploy.md#verify-a-game-on-two-devices). Active matches live in memory and end when the server restarts.
 
 [Release notes](CHANGELOG.md) · [Compatibility](docs/release.md) · [Architecture](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md) · [Roadmap](https://github.com/danjdewhurst/simwren/blob/main/ROADMAP.md) · [Contributing](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md)

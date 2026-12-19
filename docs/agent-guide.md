@@ -2,7 +2,7 @@
 
 Start with the [Last Light quickstart](../README.md#make-your-first-game) to install the game and play in two tabs. Stop the server with Ctrl+C. Work inside the generated game directory from here on. Only run [trusted projects](dev.md#project-files-and-trust).
 
-For a specific [SDK version](reference.md#use-the-sdk), local archive or minimal layout, see [create a standalone game](sdk-projects.md#create-a-standalone-game). The [CLI reference](sdk-cli.md#local-cli) lists commands and flags.
+For a specific [SDK version](reference.md#use-the-sdk), local archive or minimal layout, see [create a standalone game](sdk-projects.md#create-a-standalone-game). See [project settings and commands](sdk-projects.md#run-a-trusted-game-project). For installed flags, run `./node_modules/.bin/simwren COMMAND --help` with the command name.
 
 ## Change the game
 
@@ -41,6 +41,8 @@ Keep the temporary directory and inspection output private. Use a new file for e
 See [reload after an edit](dev.md#reload-after-an-edit) for build status and [capture a player's view](dev.md#capture-a-players-view) for screenshots. Keep private traces and screenshots out of commits.
 
 ## Deploy a verified game
+
+For two devices, choose your [private HTTPS origin](deploy.md#private-proxy-configuration) first. Include it with `--origin` in the standalone deploy command. Without it, the test stays local.
 
 Follow [deploy a standalone game](deploy.md#deploy-a-standalone-game) on a local Linux Docker host. Keep the readiness result and full image ID for rollback. A restart loses active matches.
 
