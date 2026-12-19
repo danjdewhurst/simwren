@@ -15,4 +15,5 @@ Closes #
 
 ## Dependencies and contracts
 
+<!-- For shared SDK proposals, link the two-consumer decision from the issue (CONTRIBUTING.md#shared-sdk-proposals). -->
 <!-- Explain new runtime dependencies, alternatives and licences. Include migration steps for breaking changes. -->

@@ -11,6 +11,8 @@ about: Define one change with testable acceptance criteria
 
 <!-- Name the relevant code, shared contracts and exclusions. -->
 
+<!-- For shared SDK proposals, use CONTRIBUTING.md#shared-sdk-proposals. Link two consumers, identify what stays local and describe compatibility and runtime dependency impact. -->
+
 ## Dependencies
 
 <!-- Link blockers here and set GitHub's blocked-by relationship. Write None if ready. -->

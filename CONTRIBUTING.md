@@ -47,13 +47,25 @@ The SDK, CLI, wire messages and saved traces each have consumers. Treat their do
 
 | Decision | Rule |
 | --- | --- |
-| What to expose | Start with a caller and a small typed operation. Keep helpers internal. Add an example that uses the public entry point. |
+| What to expose | For a shared abstraction, [show two consumers](#shared-sdk-proposals). Expose only the small typed operation they both need. Keep helpers internal. Add an example that uses the public entry point. |
 | Where logic lives | Put reusable behaviour in the SDK. A CLI command parses arguments, calls the SDK and translates its result into output and an exit code. SDK code must work without a terminal. |
 | How to represent data | Name units and indexing conventions. Document defaults, bounds, nulls, ownership and error cases. Keep machine-readable field names stable. |
 | How to handle failure | Give callers a structured result or typed error they can distinguish without parsing prose. With `--json`, keep stdout parseable on success and failure. Send human diagnostics to stderr. |
 | How to evolve a contract | Prefer compatible additions. Document breaking changes and migration steps. Version saved formats, validate on read and test unsupported versions. Never silently reinterpret old data. |
 
 Document checkout commands in the [local CLI reference](docs/sdk-cli.md#local-cli). Keep standalone commands and `defineProject` options in the [project reference](docs/sdk-projects.md#run-a-trusted-game-project), file requirements in the [development guide](docs/dev.md#project-files-and-trust) and compatibility rules in the [release guide](docs/release.md). Link to these sections from tutorials.
+
+### Shared SDK proposals
+
+Use this checklist in the issue before you extract a shared operation. Link the decision from the PR.
+
+- [ ] Name two consumers. Link each call site, test or trial and describe the same task in each. For game helpers, show the need in two different games.
+- [ ] Show what the existing API can do. Identify the smallest common operation and the rules, UI or storage that each caller should keep. If only one consumer needs the workaround, keep it local.
+- [ ] Explain the effect on existing imports, defaults, errors, wire messages and saved data. Include migration steps for any break. List new runtime dependencies, alternatives and licences, or state that none change.
+
+**Worked example — replay and resume.** [Emberstead](docs/trials/emberstead.md) replayed an 18-tick bot match through the CLI. [Switchback Race](docs/trials/race.md) used `replayTrace` to verify both live races after a JSON round trip. Both need to check recorded frames against game rules. The existing replay tools cover that task. Camp survival and race standings stay in their games.
+
+[Rye & Hearth](docs/trials/bakery.md) had a different need. It had to advance one frame from a restored bakery save. Its [local `advance` helper](docs/trials/bakery.patch) supplies the restored state through `initial()` and calls [`simulate`](src/game.ts) with one frame. This retains input validation. Neither replay consumer needed that adapter. Keep it and the save format in the bakery until a second game demonstrates the same need. The public API, defaults, errors, save format and wire protocol stay unchanged. It requires no migration or new dependency.
 
 ## Definition of done
 
