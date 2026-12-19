@@ -7,28 +7,18 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
-  rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
-import { test, type TestContext } from "node:test";
-import { pathToFileURL } from "node:url";
-import { addAssetExample } from "./asset-browser.ts";
-import { addAudioExample } from "./audio-browser.ts";
+import { buildStarter, workspace } from "./starter-fixture.ts";
 import { command } from "./cli-process.ts";
+import { dirname, join, resolve } from "node:path";
+import { test } from "node:test";
+import { pathToFileURL } from "node:url";
 import { sdkDependency } from "../src/cli/create.ts";
-
-function workspace(t: TestContext) {
-  const directory = mkdtempSync(join(tmpdir(), "simwren starter "));
-  t.after(() => rmSync(directory, { recursive: true, force: true }));
-  return directory;
-}
 
 test("create needs one new directory and never follows or replaces an existing entry", t => {
   const root = workspace(t);
@@ -77,29 +67,6 @@ test("create cleans up a partial write and permits a retry", t => {
   assert.equal(command(args).directory, realpathSync(directory));
 });
 
-function buildStarter(cwd: string) {
-  const options = { cwd, encoding: "utf8", timeout: 30000 } as const;
-  // Use npm ci's local tools even when the registry cache is empty.
-  const cli = process.env.npm_execpath;
-  execFileSync(
-    cli ? process.execPath : "npm",
-    [
-      ...(cli ? [cli] : []),
-      "install",
-      "--offline",
-      "--no-save",
-      "--no-audit",
-      "--no-fund",
-      "--ignore-scripts",
-      resolve("node_modules/typescript"),
-      resolve("node_modules/@types/node"),
-    ],
-    options,
-  );
-  execFileSync(join(cwd, "node_modules/.bin/tsc"), [], options);
-  return options;
-}
-
 test("create validates the layout before it writes and changes only the browser files", t => {
   const root = workspace(t);
   const cwd = join(root, "responsive");
@@ -129,39 +96,6 @@ test("create validates the layout before it writes and changes only the browser 
   const run = (...args: string[]) => JSON.parse(execFileSync(cli, [...args, "--json"], options));
   assert.deepEqual(run("playtest", "--record", "match.json").report, { winner: 0 });
   assert.equal(run("replay", "match.json").ticks, 7);
-});
-
-test("the asset example type-checks in strict mode on a generated starter and passes check", t => {
-  // The repository build excludes examples/assets/client.ts because it needs the starter's game.ts.
-  const cwd = join(workspace(t), "lamp-light");
-  command(["create", cwd]);
-  addAssetExample(cwd);
-  const options = buildStarter(cwd);
-  const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
-  assert.match(client, /from "simwren\/assets"/);
-  const check = JSON.parse(
-    execFileSync(join(cwd, "node_modules/.bin/simwren"), ["check", "--json"], options),
-  );
-  assert.equal(check.ok, true);
-});
-
-test("the audio example type-checks in strict mode on a generated starter and passes check", t => {
-  // The repository build excludes examples/audio/client.ts because it needs the starter's game.ts.
-  const cwd = join(workspace(t), "loud-light");
-  command(["create", cwd]);
-  // New starters map simwren/audio. The example keeps the starter's map, so a copy loses no entry.
-  const map = (html: string) => html.match(/<script type="importmap">(.*?)<\/script>/)?.[1];
-  const starter = map(readFileSync(join(cwd, "index.html"), "utf8"));
-  assert.equal(JSON.parse(starter ?? "{}").imports["simwren/audio"], "/simwren-audio.js");
-  addAudioExample(cwd);
-  assert.equal(map(readFileSync(join(cwd, "index.html"), "utf8")), starter);
-  const options = buildStarter(cwd);
-  const client = readFileSync(join(cwd, "dist/client.js"), "utf8");
-  assert.match(client, /from "simwren\/audio"/);
-  const check = JSON.parse(
-    execFileSync(join(cwd, "node_modules/.bin/simwren"), ["check", "--json"], options),
-  );
-  assert.equal(check.ok, true);
 });
 
 test("a fresh starter builds, runs, records, replays and creates another game offline", async t => {
