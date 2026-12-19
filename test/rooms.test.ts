@@ -55,7 +55,7 @@ async function pair<V = number[]>(url: string) {
 const bounded = { timeout: 8000 };
 
 test("two independent games retain seats, reject stale commands and close separately", bounded, async t => {
-  const host = createRoomHost(counter, {}, { maxRooms: 2 });
+  const host = createRoomHost({ ...counter, tickMs: 1000 / 30, cadence: { every: 2 } }, {}, { maxRooms: 2 });
   const url = await serve(t, host);
   const { a, b, invite } = await pair(url);
   const other = await pair(url);

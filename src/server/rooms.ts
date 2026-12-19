@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket } from "../server.ts";
-import { createMatch, type RoomCapture } from "./match.ts";
+import { roomTimer, createMatch, type RoomCapture } from "./match.ts";
 import { createProfiles, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
@@ -138,7 +138,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
   const reconnectMs = limit(options.reconnectMs ?? 60_000, "reconnectMs");
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
   const slots = limit(game.slots, "slots", 64);
-  const tickMs = limit(game.tickMs, "tickMs");
+  if (!game.cadence) limit(game.tickMs, "tickMs");
+  const cadence = roomTimer(game);
   const saves = options.saves;
   if (options.roster && (saves || options.recovery || options.capture))
     throw new Error("Use a roster-aware event log instead of fixed-roster saves, recovery or capture.");
@@ -292,7 +293,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }
       done();
     }
-    let timer: NodeJS.Timeout | undefined;
+    let stopTimer: (() => void) | undefined;
     let expiry: NodeJS.Timeout | undefined;
     let closed = false;
     let closeCode: number | undefined;
@@ -335,7 +336,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }
       if (atomic && committed && !storageFailed) {
         closing = true;
-        clearInterval(timer);
+        stopTimer?.();
         clearTimeout(expiry);
         const finish = () => finishClose(code, reason, transfer);
         if (code === 1001) checkpoint(finish);
@@ -368,7 +369,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         }
       }
       closeCode = code;
-      clearInterval(timer);
+      stopTimer?.();
       clearTimeout(expiry);
       rooms.delete(roomId);
       if (waitingForGuests()) invites.delete(invite);
@@ -478,29 +479,27 @@ export function attachManagedRooms<State, Input, View, Progress>(
       epoch++;
       match.clear();
       if (!roster || !active()) {
-        clearInterval(timer);
-        timer = undefined;
+        stopTimer?.();
+        stopTimer = undefined;
       }
       scheduleExpiry();
       if (closed || closing) return;
-      if (!timer && active()) {
-        timer = setInterval(
-          () =>
-            run(() => {
-              if (busy || !active()) return;
-              if (atomic) {
-                const next = match.prepare();
-                if (closed || closing || busy) return;
-                return checkpoint(() => {
-                  next.commit();
-                  publish();
-                }, next);
-              }
-              // The observer runs after the step but before capture records the frame.
-              match.advance(journal ? () => checkpoint() : step);
-              publish();
-            }),
-          tickMs,
+      if (!stopTimer && active()) {
+        stopTimer = cadence.start(() =>
+          run(() => {
+            if (busy || !active()) return;
+            if (atomic) {
+              const next = match.prepare();
+              if (closed || closing || busy) return;
+              return checkpoint(() => {
+                next.commit();
+                if (cadence.due(match.tick, match.state)) publish();
+              }, next);
+            }
+            // The observer runs after the step but before capture records the frame.
+            match.advance(journal ? () => checkpoint() : step);
+            if (cadence.due(match.tick, match.state)) publish();
+          }),
         );
       }
       publish(journal ? event : undefined);
