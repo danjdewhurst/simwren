@@ -95,13 +95,17 @@ async function score(player: ReturnType<typeof peer<Tally>>, target: number) {
   }
 }
 
-/** Record every completed write and allow a test to fail writes on demand. */
+/** Observe each attempt separately from completed writes. */
 function observed(store: SaveStore) {
+  type Attempt = { id: string; points: number; status: "pending" | "failed" | "saved" };
+  const attempts: Attempt[] = [];
   const writes: Points[] = [];
   const changes = new EventTarget();
   let failing = false;
-  return {
+  const disk = {
+    attempts,
     writes,
+    beforeWrite: undefined as ((attempt: Readonly<Attempt>) => Promise<void>) | undefined,
     fail(value: boolean) {
       failing = value;
     },
@@ -112,13 +116,22 @@ function observed(store: SaveStore) {
     store: {
       read: (game, key) => store.read(game, key),
       async write(game, key, text) {
-        if (failing) throw new Error("Disk full");
+        const progress: Points = JSON.parse(text).progress;
+        const attempt: Attempt = { id: key, points: progress.points, status: "pending" };
+        attempts.push(attempt);
+        if (disk.beforeWrite) await disk.beforeWrite(attempt);
+        if (failing) {
+          attempt.status = "failed";
+          throw new Error("Disk full");
+        }
         await store.write(game, key, text);
-        writes.push(JSON.parse(text).progress);
+        attempt.status = "saved";
+        writes.push(progress);
         changes.dispatchEvent(new Event("change"));
       },
     } satisfies SaveStore,
   };
+  return disk;
 }
 
 function saveFiles(path: string) {
@@ -827,7 +840,7 @@ test(
     // Play continues while storage fails. The file keeps the last complete save.
     await score(b, 1);
     const logged = () => errors.filter(message => message.includes("previous save remains"));
-    while (!logged().length) await new Promise(resolve => setTimeout(resolve, 10));
+    await poll(() => logged().length > 0);
     assert.equal(readFileSync(file, "utf8"), valid);
     // Repeated failures within a minute log once.
     assert.equal(logged().length, 1);
@@ -841,21 +854,38 @@ test(
     await disk.until(writes => writes.some(w => w.points === 4));
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).progress, { points: 4 });
 
-    // A failure that lasts until the seat ends gets one more try then.
+    // Hold the five-point write across another game step before the disk rejects it.
+    const previous = readFileSync(file, "utf8");
+    const attempts = () => disk.attempts.filter(w => w.id === id && w.points === 5).map(w => w.status);
     disk.fail(true);
+    disk.beforeWrite = async attempt => {
+      if (attempt.id !== id || attempt.points !== 5) return;
+      const frame = await a.until(f => f.state.points[f.slot] === 5);
+      await a.until(f => f.state.steps > frame.state.steps);
+    };
     await score(a, 5);
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await poll(() => attempts()[0] === "failed");
+    assert.equal(readFileSync(file, "utf8"), previous);
+    let roomsAtRetry: number | undefined;
+    disk.beforeWrite = async attempt => {
+      if (attempt.id === id && attempt.points === 5) roomsAtRetry = host.rooms.list().length;
+    };
     disk.fail(false);
+    assert.deepEqual(attempts(), ["failed"]);
     a.socket.send(JSON.stringify({ type: "leave" }));
-    await b.closed;
+    const [code] = await once(b.socket, "close", { signal: AbortSignal.timeout(4000) });
+    assert.equal(code, 4004);
     await disk.until(writes => writes.some(w => w.points === 5));
+    assert.equal(roomsAtRetry, 0);
+    assert.deepEqual(attempts(), ["failed", "saved"]);
     assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).progress, { points: 5 });
 
     // A storage outage refuses new admissions with its own close code instead of a stale profile.
     t.mock.method(local, "read", async () => {
       throw new Error("Disk offline");
     });
-    assert.equal(await peer(url, { type: "create", profile: key }).closed, 4013);
+    const rejected = peer(url, { type: "create", profile: key });
+    assert.equal((await once(rejected.socket, "close", { signal: AbortSignal.timeout(4000) }))[0], 4013);
     assert(
       errors.some(
         message => message.includes("Could not read player saves") && message.includes("Disk offline"),
