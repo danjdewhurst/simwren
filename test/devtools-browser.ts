@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Browser, Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 
 const fixture = resolve("test/fixtures/seed-dash.json");
 // Seed Dash as a standalone project, with an extra point at tick 12 that disappears at tick 13.
@@ -271,8 +272,7 @@ export async function devTools(browser: Browser, screenshots?: string) {
 }
 
 if (import.meta.main) {
-  const { chromium } = await import("playwright-core");
-  const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  const browser = await launchChrome();
   try {
     await devTools(browser, process.env.SIMWREN_SCREENSHOTS);
     console.log("Live reload, diagnostics and the replay debugger passed.");

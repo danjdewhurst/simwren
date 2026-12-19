@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { merge, identify, serialize } from "../examples/studio/history.ts";
 import { report } from "../examples/studio/revision-report.ts";
 import { sample } from "../examples/studio/sample.ts";
@@ -20,7 +20,7 @@ tree.rotation = 90;
 const asset = after.assets[0];
 assert(asset);
 asset.color = "#2670a8";
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await launchChrome();
 const cwd = mkdtempSync(join(tmpdir(), "history-"));
 try {
   const page = await browser.newPage({ viewport: { width: 1200, height: 900 }, offline: true });

@@ -124,7 +124,11 @@ Run `npm run --silent test:release` before each release on Node.js 24 and 26. Th
 
 ## Optional browser checks
 
-Use Node.js 24 or 26 and run `npm ci`. The development dependency `playwright-core` does not download browsers. Set `CHROME_PATH` to a local Chrome or Chromium executable. Run this test from the checkout root without other builds in progress.
+Use Node.js 24 or 26 and run `npm ci`. The development dependency `playwright-core` does not download browsers. Run this test from the checkout root without other builds in progress.
+
+The [browser test helper](../test/chrome.ts) uses the first nonempty value of `CHROME_PATH`, then the legacy `CHROME`. Relative paths start at the test process working directory. With neither variable set, Playwright uses its own Chromium installation. The pose test no longer assumes a Linux path. If launch fails, check the reported path and the original Playwright error. Set `CHROME_PATH` to a working Chrome or Chromium executable. An invalid explicit path does not trigger a fallback.
+
+Optional deployment browser checks still require a nonempty `CHROME_PATH`. The standalone screenshot CLI also uses `CHROME_PATH`. The baseline suite passes its resolved path to that CLI.
 
 <!-- guide: manual -->
 ```sh
@@ -152,7 +156,7 @@ CI and `npm run check` cover argument validation, missing browser tools and buil
 
 Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. The CLI test uses fresh processes and rejects a substituted initial physics snapshot.
 
-Run `npm run test:yard` with Playwright Chromium installed or set `CHROME` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard and emulated touch controls, switches cameras and replays the live server trace in memory. It does not test physical phone GPUs.
+Run `npm run test:yard` with Playwright Chromium installed or set `CHROME_PATH` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard and emulated touch controls, switches cameras and replays the live server trace in memory. It does not test physical phone GPUs.
 
 ## Wildwood
 
@@ -180,7 +184,7 @@ Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, c
 
 Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level.
 
-After `npm run build`, run `CHROME=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
+After `npm run build`, run `CHROME_PATH=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
 
 Run `CHROME_PATH=/path/to/chrome npm run test:studio` for the optional [browser check](../test/studio-browser.ts). It covers project edits, shared assets, start selection, invalid imports, a textured animated joint in both glTF formats, drag and duplicate, channel and body edits, OBJ placement, undo and redo, export and reopen, solo play and two clients in a hosted match.
 

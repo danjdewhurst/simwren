@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { materialHost } from "../examples/materials/serve.ts";
 import { parseGraph } from "../examples/materials/graph.ts";
 const { server } = materialHost();
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME_PATH,
+const browser = await launchChrome({
   args: [
     "--enable-unsafe-swiftshader",
     "--enable-unsafe-webgpu",

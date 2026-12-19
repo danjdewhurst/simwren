@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { statSync } from "node:fs";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createGame } from "../examples/studio/game.ts";
 import { momentum } from "../examples/studio/momentum.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
@@ -37,7 +37,7 @@ const rapier = {
   moduleBytes: statSync(new URL(import.meta.resolve("@dimforge/rapier3d-deterministic-compat"))).size,
 };
 const { server, sockets } = createStudioHost(momentum);
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchChrome();
 try {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");

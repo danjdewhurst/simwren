@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { chromium, type Page } from "playwright-core";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { trailHost } from "../examples/trail/serve.ts";
 import { generate, type Site } from "../examples/terrain/landscape.ts";
 
@@ -25,7 +26,7 @@ row[0] = 1.24;
 row[1] = 2.24;
 row[2] = 3.25;
 const { server, rooms } = trailHost(map);
-const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+const browser = await launchChrome();
 const errors: string[] = [];
 async function position(page: Page, x: number, slot = 0) {
   await page.waitForFunction(([x, slot]) => window.trailMetrics.players[slot ?? 0]?.x === x, [x, slot]);

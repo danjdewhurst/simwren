@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import type { Page } from "playwright-core";
-import { chromium } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { withGame } from "./studio-export.ts";
@@ -28,8 +28,7 @@ level.panels = [
   },
 ];
 const { server, sockets } = createStudioHost(level);
-const browser = await chromium.launch({
-  executablePath: process.env.CHROME ?? "/usr/bin/google-chrome",
+const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 try {
