@@ -66,7 +66,7 @@ function describe(error: unknown) {
 function within<T>(promise: Promise<T>, ms = storage.ms) {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`Save storage took more than ${ms} ms`)), ms);
+    timer = setTimeout(() => reject(new UnconfirmedWrite(`Save storage took more than ${ms} ms`)), ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -196,7 +196,14 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     if (!writer || writer.owner?.profile !== profile) return;
     writer.owner = undefined;
     // Retry a failed write once more when the seat ends. Then drop it, so memory stays bounded.
-    const final = within(flush(writer)).catch(error => {
+    const active = writer.busy;
+    const pending = active
+      ? active.catch(error => {
+          if (error instanceof UnconfirmedWrite) return flush(writer);
+          throw error;
+        })
+      : flush(writer);
+    const final = within(pending).catch(error => {
       writeFailed(writer, error);
       drop(writer);
     });

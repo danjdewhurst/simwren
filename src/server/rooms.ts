@@ -146,6 +146,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const rooms = new Map<string, Room>();
   const invites = new Map<string, Room>();
   const tokens = new Map<string, { room: Room; slot: number }>();
+  // If a database write fails, the lobby must keep its token until restart.
+  const retryAfterRestart = new Map<string, number>();
   let stopped = false;
   let stopping: Promise<void> | undefined;
   let draining = false;
@@ -189,14 +191,15 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     );
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
-    let durable = !!saved;
+    let committed = saved?.seats;
+    let committedTick = match.tick;
     let storageFailed = false;
     function checkpoint() {
       if (!journal || !players.every(player => player.token)) return;
       const wall = Date.now();
       const now = performance.now();
       try {
-        journal.write({
+        const record = {
           roomId,
           state: match.state,
           tick: match.tick,
@@ -206,8 +209,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
             ...(player.replacement ? { replacement: player.replacement } : {}),
             expires: wall + Math.ceil(Math.min(reconnectMs, player.deadline - now)),
           })),
-        });
-        durable = true;
+        };
+        journal.write(record);
+        committed = record.seats;
+        committedTick = record.tick;
       } catch {
         // Keep the last committed record. Never delete it on a failed replacement.
         storageFailed = true;
@@ -241,18 +246,24 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         : players.some((player, i) => player.token && !connected[i])
           ? "paused"
           : "waiting";
-      return { roomId, phase, connected, tick: match.tick };
+      return { roomId, phase, connected, tick: storageFailed ? committedTick : match.tick };
     }
     const waitingForGuests = (): boolean => invites.get(invite) === room;
     function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
       closed = true;
-      if (durable && journal && !storageFailed) {
+      if (committed && journal && !storageFailed) {
         try {
           if (code === 1001) checkpoint();
           else journal.remove(roomId);
         } catch {
           console.error("Room storage failed. Inspect the recovery database before restart.");
+        }
+      }
+      if (storageFailed && committed && !stopped) {
+        for (const seat of committed) {
+          retryAfterRestart.set(seat.token, seat.expires);
+          if (seat.replacement) retryAfterRestart.set(seat.replacement, seat.expires);
         }
       }
       closeCode = code;
@@ -295,8 +306,10 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
     function publish(event?: RoomEvent) {
       if (closed) return;
-      checkpoint();
-      if (event) report(event);
+      if (event) {
+        checkpoint();
+        report(event);
+      }
       if (closed) return;
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
@@ -342,7 +355,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           () =>
             run(() => {
               if (!players.every(open)) return;
-              match.advance(step);
+              // The observer runs after the step but before capture records the frame.
+              match.advance(journal ? checkpoint : step);
               publish();
             }),
           tickMs,
@@ -593,6 +607,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         // A resume restores the seat from memory. It never reads a save or takes a profile key.
         const key = fingerprint(request.token);
         const seat = tokens.get(key);
+        if (!seat && (retryAfterRestart.get(key) ?? 0) > Date.now())
+          return socket.close(1012, "Room storage failed");
         if (!seat) return socket.close(4003, "Seat unavailable");
         return seat.room.reserve(socket, seat.slot, key);
       }
@@ -723,7 +739,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       },
       /** Pause creation while existing guests and returning players can still join. */
       setDraining(value: boolean) {
-        draining = value;
+        draining = value || retryAfterRestart.size > 0;
       },
       list: () => Array.from(rooms.values(), room => room.info()),
       close(roomId: string) {

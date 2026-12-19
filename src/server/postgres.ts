@@ -29,6 +29,7 @@ export async function createPostgresSaveStore(
     await client.query(`CREATE TABLE IF NOT EXISTS simwren_saves (
     game_id text COLLATE "C" NOT NULL,
     profile_id text COLLATE "C" NOT NULL,
+    revision bigserial NOT NULL,
     save_text text NOT NULL CHECK (octet_length(save_text) <= ${maxSaveBytes}),
     PRIMARY KEY (game_id, profile_id)
   )`);
@@ -51,10 +52,24 @@ export async function createPostgresSaveStore(
       checkKey(gameId, key);
       checkText(text);
       try {
+        // Allocate before dispatch so a delayed query cannot overwrite a later retry.
+        const { rows } = await client.query(
+          "SELECT nextval(pg_get_serial_sequence('simwren_saves', 'revision'))::text AS revision",
+        );
+        const [row] = rows;
+        if (
+          !row ||
+          typeof row !== "object" ||
+          !("revision" in row) ||
+          typeof row.revision !== "string" ||
+          !/^[1-9][0-9]*$/.test(row.revision)
+        )
+          throw new Error("Expected a PostgreSQL save revision.");
         const { rowCount } = await client.query(
-          `INSERT INTO simwren_saves (game_id, profile_id, save_text) VALUES ($1, $2, $3)
-         ON CONFLICT (game_id, profile_id) DO UPDATE SET save_text = EXCLUDED.save_text`,
-          [gameId, key, text],
+          `INSERT INTO simwren_saves (game_id, profile_id, save_text, revision) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (game_id, profile_id) DO UPDATE SET save_text = EXCLUDED.save_text, revision = EXCLUDED.revision
+         WHERE simwren_saves.revision < EXCLUDED.revision`,
+          [gameId, key, text, row.revision],
         );
         if (rowCount !== 1)
           throw new Error("PostgreSQL did not save one profile. Check the table and triggers.");
