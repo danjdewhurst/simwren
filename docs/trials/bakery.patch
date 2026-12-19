@@ -11,13 +11,13 @@ index 0000000000000000000000000000000000000000..44a104fe666e800a2295ca9f9b9dbd6a
 +/.screenshots/
 diff --git a/README.md b/README.md
 new file mode 100644
-index 0000000000000000000000000000000000000000..d3a278d784a7ae974dabbf655b2ac767a5b46623
+index 0000000000000000000000000000000000000000..09da876afedab5dc972f2a53f2c971af1ae40b27
 --- /dev/null
 +++ b/README.md
 @@ -0,0 +1,11 @@
 +# Rye & Hearth
 +
-+Use Node 24+ and npm. Run `npm ci` and `npm run build`. Open index.html in Chromium with local storage enabled. No server is required. Each population has a separate save in this browser profile. Use only trusted local saves.
++Use Node 24+ and npm. Run `npm ci` and `npm run build`. Open index.html in Chromium with local storage enabled for saves. You can still play without storage. No server is required. Each population has a separate save in this browser profile. Use only trusted local saves. Restore checks worker phases and the resource ledger and caps tick and resource counters at one trillion.
 +
 +Queue a batch for six grain. Cancel the newest unfinished batch for a full refund. Collect three loaves after eight ticks to free the oven. The next batch starts on the collection tick. Each command takes effect on the next one-second tick. Save records the last completed tick. Restore discards pending input. The population menu resets play. Each villager contributes one grain every 60 ticks at an offset from seed 17.
 +
@@ -55,10 +55,10 @@ index 0000000000000000000000000000000000000000..6dc3c47c331652ddbf12759e8a6af340
 +SOFTWARE.
 diff --git a/browser.mjs b/browser.mjs
 new file mode 100644
-index 0000000000000000000000000000000000000000..e521a1af977aa8cc0ab3d2f519de4ccb1c228326
+index 0000000000000000000000000000000000000000..f968491a15d7052b70ebbd168d4dbd3537ea6bb8
 --- /dev/null
 +++ b/browser.mjs
-@@ -0,0 +1,122 @@
+@@ -0,0 +1,146 @@
 +import { chromium } from "playwright";
 +import { build } from "esbuild";
 +import { mill, order, advance } from "./game.ts";
@@ -86,6 +86,30 @@ index 0000000000000000000000000000000000000000..e521a1af977aa8cc0ab3d2f519de4ccb
 +      return 1;
 +    };
 +  });
++  await page.goto(url);
++  await page.evaluate(() => {
++    document.querySelector("#save").click();
++    window.tickOnce();
++    Storage.prototype.setItem = () => { throw new DOMException("Quota", "QuotaExceededError"); };
++    document.querySelector("#save").click();
++    if (!document.querySelector("#status").textContent.includes("Save failed")) throw Error("Stale save status");
++    document.querySelector("#restore").click();
++    if (document.querySelector("#tick").textContent !== "0") throw Error("Previous save lost");
++  });
++  const blocked = await browser.newPage();
++  await blocked.addInitScript(() => {
++    Storage.prototype.getItem = () => { throw new Error("No storage"); };
++    window.setInterval = callback => { window.tickOnce = callback; return 1; };
++  });
++  await blocked.goto(url);
++  await blocked.evaluate(() => {
++    document.querySelector("#queue").click();
++    window.tickOnce();
++    if (!document.querySelector("#save").disabled || !document.querySelector("#restore").disabled ||
++        document.querySelector("#tick").textContent !== "1" || !document.querySelector("li").textContent.includes("left"))
++      throw Error("Cannot play without storage");
++  });
++  await blocked.close();
 +  const bundle = await build({
 +    entryPoints: ["client.ts"],
 +    bundle: true,
@@ -105,7 +129,7 @@ index 0000000000000000000000000000000000000000..e521a1af977aa8cc0ab3d2f519de4ccb
 +    const game = mill(n);
 +    await page.evaluate((state) => {
 +      const key = "mill-v1-" + state.workers.length;
-+      for (const text of ["{", JSON.stringify({ ...state, grain: -1 }), JSON.stringify({ ...state, jobs: ["<b>bad</b>"] })]) {
++      for (const text of ["{", JSON.stringify({ ...state, grain: -1 }), JSON.stringify({ ...state, grain: 13 }), JSON.stringify({ ...state, grain: Number.MAX_SAFE_INTEGER - 1001 }), JSON.stringify({ ...state, tick: 1 }), JSON.stringify({ ...state, jobs: ["<b>bad</b>"] })]) {
 +        localStorage.setItem(key, text);
 +        window.tickOnce();
 +        const before = document.querySelector("#tick").textContent;
@@ -183,10 +207,10 @@ index 0000000000000000000000000000000000000000..e521a1af977aa8cc0ab3d2f519de4ccb
 +}
 diff --git a/client.ts b/client.ts
 new file mode 100644
-index 0000000000000000000000000000000000000000..5dbf42f00ac4170cd09918fa082fbfbe889aafff
+index 0000000000000000000000000000000000000000..93c46dc8f154aa7591122a44ee0a4d98bb978618
 --- /dev/null
 +++ b/client.ts
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,92 @@
 +import { acceptsCommand } from "simwren";
 +import { advance, mill, type Move, type State } from "./game.ts";
 +
@@ -215,7 +239,13 @@ index 0000000000000000000000000000000000000000..5dbf42f00ac4170cd09918fa082fbfbe
 +  for (const action of actions)
 +    button(action).disabled = !!pending || !acceptsCommand(game, s, 0, action);
 +  button("save").disabled = !!pending;
-+  button("restore").disabled = !localStorage.getItem(key());
++  try {
++    button("restore").disabled = !localStorage.getItem(key());
++  } catch {
++    button("restore").disabled = true;
++    button("save").disabled = true;
++    status.textContent = "Storage unavailable. You can still play.";
++  }
 +}
 +for (const action of actions)
 +  button(action).onclick = () => {
@@ -224,8 +254,12 @@ index 0000000000000000000000000000000000000000..5dbf42f00ac4170cd09918fa082fbfbe
 +    render(state);
 +  };
 +button("save").onclick = () => {
-+  localStorage.setItem(key(), JSON.stringify(state));
-+  status.textContent = "Saved at " + state.tick + " s";
++  try {
++    localStorage.setItem(key(), JSON.stringify(state));
++    status.textContent = "Saved at " + state.tick + " s";
++  } catch {
++    status.textContent = "Save failed. Check browser storage.";
++  }
 +  render(state);
 +};
 +function reset(next: State) {
@@ -238,12 +272,21 @@ index 0000000000000000000000000000000000000000..5dbf42f00ac4170cd09918fa082fbfbe
 +  try {
 +    const saved: State = JSON.parse(localStorage.getItem(key()) ?? "null");
 +    if (
-+      ![saved.tick, saved.grain, saved.bread].every(n => Number.isSafeInteger(n) && n >= 0 && n < Number.MAX_SAFE_INTEGER - 1000) ||
++      ![saved.tick, saved.grain, saved.bread].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 1e12) ||
 +      !Array.isArray(saved.workers) || saved.workers.length !== Number(size.value) ||
 +      !saved.workers.every(n => Number.isInteger(n) && n >= 0 && n < 60) ||
 +      !Array.isArray(saved.jobs) || saved.jobs.length > 4 ||
 +      !saved.jobs.every((n, i) => Number.isInteger(n) && (i ? n === 8 : n >= 0 && n <= 8))
 +    ) throw Error("Invalid save");
++    const initial = game.initial();
++    const harvested = initial.workers.reduce((sum, phase, i) => {
++      const elapsed = phase + saved.tick;
++      if (saved.workers[i] !== elapsed % 60) throw Error("Invalid worker");
++      return sum + Math.floor(elapsed / 60);
++    }, 0);
++    if (saved.bread % 3 !== 0 ||
++        saved.grain + 2 * saved.bread + 6 * saved.jobs.length !== initial.grain + harvested)
++      throw Error("Invalid ledger");
 +    reset(saved);
 +  } catch {
 +    status.textContent = "Cannot restore this save. Current game kept.";
@@ -486,17 +529,17 @@ index 0000000000000000000000000000000000000000..745ac6b64d079285dd7caed9be3815cd
 +</html>
 diff --git a/package-lock.json b/package-lock.json
 new file mode 100644
-index 0000000000000000000000000000000000000000..1a4d630fd35d5756cb31884ce377ed258495e07b
+index 0000000000000000000000000000000000000000..9c566b331340d112bb431ecda079791d573df23b
 --- /dev/null
 +++ b/package-lock.json
 @@ -0,0 +1,1019 @@
 +{
-+  "name": "last-light",
++  "name": "mill",
 +  "lockfileVersion": 3,
 +  "requires": true,
 +  "packages": {
 +    "": {
-+      "name": "last-light",
++      "name": "mill",
 +      "dependencies": {
 +        "simwren": "0.2.0-rc.1"
 +      },

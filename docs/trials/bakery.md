@@ -1,6 +1,6 @@
 # Rye & Hearth on Simwren 0.2.0-rc.1
 
-Before implementation, [#211](https://github.com/danjdewhurst/simwren/issues/211) set the pass criteria and a four-hour limit. The local trial passed at game revision `e71483ed6a95399d91f4c943c73be8ec00503761` in mill. The lockfile pins the registry release `simwren@0.2.0-rc.1`. No engine checkout, deep imports, links or engine changes. After the timed trial, review found that a malformed local save could supply markup through the job list. Revision `89f2631af6c3de6dbcf0ec7f6843d571e34ce7c6` validates saves and adds a browser regression test. A fresh copy passed the commands below. The original timings exclude this correction.
+Before implementation, [#211](https://github.com/danjdewhurst/simwren/issues/211) set the pass criteria and a four-hour limit. The local trial passed at game revision `e71483ed6a95399d91f4c943c73be8ec00503761` in mill. The lockfile pins the registry release `simwren@0.2.0-rc.1`. No engine checkout, deep imports, links or engine changes. After the timed trial, review found that a malformed local save could supply markup through the job list. Revision `89f2631af6c3de6dbcf0ec7f6843d571e34ce7c6` validates saves and adds a browser regression test. Review revision `bcd0b5438e0ff82a169ecf0b8cc047d39075193b` also corrects the lockfile name, checks worker phases and resource conservation, and handles unavailable or full storage. A fresh copy passed the commands below. The original timings exclude these corrections.
 
 ## Time and setup
 
@@ -19,7 +19,7 @@ mkdir bakery
 cd bakery
 git init -q
 git apply --index ../bakery.patch
-test "$(git write-tree)" = 3ded9c5245751200d82da00f3295a7e2a7df9643
+test "$(git write-tree)" = 9cd963f5b6cd9d5cd412ed30a20ed9842ccf5a6e
 npm ci --ignore-scripts
 npm exec -- playwright install chromium
 AFTER=../211-after.png npm test
@@ -62,3 +62,11 @@ Timed trial, 100 ticks per size. browser.mjs verifies a real timer advance first
 ## Comparison
 
 The [Beacon Link pilot](../pilot/README.md) corrected a held-key defect. [Lantern Crossing](https://github.com/danjdewhurst/lantern-crossing/blob/main/TEST.md) tested seat recovery after a Studio export. [Emberstead](https://github.com/danjdewhurst/simwren/pull/223) needed a wait for fresh browser snapshots after reconnect. [Switchback Race](https://github.com/danjdewhurst/simwren/pull/224) used direct WebSockets for headless clients. None of these trials needed the bakery’s one-step simulation wrapper. The three prerelease trials required an exact package pin by design. No repeated workaround required a follow-up.
+
+## Save failure after the trial
+
+A simulated quota error at tick 1 left the previous success message on screen. The revised game reports the failed write and keeps the tick 0 save. Both images use the same 1280 × 720 viewport and test data. A separate browser test blocks storage reads at startup and verifies the queue still advances. The test uses a separate browser page because Playwright refused a second page in the original single-page context.
+
+![Before](quota-before.png)
+
+![After](quota-after.png)
