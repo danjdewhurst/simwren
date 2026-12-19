@@ -6,6 +6,7 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Fixed
 
+- Single-room hosts now contain game callback failures and close the affected room with code 1011 ([#228](https://github.com/danjdewhurst/simwren/issues/228)).
 - Replay now checks an explicit `null` initial state at tick 0 for ordinary and restored traces ([#227](https://github.com/danjdewhurst/simwren/issues/227)).
 
 ## [0.2.0-rc.1] - 2026-12-18

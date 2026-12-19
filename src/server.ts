@@ -61,6 +61,7 @@ export function admitSocket(server: Server, socket: WebSocket, request: Incoming
 /**
  * One room per server. Each nonempty roster starts a fresh capture until the next join or leave.
  * Hooks run synchronously and must leave the game's inputs and states unchanged.
+ * A runtime game failure stops this room until the host is replaced.
  * A failed record discards the capture without calling finish.
  */
 export function attachRoom<State, Input, View = State>(
@@ -120,37 +121,57 @@ export function attachRoom<State, Input, View = State>(
     publish();
   }
 
+  let failed = false;
+  function run(action: () => void) {
+    if (failed) return;
+    try {
+      action();
+    } catch {
+      // A callback may have partially changed the state. Never reuse this match.
+      failed = true;
+      clearInterval(timer);
+      match.clear();
+      match.finish();
+      for (const player of players) player?.close(1011, "Game failed");
+      players.fill(null);
+    }
+  }
+
   sockets.on("connection", (socket, request) => {
     if (!admitSocket(server, socket, request)) return;
+    if (failed) return socket.close(1011, "Game failed");
     const slot = players.indexOf(null);
     if (slot === -1) return socket.close(4001, "Room full");
     players[slot] = socket;
     handled[slot] = 0;
-    reset(slot);
+    run(() => reset(slot));
+    if (failed) return;
 
-    socket.on("message", (data, binary) => {
-      if (binary && chat) {
-        if (players[slot] === socket && isOpen(socket))
-          chat.receive(match.state, slot, data.toString(), chatRevision);
-        return;
-      }
-      if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
-      if (binary || waiting()) return;
-      let input: unknown;
-      try {
-        input = JSON.parse(data.toString());
-      } catch {
-        return;
-      }
-      match.queue(slot, input);
-    });
+    socket.on("message", (data, binary) =>
+      run(() => {
+        if (binary && chat) {
+          if (players[slot] === socket && isOpen(socket))
+            chat.receive(match.state, slot, data.toString(), chatRevision);
+          return;
+        }
+        if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
+        if (binary || waiting()) return;
+        let input: unknown;
+        try {
+          input = JSON.parse(data.toString());
+        } catch {
+          return;
+        }
+        match.queue(slot, input);
+      }),
+    );
     socket.on("close", () => {
       players[slot] = null;
-      reset(slot);
+      run(() => reset(slot));
     });
   });
 
-  const timer = setInterval(() => {
+  function tick() {
     const observer = (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
     if (!players.some(Boolean)) return observer?.idle();
     if (waiting()) {
@@ -166,7 +187,9 @@ export function attachRoom<State, Input, View = State>(
     const stepped = performance.now();
     publish(true);
     observer.step(stepped - started, performance.now() - stepped, match.tick);
-  }, game.tickMs);
+  }
+
+  const timer = setInterval(() => run(tick), game.tickMs);
 
   server.once("close", () => clearInterval(timer));
   return sockets;
