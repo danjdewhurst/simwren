@@ -33,7 +33,7 @@
   },
   "scripts": {
     "simwren": "node --disable-warning=ExperimentalWarning examples/cli.ts",
-    "build": "tsc && node build-ui.mjs",
+    "build": "node build.mjs",
     "start:chat": "npm run build && node dist/examples/seed-dash/chat-host.js",
     "test:chat": "npm run build && node test/chat-browser.ts",
     "start": "npm run build && node dist/examples/seed-dash/serve.js",
