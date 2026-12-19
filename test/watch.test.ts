@@ -320,16 +320,20 @@ test("close stops an active compiler and removes its process listeners", { timeo
   write(
     "node_modules/typescript/bin/tsc",
     `
-    import { writeFileSync, renameSync } from "node:fs";
-    writeFileSync("compiler.tmp", String(process.pid));
+    import { execFileSync } from "node:child_process";
+    execFileSync(process.execPath, ["-e", \`
+    const { writeFileSync, renameSync } = require("node:fs");
+    writeFileSync("compiler.tmp", String(process.ppid));
     renameSync("compiler.tmp", "compiler.pid");
-    setTimeout(() => process.exit(1), 5000);
+    setTimeout(() => writeFileSync("natural.exit", "compiler completed"), 3000);
+    \`], { stdio: "inherit" });
   `,
   );
   write("simwren.ts", revision("2"));
   while (!existsSync(file("compiler.pid"))) await delay(20, undefined, { signal: t.signal });
   const pid = Number(readFileSync(file("compiler.pid"), "utf8"));
   await watch.close();
+  assert(!existsSync(file("natural.exit")));
   assert.deepEqual(listeners(), before);
   assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
   assert.deepEqual(reports, []);
@@ -337,7 +341,10 @@ test("close stops an active compiler and removes its process listeners", { timeo
 
 test("a late import failure cannot report after close", { timeout: 30000 }, async t => {
   let rejectLoad!: (error: Error) => void;
+  const timers = t.mock.method(globalThis, "setTimeout");
+  const cleared = t.mock.method(globalThis, "clearTimeout");
   const { watch, reports, write } = await host(t, {
+    loadTimeoutMs: 12345,
     load: () =>
       new Promise((_, reject) => {
         rejectLoad = reject;
@@ -346,6 +353,8 @@ test("a late import failure cannot report after close", { timeout: 30000 }, asyn
   write("simwren.ts", revision("2"));
   while (!rejectLoad) await delay(20, undefined, { signal: t.signal });
   await watch.close();
+  const deadline = timers.mock.calls.find(call => call.arguments[1] === 12345)?.result;
+  assert(deadline && cleared.mock.calls.some(call => call.arguments[0] === deadline));
   rejectLoad(new Error("late import"));
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(reports, []);
@@ -353,18 +362,52 @@ test("a late import failure cannot report after close", { timeout: 30000 }, asyn
 
 test("an edit during import discards the stale room before publication", { timeout: 30000 }, async t => {
   let first = true;
-  const { load, loaded, write, reports, until } = await host(t, {
+  const { load, loaded, write, reports, until, settle } = await host(t, {
     async load(key) {
       const candidate = await load(key);
       if (first) {
         first = false;
         write("simwren.ts", revision("3"));
+        // Let the file event reach the watcher before the debounce timer fires.
+        await delay(30);
       }
       return candidate;
     },
   });
   write("simwren.ts", revision("2"));
   await until(status => status.generation === 2);
+  assert.equal((await settle()).generation, 2);
   assert.deepEqual(loaded, ["1", "2", "3"]);
   assert.deepEqual(reports, [{ ok: true, generation: 2 }]);
+});
+
+test("a newly discovered dependency can invalidate the import before its file event", {
+  timeout: 30000,
+}, async t => {
+  let first = true;
+  const { load, write, until, reports } = await host(t, {
+    async load(key) {
+      const candidate = await load(key);
+      if (first) {
+        first = false;
+        // The watcher cannot deliver this event before the import promise resolves.
+        write("extra.ts", "export const value: number = 'broken';");
+      }
+      return candidate;
+    },
+  });
+  write("extra.ts", "export const value = 1;");
+  await until(status => !status.building && !status.build.ok);
+  assert(!reports.some(event => event.ok));
+});
+
+test("a failed first room releases the developer interval", async t => {
+  const intervals = t.mock.method(globalThis, "setInterval");
+  const cleared = t.mock.method(globalThis, "clearInterval");
+  await assert.rejects(
+    host(t, {}, ({ write }) => write("assets.json", "{")),
+    /assets/i,
+  );
+  const timer = intervals.mock.calls.find(call => call.arguments[1] === 1000)?.result;
+  assert(timer && cleared.mock.calls.some(call => call.arguments[0] === timer));
 });

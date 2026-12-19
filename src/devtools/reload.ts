@@ -160,6 +160,8 @@ export function startReload(
   const pending = new Set<string>();
 
   async function rebuild() {
+    // An immediate retry consumes the same edit that scheduled the debounce timer.
+    clearTimeout(timer);
     const seen = changes;
     const files = [...pending].sort();
     pending.clear();
@@ -219,6 +221,11 @@ export function startReload(
         },
         messages,
       );
+    }
+    // The compiler may have discovered new inputs. Check them across the import too,
+    // even if the watcher has not yet delivered a change event.
+    for (const [file, sign] of signatures([...inputs].filter(file => !before.has(file)))) {
+      before.set(file, sign);
     }
     let next: Project;
     try {

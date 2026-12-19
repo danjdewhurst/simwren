@@ -1,7 +1,27 @@
-import { promisify } from "node:util";
-import { execFile, type ChildProcess } from "node:child_process";
+import { once } from "node:events";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+
+// TypeScript can run its native compiler in a second process with inherited pipes.
+function stopCompiler(child: ChildProcess) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  try {
+    if (process.platform === "win32") {
+      const root = process.env.SystemRoot;
+      if (!root || !isAbsolute(root)) return child.kill("SIGKILL");
+      execFileSync(join(root, "System32", "taskkill.exe"), ["/PID", String(child.pid), "/T", "/F"], {
+        stdio: "ignore",
+        timeout: 5000,
+      });
+    } else {
+      // Only the detached compiler and its descendants share this process group.
+      process.kill(-child.pid, "SIGKILL");
+    }
+  } catch {
+    child.kill("SIGKILL");
+  }
+}
 
 function failure(reason: string, nextStep: string, diagnostics = "", inputs: string[] = []) {
   return { ok: false as const, code: "build", reason, nextStep, diagnostics, inputs };
@@ -42,14 +62,14 @@ export async function compile(signal?: AbortSignal) {
   let cancelled = false;
   const stop = () => {
     cancelled = true;
-    child?.kill("SIGKILL");
+    if (child) stopCompiler(child);
   };
   signal?.addEventListener("abort", stop);
   process.on("SIGINT", stop);
   process.on("SIGTERM", stop);
-  let result: { stdout: string };
+  const output = { stdout: "", stderr: "" };
   try {
-    const compilerRun = promisify(execFile)(
+    const compilerRun = spawn(
       process.execPath,
       [
         compiler,
@@ -76,19 +96,30 @@ export async function compile(signal?: AbortSignal) {
         "--listFiles",
         "--listEmittedFiles",
       ],
-      { encoding: "utf8", maxBuffer: 4 * 1024 * 1024 },
+      { detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] },
     );
-    child = compilerRun.child;
-    child.stdin?.end();
-    result = await compilerRun;
+    child = compilerRun;
+    let overflow = false;
+    for (const stream of ["stdout", "stderr"] as const) {
+      let bytes = 0;
+      compilerRun[stream].setEncoding("utf8").on("data", (text: string) => {
+        if (overflow) return;
+        bytes += Buffer.byteLength(text);
+        if (bytes > 4 * 1024 * 1024) {
+          overflow = true;
+          stopCompiler(compilerRun);
+        } else output[stream] += text;
+      });
+    }
+    const [code] = await once(compilerRun, "close");
     if (cancelled) return failure("Build stopped.", "Retry the command.");
-  } catch (error) {
-    const output = error as { stdout?: string; stderr?: string };
+    if (overflow || code !== 0) throw new Error("Compilation failed.");
+  } catch {
     return failure(
       cancelled ? "Build stopped." : "TypeScript compilation failed.",
       "Check the compiler diagnostics and local dependencies, then retry.",
       [output.stdout, output.stderr].filter(Boolean).join("\n"),
-      sourceInputs(output.stdout ?? ""),
+      sourceInputs(output.stdout),
     );
   } finally {
     signal?.removeEventListener("abort", stop);
@@ -97,8 +128,8 @@ export async function compile(signal?: AbortSignal) {
   }
 
   // A successful tsc can still skip inputs or emit nothing. Never fall back to a previous build.
-  const files = new Set(result.stdout.split(/\r?\n/).map(line => resolve(line)));
-  const inputs = sourceInputs(result.stdout);
+  const files = new Set(output.stdout.split(/\r?\n/).map(line => resolve(line)));
+  const inputs = sourceInputs(output.stdout);
   for (const source of ["client.ts", "game.ts", "simwren.ts"]) {
     if (!files.has(resolve(source)))
       return failure(
@@ -110,7 +141,7 @@ export async function compile(signal?: AbortSignal) {
   }
   const prefix = "TSFILE: ";
   const emitted = new Set(
-    result.stdout
+    output.stdout
       .split(/\r?\n/)
       .filter(line => line.startsWith(prefix))
       .map(line => resolve(line.slice(prefix.length))),
