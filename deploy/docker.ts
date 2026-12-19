@@ -84,11 +84,10 @@ type Docker = Awaited<ReturnType<typeof localEngine>>;
 async function build(docker: Docker, temp: string, signal: AbortSignal, project: boolean) {
   const context = project ? await stageProject(temp) : ".";
   if (!project) {
-    await execute(process.execPath, ["node_modules/typescript/bin/tsc", "--project", "tsconfig.json"], {
+    await execute(process.execPath, ["build.mjs"], {
       timeout: 90_000,
       signal,
     });
-    await execute(process.execPath, ["build-ui.mjs"], { timeout: 30_000, signal });
   }
   const idFile = join(temp, "image");
   await docker(
