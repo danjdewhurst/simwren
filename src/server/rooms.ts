@@ -6,7 +6,7 @@ import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket } from "../server.ts";
 import { createMatch, type RoomCapture } from "./match.ts";
 import { createProfiles, type SeatProfile } from "./profiles.ts";
-import { fingerprint, openRecovery, type RoomRecovery, type Checkpoint } from "./recovery.ts";
+import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
 
 export interface RoomOptions<State, Input, Progress = unknown> {
@@ -446,6 +446,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         const frame: RoomSnapshot<State | View> = {
           type: "snapshot",
           ...status,
+          ...(roster ? { roster: waitingForGuests() ? ("open" as const) : ("closed" as const) } : {}),
           ...(Number.isFinite(ms) ? { expiresInMs: Math.max(0, Math.ceil(ms)) } : {}),
           epoch,
           ...match.snapshot(slot, status.connected),
@@ -523,6 +524,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (atomic && closing && presented) return socket.close(4010, "Room closure pending");
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
+      if (roster && started && !presented && (!waitingForGuests() || performance.now() >= deadline))
+        return socket.close(4003, "Invite expired");
       if (presented && !tokens.has(presented)) return socket.close(4003, "Seat unavailable");
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
@@ -622,6 +625,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       socket.once("close", abandon);
       socket.once("message", (data, binary) => {
         if (socket.readyState !== WebSocket.OPEN || expired() || player.confirming !== socket) return;
+        if (roster && started && !presented && (!waitingForGuests() || performance.now() >= deadline))
+          return socket.close(4003, "Invite expired");
         const message = binary ? undefined : read(data.toString());
         if (message?.type !== "ready" || Object.keys(message).length !== 1) {
           socket.close(4008, "Expected confirmation");

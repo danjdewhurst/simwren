@@ -89,7 +89,11 @@ function isFrame(
   const { connected, phase, expiresInMs, ack } = frame;
   return (
     frame.type === "snapshot" &&
-    Object.keys(frame).length === 8 + (expiresInMs === undefined ? 0 : 1) + (ack === undefined ? 0 : 1) &&
+    Object.keys(frame).length ===
+      8 +
+        (frame.roster === undefined ? 0 : 1) +
+        (expiresInMs === undefined ? 0 : 1) +
+        (ack === undefined ? 0 : 1) &&
     (ack === undefined || (typeof ack === "number" && Number.isSafeInteger(ack) && ack >= 0)) &&
     (expiresInMs === undefined ||
       (phase !== "playing" &&
@@ -112,7 +116,9 @@ function isFrame(
     connected[seat.slot] === true &&
     "state" in frame &&
     (phase === "waiting" || phase === "playing" || phase === "paused") &&
-    (phase === "playing") === connected.every(Boolean)
+    (frame.roster === undefined
+      ? (phase === "playing") === connected.every(Boolean)
+      : (frame.roster === "open" || frame.roster === "closed") && phase === "playing")
   );
 }
 

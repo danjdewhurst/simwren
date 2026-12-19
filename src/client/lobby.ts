@@ -315,6 +315,7 @@ export function connect<View, Input>(
   };
   ui.options.onclick = () => {
     ui.show("Private room", "You are player " + ((seat?.slot ?? 0) + 1) + ".");
+    if (seat?.invite) ui.share(seat.invite);
     ui.button("Back to game", status, "primary");
     ui.button("End match", confirmEnd);
     if (seat) ui.reference(seat.roomId, tick);
@@ -371,10 +372,13 @@ export function connect<View, Input>(
       async draw(frame) {
         failures = 0;
         tick = frame.tick;
+        if (seat?.invite && frame.phase === "playing" && frame.roster !== "open") {
+          delete seat.invite;
+          if (ui.dialog.open && phase === "playing") status();
+        }
         if (phase !== "playing" || frame.phase !== phase) {
           phase = frame.phase;
           deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
-          if (seat && phase === "playing") delete seat.invite;
           status();
         }
         const paint = rendered.then(() => {

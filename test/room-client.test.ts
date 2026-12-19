@@ -2,15 +2,15 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { WebSocketServer } from "ws";
+import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
 import {
-  connectRoom,
   type Admission,
+  connectRoom,
   type RoomClose,
   type RoomSnapshot,
   type Seat,
 } from "../src/client/rooms.ts";
 import { createRoomHost } from "../src/server/host.ts";
-import { game, type Field, type Point } from "../examples/seed-dash/game.ts";
 
 function locationAt(t: TestContext, port: number) {
   Object.defineProperty(globalThis, "location", {
@@ -398,4 +398,35 @@ test("browser SDK reports a save storage outage apart from a full host", { timeo
     socket.close(code);
     assert.equal(await ended, expected);
   }
+});
+test("open roster SDK accepts partial play and resumes after disconnect", {
+  timeout: 6000,
+}, async t => {
+  const { server, sockets, rooms } = createRoomHost({ ...game, tickMs: 20 }, {}, { roster: s => ({ ...s }) });
+  t.after(() => {
+    rooms.stop();
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  locationAt(t, address.port);
+  const a = player(t, { type: "create" });
+  const solo = await a.until(s => s.tick > 0);
+  assert.equal(solo.roster, "open");
+  assert.deepEqual(solo.connected, [true, false]);
+  const invite = a.seat.invite;
+  assert(invite);
+  const b = player(t, { type: "join", invite });
+  await b.until(s => s.connected.every(Boolean));
+  const token = b.seat.token;
+  const joined = await a.until(s => s.connected.every(Boolean));
+  b.close();
+  await a.until(s => !s.connected[1] && s.tick > joined.tick);
+  const back = player(t, { type: "resume", token });
+  await back.until(s => s.connected.every(Boolean));
+  assert.notEqual(back.seat.token, token);
 });
