@@ -98,3 +98,12 @@ test("grid and goal limits apply before the obstacle scan", () => {
   assert.throws(() => distanceFields(1025, 1024), RangeError);
   assert.throws(() => distanceFields(1024, 1024)([-1], () => assert.fail()), RangeError);
 });
+
+test("the obstacle callback cannot change validated goals", () => {
+  const goals = [0];
+  const field = distanceFields(1, 1)(goals, () => {
+    goals[0] = 1;
+    return false;
+  });
+  assert.equal(field(0).distance, 0);
+});
