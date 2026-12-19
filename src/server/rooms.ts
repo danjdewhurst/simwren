@@ -26,7 +26,6 @@ export interface RoomOptions<State, Input, Progress = unknown> {
   allowRequest?: (request: IncomingMessage) => boolean;
   /** Observe roster changes and cleanup without access to game state or credentials. */
   onEvent?: (event: RoomEvent) => void;
-  /** Opt in to durable player progress. Without it, all progress stays in memory. */
   /** Recover full private matches from a dedicated SQLite file. Exclusive with player saves. */
   recovery?: RoomRecovery<State>;
   saves?: SaveOptions<State, Progress>;
@@ -115,6 +114,23 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   options: RoomOptions<State, Input, Progress> = {},
 ) {
+  return attachManagedRooms(server, game, options);
+}
+
+interface Combined<State> {
+  restored: Checkpoint<State>[];
+  write(record: Checkpoint<State>): Promise<void>;
+  remove(roomId: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+export function attachManagedRooms<State, Input, View, Progress>(
+  server: Server,
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  options: RoomOptions<State, Input, Progress>,
+  combined?: Combined<State>,
+) {
+  const transactions = new Set<Promise<void>>();
   const maxRooms = limit(options.maxRooms ?? 32, "maxRooms", 1024);
   const inviteMs = limit(options.inviteMs ?? 300_000, "inviteMs");
   const reconnectMs = limit(options.reconnectMs ?? 60_000, "reconnectMs");
@@ -122,8 +138,9 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   const slots = limit(game.slots, "slots", 64);
   const tickMs = limit(game.tickMs, "tickMs");
   const saves = options.saves;
-  if (saves && options.recovery) throw new Error("Choose player saves or room recovery for this host.");
-  const recovery = options.recovery && openRecovery(options.recovery, slots, maxRooms);
+  if (saves && options.recovery)
+    throw new Error("Use createPersistentRoomHost to commit player saves and room recovery together.");
+  const recovery = combined ?? (options.recovery && openRecovery(options.recovery, slots, maxRooms));
   const profiles = saves && createProfiles(saves);
   const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
   interface Room {
@@ -191,25 +208,68 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     );
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
+    const atomic = score ? undefined : combined;
     let committed = saved?.seats;
     let committedTick = match.tick;
     let storageFailed = false;
-    function checkpoint() {
-      if (!journal || !players.every(player => player.token)) return;
+    let busy = false;
+    let closing = false;
+    const deferred: (() => void)[] = [];
+    function failed() {
+      storageFailed = true;
+      draining = true;
+      console.error("Room transaction failed. Check the state and database before restart.");
+    }
+    // Serialize roster changes, confirmations and closure behind the current commit.
+    function hold(operation: Promise<void>, success: () => void, failure: () => void) {
+      busy = true;
+      const task = operation
+        .then(
+          () => {
+            busy = false;
+            run(success);
+          },
+          () => {
+            busy = false;
+            failed();
+            failure();
+          },
+        )
+        .finally(() => {
+          transactions.delete(task);
+          while (!busy && deferred.length) deferred.shift()?.();
+        });
+      transactions.add(task);
+    }
+    function checkpoint(done: () => void = () => {}, next: { state: State; tick: number } = match) {
+      if (!journal || !players.every(player => player.token)) return done();
       const wall = Date.now();
       const now = performance.now();
       try {
         const record = {
           roomId,
-          state: match.state,
-          tick: match.tick,
+          state: next.state,
+          tick: next.tick,
           epoch,
           seats: players.map(player => ({
             token: player.token,
+            ...(atomic ? { profile: player.profile?.id } : {}),
             ...(player.replacement ? { replacement: player.replacement } : {}),
             expires: wall + Math.ceil(Math.min(reconnectMs, player.deadline - now)),
           })),
         };
+        if (atomic) {
+          hold(
+            atomic.write(record),
+            () => {
+              committed = record.seats;
+              committedTick = record.tick;
+              done();
+            },
+            () => close(1012, "Room storage failed"),
+          );
+          return;
+        }
         journal.write(record);
         committed = record.seats;
         committedTick = record.tick;
@@ -220,6 +280,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         console.error("Room checkpoint failed. Check the state, record size and storage before restart.");
         throw new Error("Room storage failed");
       }
+      done();
     }
     let timer: NodeJS.Timeout | undefined;
     let expiry: NodeJS.Timeout | undefined;
@@ -251,8 +312,30 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     const waitingForGuests = (): boolean => invites.get(invite) === room;
     function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
+      if (busy) {
+        if (!closing) {
+          closing = true;
+          deferred.push(() => {
+            closing = false;
+            close(code, reason, transfer);
+          });
+        }
+        return;
+      }
+      if (atomic && committed && !storageFailed) {
+        closing = true;
+        clearInterval(timer);
+        clearTimeout(expiry);
+        const finish = () => finishClose(code, reason, transfer);
+        if (code === 1001) checkpoint(finish);
+        else hold(atomic.remove(roomId), finish, () => finishClose(1012, "Room storage failed"));
+        return;
+      }
+      finishClose(code, reason, transfer);
+    }
+    function finishClose(code: number, reason: string, transfer?: () => void) {
       closed = true;
-      if (committed && journal && !storageFailed) {
+      if (!atomic && committed && journal && !storageFailed) {
         try {
           if (code === 1001) checkpoint();
           else journal.remove(roomId);
@@ -283,7 +366,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         player.socket?.close(code, reason);
         // A late close event from a closed room must not release a newer seat's claim.
         player.confirming = undefined;
-        progress?.release(player.profile);
+        if (!atomic || !storageFailed) progress?.release(player.profile);
         player.profile = undefined;
       }
       match.finish();
@@ -295,8 +378,8 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       );
     }
     function expired() {
-      if (!closed && remaining() <= 0) close(4003, "Room expired");
-      return closed;
+      if (!closed && !closing && remaining() <= 0) close(4003, "Room expired");
+      return closed || closing;
     }
     function scheduleExpiry() {
       clearTimeout(expiry);
@@ -305,12 +388,12 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       if (Number.isFinite(ms)) expiry = setTimeout(scheduleExpiry, Math.ceil(ms));
     }
     function publish(event?: RoomEvent) {
-      if (closed) return;
-      if (event) {
-        checkpoint();
-        report(event);
-      }
-      if (closed) return;
+      if (closed || closing) return;
+      if (event)
+        return checkpoint(() => {
+          report(event);
+          publish();
+        });
       const status = info();
       const ms = status.phase === "playing" ? Infinity : remaining();
       players.forEach(({ socket }, slot) => {
@@ -349,14 +432,21 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       match.clear();
       clearInterval(timer);
       scheduleExpiry();
-      if (closed) return;
+      if (closed || closing) return;
       if (players.every(open)) {
         timer = setInterval(
           () =>
             run(() => {
-              if (!players.every(open)) return;
+              if (busy || !players.every(open)) return;
+              if (atomic) {
+                const next = match.prepare();
+                return checkpoint(() => {
+                  next.commit();
+                  publish();
+                }, next);
+              }
               // The observer runs after the step but before capture records the frame.
-              match.advance(journal ? checkpoint : step);
+              match.advance(journal ? () => checkpoint() : step);
               publish();
             }),
           tickMs,
@@ -386,6 +476,16 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
+      if (busy && presented) {
+        if (deferred.length >= slots * 3) return socket.close(4010, "Host busy");
+        deferred.push(() => {
+          if (socket.readyState !== WebSocket.OPEN) return;
+          if (storageFailed) return socket.close(1012, "Room storage failed");
+          if (tokens.get(presented)?.room !== room) return socket.close(4003, "Seat unavailable");
+          reserve(socket, slot, presented, profile);
+        });
+        return;
+      }
       confirm(socket, slot, player, presented, profile);
     }
 
@@ -398,11 +498,16 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     ) {
       // One seat per profile, so two writers never race for one save.
       const claim = progress && !presented ? profile : undefined;
+      if (atomic && claim && !claim.writable) {
+        rejectProfile(socket, "unavailable");
+        if (slot === 0) close(4013, "Saves unavailable");
+        return;
+      }
       if (claim && progress) {
         const failure = progress.claimSeat({
           profile: claim,
           roomId,
-          live: () => player.profile === claim && (open(player) || !!player.confirming),
+          live: () => !!atomic || (player.profile === claim && (open(player) || !!player.confirming)),
           end: transfer =>
             close(4004, "Match ended", () => {
               progress.release(claim);
@@ -421,6 +526,16 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         player.replacement = fingerprint(offered);
         tokens.set(presented, { room, slot });
         tokens.set(player.replacement, { room, slot });
+        if (atomic) {
+          player.confirming = socket;
+          return checkpoint(() => {
+            if (socket.readyState !== WebSocket.OPEN) {
+              player.confirming = undefined;
+              return;
+            }
+            handshake(socket, slot, player, presented, offered, claim);
+          });
+        }
         try {
           checkpoint();
         } catch {
@@ -428,6 +543,16 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           return socket.close(1012, "Room storage failed");
         }
       }
+      handshake(socket, slot, player, presented, offered, claim);
+    }
+    function handshake(
+      socket: WebSocket,
+      slot: number,
+      player: Player<Progress>,
+      presented: string | undefined,
+      offered: string,
+      claim?: SeatProfile<Progress>,
+    ) {
       player.confirming = socket;
       // Do not wait for the peer to acknowledge a close before freeing the slot.
       const abandon = () => {
@@ -453,8 +578,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
           return abandon();
         }
         clearTimeout(timeout);
-        player.confirming = undefined;
-        accept(socket, slot, offered);
+        const ready = () => {
+          if (player.confirming !== socket || socket.readyState !== WebSocket.OPEN) return;
+          player.confirming = undefined;
+          accept(socket, slot, offered);
+        };
+        if (busy) deferred.push(ready);
+        else ready();
       });
       offer(socket, slot, offered, claim?.issued);
       // Keep no copy of a new profile key after it leaves.
@@ -481,8 +611,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
       if (waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
+      function afterCommit(action: () => void, input = false) {
+        if (!busy) return run(action);
+        if (input && deferred.length >= slots * 8) return socket.terminate();
+        deferred.push(() => run(action));
+      }
       socket.on("close", () =>
-        run(() => {
+        afterCommit(() => {
           if (player.socket !== socket) return;
           player.socket = null;
           player.deadline = performance.now() + reconnectMs;
@@ -490,7 +625,7 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         }),
       );
       socket.on("message", (data, binary) =>
-        run(() => {
+        afterCommit(() => {
           if (binary || player.socket !== socket || socket.readyState !== WebSocket.OPEN || expired()) return;
           const message = read(data.toString());
           if (!message) return;
@@ -513,10 +648,11 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
             return;
           player.sequence = sequence;
           match.queue(slot, message.input);
-        }),
+        }, true),
       );
       run(() => {
         if (admission === "joined" && player.profile) progress?.restore(player.profile, slot, match);
+        if (atomic && !player.profile?.writable) return close(4013, "Saves unavailable");
         rosterChanged({ ...info(), type: admission, slot });
       });
     }
@@ -559,6 +695,12 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
         const seat = saved.seats[slot];
         if (!seat) throw new Error("Missing saved seat.");
         player.deadline = now + Math.min(reconnectMs, seat.expires - wall);
+        if (atomic && progress && seat.profile) {
+          const profile = { id: seat.profile, writable: true };
+          if (progress.claimSeat({ profile, roomId, live: () => true, end: () => close() }))
+            throw new Error("Duplicate persistent profile.");
+          player.profile = profile;
+        }
         player.token = seat.token;
         player.replacement = seat.replacement;
         tokens.set(player.token, { room, slot });
@@ -702,16 +844,20 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
     }
   }
 
-  /** Wait for final writes and then store closure, each with a deadline. Never rejects. */
+  /** Persistent hosts wait for all room transactions before releasing the database. */
   function stop() {
     if (stopping) return stopping;
     // Publish one promise before close callbacks can re-enter stop. A room that called
     // stop from its closed event still has to register its final writes on this stack.
-    stopping = Promise.resolve().then(() => profiles?.stop());
+    stopping = Promise.resolve().then(async () => {
+      while (transactions.size) await Promise.allSettled(transactions);
+      await profiles?.stop();
+      await combined?.close();
+    });
     stopped = true;
     clearInterval(heartbeat);
     for (const room of rooms.values()) room.close(1001, "Server stopped");
-    recovery?.close();
+    if (!combined) recovery?.close();
     for (const socket of sockets.clients) socket.close(1001, "Server stopped");
     return stopping;
   }

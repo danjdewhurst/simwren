@@ -24,6 +24,7 @@ import {
   attachRoom,
   attachRooms,
   createLocalSaveStore,
+  createPersistentRoomHost,
   createPostgresSaveStore,
   createSqliteSaveStore,
   type SaveStore,
@@ -131,6 +132,7 @@ privateHost.rooms.stop();
 privateHost.sockets.close();
 privateHost.server.close();
 // Saves are opt-in. The store is never read before a player arrives.
+assert.equal(typeof createPersistentRoomHost, "function");
 assert.equal(typeof createSqliteSaveStore, "function");
 assert.equal(typeof createPostgresSaveStore, "function");
 const store: SaveStore = createLocalSaveStore("never-created");

@@ -1,0 +1,71 @@
+import type { Game, PrivateGame } from "../game.ts";
+import { serveAssets } from "./host.ts";
+import { openPgRooms, type RoomClient } from "./pg-rooms.ts";
+import { checkpointCodec, type Checkpoint, type RoomRecovery } from "./recovery.ts";
+import { attachManagedRooms, type RoomOptions } from "./rooms.ts";
+import { encodeSave, isSaveGameId, type SaveOptions } from "./saves.ts";
+import { openSqliteRooms } from "./sqlite-rooms.ts";
+
+type Options<State, Input, Progress> = Omit<RoomOptions<State, Input, Progress>, "saves" | "recovery"> & {
+  database: { path: string } | { client: RoomClient };
+  recovery: Omit<RoomRecovery<State>, "path">;
+  saves: Omit<SaveOptions<State, Progress>, "store">;
+};
+
+/** Own one SQLite file or a dedicated PostgreSQL session until rooms.stop(). */
+export async function createPersistentRoomHost<State, Input, View = State, Progress = unknown>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  files: Parameters<typeof serveAssets>[0],
+  options: Options<State, Input, Progress>,
+) {
+  const { database, recovery, saves, ...ordinary } = options;
+  const gameId = saves.gameId;
+  if (!isSaveGameId(gameId)) throw new Error("Supply a save game ID.");
+  const server = serveAssets(files, options.allowRequest);
+  const codec = checkpointCodec(recovery, game.slots, options.maxRooms ?? 32, true);
+  const db = "path" in database ? openSqliteRooms(database.path) : await openPgRooms(database.client);
+  try {
+    const { restored, expired } = codec.load(await db.load());
+    function rows(record: Checkpoint<State>) {
+      return record.seats.map(({ profile: key }, slot) => {
+        if (!key) throw new Error("A persistent seat needs a profile.");
+        const value = saves.progress(record.state, slot);
+        if (!saves.accepts(value)) throw new Error("Game rejected player progress.");
+        return { key, text: encodeSave(gameId, key, value, 2) };
+      });
+    }
+    const owners = new Set<string>();
+    for (const record of restored) {
+      for (const { key, text } of rows(record)) {
+        if (owners.has(key) || (await db.read(gameId, key)) !== text)
+          throw new Error(
+            "Room ownership or progress differs from the player save. Check the database and game revision.",
+          );
+        owners.add(key);
+      }
+    }
+    for (const id of expired) await db.remove(id);
+    const store = {
+      read: (id: string, key: string) => db.read(id, key),
+      async write() {
+        throw new Error("Use a room transaction.");
+      },
+    };
+    const journal = {
+      restored,
+      async write(record: Checkpoint<State>) {
+        const data = codec.encode(record);
+        await db.commit(record.roomId, data, gameId, rows(record));
+      },
+      remove: (id: string) => db.remove(id),
+      close: () => db.close(),
+    };
+    return {
+      server,
+      ...attachManagedRooms(server, game, { ...ordinary, saves: { ...saves, store } }, journal),
+    };
+  } catch (error) {
+    await db.close();
+    throw error;
+  }
+}
