@@ -549,11 +549,13 @@ export function attachRooms<State, Input, View = State, Progress = unknown>(
   /** Resolves after the final save writes finish or time out and the store closes. Never rejects. */
   function stop() {
     if (stopping) return stopping;
+    // Publish one promise before close callbacks can re-enter stop. A room that called
+    // stop from its closed event still has to register its final writes on this stack.
+    stopping = Promise.resolve().then(() => profiles?.stop());
     stopped = true;
     clearInterval(heartbeat);
     for (const room of rooms.values()) room.close(1001, "Server stopped");
     for (const socket of sockets.clients) socket.close(1001, "Server stopped");
-    stopping = profiles?.stop() ?? Promise.resolve();
     return stopping;
   }
   server.once("close", stop);
