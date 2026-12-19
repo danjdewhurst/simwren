@@ -402,15 +402,13 @@ export function distanceFields(width: number, height: number) {
   }
   let last: { cells: Uint8Array; read: ReturnType<typeof build> } | undefined;
   return (goals: readonly number[], blocked: (index: number) => boolean) => {
+    const cells = new Uint8Array(size);
     for (const goal of goals) {
       if (!Number.isInteger(goal) || goal < 0 || goal >= size)
         throw new RangeError("Goal outside distance field");
+      cells[goal] = 2;
     }
-    const cells = new Uint8Array(size);
     for (let i = 0; i < size; i++) if (blocked(i)) cells[i] = 1;
-    for (const goal of goals) {
-      if (!cells[goal]) cells[goal] = 2;
-    }
     if (!last || cells.some((kind, i) => kind !== last?.cells[i])) last = { cells, read: build(cells) };
     return last.read;
   };
