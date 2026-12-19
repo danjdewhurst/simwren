@@ -485,6 +485,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     // Keep at most the presented and offered keys, both on the original deadline.
     // Until the client confirms, the slot remains paused with no game access.
     function reserve(socket: WebSocket, slot: number, presented?: string, profile?: SeatProfile<Progress>) {
+      if (atomic && closing && presented) return socket.close(4010, "Room closure pending");
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");

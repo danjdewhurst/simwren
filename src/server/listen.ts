@@ -8,7 +8,7 @@ export async function listenHost({ server, sockets, rooms }: Host, port: number,
   async function close() {
     const closed = Promise.all([once(server, "close"), once(sockets, "close")]);
     // Final save writes finish or time out before the process exits.
-    const saved = rooms?.stop();
+    const saved = Promise.allSettled([rooms?.stop()]);
     server.close();
     sockets.close();
     for (const peer of sockets.clients) peer.close(1001, "Server stopped");
@@ -18,7 +18,8 @@ export async function listenHost({ server, sockets, rooms }: Host, port: number,
     }, 1000);
     try {
       await closed;
-      await saved;
+      const [result] = await saved;
+      if (result.status === "rejected") throw result.reason;
     } finally {
       clearTimeout(timeout);
     }
