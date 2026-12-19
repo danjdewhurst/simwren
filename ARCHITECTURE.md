@@ -16,7 +16,7 @@ The [Seed Dash](examples/seed-dash/serve.ts) and [Tide Call](examples/tide-call/
 ```text
 Browser taps ──► WebSocket room ──► input frame ──► game.step ──► snapshot to each browser
 Bot choices ──► headless test ───► input frame ──► game.step ──► state for assertions
-Bot frames ───► simulate() ──────► input frame ──► game.step ──► final state
+Bot trace ────► replayTrace() ───► check tick 0 ─► game.step ──► check each state
 ```
 
 A tick is one call to `game.step(state, inputs)`. A frame holds one command or `null` per player slot in slot order. The room controls when a tick occurs. The headless test advances as fast as it can.

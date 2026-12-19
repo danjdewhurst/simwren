@@ -36,7 +36,7 @@ If checks queue, inspect repository Actions runners and `systemctl status simwre
 | `npm run lint` and `npm run format:check` | Biome lint errors, warnings and format changes in TypeScript and JSON |
 | `npm run build` | Strict TypeScript compilation of the engine, examples and tests |
 | `npm test` | Node tests in `test/*.test.ts`, including real WebSocket clients |
-| `npm run --silent playtest` | A bounded Seed Dash bot match and an in-memory final-state replay |
+| `npm run --silent playtest` | A bounded Seed Dash bot match and a replay check at tick 0 and every step |
 
 `npm test` also runs the [prediction tests](../test/predict.test.ts). They compare the Seed Dash display with and without prediction under three simulated network profiles against fixed targets. Run `npm run --silent latency` for the full JSON report. See [prediction and smoothing](prediction.md#measure-seed-dash).
 
