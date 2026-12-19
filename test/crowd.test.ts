@@ -12,9 +12,12 @@ test("crowd views exclude dead and distant actors and capture preserves results"
   const next = game.step(state, [1, 1, 1, 1]);
   assert.equal(next.crowd[0]?.hp, 99);
   assert.equal(near.hp, 100);
+  assert.equal(next.crowd[1]?.hp, 8);
   const normal = await measure(4, 128, 10, false);
   const captured = await measure(4, 128, 10, true);
   assert.deepEqual(normal.state, captured.state);
+  assert.equal(normal.metrics.live.length, 10);
+  assert.deepEqual(normal.metrics.live, captured.metrics.live);
   assert.deepEqual(normal.metrics.bytes, captured.metrics.bytes);
   assert.ok(normal.metrics.bytes.every(n => n > 0));
 });
