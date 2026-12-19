@@ -18,7 +18,7 @@ test("Chrome paths prefer CHROME_PATH, accept CHROME and preserve Playwright def
 test("Chrome paths follow POSIX symlinks before parent segments", {
   skip: process.platform === "win32",
 }, t => {
-  const root = mkdtempSync(join(tmpdir(), "chrome-link-"));
+  const root = mkdtempSync(resolve(tmpdir(), "chrome-link-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const target = join(root, "target");
   const bin = join(target, "bin");
