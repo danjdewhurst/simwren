@@ -690,8 +690,20 @@ test(
 );
 
 test("batch overflow consumes sequence numbers and disconnect discards the batch", bounded, async t => {
+  let resolve = () => {};
+  const promise = new Promise<void>(done => {
+    resolve = done;
+  });
   const host = createRoomHost(
-    { ...counter, tickMs: 250, batch: { limit: 2, select: inputs => inputs[0] ?? null } },
+    {
+      ...counter,
+      accepts: (x): x is number => {
+        if (x === 1) resolve();
+        return counter.accepts(x);
+      },
+      tickMs: 250,
+      batch: { limit: 2, select: inputs => inputs[0] ?? null },
+    },
     {},
   );
   const { a, b } = await pair(await serve(t, host));
@@ -701,6 +713,7 @@ test("batch overflow consumes sequence numbers and disconnect discards the batch
   const result = await a.until(f => f.ack === 3);
   assert.equal(result.state[0], 0);
   a.send(1);
+  await promise;
   b.socket.terminate();
   const paused = await a.until(f => f.phase === "paused");
   peer(a.socket.url, { type: "resume", token: b.seat.token });

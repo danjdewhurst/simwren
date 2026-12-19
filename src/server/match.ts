@@ -24,7 +24,7 @@ export function createMatch<State, Input, View>(
   checkpoint?: { state: State; tick: number },
 ) {
   const pending = Array<Input | null>(game.slots).fill(null);
-  const batch = game.batch;
+  const batch = game.batch && { ...game.batch };
   if (
     batch &&
     (game.inputPolicy !== undefined || !Number.isInteger(batch.limit) || batch.limit < 1 || batch.limit > 64)
@@ -59,6 +59,7 @@ export function createMatch<State, Input, View>(
   if (!deferCapture) begin();
 
   return {
+    batchLimit: batch?.limit,
     get state() {
       return state;
     },
@@ -102,7 +103,12 @@ export function createMatch<State, Input, View>(
           ? queues.map(({ inputs }, slot) => {
               if (!inputs.length) return null;
               const selected = batch.select(inputs);
-              return acceptsCommand(game, state, slot, selected) ? selected : null;
+              if (selected === null || !game.accepts(selected)) return null;
+              const input =
+                game.normalizeInput && !inputs.some(x => Object.is(x, selected))
+                  ? game.normalizeInput(selected)
+                  : selected;
+              return acceptsCommand(game, state, slot, input) ? input : null;
             })
           : pending.slice();
       const next = game.step(state, inputs);

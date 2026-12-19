@@ -681,6 +681,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
       if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
+      let held: { sequence: number; inputs: unknown[] } | undefined;
       function afterCommit(action: () => void, input = false) {
         if (!busy) return run(action);
         if (input && deferred.length - owed >= slots * 8) return socket.terminate();
@@ -705,19 +706,42 @@ export function attachManagedRooms<State, Input, View, Progress>(
           return;
         }
         if (message.type === "leave" && fields === 1) return close();
+        if (message.type !== "input" || fields !== 4 || !("input" in message) || message.epoch !== epoch)
+          return;
+        const sequence = message.sequence;
+        if (
+          typeof sequence !== "number" ||
+          !Number.isSafeInteger(sequence) ||
+          sequence <= (held?.sequence ?? player.sequence)
+        )
+          return;
+        const current = () => {
+          return (
+            player.socket === socket &&
+            socket.readyState === WebSocket.OPEN &&
+            !expired() &&
+            message?.epoch === epoch &&
+            active()
+          );
+        };
+        // Reserve one callback per seat while storage owns the tick. Overflow still advances the ack.
+        if (busy && match.batchLimit) {
+          if (!held) {
+            held = { sequence, inputs: [] };
+            afterCommit(() => {
+              const batch = held;
+              held = undefined;
+              if (!batch || !current()) return;
+              player.sequence = batch.sequence;
+              for (const input of batch.inputs) match.queue(slot, input);
+            });
+          }
+          held.sequence = sequence;
+          if (held.inputs.length < match.batchLimit) held.inputs.push(message.input);
+          return;
+        }
         afterCommit(() => {
-          if (player.socket !== socket || socket.readyState !== WebSocket.OPEN || expired()) return;
-          if (
-            message.type !== "input" ||
-            fields !== 4 ||
-            !("input" in message) ||
-            message.epoch !== epoch ||
-            !active()
-          )
-            return;
-          const sequence = message.sequence;
-          if (typeof sequence !== "number" || !Number.isSafeInteger(sequence) || sequence <= player.sequence)
-            return;
+          if (!current() || sequence <= player.sequence) return;
           player.sequence = sequence;
           match.queue(slot, message.input);
         }, true);

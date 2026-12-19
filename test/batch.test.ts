@@ -1,3 +1,5 @@
+import { createTraceRecorder } from "../src/testing/trace.ts";
+import { replayTrace } from "../src/testing/replay.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { type Game, simulate } from "../src/game.ts";
@@ -13,6 +15,7 @@ const dash: Game<Field, PointerCommand> = {
   accepts: (x): x is PointerCommand =>
     !!x &&
     typeof x === "object" &&
+    Object.keys(x).length === 3 &&
     "x" in x &&
     "y" in x &&
     game.accepts({ x: x.x, y: x.y }) &&
@@ -20,6 +23,7 @@ const dash: Game<Field, PointerCommand> = {
     typeof x.button === "string" &&
     ["press", "release", "move"].includes(x.button),
   legal: (_, __, x) => x.x > 0,
+  normalizeInput: c => ({ ...c, x: c.x + 0, y: c.y + 0 }),
   batch: taps,
   step: (state, inputs) =>
     game.step(
@@ -69,9 +73,15 @@ test("combat takes one shot at press aim and drops release-only batches", () => 
     tickMs: 50,
     initial: combat.initial,
     batch: trigger,
+    normalizeInput: c => ({
+      ...c,
+      tick: c.tick + 0,
+      aim: { x: c.aim.x + 0, y: c.aim.y + 0, z: c.aim.z + 0 },
+    }),
     accepts: (x): x is Command =>
       !!x &&
       typeof x === "object" &&
+      Object.keys(x).length === 3 &&
       "pressed" in x &&
       typeof x.pressed === "boolean" &&
       "tick" in x &&
@@ -93,4 +103,26 @@ test("combat takes one shot at press aim and drops release-only batches", () => 
   const before = match.state;
   match.advance();
   assert.deepEqual(match.state, combat.step(before, [null, null]));
+});
+
+test("fresh selections normalize before simulation and JSON replay", () => {
+  const batch = { limit: 1, select: () => -0 };
+  const rules: Game<number, number> = {
+    slots: 1,
+    tickMs: 20,
+    initial: () => 0,
+    batch,
+    accepts: (x): x is number => typeof x === "number" && Number.isSafeInteger(x),
+    normalizeInput: x => x + 0,
+    step: (_, inputs) => (Object.is(inputs[0], -0) ? 1 : 2),
+  };
+  const trace = createTraceRecorder<number, number>("signed", "r1", 0);
+  const match = createMatch(rules, () => ({ record: trace.record, finish() {} }));
+  batch.limit = 0;
+  match.queue(0, 1);
+  match.advance();
+  assert.equal(match.state, 2);
+  const decoded = JSON.parse(JSON.stringify(trace.snapshot()));
+  assert.deepEqual(decoded.steps[0].inputs, [0]);
+  assert(replayTrace(rules, decoded, "r1").ok);
 });

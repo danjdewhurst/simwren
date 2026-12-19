@@ -217,7 +217,7 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-for (const mode of ["shutdown", "leave", "expiry", "backlog"])
+for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch"])
   test("slow commit during " + mode, bounded, async t => {
     let now = 0;
     if (mode === "backlog") t.mock.method(performance, "now", () => now);
@@ -250,6 +250,9 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog"])
       {
         reconnectMs: mode === "expiry" ? 100 : 60000,
         ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
+        ...(mode === "batch"
+          ? { batch: { limit: 64, select: (xs: readonly number[]) => xs[0] ?? null } }
+          : {}),
       },
     );
     try {
@@ -267,6 +270,21 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog"])
         assert.equal(caughtUp.ack, 0);
         now = 380;
         assert.equal((await a.until(f => f.ack === 1)).state.points[0], 1);
+        return;
+      }
+      if (mode === "batch") {
+        for (let i = 0; i < 100; i++) a.send(1);
+        b.send(1);
+        await Promise.all(
+          [a, b].map(async p => {
+            p.socket.send(JSON.stringify({ type: "ping" }));
+            await once(p.socket, "message");
+          }),
+        );
+        unblock();
+        const frame = await a.until(f => f.ack === 100 && f.tick >= 2);
+        assert.deepEqual(frame.state.points, [1, 1]);
+        assert.equal((await b.until(f => f.tick >= 2)).ack, 1);
         return;
       }
       if (mode !== "shutdown") {
