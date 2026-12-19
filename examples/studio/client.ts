@@ -69,7 +69,6 @@ async function start() {
   const session = await editorSession(shared, {
     resetTools,
     refreshAppearance,
-    playing: () => playtest.active,
   });
   const { record, commit, restore } = session;
   let selected: Cell | undefined;
@@ -860,6 +859,7 @@ async function start() {
     if (e.key === "Escape") playtest.exit();
   });
   refresh();
+  session.bindHistory(() => playtest.active);
   if (shared) {
     for (const id of ["draft", "reset", "open", "discard", "recover"]) el(id).hidden = true;
     if (!shared.viewer)

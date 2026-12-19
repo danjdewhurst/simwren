@@ -6,6 +6,20 @@ import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 export async function drafts({ browser, port, errors }: StudioFixture) {
   const context = await browser.newContext();
+  // A failed viewport must not leave active draft controls on a partial editor.
+  const failed = await context.newPage();
+  await failed.route("**/editor.js", route =>
+    route.fulfill({
+      contentType: "application/javascript",
+      body: 'export function importGLTF() {} export function editorViewport() { throw new Error("Viewport unavailable"); }',
+    }),
+  );
+  await failed.goto(`http://127.0.0.1:${port}`);
+  await failed.locator("#notice").filter({ hasText: "Viewport unavailable" }).waitFor();
+  for (const id of ["recover", "discard", "reset"])
+    assert(await failed.locator("#" + id).evaluate(node => node.onclick === null), id);
+  await failed.close();
+
   const editor = await context.newPage();
   editor.on("pageerror", error => errors.push(error.message));
   await editor.goto(`http://127.0.0.1:${port}`);

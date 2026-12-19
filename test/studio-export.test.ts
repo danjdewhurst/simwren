@@ -55,7 +55,12 @@ test("Studio exports only the start scene and a self-contained player", async t 
     /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts|model-usage)\.js/,
   );
   await withGame(target, async (url, cwd) => {
-    for (const path of ["examples/studio/model-usage.js", "src/plugins.js"])
+    const editorModules = ["editor-ui.js", "editor-session.js", "object-inspector.js", "play-session.js"];
+    for (const path of [
+      "examples/studio/model-usage.js",
+      "src/plugins.js",
+      ...editorModules.map(name => "examples/studio/" + name),
+    ])
       assert.equal(existsSync(join(cwd, path)), false);
     for (const path of ["LICENSE", "three-LICENSE", "node_modules/ws/LICENSE"])
       assert.match(readFileSync(join(cwd, path), "utf8"), /Copyright/i);
@@ -83,10 +88,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
       "src/plugins.js",
       "drafts.js",
       "workspace.js",
-      "editor-ui.js",
-      "editor-session.js",
-      "object-inspector.js",
-      "play-session.js",
+      ...editorModules,
       "game.js",
       "src/server.js",
       "start.mjs",

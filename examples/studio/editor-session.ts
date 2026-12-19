@@ -14,11 +14,7 @@ export async function readHosted() {
 /** Shared edits go to the host. Only local edits enter the draft and undo stacks. */
 export async function editorSession(
   shared: Awaited<ReturnType<typeof join>> | undefined,
-  {
-    resetTools,
-    refreshAppearance,
-    playing,
-  }: { resetTools(): void; refreshAppearance(): void; playing(): boolean },
+  { resetTools, refreshAppearance }: { resetTools(): void; refreshAppearance(): void },
 ) {
   let workspace = openWorkspace(shared?.project ?? (await readHosted()));
   let hostedKey = shared ? "" : await sourceKey(workspace.project);
@@ -119,61 +115,64 @@ export async function editorSession(
     if (source === drafts.key && drafts.matchesPending(entry.workspace)) edited = false;
     else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
-  el("undo").onclick = () => {
-    if (shared) return shared.history("undo");
-    const prev = undo.pop();
-    if (prev) {
-      redo.push({ workspace, source, edited, preserveInspector: prev.preserveInspector });
-      restoreHistory(prev);
-      notice("Undone");
-    }
-  };
-  el("redo").onclick = () => {
-    if (shared) return shared.history("redo");
-    const next = redo.pop();
-    if (next) {
-      undo.push({ workspace, source, edited, preserveInspector: next.preserveInspector });
-      restoreHistory(next);
-      notice("Redone");
-    }
-  };
-  el("recover").onclick = () => {
-    const draft = drafts.recover();
-    if (!draft) return;
-    undo.push({ workspace, source, edited });
-    if (undo.length > 30) undo.shift();
-    redo.length = 0;
-    source = drafts.key;
-    edited = true;
-    restore(draft);
-    el("undo").focus();
-    notice("Draft recovered · Undo to revert");
-  };
-  el("discard").onclick = () => {
-    const current = drafts;
-    input("name").focus();
-    drafts.discard(() => {
-      if (current !== drafts) return;
-      const keepEdits = edited;
-      if (current.key !== source) switchSource(source);
-      if (keepEdits) saveEdit(workspace);
-    });
-  };
-  el("reset").onclick = async () => {
-    const current = revision;
-    try {
-      const hosted = await readHosted();
-      const key = await sourceKey(hosted);
-      if (playing() || current !== revision) return;
-      hostedKey = key;
-      record(openWorkspace(hosted), "Hosted project restored", key);
-      resetTools();
-    } catch (error) {
-      if (!playing() && current === revision) fail(error);
-    }
-  };
+  function bindHistory(playing: () => boolean) {
+    el("undo").onclick = () => {
+      if (shared) return shared.history("undo");
+      const prev = undo.pop();
+      if (prev) {
+        redo.push({ workspace, source, edited, preserveInspector: prev.preserveInspector });
+        restoreHistory(prev);
+        notice("Undone");
+      }
+    };
+    el("redo").onclick = () => {
+      if (shared) return shared.history("redo");
+      const next = redo.pop();
+      if (next) {
+        undo.push({ workspace, source, edited, preserveInspector: next.preserveInspector });
+        restoreHistory(next);
+        notice("Redone");
+      }
+    };
+    el("recover").onclick = () => {
+      const draft = drafts.recover();
+      if (!draft) return;
+      undo.push({ workspace, source, edited });
+      if (undo.length > 30) undo.shift();
+      redo.length = 0;
+      source = drafts.key;
+      edited = true;
+      restore(draft);
+      el("undo").focus();
+      notice("Draft recovered · Undo to revert");
+    };
+    el("discard").onclick = () => {
+      const current = drafts;
+      input("name").focus();
+      drafts.discard(() => {
+        if (current !== drafts) return;
+        const keepEdits = edited;
+        if (current.key !== source) switchSource(source);
+        if (keepEdits) saveEdit(workspace);
+      });
+    };
+    el("reset").onclick = async () => {
+      const current = revision;
+      try {
+        const hosted = await readHosted();
+        const key = await sourceKey(hosted);
+        if (playing() || current !== revision) return;
+        hostedKey = key;
+        record(openWorkspace(hosted), "Hosted project restored", key);
+        resetTools();
+      } catch (error) {
+        if (!playing() && current === revision) fail(error);
+      }
+    };
+  }
 
   return {
+    bindHistory,
     get workspace() {
       return workspace;
     },
