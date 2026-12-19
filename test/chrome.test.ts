@@ -1,4 +1,7 @@
-import { resolve } from "node:path";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative, resolve } from "node:path";
+import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromePath, launchChrome } from "./chrome.ts";
@@ -12,6 +15,23 @@ test("Chrome paths prefer CHROME_PATH, accept CHROME and preserve Playwright def
   assert.equal(chromePath({ CHROME_PATH: "preferred", CHROME: "legacy" }), resolve("preferred"));
 });
 
+test("Chrome paths follow POSIX symlinks before parent segments", {
+  skip: process.platform === "win32",
+}, t => {
+  const root = mkdtempSync(join(tmpdir(), "chrome-link-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const target = join(root, "target");
+  const bin = join(target, "bin");
+  mkdirSync(bin, { recursive: true });
+  const link = join(root, "link");
+  symlinkSync(bin, link);
+  for (const path of [link, relative(process.cwd(), link)]) {
+    const selected = chromePath({ CHROME_PATH: path + "/.." });
+    assert(selected);
+    assert.equal(realpathSync.native(selected), realpathSync.native(target));
+  }
+});
+
 test("a missing Chrome reports the selected path and retains the launch error", async t => {
   const previous = process.env.CHROME_PATH;
   t.after(() => {
@@ -19,10 +39,19 @@ test("a missing Chrome reports the selected path and retains the launch error", 
     else process.env.CHROME_PATH = previous;
   });
   process.env.CHROME_PATH = resolve("package.json", "missing-chrome");
-  await assert.rejects(launchChrome(), error => {
+  const cause = new Error("missing executable");
+  const launch = t.mock.method(chromium, "launch", async () => {
+    throw cause;
+  });
+  const args = ["--enable-unsafe-swiftshader"];
+  await assert.rejects(launchChrome({ args }), error => {
     assert(error instanceof Error);
     assert.match(error.message, /missing-chrome.*CHROME_PATH/);
-    assert(error.cause instanceof Error);
+    assert.equal(error.cause, cause);
     return true;
   });
+  assert.deepEqual(
+    launch.mock.calls.map(call => call.arguments),
+    [[{ args, executablePath: process.env.CHROME_PATH }]],
+  );
 });
