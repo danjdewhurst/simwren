@@ -222,6 +222,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     let storageFailed = false;
     let busy = false;
     let closing = false;
+    let owed = 0;
     const deferred: (() => void)[] = [];
     function failed() {
       storageFailed = true;
@@ -485,7 +486,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
       scheduleExpiry();
       if (closed || closing) return;
       if (!stopTimer && active()) {
-        let owed = 0;
         function advance() {
           run(() => {
             if (closing || !active()) return;
@@ -545,7 +545,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
       if (busy && presented) {
-        if (deferred.length >= slots * 3) return socket.close(4010, "Host busy");
+        if (deferred.length - owed >= slots * 3) return socket.close(4010, "Host busy");
         deferred.push(() => {
           if (socket.readyState !== WebSocket.OPEN) return;
           if (storageFailed) return socket.close(1012, "Room storage failed");
@@ -683,7 +683,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
       function afterCommit(action: () => void, input = false) {
         if (!busy) return run(action);
-        if (input && deferred.length >= slots * 8) return socket.terminate();
+        if (input && deferred.length - owed >= slots * 8) return socket.terminate();
         deferred.push(() => run(action));
       }
       socket.on("close", () => {

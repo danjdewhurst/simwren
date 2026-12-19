@@ -217,8 +217,10 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-for (const mode of ["shutdown", "leave", "expiry"])
+for (const mode of ["shutdown", "leave", "expiry", "backlog"])
   test("slow commit during " + mode, bounded, async t => {
+    let now = 0;
+    if (mode === "backlog") t.mock.method(performance, "now", () => now);
     let unblock = () => {};
     const gate = new Promise<void>(resolve => {
       unblock = resolve;
@@ -245,13 +247,28 @@ for (const mode of ["shutdown", "leave", "expiry"])
           },
         },
       },
-      { reconnectMs: mode === "expiry" ? 100 : 60000 },
+      {
+        reconnectMs: mode === "expiry" ? 100 : 60000,
+        ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
+      },
     );
     try {
       const { a, b } = await pair(host.url);
+      now = 360;
       await blocked;
       assert.equal(a.frame.tick, 0);
       assert.equal(host.rooms.list()[0]?.tick, 0);
+      if (mode === "backlog") {
+        a.send(1);
+        a.socket.send(JSON.stringify({ type: "ping" }));
+        await once(a.socket, "message");
+        unblock();
+        const caughtUp = await a.until(f => f.tick === 18);
+        assert.equal(caughtUp.ack, 0);
+        now = 380;
+        assert.equal((await a.until(f => f.ack === 1)).state.points[0], 1);
+        return;
+      }
       if (mode !== "shutdown") {
         if (mode === "leave") a.socket.send(JSON.stringify({ type: "leave" }));
         a.socket.close();
