@@ -261,3 +261,38 @@ test("games without a save adapter keep in-memory rooms and ignore profile keys"
     assert.equal(await peer(url, request as Admission).closed, 4008);
   }
 });
+
+test("a seat that resumes during a profile read keeps its match", bounded, async t => {
+  let start!: () => void;
+  const started = new Promise<void>(resolve => {
+    start = resolve;
+  });
+  let finish!: () => void;
+  const pending = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  const store: SaveStore = {
+    async read() {
+      start();
+      await pending;
+      return undefined;
+    },
+    async write() {},
+  };
+  const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile, token, roomId } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const replacement = peer(url, { type: "create", profile });
+  await started;
+  const resumed = peer<Tally>(url, { type: "resume", token });
+  await resumed.until(frame => frame.phase === "playing");
+  finish();
+  assert.equal(await replacement.closed, 4009);
+  assert.equal(resumed.seat.roomId, roomId);
+  await score(resumed, 1);
+  await b.until(frame => frame.state.points[0] === 1);
+});

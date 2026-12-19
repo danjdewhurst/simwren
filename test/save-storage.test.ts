@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import { createRoomHost } from "../src/server/host.ts";
-import { storage } from "../src/server/rooms.ts";
+import { storage } from "../src/server/profiles.ts";
 import {
   createLocalSaveStore,
   createProfileKey,
