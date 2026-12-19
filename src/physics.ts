@@ -461,10 +461,10 @@ function validate(...values: number[]) {
 // Keep a positive clearance even when adding it would round back onto the tile edge.
 function contact(edge: number, offset: number) {
   const result = edge + offset;
-  if (result !== edge) return result;
+  if (Math.abs(result - edge) >= Math.abs(offset) * (1 - 1e-8)) return result;
   const bits = new DataView(new ArrayBuffer(8));
-  bits.setFloat64(0, edge);
-  bits.setBigUint64(0, bits.getBigUint64(0) + (Math.sign(edge) === Math.sign(offset) ? 1n : -1n));
+  bits.setFloat64(0, result);
+  bits.setBigUint64(0, bits.getBigUint64(0) + (Math.sign(result) === Math.sign(offset) ? 1n : -1n));
   return bits.getFloat64(0);
 }
 
