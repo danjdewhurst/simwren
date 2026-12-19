@@ -103,6 +103,17 @@ test("the CI matrix runs every test file once per Node version", () => {
   assert.match(yaml, /^ +node: \[24, 26\]$/m);
   assert.match(yaml, /node test\/ci-shard\.ts \$\{\{ matrix.shard \}\}/);
   assert.match(yaml, /node build\.mjs .*matrix\.shard != 1 && '--shard' \|\| ''/);
+  const checks = yaml.match(/^ {6}- if: matrix\.shard == (\d+)\n {8}run: \|\n((?: {10}.+\n)+)/m);
+  assert(checks?.[2]);
+  assert(jobs[Number(checks[1]) - 1]);
+  assert.deepEqual(checks[2].trim().split(/\n +/), [
+    "npm run lint",
+    "npm run format:check",
+    "npm run --silent playtest",
+    "node docs/benchmark/effort/analyze.mjs",
+    "node docs/benchmark/layout/analyze.mjs",
+    "node docs/benchmark/reuse/analyze.mjs",
+  ]);
   assert(jobs.every(files => files.length > 0));
   assert.deepEqual(
     jobs.flat().sort(),
@@ -128,4 +139,15 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   assert.equal(failed.status, 1);
   assert.match(failed.stdout + failed.stderr, /fixture failed/);
   assert.equal(run("0").status, 1);
+  writeFileSync(
+    join(cwd, "test/package.test.ts"),
+    `
+    import test from "node:test";
+    test("pass", () => {});
+    test.todo("unfinished", () => { throw Error("expected"); });
+  `,
+  );
+  const result = run("1");
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.match(result.stdout, /unfinished/);
 });

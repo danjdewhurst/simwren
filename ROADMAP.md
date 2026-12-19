@@ -88,7 +88,7 @@ The [milestone 2 issues](https://github.com/danjdewhurst/simwren/milestone/2) de
 
 **Pass when** both games use the same server and the same CLI commands for playtests, replay and inspection. A network test must show that neither client receives the other hand or an unrevealed choice. Repeated or late actions cannot score twice.
 
-**Evidence** from the [network tests](test/hosts.test.ts), [CLI tests](test/cli.test.ts) and [browser checks](docs/testing.md#tide-call-browser-check)
+**Evidence** from the [network tests](test/hosts.test.ts), [CLI tests](test/cli.test.ts), [Tide Call replay tests](test/cli-tide.test.ts) and [browser checks](docs/testing.md#tide-call-browser-check)
 
 - Both hosts use the same room. The two clients receive different hands. They can commit in the same tick or wait for each other. A roster change replaces the deal.
 - Both games share the browser connection and CLI. Their controls and drawing code remain separate because only Seed Dash uses a canvas.

@@ -41,8 +41,8 @@ if (process.argv[1] === import.meta.filename) {
   console.log(files.join("\n"));
   // Explicit file order starts the longest tests first. The CLI sorts paths.
   run({ files, concurrency: availableParallelism() })
-    .on("test:fail", () => {
-      process.exitCode = 1;
+    .on("test:summary", ({ success }) => {
+      if (!success) process.exitCode = 1;
     })
     .compose(spec)
     .pipe(process.stdout);
