@@ -181,6 +181,7 @@ test("a late close from an ended room keeps a newer seat's claim and writes", bo
   const old = await unconfirmed(url, { type: "create", profile: key });
   // Hold the old socket's close handshake until the new seat exists.
   const transport = (old.socket as unknown as { _socket: { pause(): void; resume(): void } })._socket;
+  t.after(() => old.socket.terminate());
   transport.pause();
   assert(host.rooms.close(old.seat.roomId));
   const { a } = await pair(url, key);

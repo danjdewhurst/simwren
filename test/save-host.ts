@@ -32,5 +32,5 @@ process.once("SIGTERM", async () => {
   // Exit only after the final writes and the lock release.
   await saved;
   process.stdout.write(JSON.stringify({ stopped: true }) + "\n");
-  process.exit(0);
+  // Let Node flush stdout and exit when all handles close.
 });

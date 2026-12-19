@@ -285,7 +285,8 @@ test("faulty progress or restore functions stop saves for that profile, not the 
   assert.deepEqual(a.frame.state.points, [0, 0]);
   await score(a, 2);
   assert.equal(readFileSync(join(path, "tally", profileId(key) + ".json"), "utf8"), text);
-  assert(!disk.writes.some(w => w.points === 2 && disk.writes.length === 1));
   assert(errors.some(message => message.includes("Restore failed")));
   assert.equal(host.rooms.list()[0]?.phase, "playing");
+  await host.rooms.stop();
+  assert(!disk.attempts.some(attempt => attempt.id === profileId(key)));
 });

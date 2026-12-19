@@ -30,22 +30,28 @@ export async function hostProcess(t: TestContext, path: string, delay = 0) {
     if (message.stopped) stopped = true;
     changes.dispatchEvent(new Event("change"));
   });
-  const signal = AbortSignal.timeout(5000);
   let failure: Error | undefined;
   child.on("error", error => {
     failure = error;
     changes.dispatchEvent(new Event("change"));
   });
-  while (!port) {
-    if (failure) throw failure;
-    await once(changes, "change", { signal });
+  child.once("close", (code, signal) => {
+    failure ??= new Error(`Save host closed before expected output (${signal ?? code})`);
+    changes.dispatchEvent(new Event("change"));
+  });
+  async function until(check: () => boolean, timeout: number) {
+    const signal = AbortSignal.timeout(timeout);
+    while (!check()) {
+      if (failure) throw failure;
+      await once(changes, "change", { signal });
+    }
   }
+  await until(() => port !== 0, 5000);
   return {
     saved,
     url: `ws://127.0.0.1:${port}/play`,
     async saves(check: (saved: Points[]) => boolean) {
-      const deadline = AbortSignal.timeout(4000);
-      while (!check(saved)) await once(changes, "change", { signal: deadline });
+      await until(() => check(saved), 4000);
     },
     async stop() {
       child.kill("SIGTERM");
