@@ -95,7 +95,11 @@ export function attachRoom<State, Input, View = State>(
     if (advanced && !cadence.due(match.tick, match.state)) return;
     const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
     players.forEach((player, slot) => {
-      if (player?.readyState !== WebSocket.OPEN || player.bufferedAmount > 65536) return;
+      if (player?.readyState !== WebSocket.OPEN) return;
+      if (player.bufferedAmount > 65536) {
+        if (game.cadence) player.terminate();
+        return;
+      }
       const frame = {
         ...match.snapshot(slot, connected),
         ...(chat && { chatRevision }),
@@ -106,7 +110,9 @@ export function attachRoom<State, Input, View = State>(
     });
   }
 
+  let idleTicks = 0;
   function reset(slot: number) {
+    idleTicks = 0;
     chat?.reset(slot, ++chatRevision);
     if (persistent.has(server)) {
       match.clear(slot, game.resetSeat);
@@ -181,6 +187,7 @@ export function attachRoom<State, Input, View = State>(
     if (!players.some(Boolean)) return observer?.idle();
     if (waiting()) {
       observer?.idle();
+      if (game.cadence && ++idleTicks % game.cadence.every !== 0) return;
       return publish();
     }
     if (!observer) {

@@ -485,9 +485,22 @@ export function attachManagedRooms<State, Input, View, Progress>(
       scheduleExpiry();
       if (closed || closing) return;
       if (!stopTimer && active()) {
-        stopTimer = cadence.start(() =>
+        let owed = 0;
+        function advance() {
           run(() => {
-            if (busy || !active()) return;
+            if (closing || !active()) return;
+            if (busy) {
+              // Serialize catch-up steps with roster and input events, up to one bounded backlog.
+              if (owed < cadence.backlog) {
+                const scheduledEpoch = epoch;
+                owed++;
+                deferred.push(() => {
+                  owed--;
+                  if (scheduledEpoch === epoch) advance();
+                });
+              }
+              return;
+            }
             if (atomic) {
               const next = match.prepare();
               if (closed || closing || busy) return;
@@ -499,8 +512,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
             // The observer runs after the step but before capture records the frame.
             match.advance(journal ? () => checkpoint() : step);
             if (cadence.due(match.tick, match.state)) publish();
-          }),
-        );
+          });
+        }
+        stopTimer = cadence.start(advance);
       }
       publish(journal ? event : undefined);
     }
