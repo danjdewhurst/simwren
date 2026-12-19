@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { checkOpeningMove, readFrame } from "./smoke-frame.ts";
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 
 test("only main pushes and trusted same-repository PRs use Simwren workers", () => {
@@ -66,7 +67,16 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
   assert(job);
   assert.match(job, /^ {4}runs-on: ubuntu-24\.04$/m);
   assert.match(job, /persist-credentials: false/);
-  assert.match(job, /timeout-minutes: 5/);
+  assert.match(job, /^ {4}timeout-minutes: 5$/m);
+  assert.match(job, /^ {6}- run: npm run test:smoke\n {8}timeout-minutes: 2$/m);
   assert.match(job, /npm ci[\s\S]*playwright-core install --only-shell chromium[\s\S]*npm run test:smoke/);
   assert.doesNotMatch(job, /upload-artifact|continue-on-error/);
+});
+
+test("smoke diagnostics reject stale commands and omit malformed frame contents", () => {
+  checkOpeningMove('{"step":0,"take":2}');
+  assert.throws(() => checkOpeningMove('{"step":1,"take":2}'), /Player 1 must send Take 2 at step 0/);
+  assert.throws(() => readFrame("private-data", "Player 2 snapshot"), {
+    message: "Player 2 snapshot: invalid JSON",
+  });
 });
