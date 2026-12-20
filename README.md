@@ -27,7 +27,7 @@
 
 **The first seat won all 2,000 races.** Each bot took that seat half the time.
 
-In the [balance experiment](docs/balance.md), two bots swap seats on 1,000 courses. With a four-unit head start, the first seat wins with either strategy. Your agent can run both versions without a browser and compare the results by seat.
+In the [balance experiment](docs/balance.md), two bots race twice for each of 1,000 seeds and swap seats between races. With a four-unit head start, the first seat wins with either strategy. Your agent can run both versions without a browser and compare the results by seat.
 
 | Result | Equal start | Head start |
 | --- | ---: | ---: |
