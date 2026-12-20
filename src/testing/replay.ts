@@ -1,5 +1,5 @@
 import { acceptsCommand, type Rules } from "../game.ts";
-import { fieldPath, TraceValidationError, validateJson, validateTrace } from "./trace.ts";
+import { type Trace, fieldPath, TraceValidationError, validateJson, validateTrace } from "./trace.ts";
 
 function validateResult(state: unknown, tick: number) {
   try {
@@ -122,35 +122,9 @@ export function replayFrames<State, Input>(
     const { inputs, expectedState } = step;
     const tick = index + 1;
     beforeFrame?.(state);
-    if (inputs.length !== game.slots) {
-      return {
-        ok: false,
-        code: "input",
-        ...revisions,
-        tick,
-        inputs,
-        slot: null,
-        reason: `Provide one command or null for each of ${game.slots} slots at tick ${tick}`,
-      };
-    }
-    const frame: (Input | null)[] = [];
-    for (let slot = 0; slot < inputs.length; slot++) {
-      const command = inputs[slot];
-      if (command !== null && !acceptsCommand(game, state, slot, command)) {
-        return {
-          ok: false,
-          code: "input",
-          ...revisions,
-          tick,
-          inputs,
-          slot,
-          reason: `Check the command in slot ${slot} at tick ${tick} against the selected rules`,
-        };
-      }
-      frame.push(command);
-    }
-    state = game.step(state, frame);
-    validateResult(state, tick);
+    const result = advance(game, state, inputs, tick);
+    if (!result.ok) return { ...result, ...revisions, inputs };
+    state = result.state;
     const difference = firstDifference(expectedState, state);
     if (difference) return { ok: false, code: "divergence", ...revisions, tick, inputs, ...difference };
   }
@@ -170,4 +144,65 @@ export function inspectTick(trace: unknown, tick: number) {
     throw new RangeError(`Cannot inspect tick ${tick}. Choose an integer from 0 to ${trace.steps.length}.`);
   }
   return { tick, inputs: step.inputs, expectedState: step.expectedState };
+}
+
+function advance<State, Input>(
+  game: Rules<State, Input>,
+  state: State,
+  inputs: readonly unknown[],
+  tick: number,
+) {
+  if (inputs.length !== game.slots) {
+    return {
+      ok: false as const,
+      code: "input" as const,
+      tick,
+      slot: null,
+      reason: `Provide one command or null for each of ${game.slots} slots at tick ${tick}`,
+    };
+  }
+  const frame: (Input | null)[] = [];
+  for (let slot = 0; slot < inputs.length; slot++) {
+    const command = inputs[slot];
+    if (command !== null && !acceptsCommand(game, state, slot, command)) {
+      return {
+        ok: false as const,
+        code: "input" as const,
+        tick,
+        slot,
+        reason: `Check the command in slot ${slot} at tick ${tick} against the selected rules`,
+      };
+    }
+    frame.push(command);
+  }
+  state = game.step(state, frame);
+  validateResult(state, tick);
+
+  return { ok: true as const, state };
+}
+
+/** @internal Evaluate assertions independently of recorded state equality. */
+export function retestFrames<State, Input>(
+  game: Rules<State, Input>,
+  trace: Trace,
+  check?: (state: State, tick: number) => string | undefined,
+) {
+  if (!check || trace.restored)
+    return {
+      ok: false as const,
+      code: "config" as const,
+      reason: trace.restored ? "Cannot retest restored progress." : "The project has no check callback.",
+    };
+  let state = game.initial();
+  validateResult(state, 0);
+  for (let tick = 0; ; tick++) {
+    const reason = check(state, tick);
+    if (reason !== undefined) return { ok: false as const, code: "assertion" as const, tick, reason };
+    if (tick === trace.steps.length) return { ok: true as const, ticks: tick };
+    const step = trace.steps[tick];
+    if (!step) throw new TraceValidationError(`$.steps[${tick}]`, "expected a step object");
+    const result = advance(game, state, step.inputs, tick + 1);
+    if (!result.ok) return result;
+    state = result.state;
+  }
 }

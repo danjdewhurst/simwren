@@ -108,3 +108,24 @@ test("the runner preserves methods and the captured project identity", () => {
   assert.equal(project.gameId, "class");
   assert.equal(project.playtest().trace.gameId, "class");
 });
+
+test("retest stops at the first failed check even if later states recover", () => {
+  const { trace } = defineProject(game, settings).playtest();
+  const seen: number[] = [];
+  const project = defineProject(game, {
+    ...settings,
+    check(state, tick) {
+      seen.push(tick);
+      return state === 1 ? "intermediate failure" : undefined;
+    },
+  });
+  assert.throws(() => project.retest(null), TraceValidationError);
+  assert.throws(() => project.retest({ ...trace, gameId: "other" }), RangeError);
+  assert.deepEqual(project.retest(trace), {
+    ok: false,
+    code: "assertion",
+    tick: 1,
+    reason: "intermediate failure",
+  });
+  assert.deepEqual(seen, [0, 1]);
+});
