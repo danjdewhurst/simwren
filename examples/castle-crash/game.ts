@@ -21,11 +21,25 @@ export type Body = {
   kind: "block" | "crown" | "ball" | "anchor";
   side: number;
 };
-export type View = { turn: number; elapsed: number; winner: number | null; bodies: Body[] };
+export type View = {
+  match: number;
+  round: number;
+  turn: number;
+  elapsed: number;
+  winner: number | null;
+  bodies: Body[];
+};
 type Piece = Pick<Body, "w" | "h" | "d" | "kind" | "side"> & { handle: number };
 export type State = { snapshot: string; pieces: Piece[]; view: View; bomb: boolean };
 
-function save(world: RAPIER.World, pieces: Piece[], turn: number, elapsed: number, bomb: boolean): State {
+function save(
+  world: RAPIER.World,
+  pieces: Piece[],
+  turn: number,
+  elapsed: number,
+  bomb: boolean,
+  { match, round }: Pick<View, "match" | "round">,
+): State {
   const bodies = pieces.map(({ handle, ...piece }) => {
     const body = world.getRigidBody(handle);
     const { x, y, z } = body.translation();
@@ -38,11 +52,11 @@ function save(world: RAPIER.World, pieces: Piece[], turn: number, elapsed: numbe
     snapshot: Buffer.from(world.takeSnapshot()).toString("base64"),
     pieces,
     bomb,
-    view: { turn, elapsed: winner === null ? elapsed : 0, winner, bodies },
+    view: { match, round, turn, elapsed: winner === null ? elapsed : 0, winner, bodies },
   };
 }
 
-function initial(turn = 0): State {
+export function initial(match = 0, round = 0): State {
   const world = new World({ x: 0, y: gravity, z: 0 });
   try {
     world.timestep = tickMs / 2000;
@@ -80,7 +94,7 @@ function initial(turn = 0): State {
       }
       block(centre, 6, 0, 1, 1, 1, "crown");
     }
-    return save(world, pieces, turn, 0, false);
+    return save(world, pieces, 0, 0, false, { match, round });
   } finally {
     world.free();
   }
@@ -146,21 +160,31 @@ function blast(world: RAPIER.World, pieces: Piece[], bomb: RAPIER.RigidBody) {
 
 function legal(state: State, slot: number, move: Move) {
   const { turn, elapsed, winner } = state.view;
-  return elapsed === 0 && move.turn === turn && (winner !== null || slot === turn % 2);
+  return (
+    move.match === state.view.match &&
+    move.round === state.view.round &&
+    elapsed === 0 &&
+    move.turn === turn &&
+    (winner !== null || slot === turn % 2)
+  );
 }
 
 export const game: PrivateGame<State, Move, View> = {
-  initial,
+  initial: () => initial(),
+  requireFullRoom: true,
+  cadence: { every: 1, maxCatchUp: 1 },
   tickMs,
   slots: 2,
   legal,
   view: state => state.view,
   accepts(value): value is Move {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { aim, power, weapon, turn } = value as Move;
+    const { match, round, aim, power, weapon, turn } = value as Move;
     return (
-      Object.keys(value).length === 4 &&
-      [aim, power, weapon, turn].every(Number.isSafeInteger) &&
+      Object.keys(value).length === 6 &&
+      [match, round, aim, power, weapon, turn].every(Number.isSafeInteger) &&
+      match >= 0 &&
+      round >= 0 &&
       aim >= -40 &&
       aim <= 40 &&
       power >= 0 &&
@@ -170,7 +194,9 @@ export const game: PrivateGame<State, Move, View> = {
       turn >= 0
     );
   },
-  normalizeInput: ({ aim, power, weapon, turn }) => ({
+  normalizeInput: ({ match, round, aim, power, weapon, turn }) => ({
+    match: match + 0,
+    round: round + 0,
     aim: aim + 0,
     power: power + 0,
     weapon: weapon + 0,
@@ -180,7 +206,7 @@ export const game: PrivateGame<State, Move, View> = {
     let { turn, elapsed } = state.view;
     const move = inputs.find((input, slot) => input && legal(state, slot, input));
     if (!elapsed && !move) return { ...state };
-    if (state.view.winner !== null) return initial(turn + 1);
+    if (state.view.winner !== null) return initial(state.view.match, state.view.round + 1);
     const pieces = [...state.pieces];
     let bomb = state.bomb;
     const world = World.restoreSnapshot(Buffer.from(state.snapshot, "base64"));
@@ -210,7 +236,7 @@ export const game: PrivateGame<State, Move, View> = {
           if (piece) world.removeRigidBody(world.getRigidBody(piece.handle));
         }
       }
-      return save(world, pieces, turn, elapsed, bomb);
+      return save(world, pieces, turn, elapsed, bomb, state.view);
     } finally {
       world.free();
     }

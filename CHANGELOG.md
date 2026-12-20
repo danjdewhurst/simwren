@@ -6,6 +6,8 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ### Added
 
+- Play Castle Crash against a bot or a second player in the checkout. The 3D example includes four projectiles, destructible towers and slow-motion replay ([#310](https://github.com/danjdewhurst/simwren/issues/310)).
+
 - Replay recent player views with `createReplay` and `bindReplay` from `simwren/ui`. Seed Dash and Lantern Yard include replay controls ([#306](https://github.com/danjdewhurst/simwren/issues/306)).
 
 ## [0.2.0] - 2026-12-20
