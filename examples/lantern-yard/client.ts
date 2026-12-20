@@ -75,10 +75,13 @@ function start() {
   const panel = required(document.getElementById("replay"));
   let latest: Snapshot<View> | undefined;
   let reviewing = false;
+  let unbind = bindMovement();
   const replay = bindReplay<View>(panel, tickMs, frame => {
     const changed = reviewing !== !!frame;
     reviewing = !!frame;
     if (changed) {
+      if (reviewing) unbind();
+      else unbind = bindMovement();
       clearKeys();
       buttons.clear();
       pending.clear();
@@ -143,20 +146,22 @@ function start() {
   });
   window.addEventListener("blur", clearKeys);
   document.addEventListener("visibilitychange", clearKeys);
-  bindControls(
-    Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key]"), button => {
-      const action = required(button.dataset.key ?? null);
-      return {
-        button,
-        hold(down: boolean) {
-          if (down && !replay.active) {
-            buttons.add(action);
-            press(action);
-          } else buttons.delete(action);
-        },
-      };
-    }),
-  );
+  function bindMovement() {
+    return bindControls(
+      Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key]"), button => {
+        const action = required(button.dataset.key ?? null);
+        return {
+          button,
+          hold(down: boolean) {
+            if (down && !reviewing) {
+              buttons.add(action);
+              press(action);
+            } else buttons.delete(action);
+          },
+        };
+      }),
+    );
+  }
 }
 if (canvas.getContext("webgl2", { antialias: true })) start();
 else status.textContent = "WebGL 2 is unavailable. Enable hardware acceleration or try another browser.";

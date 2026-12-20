@@ -59,14 +59,14 @@ export function bindReplay<View>(
   live.onclick = () => {
     replay.live();
     refresh();
-    toggle.focus({ preventScroll: true });
+    container.focus({ preventScroll: true });
   };
   refresh();
   return {
     get active() {
       return replay.active;
     },
-    receive(snapshot: Snapshot<View>) {
+    receive(snapshot: Snapshot<View> & { epoch?: unknown }) {
       replay.receive(snapshot);
       if (!replay.active) refresh();
     },

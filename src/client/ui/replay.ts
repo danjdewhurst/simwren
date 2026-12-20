@@ -10,7 +10,7 @@ export function createReplay<View>(tickMs: number, durationMs = 30_000) {
   if (!Number.isFinite(tickMs) || tickMs <= 0 || !Number.isFinite(durationMs) || durationMs <= 0)
     throw new RangeError("Replay needs a positive finite tick interval and duration in milliseconds.");
 
-  type Frame = { tick: number; snapshot: Snapshot<View> };
+  type Frame = { tick: number; snapshot: Snapshot<View> & { epoch?: unknown } };
   const history: Frame[] = [];
   let clip: Frame[] | undefined;
   let position = 0;
@@ -58,7 +58,7 @@ export function createReplay<View>(tickMs: number, durationMs = 30_000) {
 
   return {
     /** Feed every live projection, even during replay. Missing ticks disable history. */
-    receive(snapshot: Snapshot<View>) {
+    receive(snapshot: Snapshot<View> & { epoch?: unknown }) {
       const { tick } = snapshot;
       if (tick === undefined || !Number.isSafeInteger(tick) || tick < 0) return reset();
       const previous = history.at(-1);
@@ -66,6 +66,7 @@ export function createReplay<View>(tickMs: number, durationMs = 30_000) {
         const { slot, connected, chatRevision } = previous.snapshot;
         if (
           tick < previous.tick ||
+          snapshot.epoch !== previous.snapshot.epoch ||
           slot !== snapshot.slot ||
           chatRevision !== snapshot.chatRevision ||
           connected.length !== snapshot.connected.length ||

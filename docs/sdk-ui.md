@@ -188,8 +188,10 @@ function receive(frame: Snapshot<View>) {
 }
 ```
 
-Use a dedicated container. The helper replaces its children and calls the renderer with `undefined` for live play, including setup and reset. Feed the timeline every live snapshot, even when paused. Keep prediction on the live path. Check `replay.active` before you accept or send game input and clear held actions on mode changes. On disconnect, clear `latest`, call `replay.reset()` and clear private content from the screen.
+Use a dedicated container with `tabindex="-1"` so **Live** can return focus to it. The helper replaces its children and calls the renderer with `undefined` for live play, including setup and reset. Feed the timeline every live snapshot, even when paused. Keep prediction on the live path. Check `replay.active` before you accept or send game input and clear held actions on mode changes. On disconnect, clear `latest`, call `replay.reset()` and clear private content from the screen.
 
 For custom controls use `createReplay<View>(tickMs, durationMs)` from the same module. Both intervals must be positive and finite. The duration defaults to 30,000 ms. Call `receive` as above. Use `seek(tick)` to pause within the inclusive `first` and `last` ticks. Use `play(performance.now(), 0.5)` or speed `1`, then sample `view(performance.now())` on each animation frame. Gaps hold the preceding view. `pause()` holds the last sample. `live()` releases the clip and `view` returns `undefined`. Read `tick`, `active` and `playing` for display.
 
-Only pass immutable snapshots for one player. Never send a server trace to the browser. The live window and the frozen clip each retain at most `floor(durationMs / tickMs) + 1` snapshot references. Changes to slot, roster or chat revision, a backwards tick or a missing tick clear history. Call `reset()` at every new connection, match or identity change, even when those fields stay the same.
+The single-room examples opt into an update every tick with one catch-up step. They disconnect a slow socket above 64 KiB of queued data so it cannot skip a roster reset. A custom host must reliably signal each match boundary.
+
+Only pass immutable snapshots for one player. Never send a server trace to the browser. The live window and the frozen clip each retain at most `floor(durationMs / tickMs) + 1` snapshot references. Changes to room epoch, slot, roster or chat revision, a backwards tick or a missing tick clear history. Call `reset()` at every new connection, match or identity change, even when those fields stay the same.

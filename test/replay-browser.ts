@@ -83,6 +83,36 @@ async function check(host: typeof createSeedDashHost) {
       await canvas.click({ position: { x: (box.width * (column + 0.5)) / 13, y: box.height / 2 } });
     }
 
+    // Sample Sky's blue feathers or Jade's teal coat before WebGL clears the frame.
+    async function visibleAt(x: number) {
+      await first.waitForFunction(
+        ({ x, yard }) => {
+          const canvas = document.querySelector("canvas");
+          if (!canvas) return false;
+          const sample = document.createElement("canvas");
+          sample.width = canvas.width;
+          sample.height = canvas.height;
+          const ctx = sample.getContext("2d");
+          if (!ctx) return false;
+          ctx.drawImage(canvas, 0, 0);
+          const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+          const center = yard ? 0.5 + x / 22 : (x + 0.5) / 13;
+          let count = 0;
+          for (let i = 0; i < data.length; i += 4) {
+            const r = data[i] ?? 0,
+              g = data[i + 1] ?? 0,
+              b = data[i + 2] ?? 0;
+            const partner = yard
+              ? g > 65 && g > r * 2 && g > b * 0.88 && b > r * 2
+              : r === 130 && g === 213 && b === 255;
+            if (partner && Math.abs(((i / 4) % canvas.width) / canvas.width - center) < 0.03) count++;
+          }
+          return count > 12;
+        },
+        { x, yard },
+      );
+    }
+
     // Leave a still interval before the move so a rewind shows the original position.
     const start = await shared(yard ? 30 : 9);
     if (yard) await second.keyboard.down("d");
@@ -108,8 +138,10 @@ async function check(host: typeof createSeedDashHost) {
     else assert.equal(await first.locator("#sky").innerText(), "Sky · 0");
     assert.equal(await tick(), paused);
 
+    await visibleAt(Number(a.get(paused)));
     await timeline.fill(String(moved));
     assert.equal(await tick(), moved);
+    await visibleAt(Number(a.get(moved)));
     await timeline.fill(String(start));
     await replay.locator("select").selectOption("0.5");
     await button("Play").click();
@@ -121,10 +153,20 @@ async function check(host: typeof createSeedDashHost) {
     await button("Replay").waitFor();
     const live = await tick();
     assert(live >= latest);
-    if (!yard) assert.equal(await first.locator("#sky").innerText(), "Sky · 1");
+    await visibleAt(Number(a.get(live)));
+    if (!yard) await first.locator("#sky").filter({ hasText: "Sky · 1" }).waitFor();
     await shared(live + 3);
     assert.deepEqual(sent, []);
-    if (yard) await first.keyboard.up("d");
+    if (yard) {
+      await first.keyboard.up("d");
+      await first.keyboard.press("Space");
+      await shared((await tick()) + 3);
+      assert(
+        sent.some(packet => JSON.parse(packet).jump > 0),
+        "Space jumps after Live",
+      );
+      assert(await button("Replay").isVisible());
+    }
 
     await rewind();
     await second.close();
