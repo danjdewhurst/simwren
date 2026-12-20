@@ -155,7 +155,7 @@ After successful push CI on `main`, Release Please opens or updates a release PR
 
 **Merge the release PR to authorize publication.** The rest runs automatically.
 
-1. After push CI passes, Release Please creates the tag and GitHub release. The workflow checks the tagged commit against successful push CI on `main`.
+1. After push CI passes, the workflow creates the tag at the approved merge commit and copies the changelog entry to the GitHub release. The workflow checks the tagged commit against successful push CI on `main`.
 2. The workflow tests the [package](#check-the-package) on Node.js 24 and 26. It checks the tag, manifest and registry before publication.
 3. Only the publish job can request an npm identity. It uses the tested Node 26 archive with lifecycle scripts disabled. It checks the merged release PR, tag, current main commit and latest GitHub release again before upload. The publish job updates `latest`, checks the registry commit and archive integrity and confirms that other tags such as `next` did not change.
 4. Both Node versions install the exact registry release and test a new game. Check the Actions run for the result. A GitHub release alone does not prove npm publication.
@@ -227,7 +227,7 @@ First check the Actions logs, GitHub release, tag, `npm view simwren@VERSION ver
 | --- | --- |
 | No release PR | Check the commit subjects, push CI and repository permission for Actions to open PRs. Retry the failed workflow once the cause is clear. |
 | Push CI failed | Fix the failure or rerun transient failures on the same commit. Manual CI does not replace successful push CI for publication. |
-| Missing GitHub release or tag | Inspect Release Please logs and permissions. Resolve any partial release before retry. Manual npm recovery needs both the tag and GitHub release. |
+| Missing GitHub release or tag | Inspect the Release workflow logs and permissions. Resolve any partial release before retry. Manual npm recovery needs both the tag and GitHub release. |
 | Publish guard or build failed | The newest changelog heading must match the package version and contain a real date on or before today in UTC. The guard also checks built files. A delayed merge needs no date edit. If the tagged source needs a correction, release a new version. |
 | npm rejected authentication | Check the owner, repository, workflow filename, environment, direct publish permission and OIDC access. Correct the configuration before retry. |
 | Upload timeout or version conflict | If the version exists, verify it before any further action. Never upload it again. If it remains absent, use manual recovery below. |

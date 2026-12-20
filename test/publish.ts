@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 type Registry = {
@@ -44,6 +45,16 @@ async function metadata(): Promise<Registry> {
   return (await response.json()) as Registry;
 }
 
+export function testedIntegrity(file: string) {
+  const integrity = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
+  assert.equal(
+    integrity,
+    readFileSync(join(dirname(file), "integrity"), "utf8").trim(),
+    "Archive differs from tested package",
+  );
+  return integrity;
+}
+
 async function publish(version: string) {
   const pkg = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(pkg.name, "simwren");
@@ -53,13 +64,13 @@ async function publish(version: string) {
   assert.equal(sha, process.env.GITHUB_SHA);
   const file = process.argv[3];
   assert(file);
+  const integrity = testedIntegrity(file);
   const packed = JSON.parse(
     execFileSync("tar", ["-xOzf", file, "package/package.json"], { encoding: "utf8" }),
   );
   assert.equal(packed.name, pkg.name);
   assert.equal(packed.version, version);
   assert.equal(packed.gitHead, sha);
-  const integrity = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
   const release = { version, sha, integrity };
   console.log(release);
   const before = await metadata();

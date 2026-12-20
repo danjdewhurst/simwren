@@ -1,11 +1,12 @@
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { shouldPublish } from "./publish.ts";
+import { shouldPublish, testedIntegrity } from "./publish.ts";
 
 const target = { version: "0.2.10", sha: "abc", integrity: "sha512-archive" };
 const registry = (latest: string, versions = {}) => ({
@@ -100,6 +101,15 @@ test("the release script requires the approved merge, main CI, latest release an
   const dir = mkdtempSync(join(tmpdir(), "release-gh-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const sha = "a".repeat(40);
+  const pr = {
+    number: 12,
+    merged_at: "2026-12-20",
+    merge_commit_sha: sha,
+    base: { ref: "main" },
+    user: { login: "github-actions[bot]" },
+    head: { repo: { full_name: "owner/repo" }, ref: "release-please--branches--main" },
+    labels: [{ name: "autorelease: pending" }],
+  };
   writeFileSync(
     join(dir, "gh"),
     `#!/bin/bash
@@ -124,7 +134,7 @@ esac
         GITHUB_OUTPUT: join(dir, "output"),
         GITHUB_EVENT_NAME: "workflow_dispatch",
         MAIN: sha,
-        MERGE: sha,
+        MERGE: JSON.stringify([pr]),
         CI_SHA: sha,
         LATEST: "v0.2.10",
         TAG: "v0.2.10",
@@ -135,8 +145,20 @@ esac
   }
   assert.equal(run(), 0);
   for (const change of [
+    { merged_at: null },
+    { merge_commit_sha: "wrong" },
+    { base: { ref: "dev" } },
+    { user: { login: "other" } },
+    { head: { ...pr.head, ref: "other" } },
+    { head: { ...pr.head, repo: { full_name: "fork/repo" } } },
+    { labels: [] },
+  ]) {
+    assert.notEqual(run({ MERGE: JSON.stringify([{ ...pr, ...change }]) }), 0);
+  }
+  assert.equal(run({ MERGE: JSON.stringify([{ ...pr, labels: [{ name: "autorelease: tagged" }] }]) }), 0);
+  for (const change of [
     { MAIN: "newer" },
-    { MERGE: "" },
+    { MERGE: "[]" },
     { CI_SHA: "" },
     { CI_SHA: "other" },
     { LATEST: "v0.3.0" },
@@ -145,7 +167,19 @@ esac
   ]) {
     assert.notEqual(run(change), 0, JSON.stringify(change));
   }
-  assert.notEqual(run({ MERGE: "" }, "prepare"), 0);
-  assert.equal(run({ MERGE: "", GITHUB_EVENT_NAME: "workflow_run" }, "prepare"), 0);
+  assert.notEqual(run({ MERGE: "[]" }, "prepare"), 0);
+  assert.equal(run({ MERGE: "[]", GITHUB_EVENT_NAME: "workflow_run" }, "prepare"), 0);
   assert.equal(readFileSync(join(dir, "output"), "utf8"), "release=false\n");
+});
+
+test("only the tested archive can reach npm", t => {
+  const dir = mkdtempSync(join(tmpdir(), "release-integrity-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, "simwren.tgz");
+  const digest = "sha512-" + createHash("sha512").update("tested").digest("base64");
+  writeFileSync(join(dir, "integrity"), digest + "\n");
+  writeFileSync(file, "tested");
+  assert.equal(testedIntegrity(file), digest);
+  writeFileSync(file, "changed");
+  assert.throws(() => testedIntegrity(file), /Archive differs/);
 });
