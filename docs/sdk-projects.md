@@ -92,8 +92,14 @@ Use the locally installed executable from the game directory. These commands tak
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
 ```
 
-Use only trusted projects. Playtest and replay import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+Use only trusted projects. Playtest, replay and retest import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
 
 To diagnose a stalled match or failed assertion, run `./node_modules/.bin/simwren playtest --record-failure failure.json --json` with a fresh path. The command still exits 1 on failure. If `traceRecorded` is true, use `./node_modules/.bin/simwren inspect failure.json --tick N --json` with the reported tick. Keep the trace and CLI output private. See [failure capture and replay](sdk-cli.md#local-cli) for file limits and error fields.
+
+To verify an assertion fix, run `./node_modules/.bin/simwren retest failure.json --json` before and after the edit. First confirm the original assertion fails at the expected tick. The trace does not store the failure message. Keep the same assertion in place while you change the rules.
+
+`project.retest(trace)` starts from the current initial state and runs the current `check` at tick zero and after each recorded frame. It validates commands against the current state and ignores recorded state differences, bots, `done` and the tick budget. A pass (`ok: true` and `ticks`) covers only this input sequence. Run a fresh playtest to check for stalls.
+
+The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game and a project with a `check` callback. Retest rejects restored saves because their initial state comes from the trace.
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.

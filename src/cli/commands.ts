@@ -26,7 +26,7 @@ function failure(code: string, reason: string, nextStep: string) {
   return { ok: false as const, code, reason, nextStep };
 }
 
-function readTrace(file: string) {
+export function readTrace(file: string) {
   let bytes: Buffer;
   try {
     // Do not wait for a writer on a FIFO. Check the same descriptor we read.

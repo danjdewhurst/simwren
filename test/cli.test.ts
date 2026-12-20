@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
 import { publishTrace } from "../src/trace-file.ts";
 import { command, invoke, temporaryTrace } from "./cli-process.ts";
-import { entry, fixture as projectFixture } from "./project-fixture.ts";
+import { entry, game as projectGame, fixture as projectFixture } from "./project-fixture.ts";
 
 test("root and command help work in fresh processes without invoking a handler", () => {
   const root = invoke(["--help"]);
@@ -332,6 +332,9 @@ test("project assertion traces include tick zero or the last completed step", t 
     assert.equal(result.reason, `Tick ${tick}: stop.`);
     assert.equal(result.traceRecorded, true);
     assert.equal(run(["replay", path]).result.ticks, tick);
+    const repeated = run(["retest", path], 1).result;
+    assert.equal(repeated.code, "assertion");
+    assert.equal(repeated.tick, tick);
     assert(!readFileSync(path, "utf8").includes("stop"));
   }
 
@@ -339,6 +342,61 @@ test("project assertion traces include tick zero or the last completed step", t 
   const rejected = run(["playtest", "--record-failure", "invalid.json"], 1);
   assert.equal(rejected.result.code, "input");
   assert(!existsSync(file("invalid.json")));
+});
+
+test("retest checks recorded inputs through the failure tick after the rules change", t => {
+  const { run, write, file } = projectFixture(t);
+  const project = entry.replace(
+    "done: state => state.hidden === 1",
+    `done: () => false,
+  check: (state, tick) => tick === 2 && state.hidden < 3 ? "too low" : undefined`,
+  );
+  write("simwren.ts", project);
+  const path = file("failure.json");
+  const failure = run(["playtest", "--record-failure", path], 1).result;
+  assert.equal(failure.code, "assertion");
+  assert.equal(failure.tick, 2);
+  const original = readFileSync(path, "utf8");
+
+  write(
+    "simwren.ts",
+    project
+      .replace("Number(view) + 1", "Number(view) + 2")
+      .replace("done: () => false", "done: () => true")
+      .replace("maxTicks: 2", "maxTicks: 0")
+      .replace('rulesRevision: "1"', 'rulesRevision: "2"'),
+  );
+  const repeated = run(["retest", path], 1).result;
+  assert.equal(repeated.code, "assertion");
+  assert.equal(repeated.tick, 2);
+  assert.match(repeated.reason, /too low/);
+
+  write("game.ts", projectGame.replace("hidden: 0", "hidden: 1"));
+  assert.equal(run(["replay", path], 1).result.code, "initial");
+  assert.equal(run(["retest", path]).result.ticks, 2);
+  assert.equal(readFileSync(path, "utf8"), original);
+});
+
+test("retest rejects missing checks, incompatible traces and invalid commands", t => {
+  const { run, write, file } = projectFixture(t);
+  const path = file("match.json");
+  run(["playtest", "--record", path]);
+  const trace = JSON.parse(readFileSync(path, "utf8"));
+  const reject = () => run(["retest", path], 1).result;
+  assert.equal(reject().code, "config");
+
+  write("simwren.ts", entry.replace("maxTicks:", "check: () => undefined, maxTicks:"));
+  write("match.json", JSON.stringify({ ...trace, restored: true }));
+  assert.equal(reject().code, "config");
+  write("match.json", JSON.stringify({ ...trace, gameId: "other" }));
+  assert.equal(reject().code, "unknown-game");
+
+  trace.steps[0].inputs[1] = 2;
+  write("match.json", JSON.stringify(trace));
+  const input = reject();
+  assert.equal(input.code, "input");
+  assert.equal(input.tick, 1);
+  assert.equal(input.slot, 1);
 });
 
 test("failure capture skips success and replay mismatches", t => {

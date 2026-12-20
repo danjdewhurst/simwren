@@ -1,7 +1,7 @@
 import type { Game, PrivateGame } from "./game.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
-import { replayTrace } from "./testing/replay.ts";
+import { replayTrace, retestFrames } from "./testing/replay.ts";
 import { type BotMatch, runFromState, type RunResult } from "./testing/runner.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
 
@@ -27,6 +27,8 @@ export interface Project<State = unknown, Input = unknown> {
     };
   };
   replay(trace: unknown): ReturnType<typeof replayTrace>;
+  /** Check recorded inputs with current assertions, independent of replay equality. */
+  retest?(trace: unknown): ReturnType<typeof retestFrames>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
   /** Older projects can continue to use dev without supporting private rooms. */
   createRoomHost?(
@@ -35,19 +37,24 @@ export interface Project<State = unknown, Input = unknown> {
   ): ReturnType<typeof createRoomHost>;
 }
 
+// Older project adapters can still serve existing commands without retest.
+type DefinedProject<State, Input> = Project<State, Input> & {
+  retest(trace: unknown): ReturnType<typeof retestFrames>;
+};
+
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
 export function defineProject<State, Input>(
   game: Game<State, Input>,
   settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<State>>,
-): Project<State, Input>;
+): DefinedProject<State, Input>;
 export function defineProject<State, Input, View>(
   game: PrivateGame<State, Input, View>,
   settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<View>>,
-): Project<State, Input>;
+): DefinedProject<State, Input>;
 export function defineProject<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   settings: Settings<State, Input, State | View>,
-): Project<State, Input> {
+): DefinedProject<State, Input> {
   const { gameId, rulesRevision } = settings;
   if (
     typeof gameId !== "string" ||
@@ -57,7 +64,7 @@ export function defineProject<State, Input, View>(
   ) {
     throw new TypeError("Supply a nonempty gameId and rulesRevision.");
   }
-  return Object.freeze<Project<State, Input>>({
+  return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
     playtest() {
@@ -82,6 +89,11 @@ export function defineProject<State, Input, View>(
       };
       validateJson(summary, "$.summary");
       return { result, trace, summary };
+    },
+    retest(trace) {
+      validateTrace(trace);
+      if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
+      return retestFrames(game, trace, settings.check?.bind(settings));
     },
     replay(trace) {
       validateTrace(trace);

@@ -6,7 +6,7 @@ import type { Project } from "../project.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
 import type { Command, CommandResult } from "./cli.ts";
-import { describeReplay, gameFailure, matchCommands } from "./commands.ts";
+import { describeReplay, gameFailure, matchCommands, readTrace } from "./commands.ts";
 
 let importKey = 0;
 let hooked = false;
@@ -69,8 +69,46 @@ export function projectCommands() {
       return replayProject(await loadProject(), trace);
     },
   });
-  return [...matches, dev, roomsCommand(), check];
+  return [...matches, retest, dev, roomsCommand(), check];
 }
+
+const retest: Command = {
+  name: "retest",
+  help: "retest FILE [--json]\n    Check current project assertions on recorded inputs from tick zero.",
+  argument: "a trace file",
+  async run({ argument }) {
+    const data = readTrace(argument);
+    if (!data.ok) return data;
+    try {
+      const project = await loadProject();
+      if (project.gameId !== data.trace.gameId)
+        return {
+          ok: false,
+          code: "unknown-game",
+          reason: "The trace belongs to another game.",
+          nextStep: "Run retest in the original game directory.",
+        };
+      if (!project.retest)
+        return {
+          ok: false,
+          code: "config",
+          reason: "This project does not support retest.",
+          nextStep: "Update the project SDK.",
+        };
+      const result = project.retest(data.trace);
+      if (result.ok) return result;
+      return {
+        ...result,
+        nextStep:
+          result.code === "config"
+            ? "Use a fresh playtest trace and define a project check callback."
+            : `Inspect the original trace with inspect FILE --tick ${result.tick}.`,
+      };
+    } catch (error) {
+      return gameFailure(error, true);
+    }
+  },
+};
 
 function replayProject(project: Project, trace: Trace) {
   if (trace.gameId !== project.gameId) {
