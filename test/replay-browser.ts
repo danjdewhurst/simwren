@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
-import type { Page } from "playwright-core";
+import type { JSHandle, Page } from "playwright-core";
 import type { View } from "../examples/lantern-yard/game.ts";
 import { createYardHost } from "../examples/lantern-yard/serve.ts";
 import type { Field } from "../examples/seed-dash/game.ts";
@@ -84,10 +84,10 @@ async function check(host: typeof createSeedDashHost) {
     }
 
     // Sample Sky's blue feathers or Jade's teal coat before WebGL clears the frame.
-    async function visibleAt(x: number) {
+    async function visibleAt(x: number, snapshot?: JSHandle<HTMLCanvasElement>) {
       await first.waitForFunction(
-        ({ x, yard }) => {
-          const canvas = document.querySelector("canvas");
+        ({ x, yard, snapshot }) => {
+          const canvas = snapshot ?? document.querySelector("canvas");
           if (!canvas) return false;
           const sample = document.createElement("canvas");
           sample.width = canvas.width;
@@ -109,7 +109,7 @@ async function check(host: typeof createSeedDashHost) {
           }
           return count > 12;
         },
-        { x, yard },
+        { x, yard, snapshot },
       );
     }
 
@@ -149,11 +149,23 @@ async function check(host: typeof createSeedDashHost) {
       from => Number(document.querySelector<HTMLInputElement>("#replay input[type=range]")?.value) > from,
       start,
     );
-    await button("Live").click();
+    // Capture the canvas in the same task as Live. A later frame cannot hide a stale return.
+    const restored = await button("Live").evaluateHandle((button: HTMLButtonElement) => {
+      button.focus();
+      button.click();
+      const canvas = document.querySelector("canvas");
+      if (!canvas) throw new Error("Game canvas missing");
+      const copy = document.createElement("canvas");
+      copy.width = canvas.width;
+      copy.height = canvas.height;
+      copy.getContext("2d")?.drawImage(canvas, 0, 0);
+      return copy;
+    });
     await button("Replay").waitFor();
     const live = await tick();
     assert(live >= latest);
-    await visibleAt(Number(a.get(live)));
+    await visibleAt(Number(a.get(live)), restored);
+    await restored.dispose();
     if (!yard) await first.locator("#sky").filter({ hasText: "Sky · 1" }).waitFor();
     await shared(live + 3);
     assert.deepEqual(sent, []);
@@ -169,9 +181,22 @@ async function check(host: typeof createSeedDashHost) {
     }
 
     await rewind();
+    await replay.locator("select").focus();
     await second.close();
     await button("Replay").waitFor();
     assert((await tick()) < start, "Solo play must start a new history");
+    if (yard) {
+      sent.length = 0;
+      await first.keyboard.press("Space");
+      await first.waitForFunction(
+        t => Number(document.querySelector<HTMLInputElement>("#replay input")?.value) > t + 4,
+        await tick(),
+      );
+      assert(
+        sent.some(packet => JSON.parse(packet).jump > 0),
+        "Space jumps after a roster reset",
+      );
+    }
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

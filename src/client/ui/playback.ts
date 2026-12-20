@@ -24,10 +24,14 @@ export function bindReplay<View>(
   container.replaceChildren(toggle, timeline, elapsed, speed, live);
 
   let animation = 0;
+  let wasActive = false;
   function refresh() {
     cancelAnimationFrame(animation);
     const frame = replay.view(performance.now());
     const { first, last, tick, playing, active } = replay;
+    if (wasActive && !active && container.contains(document.activeElement))
+      container.focus({ preventScroll: true });
+    wasActive = active;
     toggle.textContent = !active ? "Replay" : playing ? "Pause" : "Play";
     toggle.disabled = timeline.disabled = last <= first;
     timeline.min = String(first);
@@ -59,7 +63,6 @@ export function bindReplay<View>(
   live.onclick = () => {
     replay.live();
     refresh();
-    container.focus({ preventScroll: true });
   };
   refresh();
   return {
