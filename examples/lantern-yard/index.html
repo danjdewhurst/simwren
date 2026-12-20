@@ -137,6 +137,26 @@
           margin-top: 12px;
         }
       }
+
+      #replay {
+        display: flex; align-items: center; gap: 8px; margin: 16px auto 0;
+        max-width: 680px; font: 600 14px system-ui; font-variant-numeric: tabular-nums;
+        --accent: #71e7d7;
+      }
+      #replay button, #replay select {
+        border: 1px solid #52587b; border-radius: 9px; background: #222945;
+        color: inherit; font: inherit; padding: 0 12px; min-height: 44px; cursor: pointer;
+      }
+      #replay button:first-child { min-width: 76px }
+      #replay button:enabled:hover { border-color: var(--accent) }
+      #replay button:disabled { opacity: .6; cursor: default }
+      #replay button:last-child:enabled { background: var(--accent); color: #10202a }
+      #replay input { flex: 1; min-width: 0; margin: 0; height: 44px; accent-color: var(--accent); cursor: pointer }
+      #replay span { min-width: 58px; text-align: center }
+      @media (max-width: 470px) {
+        #replay { flex-wrap: wrap; justify-content: space-between; gap: 4px }
+        #replay input { order: -1; flex-basis: 100% }
+      }
     </style>
   </head>
   <body>
@@ -150,6 +170,7 @@
         <button id="camera">Overhead</button>
       </header>
       <canvas aria-label="Two couriers on a moonlit pier with six wooden crates"></canvas>
+      <section id="replay" aria-label="Instant replay"></section>
       <nav aria-label="Controls">
         <button data-key="left" aria-label="Left">←</button
         ><button data-key="up" aria-label="Forward">↑</button

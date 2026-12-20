@@ -293,8 +293,8 @@ export function createScene(canvas: HTMLCanvasElement) {
       resize();
       return overhead;
     },
-    update(state: View, local: number) {
-      if (!latest || state.tick <= latest.tick) previous = 0;
+    update(state: View, local: number, snap = false) {
+      if (snap || !latest || state.tick <= latest.tick) previous = 0;
       latest = state;
       slot = local;
     },

@@ -1,3 +1,4 @@
+import { tickMs } from "./timing.ts";
 import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import type { PrivateGame } from "../../src/game.ts";
 
@@ -12,7 +13,6 @@ type Pilot = { handle: number; dx: number; dz: number; ready: number; jump: numb
 type Bodies = { pilots: Pilot[]; cubes: number[]; shots: number[] };
 export type State = Bodies & { snapshot: string; view: View };
 
-const tickMs = 40;
 const { World, ColliderDesc, RigidBodyDesc, Ray } = RAPIER;
 
 // Preserve solver contacts and velocities in the trace. Only transforms go over the wire.

@@ -167,3 +167,29 @@ Import `isometric` from `simwren/ui`. Call `const board = isometric(origin, half
 - `board.project({ x, y })` maps tile coordinates to a 2:1 diamond board. `board.tile(point)` maps canvas-relative CSS pixels back to integer tiles. Half ties round toward positive infinity. The inverse treats points within floating-point error of an edge as ties (at most 1e-8 tile). Apply board limits yourself.
 - `board.order(items)` returns a new array sorted by foot depth (x + y), then unique numeric ID (`id`). Split wide props into tile faces.
 - `board.hidden(ordered, actor, covers)` checks whether any later item covers the projected foot via `covers(item, anchor)`. Pass the same actor object as in the array or get a `RangeError`.
+
+## Instant replay
+
+[Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/client.ts) and [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/client.ts) use the same timeline. Run `npm start` or `npm run start:yard`. Select **Replay** to watch the last 30 seconds, or drag the slider to pause at a specific tick. Choose **½×** for slow motion. **Play** restarts a finished clip. **Live** jumps to the latest view. Other players continue to play. The controls ignore game input until you return to live play.
+
+<!-- guide: fragment -->
+```ts
+import { bindReplay } from "simwren/ui";
+
+let latest: Snapshot<View> | undefined;
+const replay = bindReplay<View>(panel, game.tickMs, past => {
+  const frame = past ?? latest;
+  if (frame) draw(frame.state);
+}, 30_000);
+
+function receive(frame: Snapshot<View>) {
+  latest = frame;
+  replay.receive(frame);
+}
+```
+
+Use a dedicated container. The helper replaces its children and calls the renderer with `undefined` for live play, including setup and reset. Feed the timeline every live snapshot, even when paused. Keep prediction on the live path. Check `replay.active` before you accept or send game input and clear held actions on mode changes. On disconnect, clear `latest`, call `replay.reset()` and clear private content from the screen.
+
+For custom controls use `createReplay<View>(tickMs, durationMs)` from the same module. Both intervals must be positive and finite. The duration defaults to 30,000 ms. Call `receive` as above. Use `seek(tick)` to pause within the inclusive `first` and `last` ticks. Use `play(performance.now(), 0.5)` or speed `1`, then sample `view(performance.now())` on each animation frame. Gaps hold the preceding view. `pause()` holds the last sample. `live()` releases the clip and `view` returns `undefined`. Read `tick`, `active` and `playing` for display.
+
+Only pass immutable snapshots for one player. Never send a server trace to the browser. The live window and the frozen clip each retain at most `floor(durationMs / tickMs) + 1` snapshot references. Changes to slot, roster or chat revision, a backwards tick or a missing tick clear history. Call `reset()` at every new connection, match or identity change, even when those fields stay the same.

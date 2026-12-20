@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
-import { canvas2d } from "../../src/client/ui.ts";
+import { bindReplay, canvas2d } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { columns, rows, type Field, type Point } from "./game.ts";
@@ -80,10 +80,12 @@ function draw(room: Snapshot<Field>, shown: Field) {
 }
 
 // Draw the room's snapshot with the birds where this player's display shows them.
+let replayFrame: Snapshot<Field> | undefined;
 function paint() {
   const now = performance.now();
   const shown = display.view(now);
-  if (room && shown) draw(room, shown);
+  if (replayFrame) draw(replayFrame, replayFrame.state);
+  else if (room && shown) draw(room, shown);
   const { responseMs } = display.stats();
   const delay = responseMs === undefined ? label : `${label} · Delay ${Math.round(responseMs)} ms`;
   if (delay !== shownDelay) network.textContent = shownDelay = delay;
@@ -98,10 +100,21 @@ export function start(chat?: {
   close: () => void;
   roster: (snapshot: Snapshot<Field>) => void;
 }) {
+  const replay = bindReplay<Field>(
+    required(document.getElementById("replay"), "#replay"),
+    options.tickMs,
+    frame => {
+      replayFrame = frame;
+      board.style.cursor = frame ? "default" : "crosshair";
+    },
+  );
   const connection = connect<Field, Point>(
     snapshot => {
       chat?.roster(snapshot);
+      // A new round resets the field clock even when the room clock continues.
+      if (room && snapshot.state.tick < room.state.tick) replay.reset();
       room = snapshot;
+      replay.receive(snapshot);
       display.receive(snapshot, performance.now());
       paint();
       if (!frame) frame = requestAnimationFrame(loop);
@@ -111,6 +124,7 @@ export function start(chat?: {
       cancelAnimationFrame(frame);
       frame = 0;
       display.reset();
+      replay.reset();
       // The delay belongs to the closed connection.
       network.textContent = shownDelay = label;
       status.textContent =
@@ -120,6 +134,7 @@ export function start(chat?: {
     chat?.receive,
   );
   board.onpointerdown = event => {
+    if (replay.active) return;
     const box = board.getBoundingClientRect();
     const target = {
       x: Math.floor(((event.clientX - box.left) * columns) / box.width),

@@ -18,3 +18,5 @@ export {
   subtitle,
 } from "./ui/preferences.ts";
 export { isometric } from "./ui/isometric.ts";
+export { createReplay } from "./ui/replay.ts";
+export { bindReplay } from "./ui/playback.ts";
