@@ -1,6 +1,9 @@
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { shouldPublish } from "./publish.ts";
 
@@ -84,4 +87,65 @@ test("only successful main push CI on the current commit or explicit main recove
   assert.equal(eligible({}, { repository: "fork/simwren" }), "false");
   assert.equal(eligible({}, { event_name: "workflow_dispatch" }), "true");
   assert.equal(eligible({}, { event_name: "workflow_dispatch", ref: "refs/heads/other" }), "false");
+});
+
+test("a retry cannot accept a changed prerelease tag", () => {
+  const existing = { gitHead: target.sha, dist: { integrity: target.integrity } };
+  const result = registry(target.version, { [target.version]: existing });
+  result["dist-tags"].next = "0.3.0-rc.1";
+  assert.throws(() => shouldPublish(target, result), /Unexpected npm tags/);
+});
+
+test("the release script requires the approved merge, main CI, latest release and tag on the workflow SHA", t => {
+  const dir = mkdtempSync(join(tmpdir(), "release-gh-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const sha = "a".repeat(40);
+  writeFileSync(
+    join(dir, "gh"),
+    `#!/bin/bash
+case "$2" in
+  */commits/main) echo "$MAIN";;
+  */commits/"$GITHUB_SHA"/pulls) echo "$MERGE";;
+  */ci.yml/runs\\?branch=main\\&event=push\\&head_sha="$GITHUB_SHA"\\&status=success) echo "$CI_SHA";;
+  */releases/latest) echo "$LATEST";;
+  */commits/refs/tags/"$TAG") echo "$TAG_SHA";;
+  *) exit 2;;
+esac
+`,
+    { mode: 0o755 },
+  );
+  function run(changes = {}, mode = "verify") {
+    return spawnSync("bash", ["test/release-target.sh", mode], {
+      env: {
+        ...process.env,
+        PATH: dir + ":" + process.env.PATH,
+        GITHUB_REPOSITORY: "owner/repo",
+        GITHUB_SHA: sha,
+        GITHUB_OUTPUT: join(dir, "output"),
+        GITHUB_EVENT_NAME: "workflow_dispatch",
+        MAIN: sha,
+        MERGE: sha,
+        CI_SHA: sha,
+        LATEST: "v0.2.10",
+        TAG: "v0.2.10",
+        TAG_SHA: sha,
+        ...changes,
+      },
+    }).status;
+  }
+  assert.equal(run(), 0);
+  for (const change of [
+    { MAIN: "newer" },
+    { MERGE: "" },
+    { CI_SHA: "" },
+    { CI_SHA: "other" },
+    { LATEST: "v0.3.0" },
+    { TAG_SHA: "other" },
+    { TAG: "v0.2.10-rc.1" },
+  ]) {
+    assert.notEqual(run(change), 0, JSON.stringify(change));
+  }
+  assert.notEqual(run({ MERGE: "" }, "prepare"), 0);
+  assert.equal(run({ MERGE: "", GITHUB_EVENT_NAME: "workflow_run" }, "prepare"), 0);
+  assert.equal(readFileSync(join(dir, "output"), "utf8"), "release=false\n");
 });

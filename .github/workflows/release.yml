@@ -36,10 +36,18 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       version: ${{ steps.target.outputs.version }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash test/release-target.sh prepare
       - if: github.event_name == 'workflow_run'
         id: please
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
+          skip-github-release: ${{ steps.approved.outputs.release != 'true' }}
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
@@ -50,13 +58,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag || steps.please.outputs.tag_name }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          repo="repos/$GITHUB_REPOSITORY"
-          test "$(gh api "$repo/releases/latest" --jq .tag_name)" = "$TAG"
-          sha=$(gh api "$repo/commits/refs/tags/$TAG" --jq .sha)
-          gh api "$repo/actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=$sha&status=success" \
-            --jq '.workflow_runs[].head_sha' | grep -Fx "$sha"
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          bash test/release-target.sh verify
+          echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
   package:
@@ -77,16 +80,32 @@ jobs:
           node-version: ${{ matrix.node }}
           package-manager-cache: false
       - run: npm ci
-      - run: npm run --silent test:release
-      - run: node test/prepublish.ts
+      - name: Test the archive with the source commit in its manifest
+        run: |
+          npm pkg set "gitHead=$GITHUB_SHA"
+          npm run --silent test:release -- --keep | tee "$RUNNER_TEMP/test.json"
+          node test/prepublish.ts
+          archive=$(jq -er '.directory + "/" + .archive.filename' "$RUNNER_TEMP/test.json")
+          cp "$archive" "$RUNNER_TEMP/simwren.tgz"
+      - if: matrix.node == 26
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-package
+          path: ${{ runner.temp }}/simwren.tgz
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
 
   publish:
     needs: [release, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     concurrency: simwren-npm
+    environment: npm
     permissions:
       contents: read
+      actions: read
+      pull-requests: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -97,12 +116,15 @@ jobs:
         with:
           node-version: 26
           package-manager-cache: false
-      - run: npm ci
-      - run: npm run build
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tested-package
+          path: ${{ runner.temp }}/package
       - name: Publish once and confirm the registry metadata
         env:
           VERSION: ${{ needs.release.outputs.version }}
-        run: node test/publish.ts "$VERSION"
+          GH_TOKEN: ${{ github.token }}
+        run: node test/publish.ts "$VERSION" "$RUNNER_TEMP/package/simwren.tgz"
 
   verify:
     needs: [release, publish]

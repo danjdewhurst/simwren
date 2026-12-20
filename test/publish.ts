@@ -1,6 +1,7 @@
 // Only the GitHub-hosted publish job has the npm trusted publisher identity.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -18,7 +19,9 @@ function stable(version: string) {
 // A retry can verify a matching publication, but must never overwrite or retag it.
 export function shouldPublish({ version, sha, integrity }: Release, registry: Registry) {
   const target = stable(version);
-  const latest = registry["dist-tags"].latest;
+  const { latest, ...otherTags } = registry["dist-tags"];
+  // Review intentional prerelease tag changes in source so retries use the same baseline.
+  assert.deepEqual(otherTags, { next: "0.2.0-rc.1" }, "Unexpected npm tags");
   assert(latest, "Missing latest tag");
   const current = stable(latest);
   const existing = registry.versions[version];
@@ -47,14 +50,25 @@ async function publish(version: string) {
   assert.equal(pkg.version, version);
   assert.equal(JSON.parse(readFileSync(".release-please-manifest.json", "utf8"))["."], version);
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const [archive] = JSON.parse(
-    execFileSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], { encoding: "utf8" }),
+  assert.equal(sha, process.env.GITHUB_SHA);
+  const file = process.argv[3];
+  assert(file);
+  const packed = JSON.parse(
+    execFileSync("tar", ["-xOzf", file, "package/package.json"], { encoding: "utf8" }),
   );
-  const release = { version, sha, integrity: archive.integrity };
+  assert.equal(packed.name, pkg.name);
+  assert.equal(packed.version, version);
+  assert.equal(packed.gitHead, sha);
+  const integrity = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
+  const release = { version, sha, integrity };
   console.log(release);
   const before = await metadata();
+  execFileSync("bash", ["test/release-target.sh", "verify"], {
+    stdio: "inherit",
+    env: { ...process.env, TAG: "v" + version },
+  });
   if (!shouldPublish(release, before)) return;
-  execFileSync("npm", ["publish", "--tag", "latest"], { stdio: "inherit" });
+  execFileSync("npm", ["publish", file, "--ignore-scripts", "--tag", "latest"], { stdio: "inherit" });
   // The public registry can lag a successful upload by several minutes. Never retry the write.
   for (let attempt = 0; attempt < 30; attempt++) {
     await delay(10000);
