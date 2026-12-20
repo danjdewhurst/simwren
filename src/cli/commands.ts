@@ -83,14 +83,14 @@ function readTrace(file: string) {
   }
 }
 
-function writeTrace(file: string, trace: Trace) {
+function writeTrace(file: string, trace: Trace, option = "--record") {
   try {
     publishTrace(file, trace);
   } catch (error) {
     if (error instanceof RangeError)
       return failure("write", "Cannot save trace within 16 MiB.", "Use a shorter match.");
     if (error instanceof Error && "code" in error && error.code === "EEXIST") {
-      return failure("write", `Path already exists: ${file}.`, "Choose a new filename for --record.");
+      return failure("write", `Path already exists: ${file}.`, `Choose a new filename for ${option}.`);
     }
     return failure("write", `Cannot create ${file}.`, "Use a writable directory with hard link support.");
   }
@@ -131,15 +131,15 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
     {
       name: "playtest",
       help: local
-        ? "playtest [--record FILE] [--json]"
+        ? "playtest [--record FILE] [--record-failure FILE] [--json]"
         : [
-            "playtest [--game ID] [--seed SEED] [--record FILE] [--json]",
+            "playtest [--game ID] [--seed SEED] [--record FILE] [--record-failure FILE] [--json]",
             ...games.map(
               game =>
                 `    ${game.gameId}${game === defaultGame ? " (default)" : ""} — ${game.seedHelp ?? "no --seed"}`,
             ),
           ].join("\n"),
-      options: local ? ["record"] : ["game", "seed", "record"],
+      options: local ? ["record", "record-failure"] : ["game", "seed", "record", "record-failure"],
       async run({ options }) {
         const id = options.get("game") ?? defaultGame.gameId;
         const game = games.find(candidate => candidate.gameId === id);
@@ -157,13 +157,30 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         if ("code" in match) return match;
         const { result, summary, trace } = match;
         if (!result.ok) {
-          return {
+          const failed = {
             ...failure(
               result.code,
               `Tick ${result.tick}: ${result.reason}.`,
               "Check the bots and game rules.",
             ),
             tick: result.tick,
+          };
+          const destination = options.get("record-failure");
+          if (!destination || (result.code !== "budget" && result.code !== "assertion")) return failed;
+
+          const error = writeTrace(destination, trace, "--record-failure");
+          if (error) {
+            return {
+              ...failed,
+              traceRecorded: false,
+              traceError: error,
+              nextStep: `${error.reason} ${error.nextStep}`,
+            };
+          }
+          return {
+            ...failed,
+            traceRecorded: true,
+            nextStep: `Inspect the private trace with inspect FILE --tick ${result.tick}.`,
           };
         }
         if (!summary.ok) {

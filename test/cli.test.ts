@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
 import { publishTrace } from "../src/trace-file.ts";
 import { command, invoke, temporaryTrace } from "./cli-process.ts";
+import { entry, fixture as projectFixture } from "./project-fixture.ts";
 
 test("root and command help work in fresh processes without invoking a handler", () => {
   const root = invoke(["--help"]);
@@ -286,6 +287,74 @@ test("playtest keeps failed matches out of the reference file", t => {
   assert.equal(both.code, "budget");
   assert.equal(both.tick, 500);
   assert.equal(existsSync(file), false);
+});
+
+test("failed capture saves only completed steps and preserves the original failure", t => {
+  const reference = temporaryTrace(t);
+  const file = temporaryTrace(t);
+  const args = ["playtest", "--record", reference, "--record-failure", file];
+  const stalled = `
+    import { game } from "${gameUrl}";
+    game.step = state => ({ ...state, tick: state.tick + 1 });
+  `;
+  const failure = command(args, 1, stalled);
+  assert.equal(failure.code, "budget");
+  assert.equal(failure.tick, 500);
+  assert.equal(failure.traceRecorded, true);
+  assert(!existsSync(reference));
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+  assert.equal(command(["inspect", file, "--tick", "500"]).expectedState.tick, 500);
+  assert.equal(command(["replay", file], 0, stalled).ticks, 500);
+
+  writeFileSync(file, "keep");
+  const conflict = command(args, 1, stalled);
+  assert.equal(conflict.code, "budget");
+  assert.equal(conflict.tick, 500);
+  assert.equal(conflict.traceRecorded, false);
+  assert.equal(conflict.traceError.code, "write");
+  assert.match(conflict.nextStep, /--record-failure/);
+  assert.equal(readFileSync(file, "utf8"), "keep");
+  assert(!existsSync(reference));
+});
+
+test("project assertion traces include tick zero or the last completed step", t => {
+  const { run, write, file } = projectFixture(t);
+  for (const tick of [0, 1]) {
+    const path = file(`failure-${tick}.json`);
+    write(
+      "simwren.ts",
+      entry.replace("maxTicks:", `check: (_, tick) => tick === ${tick} ? "stop" : undefined, maxTicks:`),
+    );
+    const { result } = run(["playtest", "--record-failure", path], 1);
+    assert.equal(result.code, "assertion");
+    assert.equal(result.tick, tick);
+    assert.equal(result.traceRecorded, true);
+    assert.equal(run(["replay", path]).result.ticks, tick);
+    assert(!readFileSync(path, "utf8").includes("stop"));
+  }
+
+  write("simwren.ts", entry.replace("Number(view) + 1", "Number(view) + 2"));
+  const rejected = run(["playtest", "--record-failure", "invalid.json"], 1);
+  assert.equal(rejected.result.code, "input");
+  assert(!existsSync(file("invalid.json")));
+});
+
+test("failure capture skips success and replay mismatches", t => {
+  const file = temporaryTrace(t);
+  const args = ["playtest", "--record-failure", file];
+  assert.deepEqual(command(args), command(["playtest"]));
+  assert(!existsSync(file));
+  const unstable = `
+    import { game } from "${gameUrl}";
+    const initial = game.initial;
+    let calls = 0;
+    game.initial = () => ({ ...initial(), tick: calls++ });
+  `;
+  const mismatch = command(args, 1, unstable);
+  assert.equal(mismatch.code, "repeatability");
+  assert(!("traceRecorded" in mismatch));
+  assert(!existsSync(file));
+  command(["playtest", "--record-failure"], 2);
 });
 
 test("playtest refuses to overwrite a file and reports write failures", t => {
