@@ -22,7 +22,7 @@ import { npm } from "./guide-npm.ts";
 import { inventory } from "./guides.ts";
 import { installPackage } from "./package-fixture.ts";
 import { checkSdkInventory } from "./package-inventory.ts";
-import { publishProblems } from "./prepublish.ts";
+import { latestRelease, publishProblems, validReleaseDate } from "./prepublish.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -51,10 +51,11 @@ test("the manifest describes a public release that matches the changelog", () =>
 
   // The newest release heading in the changelog names the version that npm will publish.
   const changelog = readFileSync("CHANGELOG.md", "utf8");
-  const [, latest, date] = changelog.match(/^## \[([^\]\s]+)\] - (\S+)\r?$/m) ?? [];
-  assert.equal(latest, manifest.version);
-  if (date === "Pending") assert.match(manifest.version, /-/);
-  else assert.match(date ?? "", /^\d{4}-\d{2}-\d{2}$/);
+  const release = latestRelease(changelog);
+  assert.equal(release?.version, manifest.version);
+  assert(release?.date);
+  if (release.date === "Pending") assert.match(manifest.version, /-/);
+  else assert(validReleaseDate(release.date, new Date().toISOString().slice(0, 10)));
   const lock = JSON.parse(readFileSync("package-lock.json", "utf8"));
   assert.equal(lock.version, manifest.version);
   assert.equal(lock.packages[""].version, manifest.version);
@@ -88,7 +89,7 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   writeFileSync(join(root, "package.json"), JSON.stringify({ name: "simwren", version: "0.2.0" }));
   const changelog = (text: string) => writeFileSync(join(root, "CHANGELOG.md"), `# Changelog\n\n${text}\n`);
   assert.deepEqual(publishProblems(root, now), [
-    'The newest CHANGELOG.md release heading must be "## [0.2.0] - 2026-12-16".',
+    "The newest CHANGELOG.md release heading must name version 0.2.0.",
     "dist/src/game.js is missing. Run npm run check first.",
     "dist/src/cli/bin.js is missing. Run npm run check first.",
   ]);
@@ -98,16 +99,35 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   changelog("## [0.2.0] - Pending");
   assert.match(publishProblems(root, now)[0] ?? "", /Set the date/);
   changelog("## [0.1.0] - 2026-12-01");
-  assert.match(publishProblems(root, now)[0] ?? "", /heading must be/);
+  assert.match(publishProblems(root, now)[0] ?? "", /heading must name/);
   changelog("## [0.2.0] - YYYY-MM-DD\n\n## [0.1.0] - 2026-12-01");
   assert.deepEqual(publishProblems(root, now), [
-    "Set the date of 0.2.0 in CHANGELOG.md to today in UTC, 2026-12-16, then commit it.",
+    "Set the date of 0.2.0 in CHANGELOG.md to a valid YYYY-MM-DD on or before 2026-12-16 UTC.",
   ]);
   changelog("## [Unreleased]\n\n## [0.2.0] - 2026-12-16");
   assert.deepEqual(publishProblems(root, now), []);
-  assert.equal(publishProblems(root, new Date("2026-12-17T00:00:00Z")).length, 1);
+  assert.deepEqual(publishProblems(root, new Date("2026-12-17T00:00:00Z")), []);
+  const linkUrl = "https://github.com/danjdewhurst/simwren/compare/v0.1.0...v0.2.0";
+  const linked = `## [0.2.0](${linkUrl})`;
+  changelog(`${linked} (2024-02-29)\n\n## [0.1.0] - 2024-02-01`);
+  assert.deepEqual(publishProblems(root, now), []);
+  for (const date of ["2026-12-17", "2026-02-29", "2026-1-01", "Pending"]) {
+    changelog(`${linked} (${date})`);
+    assert.match(publishProblems(root, now)[0] ?? "", /Set the date/, date);
+  }
+  for (const heading of [
+    `## [0.2.1](${linkUrl}) (2026-12-16)`,
+    `${linked} 2026-12-16`,
+    "## [0.2.0]() (2026-12-16)",
+  ]) {
+    changelog(`${heading}\n\n## [0.2.0] - 2026-12-15`);
+    assert.match(publishProblems(root, now)[0] ?? "", /heading must name/, heading);
+  }
+  writeFileSync(join(root, "package.json"), JSON.stringify({ version: "0.2.1-rc.1" }));
+  changelog("## [0.2.1-rc.1] - Pending");
+  assert.match(publishProblems(root, now)[0] ?? "", /Set the date/);
   // A checkout with CRLF line ends gives the same result.
-  writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\r\n\r\n## [0.2.0] - 2026-12-16\r\n");
+  writeFileSync(join(root, "CHANGELOG.md"), "# Changelog\r\n\r\n## [0.2.1-rc.1] - 2026-12-16\r\n");
   assert.deepEqual(publishProblems(root, now), []);
   // The guard finishes quickly and starts no npm process.
   const started = performance.now();
