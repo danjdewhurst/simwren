@@ -4,7 +4,7 @@ import { game, type Move, type State } from "../examples/castle-crash/game.ts";
 import { trajectory } from "../examples/castle-crash/shared.ts";
 import { acceptsCommand } from "../src/game.ts";
 
-const move: Move = { aim: 0, power: 65, weapon: 0, turn: 0 };
+const move: Move = { match: 0, round: 0, aim: 0, power: 65, weapon: 0, turn: 0 };
 
 function advance(state: State, ticks: number) {
   for (let i = 0; i < ticks; i++) state = game.step(state, [null, null]);
@@ -24,12 +24,17 @@ test("Castle Crash checks controls, shot ownership and delayed commands", () => 
     { ...move, power: -1 },
     { ...move, weapon: 4 },
     { ...move, turn: -1 },
+    { ...move, match: -1 },
+    { ...move, round: 0.1 },
   ]) {
     assert.equal(game.accepts(input), false);
   }
   const state = game.initial();
   assert.deepEqual(game.normalizeInput?.({ ...move, aim: -0 }), move);
   assert.equal(acceptsCommand(game, state, 0, move), true);
+  assert.equal(acceptsCommand(game, state, 0, { ...move, match: 1 }), false);
+  assert.equal(game.requireFullRoom, true);
+  assert.equal(game.cadence?.every, 1);
   assert.equal(acceptsCommand(game, state, 1, move), false);
   const launched = game.step(state, [move, null]);
   const reply = { ...move, turn: 1 };
@@ -73,14 +78,23 @@ test("A Castle Crash bomb disappears at detonation and either player can reset a
     [null, reset],
   ]) {
     const fresh = game.step(end, inputs);
-    assert.deepEqual(fresh.view, { ...start.view, turn: 2 });
+    assert.deepEqual(fresh.view, { ...start.view, round: 1 });
     assert.equal(acceptsCommand(game, fresh, 0, reset), false);
+    assert.equal(acceptsCommand(game, fresh, 0, move), false);
+    assert.equal(acceptsCommand(game, fresh, 0, { ...move, round: 1 }), true);
   }
 });
 
 test("Castle Crash keeps the joint private and replays its impact after a JSON round trip", () => {
   const state = advance(game.step(game.initial(), [{ ...move, weapon: 3 }, null]), 29);
-  assert.deepEqual(Object.keys(game.view(state, 0)).sort(), ["bodies", "elapsed", "turn", "winner"]);
+  assert.deepEqual(Object.keys(game.view(state, 0)).sort(), [
+    "bodies",
+    "elapsed",
+    "match",
+    "round",
+    "turn",
+    "winner",
+  ]);
   assert.deepEqual(game.view(state, 0), game.view(state, 1));
   const before = JSON.stringify(state);
   const end = advance(state, 70);

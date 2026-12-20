@@ -1,4 +1,4 @@
-export type Move = { aim: number; power: number; weapon: number; turn: number };
+export type Move = { match: number; round: number; aim: number; power: number; weapon: number; turn: number };
 
 export const gravity = -16;
 

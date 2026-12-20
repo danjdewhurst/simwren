@@ -26,8 +26,8 @@ let view: View | undefined,
 let blast: (Body & { tick: number }) | undefined;
 let replayFrame: View | undefined;
 let timer: number | undefined;
-function command(turn: number): Move {
-  return { turn, weapon, aim: aim.valueAsNumber, power: power.valueAsNumber };
+function command({ match, round, turn }: View): Move {
+  return { match, round, turn, weapon, aim: aim.valueAsNumber, power: power.valueAsNumber };
 }
 let scheduled = false;
 function draw() {
@@ -36,7 +36,7 @@ function draw() {
   requestAnimationFrame(() => {
     scheduled = false;
     const v = replayFrame ?? view;
-    if (v) render(v, command(v.turn), top, blast);
+    if (v) render(v, command(v), top, blast);
   });
 }
 window.onresize = draw;
@@ -82,31 +82,34 @@ replay.onclick = () => {
   }, 75);
 };
 let alone = true;
+let bot: ReturnType<typeof connect<View, Move>> | undefined;
+let botMatch: number | undefined;
+let pending: Move | undefined;
+let playerSlot = -1;
 const room = connect<View, Move>(
   ({ state, slot, connected }) => {
+    playerSlot = slot;
     alone = !connected[1 - slot];
+    const reset = state.match !== view?.match || state.round !== view?.round;
     const previous = view?.bodies.at(-1);
-    if (state.turn !== view?.turn) blast = undefined;
-    else if (state.elapsed && previous?.kind === "ball" && state.bodies.length < (view?.bodies.length ?? 0)) {
+    if (reset || state.turn !== view?.turn) {
+      record = [];
+      blast = undefined;
+      stopReplay();
+    } else if (state.elapsed && previous?.kind === "ball" && state.bodies.length < view.bodies.length) {
       blast = { ...previous, tick: state.elapsed };
     }
-    if (state.elapsed && state.turn !== view?.turn) {
-      stopReplay();
-      record = [];
-    }
-    if (state.elapsed || (view?.elapsed && !state.elapsed)) record.push(state);
-    if (!state.elapsed && state.winner === null && state.turn !== view?.turn) {
-      record = [];
-      stopReplay();
-    }
+    if (state.elapsed || (!reset && view?.elapsed && !state.elapsed)) record.push(state);
     if (state.elapsed !== view?.elapsed || state.turn !== view?.turn || state.winner !== view?.winner) draw();
     view = state;
     teams.forEach((el, i) => {
-      el.textContent = i === slot ? "You" : solo ? "Bot" : connected[i] ? "Rival" : "Open";
+      el.textContent =
+        i === slot ? "You" : botMatch === state.match ? "Bot" : connected[i] ? "Rival" : "Open";
     });
-    if (waiting && !alone) {
+    if (waiting && !alone && state.match === botMatch) {
       waiting = false;
-      if (slot === state.turn % 2) room.send(command(state.turn));
+      if (slot === state.turn % 2 && pending) room.send({ ...pending, match: state.match });
+      pending = undefined;
     }
     const won = state.winner !== null;
     const mine = state.turn % 2 === slot;
@@ -128,6 +131,7 @@ const room = connect<View, Move>(
     replay.disabled = !!state.elapsed || !record.length;
   },
   reason => {
+    bot?.close();
     status.textContent = reason === "full" ? "Room full" : "Disconnected · Reload to join";
     fire.disabled = true;
   },
@@ -135,19 +139,48 @@ const room = connect<View, Move>(
 
 // A local opponent uses the same public socket and validation as a human.
 function joinBot() {
+  let replyAt: number | undefined;
   let last = -1;
-  const bot = connect<View, Move>(
-    ({ state, slot }) => {
-      if (state.elapsed || state.winner !== null || state.turn % 2 !== slot || last === state.turn) return;
+  bot = connect<View, Move>(
+    ({ state, slot, connected }) => {
+      if (
+        slot === playerSlot ||
+        !connected[playerSlot] ||
+        (botMatch !== undefined && state.match !== botMatch)
+      ) {
+        bot?.close();
+        return;
+      }
+      botMatch = state.match;
+      if (state.elapsed || state.winner !== null || state.turn % 2 !== slot) {
+        replyAt = undefined;
+        last = -1;
+        return;
+      }
+      if (
+        last === state.turn ||
+        view?.match !== state.match ||
+        view.round !== state.round ||
+        view.turn !== state.turn ||
+        view.elapsed
+      )
+        return;
+      replyAt ??= performance.now() + 1250;
+      if (replayFrame || performance.now() < replyAt) return;
       last = state.turn;
-      const shot = Math.floor(last / 2);
-      const turn = last;
-      setTimeout(
-        () => bot.send({ turn, weapon: shot % 4, aim: [18, -8, 0][shot % 3] ?? 0, power: 65 }),
-        1250,
-      );
+      const shot = Math.floor(last / 2) + state.round;
+      bot?.send({
+        match: state.match,
+        round: state.round,
+        turn: last,
+        weapon: shot % 4,
+        aim: [18, -8, 0][shot % 3] ?? 0,
+        power: 65,
+      });
     },
     () => {
+      botMatch = undefined;
+      pending = undefined;
       solo = false;
       waiting = false;
     },
@@ -157,11 +190,12 @@ fire.onclick = () => {
   if (!view) return;
   stopReplay();
   if (alone && !solo) {
+    pending = command(view);
     waiting = true;
     solo = true;
     fire.disabled = true;
     joinBot();
-  } else room.send(command(view.turn));
+  } else room.send(command(view));
 };
 window.onkeydown = e => {
   if (e.code === "Space" && !e.repeat && !help.open && !(e.target instanceof HTMLButtonElement)) {
