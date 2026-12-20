@@ -2,6 +2,14 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.2.1](https://github.com/danjdewhurst/simwren/compare/v0.2.0...v0.2.1) (2026-12-20)
+
+
+### Features
+
+* **examples:** play Castle Crash against a bot or a second player with four projectiles, destructible towers and slow-motion replay in the checkout ([#310](https://github.com/danjdewhurst/simwren/issues/310)) ([ff5019e](https://github.com/danjdewhurst/simwren/commit/ff5019e25306c0dd11737b99fd9cd7db726339d1))
+* **ui:** replay recent player views with createReplay and bindReplay in Seed Dash and Lantern Yard ([#306](https://github.com/danjdewhurst/simwren/issues/306)) ([ff5019e](https://github.com/danjdewhurst/simwren/commit/ff5019e25306c0dd11737b99fd9cd7db726339d1))
+
 ## [0.2.0] - 2026-12-20
 
 This release expands the SDK from 13 to 36 entry points and retains all 0.1.0 import paths. It includes the [candidate features](#020-rc1---2026-12-18), including four solo templates, inventory, RPG rules, public lobbies and the Studio MCP command. The changes below followed the candidate.
