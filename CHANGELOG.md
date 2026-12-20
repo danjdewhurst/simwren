@@ -1,14 +1,6 @@
 # Changelog
 
-This file records each npm release of `simwren`. The [release guide](docs/release.md) defines the version policy, the compatibility rules for traces and saves, and the release procedure. Each version has the sections **Added**, **Changed**, **Fixed**, **Removed** and **Upgrade** as necessary. Dates use the UTC publication day.
-
-## [Unreleased]
-
-### Added
-
-- Play Castle Crash against a bot or a second player in the checkout. The 3D example includes four projectiles, destructible towers and slow-motion replay ([#310](https://github.com/danjdewhurst/simwren/issues/310)).
-
-- Replay recent player views with `createReplay` and `bindReplay` from `simwren/ui`. Seed Dash and Lantern Yard include replay controls ([#306](https://github.com/danjdewhurst/simwren/issues/306)).
+Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
 ## [0.2.0] - 2026-12-20
 
@@ -186,5 +178,4 @@ The first public release. Install it with `npm install simwren` or start a game 
 
 - Projects that `simwren create` wrote from a checkout before this release depend on a local `file:` path. Replace that dependency with `npm install simwren@^0.1.0`. Existing version 1 traces and saves stay valid.
 
-[Unreleased]: https://github.com/danjdewhurst/simwren/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/danjdewhurst/simwren/releases/tag/v0.1.0

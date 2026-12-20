@@ -36,7 +36,7 @@ Simwren supports Node.js 24 and 26 with npm. CI runs `npm run check` on both ver
 
 ## Upgrade a game
 
-1. Read the changelog entries between your version and the new version. Follow each **Upgrade** section.
+1. Read the changelog entries between your version and the new version. Follow each **Upgrade** and **Breaking Changes** section.
 2. Record a reference trace with the current version: `npm run --silent playtest -- --record before.json`.
 3. Install the new version: `npm install simwren@^0.2.0` for a minor release or `npm update simwren` for a patch.
 4. Run `npm run --silent check`. Then run `./node_modules/.bin/simwren replay before.json --json`.
@@ -50,7 +50,7 @@ A trace has a format `version`, a `gameId`, a `rulesRevision`, the initial state
 
 - **Trace format.** Every 0.x and 1.x release reads trace format version 1. A new format comes only in a minor or major release. The changelog then says which versions read it. A reader rejects a version it does not know with `TraceValidationError`. It never guesses. A trace reader ignores top-level fields that it does not know.
 - **Rules.** `rulesRevision` is the game author's label for the rules. Simwren does not interpret it. `replay` reports the recorded and the current revision. A different revision alone is not an error. Replay compares each state and reports the first difference.
-- **Across SDK versions.** A trace from any 0.1.x release replays on every later 0.1.x release with the same game rules. A minor release can change deterministic results only with a note in **Upgrade**.
+- **Across SDK versions.** A trace from any 0.1.x release replays on every later 0.1.x release with the same game rules. A minor release can change deterministic results only with upgrade instructions in the changelog.
 - **Saves.** The [room host](rooms.md#save-format-and-storage) reads strict `simwren-save` versions 1 and 2. Each new field requires a new version.
 
 Keep traces and saves private. They contain game state.
@@ -118,59 +118,53 @@ cmp "$work/original.json" "$file"
 
 ## Release notes
 
-Each release has an entry in [CHANGELOG.md](../CHANGELOG.md) with the heading `## [VERSION] - YYYY-MM-DD`. Use the UTC day of publication. List the changes under **Added**, **Changed**, **Fixed** and **Removed**. Give each breaking change an **Upgrade** step. Link each issue. Move the finished items from **Unreleased** into the new entry. Each pull request with a user-visible change adds its line under **Unreleased**. The package test checks that the newest heading matches `package.json`. Use the same text for the GitHub release.
+[Release Please](https://github.com/googleapis/release-please) reads the commits on `main` and updates a release pull request. This repository uses rebase merges. Write each commit as a [Conventional Commit](https://www.conventionalcommits.org/en/v1.0.0/). A PR title alone does not reach the release notes.
+
+| Commit subject | Effect before 1.0 |
+| --- | --- |
+| `fix: preserve the initial replay frame` | Patch |
+| `feat(rooms): add an optional lobby filter` | Patch |
+| `feat(rooms)!: change the seat message` | Minor |
+| `docs: clarify the replay example` or `ci: update the test matrix` | No release on its own |
+
+Use `!` for every [breaking change](#version-policy), even a fix. Explain the migration in the commit body. Include the steps in a `BREAKING CHANGE:` footer so they reach the generated notes. Link the issue as in this example.
+
+<!-- guide: fragment -->
+```text
+fix(rooms)!: reject the old seat message
+
+Refs #123
+
+BREAKING CHANGE: Upgrade the host and browser together. Stop the old
+host, deploy both packages at the same version and reload open tabs.
+```
+
+Leave the package version, lockfile version and [changelog](../CHANGELOG.md) to the release PR. Review its generated notes against the commits since the last stable tag. Check each upgrade step and issue link after every update.
 
 ## Publish a release
 
-Publish from an up-to-date `main` after all CI jobs pass. Use an npm account with write access to `simwren` and two-factor authentication. The package sets `publishConfig.access` to `public`.
+### One-time setup
 
-Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
+1. Under GitHub **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Keep the default token read-only. The release workflow requests its own write permissions. Require human review of release PRs and changes to the workflow or publish scripts.
+2. Once `.github/workflows/release.yml` exists on `main`, add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the npm settings for `simwren`. Select GitHub Actions, owner `danjdewhurst`, repository `simwren` and workflow filename `release.yml`. Leave the environment blank. Allow direct `npm publish`. Separate permission to manage dist-tags is unnecessary.
+3. Require two-factor authentication and disallow traditional tokens in [npm publishing access](https://www.npmjs.com/package/simwren/access). The GitHub-hosted publish job uses `id-token: write` for a short-lived OIDC identity. Do not add an npm token to Actions.
 
-Allow only one publisher at a time, including automation. Hold exclusive access from the first tag check through final verification for both publication and rollback. Stop if you cannot guarantee exclusive access.
+### Approve a release
 
-Before you publish 0.2.0, run `npm dist-tag ls simwren` under exclusive access. Expect `latest` at `0.1.0` and `next` at `0.2.0-rc.1`. Stop and reassess if either differs. After publication, verify that only `latest` changed to `0.2.0`.
+After successful push CI on `main`, Release Please opens or updates a release PR for releasable commits. Review the version, upgrade notes and changed files. If GitHub holds CI for approval, review the bot diff before you approve the run. If no checks appear, dispatch CI on the release branch. Wait for all Node jobs and Last Light (Chrome).
 
-### Standalone trial candidate (historical)
+**Merge the release PR to authorize publication.** The rest runs automatically.
 
-For 0.2.0, skip this historical procedure and continue with step 1.
+1. After push CI passes, Release Please creates the tag and GitHub release. The workflow checks the tagged commit against successful push CI on `main`.
+2. The workflow tests the [package](#check-the-package) on Node.js 24 and 26. It checks the tag, manifest and registry before publication.
+3. The publish job updates `latest`, checks the registry commit and archive integrity and confirms that other tags such as `next` did not change.
+4. Both Node versions install the exact registry release and test a new game. Check the Actions run for the result. A GitHub release alone does not prove npm publication.
 
-Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify all Node jobs and Last Light (Chrome) on that commit before publication.
+The commands below reproduce checks locally for diagnosis. See [recovery](#recover-from-a-failed-publication) if a job fails.
 
-Record the current tags with `npm dist-tag ls simwren`. Confirm that `latest` is `0.1.0` and that `next` is absent. Stop and reassess if either changed. For this candidate use **`npm publish --tag next`** instead of the generic publish commands below. After the tag push in step 4, replace its GitHub command with `gh release create v0.2.0-rc.1 --verify-tag --prerelease --latest=false --title "simwren 0.2.0-rc.1" --notes-file NOTES.md`. Check that only `next` changed and run step 5 with the exact version. Record the merged commit, registry `gitHead`, `dist.integrity` and test results in [#208](https://github.com/danjdewhurst/simwren/issues/208). The local pack hash alone cannot verify a registry release.
+Allow only one publisher at a time. Avoid further merges until verification finishes. Reserve prereleases for a separate review and use `next` for them. Never dispatch the stable workflow for a candidate.
 
-In each trial run `npm install --save-exact simwren@0.2.0-rc.1` even after starter creation. Commit the lockfile and verify the exact version with `npm ls simwren`. Never substitute a local archive for the registry trial. To withdraw this candidate, record both npm tags again under exclusive access. Only if `next` still points to this version, run `npm dist-tag rm simwren next`. Verify with `npm dist-tag ls simwren` that `next` is absent and `latest` retains its previous value. See [rollback](#roll-back-a-release) for deprecation. Existing pins still install the withdrawn version.
-
-### 1. Prepare the version and the changelog
-
-<!-- guide: privileged -->
-```sh
-git switch main && git pull --ff-only
-git status --short            # expect no output
-npm view simwren versions --json   # E404 before the first release
-node -p 'require("./package.json").version'
-```
-
-Choose the next version from the [policy](#version-policy). It must not exist on npm, because npm never accepts a version number twice. To change it, run `npm version VERSION --no-git-tag-version`. This updates `package.json` and `package-lock.json`. Add the changelog entry in the same pull request. Update the exact package pins in the SDK and Studio MCP install blocks. Check version labels in the README and example index. Before publication, verify these instructions with the local archive.
-
-Compare the changelog with the changes since the last release. For the first release, compare it with the closed issues and merged pull requests instead.
-
-<!-- guide: privileged -->
-```sh
-git log --oneline vPREVIOUS..HEAD
-gh pr list --state merged --base main --limit 200   # first release only
-gh issue list --state closed --limit 200            # first release only
-```
-
-The last commit before publication sets the release date. Use the UTC day of publication.
-
-<!-- guide: manual -->
-```sh
-date -u +%F
-```
-
-Put that date in the `## [VERSION] - YYYY-MM-DD` heading, commit it and merge it into `main`. Then publish on the same UTC day. The `prepublishOnly` guard stops `npm publish` if the newest heading does not name this version and today's UTC date, or if `dist` is missing. The guard runs no tests and starts no npm process, so it adds no delay while a one-time code or a token is in use.
-
-### 2. Check the package
+### Check the package
 
 <!-- guide: manual -->
 ```sh
@@ -179,9 +173,9 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. It lists every file. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files, `templates/starter` and `templates/arcade`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
+`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files, `templates/starter` and `templates/arcade`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
 
-### 3. Verify the tarball in a clean project
+### Verify the tarball in a clean project
 
 Run the release check on Node.js 24 and on Node.js 26.
 
@@ -199,106 +193,54 @@ For the second Node.js version, use an official build. Install it with nvm, fnm 
 PATH="/path/to/node-v26/bin:$PATH" node test/release.ts
 ```
 
-If no second official build is available on the publishing machine, rely on the CI result for that version and record that fact in the release issue.
+If no second official build is available locally, rely on the CI result for that version and record that fact in the release issue.
 
-### 4. Publish
+### Verify the published version
 
-Choose one way to authenticate. Prereleases such as `0.2.0-rc.1` need `--tag next`, so that `latest` stays on the last stable version.
-
-**Interactive.** Log in with `npm login` and run the command below. When npm asks, enter a code from your authenticator or approve the request in the browser.
+Allow a few minutes for registry propagation. Replace `VERSION` with the exact version without the leading `v`.
 
 <!-- guide: privileged -->
 ```sh
-npm publish
-```
-
-**Granular access token.** Use this path only when an interactive login is not possible. On npmjs.com, create a granular access token with read and write access to `simwren` only. Select **Bypass two-factor authentication** and the shortest expiry. Never put the token in a repository file or in your normal `~/.npmrc`. The commands below give it to the publish command only, through a temporary user configuration that refers to an environment variable.
-
-<!-- guide: privileged -->
-```sh
-NPMRC="$(mktemp)"
-printf '%s\n' '//registry.npmjs.org/:_authToken=${SIMWREN_NPM_TOKEN}' > "$NPMRC"
-read -rs SIMWREN_NPM_TOKEN      # paste the token, then press Enter
-SIMWREN_NPM_TOKEN="$SIMWREN_NPM_TOKEN" npm publish --userconfig "$NPMRC"
-unset SIMWREN_NPM_TOKEN
-rm -f "$NPMRC"
-```
-
-`prepublishOnly` runs the fast guard, and `prepack` builds again. Both run with the token in their environment. Revoke the token on npmjs.com right after step 5.
-
-Then tag the published commit and create the GitHub release.
-
-<!-- guide: privileged -->
-```sh
-git tag -a vVERSION -m "simwren VERSION"
-git push origin vVERSION
-gh release create vVERSION --title "simwren VERSION" --notes-file NOTES.md
-```
-
-Put the changelog entry for that version in `NOTES.md`.
-
-### 5. Verify the published version
-
-The registry can take a few minutes to serve a new version.
-
-<!-- guide: privileged -->
-```sh
+gh release view vVERSION
 npm view simwren@VERSION name version dist.tarball dist.integrity gitHead
 npm dist-tag ls simwren
 npm run --silent test:release -- --registry-version VERSION
 ```
 
-Repeat the last command with the other Node.js version, as in step 3. With `--registry-version`, the script installs that exact version from npm. It creates the game with `npx simwren@VERSION create`, so the game has no link to the checkout. For prereleases it checks the generated caret range, then pins the requested version before the first game install. Record the results in the release issue. Revoke a publish token now. Find its ID with `npm token list`, then run `npm token revoke ID`, or revoke it on npmjs.com. The revoke command needs two-factor authentication, as in step 6.
-
-### 6. Protect the package after the first publication
-
-Do this once, after the first version is public. Run the commands in a terminal after `npm login`. The second command needs two-factor authentication. npm asks for a code from your authenticator, or it shows a link to approve in the browser. If stdin or stdout is not a TTY, for example in a script or an agent shell, npm does not ask. It fails with `EOTP` and hides the link. Then add `--otp CODE`, or run the command again in an interactive terminal and approve the link. Use the terminal if your account has only a security key.
-
-<!-- guide: privileged -->
-```sh
-npm owner ls simwren                 # expect only the maintainer account
-npm access set mfa=publish simwren
-```
-
-npm has no command that shows this setting. To check it, open `https://www.npmjs.com/package/simwren/access` while you are logged in. Under **Publishing access**, expect the option that requires two-factor authentication and disallows tokens.
-
-With `mfa=publish`, npm requires two-factor authentication for each publication and refuses tokens, including granular tokens that bypass two-factor authentication. Later releases therefore use an interactive login or GitHub Actions trusted publishing.
+Compare the registry `gitHead` with the tagged commit and verify `latest`. Check the workflow results for both Node.js versions. To repeat the test locally, run the last command with each Node.js version. It installs the exact release from npm and creates a game outside the checkout.
 
 ## Roll back a release
 
-You cannot replace a published version. Prefer a fix and a deprecation.
+A published version is immutable. Prefer a fix and a deprecation. For manual registry changes, coordinate exclusive access with other maintainers and pause publication. Use an interactive owner login with two-factor authentication on a trusted machine. Keep credentials out of scripts and logs.
 
-1. Fix the defect on `main`. Publish the next patch version with the procedure above.
-2. Deprecate the bad version, so that npm shows a warning on each install:
+1. Inspect `npm dist-tag ls simwren`. If `latest` still points to the defective version and no fix is ready, run `npm dist-tag add simwren@GOOD_VERSION latest`. Check all tags again. Existing installs and exact pins still need a fix.
+2. Run `npm deprecate simwren@VERSION "Defect DESCRIPTION. Use GOOD_VERSION."` with the actual version, defect and safe alternative. Document the defect in the GitHub release. Preserve the original tag.
+3. Resume automation and merge a `fix:` commit. Check that the new release exceeds every affected published version. Verify it through the normal procedure.
 
-   <!-- guide: privileged -->
-   ```sh
-   npm deprecate simwren@VERSION "Defect DESCRIPTION. Use FIXED_VERSION."
-   ```
-
-3. Under exclusive access, run `npm dist-tag ls simwren`. If the bad version still has the `latest` tag and no fix is ready, move the tag to the last good version: `npm dist-tag add simwren@GOOD_VERSION latest`.
-4. Add the defect and the fixed version to the changelog.
-
-Unpublish only single versions, and only for a release that must not be available, such as one with a secret: `npm unpublish simwren@VERSION`. Keep at least one version. npm permits this within 72 hours of publication if no other public package depends on the version. After 72 hours, npm also requires fewer than 300 downloads in the last week and a single owner. npm never accepts that version number again. Rotate any exposed secret first. An unpublication does not remove copies in caches and mirrors.
-
-The first release has only one version. Its options are a fast 0.1.1 with a deprecation of 0.1.0, or an unpublication of the whole package within 72 hours: `npm unpublish simwren --force`. After a whole-package unpublication, nobody can publish `simwren` for 24 hours. After that, another account can take the name.
+If a release exposes a secret, rotate it immediately. Consult the [npm unpublish policy](https://docs.npmjs.com/policies/unpublish/) before removal. Limit removal to the affected version. Caches and mirrors can retain copies.
 
 ## Recover from a failed publication
 
-Run `npm view simwren@VERSION version` first. Wait a few minutes before you trust an E404.
+First check the Actions logs, GitHub release, tag, `npm view simwren@VERSION version gitHead dist.integrity` and `npm dist-tag ls simwren`. Wait for registry propagation after a timeout. Stop if the commit differs or another release has overtaken the intended version. Never move a release tag or reuse a version.
 
-| Symptom | Cause | Recovery |
-| --- | --- | --- |
-| `prepublishOnly` or `prepack` fails | The changelog date, the version heading or the build | Nothing was published. Fix the cause. If it needs a commit, merge it into `main` and start again at step 2. |
-| EOTP | The one-time code is missing or expired | Nothing was published. Run only the publish command again with a new code. Do not run the checks again. |
-| E401 | No login or an expired token | Nothing was published. Log in again, or create a new token, and run only the publish command again. |
-| E403 "You do not have permission" | The account cannot publish `simwren` | Nothing was published. Stop. Run `npm owner ls simwren` and check the account. |
-| E403 "Package name too similar to existing packages" | npm blocks the name | Nothing was published. Stop. The first release needs a different name or a scope, which changes every guide. |
-| E403 about two-factor authentication with a token | The token does not bypass two-factor authentication, or the package has `mfa=publish` | Nothing was published. Revoke the token. Use an interactive login, or create a token with **Bypass two-factor authentication** before step 6. |
-| E403 "cannot publish over" or E409 | The version exists | Do not retry. Use `npm view` to inspect the existing version. Choose the next version. |
-| Network error or a timeout during upload | The upload may be partial | Run `npm view`. npm publishes a version completely or not at all. If the version exists, go to step 5. If not, run only the publish command again. |
-| `npm view` shows the version, but step 5 fails | The package is defective | [Roll back](#roll-back-a-release) with a patch release. |
-| The tag or GitHub release is absent | A step after `npm publish` failed | Tag the commit in `gitHead` from `npm view simwren@VERSION gitHead`. Then create the GitHub release. |
+| Failure | Recovery |
+| --- | --- |
+| No release PR | Check the commit subjects, push CI and repository permission for Actions to open PRs. Retry the failed workflow once the cause is clear. |
+| Push CI failed | Fix the failure or rerun transient failures on the same commit. Manual CI does not replace successful push CI for publication. |
+| Missing GitHub release or tag | Inspect Release Please logs and permissions. Resolve any partial release before retry. Manual npm recovery needs both the tag and GitHub release. |
+| Publish guard or build failed | The newest changelog heading must match the package version and contain a real date on or before today in UTC. The guard also checks built files. A delayed merge needs no date edit. If the tagged source needs a correction, release a new version. |
+| npm rejected authentication | Check the owner, repository, workflow filename, environment, direct publish permission and OIDC access. Correct the configuration before retry. |
+| Upload timeout or version conflict | If the version exists, verify it before any further action. Never upload it again. If it remains absent, use manual recovery below. |
+| Registry tests failed | Repeat verification after propagation. If the package is defective, [roll back](#roll-back-a-release). |
+
+For the latest stable GitHub release created by this workflow with successful push CI on the tagged `main` commit, use **Actions → `release.yml` → Run workflow** on `main`. Enter the exact tag including `v`. The equivalent CLI command requires the real tag in place of `vVERSION`.
+
+<!-- guide: privileged -->
+```sh
+gh workflow run release.yml --ref main -f tag=vVERSION
+```
+
+This dispatch can publish to `latest`. If the same version, commit, integrity and latest tag already match, it skips the upload and repeats verification. Monitor it through [registry verification](#verify-the-published-version). Keep the normal workflow as the only publisher.
 
 ## SDK stability and the path to 1.0
 

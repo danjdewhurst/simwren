@@ -9,7 +9,7 @@ Closes #
 - [ ] I ran `npm run check` and reviewed the diff.
 - [ ] I covered affected boundaries and regressions.
 - [ ] I checked the documentation, examples and compatibility impact.
-- [ ] I added a CHANGELOG.md entry under **Unreleased** for each user-visible change, or this PR has none.
+- [ ] I used conventional commit messages for release notes and documented any breaking changes and upgrade steps.
 
 <!-- Include browser evidence when relevant. List any gaps or remaining risks. -->
 

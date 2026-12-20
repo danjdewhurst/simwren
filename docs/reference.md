@@ -6,12 +6,15 @@
 
 ## Use the SDK
 
+<!-- x-release-please-start-version -->
+
 Use an ESM project. Install [Simwren 0.2.0](https://www.npmjs.com/package/simwren) for Last Light, all 36 [SDK entry points](sdk-api.md) and the Studio MCP command.
 
 <!-- guide: install -->
 ```sh
 npm install --save-exact simwren@0.2.0
 ```
+<!-- x-release-please-end -->
 
 See the [release guide](release.md) for upgrades and trace compatibility. Use the [checkout](https://github.com/danjdewhurst/simwren) for examples, tests and artwork.
 

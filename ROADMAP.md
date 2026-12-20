@@ -10,7 +10,7 @@ Simwren helps an agent build a browser game from a brief, test it with bots, dia
 | **Simwren 0.2.0** | The release retains those paths and expands the [SDK inventory](docs/release.md#sdk-inventory) to 36 entry points. It adds solo templates, inventory, RPG rules and [public lobbies and matchmaking](docs/matchmaking.md) on a host you operate. The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
 | **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [platform builds](docs/platform.md), example games and benchmark drivers. |
 
-See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) separates unreleased changes from published versions.
+See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) lists changes by version. See the [release guide](docs/release.md#release-notes) for how commits become release notes.
 
 ## Current priorities
 

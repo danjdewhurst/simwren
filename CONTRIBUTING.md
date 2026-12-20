@@ -73,5 +73,5 @@ Use this checklist in the issue before you extract a shared operation. Link the 
 - [ ] Tests cover the changed behaviour, a relevant failure path and any regression. Follow the [test strategy](docs/testing.md).
 - [ ] `npm run check` passes. Review the diff for unrelated edits, generated files, secrets and private traces.
 - [ ] Update affected documentation, examples and contract tests. Explain any dependency or compatibility changes.
-- [ ] Add a line under **Unreleased** in [CHANGELOG.md](CHANGELOG.md) for each user-visible change. Link the issue. Mark a breaking change and give its upgrade step. The [release guide](docs/release.md#version-policy) defines a breaking change.
+- [ ] Use [Conventional Commits](docs/release.md#release-notes) for each commit. Rebase merges preserve individual subjects. Before 1.0, `fix:` and `feat:` trigger a patch. Mark each [breaking change](docs/release.md#version-policy) with `!` for a minor release and include upgrade steps in a `BREAKING CHANGE:` footer. Release Please maintains the changelog and version in a separate release PR.
 - [ ] Link the issue in the PR. List checks, results, untested cases and remaining risks. All CI jobs must pass before merge.
