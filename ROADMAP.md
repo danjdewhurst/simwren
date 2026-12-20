@@ -6,9 +6,9 @@ Simwren helps an agent build a browser game from a brief, test it with bots, dia
 
 | Source | Available capabilities |
 | --- | --- |
-| **npm 0.1.0** (`latest`) | Create Last Light, run bots, replay and inspect matches, and host private rooms with reconnects. This first public release has 13 package entry points. |
-| **npm 0.2.0-rc.1** (`next`) | The candidate retains those paths and expands the [SDK inventory](docs/release.md#sdk-inventory) to 36 entry points. It adds solo templates, inventory, RPG rules and [public lobbies and matchmaking](docs/matchmaking.md) on a host you operate. The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
-| **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [platform builds](docs/platform.md), example games and benchmark drivers. The checkout also contains changes since the candidate. |
+| **npm 0.1.0** | Create Last Light, run bots, replay and inspect matches, and host private rooms with reconnects. This first public release has 13 package entry points. |
+| **Simwren 0.2.0** | The release retains those paths and expands the [SDK inventory](docs/release.md#sdk-inventory) to 36 entry points. It adds solo templates, inventory, RPG rules and [public lobbies and matchmaking](docs/matchmaking.md) on a host you operate. The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
+| **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [platform builds](docs/platform.md), example games and benchmark drivers. |
 
 See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) separates unreleased changes from published versions.
 
@@ -16,7 +16,7 @@ See the [installation guide](docs/reference.md#use-the-sdk) for exact versions a
 
 The [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) covered the author guides, CI smoke test, save tests and module boundaries. Keep the [package inventory](test/package-inventory.ts) and [two-consumer rule](CONTRIBUTING.md#shared-sdk-proposals) in place as the SDK evolves.
 
-The [post-maintenance archive check](docs/trials/compatibility.md) passed both starter layouts and all three standalone games. The local archive has the same version as the npm candidate. The results below describe the original registry trials.
+The [local 0.2.0 archive check](docs/trials/compatibility.md#020-release-check) passed both starter layouts and all three standalone games. The results below describe the original registry trials.
 
 ## Standalone candidate trials
 

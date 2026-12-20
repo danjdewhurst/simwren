@@ -22,7 +22,7 @@ Use Node.js 24 or 26 and npm. Run these commands in the directory that will cont
 )
 ```
 
-`npx simwren` can reuse a local or global executable. Use `npx simwren@0.1.0 create last-light --json` for the exact stable CLI. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. To keep the exact registry candidate in the generated game, run the [exact candidate install command](reference.md#use-the-sdk) inside it instead of `npm install`. For local archives, preserve the generated file dependency. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
+`npx simwren` can reuse a local or global executable. Use `npx simwren@0.2.0 create last-light --json` for the 0.2.0 CLI. An SDK from the npm registry writes a `simwren` dependency of `^VERSION` in the new `package.json`. An SDK from git writes its git spec. To keep the exact registry version in the generated game, run the [exact install command](reference.md#use-the-sdk) inside it instead of `npm install`. For local archives, preserve the generated file dependency. npm also installs TypeScript 7 and Node types. With an SDK installed in a project, use `./node_modules/.bin/simwren create ../last-light --json`.
 
 A global npm install also writes `^VERSION`, because npm keeps no record of the source of a global package. A global install of a local archive thus needs that version in the registry. Any other SDK copy, such as a checkout, a local directory or a local archive installed in a project, gives an absolute `file:` dependency on the copy you ran. `npx` with a local archive or directory fails, because npm can remove its temporary copy. Install the archive in a project first. For source builds, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout), then run `npm run --silent simwren -- create ../last-light --json`. Keep that checkout or installation in place. If it moves, update the path in the new project's `package.json` and run `npm install` again.
 
@@ -38,7 +38,7 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 ## Solo game templates
 
-The npm 0.1.0 release lacks solo templates. With the [candidate SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+The npm 0.1.0 release lacks solo templates. With the [0.2.0 SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
 <!-- guide: checkout -->
 ```sh

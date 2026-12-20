@@ -20,9 +20,9 @@ Expect a win for player 0 after seven ticks. Open the root page on the reported 
 
 ### Play a solo template
 
-**One player, one tab.** Choose a complete game from the [solo templates](sdk-projects.md#solo-game-templates). Use the [candidate SDK](reference.md#use-the-sdk) or a [built checkout](#checkout-only-examples). Stable 0.1.0 lacks these templates.
+**One player, one tab.** Choose a complete game from the [solo templates](sdk-projects.md#solo-game-templates). Use the [0.2.0 SDK](reference.md#use-the-sdk) or a [built checkout](#checkout-only-examples). Simwren 0.1.0 lacks these templates.
 
-From a project with the candidate installed, run `./node_modules/.bin/simwren create ../my-game --template platformer`. Choose `platformer` to jump gaps, `rpg` to defeat guardians, `shooter` to clear lanes or `survival` to keep a fire lit. From a checkout, use `npm run simwren -- create ../my-game --template platformer` instead.
+From a project with Simwren 0.2.0 installed, run `./node_modules/.bin/simwren create ../my-game --template platformer`. Choose `platformer` to jump gaps, `rpg` to defeat guardians, `shooter` to clear lanes or `survival` to keep a fire lit. From a checkout, use `npm run simwren -- create ../my-game --template platformer` instead.
 
 Run `cd ../my-game`, `npm install` and `npm run dev`. Open the reported page once. A second live tab cannot claim the occupied seat. Stop with Ctrl+C. For offline play, run `npm run export` and open `dist/play.html` in a browser with import map support.
 
@@ -30,9 +30,9 @@ Run `cd ../my-game`, `npm install` and `npm run dev`. Open the reported page onc
 
 These tutorials need no live players unless you start Last Light. Use two tabs for its live match. For a private room, create a room in one tab and join by code in the other.
 
-**Package** means the [exact 0.2.0-rc.1 candidate or a matching checkout archive](reference.md#use-the-sdk). Stable 0.1.0 supports Last Light but lacks inventory, RPG and Studio MCP.
+**Package** means the [0.2.0 release or a matching checkout archive](reference.md#use-the-sdk). Simwren 0.1.0 supports Last Light but lacks inventory, RPG and Studio MCP.
 
-In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install command from that guide. For an archive, use the filename from `npm pack`. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For a new game, [pin the registry candidate inside the game or keep the local archive link](sdk-projects.md#create-a-standalone-game). For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
+In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install command from that guide. For an archive, use the filename from `npm pack`. For a TypeScript example, copy the linked block into `example.ts` and run `node example.ts`. Some blocks define functions or compute values without console output. For a new game, [pin the registry version inside the game or keep the local archive link](sdk-projects.md#create-a-standalone-game). For CLI tasks, use the local command `./node_modules/.bin/simwren` in place of `npx simwren`.
 
 | Task and source | Version | Launch or input |
 | --- | --- | --- |
