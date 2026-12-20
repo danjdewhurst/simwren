@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { once, EventEmitter } from "node:events";
 import { createCastleHost } from "../examples/castle-crash/serve.ts";
 import { launchChrome } from "./chrome.ts";
 
@@ -15,6 +15,22 @@ try {
   const errors: string[] = [];
   player.on("pageerror", e => {
     errors.push(e.message);
+  });
+  // Delay the bot packet to expose the gap before the next player snapshot.
+  await player.addInitScript(() => {
+    let count = 0;
+    window.WebSocket = class extends WebSocket {
+      readonly isBot = ++count === 2;
+      override send(data: Parameters<WebSocket["send"]>[0]) {
+        if (!this.isBot) return super.send(data);
+        setTimeout(() => {
+          document.body.dataset.replayBlocked = String(
+            document.querySelector<HTMLButtonElement>("#replay")?.disabled,
+          );
+          super.send(data);
+        }, 400);
+      }
+    };
   });
   await player.goto(url);
   await player.getByText("Your turn", { exact: false }).waitFor();
@@ -35,6 +51,7 @@ try {
   await player.waitForTimeout(2000);
   assert.equal(await player.locator("#replay").textContent(), "Back to live");
   await player.getByText("Defeat").waitFor();
+  assert.equal(await player.locator("body").getAttribute("data-replay-blocked"), "true");
   await player.getByText("Rematch").click();
   await player.getByText("Your turn", { exact: false }).waitFor();
   const [owner, bot] = [...sockets.clients];
@@ -65,6 +82,30 @@ try {
   await right.locator("#fire").click();
   await right.getByText("Victory!").waitFor();
   await left.getByText("Defeat").waitFor();
+  await right.close();
+  await left.close();
+  const delayed = await browser.newPage();
+  let connections = 0;
+  const events = new EventEmitter();
+  const requested = once(events, "requested", { signal: AbortSignal.timeout(30000) });
+  await delayed.routeWebSocket("**/play", async socket => {
+    if (++connections === 2) {
+      events.emit("requested");
+      await once(events, "release");
+    }
+    socket.connectToServer();
+  });
+  await delayed.goto(url);
+  await delayed.locator("#fire").click();
+  await requested;
+  const guest = await browser.newPage();
+  await guest.goto(url);
+  await delayed.getByText("Rival", { exact: true }).waitFor();
+  await guest.close();
+  await delayed.getByText("Open", { exact: true }).waitFor();
+  events.emit("release");
+  await delayed.locator("#fire:enabled").waitFor();
+  assert.equal(await delayed.locator("#blue").textContent(), "Open");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -86,6 +86,7 @@ let bot: ReturnType<typeof connect<View, Move>> | undefined;
 let botMatch: number | undefined;
 let pending: Move | undefined;
 let playerSlot = -1;
+let botShotPending = false;
 const room = connect<View, Move>(
   ({ state, slot, connected }) => {
     playerSlot = slot;
@@ -93,6 +94,7 @@ const room = connect<View, Move>(
     const reset = state.match !== view?.match || state.round !== view?.round;
     const previous = view?.bodies.at(-1);
     if (reset || state.turn !== view?.turn) {
+      botShotPending = false;
       record = [];
       blast = undefined;
       stopReplay();
@@ -128,7 +130,7 @@ const room = connect<View, Move>(
             : "Rival’s turn";
     fire.disabled = waiting || (!alone && !won && (!mine || !!state.elapsed));
     fire.textContent = won ? "Rematch" : alone && !mine ? "Add bot" : "Fire!";
-    replay.disabled = !!state.elapsed || !record.length;
+    replay.disabled = botShotPending || !!state.elapsed || !record.length;
   },
   reason => {
     bot?.close();
@@ -144,6 +146,7 @@ function joinBot() {
   bot = connect<View, Move>(
     ({ state, slot, connected }) => {
       if (
+        (pending && state.match !== pending.match + 1) ||
         slot === playerSlot ||
         !connected[playerSlot] ||
         (botMatch !== undefined && state.match !== botMatch)
@@ -169,7 +172,7 @@ function joinBot() {
       if (replayFrame || performance.now() < replyAt) return;
       last = state.turn;
       const shot = Math.floor(last / 2) + state.round;
-      bot?.send({
+      const sent = bot?.send({
         match: state.match,
         round: state.round,
         turn: last,
@@ -177,6 +180,10 @@ function joinBot() {
         aim: [18, -8, 0][shot % 3] ?? 0,
         power: 65,
       });
+      if (sent) {
+        botShotPending = true;
+        replay.disabled = true;
+      }
     },
     () => {
       botMatch = undefined;
