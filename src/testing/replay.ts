@@ -182,12 +182,14 @@ function advance<State, Input>(
 }
 
 /** @internal Evaluate assertions independently of recorded state equality. */
-export function retestFrames<State, Input>(
+export function retestFrames<State, Input, End>(
   game: Rules<State, Input>,
   trace: Trace,
-  check?: (state: State, tick: number) => string | undefined,
+  check: ((state: State, tick: number) => string | undefined) | undefined,
+  onEnd: (tick: number) => End,
+  done?: (state: State) => boolean,
 ) {
-  if (!check || trace.restored)
+  if ((!check && !done) || trace.restored)
     return {
       ok: false as const,
       code: "config" as const,
@@ -196,9 +198,10 @@ export function retestFrames<State, Input>(
   let state = game.initial();
   validateResult(state, 0);
   for (let tick = 0; ; tick++) {
-    const reason = check(state, tick);
+    const reason = check?.(state, tick);
     if (reason !== undefined) return { ok: false as const, code: "assertion" as const, tick, reason };
-    if (tick === trace.steps.length) return { ok: true as const, ticks: tick };
+    if (done?.(state)) return { ok: true as const, ticks: tick };
+    if (tick === trace.steps.length) return onEnd(tick);
     const step = trace.steps[tick];
     if (!step) throw new TraceValidationError(`$.steps[${tick}]`, "expected a step object");
     const result = advance(game, state, step.inputs, tick + 1);
