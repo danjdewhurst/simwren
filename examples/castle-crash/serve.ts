@@ -1,0 +1,26 @@
+import { fileURLToPath } from "node:url";
+import { requireLocalHost } from "../../src/server.ts";
+import { createHost } from "../../src/server/host.ts";
+import { runHost } from "../host.ts";
+import { game, type State, type Move, type View } from "./game.ts";
+
+const three = import.meta.resolve("three");
+export function createCastleHost(capture?: Parameters<typeof createHost<State, Move, View>>[2]) {
+  const host = createHost(
+    game,
+    {
+      "/": ["text/html", "examples/castle-crash/index.html"],
+      "/client.js": ["text/javascript", "dist/examples/castle-crash/client.js"],
+      "/shared.js": ["text/javascript", "dist/examples/castle-crash/shared.js"],
+      "/scene.js": ["text/javascript", "dist/examples/castle-crash/scene.js"],
+      "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
+      "/three.module.js": ["text/javascript", fileURLToPath(three)],
+      "/three.core.js": ["text/javascript", fileURLToPath(new URL("./three.core.js", three))],
+      "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
+    },
+    capture,
+  );
+  requireLocalHost(host.server);
+  return host;
+}
+runHost(import.meta, createCastleHost, "Castle Crash", 3830);

@@ -61,6 +61,7 @@
     "prepublishOnly": "node test/prepublish.ts",
     "start:burrowbound": "npm run build && node dist/examples/burrowbound/serve.js",
     "start:yard": "npm run build && node dist/examples/lantern-yard/serve.js",
+    "start:castle": "npm run build && node dist/examples/castle-crash/serve.js",
     "test:yard": "npm run build && node test/yard-browser.ts",
     "test:replay": "npm run build && node test/replay-browser.ts",
     "start:wildwood": "npm run build && node dist/examples/wildwood/serve.js",

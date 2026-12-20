@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Castle Crash · Simwren</title>
+<link rel="icon" href="data:,">
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<script type="module" src="/client.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#fff7da;font: bold 15px system-ui,sans-serif;background:#83d8fa;overflow:hidden}
+canvas{width:100%;height:100%;position:absolute;inset:0}
+header,footer{position:absolute;left:50%;transform:translateX(-50%);text-align:center;width:min(96%,950px)}
+header{top:3%}
+h1{font:900 clamp(30px,4vw,58px)/1 Georgia,serif;letter-spacing:-2px;color:#fff7cf;margin:0 0 12px;-webkit-text-stroke:5px #213555;paint-order:stroke fill;text-shadow:0 5px #213555}
+#status,nav,.tools button,dialog{background:#172e48;border:2px solid #304966;box-shadow:0 4px #0c2137,0 8px 16px #11364d36;color:#fff6db}
+#status{display:inline-block;border-radius:30px;padding:8px 22px;font-size:14px}
+.team{position:absolute;top:20px;display:flex;align-items:center;gap:10px;text-align:left;color:#173751;text-shadow:0 1px #ffffff66}
+.team:first-child{left:1%}.team:last-child{right:1%;flex-direction:row-reverse;text-align:right}
+.team b{font:900 22px Georgia;color:#173751}
+.team small{display:block;letter-spacing:2px;text-transform:uppercase}
+.shield{display:grid;place-items:center;width:52px;height:58px;background:#ffda77;clip-path:polygon(0 0,100% 0,95% 69%,50% 100%,5% 69%)}
+.shield span{clip-path:inherit;background:#cc3c37;width:88%;height:89%;font-size:30px;color:white;text-align:center}
+.team:last-child span{background:#2464bf}
+footer{bottom:4%}
+.tools{display:flex;justify-content:center;gap:8px;margin-bottom:16px}
+button{border:0;cursor:pointer;color:inherit;font:inherit;background:none;touch-action:manipulation}
+button:disabled{cursor:default;opacity:.65}
+.tools button,dialog button{padding:8px 16px;border-radius:20px;font-size:13px}
+nav,section,label{display:flex;align-items:center;gap:6px}
+nav{padding:14px;gap:22px;border-radius:22px;justify-content:space-between}
+section button{border:2px solid transparent;border-radius:12px;padding:6px 4px;font-size:12px;min-width:76px}
+button:hover:enabled{filter:brightness(1.16);background-color:#395276}
+section button[aria-pressed=true]{background:#38485a;border-color:#ffd161;color:#ffda76}
+svg{display:block;margin:auto;width:44px;height:42px;overflow:visible}
+fieldset{border:0;margin:0;padding:0;flex:1;display:grid;gap:10px}
+label{justify-content:space-between;font-size:13px}
+output{color:#ffd161;width:40px;text-align:right}
+input{width:0;flex:1;accent-color:#ffcb50;cursor:pointer}
+#fire,dialog button{background:linear-gradient(#ffdf67,#ffad28);color:#372718;box-shadow:inset 0 2px #fff3a1,0 4px #bb6216}
+#fire{font:900 24px Georgia;min-width:18%;border-radius:14px;height:62px;margin-bottom:4px}
+dialog{max-width:min(90vw,420px);padding:24px;border-radius:20px;line-height:1.5}
+dialog::backdrop{background:#14294480}h2{margin:0;font-family:Georgia}
+@media(max-width:800px){
+nav{flex-wrap:wrap;gap:8px;padding:8px}section{width:100%;justify-content:space-around}section button{min-width:20%;padding:2px}
+svg{height:30px}#fire{font-size:18px;min-width:25%;height:48px}
+.team{top:0;flex-direction:column!important;gap:2px;text-align:center!important}.team b{display:none}.team small{font-size:10px}.shield{width:34px;height:39px}.shield span{font-size:20px}
+#status{font-size:12px;padding:6px 10px}footer{bottom:2%}fieldset{gap:4px}
+}
+@media(max-height:540px){header{top:2%}h1{display:none}.team{top:0}.tools{position:absolute;bottom:105%;right:0;margin:0}nav{flex-wrap:nowrap}section{width:46%}section button{min-width:22%;font-size:10px}svg{height:24px}#fire{min-width:16%}footer{bottom:2%}}
+</style>
+</head>
+<body>
+<canvas aria-label="Two castles on islands with a dotted shot path"></canvas>
+<header>
+<div class="team"><div class="shield"><span>♛</span></div><div><b>Crimson</b><small id="red"></small></div></div>
+<h1>Castle Crash</h1>
+<div role="status" id="status">Join the battle…</div>
+<div class="team"><div class="shield"><span>♛</span></div><div><b>Azure</b><small id="blue"></small></div></div>
+</header>
+<footer>
+<div class="tools"><button id="camera">Top view</button><button id="replay" disabled>↻ Replay</button><button id="help">How to play</button></div>
+<nav aria-label="Catapult">
+<section aria-label="Projectile">
+<button aria-pressed="true"><svg viewBox="0 0 44 44"><path fill="#8995a0" d="M4 25 10 10 26 5 39 16 38 31 23 39 9 35Z"/><path fill="#4e6073" d="m4 25 14 3 13-10 8-2-1 15-15 8-14-4Z"/><path fill="#ccd4d7" d="m10 10 16-5-7 12-15 8Z"/></svg>Boulder</button>
+<button aria-pressed="false"><svg viewBox="0 0 44 44"><path stroke="#c59450" stroke-width="4" fill="none" d="M20 18Q23 2 34 7"/><path fill="#ffbe34" d="M35 0 37 5 44 4 39 9 42 14 35 11 30 16 31 9 25 6 32 5Z"/><circle cx="19" cy="25" r="15" fill="#0c1425"/><circle cx="16" cy="22" r="11" fill="#374257"/><circle cx="13" cy="19" r="4" fill="#8494aa"/></svg>Bomb</button>
+<button aria-pressed="false"><svg viewBox="0 0 44 44" fill="#8493a4" stroke="#34445c" stroke-width="3"><circle cx="22" cy="15" r="10"/><circle cx="12" cy="29" r="10"/><circle cx="32" cy="29" r="10"/></svg>Cluster</button>
+<button aria-pressed="false"><svg viewBox="0 0 44 44"><path stroke="#adbac4" stroke-width="4" stroke-dasharray="6 2" d="M40 1 19 24"/><circle cx="17" cy="26" r="15" fill="#47576e"/><path stroke="#aab7ca" stroke-width="5" d="m5 18 24 16"/><circle cx="17" cy="26" r="2.5" fill="#263146"/></svg>Wrecker</button>
+</section>
+<fieldset>
+<label>Aim<input id="aim" type="range" min="-40" max="40" value="0"><output id="direction">0</output></label>
+<label>Power<input id="power" type="range" min="0" max="100" value="65"><output id="strength">65%</output></label>
+</fieldset>
+<button id="fire" disabled>Fire!</button>
+</nav>
+</footer>
+<dialog><h2>Sink the rival crown</h2><p>Knock the gold crown into the sea. Aim across the island and adjust power for distance. Use Top view to line up a shot.</p><p>Try a heavy boulder, an explosive bomb, a cluster of stones or a pair of linked weights.</p><p>Open a second tab before the first shot for two players. Otherwise a bot joins. Use Space to fire.</p><form method="dialog"><button>Back to battle</button></form></dialog>
+</body></html>

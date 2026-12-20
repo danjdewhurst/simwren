@@ -17,11 +17,13 @@ Simwren is an open-source **TypeScript game engine** for solo and multiplayer ga
 </p>
 
 <p align="center">
-  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/burrowbound.png" width="32%" alt="Burrowbound, a co-op pixel art dungeon"></a>
-  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/wildwood"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/wildwood.png" width="32%" alt="Wildwood, a fox on a 3D forest trail"></a>
-  <a href="https://github.com/danjdewhurst/emberstead"><img src="https://raw.githubusercontent.com/danjdewhurst/emberstead/9ffbce1ae2c2465b3b012ef1296fe1095ca338fe/docs/night.png" width="32%" alt="Emberstead, a two-player survival game at night"></a><br>
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/burrowbound.png" width="24%" alt="Burrowbound, a co-op pixel art dungeon"></a>
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/wildwood"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/wildwood.png" width="24%" alt="Wildwood, a fox on a 3D forest trail"></a>
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/castle-crash"><img src="https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/castle-crash.png" width="24%" alt="Castle Crash, two catapults and destructible castles on islands"></a>
+  <a href="https://github.com/danjdewhurst/emberstead"><img src="https://raw.githubusercontent.com/danjdewhurst/emberstead/9ffbce1ae2c2465b3b012ef1296fe1095ca338fe/docs/night.png" width="24%" alt="Emberstead, a two-player survival game at night"></a><br>
   <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/burrowbound">Burrowbound</a> ·
   <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/wildwood">Wildwood</a> ·
+  <a href="https://github.com/danjdewhurst/simwren/tree/main/examples/castle-crash">Castle Crash</a> ·
   <a href="https://github.com/danjdewhurst/emberstead">Emberstead</a>
 </p>
 
