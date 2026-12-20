@@ -1,0 +1,20 @@
+# Castle Crash
+
+Run `npm run start:castle` from the repository root after `npm ci`. Open the root page on port 3830 in a WebGL 2 browser.
+
+Crimson fires first. Open a second tab before the first shot for a human opponent. Otherwise the first shot connects a bot to the second seat. A change of players resets the match.
+
+Knock the other crown into the sea. Select a projectile, adjust aim and power, then press Fire or Space. Top view shows the depth of the shot. Positive aim moves the shot toward the foreground in side view. The dots show the centre path before collision.
+
+- Boulder transfers momentum to individual stones.
+- Bomb pushes nearby bodies away at detonation.
+- Cluster launches three stones with different lateral speeds.
+- Wrecker links two weights with a rope joint.
+
+Replay shows the last shot at reduced speed until the next shot starts. Either player can request a rematch after a win or draw.
+
+The server runs deterministic Rapier physics in two 20 ms steps per tick. It stores a private world snapshot and sends poses to each browser. The roofs, banners, trees and catapults are decorative. The bot uses the same socket commands as a human and follows a fixed shot pattern.
+
+Run `node --test test/castle-crash.test.ts` for input, turn, collision, rematch and replay checks.
+
+After `npm run build`, run `node test/castle-browser.ts` with Playwright Chromium available to check solo play, replay, rematches and two tabs.

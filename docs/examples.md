@@ -73,6 +73,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | [Chat](chat.md) | Try text and optional microphone input | 2 | `npm run start:chat` |
 | [Beam Yard](sdk-demos.md#try-beam-yard) | Build a bridge and remove its supports | 1–2 | `npm run start:construction` |
 | [Lantern Yard](sdk-demos.md#try-lantern-yard) | Push crates and throw balls | 1–2, WebGL 2 | `npm run start:yard` |
+| [Castle Crash](https://github.com/danjdewhurst/simwren/blob/main/examples/castle-crash/README.md) | Launch projectiles and topple a rival castle | 1–2, WebGL 2 | `npm run start:castle` |
 | [Studio](sdk-demos.md#try-studio) | Edit and export a level | 1 editor tab or 2 players in the hosted sample, WebGL 2 | `npm run start:studio` |
 | [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) | Paint and test a landscape | 1 | `npm run start:terrain` |
 | [Trail](https://github.com/danjdewhurst/simwren/blob/main/examples/trail/README.md) | Stream terrain in a private room | 2, join by code | `npm run start:trail` |
