@@ -310,6 +310,7 @@ test("failed capture saves only completed steps and preserves the original failu
   const conflict = command(args, 1, stalled);
   assert.equal(conflict.code, "budget");
   assert.equal(conflict.tick, 500);
+  assert.equal(conflict.reason, failure.reason);
   assert.equal(conflict.traceRecorded, false);
   assert.equal(conflict.traceError.code, "write");
   assert.match(conflict.nextStep, /--record-failure/);
@@ -328,6 +329,7 @@ test("project assertion traces include tick zero or the last completed step", t 
     const { result } = run(["playtest", "--record-failure", path], 1);
     assert.equal(result.code, "assertion");
     assert.equal(result.tick, tick);
+    assert.equal(result.reason, `Tick ${tick}: stop.`);
     assert.equal(result.traceRecorded, true);
     assert.equal(run(["replay", path]).result.ticks, tick);
     assert(!readFileSync(path, "utf8").includes("stop"));
