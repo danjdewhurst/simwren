@@ -81,10 +81,10 @@ done
 
 ## 0.2.0 release check
 
-On 2026-12-20, the local 0.2.0 package based on `01174f7` passed the same five consumer checks on Linux with Node 26.15.1. To repeat them, use the 0.2.0 source in the procedure above and set the archive name to `simwren-0.2.0.tgz`. Each lockfile matched the trial archive and each installed SDK matched its extracted files.
+On 2026-12-20, the local 0.2.0 package at [96d5395](https://github.com/danjdewhurst/simwren/commit/96d53953e286c386937cbb38061c296fbec7fb0b) passed the same five consumer checks on Linux with Node 26.15.1. To repeat them, use `96d5395` instead of `9e4d58a` in the procedure above and set the archive name to `simwren-0.2.0.tgz`. Each lockfile matched the trial archive and each installed SDK matched its extracted files.
 
 - Both Last Light layouts repeated a slot 0 win and replayed seven ticks.
-- Emberstead passed seven tests and replayed 18 turns. Both browser runs restored the turn 7 camp, resumed both seats and preserved wins across restart.
+- Emberstead passed seven tests and replayed 18 turns. In both browser runs, Sage rejoined the live room while Rowan stayed online. Both clients matched the reopened turn 7 checkpoint. Only wins persisted across the host restart.
 - Switchback Race passed seven tests. Live replays verified 141 ticks at zero delay and 144 at 75 ms each way. Across 200 races, Steady won 114 and Boost won 86. Each seat won 100.
 - Rye & Hearth passed three tests and both browser workloads. After the tick 50 restore, both populations ended with 36 bread and the same queues as before. The 100 and 1,000 villager runs ended with 76 and 1,572 grain respectively.
 

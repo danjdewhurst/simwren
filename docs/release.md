@@ -126,13 +126,15 @@ Publish from an up-to-date `main` after all CI jobs pass. Use an npm account wit
 
 Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
 
+Allow only one publisher at a time, including automation. Hold exclusive access from the first tag check through final verification for both publication and rollback. Stop if you cannot guarantee exclusive access.
+
+Before you publish 0.2.0, run `npm dist-tag ls simwren` under exclusive access. Expect `latest` at `0.1.0` and `next` at `0.2.0-rc.1`. Stop and reassess if either differs. After publication, verify that only `latest` changed to `0.2.0`.
+
 ### Standalone trial candidate (historical)
 
 For 0.2.0, skip this historical procedure and continue with step 1.
 
 Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify all Node jobs and Last Light (Chrome) on that commit before publication.
-
-Allow only one publisher at a time, including automation. Hold exclusive access from the first tag check through final verification for both publication and rollback. Stop if you cannot guarantee exclusive access.
 
 Record the current tags with `npm dist-tag ls simwren`. Confirm that `latest` is `0.1.0` and that `next` is absent. Stop and reassess if either changed. For this candidate use **`npm publish --tag next`** instead of the generic publish commands below. After the tag push in step 4, replace its GitHub command with `gh release create v0.2.0-rc.1 --verify-tag --prerelease --latest=false --title "simwren 0.2.0-rc.1" --notes-file NOTES.md`. Check that only `next` changed and run step 5 with the exact version. Record the merged commit, registry `gitHead`, `dist.integrity` and test results in [#208](https://github.com/danjdewhurst/simwren/issues/208). The local pack hash alone cannot verify a registry release.
 
@@ -274,7 +276,7 @@ You cannot replace a published version. Prefer a fix and a deprecation.
    npm deprecate simwren@VERSION "Defect DESCRIPTION. Use FIXED_VERSION."
    ```
 
-3. If the bad version has the `latest` tag and no fix is ready, move the tag to the last good version: `npm dist-tag add simwren@GOOD_VERSION latest`.
+3. Under exclusive access, run `npm dist-tag ls simwren`. If the bad version still has the `latest` tag and no fix is ready, move the tag to the last good version: `npm dist-tag add simwren@GOOD_VERSION latest`.
 4. Add the defect and the fixed version to the changelog.
 
 Unpublish only single versions, and only for a release that must not be available, such as one with a secret: `npm unpublish simwren@VERSION`. Keep at least one version. npm permits this within 72 hours of publication if no other public package depends on the version. After 72 hours, npm also requires fewer than 300 downloads in the last week and a single owner. npm never accepts that version number again. Rotate any exposed secret first. An unpublication does not remove copies in caches and mirrors.
