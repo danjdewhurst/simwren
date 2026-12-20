@@ -7,8 +7,8 @@ Release Please prepares entries from commit messages. Dates refer to release pre
 
 ### Features
 
-* **examples:** play Castle Crash against a bot or a second player with four projectiles, destructible towers and slow-motion replay in the checkout ([#310](https://github.com/danjdewhurst/simwren/issues/310)) ([ff5019e](https://github.com/danjdewhurst/simwren/commit/ff5019e25306c0dd11737b99fd9cd7db726339d1))
-* **ui:** replay recent player views with createReplay and bindReplay in Seed Dash and Lantern Yard ([#306](https://github.com/danjdewhurst/simwren/issues/306)) ([ff5019e](https://github.com/danjdewhurst/simwren/commit/ff5019e25306c0dd11737b99fd9cd7db726339d1))
+* **examples:** play Castle Crash against a bot or a second player with four projectiles, destructible towers and slow-motion replay in the checkout ([#310](https://github.com/danjdewhurst/simwren/issues/310)) ([a11fbfc](https://github.com/danjdewhurst/simwren/commit/a11fbfc27f4c2f30a61bcb69cfd10e78193993b7))
+* **ui:** replay recent player views with createReplay and bindReplay in Seed Dash and Lantern Yard ([#306](https://github.com/danjdewhurst/simwren/issues/306)) ([087e53a](https://github.com/danjdewhurst/simwren/commit/087e53a8f8e30918b198255dd326fe5ff788766d))
 
 ## [0.2.0] - 2026-12-20
 
