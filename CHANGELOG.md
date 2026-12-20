@@ -50,13 +50,14 @@ This release expands the SDK from 13 to 36 entry points and retains all 0.1.0 im
 - A failed profile transfer now preserves the original seat if the destination fills, creation pauses or a write fails temporarily during the read. A replacement can reuse its old room’s capacity ([#267](https://github.com/danjdewhurst/simwren/issues/267)).
 - A room’s `closed` handler can call `rooms.stop()` without an early or duplicate save store close. The host waits for final writes or their deadline ([#266](https://github.com/danjdewhurst/simwren/issues/266)).
 - Seed Dash playtests now report the first replay mismatch even if the final scores agree ([#230](https://github.com/danjdewhurst/simwren/issues/230)).
-- The SDK and Studio MCP guides now distinguish the stable starter from the exact release candidate and local archive ([#229](https://github.com/danjdewhurst/simwren/issues/229)).
+- The SDK and Studio MCP guides now distinguish the 0.2.0 npm package from a local archive ([#229](https://github.com/danjdewhurst/simwren/issues/229)).
 - Single-room hosts now contain game callback failures and close the affected room with code 1011 ([#228](https://github.com/danjdewhurst/simwren/issues/228)).
 - Replay now checks an explicit `null` initial state at tick 0 for ordinary and restored traces ([#227](https://github.com/danjdewhurst/simwren/issues/227)).
 
 ### Upgrade
 
 - From 0.1.0 or the candidate, run `npm install --save-exact simwren@0.2.0`. Rebuild the host and client, restart the host and reload clients. Replay a known trace before you change rules. Trace format 1 remains supported.
+- For the default initial state, omit the fourth argument to `replayTrace` or pass `undefined`. An explicit `null` now requires a null state at tick 0 ([#227](https://github.com/danjdewhurst/simwren/issues/227)).
 - Upgrade both peers before you enable single-room chat, `rosterV1` or partial entity snapshots. These optional protocols require support at both ends. Keep them off for older peers.
 - From 0.1.0, stop old writers before the local save lock transition. Back up saves before you [upgrade a player save](docs/release.md#upgrade-a-player-save). Older hosts reject v2 saves. Keep the originals for rollback.
 
