@@ -129,3 +129,24 @@ test("retest stops at the first failed check even if later states recover", () =
   });
   assert.deepEqual(seen, [0, 1]);
 });
+
+test("retest checks command legality against the new state before each step", () => {
+  const { trace } = defineProject(game, settings).playtest();
+  let steps = 0;
+  const project = defineProject(
+    {
+      ...game,
+      legal: state => state < 2,
+      step(state, inputs) {
+        steps++;
+        return game.step(state, inputs) + 1;
+      },
+    },
+    { ...settings, check: () => undefined },
+  );
+  const result = project.retest(trace);
+  assert(!result.ok && result.code === "input");
+  assert.equal(result.tick, 2);
+  assert.equal(result.slot, 0);
+  assert.equal(steps, 1);
+});
