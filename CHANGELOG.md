@@ -4,6 +4,10 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
+### Added
+
+- Replay recent player views with `createReplay` and `bindReplay` from `simwren/ui`. Seed Dash and Lantern Yard include replay controls ([#306](https://github.com/danjdewhurst/simwren/issues/306)).
+
 ## [0.2.0] - 2026-12-20
 
 This release expands the SDK from 13 to 36 entry points and retains all 0.1.0 import paths. It includes the [candidate features](#020-rc1---2026-12-18), including four solo templates, inventory, RPG rules, public lobbies and the Studio MCP command. The changes below followed the candidate.

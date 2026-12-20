@@ -1,5 +1,7 @@
+import { tickMs } from "./timing.ts";
+import type { Snapshot } from "../../src/game.ts";
 import { connect } from "../../src/client/connection.ts";
-import { bindControls } from "../../src/client/ui.ts";
+import { bindControls, bindReplay } from "../../src/client/ui.ts";
 import type { Move, View } from "./game.ts";
 import { createScene } from "./scene.ts";
 
@@ -70,12 +72,30 @@ function start() {
     });
     if (sent) for (const key of ["jump", "throw"]) if (active.has(key)) pending.set(key, { id, seq: sent });
   }
+  const panel = required(document.getElementById("replay"));
+  let latest: Snapshot<View> | undefined;
+  let reviewing = false;
+  const replay = bindReplay<View>(panel, tickMs, frame => {
+    const changed = reviewing !== !!frame;
+    reviewing = !!frame;
+    if (changed) {
+      clearKeys();
+      buttons.clear();
+      pending.clear();
+      for (const button of document.querySelectorAll<HTMLButtonElement>("[data-key]"))
+        button.disabled = reviewing;
+    }
+    const shown = frame ?? latest;
+    if (shown) yard.update(shown.state, shown.slot, changed || reviewing);
+  });
   let previousRoster = "";
   const room = connect<View, Move>(
-    ({ state, slot, connected, ack }) => {
+    snapshot => {
+      const { state, slot, connected, ack } = snapshot;
+      latest = snapshot;
+      replay.receive(snapshot);
       if (!state.tick) pending.clear();
-      send(ack ?? 0);
-      yard.update(state, slot);
+      if (!replay.active) send(ack ?? 0);
       const roster = slot + ":" + connected.join();
       if (previousRoster === roster) return;
       previousRoster = roster;
@@ -89,6 +109,8 @@ function start() {
         : "Play solo or open another tab for a partner.";
     },
     reason => {
+      latest = undefined;
+      replay.reset();
       clearKeys();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
@@ -98,6 +120,9 @@ function start() {
     if (e.key === "Meta") clearKeys();
     const action = controls.get(e.code);
     if (
+      replay.active ||
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLSelectElement ||
       !action ||
       e.defaultPrevented ||
       e.metaKey ||
@@ -124,7 +149,7 @@ function start() {
       return {
         button,
         hold(down: boolean) {
-          if (down) {
+          if (down && !replay.active) {
             buttons.add(action);
             press(action);
           } else buttons.delete(action);

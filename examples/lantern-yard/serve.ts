@@ -12,6 +12,7 @@ export function createYardHost(capture?: Parameters<typeof createHost<State, Mov
       "/": ["text/html", "examples/lantern-yard/index.html"],
       "/client.js": ["text/javascript", "dist/examples/lantern-yard/client.js"],
       "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
+      "/timing.js": ["text/javascript", "dist/examples/lantern-yard/timing.js"],
       "/scene.js": ["text/javascript", "dist/examples/lantern-yard/scene.js"],
       "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
       "/three.module.js": ["text/javascript", fileURLToPath(three)],

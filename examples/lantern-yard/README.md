@@ -36,3 +36,5 @@ The bots run for 60 ticks. The CLI checks each state, including contacts, veloci
 - [Three.js](scene.ts) draws the couriers, crates, lanterns and water. A player view contains transforms, facing directions and a tick number. The browser smooths motion between authoritative updates. It never sends positions or runs a second physics simulation.
 - [The host](serve.ts) serves an explicit file list and the Three.js MIT notice. The checkout pins Three.js and deterministic Rapier (Apache-2.0) as development dependencies. They add no runtime dependencies to the npm SDK. The example needs the checkout, not just the published package.
 - Replay uses the pinned solver and a fresh initial world. Treat solver upgrades as replay compatibility changes. The sandbox has one room, no saves, no prediction and no invite or deployment integration.
+
+Select **Replay** to watch up to 30 seconds of your view. Drag the timeline to pause or choose **½×** for slow motion. **Live** returns to the current yard. Your partner can still move while you watch. See [instant replay](../../docs/sdk-ui.md#instant-replay).
