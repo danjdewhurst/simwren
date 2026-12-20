@@ -95,7 +95,9 @@ const retest: Command = {
         return {
           ok: false,
           code: "config",
-          reason: "This project does not support retest.",
+          reason: requireDone
+            ? "This project does not support retest --require-done."
+            : "This project does not support retest.",
           nextStep: "Update the project SDK.",
         };
       if (result.ok) return result;

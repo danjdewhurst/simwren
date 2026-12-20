@@ -355,6 +355,11 @@ test("retest --require-done checks for completion within a stalled trace", t => 
   assert.equal(failure.code, "incomplete");
   assert.equal(failure.tick, 2);
 
+  // Only the new rules can reach 3. The recorded states stop at 2.
+  write("game.ts", projectGame.replace("s.hidden +", "s.hidden + 2 +"));
+  assert.deepEqual(run(args).result, { ok: true, ticks: 1 });
+  write("game.ts", projectGame);
+
   const fixed = entry.replace("maxTicks: 2", "maxTicks: 0").replace("Number(view) + 1", "99");
   for (const tick of [0, 1, 2]) {
     write("simwren.ts", fixed.replace("state.hidden === 1", `state.hidden === ${tick}`));
@@ -367,6 +372,20 @@ test("retest --require-done checks for completion within a stalled trace", t => 
   assert.equal(run(args, 1).result.code, "assertion");
   write("game.ts", projectGame.replace("v === 1", "v === 2"));
   assert.equal(run(args, 1).result.code, "input");
+});
+
+test("older project adapters can still retest assertions without completion support", t => {
+  const { run, write, file } = projectFixture(t);
+  const path = file("match.json");
+  run(["playtest", "--record", path]);
+  const legacy = entry
+    .replace("export default", "const project =")
+    .replace("maxTicks:", "check: () => undefined, maxTicks:");
+  write("simwren.ts", `${legacy}\nexport default { ...project, retestCompletion: undefined };`);
+  assert.deepEqual(run(["retest", path]).result, { ok: true, ticks: 1 });
+  const failure = run(["retest", path, "--require-done"], 1).result;
+  assert.equal(failure.code, "config");
+  assert.match(failure.reason, /--require-done/);
 });
 
 test("retest checks recorded inputs through the failure tick after the rules change", t => {
