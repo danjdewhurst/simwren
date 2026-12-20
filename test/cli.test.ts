@@ -344,6 +344,31 @@ test("project assertion traces include tick zero or the last completed step", t 
   assert(!existsSync(file("invalid.json")));
 });
 
+test("retest --require-done checks for completion within a stalled trace", t => {
+  const { run, write, file } = projectFixture(t);
+  const path = file("stall.json");
+  const stalled = entry.replace("state.hidden === 1", "state.hidden === 3");
+  write("simwren.ts", stalled);
+  assert.equal(run(["playtest", "--record-failure", path], 1).result.code, "budget");
+  const args = ["retest", path, "--require-done"];
+  const failure = run(args, 1).result;
+  assert.equal(failure.code, "incomplete");
+  assert.equal(failure.tick, 2);
+
+  const fixed = entry.replace("maxTicks: 2", "maxTicks: 0").replace("Number(view) + 1", "99");
+  for (const tick of [0, 1, 2]) {
+    write("simwren.ts", fixed.replace("state.hidden === 1", `state.hidden === ${tick}`));
+    assert.deepEqual(run(args).result, { ok: true, ticks: tick });
+  }
+  write(
+    "simwren.ts",
+    entry.replace("done:", 'check: state => state.hidden === 1 ? "failed" : undefined, done:'),
+  );
+  assert.equal(run(args, 1).result.code, "assertion");
+  write("game.ts", projectGame.replace("v === 1", "v === 2"));
+  assert.equal(run(args, 1).result.code, "input");
+});
+
 test("retest checks recorded inputs through the failure tick after the rules change", t => {
   const { run, write, file } = projectFixture(t);
   const project = entry.replace(

@@ -74,9 +74,10 @@ export function projectCommands() {
 
 const retest: Command = {
   name: "retest",
-  help: "retest FILE [--json]\n    Check current project assertions on recorded inputs from tick zero.",
+  help: "retest FILE [--require-done] [--json]\n    Check assertions from tick zero. --require-done also requires completion within the recorded inputs.",
   argument: "a trace file",
-  async run({ argument }) {
+  flags: ["require-done"],
+  async run({ argument, options }) {
     const data = readTrace(argument);
     if (!data.ok) return data;
     try {
@@ -88,20 +89,23 @@ const retest: Command = {
           reason: "The trace belongs to another game.",
           nextStep: "Run retest in the original game directory.",
         };
-      if (!project.retest)
+      const requireDone = options.has("require-done");
+      const result = project[requireDone ? "retestCompletion" : "retest"]?.(data.trace);
+      if (!result)
         return {
           ok: false,
           code: "config",
           reason: "This project does not support retest.",
           nextStep: "Update the project SDK.",
         };
-      const result = project.retest(data.trace);
       if (result.ok) return result;
       return {
         ...result,
         nextStep:
           result.code === "config"
-            ? "Use a fresh playtest trace and define a project check callback."
+            ? requireDone
+              ? "Use a fresh playtest trace."
+              : "Use a fresh playtest trace and define a project check callback."
             : `Inspect the original trace with inspect FILE --tick ${result.tick}.`,
       };
     } catch (error) {

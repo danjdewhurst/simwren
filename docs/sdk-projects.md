@@ -100,6 +100,10 @@ To verify an assertion fix, run `./node_modules/.bin/simwren retest "$trace_dir/
 
 `project.retest(trace)` starts from the current initial state and runs the current `check` at tick zero and after each recorded frame. It validates commands against the current state and ignores recorded state differences, bots, `done` and the tick budget. A pass (`ok: true` and `ticks`) covers only this input sequence. Run a fresh playtest to check for stalls.
 
-The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game and a project with a `check` callback. Retest rejects restored saves because their initial state comes from the trace.
+For a stalled playtest, run `./node_modules/.bin/simwren retest "$trace_dir/failure.json" --require-done --json` before and after the fix. This mode calls `project.retestCompletion(trace)`. At tick zero and after each legal frame, it runs any project assertion before `done`. It stops at the first completion and returns `ok: true` with that tick in `ticks`. If the match still has no result after the last frame, the CLI exits 1 with `code: "incomplete"` and the last `tick`.
+
+The recorded inputs set the limit. The current bots and tick budget have no effect. This mode needs no `check` callback. Run a fresh playtest as well to verify the current bots and budget.
+
+The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game. Default retest requires a project `check` callback. Retest rejects restored saves because their initial state comes from the trace.
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.

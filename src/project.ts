@@ -12,6 +12,21 @@ type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep">
   report?: (state: State) => Record<string, unknown>;
 };
 
+function assertionsPassed(ticks: number) {
+  return { ok: true as const, ticks };
+}
+
+function incomplete(tick: number) {
+  return {
+    ok: false as const,
+    code: "incomplete" as const,
+    tick,
+    reason: "Match did not finish within the recorded inputs.",
+  };
+}
+
+type RetestResult<End> = ReturnType<typeof retestFrames<unknown, unknown, End>>;
+
 export interface Project<State = unknown, Input = unknown> {
   readonly gameId: string;
   readonly rulesRevision: string;
@@ -28,7 +43,9 @@ export interface Project<State = unknown, Input = unknown> {
   };
   replay(trace: unknown): ReturnType<typeof replayTrace>;
   /** Check recorded inputs with current assertions, independent of replay equality. */
-  retest?(trace: unknown): ReturnType<typeof retestFrames>;
+  retest?(trace: unknown): RetestResult<ReturnType<typeof assertionsPassed>>;
+  /** Require the match to finish within the recorded inputs. */
+  retestCompletion?(trace: unknown): RetestResult<ReturnType<typeof incomplete>>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
   /** Older projects can continue to use dev without supporting private rooms. */
   createRoomHost?(
@@ -38,9 +55,8 @@ export interface Project<State = unknown, Input = unknown> {
 }
 
 // Older project adapters can still serve existing commands without retest.
-type DefinedProject<State, Input> = Project<State, Input> & {
-  retest(trace: unknown): ReturnType<typeof retestFrames>;
-};
+type DefinedProject<State, Input> = Project<State, Input> &
+  Required<Pick<Project<State, Input>, "retest" | "retestCompletion">>;
 
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
 export function defineProject<State, Input>(
@@ -93,7 +109,18 @@ export function defineProject<State, Input, View>(
     retest(trace) {
       validateTrace(trace);
       if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
-      return retestFrames(game, trace, settings.check?.bind(settings));
+      return retestFrames(game, trace, settings.check?.bind(settings), assertionsPassed);
+    },
+    retestCompletion(trace) {
+      validateTrace(trace);
+      if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
+      return retestFrames(
+        game,
+        trace,
+        settings.check?.bind(settings),
+        incomplete,
+        settings.done.bind(settings),
+      );
     },
     replay(trace) {
       validateTrace(trace);
