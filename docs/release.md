@@ -38,7 +38,7 @@ Simwren supports Node.js 24 and 26 with npm. CI runs `npm run check` on both ver
 
 1. Read the changelog entries between your version and the new version. Follow each **Upgrade** and **Breaking Changes** section.
 2. Record a reference trace with the current version: `npm run --silent playtest -- --record before.json`.
-3. Install the new version: `npm install simwren@^0.2.0` for a minor release or `npm update simwren` for a patch.
+3. Install the new version: `npm install simwren@^VERSION` with the new version for a minor release or `npm update simwren` for a patch.
 4. Run `npm run --silent check`. Then run `./node_modules/.bin/simwren replay before.json --json`.
 5. If you also changed the rules, change `rulesRevision` in `simwren.ts` and record a new trace.
 
@@ -146,7 +146,7 @@ Leave the package version, lockfile version and [changelog](../CHANGELOG.md) to 
 ### One-time setup
 
 1. Under GitHub **Settings → Actions → General → Workflow permissions**, enable **Allow GitHub Actions to create and approve pull requests**. Keep the default token read-only. The release workflow requests its own write permissions. Require human review of release PRs and changes to the workflow or publish scripts.
-2. Once `.github/workflows/release.yml` exists on `main`, add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the npm settings for `simwren`. Select GitHub Actions, owner `danjdewhurst`, repository `simwren` and workflow filename `release.yml`. Leave the environment blank. Allow direct `npm publish`. Separate permission to manage dist-tags is unnecessary.
+2. Once `.github/workflows/release.yml` exists on `main`, add a [trusted publisher](https://docs.npmjs.com/trusted-publishers/) in the npm settings for `simwren`. Select GitHub Actions, owner `danjdewhurst`, repository `simwren` and workflow filename `release.yml`. Set **Environment name** to `npm`. In GitHub, restrict the `npm` environment to the selected branch `main` with no tag rules. Allow direct `npm publish`. Separate permission to manage dist-tags is unnecessary.
 3. Require two-factor authentication and disallow traditional tokens in [npm publishing access](https://www.npmjs.com/package/simwren/access). The GitHub-hosted publish job uses `id-token: write` for a short-lived OIDC identity. Do not add an npm token to Actions.
 
 ### Approve a release
@@ -157,12 +157,12 @@ After successful push CI on `main`, Release Please opens or updates a release PR
 
 1. After push CI passes, Release Please creates the tag and GitHub release. The workflow checks the tagged commit against successful push CI on `main`.
 2. The workflow tests the [package](#check-the-package) on Node.js 24 and 26. It checks the tag, manifest and registry before publication.
-3. The publish job updates `latest`, checks the registry commit and archive integrity and confirms that other tags such as `next` did not change.
+3. Only the publish job can request an npm identity. It uses the tested Node 26 archive with lifecycle scripts disabled. It checks the merged release PR, tag, current main commit and latest GitHub release again before upload. The publish job updates `latest`, checks the registry commit and archive integrity and confirms that other tags such as `next` did not change.
 4. Both Node versions install the exact registry release and test a new game. Check the Actions run for the result. A GitHub release alone does not prove npm publication.
 
 The commands below reproduce checks locally for diagnosis. See [recovery](#recover-from-a-failed-publication) if a job fails.
 
-Allow only one publisher at a time. Avoid further merges until verification finishes. Reserve prereleases for a separate review and use `next` for them. Never dispatch the stable workflow for a candidate.
+Allow only one publisher at a time. Avoid further merges until verification finishes. The expected non-stable tags in `test/publish.ts` apply to both initial uploads and retries. Update that baseline in a reviewed commit for any intentional tag change. Reserve prereleases for a separate review and use `next` for them. Never dispatch the stable workflow for a candidate.
 
 ### Check the package
 
@@ -233,7 +233,7 @@ First check the Actions logs, GitHub release, tag, `npm view simwren@VERSION ver
 | Upload timeout or version conflict | If the version exists, verify it before any further action. Never upload it again. If it remains absent, use manual recovery below. |
 | Registry tests failed | Repeat verification after propagation. If the package is defective, [roll back](#roll-back-a-release). |
 
-For the latest stable GitHub release created by this workflow with successful push CI on the tagged `main` commit, use **Actions → `release.yml` → Run workflow** on `main`. Enter the exact tag including `v`. The equivalent CLI command requires the real tag in place of `vVERSION`.
+Only retry while the release PR merge commit is still the tip of `main`. The workflow identity and npm provenance must refer to that commit. If main has advanced, prepare a new release. For the latest stable GitHub release created by this workflow with successful push CI on the tagged `main` commit, use **Actions → `release.yml` → Run workflow** on `main`. Enter the exact tag including `v`. The equivalent CLI command requires the real tag in place of `vVERSION`.
 
 <!-- guide: privileged -->
 ```sh
