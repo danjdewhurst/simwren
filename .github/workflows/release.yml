@@ -43,21 +43,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash test/release-target.sh prepare
-      - if: github.event_name == 'workflow_run'
-        id: please
+      - if: github.event_name == 'workflow_run' && steps.approved.outputs.release == 'false'
         uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         with:
-          skip-github-release: ${{ steps.approved.outputs.release != 'true' }}
+          skip-github-release: true
           target-branch: main
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-      - name: Resolve the latest stable release and require successful main CI on its commit
-        if: github.event_name == 'workflow_dispatch' || steps.please.outputs.release_created == 'true'
+      - name: Tag only the approved merge and verify the release
+        if: steps.approved.outputs.release == 'true'
         id: target
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ inputs.tag || steps.please.outputs.tag_name }}
+          TAG: ${{ inputs.tag }}
+          PR: ${{ steps.approved.outputs.pr }}
         run: |
+          version=$(jq -er '.version' package.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+            TAG="v$version"
+            repo="repos/$GITHUB_REPOSITORY"
+            # Create the ref atomically. Never move a tag on retry.
+            if ! gh api "$repo/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" --silent; then
+              test "$(gh api "$repo/commits/refs/tags/$TAG" --jq .sha)" = "$GITHUB_SHA"
+            fi
+            if ! gh release view "$TAG" >/dev/null 2>&1; then
+              awk '/^## / { if (found) exit; found=1 } found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+              grep -Fq "## [$version]" "$RUNNER_TEMP/notes.md"
+              gh release create "$TAG" --verify-tag --title "simwren $version" --notes-file "$RUNNER_TEMP/notes.md"
+            fi
+            gh api "$repo/issues/$PR/labels" -f 'labels[]=autorelease: tagged' --silent
+            if gh api "$repo/issues/$PR/labels" --jq '.[].name' | grep -Fx 'autorelease: pending'; then
+              gh api -X DELETE "$repo/issues/$PR/labels/autorelease%3A%20pending" --silent
+            fi
+          fi
+          test "$TAG" = "v$version"
+          export TAG
           bash test/release-target.sh verify
           echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
@@ -86,12 +107,14 @@ jobs:
           npm run --silent test:release -- --keep | tee "$RUNNER_TEMP/test.json"
           node test/prepublish.ts
           archive=$(jq -er '.directory + "/" + .archive.filename' "$RUNNER_TEMP/test.json")
-          cp "$archive" "$RUNNER_TEMP/simwren.tgz"
+          mkdir "$RUNNER_TEMP/tested"
+          cp "$archive" "$RUNNER_TEMP/tested/simwren.tgz"
+          jq -er '.archive.integrity' "$RUNNER_TEMP/test.json" > "$RUNNER_TEMP/tested/integrity"
       - if: matrix.node == 26
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: tested-package
-          path: ${{ runner.temp }}/simwren.tgz
+          path: ${{ runner.temp }}/tested/
           if-no-files-found: error
           overwrite: true
           retention-days: 1
