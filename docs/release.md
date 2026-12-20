@@ -126,7 +126,9 @@ Publish from an up-to-date `main` after all CI jobs pass. Use an npm account wit
 
 Run third-party code only from the lockfile on the machine that holds the publish credentials. Do not run `npx node@VERSION` or other packages that npx downloads there.
 
-### Standalone trial candidate
+### Standalone trial candidate (historical)
+
+For 0.2.0, skip this historical procedure and continue with step 1.
 
 Use `0.2.0-rc.1` for Emberstead, the race and the management game. A `Pending` heading reserves a section in the changelog only. The publish guard rejects it. Replace it with the UTC date in the final release commit. Verify all Node jobs and Last Light (Chrome) on that commit before publication.
 

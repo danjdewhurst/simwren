@@ -78,3 +78,16 @@ done
 (cd race && npm run check)
 (cd bakery && AFTER=211-after.png npm test && npm run --silent playtest && npm run check)
 ```
+
+## 0.2.0 release check
+
+On 2026-12-20, the local 0.2.0 package based on `01174f7` passed the same five consumer checks on Linux with Node 26.15.1. To repeat them, use the 0.2.0 source in the procedure above and set the archive name to `simwren-0.2.0.tgz`. Each lockfile matched the trial archive and each installed SDK matched its extracted files.
+
+- Both Last Light layouts repeated a slot 0 win and replayed seven ticks.
+- Emberstead passed seven tests and replayed 18 turns. Both browser runs restored the turn 7 camp, resumed both seats and preserved wins across restart.
+- Switchback Race passed seven tests. Live replays verified 141 ticks at zero delay and 144 at 75 ms each way. Across 200 races, Steady won 114 and Boost won 86. Each seat won 100.
+- Rye & Hearth passed three tests and both browser workloads. After the tick 50 restore, both populations ended with 36 bread and the same queues as before. The 100 and 1,000 villager runs ended with 76 and 1,572 grain respectively.
+
+The trial archive had SHA-256 `afe41547ce08118756c0f00ac0b95b05b591f6f8b864d48378ef4283aa2a78ac`. Clean release tests on Node 24.24.0 and 26.15.1 produced the same 253-file package with SHA-256 `73d68a5c4c74c6782e86223e91ff95c2e3ce3a09aa439ecd44100103dc810f47`. File contents matched. Only the trial archive had executable bits on both CLI scripts. The tests installed local archives, so registry verification remains separate.
+
+All three PostgreSQL integration tests passed with PostgreSQL 17.12 and `pg@8.23.1` on Node 26.15.1 in a disposable database.

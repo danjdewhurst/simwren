@@ -4,7 +4,9 @@ This file records each npm release of `simwren`. The [release guide](docs/releas
 
 ## [Unreleased]
 
-The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/compatibility.md) at `9e4d58a` passed both Last Light layouts, Emberstead seat recovery and replay, Switchback Race balance and Rye & Hearth save restoration. The registry candidate remains unchanged.
+## [0.2.0] - 2026-12-20
+
+This release expands the SDK from 13 to 36 entry points and retains all 0.1.0 import paths. It includes the [candidate features](#020-rc1---2026-12-18), including four solo templates, inventory, RPG rules, public lobbies and the Studio MCP command. The changes below followed the candidate.
 
 ### Added
 
@@ -51,6 +53,12 @@ The [local archive check](https://github.com/danjdewhurst/simwren/blob/main/docs
 - The SDK and Studio MCP guides now distinguish the stable starter from the exact release candidate and local archive ([#229](https://github.com/danjdewhurst/simwren/issues/229)).
 - Single-room hosts now contain game callback failures and close the affected room with code 1011 ([#228](https://github.com/danjdewhurst/simwren/issues/228)).
 - Replay now checks an explicit `null` initial state at tick 0 for ordinary and restored traces ([#227](https://github.com/danjdewhurst/simwren/issues/227)).
+
+### Upgrade
+
+- From 0.1.0 or the candidate, run `npm install --save-exact simwren@0.2.0`. Rebuild the host and client, restart the host and reload clients. Replay a known trace before you change rules. Trace format 1 remains supported.
+- Upgrade both peers before you enable single-room chat, `rosterV1` or partial entity snapshots. These optional protocols require support at both ends. Keep them off for older peers.
+- From 0.1.0, stop old writers before the local save lock transition. Back up saves before you [upgrade a player save](docs/release.md#upgrade-a-player-save). Older hosts reject v2 saves. Keep the originals for rollback.
 
 ## [0.2.0-rc.1] - 2026-12-18
 
