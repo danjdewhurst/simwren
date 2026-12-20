@@ -1,3 +1,7 @@
+import { once } from "node:events";
+import { WebSocket } from "ws";
+import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
+import { createYardHost } from "../examples/lantern-yard/serve.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createTideCall, defaultSeed, type View } from "../examples/tide-call/game.ts";
@@ -91,6 +95,7 @@ test("match and roster changes discard both windows, even during playback", () =
     { ...frame(6), connected: [true, false] },
     { ...frame(6), connected: [true] },
     { ...frame(6), chatRevision: 4 },
+    { ...frame(5), epoch: 2 },
     { ...frame(6), tick: undefined },
   ]) {
     const replay = createReplay<number>(50);
@@ -121,5 +126,28 @@ test("changing seats cannot reveal a prior player's private hand", () => {
     assert(state);
     assert.deepEqual(state.hand, deal.hands[slot]);
     assert(!("hands" in state || "seed" in state));
+  }
+});
+
+test("replay hosts disconnect a slow viewer before it can miss a roster reset", {
+  timeout: 10000,
+}, async t => {
+  for (const host of [createSeedDashHost, createYardHost]) {
+    const { server, sockets } = host();
+    t.after(() => {
+      for (const peer of sockets.clients) peer.terminate();
+      sockets.close();
+      server.close();
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const client = new WebSocket("ws://127.0.0.1:" + address.port + "/play");
+    await once(client, "message");
+    const peer = [...sockets.clients][0];
+    assert(peer);
+    Object.defineProperty(peer, "bufferedAmount", { value: 65537 });
+    await once(client, "close");
   }
 });

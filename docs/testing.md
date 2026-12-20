@@ -282,4 +282,4 @@ Run `node test/guides.ts` for the inventory by file, block number, language and 
 
 ## Instant replay
 
-Run `npm run test:replay` with Chromium. Two clients join each of Seed Dash and Lantern Yard. One pauses, seeks and plays at half speed while the other moves. The test checks live updates, input isolation, return to live play and reset after a departure. Run `node --test test/instant-replay.test.ts` for playback timing, eviction and private views without a browser.
+Run `npm run test:replay` with Chromium. Two clients join each of Seed Dash and Lantern Yard. One pauses, seeks and plays at half speed while the other moves. The test samples each partner on the canvas and checks live updates, input isolation, return to live play and reset after a departure. Run `node --test test/instant-replay.test.ts` for playback timing, eviction and private views without a browser.

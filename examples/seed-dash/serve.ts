@@ -44,7 +44,8 @@ export const seedDashFiles: Parameters<typeof createHost>[1] = {
 };
 
 export function createSeedDashHost() {
-  return createHost(game, seedDashFiles, capture());
+  // A congested client must disconnect before it can miss a roster reset.
+  return createHost({ ...game, cadence: { every: 1, maxCatchUp: 1 } }, seedDashFiles, capture());
 }
 
 export function createSeedDashRooms(

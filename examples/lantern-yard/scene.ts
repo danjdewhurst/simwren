@@ -294,9 +294,14 @@ export function createScene(canvas: HTMLCanvasElement) {
       return overhead;
     },
     update(state: View, local: number, snap = false) {
+      if (snap && latest === state && local === slot) return;
       if (snap || !latest || state.tick <= latest.tick) previous = 0;
       latest = state;
       slot = local;
+      if (snap) {
+        animate(performance.now());
+        previous = 0;
+      }
     },
   };
 }

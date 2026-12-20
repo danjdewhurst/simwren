@@ -84,8 +84,7 @@ let replayFrame: Snapshot<Field> | undefined;
 function paint() {
   const now = performance.now();
   const shown = display.view(now);
-  if (replayFrame) draw(replayFrame, replayFrame.state);
-  else if (room && shown) draw(room, shown);
+  if (!replayFrame && room && shown) draw(room, shown);
   const { responseMs } = display.stats();
   const delay = responseMs === undefined ? label : `${label} · Delay ${Math.round(responseMs)} ms`;
   if (delay !== shownDelay) network.textContent = shownDelay = delay;
@@ -104,7 +103,10 @@ export function start(chat?: {
     required(document.getElementById("replay"), "#replay"),
     options.tickMs,
     frame => {
+      const returning = !!replayFrame && !frame;
       replayFrame = frame;
+      if (frame) draw(frame, frame.state);
+      else if (returning && room) draw(room, room.state);
       board.style.cursor = frame ? "default" : "crosshair";
     },
   );

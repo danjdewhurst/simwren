@@ -9,7 +9,7 @@ export function chatHost() {
     .replace("</main>", readFileSync("examples/seed-dash/chat.html", "utf8") + "</main>")
     .replace('src="/client.js"', 'src="/chat.js"');
   return createHost(
-    game,
+    { ...game, cadence: { every: 1, maxCatchUp: 1 } },
     {
       ...seedDashFiles,
       "/": ["text/html", Buffer.from(page)],

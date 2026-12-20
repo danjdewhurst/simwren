@@ -7,7 +7,8 @@ import { game, type State, type Move, type View } from "./game.ts";
 const three = import.meta.resolve("three");
 export function createYardHost(capture?: Parameters<typeof createHost<State, Move, View>>[2]) {
   const host = createHost(
-    game,
+    // A congested client must disconnect before it can miss a roster reset.
+    { ...game, cadence: { every: 1, maxCatchUp: 1 } },
     {
       "/": ["text/html", "examples/lantern-yard/index.html"],
       "/client.js": ["text/javascript", "dist/examples/lantern-yard/client.js"],
