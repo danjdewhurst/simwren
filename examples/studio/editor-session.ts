@@ -21,6 +21,8 @@ export async function editorSession(
   let source = hostedKey;
   let session = 0;
   let edited = false;
+  // Undo returned to the work in a paused draft. The next change continues that draft.
+  let continues = false;
   function connectDraft(key: string) {
     const id = ++session;
     return openDraft(key, (message, recover, discard) => {
@@ -42,7 +44,7 @@ export async function editorSession(
   let drafts = connectDraft(resume);
   if (drafts.key !== source && !drafts.hasDraft()) switchSource(source);
   function switchSource(key: string) {
-    edited = false;
+    edited = continues = false;
     source = key;
     drafts = connectDraft(key);
     try {
@@ -60,8 +62,13 @@ export async function editorSession(
   type Entry = { workspace: Workspace; source: string; edited: boolean; preserveInspector?: boolean };
   const undo: Entry[] = [],
     redo: Entry[] = [];
+  function resumeDraft() {
+    if (continues) drafts.recover();
+    continues = false;
+  }
   function saveEdit(next: Workspace) {
     edited = true;
+    resumeDraft();
     drafts.save(next);
   }
   function record(next: Workspace, message: string, key?: string) {
@@ -112,8 +119,10 @@ export async function editorSession(
       activate(entry.workspace);
       refreshAppearance();
     } else restore(entry.workspace);
-    if (source === drafts.key && drafts.matchesPending(entry.workspace)) edited = false;
-    else if (!crossProject || entry.edited) saveEdit(entry.workspace);
+    if (source === drafts.key && drafts.matchesPending(entry.workspace)) {
+      edited = false;
+      continues = true;
+    } else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
   function bindHistory(playing: () => boolean) {
     el("undo").onclick = () => {
@@ -191,7 +200,9 @@ export async function editorSession(
     selectLevel(active: string) {
       restore({ project: workspace.project, active });
       edited = true;
-      if (!shared) drafts.select(workspace);
+      if (shared) return;
+      resumeDraft();
+      drafts.select(workspace);
     },
     preserveInspector() {
       const entry = undo.at(-1);
@@ -203,7 +214,9 @@ export async function editorSession(
       shared?.buttons();
     },
     saveCopy() {
-      if (!shared) drafts.save(workspace, true);
+      if (shared) return;
+      resumeDraft();
+      drafts.save(workspace, true);
     },
   };
 }

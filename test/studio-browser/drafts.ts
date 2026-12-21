@@ -75,6 +75,36 @@ export async function drafts({ browser, port, errors }: StudioFixture) {
   await other.reload();
   await other.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
 
+  // Undo returns to work that the draft already holds. Later edits must reach storage again.
+  for (const leave of ["open", "reset"]) {
+    await rename(editor, "Before " + leave);
+    await status("Draft saved");
+    if (leave === "open")
+      await editor.locator("#json").setInputFiles({
+        name: "other.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify({ ...sample, name: "Other file" })),
+      });
+    else await editor.locator("#reset").click();
+    await editor.waitForFunction(
+      name => (document.querySelector("#name") as HTMLInputElement).value === name,
+      leave === "open" ? "Other file" : sample.name,
+    );
+    await editor.locator("#undo").click();
+    await status("Autosave paused");
+    await rename(editor, "After " + leave);
+    await status("Draft saved");
+    await editor.reload();
+    await status("Autosave paused");
+    await editor.locator("#recover").click();
+    assert.equal(await editor.locator("#name").inputValue(), "After " + leave);
+  }
+  await editor.evaluate(() => localStorage.clear());
+  await editor.reload();
+  await status("Autosave ready");
+  await other.reload();
+  await other.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
+
   await editor.locator("#copyLevel").click();
   await rename(editor, "First draft");
   await status("Draft saved");
