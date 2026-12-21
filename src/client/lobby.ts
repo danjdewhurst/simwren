@@ -116,7 +116,16 @@ function mount() {
     }
     update();
   }
+  let visible = false;
+  // Browsers let a repeated Escape or Back close a dialog even if the page refuses.
+  // Without the dialog, a player has no lobby controls.
+  dialog.onclose = () => {
+    if (!visible || dialog.open) return;
+    dialog.showModal();
+    title.focus({ preventScroll: true });
+  };
   function dismiss() {
+    visible = false;
     stopClock();
     dialog.close();
     actions.replaceChildren();
@@ -129,6 +138,7 @@ function mount() {
     actions.replaceChildren();
     form.hidden = true;
     options.hidden = true;
+    visible = true;
     if (!dialog.open) dialog.showModal();
     dialog.scrollTop = 0;
     title.focus({ preventScroll: true });
@@ -198,6 +208,7 @@ function mount() {
     detail,
     countdown,
     dispose() {
+      visible = false;
       stopClock();
       dialog.close();
       root.remove();
