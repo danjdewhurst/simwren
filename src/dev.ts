@@ -54,7 +54,8 @@ export function listenLocal(host: Parameters<typeof listenHost>[0], port: number
  * stop the browser from applying the map. Other routes keep their bytes.
  */
 export function devPage(html: string, tag: string) {
-  const at = html.toLowerCase().lastIndexOf("</body>");
+  // Search the original text. A change of case can change its length.
+  const at = [...html.matchAll(/<\/body>/gi)].at(-1)?.index ?? -1;
   return at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at);
 }
 

@@ -251,6 +251,7 @@ test("the overlay goes before the last closing body tag in any case", () => {
     devPage("<pre></body></pre><body></Body>", tag),
     "<pre></body></pre><body><script></script></Body>",
   );
+  assert.equal(devPage("İİ<p></p></body>", tag), "İİ<p></p><script></script></body>");
   assert.equal(devPage("<p>no body</p>", tag), "<p>no body</p><script></script>");
 });
 
