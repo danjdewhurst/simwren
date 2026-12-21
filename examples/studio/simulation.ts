@@ -242,10 +242,13 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     // A hinge projects linear momentum onto its tangent. The pivot is fixed
     // at the static object's centre. Bound arc travel per collision probe.
     const top = (item: Item) => item.body.y + (item.box.top - item.base);
-    const blocks = (item: Item, other: Item) =>
+    const blocks = (item: Item, other: Item, height = top(other)) =>
       other !== item &&
       solid(other) &&
-      (!other.momentum || (top(other) > item.body.y + 1e-9 && top(item) > other.body.y + 1e-9));
+      (!other.momentum || (height > item.body.y + 1e-9 && top(item) > other.body.y + 1e-9));
+    // The support step lifts a body to the ground at its new centre. Check any gate above it first.
+    const lifted = (item: Item, x = item.body.x, z = item.body.z) =>
+      top(item) + (hinged(item) ? 0 : Math.max(0, heightAt(world, x, z) - item.body.y));
     function swing(item: Item) {
       const { body, anchor, box, mass, bounce } = item;
       const dx = box.x - anchor.x,
@@ -284,7 +287,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           terrain.placements.some(p => intersects(pose, p)) ||
           obstacles.some(p => intersects(pose, p)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(pose, feet(p))) ||
-          dynamics.some(p => blocks(item, p) && intersects(pose, footprint(p)))
+          dynamics.some(p => blocks(item, p, lifted(p)) && intersects(pose, footprint(p)))
         ) {
           impact = true;
           break;
@@ -330,6 +333,18 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           heightAt(world, from.x + (axis === "x" ? distance : 0), from.z + (axis === "z" ? distance : 0)) >
           body.y + 0.32 + 1e-9;
         if (tooHigh(delta)) return true;
+        const target = { ...from, [axis]: centre };
+        const reach = lifted(item, target.x, target.z);
+        if (
+          dynamics.some(
+            d =>
+              hinged(d) &&
+              reach > d.body.y + 1e-9 &&
+              top(d) > body.y + 1e-9 &&
+              intersects(target, footprint(d)),
+          )
+        )
+          return true;
         for (const start of [from[axis], from.x + from.z]) {
           const stop = start + delta;
           for (let seam = Math.floor(Math.min(start, stop)) + 1; seam < Math.max(start, stop); seam++) {

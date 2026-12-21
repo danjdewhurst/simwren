@@ -261,3 +261,36 @@ test("a rebounding crate stops at the underside of a moving hinge", () => {
   assert(hinge && crate && crate.y + 1 <= hinge.y);
   assert(crate.vy < 0 && (hinge.omega ?? 0) > 0);
 });
+
+test("a crate that climbs a slope stops before it enters a raised hinge", () => {
+  const heights = momentum.heights.map(row => row.map((_, x) => (x >= 10 ? 0.5 : x === 9 ? 0.25 : 0)));
+  const game = createGame({
+    ...level(
+      { asset: "crate", x: 10, z: 8 },
+      {
+        asset: "crate",
+        x: 10,
+        z: 6,
+        role: "dynamic",
+        joint: "hinge",
+        anchorX: 0,
+        anchorZ: 2,
+        limit: 60,
+        elevation: 0.8,
+      },
+      { asset: "crate", x: 6, z: 6, role: "dynamic", mass: 1, friction: 0.15, impulseX: 4 },
+    ),
+    heights,
+    spawns: [
+      { x: 9, z: 3 },
+      { x: 2, z: 4 },
+    ],
+  });
+  let state = game.initial();
+  for (let tick = 0; tick < 60; tick++) state = game.step(state, [null, null]);
+  const [, hinge, crate] = state.objects;
+  assert(hinge && crate && crate.x > 9 && crate.y + 1 <= hinge.y);
+  // The crate still moves when a player pushes it out.
+  for (let tick = 0; tick < 60; tick++) state = game.step(state, [{ x: 0, z: 1 }, null]);
+  assert((state.objects[2]?.z ?? 0) > 6.5);
+});
