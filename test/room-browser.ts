@@ -7,12 +7,21 @@ const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
 const roomButton = (page: Page) => page.getByRole("button", { name: "Room options" });
 
 export async function invite(a: Page, b: Page) {
-  await a.keyboard.press("Escape");
+  // Chrome closes a dialog on a repeated Escape without a cancelable event.
+  const pressEscape = async () => {
+    for (let i = 0; i < 4; i++) {
+      await a.keyboard.press("Escape");
+      await a.waitForTimeout(50);
+    }
+    assert(await lobby(a).evaluate(node => (node as HTMLDialogElement).open));
+  };
+  await pressEscape();
   await a.getByRole("button", { name: "Create room" }).click();
   await lobby(a)
     .getByRole("timer")
     .filter({ hasText: /Room expires in [45]:\d\d/ })
     .waitFor();
+  await pressEscape();
   const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
   assert.match(code, /^[A-HJ-NP-Z2-9]{4}( [A-HJ-NP-Z2-9]{4}){2}$/);
   const field = b.locator("#invite");
