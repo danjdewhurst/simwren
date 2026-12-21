@@ -56,7 +56,7 @@ The display runs ahead only while the room steps. When a snapshot has a `phase` 
 
 The predictor works on the player's view, not on the full state. For a `PrivateGame`, write `predict` for the view. The room can still reject a move because of information the view hides. The display then returns to the room's position when the acknowledgement arrives.
 
-The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Snapshots arrive in order on one connection. `connectRoom` rejects an earlier private-room frame and closes the socket, and the lobby connects again. So an earlier tick on an open connection always means a new match. A first snapshot at tick 0 shows no look-ahead until the next tick arrives, because a single room that waits for players repeats tick 0. Call `reset()` after you leave a room.
+The predictor clears all predictions when a snapshot shows a new epoch, slot or roster, or an earlier tick. These cases cover a private room reconnect or pause, a resumed seat and a new match in the single room. Snapshots arrive in order on one connection. `connectRoom` rejects an earlier private-room frame and closes with reason `invalid`. The lobby then clears the seat and returns to its start screen. So an earlier tick on an open connection always means a new match. A first snapshot at tick 0 shows no look-ahead until the next tick arrives, because a single room that waits for players repeats tick 0. Call `reset()` after you leave a room.
 
 ### In a generated project
 
