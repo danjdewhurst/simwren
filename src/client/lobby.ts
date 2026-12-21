@@ -117,13 +117,30 @@ function mount() {
     update();
   }
   let visible = false;
-  // Browsers let a repeated Escape or Back close a dialog even if the page refuses.
-  // Without the dialog, a player has no lobby controls.
-  dialog.onclose = () => {
-    if (!visible || dialog.open) return;
+  let escaped: Element | null | undefined;
+  function noteEscape(event: KeyboardEvent) {
+    if (event.key === "Escape") escaped = ui.activeElement;
+  }
+  window.addEventListener("keydown", noteEscape, true);
+  function reopen(focus?: Element | null) {
+    options.hidden = true;
     dialog.showModal();
-    title.focus({ preventScroll: true });
+    (focus instanceof HTMLElement && focus.isConnected ? focus : title).focus({ preventScroll: true });
+  }
+  // Browsers let a repeated Escape or Back close a dialog even if the page refuses. Escape brings
+  // the lobby back at once. Back must still leave the page, so then only the room button returns.
+  dialog.onclose = () => {
+    const focus = escaped;
+    escaped = undefined;
+    if (!visible || dialog.open) return;
+    if (focus === undefined) options.hidden = false;
+    else reopen(focus);
   };
+  options.addEventListener("click", event => {
+    if (!visible || dialog.open) return;
+    event.stopImmediatePropagation();
+    reopen();
+  });
   function dismiss() {
     visible = false;
     stopClock();
@@ -209,6 +226,7 @@ function mount() {
     countdown,
     dispose() {
       visible = false;
+      window.removeEventListener("keydown", noteEscape, true);
       stopClock();
       dialog.close();
       root.remove();
