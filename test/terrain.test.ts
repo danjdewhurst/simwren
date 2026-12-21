@@ -113,6 +113,16 @@ test("a metre step works both ways and an illegal target cannot displace a queue
   assert(!canStep(map, east, center));
 });
 
+test("a signed zero from the wire leaves a state that a trace can record", () => {
+  const game = walker(generate(116));
+  const match = createMatch(game, undefined, false, { state: { x: 1, z: 48, y: 0 }, tick: 0 });
+  const map = generate(116);
+  assert(canStep(map, { x: 1, z: 48 }, { x: 0, z: 48 }));
+  match.queue(0, JSON.parse('{"x":-0,"z":48}'));
+  match.advance();
+  assert(Object.is(match.state.x, 0));
+});
+
 test("outer vertices retain exact heights even with steep neighbouring cells", () => {
   const map = generate(116);
   map.heights[12]?.splice(127, 2, -100, 90.01);

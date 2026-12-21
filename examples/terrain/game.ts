@@ -55,6 +55,8 @@ export function walker(map: Landscape): Game<Site & { y: number }, Site> {
       throw new RangeError("Clear a patch of ground before play.");
     },
     accepts: isSite,
+    // JSON loses the sign of -0, so a trace refuses it.
+    normalizeInput: ({ x, z }) => ({ x: x + 0, z: z + 0 }),
     legal: (state, _slot, next) => canStep(map, state, next),
     step(state, [next]) {
       return position(next && canStep(map, state, next) ? next : state);
