@@ -76,6 +76,11 @@ export async function drafts({ browser, port, errors }: StudioFixture) {
   await other.locator("#draft").filter({ hasText: "Autosave ready" }).waitFor();
 
   // Undo returns to work that the draft already holds. Later edits must reach storage again.
+  const stored = () =>
+    editor.evaluate(() => {
+      const draft = JSON.parse(localStorage.getItem(localStorage.key(0) ?? "") ?? "{}");
+      return draft.project?.levels[0]?.name;
+    });
   for (const leave of ["open", "reset"]) {
     await rename(editor, "Before " + leave);
     await status("Draft saved");
@@ -90,6 +95,16 @@ export async function drafts({ browser, port, errors }: StudioFixture) {
       name => (document.querySelector("#name") as HTMLInputElement).value === name,
       leave === "open" ? "Other file" : sample.name,
     );
+    await editor.locator("#undo").click();
+    await status("Autosave paused");
+    // Redo leaves that work again, so an edit there must not replace the stored draft.
+    await editor.locator("#redo").click();
+    await rename(editor, "Elsewhere");
+    if (leave === "reset") {
+      await editor.waitForTimeout(200);
+      assert.equal(await stored(), "Before reset");
+    }
+    await editor.locator("#undo").click();
     await editor.locator("#undo").click();
     await status("Autosave paused");
     await rename(editor, "After " + leave);

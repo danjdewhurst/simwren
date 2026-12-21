@@ -21,7 +21,7 @@ export async function editorSession(
   let source = hostedKey;
   let session = 0;
   let edited = false;
-  // Undo returned to the work in a paused draft. The next change continues that draft.
+  // Undo returned to the work in a paused draft. The next new edit continues that draft.
   let continues = false;
   function connectDraft(key: string) {
     const id = ++session;
@@ -62,13 +62,8 @@ export async function editorSession(
   type Entry = { workspace: Workspace; source: string; edited: boolean; preserveInspector?: boolean };
   const undo: Entry[] = [],
     redo: Entry[] = [];
-  function resumeDraft() {
-    if (continues) drafts.recover();
-    continues = false;
-  }
   function saveEdit(next: Workspace) {
     edited = true;
-    resumeDraft();
     drafts.save(next);
   }
   function record(next: Workspace, message: string, key?: string) {
@@ -83,7 +78,11 @@ export async function editorSession(
     redo.length = 0;
     if (key !== undefined) switchSource(key);
     activate(next);
-    if (key === undefined) saveEdit(next);
+    if (key === undefined) {
+      if (continues) drafts.recover();
+      continues = false;
+      saveEdit(next);
+    }
     notice(message);
   }
   function activate(next: Workspace) {
@@ -112,17 +111,18 @@ export async function editorSession(
     activate(next);
     resetTools();
   }
-  function restoreHistory(entry: Entry) {
+  function restoreHistory(entry: Entry, undone: boolean) {
     const crossProject = source !== entry.source;
     if (crossProject) switchSource(entry.source);
     if (entry.preserveInspector && !crossProject && workspace.active === entry.workspace.active) {
       activate(entry.workspace);
       refreshAppearance();
     } else restore(entry.workspace);
-    if (source === drafts.key && drafts.matchesPending(entry.workspace)) {
-      edited = false;
-      continues = true;
-    } else if (!crossProject || entry.edited) saveEdit(entry.workspace);
+    // Older states lead to the same draft. Redo can pass the point where the user left it.
+    const matches = source === drafts.key && drafts.matchesPending(entry.workspace);
+    continues = matches || (undone && continues);
+    if (matches) edited = false;
+    else if (!crossProject || entry.edited) saveEdit(entry.workspace);
   }
   function bindHistory(playing: () => boolean) {
     el("undo").onclick = () => {
@@ -130,7 +130,7 @@ export async function editorSession(
       const prev = undo.pop();
       if (prev) {
         redo.push({ workspace, source, edited, preserveInspector: prev.preserveInspector });
-        restoreHistory(prev);
+        restoreHistory(prev, true);
         notice("Undone");
       }
     };
@@ -139,7 +139,7 @@ export async function editorSession(
       const next = redo.pop();
       if (next) {
         undo.push({ workspace, source, edited, preserveInspector: next.preserveInspector });
-        restoreHistory(next);
+        restoreHistory(next, false);
         notice("Redone");
       }
     };
@@ -200,9 +200,7 @@ export async function editorSession(
     selectLevel(active: string) {
       restore({ project: workspace.project, active });
       edited = true;
-      if (shared) return;
-      resumeDraft();
-      drafts.select(workspace);
+      if (!shared) drafts.select(workspace);
     },
     preserveInspector() {
       const entry = undo.at(-1);
@@ -214,9 +212,7 @@ export async function editorSession(
       shared?.buttons();
     },
     saveCopy() {
-      if (shared) return;
-      resumeDraft();
-      drafts.save(workspace, true);
+      if (!shared) drafts.save(workspace, true);
     },
   };
 }
