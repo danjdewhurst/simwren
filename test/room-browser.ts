@@ -23,12 +23,19 @@ export async function invite(a: Page, b: Page) {
     .waitFor();
   await pressEscape();
   // Android Back closes the dialog without a key event. The room button must bring it back.
-  await a.waitForTimeout(100);
-  await lobby(a).evaluate(node => {
-    (node as HTMLDialogElement).close();
-    return new Promise(resolve => setTimeout(resolve, 50));
-  });
-  await roomButton(a).click();
+  // An earlier Escape that the page refused must not count, so give the page activation first.
+  for (const refused of [false, true]) {
+    if (refused) {
+      await lobby(a).locator("#detail").click();
+      await a.keyboard.press("Escape");
+    }
+    await a.waitForTimeout(100);
+    await lobby(a).evaluate(node => {
+      (node as HTMLDialogElement).close();
+      return new Promise(resolve => setTimeout(resolve, 50));
+    });
+    await roomButton(a).click();
+  }
   const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
   assert.match(code, /^[A-HJ-NP-Z2-9]{4}( [A-HJ-NP-Z2-9]{4}){2}$/);
   const field = b.locator("#invite");
