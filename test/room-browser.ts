@@ -22,6 +22,13 @@ export async function invite(a: Page, b: Page) {
     .filter({ hasText: /Room expires in [45]:\d\d/ })
     .waitFor();
   await pressEscape();
+  // Android Back closes the dialog without a key event. The room button must bring it back.
+  await a.waitForTimeout(100);
+  await lobby(a).evaluate(node => {
+    (node as HTMLDialogElement).close();
+    return new Promise(resolve => setTimeout(resolve, 50));
+  });
+  await roomButton(a).click();
   const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
   assert.match(code, /^[A-HJ-NP-Z2-9]{4}( [A-HJ-NP-Z2-9]{4}){2}$/);
   const field = b.locator("#invite");
