@@ -287,7 +287,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
           terrain.placements.some(p => intersects(pose, p)) ||
           obstacles.some(p => intersects(pose, p)) ||
           players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(pose, feet(p))) ||
-          dynamics.some(p => blocks(item, p, lifted(p)) && intersects(pose, footprint(p)))
+          dynamics.some(p => intersects(pose, footprint(p)) && blocks(item, p, lifted(p)))
         ) {
           impact = true;
           break;
