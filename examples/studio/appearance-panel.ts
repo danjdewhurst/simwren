@@ -47,7 +47,8 @@ export function appearancePanel(commit: (value?: Appearance, calendar?: Calendar
   return (value = defaults, calendar?: Calendar) => {
     enabled.checked = !!calendar;
     fields.hidden = !calendar;
-    for (const { key, input } of inputs) input.value = String((calendar ?? preset)[key]);
+    // The shared editor compares both values to find an unfinished edit.
+    for (const { key, input } of inputs) input.value = input.defaultValue = String((calendar ?? preset)[key]);
     for (const key of keys) select(key).value = value[key];
     reduced.checked = value.reduced;
     select("particles").disabled = select("shadows").disabled = value.reduced;
