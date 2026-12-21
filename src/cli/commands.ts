@@ -1,4 +1,5 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { LoadTimeout, loadLimitMs } from "../devtools/reload.ts";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
@@ -97,6 +98,12 @@ function writeTrace(file: string, trace: Trace, option = "--record") {
 }
 
 export function gameFailure(error: unknown, local: boolean) {
+  if (error instanceof LoadTimeout)
+    return failure(
+      "game",
+      `The project did not finish loading within ${loadLimitMs / 1000} s.`,
+      "Check top-level await in simwren.ts and its imports.",
+    );
   const reason = error instanceof TraceValidationError ? error.message : "Cannot load or run the game.";
   return failure(
     "game",

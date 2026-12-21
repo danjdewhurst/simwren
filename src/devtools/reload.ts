@@ -54,7 +54,9 @@ export interface WatchOptions {
   compiled?(): void | Promise<void>;
 }
 
-class LoadTimeout extends Error {}
+/** Give up on a project import that does not settle. */
+export const loadLimitMs = 10000;
+export class LoadTimeout extends Error {}
 
 /** A stat signature of each file, so a build can tell whether its sources changed under it. */
 function signatures(files: Iterable<string>) {
@@ -121,7 +123,7 @@ export function startReload(
   const controller = new AbortController();
   let compiler: ReturnType<typeof compile> | undefined;
   let cancelLoad: (() => void) | undefined;
-  const loadTimeoutMs = options.loadTimeoutMs ?? 10000;
+  const loadTimeoutMs = options.loadTimeoutMs ?? loadLimitMs;
   let generation = 1;
   let attempt = 1;
   let imports = 1;
