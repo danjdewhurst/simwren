@@ -106,6 +106,44 @@ test(
   },
 );
 
+test("a seat that ends during a failing write still gets one final try", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const local = createLocalSaveStore(directory());
+  const attempts: number[] = [];
+  let fail: () => void = () => {};
+  const failed = new Promise<void>(resolve => {
+    fail = resolve;
+  });
+  const store: SaveStore = {
+    read: (game, key) => local.read(game, key),
+    async write(game, key, text) {
+      if (attempts.push(JSON.parse(text).progress.points) === 1) {
+        await failed;
+        throw new Error("Disk busy");
+      }
+      await local.write(game, key, text);
+    },
+    close: () => local.close(),
+  };
+  const host = createRoomHost(tally, {}, { saves: tallySaves(store) });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const key = a.seat.profile;
+  assert(key);
+  await score(a, 1);
+  // Newer progress waits behind the first write when the seat ends.
+  await score(a, 2);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await b.closed;
+  assert.deepEqual(attempts, [1]);
+  fail();
+  await poll(() => attempts.length === 2);
+  const again = peer<Tally>(url, { type: "create", profile: key });
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [2, 0]);
+  assert.deepEqual(attempts, [1, 2]);
+});
+
 test("a final write that fails after its time limit drops the unsaved progress", bounded, async t => {
   storage.ms = 200;
   t.after(() => {

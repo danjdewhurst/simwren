@@ -197,13 +197,17 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
     writer.owner = undefined;
     // Retry a failed write once more when the seat ends. Then drop it, so memory stays bounded.
     const active = writer.busy;
+    let expired = false;
     const pending = active
       ? active.catch(error => {
-          if (error instanceof UnconfirmedWrite) return flush(writer);
-          throw error;
+          // A write that started before the seat ended is not the final try. After the wait, only an
+          // unknown commit still needs one.
+          if (expired && !(error instanceof UnconfirmedWrite)) throw error;
+          return flush(writer);
         })
       : flush(writer);
     const final = within(pending).catch(error => {
+      expired = true;
       writeFailed(writer, error);
       drop(writer);
     });
