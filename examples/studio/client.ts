@@ -381,8 +381,17 @@ async function start() {
   };
 
   let inspectorDirty = false;
+  // The field with text that no change event has committed yet.
+  let typing: HTMLInputElement | undefined;
+  document.addEventListener("input", ({ target }) => {
+    if (target instanceof HTMLInputElement && target.type !== "checkbox") typing = target;
+  });
+  document.addEventListener("change", () => {
+    typing = undefined;
+  });
   function refresh() {
     inspectorDirty = false;
+    typing = undefined;
     showUsage();
     showAppearance(session.level.appearance, session.level.environment);
     cancelRoutes();
@@ -873,12 +882,7 @@ async function start() {
         playtest.active ||
         inspectorDirty ||
         !!document.querySelector("dialog[open]") ||
-        (!shared.viewer &&
-          document.activeElement instanceof HTMLInputElement &&
-          document.activeElement.matches(":focus") &&
-          // A checkbox commits at once, and its value never matches its empty default.
-          document.activeElement.type !== "checkbox" &&
-          document.activeElement.value !== document.activeElement.defaultValue),
+        (!shared.viewer && !!typing?.matches(":focus")),
       project => {
         const active = project.levels.some(l => l.id === session.workspace.active)
           ? session.workspace.active

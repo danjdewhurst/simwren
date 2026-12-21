@@ -112,14 +112,15 @@ try {
 
   await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
   await status(b, "Last edit by Ada");
-  // A committed checkbox or an untouched number field must not hold back remote edits.
+  // A committed checkbox or an untouched field must not hold back remote edits.
   await a.locator("#appearance").evaluate(node => {
     (node as HTMLDetailsElement).open = true;
   });
-  for (const field of ["reduced", "calendar", "seed"]) {
+  for (const field of ["reduced", "calendar", "seed", "name"]) {
     await a.locator("#" + field).click();
     // Bo must hold Ada's edit first. An older revision would cause a conflict.
-    if (field !== "seed") await b.locator("#" + field + ":checked").waitFor({ state: "attached" });
+    if (field === "reduced" || field === "calendar")
+      await b.locator("#" + field + ":checked").waitFor({ state: "attached" });
     await b.locator("#name").fill("During " + field);
     await b.locator("#name").blur();
     await a.waitForFunction(
