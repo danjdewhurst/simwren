@@ -30,6 +30,18 @@ test("check uses strict TypeScript, bounded bots and replay before it reports su
   assert.equal(run(["check"], 1).result.code, "repeatability");
 });
 
+test("commands report an import that never settles and exit despite open project handles", t => {
+  const { run, write } = fixture(t);
+  write("simwren.ts", entry + "\nsetInterval(() => {}, 1000);");
+  assert.equal(run(["check"]).result.repeatable, true);
+  assert.equal(run(["playtest"]).result.repeatable, true);
+  write("simwren.ts", entry + "\nsetInterval(() => {}, 1000);\nawait new Promise(() => {});");
+  const { result } = run(["check"], 1);
+  assert.equal(result.code, "game");
+  assert.match(result.reason, /did not finish loading within 10 s/);
+  assert.match(result.nextStep, /top-level await/);
+});
+
 test("a compiler spawn failure without pipes returns a build failure", t => {
   const { cwd } = fixture(t);
   // Isolate the built-in module override from other builds. EMFILE can leave both pipes absent.

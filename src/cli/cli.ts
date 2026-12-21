@@ -102,4 +102,9 @@ export async function runCli(
     );
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
+  // Only a ready host outlives its result. A project can leave timers or sockets open at import.
+  if (result.ok && result.ready) return;
+  for (const stream of [process.stdout, process.stderr])
+    await new Promise<void>(resolve => stream.write("", () => resolve()));
+  process.exit();
 }
