@@ -119,8 +119,12 @@ function mount() {
   let visible = false;
   let escaped: Element | null | undefined;
   function noteEscape(event: KeyboardEvent) {
-    if (event.key === "Escape") escaped = ui.activeElement;
+    if (event.key === "Escape" && dialog.open) escaped = ui.activeElement;
   }
+  // The page can refuse this Escape, so no close follows it.
+  dialog.addEventListener("cancel", event => {
+    if (event.cancelable) escaped = undefined;
+  });
   window.addEventListener("keydown", noteEscape, true);
   function reopen(focus?: Element | null) {
     options.hidden = true;
