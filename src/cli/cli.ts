@@ -102,9 +102,12 @@ export async function runCli(
     );
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
-  // Only a ready host outlives its result. A project can leave timers or sockets open at import.
+  // A ready host outlives its result. Otherwise let short work finish, then end the process even if
+  // the project left a timer or socket open. The timer does not delay a normal exit.
   if (result.ok && result.ready) return;
-  for (const stream of [process.stdout, process.stderr])
-    await new Promise<void>(resolve => stream.write("", () => resolve()));
-  process.exit();
+  setTimeout(async () => {
+    for (const stream of [process.stdout, process.stderr])
+      await new Promise<void>(resolve => stream.write("", () => resolve()));
+    process.exit();
+  }, 2000).unref();
 }
