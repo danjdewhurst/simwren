@@ -146,7 +146,7 @@ Run `./node_modules/.bin/simwren rooms --port 0 --json` in the same directory. T
 
 ## Failures
 
-With `--json`, a startup or check failure writes one object with `ok: false`, `code`, `reason` and `nextStep`. Human diagnostics go to stderr. Without `--json`, failures leave stdout empty. A project import that does not finish within 10 seconds fails with code `game`. Commands such as `check` and `playtest` exit after they print the result, even if project code left a timer or socket open.
+With `--json`, a startup or check failure writes one object with `ok: false`, `code`, `reason` and `nextStep`. Human diagnostics go to stderr. Without `--json`, failures leave stdout empty. If the import of `simwren.ts` waits on a promise that nothing can settle, the command fails with code `game`. Commands such as `check` and `playtest` exit within about two seconds of their result, even if project code left a timer or socket open.
 
 | Exit | Code | Action |
 | --- | --- | --- |

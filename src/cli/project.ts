@@ -2,12 +2,11 @@ import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildProject, listenLocal, privateHost, startWatchHost } from "../dev.ts";
-import { LoadTimeout, loadLimitMs } from "../devtools/reload.ts";
 import type { Project } from "../project.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
 import type { Command, CommandResult } from "./cli.ts";
-import { describeReplay, gameFailure, matchCommands, readTrace } from "./commands.ts";
+import { describeReplay, gameFailure, ImportStalled, matchCommands, readTrace } from "./commands.ts";
 
 let importKey = 0;
 let hooked = false;
@@ -30,18 +29,20 @@ function freshImports() {
   });
 }
 
-/** Keep the process alive for the wait. Node exits without a result if only an unsettled import remains. */
-async function withinLimit<T>(loading: Promise<T>) {
-  let timer: NodeJS.Timeout | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new LoadTimeout()), loadLimitMs);
+/** Node exits without a result if only an unsettled import remains. Report that import first. */
+async function untilStalled<T>(loading: Promise<T>) {
+  let stalled = () => {};
+  const stall = new Promise<never>((_, reject) => {
+    // The immediate keeps the process alive while the command reports the failure.
+    stalled = () => void setImmediate(() => reject(new ImportStalled()));
   });
-  return Promise.race([loading, timeout]).finally(() => clearTimeout(timer));
+  process.once("beforeExit", stalled);
+  return Promise.race([loading, stall]).finally(() => process.off("beforeExit", stalled));
 }
 
 /**
  * Only commands that execute trusted game logic may import the project.
- * A dev reload passes a new key and sets its own time limit. Earlier modules stay in memory until exit.
+ * A dev reload passes a new key and sets a time limit. Earlier modules stay in memory until exit.
  */
 export async function loadProject(key?: number): Promise<Project> {
   if (key !== undefined) {
@@ -50,7 +51,7 @@ export async function loadProject(key?: number): Promise<Project> {
   }
   const url = pathToFileURL(resolve("simwren.ts"));
   const loading: Promise<{ default: Project }> = import(url.href);
-  const { default: project } = await (key === undefined ? withinLimit(loading) : loading);
+  const { default: project } = await (key === undefined ? untilStalled(loading) : loading);
   if (
     !project ||
     typeof project.gameId !== "string" ||

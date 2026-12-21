@@ -35,10 +35,13 @@ test("commands report an import that never settles and exit despite open project
   write("simwren.ts", entry + "\nsetInterval(() => {}, 1000);");
   assert.equal(run(["check"]).result.repeatable, true);
   assert.equal(run(["playtest"]).result.repeatable, true);
-  write("simwren.ts", entry + "\nsetInterval(() => {}, 1000);\nawait new Promise(() => {});");
+  // Finite project work after the result still completes.
+  write("simwren.ts", entry + '\nsetTimeout(() => console.error("late work"), 300);');
+  assert.match(run(["check"]).stderr, /late work/);
+  write("simwren.ts", entry + "\nawait new Promise(() => {});");
   const { result } = run(["check"], 1);
   assert.equal(result.code, "game");
-  assert.match(result.reason, /did not finish loading within 10 s/);
+  assert.match(result.reason, /import never finished/);
   assert.match(result.nextStep, /top-level await/);
 });
 
