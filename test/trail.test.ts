@@ -52,6 +52,8 @@ test("host validates the destination pair, ownership and Studio walk rules", () 
     { x: 0, z: 0 },
   ]);
   assert.deepEqual(state, game.initial());
+  const zero = game.normalizeInput?.({ x: -0, z: -0, receipt: keys[0] ?? "" });
+  assert.deepEqual(zero, { x: 0, z: 0, receipt: keys[0] });
   for (const blocked of [
     paint(map, "River", west, 1),
     paint(paint(map, "Lower", west, 1), "Lower", west, 1),

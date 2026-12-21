@@ -42,6 +42,7 @@ export function hikers(map: Landscape, keys: string[]): Game<Site[], Move> {
     accepts(v): v is Move {
       return isSite(v) && "receipt" in v && typeof v.receipt === "string" && /^[a-f0-9]{64}$/.test(v.receipt);
     },
+    normalizeInput: ({ x, z, receipt }) => ({ x: x + 0, z: z + 0, receipt }),
     legal,
     step(state, inputs) {
       return state.map((p, i) => {
