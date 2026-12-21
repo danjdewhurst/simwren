@@ -876,6 +876,8 @@ async function start() {
         (!shared.viewer &&
           document.activeElement instanceof HTMLInputElement &&
           document.activeElement.matches(":focus") &&
+          // A checkbox commits at once, and its value never matches its empty default.
+          document.activeElement.type !== "checkbox" &&
           document.activeElement.value !== document.activeElement.defaultValue),
       project => {
         const active = project.levels.some(l => l.id === session.workspace.active)
