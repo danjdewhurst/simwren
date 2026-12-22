@@ -7,7 +7,17 @@ import type { Command, CommandResult } from "./cli.ts";
 interface Match {
   trace: Trace;
   summary: { ok: boolean };
-  result: { ok: true } | { ok: false; code: string; tick: number; reason: string };
+  result: { ok: true } | FailedMatch;
+}
+
+interface FailedMatch {
+  ok: false;
+  code: string;
+  tick: number;
+  reason: string;
+  /** Only a mutation names the changed value and field. */
+  target?: string;
+  path?: string;
 }
 
 type Playtest = Match | ReturnType<typeof failure>;
@@ -24,6 +34,20 @@ interface MatchOperations {
 
 function failure(code: string, reason: string, nextStep: string) {
   return { ok: false as const, code, reason, nextStep };
+}
+
+/** Describe a failed bot match for both playtest and check. */
+export function matchFailure(result: FailedMatch) {
+  const mutation = result.code === "mutation";
+  return {
+    ...failure(
+      result.code,
+      `Tick ${result.tick}: ${result.reason}.`,
+      mutation ? "Copy the data before you change it." : "Check the bots and game rules.",
+    ),
+    tick: result.tick,
+    ...(mutation ? { target: result.target, path: result.path } : {}),
+  };
 }
 
 export function readTrace(file: string) {
@@ -166,14 +190,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         if ("code" in match) return match;
         const { result, summary, trace } = match;
         if (!result.ok) {
-          const failed = {
-            ...failure(
-              result.code,
-              `Tick ${result.tick}: ${result.reason}.`,
-              "Check the bots and game rules.",
-            ),
-            tick: result.tick,
-          };
+          const failed = matchFailure(result);
           const destination = options.get("record-failure");
           if (!destination || (result.code !== "budget" && result.code !== "assertion")) return failed;
 

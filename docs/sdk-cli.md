@@ -80,6 +80,6 @@ Trace files can contain up to 16 MiB, including the final newline. Both trace re
 
 Invalid arguments exit 2. These include an unknown `--game`, a seed for Seed Dash, an invalid `--seed` and an invalid or out-of-range tick.
 
-A missing or invalid Tide Call seed in a trace makes replay exit 1 with code `trace` and path `$.initialState.seed`. Inspection still works. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown trace game IDs (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed replay state (`repeatability`) or failed game module (`game`) also exits 1.
+A missing or invalid Tide Call seed in a trace makes replay exit 1 with code `trace` and path `$.initialState.seed`. Inspection still works. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown trace game IDs (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed replay state (`repeatability`), an edit to existing state or inputs in a `defineProject` game (`mutation`) or failed game module (`game`) also exits 1.
 
 Errors produce a human diagnostic on stderr. Without `--json`, failures leave stdout empty. Use `./` before a filename that starts with a dash.

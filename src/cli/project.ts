@@ -6,7 +6,14 @@ import type { Project } from "../project.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
 import type { Command, CommandResult } from "./cli.ts";
-import { describeReplay, gameFailure, ImportStalled, matchCommands, readTrace } from "./commands.ts";
+import {
+  describeReplay,
+  gameFailure,
+  ImportStalled,
+  matchCommands,
+  matchFailure,
+  readTrace,
+} from "./commands.ts";
 
 let importKey = 0;
 let hooked = false;
@@ -173,15 +180,7 @@ const check: Command = {
     try {
       readAssetList();
       const { result, summary } = build.project.playtest();
-      if (!result.ok) {
-        return {
-          ok: false,
-          code: result.code,
-          tick: result.tick,
-          reason: `Tick ${result.tick}: ${result.reason}.`,
-          nextStep: "Check the bots and game rules.",
-        };
-      }
+      if (!result.ok) return matchFailure(result);
       if (!summary.repeatable) {
         return {
           ok: false,

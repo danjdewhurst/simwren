@@ -42,8 +42,8 @@ function isContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
-// Visit array indices numerically and object keys lexically, regardless of insertion order.
-function firstDifference(expected: unknown, actual: unknown, path = "$"): Difference | undefined {
+/** @internal Visit array indices numerically and object keys lexically, regardless of insertion order. */
+export function firstDifference(expected: unknown, actual: unknown, path = "$"): Difference | undefined {
   if (expected === actual) return;
   if (!isContainer(expected) || !isContainer(actual) || Array.isArray(expected) !== Array.isArray(actual)) {
     return { path, expected, actual };
