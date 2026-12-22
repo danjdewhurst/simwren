@@ -2,7 +2,7 @@ import type { Game, PrivateGame } from "./game.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace, retestFrames } from "./testing/replay.ts";
-import { type BotMatch, runFromState, type RunResult } from "./testing/runner.ts";
+import { type BotMatch, type ProjectResult, runFromState } from "./testing/runner.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
 
 type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep"> & {
@@ -31,7 +31,7 @@ export interface Project<State = unknown, Input = unknown> {
   readonly gameId: string;
   readonly rulesRevision: string;
   playtest(): {
-    result: RunResult<State>;
+    result: ProjectResult<State>;
     trace: Trace<State, Input>;
     summary: {
       ok: boolean;
@@ -93,9 +93,11 @@ export function defineProject<State, Input, View>(
         check: settings.check?.bind(settings),
         onStep: recorder.record,
       };
-      const result = runFromState(game, match, initial);
+      const result = runFromState(game, match, initial, true);
       const trace = recorder.snapshot();
-      const repeatable = replayTrace(game, trace, rulesRevision).ok;
+      // A mutation can also break a shared initial state, so a replay proves nothing.
+      const mutated = !result.ok && result.code === "mutation";
+      const repeatable = !mutated && replayTrace(game, trace, rulesRevision).ok;
       const summary = {
         ok: result.ok && repeatable,
         gameId,

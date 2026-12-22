@@ -150,3 +150,329 @@ test("retest checks command legality against the new state before each step", ()
   assert.equal(result.slot, 0);
   assert.equal(steps, 1);
 });
+
+test("project playtests name the callback and field that changed existing data", () => {
+  interface Score {
+    players: { score: number }[];
+  }
+  type Take = { take: number };
+  const fresh: Game<Score, Take> = {
+    slots: 1,
+    tickMs: 100,
+    initial: () => ({ players: [{ score: 0 }] }),
+    accepts: (input): input is Take => typeof input === "object" && input !== null && "take" in input,
+    step: ({ players }, [input]) => ({
+      players: players.map(player => ({ score: player.score + (input?.take ?? 0) })),
+    }),
+  };
+  const options = {
+    ...settings,
+    bots: [(): Take => ({ take: 1 })],
+    done: (state: Score) => state.players[0]?.score === 2,
+  };
+  function edit(state: Score) {
+    for (const player of state.players) player.score++;
+  }
+  const state = { target: "state", path: "$.players[0].score" };
+  const cases: [string, number, object, Partial<Game<Score, Take>>, object][] = [
+    [
+      "step",
+      1,
+      state,
+      {
+        step(current) {
+          edit(current);
+          return current;
+        },
+      },
+      {},
+    ],
+    [
+      // A fresh return value does not excuse an edit to the previous state.
+      "step",
+      1,
+      state,
+      {
+        step(current, inputs) {
+          const next = fresh.step(current, inputs);
+          edit(current);
+          return next;
+        },
+      },
+      {},
+    ],
+    [
+      "step",
+      1,
+      { target: "inputs", path: "$[0].take" },
+      {
+        step(current, inputs) {
+          const next = fresh.step(current, inputs);
+          if (inputs[0]) inputs[0].take = 5;
+          return next;
+        },
+      },
+      {},
+    ],
+    [
+      "accepts or legal for slot 0",
+      1,
+      state,
+      {
+        legal(current) {
+          edit(current);
+          return true;
+        },
+      },
+      {},
+    ],
+    [
+      "bot in slot 0",
+      1,
+      state,
+      {},
+      {
+        bots: [
+          (current: Score) => {
+            edit(current);
+            return { take: 1 };
+          },
+        ] as unknown as typeof options.bots,
+      },
+    ],
+    [
+      "check",
+      0,
+      state,
+      {},
+      {
+        check(current: Score) {
+          edit(current);
+          return undefined;
+        },
+      } as object,
+    ],
+    [
+      // The edit must not count as a completed match.
+      "done",
+      0,
+      state,
+      {},
+      {
+        done(current: Score) {
+          edit(current);
+          return true;
+        },
+      },
+    ],
+  ];
+  assert(defineProject(fresh, options).playtest().summary.ok);
+  for (const [source, tick, change, rules, overrides] of cases) {
+    const { result, summary, trace } = defineProject(
+      { ...fresh, ...rules },
+      { ...options, ...overrides },
+    ).playtest();
+    assert(!result.ok && result.code === "mutation", source);
+    assert(result.reason.startsWith(`${source} changed `), result.reason);
+    assert.deepEqual({ target: result.target, path: result.path }, change);
+    assert.equal(result.tick, tick);
+    assert.equal(trace.steps.length, 0);
+    assert.equal(summary.ok, false);
+  }
+
+  const projected: PrivateGame<Score, Take, number> = {
+    ...fresh,
+    view(current) {
+      edit(current);
+      return 0;
+    },
+  };
+  const { result } = defineProject(projected, options).playtest();
+  assert(!result.ok && result.code === "mutation");
+  assert.match(result.reason, /^view for slot 0 changed the existing state at \$\.players\[0\]\.score$/);
+});
+
+test("a mutation at a later tick keeps the completed steps and invalid inputs keep their trace path", () => {
+  const nested: Game<{ tick: number; log: number[] }, number> = {
+    slots: 1,
+    tickMs: 100,
+    accepts: game.accepts,
+    initial: () => ({ tick: 0, log: [] }),
+    step(state) {
+      // The new state shares the list with the old one.
+      if (state.tick === 1) state.log.push(1);
+      return { tick: state.tick + 1, log: state.log };
+    },
+  };
+  const late = defineProject(nested, {
+    ...settings,
+    maxTicks: 3,
+    done: state => state.tick === 3,
+  }).playtest();
+  assert(!late.result.ok && late.result.code === "mutation");
+  assert.equal(late.result.tick, 2);
+  assert.equal(late.result.ticks, 1);
+  assert.equal(late.result.path, "$.log[0]");
+  assert.equal(late.trace.steps.length, 1);
+
+  const invalid = defineProject(
+    { ...game, accepts: (input): input is number => typeof input === "number" },
+    { ...settings, bots: [() => Number.NaN] },
+  );
+  assert.throws(
+    () => invalid.playtest(),
+    (error: unknown) => error instanceof TraceValidationError && error.path === "$.steps[0].inputs[0]",
+  );
+});
+
+test("a mutation report survives values that JSON cannot store and a shared initial state", () => {
+  type Loose = { score: unknown };
+  const shared: Loose = { score: 0 };
+  const cyclic: unknown[] = [];
+  cyclic.push(cyclic);
+  for (const value of [1n, cyclic, Number.NaN]) {
+    shared.score = 0;
+    const { result, summary } = defineProject<Loose, number>(
+      {
+        slots: 1,
+        tickMs: 100,
+        initial: () => shared,
+        accepts: game.accepts,
+        step(state) {
+          state.score = value;
+          return state;
+        },
+      },
+      { ...settings, done: () => false },
+    ).playtest();
+    assert(!result.ok && result.code === "mutation");
+    assert.equal(result.path, "$.score");
+    assert.equal(summary.repeatable, false);
+  }
+});
+
+test("each slot is compared, so later edits cannot hide earlier ones", () => {
+  const pair: Game<{ n: number }, { x: number }> = {
+    slots: 2,
+    tickMs: 100,
+    initial: () => ({ n: 0 }),
+    accepts: (input): input is { x: number } => typeof input === "object" && input !== null,
+    legal(state, slot) {
+      state.n += slot ? -1 : 1;
+      return true;
+    },
+    step: state => state,
+  };
+  const bots = [() => null, () => ({ x: 1.5 })];
+  const options = { ...settings, bots, done: () => false };
+  const both = defineProject(pair, { ...options, bots: [() => ({ x: 1 }), () => ({ x: 1 })] }).playtest();
+  assert(!both.result.ok && both.result.code === "mutation");
+  assert.match(both.result.reason, /^accepts or legal for slot 0 changed the existing state at \$\.n$/);
+
+  const clamp = defineProject(
+    {
+      ...pair,
+      legal(_, __, input) {
+        input.x = 1;
+        return true;
+      },
+    },
+    options,
+  ).playtest();
+  assert(!clamp.result.ok && clamp.result.code === "mutation");
+  assert.equal(clamp.result.target, "inputs");
+  assert.equal(clamp.result.path, "$[1].x");
+});
+
+test("a bot can reuse its own command object while the rules keep the last command", () => {
+  const move = { x: 0 };
+  const project = defineProject<{ last: { x: number } | null }, { x: number }>(
+    {
+      slots: 1,
+      tickMs: 100,
+      initial: () => ({ last: null }),
+      accepts: (input): input is { x: number } => typeof input === "object" && input !== null,
+      step: (_, [input]) => ({ last: input ?? null }),
+    },
+    {
+      ...settings,
+      bots: [
+        () => {
+          move.x++;
+          return move;
+        },
+      ],
+      done: state => state.last?.x === 2,
+    },
+  );
+  const { summary, trace } = project.playtest();
+  assert(summary.ok);
+  assert.deepEqual(
+    trace.steps.map(step => step.inputs),
+    [[{ x: 1 }], [{ x: 2 }]],
+  );
+});
+
+test("a new key order counts as an edit", () => {
+  const { result } = defineProject<Record<string, number>, number>(
+    {
+      slots: 1,
+      tickMs: 100,
+      initial: () => ({ a: 1, b: 2 }),
+      accepts: game.accepts,
+      step(state) {
+        const { a = 0 } = state;
+        delete state.a;
+        state.a = a;
+        return state;
+      },
+    },
+    { ...settings, done: () => false },
+  ).playtest();
+  assert(!result.ok && result.code === "mutation");
+  assert.equal(result.path, "$");
+});
+
+test("bots that share one command object keep separate commands", () => {
+  const move = { x: 0 };
+  const share = (x: number) => () => {
+    move.x = x;
+    return move;
+  };
+  const { trace } = defineProject<number, { x: number }>(
+    {
+      slots: 2,
+      tickMs: 100,
+      initial: () => 0,
+      accepts: (input): input is { x: number } => typeof input === "object" && input !== null,
+      step: state => state + 1,
+    },
+    { ...settings, bots: [share(1), share(2)], done: state => state === 1 },
+  ).playtest();
+  assert.deepEqual(trace.steps[0]?.inputs, [{ x: 1 }, { x: 2 }]);
+});
+
+test("rules cannot repair a command that a trace cannot store, and a rejected command comes first", () => {
+  const pair: Game<number, { x: number }> = {
+    slots: 2,
+    tickMs: 100,
+    initial: () => 0,
+    accepts: (input): input is { x: number } => typeof input === "object" && input !== null,
+    legal(_, slot, input) {
+      input.x ||= 0;
+      return slot === 0 || input.x < 9;
+    },
+    step: state => state + 1,
+  };
+  const options = { ...settings, done: (state: number) => state === 1 };
+  assert.throws(
+    () => defineProject(pair, { ...options, bots: [() => ({ x: NaN }), () => null] }).playtest(),
+    (error: unknown) => error instanceof TraceValidationError && error.path === "$.steps[0].inputs[0].x",
+  );
+  const { result } = defineProject(pair, {
+    ...options,
+    bots: [() => ({ x: NaN }), () => ({ x: 9 })],
+  }).playtest();
+  assert(!result.ok && result.code === "input");
+  assert.match(result.reason, /slot 1/);
+});

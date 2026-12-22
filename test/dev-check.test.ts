@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import test from "node:test";
 
 import { entry, fixture, game } from "./project-fixture.ts";
@@ -28,6 +29,25 @@ test("check uses strict TypeScript, bounded bots and replay before it reports su
   write("simwren.ts", entry);
   write("game.ts", "let count = 0;\n" + game.replace("s.hidden +", "count++ + s.hidden +"));
   assert.equal(run(["check"], 1).result.code, "repeatability");
+});
+
+test("check and playtest reject rules that edit the existing state in place", t => {
+  const { run, write, file } = fixture(t);
+  const edited = game.replace(/step: \(s(.*?)\) => \(/, "step: (s$1) => (s.hidden++, ");
+  assert.notEqual(edited, game);
+  write("game.ts", edited);
+  for (const args of [["check"], ["playtest", "--record-failure", file("failure.json")]]) {
+    assert.deepEqual(run(args, 1).result, {
+      ok: false,
+      code: "mutation",
+      reason: "Tick 1: step changed the existing state at $.hidden.",
+      nextStep: "Copy the data before you change it.",
+      tick: 1,
+      target: "state",
+      path: "$.hidden",
+    });
+  }
+  assert(!existsSync(file("failure.json")));
 });
 
 test("commands report an import that never settles and exit despite open project handles", t => {

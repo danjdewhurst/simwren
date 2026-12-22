@@ -64,6 +64,15 @@ Both commands compile in strict mode before they import the project. They requir
 {"ok":true,"gameId":"consumer","ticks":1,"repeatable":true,"report":{"complete":true}}
 ```
 
+`check` and `playtest` also fail with code `mutation` if a callback changes the existing state or if `accepts`, `legal` or `step` changes an input. The state comparison covers `check`, `done`, `view`, `accepts`, `legal`, `step` and the bots. For example, `state.score++` inside `step` changes the state that the live host still compares for saves and scores. Copy the data before you change it. `target` is `state` or `inputs`, and `path` names the first changed field. If only the order of object keys changes, `path` is the root.
+
+<!-- guide: output -->
+```json
+{"ok":false,"code":"mutation","reason":"Tick 1: step changed the existing state at $.score.","nextStep":"Copy the data before you change it.","tick":1,"target":"state","path":"$.score"}
+```
+
+The check covers only the code that the bots reach. It does not detect changes to data outside the state and inputs, such as module variables or a separate view object. It also misses an edit that leaves the same JSON text, for example `null` to `NaN`. Each comparison serializes the state, so a large state or many slots make both commands slower.
+
 ## Start and stop a match
 
 `dev` binds only to IPv4 loopback. The SDK host accepts only the loopback IPv4 address or localhost with the selected port in the Host header. For HTTP port 80 the port suffix is optional. Keep the server private. Any local process can connect. The default port is 3177. Choose a decimal port from 1 to 65535 or use `--port 0` for an available port. With `--json` the CLI writes one line to stdout after the host starts. For example, the system could assign port 49152.
@@ -154,6 +163,7 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 | 1 | `build` | Check the project files, compiler diagnostics, dependencies and output paths. |
 | 1 | `game` | Check the default export, rules and bot callbacks. |
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
+| 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. |
 | 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](sdk-media.md#game-assets). |
