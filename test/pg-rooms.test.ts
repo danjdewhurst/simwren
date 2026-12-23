@@ -123,3 +123,34 @@ test("PostgreSQL reserves the schema and commits the room and all profiles toget
     await Promise.all([first.end(), second.end()]);
   }
 });
+
+test("PostgreSQL locks its own schema when the name needs quotes", { skip: !connectionString }, async () => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const suffix = process.pid;
+  const lower = `simwren_quoted_${suffix}`;
+  // The lower-case schema must not take the lock of its mixed-case twin.
+  const names = [lower, `Simwren_Quoted_${suffix}`, `simwren quoted ${suffix}`, `simwren.quoted."${suffix}"`];
+  const clients = names.map(() => new Client({ connectionString }));
+  const [first] = clients;
+  const quoted = names.map(name => first.escapeIdentifier(name));
+  try {
+    for (const client of clients) await client.connect();
+    try {
+      const open = [];
+      for (const [i, client] of clients.entries()) {
+        await client.query(`CREATE SCHEMA ${quoted[i]}`);
+        await client.query(`SET search_path TO ${quoted[i]}`);
+        open.push(await openPgRooms(client));
+        const { rows } = await client.query(
+          "SELECT nspname FROM pg_locks JOIN pg_namespace n ON n.oid = objid WHERE locktype = 'advisory' AND pid = pg_backend_pid()",
+        );
+        assert.deepEqual(rows, [{ nspname: names[i] }]);
+      }
+      for (const db of open) await db.close();
+    } finally {
+      for (const name of quoted) await first.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`);
+    }
+  } finally {
+    await Promise.all(clients.map(client => client.end()));
+  }
+});
