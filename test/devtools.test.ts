@@ -344,7 +344,7 @@ test("watcher failures reach the report and a recreated directory gets a new wat
   ]);
   let full = false;
   let statError: Error | undefined;
-  const dependencies: WatchDependencies = {
+  const dependencies: Partial<WatchDependencies> = {
     watch(directory, _options, listener) {
       if (directory === "full" && !full)
         throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });

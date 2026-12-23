@@ -1,5 +1,5 @@
-import { type FSWatcher, readdirSync, statSync, watch } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { type Dirent, type FSWatcher, lstatSync, readdirSync, statSync, watch } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
 
 // Editors write swap and backup files beside the source. The build writes dist.
 function ignored(path: string) {
@@ -57,11 +57,21 @@ export interface WatchDependencies {
   ) =>
     | { isDirectory(): boolean; ino?: number | bigint; dev?: number | bigint; birthtimeMs?: number }
     | undefined;
+  isLink: (path: string) => boolean;
+  list: (directory: string) => Pick<Dirent, "name" | "isDirectory" | "isSymbolicLink">[];
+  /**
+   * Whether the system watches a whole tree through one watcher. On Linux, Node emulates this with a
+   * watcher per path. That emulation misses edits after a file or directory is replaced.
+   */
+  recursive: boolean;
 }
 
 const fileSystem: WatchDependencies = {
   watch: (directory, options, listener) => watch(directory, options, listener),
   stat: path => statSync(path, { throwIfNoEntry: false }),
+  isLink: path => lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false,
+  list: directory => readdirSync(directory, { withFileTypes: true }),
+  recursive: process.platform !== "linux",
 };
 
 export interface WatchHandlers {
@@ -77,86 +87,119 @@ export interface WatchHandlers {
 
 /**
  * Watch the project root and its subdirectories, except dependencies, output and hidden files.
- * A removed directory ends its watcher without an error.
+ * A removed directory ends its watcher without an error. Without native recursion, each directory
+ * has its own watcher. A link below a top-level directory then reports changes in its direct target.
  */
-export function watchProject(handlers: WatchHandlers, dependencies = fileSystem) {
+export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDependencies> = {}) {
+  const dependencies = { ...fileSystem, ...overrides };
   const watchers = new Map<string, { watcher: FSWatcher; identity: string }>();
-  /** Directories without a working watcher. */
+  /** Paths without a working watcher. */
   const broken = new Set<string>();
   let closed = false;
-  function remove(directory: string, watcher?: FSWatcher) {
-    const current = watchers.get(directory);
+  function remove(path: string, watcher?: FSWatcher) {
+    const current = watchers.get(path);
     if (!current || (watcher && current.watcher !== watcher)) return;
     current.watcher.close();
-    watchers.delete(directory);
+    watchers.delete(path);
   }
-  function fail(directory: string, error: unknown) {
-    broken.add(directory);
+  /** Close the watchers of a path and of everything below it, and forget their failures. */
+  function forget(path: string) {
+    const inside = (other: string) => path === "." || other === path || other.startsWith(path + sep);
+    for (const other of [...watchers.keys()]) if (inside(other)) remove(other);
+    for (const other of [...broken]) if (inside(other)) broken.delete(other);
+  }
+  function fail(path: string, error: unknown) {
+    broken.add(path);
     handlers.failed(error);
   }
-  function heal(directory: string) {
-    if (broken.delete(directory) && !broken.size && !closed) handlers.recovered?.();
-  }
-  function exists(directory: string) {
+  /** Run a change to the watchers, then report whether it ended the last failure. */
+  function update(change: () => void) {
+    const failing = broken.size > 0;
     try {
-      return Boolean(dependencies.stat(directory));
+      change();
+    } finally {
+      if (failing && !broken.size && !closed) handlers.recovered?.();
+    }
+  }
+  function exists(path: string) {
+    try {
+      return Boolean(dependencies.stat(path));
     } catch {
       return true;
     }
   }
   /**
-   * Watch a directory. `replace` starts a new watcher when the directory is a new one with the same
-   * name, or when its watcher stopped. An event on the same directory keeps its watcher.
+   * Watch a directory or a link. A new one with the same name, or one whose watcher stopped, gets a
+   * new watcher. Otherwise the watcher stays. `report` names the files that a new directory holds,
+   * because they can arrive before its watcher.
    */
-  function add(directory: string, replace = false) {
-    const info = dependencies.stat(directory);
-    if (!info?.isDirectory()) {
-      remove(directory);
-      return heal(directory);
-    }
+  function add(path: string, report: boolean) {
+    const root = path === ".";
+    const link = !dependencies.recursive && dirname(path) !== "." && dependencies.isLink(path);
+    const info = dependencies.stat(path);
+    if (!info || !(link || info.isDirectory())) return forget(path);
     const identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
-    const current = watchers.get(directory);
-    if (current && (!replace || current.identity === identity)) return;
-    remove(directory);
-    const root = directory === ".";
+    if (watchers.get(path)?.identity === identity && !broken.has(path)) return;
+    forget(path);
     let watcher: FSWatcher;
     try {
-      watcher = dependencies.watch(directory, { recursive: !root }, (event, name) => {
+      watcher = dependencies.watch(path, { recursive: dependencies.recursive && !root }, (event, name) => {
         if (closed) return;
         try {
-          const path = name ? join(directory, name.toString()) : directory;
-          if (ignored(path)) return;
-          // The root reports each top-level directory that appears, disappears or comes back.
-          if (root && name) add(path, true);
-          handlers.changed(path, event);
+          const changed = name && !link ? join(path, name.toString()) : path;
+          if (ignored(changed)) return;
+          // Each directory reports the ones that appear, disappear or come back in it.
+          if (name && (root || !dependencies.recursive)) update(() => add(changed, true));
+          handlers.changed(changed, link ? "rename" : event);
         } catch (error) {
           (handlers.warn ?? handlers.failed)(error);
         }
       });
     } catch (error) {
-      // A directory can disappear between the listing and the watch.
-      if (errorCode(error) === "ENOENT") heal(directory);
-      else fail(directory, error);
+      // A directory can disappear between the listing and the watch. The build cannot read the
+      // target of a link either if the system denies access.
+      const code = errorCode(error);
+      if (code !== "ENOENT" && !(link && code === "EACCES")) fail(path, error);
       return;
     }
     watcher.on("error", error => {
-      remove(directory, watcher);
-      if (!closed && exists(directory) && errorCode(error) !== "ENOENT") fail(directory, error);
-      else heal(directory);
+      remove(path, watcher);
+      update(() => {
+        if (!closed && exists(path) && errorCode(error) !== "ENOENT") fail(path, error);
+        else forget(path);
+      });
     });
-    watchers.set(directory, { watcher, identity });
-    heal(directory);
+    watchers.set(path, { watcher, identity });
+    // Read the directory after its watcher starts, so no file falls between the two.
+    if (root || !(link || dependencies.recursive)) scan(path, report);
+  }
+  function scan(directory: string, report: boolean) {
+    let entries: ReturnType<WatchDependencies["list"]>;
+    try {
+      entries = dependencies.list(directory);
+    } catch (error) {
+      if (errorCode(error) !== "ENOENT") fail(directory, error);
+      return;
+    }
+    for (const entry of entries) {
+      const path = join(directory, entry.name);
+      if (ignored(path)) continue;
+      try {
+        if (entry.isDirectory() || (directory !== "." && entry.isSymbolicLink())) add(path, report);
+      } catch (error) {
+        // A link that the system cannot resolve, such as a loop, holds nothing to watch.
+        if (entry.isDirectory()) fail(path, error);
+      }
+      if (report) handlers.changed(path, "rename");
+    }
   }
   try {
-    add(".");
-    for (const entry of readdirSync(".", { withFileTypes: true })) {
-      if (entry.isDirectory() && !ignored(entry.name)) add(entry.name);
-    }
+    add(".", false);
   } catch (error) {
     handlers.failed(error);
   }
   return {
-    /** The directories with a watcher, for tests. */
+    /** The paths with a watcher, for tests. */
     directories: () => [...watchers.keys()].sort(),
     close() {
       closed = true;
