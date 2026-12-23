@@ -28,6 +28,47 @@ for (const lost of ["COMMIT", "ROLLBACK"]) {
   });
 }
 
+for (const lost of ["BEGIN", "COMMIT", "ROLLBACK"]) {
+  test(`a lost ${lost} reply to a room removal stops queued PostgreSQL room operations`, async () => {
+    const queries: string[] = [];
+    const db = await openPgRooms({
+      async query(sql) {
+        queries.push(sql);
+        if (
+          (sql === lost && queries.indexOf(sql) === queries.length - 1) ||
+          (lost === "ROLLBACK" && sql.startsWith("DELETE"))
+        )
+          throw new Error(sql);
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    });
+    const first = db.remove("a");
+    const second = db.remove("b");
+    await assert.rejects(first, new RegExp(lost));
+    await assert.rejects(second, /outcome unknown/);
+    assert.equal(queries.at(-1), lost);
+    await db.close();
+  });
+}
+
+test("a confirmed rollback of a room removal keeps the PostgreSQL room database open", async () => {
+  const queries: string[] = [];
+  const db = await openPgRooms({
+    async query(sql) {
+      queries.push(sql);
+      if (sql.startsWith("DELETE") && queries.filter(query => query === sql).length === 1)
+        throw new Error("statement timeout");
+      return { rows: [{ ok: true }], rowCount: 1 };
+    },
+  });
+  const from = queries.length;
+  await assert.rejects(db.remove("a"), /statement timeout/);
+  await db.remove("a");
+  const remove = "DELETE FROM simwren_rooms WHERE id = $1";
+  assert.deepEqual(queries.slice(from), ["BEGIN", remove, "ROLLBACK", "BEGIN", remove, "COMMIT"]);
+  await db.close();
+});
+
 const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL reserves the schema and commits the room and all profiles together", {
   skip: !connectionString,
