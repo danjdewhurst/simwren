@@ -76,6 +76,9 @@ type Request =
   | { type: "join"; invite: string; profile?: string }
   | { type: "resume"; token: string };
 
+/** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
+const heldInputs = 64;
+
 function admission(message: Record<string, unknown> | undefined): Request | undefined {
   if (!message) return;
   const fields = Object.keys(message).length;
@@ -718,9 +721,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
       tokens.set(player.token, { room, slot });
       if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
       let held: { window: number; sequence: number; inputs: unknown[] } | undefined;
-      function afterCommit(action: () => void, input = false) {
+      let heldCount = 0;
+      function afterCommit(action: () => void) {
         if (!busy) return run(action);
-        if (input && deferred.length - owed >= slots * 8) return socket.terminate();
         deferred.push(() => run(action));
       }
       socket.on("close", () => {
@@ -765,26 +768,42 @@ export function attachManagedRooms<State, Input, View, Progress>(
           );
         };
         // Reserve one callback per seat and queued tick. Overflow still advances the ack.
-        if (busy && match.batchLimit) {
+        if (busy) {
           if (!held || held.window !== batchWindow) {
             held = { window: batchWindow, sequence, inputs: [] };
             const batch = held;
             afterCommit(() => {
               if (held === batch) held = undefined;
+              if (!match.batchLimit) heldCount -= batch.inputs.length;
               if (!current()) return;
               player.sequence = batch.sequence;
               for (const input of batch.inputs) match.queue(slot, input);
             });
           }
           held.sequence = sequence;
-          if (held.inputs.length < match.batchLimit) held.inputs.push(message.input);
+          const { inputs } = held;
+          if (match.batchLimit) {
+            if (inputs.length < match.batchLimit) inputs.push(message.input);
+            return;
+          }
+          // The first or last legal input is unknown until the state commits, so hold several.
+          run(() => {
+            if (message.input === null || !game.accepts(message.input)) return;
+            if (inputs.length && heldCount >= heldInputs) {
+              if (game.inputPolicy === "first") return;
+              inputs.shift();
+              heldCount--;
+            }
+            inputs.push(message.input);
+            heldCount++;
+          });
           return;
         }
-        afterCommit(() => {
-          if (!current() || sequence <= player.sequence) return;
+        run(() => {
+          if (!current()) return;
           player.sequence = sequence;
           match.queue(slot, message.input);
-        }, true);
+        });
       });
       run(() => {
         if (admission === "joined" && player.profile) progress?.restore(player.profile, slot, match);

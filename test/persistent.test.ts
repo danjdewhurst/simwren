@@ -217,10 +217,11 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   await assert.rejects(start(database), /ownership or progress/);
 });
 
-for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", "resume"])
+for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", "split-last", "resume"])
   test("slow commit during " + mode, bounded, async t => {
     let now = 0;
-    if (mode === "backlog" || mode === "split") t.mock.method(performance, "now", () => now);
+    const split = mode.startsWith("split");
+    if (mode === "backlog" || split) t.mock.method(performance, "now", () => now);
     let unblock = () => {};
     const gate = new Promise<void>(resolve => {
       unblock = resolve;
@@ -251,6 +252,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
         partial: mode === "resume",
         reconnectMs: mode === "expiry" ? 100 : 60000,
         ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
+        ...(mode === "split-last" ? { cadence: { every: 1 } } : {}),
         ...(mode === "split"
           ? { cadence: { every: 1 }, batch: { limit: 1, select: (xs: readonly number[]) => xs[0] ?? null } }
           : {}),
@@ -261,7 +263,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
     );
     try {
       const { a, b } = await pair(host.url);
-      now = mode === "split" ? 20 : 360;
+      now = split ? 20 : 360;
       await blocked;
       assert.equal(a.frame.tick, 0);
       assert.equal(host.rooms.list()[0]?.tick, 0);
@@ -276,7 +278,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
         assert.equal((await a.until(f => f.ack === 1)).state.points[0], 1);
         return;
       }
-      if (mode === "split") {
+      if (split) {
         const epoch = a.frame.epoch;
         const send = async () => {
           a.send(1, epoch);
@@ -344,6 +346,80 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
       unblock();
     }
   });
+
+for (const inputPolicy of ["first", "last"] as const)
+  test(
+    `a slow commit keeps every player connected and holds the ${inputPolicy} legal input`,
+    bounded,
+    async t => {
+      let unblock = () => {};
+      const gate = new Promise<void>(resolve => {
+        unblock = resolve;
+      });
+      let notify = () => {};
+      const blocked = new Promise<void>(resolve => {
+        notify = resolve;
+      });
+      let commits = 0;
+      const checked = [0, 0];
+      const host = await serve(
+        t,
+        {
+          client: {
+            async query(sql) {
+              if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+              if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+              if (sql === "COMMIT" && ++commits === 2) {
+                notify();
+                await gate;
+              }
+              return { rows: [{ ok: true }], rowCount: 1 };
+            },
+          },
+        },
+        {
+          rules: {
+            inputPolicy,
+            accepts: (value): value is number => Number.isSafeInteger(value),
+            legal(_, slot, input) {
+              checked[slot] = (checked[slot] ?? 0) + 1;
+              return input > 0;
+            },
+            step: (state, frame) => ({
+              points: state.points.map((points, slot) => frame[slot] ?? points),
+              steps: state.steps + 1,
+            }),
+          },
+        },
+      );
+      try {
+        const { a, b } = await pair(host.url);
+        await blocked;
+        // Malformed and illegal inputs never replace a legal one, however many arrive.
+        for (let i = 0; i < 100; i++) a.send("malformed");
+        a.send(-1);
+        for (let i = 1; i <= 200; i++) a.send(i);
+        a.send(-1);
+        for (let i = 0; i < 100; i++) a.send(null);
+        const pong = async (player: typeof a) => {
+          player.socket.send(JSON.stringify({ type: "ping" }));
+          await Promise.race([once(player.socket, "message"), player.closed]);
+        };
+        await pong(a);
+        b.send(7);
+        await pong(b);
+        unblock();
+        const frame = await a.until(f => f.ack === 402);
+        assert.deepEqual(frame.state.points, [inputPolicy === "first" ? 1 : 200, 7]);
+        assert.equal((await b.until(f => f.tick >= 3)).ack, 1);
+        assert.equal(host.rooms.list()[0]?.phase, "playing");
+        // One seat holds a bounded number of inputs.
+        assert((checked[0] ?? 0) <= 64);
+      } finally {
+        unblock();
+      }
+    },
+  );
 
 test("a capture factory can end the room before its first step", bounded, async t => {
   const database = { path: directory() };
