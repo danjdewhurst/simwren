@@ -332,7 +332,8 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
           return;
         }
         assert.equal(await b.closed, mode === "leave" ? 4004 : 4003);
-        assert.equal(commits, 2);
+        // Two checkpoints and the room removal.
+        assert.equal(commits, 3);
         return;
       }
       const stopped = host.rooms.stop();
@@ -539,6 +540,37 @@ test("a pending or failed deletion keeps a disconnected player's token retryable
     finish();
   }
 });
+
+for (const failure of ["timeout", "no row"])
+  test(`a failed room removal (${failure}) leaves other PostgreSQL matches running`, bounded, async t => {
+    let removals = 0;
+    const host = await serve(t, {
+      client: {
+        async query(sql) {
+          if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+          if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+          if (sql.startsWith("DELETE") && ++removals === 1) {
+            if (failure === "no row") return { rows: [], rowCount: 0 };
+            throw Object.assign(new Error("canceling statement due to statement timeout"), { code: "57014" });
+          }
+          return { rows: [{ ok: true }], rowCount: 1 };
+        },
+      },
+    });
+    t.mock.method(console, "error", () => {});
+    const first = await pair(host.url);
+    const second = await pair(host.url);
+    first.a.socket.send(JSON.stringify({ type: "leave" }));
+    assert.equal(await first.b.closed, 1012);
+    assert(host.rooms.draining);
+    await score(second.a, 3);
+    assert.deepEqual(
+      host.rooms.list().map(room => room.phase),
+      ["playing"],
+    );
+    second.a.socket.send(JSON.stringify({ type: "leave" }));
+    assert.equal(await second.b.closed, 4004);
+  });
 
 test("listener observes unlock rejection while player sockets close", bounded, async () => {
   const host = await start({

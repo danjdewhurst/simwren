@@ -61,6 +61,22 @@ export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
     );
     return result;
   }
+  // Only a lost BEGIN, COMMIT or ROLLBACK reply leaves the outcome unknown.
+  function transaction(work: () => Promise<void>) {
+    return run(async () => {
+      uncertain = true;
+      await client.query("BEGIN");
+      try {
+        await work();
+      } catch (error) {
+        await client.query("ROLLBACK");
+        uncertain = false;
+        throw error;
+      }
+      await client.query("COMMIT");
+      uncertain = false;
+    });
+  }
 
   return {
     load: (limit = 1024) =>
@@ -85,31 +101,19 @@ export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
       }),
     read: (gameId, key) => run(() => profiles.read(gameId, key)),
     commit: (id, data, gameId, saves) =>
-      run(async () => {
-        uncertain = true;
-        await client.query("BEGIN");
-        try {
-          const result = await client.query(
-            "INSERT INTO simwren_rooms (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
-            [id, data],
-          );
-          if (result.rowCount !== 1)
-            throw new Error("PostgreSQL did not save one room. Check the table and triggers.");
-          for (const { key, text } of saves) await profiles.write(gameId, key, text);
-        } catch (error) {
-          await client.query("ROLLBACK");
-          uncertain = false;
-          throw error;
-        }
-        await client.query("COMMIT");
-        uncertain = false;
+      transaction(async () => {
+        const result = await client.query(
+          "INSERT INTO simwren_rooms (id, data) VALUES ($1, $2) ON CONFLICT (id) DO UPDATE SET data = EXCLUDED.data",
+          [id, data],
+        );
+        if (result.rowCount !== 1)
+          throw new Error("PostgreSQL did not save one room. Check the table and triggers.");
+        for (const { key, text } of saves) await profiles.write(gameId, key, text);
       }),
     remove: id =>
-      run(async () => {
-        uncertain = true;
+      transaction(async () => {
         const result = await client.query("DELETE FROM simwren_rooms WHERE id = $1", [id]);
         if (result.rowCount !== 1) throw new Error("Room checkpoint was not removed.");
-        uncertain = false;
       }),
     close() {
       closing ??= tail.then(async () => {
