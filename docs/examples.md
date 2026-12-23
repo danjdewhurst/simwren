@@ -64,6 +64,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | [Tide Call](sdk-demos.md#try-tide-call) | Win a five-round card match with private hands | 2 | `npm run start:tide-call` |
 | [Burrow Run](sdk-demos.md#try-burrow-run) | Collect seeds across linked levels | 1 practice or 2 competitive | `npm run start:burrow` |
 | [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/README.md) | Escape five floors with one lantern | 2 required | `npm run start:burrowbound` |
+| [Thornwall](https://github.com/danjdewhurst/simwren/blob/main/examples/thornwall/README.md) | Defend a nest and reroute beetles with thorns | 1 practice or 2 cooperative | `npm run start:thornwall` |
 | [Wildwood](sdk-demos.md#try-wildwood) | Collect five gems with a follow camera | 1–2, WebGL 2 | `npm run start:wildwood` |
 | [Echo Valley](sdk-demos.md#try-echo-valley) | Rescue two birds with directional sound cues | 1–2, WebGL 2 | `npm run start:valley` |
 

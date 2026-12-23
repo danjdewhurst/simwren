@@ -16,6 +16,8 @@ See the [installation guide](docs/reference.md#use-the-sdk) for exact versions a
 
 The [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) covered the author guides, CI smoke test, save tests and module boundaries. Keep the [package inventory](test/package-inventory.ts) and [two-consumer rule](CONTRIBUTING.md#shared-sdk-proposals) in place as the SDK evolves.
 
+[`simwren fuzz`](docs/sdk-projects.md#fuzz-the-rules) checks rules against inputs that the bots never send. [`simwren/random`](docs/sdk-rules.md#repeatable-randomness) replaces a private generator in the latency report. [Thornwall](examples/thornwall/README.md) uses both, with tile routes, in a cooperative tower defence.
+
 The [local 0.2.0 archive check](docs/trials/compatibility.md#020-release-check) passed both starter layouts and all three standalone games. The results below describe the original registry trials.
 
 ## Standalone candidate trials
