@@ -70,6 +70,8 @@ Keep traces and command output private. Tide Call traces include both hands, pen
 - `replay` selects the rules by `gameId` (`seed-dash`, `tide-call`, `burrow` or `lantern-yard`) and checks the initial state and every step. For Tide Call, it reconstructs the deal from `initialState.seed`. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
 - `inspect` reads `tick`, `inputs` and `expectedState` from the trace without loading the game. Use a decimal integer from 0 through the number of steps. Tick 0 has the initial state and `inputs: null`. Tick `n` from 1 has the frame and resulting state at `steps[n - 1]`. Inputs follow slot order. A `null` slot means no new command. Trace ticks continue across round resets.
 
+For a standalone project, [`fuzz`](sdk-projects.md#fuzz-the-rules) looks for rule defects that the bots do not reach.
+
 Trace files can contain up to 16 MiB, including the final newline. Both trace readers require a regular UTF-8 JSON file. Use the file directly instead of a symbolic link.
 
 | Exit | Meaning | JSON fields |

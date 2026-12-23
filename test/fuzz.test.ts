@@ -1,0 +1,242 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { game as burrowGame } from "../examples/burrow/game.ts";
+import { gathererBot, travellerBot } from "../examples/burrow/match.ts";
+import { createTideCall } from "../examples/tide-call/game.ts";
+import type { Game, PrivateGame } from "../src/game.ts";
+import { defineProject } from "../src/project.ts";
+
+interface State {
+  coins: number[];
+  tick: number;
+}
+type Give = { give: number };
+
+// Each player starts with five coins and can pass some to the other player.
+const game: Game<State, Give> = {
+  slots: 2,
+  tickMs: 100,
+  initial: () => ({ coins: [5, 5], tick: 0 }),
+  accepts: (value): value is Give =>
+    typeof value === "object" &&
+    value !== null &&
+    "give" in value &&
+    Number.isSafeInteger(value.give) &&
+    (value.give as number) > 0,
+  legal: (state, slot, { give }) => give <= (state.coins[slot] ?? 0),
+  step(state, inputs) {
+    const coins = [...state.coins];
+    for (const [slot, input] of inputs.entries()) {
+      coins[slot] = (coins[slot] ?? 0) - (input?.give ?? 0);
+      coins[1 - slot] = (coins[1 - slot] ?? 0) + (input?.give ?? 0);
+    }
+    return { coins, tick: state.tick + 1 };
+  },
+};
+const settings = {
+  gameId: "coins",
+  rulesRevision: "1",
+  bots: [() => ({ give: 1 }), () => ({ give: 1 })],
+  maxTicks: 20,
+  done: (state: State) => state.tick === 20,
+  invariant: (state: State) =>
+    state.coins.every(count => count >= 0) && (state.coins[0] ?? 0) + (state.coins[1] ?? 0) === 10
+      ? undefined
+      : "Coins must stay at 10 in total with none below zero",
+};
+
+function failure(rules: Partial<Game<State, Give>>, options = {}) {
+  const result = defineProject({ ...game, ...rules }, { ...settings, ...options }).fuzz();
+  assert(!result.ok, "Expected a defect");
+  return result;
+}
+
+test("sound rules pass every run and give the same report for the same seed", () => {
+  const project = defineProject(game, settings);
+  const result = project.fuzz({ runs: 40, seed: 3 });
+  assert.deepEqual(result, { ok: true, gameId: "coins", seed: 3, runs: 40, ticks: 800, finished: 40 });
+  assert.deepEqual(project.fuzz({ runs: 40, seed: 3 }), result);
+});
+
+test("an altered command finds a missing bound that the bots never reach", () => {
+  const accepts = (value: unknown): value is Give =>
+    typeof value === "object" && value !== null && "give" in value && Number.isSafeInteger(value.give);
+  const project = defineProject({ ...game, accepts }, settings);
+  assert(project.playtest().summary.ok);
+
+  const result = project.fuzz();
+  assert(!result.ok);
+  // A large negative gift leaves the total at 10 but puts the other player in debt.
+  const [input] = (result.inputs as (Give | null)[]).filter(entry => entry !== null);
+  assert(input && input.give < 0);
+  assert.equal(result.code, "assertion");
+  assert.equal(result.reason, "Coins must stay at 10 in total with none below zero");
+
+  // The trace stores the failing state, so retest and replay both work on it.
+  assert.equal(result.trace.steps.length, result.tick);
+  assert.deepEqual(result.trace.steps.at(-1)?.inputs, result.inputs);
+  assert(project.replay(result.trace).ok);
+  const retest = project.retest(result.trace);
+  assert(!retest.ok && retest.code === "assertion");
+  assert.equal(retest.tick, result.tick);
+  const fixed = defineProject(game, settings).retest(result.trace);
+  assert(!fixed.ok && fixed.code === "input", "The fixed rules refuse the command");
+});
+
+test("a late failure shrinks to the commands that cause it", () => {
+  // Defect: three gifts in a row from slot 1 duplicate a coin.
+  interface Streak extends State {
+    streak: number;
+  }
+  const streaks: Game<Streak, Give> = {
+    ...game,
+    initial: () => ({ ...game.initial(), streak: 0 }),
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      const streak = inputs[1] ? state.streak + 1 : 0;
+      if (streak === 3) next.coins[0] = (next.coins[0] ?? 0) + 1;
+      return { ...next, streak };
+    },
+  };
+  const wait = (_: unknown, tick: number) => (tick > 12 ? { give: 1 } : null);
+  const result = defineProject(streaks, { ...settings, bots: [wait, wait] }).fuzz({ seed: 2 });
+  assert(!result.ok);
+  assert(result.foundAt > 3);
+  assert.equal(result.tick, 3);
+  assert(result.trace.steps.every(step => step.inputs[0] === null && step.inputs[1] !== null));
+});
+
+test("exceptions name the callback and keep the command that caused them", () => {
+  const accepts = failure({
+    accepts: (value): value is Give => (value as { give: { toFixed(): string } }).give.toFixed() !== "",
+  });
+  assert.equal(accepts.code, "exception");
+  assert.match(accepts.reason, /^accepts or legal for slot \d threw: /);
+  assert.equal(accepts.tick, 1);
+  assert.equal(accepts.trace.steps.length, 0);
+  assert.equal((accepts.inputs as unknown[]).filter(input => input !== null).length, 1);
+
+  const step = failure({
+    step(state, inputs) {
+      if (inputs.every(input => input === null)) throw new Error("No commands");
+      return game.step(state, inputs);
+    },
+  });
+  assert.equal(step.reason, "step threw: No commands");
+  assert.deepEqual(step.inputs, [null, null]);
+  assert.equal(step.trace.steps.length, 0);
+});
+
+test("edits, hidden state and values that JSON cannot store each have a code", () => {
+  const edit = failure({
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      if (!inputs[0]) state.tick = 99;
+      return next;
+    },
+  });
+  assert.equal(edit.code, "mutation");
+  assert.equal(edit.reason, "step changed the existing state at $.tick");
+
+  let calls = 0;
+  const hidden = failure({ step: (state, inputs) => ({ ...game.step(state, inputs), tick: ++calls }) });
+  assert.equal(hidden.code, "repeatability");
+  assert.match(hidden.reason, /\$\.tick$/);
+
+  const number = failure({
+    step: (state, inputs) => ({ ...game.step(state, inputs), tick: inputs[0] ? state.tick + 1 : NaN }),
+  });
+  assert.equal(number.code, "state");
+  assert.match(number.reason, /not JSON at \$\.tick/);
+  assert.deepEqual(number.inputs, [null, null]);
+});
+
+test("a private view failure and an initial state failure are reported", () => {
+  const secret: PrivateGame<State, Give, number> = {
+    ...game,
+    view(state, slot) {
+      if (state.coins[slot] === 0) throw new Error("Empty purse");
+      return state.coins[slot] ?? 0;
+    },
+  };
+  const giveAll = (coins: number) => (coins > 0 ? { give: coins } : null);
+  const view = defineProject(secret, { ...settings, bots: [giveAll, () => null] }).fuzz();
+  assert(!view.ok);
+  assert.match(view.reason, /^view for slot \d threw: Empty purse$/);
+  assert.equal(view.trace.steps.length, 1);
+
+  const start = failure({ initial: () => ({ coins: [5, 6], tick: 0 }) });
+  assert.deepEqual([start.code, start.tick, start.inputs], ["assertion", 0, null]);
+});
+
+test("a bot that fails off its route and a route check do not count as defects", () => {
+  const bots = [
+    (state: State, tick: number) => {
+      if (state.tick !== tick - 1 || state.coins[0] !== 5) throw new Error("Off route");
+      return { give: 1 };
+    },
+    () => ({ give: 99 }),
+  ];
+  const check = (state: State) => (state.coins[0] === 5 ? undefined : "The route needs five coins");
+  assert(defineProject(game, { ...settings, bots, check }).fuzz().ok);
+});
+
+test("playtest and retest run the invariant before the project check", () => {
+  const calls: string[] = [];
+  const project = defineProject(game, {
+    ...settings,
+    maxTicks: 0,
+    done: () => true,
+    invariant: () => void calls.push("invariant"),
+    check: () => void calls.push("check"),
+  });
+  const { trace } = project.playtest();
+  project.retest(trace);
+  assert.deepEqual(calls, ["invariant", "check", "invariant", "check"]);
+  const broken = defineProject(game, { ...settings, invariant: () => "Broken" }).playtest();
+  assert(!broken.result.ok && broken.result.reason === "Broken");
+});
+
+test("invalid runs, seeds and bot counts throw", () => {
+  const project = defineProject(game, settings);
+  for (const runs of [0, 1.5, 100_001, NaN]) assert.throws(() => project.fuzz({ runs }), RangeError);
+  for (const seed of [-1, 2 ** 32, 0.5]) assert.throws(() => project.fuzz({ seed }), RangeError);
+  assert.throws(() => defineProject(game, { ...settings, bots: [] }).fuzz(), RangeError);
+});
+
+test("the templates and example games survive altered commands", async () => {
+  const quiet = { runs: 30, seed: 11 };
+  for (const genre of ["platformer", "rpg", "shooter", "survival"]) {
+    const template = await import(`../templates/arcade/${genre}/game.ts`);
+    const result = defineProject(template.game as Game<unknown, unknown>, {
+      gameId: genre,
+      rulesRevision: "1",
+      bots: [(_, tick) => template.solution[tick - 1] ?? null],
+      maxTicks: 40,
+      done: () => false,
+    }).fuzz(quiet);
+    assert(result.ok, `${genre}: ${JSON.stringify(result)}`);
+  }
+  const cards = defineProject(createTideCall("fuzz"), {
+    gameId: "tide-call",
+    rulesRevision: "1",
+    bots: [view => view.actions[0] ?? null, view => view.actions.at(-1) ?? null],
+    maxTicks: 30,
+    done: () => false,
+    invariant: ({ hands, scores }) =>
+      hands[0].length === hands[1].length && scores[0] + scores[1] <= 5
+        ? undefined
+        : "Each round uses one card from each hand and scores at most one point",
+  }).fuzz(quiet);
+  assert(cards.ok, JSON.stringify(cards));
+  const burrow = defineProject(burrowGame, {
+    gameId: "burrow",
+    rulesRevision: "1",
+    bots: [travellerBot, gathererBot],
+    maxTicks: 120,
+    done: () => false,
+    invariant: ({ scores, collected }) =>
+      scores.reduce((a, b) => a + b, 0) >= collected.length ? undefined : "A collected seed must score",
+  }).fuzz({ ...quiet, runs: 15 });
+  assert(burrow.ok, JSON.stringify(burrow));
+});

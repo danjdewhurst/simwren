@@ -49,8 +49,8 @@ export function runBots<State, Input, View>(
   return runFromState(game, match, game.initial()) as RunResult<State>;
 }
 
-/** before is JSON text. Compare text first because most callbacks change nothing. */
-function findMutation(
+/** @internal before is JSON text. Compare text first because most callbacks change nothing. */
+export function findMutation(
   target: Mutation["target"],
   before: string,
   after: unknown,

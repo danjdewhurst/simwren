@@ -46,6 +46,7 @@ For multiplayer operations, see [rooms](rooms.md), [chat](chat.md), [matchmaking
 ### [Create a standalone game](sdk-projects.md#create-a-standalone-game)
 ### [Solo game templates](sdk-projects.md#solo-game-templates)
 ### [Run a trusted game project](sdk-projects.md#run-a-trusted-game-project)
+### [Fuzz the rules](sdk-projects.md#fuzz-the-rules)
 
 ## Playtests and replay
 ### [Explore a level](sdk-cli.md#explore-a-level)

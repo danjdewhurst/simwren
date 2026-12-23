@@ -344,6 +344,45 @@ test("project assertion traces include tick zero or the last completed step", t 
   assert(!existsSync(file("invalid.json")));
 });
 
+test("fuzz reports a repeatable short failure and saves it for retest", t => {
+  const { run, write, file } = projectFixture(t);
+  const path = file("fuzz.json");
+  assert.deepEqual(run(["fuzz", "--runs", "5", "--seed", "7"]).result, {
+    ok: true,
+    gameId: "consumer",
+    seed: 7,
+    runs: 5,
+    ticks: run(["fuzz", "--runs=5", "--seed=7"]).result.ticks,
+    finished: run(["fuzz", "--runs=5", "--seed=7"]).result.finished,
+  });
+
+  write(
+    "simwren.ts",
+    entry.replace("maxTicks:", `invariant: (_, tick) => tick === 1 ? "stop" : undefined, maxTicks:`),
+  );
+  const { result } = run(["fuzz", "--record-failure", path], 1);
+  assert.equal(result.code, "assertion");
+  assert.equal(result.reason, "Tick 1: stop.");
+  assert.equal(result.traceRecorded, true);
+  assert.match(result.nextStep, /--seed 1 --runs 1 /);
+  assert.equal("trace" in result, false);
+  const repeated = run(["retest", path], 1).result;
+  assert.deepEqual([repeated.code, repeated.tick], ["assertion", 1]);
+  const conflict = run(["fuzz", "--record-failure", path], 1).result;
+  assert.deepEqual(
+    [conflict.code, conflict.traceRecorded, conflict.traceError.code],
+    ["assertion", false, "write"],
+  );
+
+  for (const option of ["--runs=0", "--runs=1.5", "--runs=100001", "--seed=-1", "--seed=4294967296"])
+    assert.equal(run(["fuzz", option], 2).result.code, "usage", option);
+  write(
+    "simwren.ts",
+    `${entry.replace("export default", "const project =")}\nexport default { ...project, fuzz: undefined };`,
+  );
+  assert.equal(run(["fuzz"], 1).result.reason, "This project does not support fuzz.");
+});
+
 test("retest --require-done checks for completion within a stalled trace", t => {
   const { run, write, file } = projectFixture(t);
   const path = file("stall.json");

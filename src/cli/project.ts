@@ -13,6 +13,7 @@ import {
   matchCommands,
   matchFailure,
   readTrace,
+  writeTrace,
 } from "./commands.ts";
 
 let importKey = 0;
@@ -88,7 +89,7 @@ export function projectCommands() {
       return replayProject(await loadProject(), trace);
     },
   });
-  return [...matches, retest, dev, roomsCommand(), check];
+  return [...matches, retest, fuzz, dev, roomsCommand(), check];
 }
 
 const retest: Command = {
@@ -129,6 +130,62 @@ const retest: Command = {
               : "Use a fresh playtest trace and define a project check callback."
             : `Inspect the original trace with inspect FILE --tick ${result.tick}.`,
       };
+    } catch (error) {
+      return gameFailure(error, true);
+    }
+  },
+};
+
+const fuzz: Command = {
+  name: "fuzz",
+  help: "fuzz [--runs N] [--seed N] [--record-failure FILE] [--json]\n    Play disturbed bot matches with missed, repeated and altered commands. Shorten the first failure. Defaults to 100 runs with seed 1.",
+  options: ["runs", "seed", "record-failure"],
+  async run({ options }) {
+    const numbers = { runs: 100, seed: 1 };
+    for (const [name, low, high] of [
+      ["runs", 1, 100_000],
+      ["seed", 0, 0xffffffff],
+    ] as const) {
+      const value = options.get(name);
+      if (value === undefined) continue;
+      const number = Number(value);
+      if (!/^\d+$/.test(value) || number < low || number > high)
+        return {
+          ok: false,
+          code: "usage",
+          reason: `Invalid --${name}.`,
+          nextStep: `Choose a whole number from ${low} to ${high}.`,
+        };
+      numbers[name] = number;
+    }
+    try {
+      const project = await loadProject();
+      const result = project.fuzz?.(numbers);
+      if (!result)
+        return {
+          ok: false,
+          code: "config",
+          reason: "This project does not support fuzz.",
+          nextStep: "Update the project SDK.",
+        };
+      if (result.ok) return result;
+      const { trace, source: _source, reason, ...details } = result;
+      const failed = {
+        ...details,
+        reason: `Tick ${result.tick}: ${reason}.`,
+        nextStep: `Fix the rules, then run fuzz with --seed ${result.seed} --runs ${result.run} or more.`,
+      };
+      const file = options.get("record-failure");
+      if (!file) return failed;
+      const error = writeTrace(file, trace, "--record-failure");
+      return error
+        ? {
+            ...failed,
+            traceRecorded: false,
+            traceError: error,
+            nextStep: `${error.reason} ${error.nextStep}`,
+          }
+        : { ...failed, traceRecorded: true };
     } catch (error) {
       return gameFailure(error, true);
     }
