@@ -39,6 +39,7 @@ import {
   reviewReplayFix,
 } from "simwren/testing";
 import { spatial, firstHit, slide, physicsUnit, snap, stepBodies } from "simwren/physics";
+import { createRandom } from "simwren/random";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
 import { enablePlugin, type Plugin } from "simwren/plugins";
@@ -385,3 +386,7 @@ const _widerHandle: { run: (value: number | string) => number } = plugin;
 
 const route = distanceFields(3, 1)([2], () => false);
 assert.deepEqual(route(0), { distance: 2, next: 1 });
+
+const draws = createRandom(1);
+assert.equal(draws.integer(6), createRandom(1).integer(6));
+assert.equal(createRandom(draws.state).next(), draws.next());

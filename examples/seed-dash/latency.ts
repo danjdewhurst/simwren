@@ -1,4 +1,5 @@
 import { simulate } from "../../src/game.ts";
+import { createRandom } from "../../src/random.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { createMatch } from "../../src/server/match.ts";
 import { game, type Field, type Point } from "./game.ts";
@@ -41,17 +42,6 @@ export const targets = {
   stepP95Tiles: 0.5,
 };
 
-function random(seed: number) {
-  let value = seed >>> 0;
-  return () => {
-    value = (value + 0x6d2b79f5) >>> 0;
-    let t = value;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
 function percentile(values: readonly number[], share: number) {
   if (!values.length) return 0;
   const sorted = [...values].sort((a, b) => a - b);
@@ -81,7 +71,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
     events.splice(index === -1 ? events.length : index, 0, event);
   };
   function link(id: number) {
-    const draw = random(seed * 977 + id);
+    const draw = createRandom(seed * 977 + id).next;
     let last = 0;
     return (deliver: () => void) => {
       const jitter = (draw() * 2 - 1) * profile.jitterMs;
@@ -114,7 +104,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
 
   // The room keeps the latest command per slot and handles commands in sequence order.
   for (const client of clients) {
-    const draw = random(seed * 7919 + client.slot);
+    const draw = createRandom(seed * 7919 + client.slot).next;
     let previous: Point = { x: -1, y: -1 };
     for (let time = 500 + client.slot * 137; time < tapsEnd; time += 300 + draw() * 600) {
       const tap: { at: number; target: Point; shownAt?: number } = { at: time, target: previous };
