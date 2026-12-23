@@ -50,6 +50,8 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 
 `stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/latency.ts) does.
 
+The predictor learns the command delay from the snapshots that handle each command. It also does this when a [snapshot cadence](rooms.md#snapshot-cadence) skips ticks. Fewer snapshots give a coarser estimate, so an unsteady link then needs slightly more corrections.
+
 The display runs ahead only while the room steps. When a snapshot has a `phase` other than `playing`, or repeats the previous tick, `view` shows that snapshot as it is.
 
 ### Private views and new matches
