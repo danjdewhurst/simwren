@@ -43,8 +43,13 @@ const maxShrinkMatches = 400;
 const maxPool = 64;
 const oddValues = [0, 1, -1, 0.5, 2 ** 31, 2 ** 53, 1e308, "", "__proto__", true, null, [], {}] as const;
 
+/** Rules can throw any value, even one that has no text. */
 function message(error: unknown) {
-  return error instanceof Error ? error.message : String(error);
+  try {
+    return String(error instanceof Error ? error.message : error);
+  } catch {
+    return "a value without text";
+  }
 }
 
 /** Change one value inside a decoded command, as a hand-written client could. */
@@ -118,8 +123,11 @@ export function fuzzGame<State, Input, View>(
         validateJson(value, "$");
         return true;
       } catch (error) {
-        if (!(error instanceof TraceValidationError)) throw error;
-        fail("state", source, `The ${label} is not JSON at ${error.path}: ${error.reason}`);
+        const detail =
+          error instanceof TraceValidationError
+            ? ` at ${error.path}: ${error.reason}`
+            : `: ${message(error)}`;
+        fail("state", source, `The ${label} is not JSON${detail}`);
         return false;
       }
     }
@@ -129,8 +137,8 @@ export function fuzzGame<State, Input, View>(
       try {
         validateJson(value, "$");
         if (JSON.stringify(value) === before) return true;
-      } catch (error) {
-        if (!(error instanceof TraceValidationError)) throw error;
+      } catch {
+        // The edit added a value that JSON cannot store.
       }
       fail("mutation", source, `${source} changed its ${label}`);
       return false;
@@ -151,7 +159,7 @@ export function fuzzGame<State, Input, View>(
       const checked = guard("invariant", current, before, () => match.check?.(current, tick));
       if (!checked) break;
       if (checked.value !== undefined) {
-        fail("assertion", "invariant", checked.value);
+        fail("assertion", "invariant", message(checked.value));
         break;
       }
       // The room sends a view to every player before the first step and after each one, including the last.
@@ -204,9 +212,10 @@ export function fuzzGame<State, Input, View>(
       if (!next) break;
       if (!unchanged(inputs, text, "step", "inputs")) break;
       // A second call must agree. Hidden counters, clocks and Math.random fail here.
-      const again = guard("step", current, before, () => game.step(current, JSON.parse(text)));
-      if (!again) break;
-      if (!storable(next.value, "step")) break;
+      const repeated = JSON.parse(text) as (Input | null)[];
+      const again = guard("step", current, before, () => game.step(current, repeated));
+      if (!again || !unchanged(repeated, text, "step", "inputs")) break;
+      if (!storable(next.value, "step") || !storable(again.value, "step")) break;
       const difference = firstDifference(next.value, again.value);
       if (difference) {
         fail(
@@ -246,7 +255,7 @@ export function fuzzGame<State, Input, View>(
         const text = JSON.stringify(command);
         if (!known.has(text) && pool.length < maxPool) {
           known.add(text);
-          pool.push(command);
+          pool.push(JSON.parse(text));
         }
       }
       if (random.next() >= disturbance) return command;

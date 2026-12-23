@@ -375,6 +375,69 @@ test("an edit by the rules cannot change the recorded match", () => {
   for (const { inputs } of [step, legal]) assert.doesNotMatch(JSON.stringify(inputs), /self/);
 });
 
+test("unusual values from the rules still give a report", () => {
+  const textless = failure({
+    step() {
+      throw Object.create(null);
+    },
+  });
+  assert.deepEqual([textless.code, textless.reason], ["exception", "step threw: a value without text"]);
+
+  let calls = 0;
+  const getter = failure({
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      if (++calls % 2) return next;
+      return Object.defineProperty(next, "tick", {
+        enumerable: true,
+        get() {
+          throw new Error("No tick");
+        },
+      });
+    },
+  });
+  assert.deepEqual([getter.code, getter.source], ["state", "step"]);
+
+  let repeats = 0;
+  const second = failure({
+    step(state, inputs) {
+      if (++repeats % 2 === 0) for (const input of inputs) if (input) input.give = 9;
+      return game.step(
+        state,
+        inputs.map(input => input && { give: 1 }),
+      );
+    },
+  });
+  assert.deepEqual([second.code, second.reason], ["mutation", "step changed its inputs"]);
+
+  const { proxy, revoke } = Proxy.revocable({}, {});
+  revoke();
+  const revoked = failure({
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      for (const input of inputs) if (input) Object.assign(input, { proxy });
+      return next;
+    },
+  });
+  assert.deepEqual([revoked.code, revoked.reason], ["mutation", "step changed its inputs"]);
+  const start = failure({ initial: () => proxy as State });
+  assert.deepEqual([start.code, start.source, start.trace], ["state", "initial", null]);
+
+  const untyped = failure({}, { invariant: () => false });
+  assert.deepEqual([untyped.code, untyped.reason], ["assertion", "false"]);
+});
+
+test("a bot that later edits its command cannot break the search", () => {
+  const shared: { give: number; self?: unknown } = { give: 1 };
+  const bot = (_: State, tick: number) => {
+    if (tick === 1) delete shared.self;
+    if (tick === 5) shared.self = shared;
+    return shared;
+  };
+  const project = defineProject(game, { ...settings, bots: [bot, bot] });
+  assert(project.fuzz({ runs: 40 }).ok);
+});
+
 test("a normalized command that JSON cannot store is a defect even if accepts would refuse it", () => {
   const cycle: { give: number; self?: unknown } = { give: 1 };
   cycle.self = cycle;
