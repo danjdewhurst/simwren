@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thornwall · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #16241c; color: #f4efdc; font: 16px/1.45 system-ui, sans-serif }
+  main { width: min(100%, 940px); margin: 0 auto; padding: 20px 16px 32px }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 24px }
+  h1 { margin: 0; font: 700 clamp(28px, 5vw, 40px)/1.1 Georgia, serif }
+  p { margin: 0 }
+  dl { display: flex; flex-wrap: wrap; gap: 4px 22px; margin: 12px 0 }
+  dl div { display: flex; gap: 7px }
+  dt { color: #b9c7ae }
+  dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums }
+  canvas { display: block; width: 100%; height: auto; border-radius: 10px; touch-action: manipulation; cursor: pointer }
+  canvas:focus-visible, button:focus-visible { outline: 3px solid #ffd66b; outline-offset: 3px }
+  #status { min-height: 3em; margin: 12px 0; font-size: 1.05rem }
+  nav { display: flex; flex-wrap: wrap; gap: 10px }
+  button { font: 700 1rem system-ui, sans-serif; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px;
+    background: #f1c550; color: #22230f; touch-action: manipulation }
+  button:disabled { background: #3a4a3e; color: #a3b09d }
+  details { margin-top: 18px; color: #d2dac6 }
+  summary { cursor: pointer; color: #f4efdc }
+  li { margin: 5px 0 }
+</style>
+<main>
+  <header>
+    <h1>Thornwall</h1>
+    <p id="who"></p>
+  </header>
+  <dl>
+    <div><dt>Wave</dt><dd id="wave">–</dd></div>
+    <div><dt>Nest</dt><dd id="lives">–</dd></div>
+    <div><dt>Your coins</dt><dd id="mine">–</dd></div>
+    <div><dt>Partner's coins</dt><dd id="theirs">–</dd></div>
+  </dl>
+  <canvas width="900" height="540" tabindex="0" role="application" aria-describedby="status"
+    aria-label="Garden, 15 by 9 tiles. Move the marker with the arrow keys. Press Enter to plant or dig up."></canvas>
+  <p id="status" role="status">Connecting…</p>
+  <nav aria-label="Round">
+    <button id="ready" disabled>Send the wave now</button>
+    <button id="restart" disabled>Play again</button>
+  </nav>
+  <details>
+    <summary>How to play</summary>
+    <ul>
+      <li>Tap an empty tile to plant a thorn for 10 coins. Tap your own thorn to dig it up for 6 coins.</li>
+      <li>Beetles take the shortest way to the nest. Plant thorns to make that way longer.</li>
+      <li>You cannot close the last way through.</li>
+      <li>Thorns shoot beetles within two and a half tiles. Both players share each bounty.</li>
+      <li>Shell beetles are slow and take more hits. Survive six waves.</li>
+    </ul>
+  </details>
+</main>
+<script type="module" src="/client.js"></script>
+</html>
