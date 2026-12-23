@@ -337,6 +337,40 @@ test("an edit by the rules cannot change the recorded match", () => {
   const legal = failure({ legal: (_, __, input) => Boolean(cyclic(input)) });
   assert.equal(legal.code, "mutation");
   assert.match(legal.reason, /^accepts or legal for slot \d changed its input$/);
+  // JSON text does not show an added function. The failure of a later slot must still give a report.
+  const added = failure({
+    legal(_, slot, input) {
+      if (slot === 1) throw new Error("Slot 1 failed");
+      return Boolean(Object.assign(input, { act() {} }));
+    },
+  });
+  assert.equal(added.code, "mutation");
+  assert.match(added.reason, /^accepts or legal for slot 0 changed its input$/);
+  // accepts runs before normalizeInput. An edit counts even if it refuses the command.
+  for (const answer of [true, false]) {
+    const early = failure({
+      accepts: (value): value is Give => Boolean(cyclic(value as Give)) && answer,
+      normalizeInput: input => input,
+    });
+    assert.equal(early.code, "mutation");
+    assert.match(early.source, /^accepts or legal for slot \d$/);
+  }
+  // The rules cannot reach an accepted command through an object they kept.
+  const kept: Give[] = [];
+  const later = failure({
+    legal(state, slot, input) {
+      if (slot === 1) {
+        for (const old of kept) Object.assign(old, { act() {} });
+        throw new Error("Slot 1 failed");
+      }
+      kept.push(input);
+      return game.legal?.(state, slot, input) ?? true;
+    },
+  });
+  assert.deepEqual(
+    [later.code, later.reason],
+    ["exception", "accepts or legal for slot 1 threw: Slot 1 failed"],
+  );
   // The report stays printable, with the command as the player sent it.
   for (const { inputs } of [step, legal]) assert.doesNotMatch(JSON.stringify(inputs), /self/);
 });
