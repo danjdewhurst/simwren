@@ -130,3 +130,30 @@ test("the display moves each beetle steadily across a tile change", () => {
   assert.deepEqual([half?.cell, half?.to, half?.walked], [at(5, 4), at(6, 4), 2.5]);
   assert.equal(blend({ ...from, serial: 9 }, to, 0.5), to);
 });
+
+test("a thorn shoots every five ticks and reloads during a rest", () => {
+  const thorns = [{ cell: at(8, 4), owner: 0, wait: 0 }];
+  // The beetle walks away from the nest side by side with the thorn and has plenty of health.
+  let state = active({ thorns, beetles: [beetle(at(7, 4), at(7, 5), { kind: "shell", hp: 90, maxHp: 90 })] });
+  const fired: number[] = [];
+  for (let tick = 1; tick <= 11; tick++) {
+    state = game.step(state, [null, null]);
+    if (state.shots.length) fired.push(tick);
+  }
+  assert.deepEqual(fired, [1, 6, 11]);
+  let resting: State = { ...initial(), thorns: [{ cell: at(8, 4), owner: 0, wait: 4 }] };
+  for (let tick = 0; tick < 5; tick++) resting = game.step(resting, [null, null]);
+  assert.equal(resting.thorns[0]?.wait, 0);
+});
+
+test("the next beetle enters when the last one leaves its gate", () => {
+  let state = active({ coming: 3 });
+  const entered: number[] = [];
+  for (let tick = 1; tick <= 12; tick++) {
+    const { serial } = state;
+    state = game.step(state, [null, null]);
+    if (state.serial > serial) entered.push(tick);
+  }
+  // Wave one has only scouts, which need three ticks for each tile.
+  assert.deepEqual(entered, [1, 4, 7]);
+});

@@ -177,6 +177,8 @@ const fuzz: Command = {
       };
       const file = options.get("record-failure");
       if (!file) return failed;
+      // Without a valid initial state there is nothing to record.
+      if (!trace) return { ...failed, traceRecorded: false };
       const error = writeTrace(file, trace, "--record-failure");
       return error
         ? {

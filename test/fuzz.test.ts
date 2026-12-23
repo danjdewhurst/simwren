@@ -73,8 +73,8 @@ test("an altered command finds a missing bound that the bots never reach", () =>
   assert.equal(result.reason, "Coins must stay at 10 in total with none below zero");
 
   // The trace stores the failing state, so retest and replay both work on it.
-  assert.equal(result.trace.steps.length, result.tick);
-  assert.deepEqual(result.trace.steps.at(-1)?.inputs, result.inputs);
+  assert.equal(result.trace?.steps.length, result.tick);
+  assert.deepEqual(result.trace?.steps.at(-1)?.inputs, result.inputs);
   assert(project.replay(result.trace).ok);
   const retest = project.retest(result.trace);
   assert(!retest.ok && retest.code === "assertion");
@@ -103,6 +103,7 @@ test("a late failure shrinks to the commands that cause it", () => {
   assert(!result.ok);
   assert(result.foundAt > 3);
   assert.equal(result.tick, 3);
+  assert(result.trace?.steps.length === 3);
   assert(result.trace.steps.every(step => step.inputs[0] === null && step.inputs[1] !== null));
 });
 
@@ -113,7 +114,7 @@ test("exceptions name the callback and keep the command that caused them", () =>
   assert.equal(accepts.code, "exception");
   assert.match(accepts.reason, /^accepts or legal for slot \d threw: /);
   assert.equal(accepts.tick, 1);
-  assert.equal(accepts.trace.steps.length, 0);
+  assert.equal(accepts.trace?.steps.length, 0);
   assert.equal((accepts.inputs as unknown[]).filter(input => input !== null).length, 1);
 
   const step = failure({
@@ -124,7 +125,7 @@ test("exceptions name the callback and keep the command that caused them", () =>
   });
   assert.equal(step.reason, "step threw: No commands");
   assert.deepEqual(step.inputs, [null, null]);
-  assert.equal(step.trace.steps.length, 0);
+  assert.equal(step.trace?.steps.length, 0);
 });
 
 test("edits, hidden state and values that JSON cannot store each have a code", () => {
@@ -163,7 +164,7 @@ test("a private view failure and an initial state failure are reported", () => {
   const view = defineProject(secret, { ...settings, bots: [giveAll, () => null] }).fuzz();
   assert(!view.ok);
   assert.match(view.reason, /^view for slot \d threw: Empty purse$/);
-  assert.equal(view.trace.steps.length, 1);
+  assert.equal(view.trace?.steps.length, 1);
 
   const start = failure({ initial: () => ({ coins: [5, 6], tick: 0 }) });
   assert.deepEqual([start.code, start.tick, start.inputs], ["assertion", 0, null]);
@@ -239,4 +240,120 @@ test("the templates and example games survive altered commands", async () => {
       scores.reduce((a, b) => a + b, 0) >= collected.length ? undefined : "A collected seed must score",
   }).fuzz({ ...quiet, runs: 15 });
   assert(burrow.ok, JSON.stringify(burrow));
+});
+
+test("an invalid or failing initial state gives a report without a trace", () => {
+  const invalid = failure({ initial: () => ({ coins: [5, NaN], tick: 0 }) });
+  assert.deepEqual(
+    [invalid.code, invalid.source, invalid.tick, invalid.trace],
+    ["state", "initial", 0, null],
+  );
+  assert.match(invalid.reason, /\$\.coins\[1\]/);
+  const thrown = failure({
+    initial() {
+      throw new Error("No deck");
+    },
+  });
+  assert.deepEqual([thrown.reason, thrown.trace], ["initial threw: No deck", null]);
+});
+
+test("a shorter match with another failure from the same callback does not replace the first", () => {
+  // Without the gift from slot 0, the same invariant reports a different problem.
+  const project = defineProject(game, {
+    ...settings,
+    bots: [() => ({ give: 1 }), () => null],
+    invariant: ({ coins, tick }) =>
+      tick < 3 ? undefined : coins[0] === 5 ? "Slot 0 never gave" : `Slot 0 has ${coins[0]} coins`,
+  });
+  for (let seed = 1; seed <= 8; seed++) {
+    const result = project.fuzz({ seed });
+    assert(!result.ok);
+    const coins = result.trace?.steps.at(-1)?.expectedState.coins[0];
+    assert.equal(result.reason, coins === 5 ? "Slot 0 never gave" : `Slot 0 has ${coins} coins`);
+    if (result.reason !== "Slot 0 never gave") return;
+  }
+  assert.fail("No seed kept a gift");
+});
+
+test("the trace holds commands that normalizeInput changed exactly once", () => {
+  const project = defineProject(
+    { ...game, normalizeInput: ({ give }) => ({ give: give + 1 }) },
+    {
+      ...settings,
+      bots: [(_, tick) => (tick > 4 ? { give: 1 } : null), () => null],
+      invariant: ({ coins }) => (coins[0] === 5 ? undefined : "Slot 0 gave coins"),
+    },
+  );
+  const result = project.fuzz({ seed: 4 });
+  assert(!result.ok && result.trace);
+  assert.equal(result.tick, 1);
+  const last = result.trace.steps.at(-1);
+  assert.deepEqual(last?.inputs, result.inputs);
+  const moved = (slot: number) => (result.inputs as (Give | null)[])[slot]?.give ?? 0;
+  assert.deepEqual(last?.expectedState.coins, [5 - moved(0) + moved(1), 5 + moved(0) - moved(1)]);
+  assert(project.replay(result.trace).ok);
+
+  const lossy = failure({ normalizeInput: () => ({ give: 1, note: undefined }) as Give });
+  assert.deepEqual([lossy.code, lossy.source], ["state", "normalizeInput"]);
+});
+
+test("a failure that happens only once keeps its original match", () => {
+  let calls = 0;
+  const result = failure({
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      return ++calls === 13 ? { ...next, tick: -1 } : next;
+    },
+  });
+  assert.equal(result.code, "repeatability");
+  assert.deepEqual([result.tick, result.foundAt, result.trace?.steps.length], [7, 7, 6]);
+  assert(result.trace?.steps.every(({ expectedState }, index) => expectedState.tick === index + 1));
+});
+
+test("a view that fails only on the final state is found", () => {
+  const last: PrivateGame<State, Give, number> = {
+    ...game,
+    view({ tick }) {
+      if (tick === 4) throw new Error("No result view");
+      return tick;
+    },
+  };
+  // Cover the end of the match and the last permitted tick.
+  for (const done of [(state: State) => state.tick === 4, () => false]) {
+    const result = defineProject(last, {
+      ...settings,
+      bots: [() => null, () => null],
+      maxTicks: 4,
+      done,
+    }).fuzz();
+    assert(!result.ok);
+    assert.deepEqual([result.reason, result.tick], ["view for slot 0 threw: No result view", 4]);
+    assert.equal(result.trace?.steps.length, 4);
+  }
+});
+
+test("the search for a shorter match stops at its limit", () => {
+  let views = 0;
+  const limit = 3000;
+  const project = defineProject(
+    {
+      ...game,
+      view(_state: State, slot: number) {
+        if (slot === 0) views++;
+        return slot;
+      },
+    } as PrivateGame<State, Give, number>,
+    {
+      ...settings,
+      bots: [() => null, () => null],
+      maxTicks: limit,
+      done: () => false,
+      invariant: ({ tick }) => (tick === limit ? "Too long" : undefined),
+    },
+  );
+  const result = project.fuzz();
+  assert(!result.ok);
+  assert.equal(result.tick, limit);
+  // One found match and at most 400 shorter ones. The bots also read a view on each tick of the first.
+  assert(views <= 402 * (limit + 1), String(views));
 });

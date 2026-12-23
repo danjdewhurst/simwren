@@ -31,8 +31,11 @@ export type FuzzResult<State, Input> = { gameId: string; seed: number } & (
       run: number;
       /** Failing tick before the search for a shorter match. */
       foundAt: number;
-      /** Completed steps before the failure. An assertion failure includes the step that caused it. */
-      trace: Trace<State, Input>;
+      /**
+       * Completed steps of the failing match. An invariant, view or done failure includes the step that caused it.
+       * Null if there is no valid initial state.
+       */
+      trace: Trace<State, Input> | null;
     } & Failure)
 );
 
@@ -82,16 +85,14 @@ export function fuzzGame<State, Input, View>(
 
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
-   * becomes null, as in a live room, so a shorter candidate stays a legal match.
+   * becomes null, as in a live room, so a shorter candidate stays a legal match. `frames` holds the commands before
+   * normalizeInput, so another play normalizes each one once. `steps` holds what the rules received and returned.
    */
-  function play(
-    limit: number,
-    choose: (slot: number, tick: number, state: State) => unknown,
-    onStep?: (inputs: readonly (Input | null)[], state: State) => void,
-  ) {
+  function play(limit: number, choose: (slot: number, tick: number, state: State) => unknown) {
     let tick = 0;
     let frame: Frame | null = null;
     const frames: Frame[] = [];
+    const steps: { inputs: readonly (Input | null)[]; state: State }[] = [];
     let failure: Failure | undefined;
     let finished = false;
     function fail(code: Failure["code"], source: string, reason: string) {
@@ -110,19 +111,26 @@ export function fuzzGame<State, Input, View>(
       return undefined;
     }
 
-    function storable(state: State) {
+    function storable(value: unknown, source: string, label = "state") {
       try {
-        validateJson(state, "$");
+        validateJson(value, "$");
         return true;
       } catch (error) {
         if (!(error instanceof TraceValidationError)) throw error;
-        fail("state", "step", `The state is not JSON at ${error.path}: ${error.reason}`);
+        fail("state", source, `The ${label} is not JSON at ${error.path}: ${error.reason}`);
         return false;
       }
     }
 
-    let state = game.initial();
-    while (tick > 0 || storable(state)) {
+    let start: { state: State } | undefined;
+    try {
+      start = { state: game.initial() };
+    } catch (error) {
+      fail("exception", "initial", `initial threw: ${message(error)}`);
+    }
+    if (!start || !storable(start.state, "initial")) return { failure, frames, steps, finished };
+    let { state } = start;
+    for (;;) {
       const current = state;
       const before = JSON.stringify(current);
       const checked = guard("invariant", current, before, () => match.check?.(current, tick));
@@ -131,6 +139,10 @@ export function fuzzGame<State, Input, View>(
         fail("assertion", "invariant", checked.value);
         break;
       }
+      // The room sends a view to every player before the first step and after each one, including the last.
+      for (let slot = 0; slot < game.slots && !failure; slot++)
+        guard(`view for slot ${slot}`, current, before, () => playerView(game, current, slot));
+      if (failure) break;
       const done = guard("done", current, before, () => match.done(current));
       if (!done) break;
       if (done.value) {
@@ -141,13 +153,14 @@ export function fuzzGame<State, Input, View>(
       tick++;
 
       const inputs: (Input | null)[] = Array<Input | null>(game.slots).fill(null);
+      const raws = Array<unknown>(game.slots).fill(null);
       frame = inputs;
+      frames.push(raws);
       for (let slot = 0; slot < game.slots && !failure; slot++) {
-        // The room projects a view for each player on every tick.
-        if (!guard(`view for slot ${slot}`, current, before, () => playerView(game, current, slot))) break;
         const raw = choose(slot, tick, current);
         if (raw === null || raw === undefined) continue;
         const text = JSON.stringify(raw);
+        raws[slot] = JSON.parse(text);
         let command = JSON.parse(text) as unknown;
         const normalize = game.normalizeInput?.bind(game);
         const source = `accepts or legal for slot ${slot}`;
@@ -163,7 +176,10 @@ export function fuzzGame<State, Input, View>(
           return ok;
         });
         if (failure) break;
-        inputs[slot] = accepted?.value ? (command as Input) : null;
+        if (accepted?.value) {
+          if (!storable(command, "normalizeInput", "normalized command")) break;
+          inputs[slot] = command as Input;
+        } else inputs[slot] = raws[slot] = null;
       }
       if (failure) break;
       const text = JSON.stringify(inputs);
@@ -177,7 +193,7 @@ export function fuzzGame<State, Input, View>(
       // A second call must agree. Hidden counters, clocks and Math.random fail here.
       const again = guard("step", current, before, () => game.step(current, JSON.parse(text)));
       if (!again) break;
-      if (!storable(next.value)) break;
+      if (!storable(next.value, "step")) break;
       const difference = firstDifference(next.value, again.value);
       if (difference) {
         fail(
@@ -188,11 +204,9 @@ export function fuzzGame<State, Input, View>(
         break;
       }
       state = next.value;
-      frames.push(frame);
-      onStep?.(inputs, state);
+      steps.push({ inputs, state });
     }
-    if (failure && failure.tick > frames.length && failure.inputs) frames.push(failure.inputs);
-    return { failure, frames, ticks: tick, finished };
+    return { failure, initial: start.state, frames, steps, finished };
   }
 
   function disturbed(run: number) {
@@ -230,26 +244,34 @@ export function fuzzGame<State, Input, View>(
     });
   }
 
-  const replayed = (frames: readonly Frame[], onStep?: Parameters<typeof play>[2]) =>
-    play(frames.length, (slot, tick) => frames[tick - 1]?.[slot] ?? null, onStep);
+  type Played = ReturnType<typeof play>;
+  const replayed = (frames: readonly Frame[]) =>
+    play(frames.length, (slot, tick) => frames[tick - 1]?.[slot] ?? null);
+  // One callback can report several defects. Messages often include amounts, so compare them without numbers.
+  const defect = ({ code, source, reason }: Failure) =>
+    JSON.stringify([code, source, reason.replace(/-?\d+(\.\d+)?(e[+-]?\d+)?/gi, "#")]);
 
   /** Drop whole frames in shrinking blocks, then single commands, while the same defect remains. */
-  function shrink(frames: Frame[], failure: Failure) {
-    let best = { frames, failure };
-    let matches = 0;
+  function shrink(found: Played, failure: Failure) {
+    // Keep each result with its own failure. A defect that appears only once then keeps the original evidence.
+    let best = { ...found, failure };
+    let left = maxShrinkMatches;
     function attempt(candidate: Frame[]) {
-      if (matches >= maxShrinkMatches) return false;
-      matches++;
+      left--;
       const result = replayed(candidate);
-      if (result.failure?.code !== failure.code || result.failure.source !== failure.source) return false;
-      best = { frames: result.frames, failure: result.failure };
+      if (!result.failure || defect(result.failure) !== defect(failure)) return false;
+      best = { ...result, failure: result.failure };
       return true;
     }
-    for (let size = Math.ceil(frames.length / 2); size >= 1; size = size === 1 ? 0 : Math.ceil(size / 2))
-      for (let start = 0; start < best.frames.length; )
+    for (
+      let size = Math.ceil(found.frames.length / 2);
+      size >= 1;
+      size = size === 1 ? 0 : Math.ceil(size / 2)
+    )
+      for (let start = 0; start < best.frames.length && left > 0; )
         if (!attempt(best.frames.toSpliced(start, size))) start += size;
-    for (let index = 0; index < best.frames.length; index++)
-      for (let slot = 0; slot < game.slots; slot++) {
+    for (let index = 0; index < best.frames.length && left > 0; index++)
+      for (let slot = 0; slot < game.slots && left > 0; slot++) {
         const frame = best.frames[index];
         if (frame && frame[slot] !== null) attempt(best.frames.with(index, frame.with(slot, null)));
       }
@@ -260,23 +282,23 @@ export function fuzzGame<State, Input, View>(
   let finished = 0;
   for (let run = 1; run <= runs; run++) {
     const result = disturbed(seeds.integer(4294967296));
-    ticks += result.frames.length;
+    ticks += result.steps.length;
     if (result.finished) finished++;
     if (!result.failure) continue;
-    const { frames, failure } = shrink(result.frames, result.failure);
-    const recorder = createTraceRecorder<State, Input>(
-      identity.gameId,
-      identity.rulesRevision,
-      game.initial(),
-    );
-    replayed(frames, recorder.record);
+    const { failure, initial, steps } = shrink(result, result.failure);
+    let trace: Trace<State, Input> | null = null;
+    if (initial !== undefined) {
+      const recorder = createTraceRecorder<State, Input>(identity.gameId, identity.rulesRevision, initial);
+      for (const step of steps) recorder.record(step.inputs, step.state);
+      trace = recorder.snapshot();
+    }
     return {
       ok: false,
       gameId: identity.gameId,
       seed,
       run,
       foundAt: result.failure.tick,
-      trace: recorder.snapshot(),
+      trace,
       ...failure,
     };
   }

@@ -743,3 +743,8 @@ test("the display delay stays at half a game tick when the host runs slow", () =
   }
   assert.equal(predictor.view(625), 12.5);
 });
+
+test("the latency trial accepts seeds above the 32-bit range of its generators", () => {
+  const report = measure(profiles.lan, "predict", { seed: 1_000_000, durationMs: 4000 });
+  assert(report.sanity.replayed);
+});

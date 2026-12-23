@@ -25,7 +25,7 @@ export const kinds = {
 export interface Thorn {
   cell: number;
   owner: number;
-  /** Ticks until the next shot. */
+  /** Ticks to wait before the thorn can shoot. */
   wait: number;
 }
 export interface Beetle {
@@ -133,7 +133,7 @@ function shoot(next: State) {
     if (!target) continue;
     const { beetle, at } = target;
     beetle.hp--;
-    thorn.wait = reload;
+    thorn.wait = reload - 1;
     next.shots.push({ from: thorn.cell, ...at });
     if (beetle.hp > 0) continue;
     // Both players share each bounty, so neither gains from taking the best tiles.
@@ -210,12 +210,13 @@ export const game: Game<State, Move> = {
       }
     }
     if (next.rest > 0) {
+      for (const thorn of next.thorns) thorn.wait = Math.max(0, thorn.wait - 1);
       next.rest = inputs.includes("ready") ? 0 : next.rest - 1;
       if (next.rest === 0) next.coming = 4 + next.wave * 3;
       return next;
     }
     walkOn(next);
-    // Beetles enter one second apart. A beetle leaves its gate well within that time.
+    // The next beetle enters once the last one has left its gate or died, so shells enter further apart.
     const last = next.beetles.at(-1);
     if (next.coming > 0 && !(last && entries.includes(last.cell))) enter(next);
     shoot(next);

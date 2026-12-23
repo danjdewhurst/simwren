@@ -71,7 +71,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
     events.splice(index === -1 ? events.length : index, 0, event);
   };
   function link(id: number) {
-    const draw = createRandom(seed * 977 + id).next;
+    const draw = createRandom((seed * 977 + id) >>> 0).next;
     let last = 0;
     return (deliver: () => void) => {
       const jitter = (draw() * 2 - 1) * profile.jitterMs;
@@ -104,7 +104,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
 
   // The room keeps the latest command per slot and handles commands in sequence order.
   for (const client of clients) {
-    const draw = createRandom(seed * 7919 + client.slot).next;
+    const draw = createRandom((seed * 7919 + client.slot) >>> 0).next;
     let previous: Point = { x: -1, y: -1 };
     for (let time = 500 + client.slot * 137; time < tapsEnd; time += 300 + draw() * 600) {
       const tap: { at: number; target: Point; shownAt?: number } = { at: time, target: previous };
