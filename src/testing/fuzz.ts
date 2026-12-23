@@ -86,13 +86,15 @@ export function fuzzGame<State, Input, View>(
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
    * becomes null, as in a live room, so a shorter candidate stays a legal match. `frames` holds the commands before
-   * normalizeInput, so another play normalizes each one once. `steps` holds what the rules received and returned.
+   * normalizeInput, so another play normalizes each one once. `states` and `inputs` hold JSON text
+   * of what the rules returned and received, so a rule that later edits those objects cannot change the evidence.
    */
   function play(limit: number, choose: (slot: number, tick: number, state: State) => unknown) {
     let tick = 0;
     let frame: Frame | null = null;
     const frames: Frame[] = [];
-    const steps: { inputs: readonly (Input | null)[]; state: State }[] = [];
+    const states: string[] = [];
+    const played: string[] = [];
     let failure: Failure | undefined;
     let finished = false;
     function fail(code: Failure["code"], source: string, reason: string) {
@@ -128,11 +130,12 @@ export function fuzzGame<State, Input, View>(
     } catch (error) {
       fail("exception", "initial", `initial threw: ${message(error)}`);
     }
-    if (!start || !storable(start.state, "initial")) return { failure, frames, steps, finished };
+    if (!start || !storable(start.state, "initial")) return { failure, frames, states, played, finished };
     let { state } = start;
     for (;;) {
       const current = state;
       const before = JSON.stringify(current);
+      states.push(before);
       const checked = guard("invariant", current, before, () => match.check?.(current, tick));
       if (!checked) break;
       if (checked.value !== undefined) {
@@ -161,32 +164,33 @@ export function fuzzGame<State, Input, View>(
         if (raw === null || raw === undefined) continue;
         const text = JSON.stringify(raw);
         raws[slot] = JSON.parse(text);
+        // The report keeps the command as sent until the rules accept it.
+        inputs[slot] = JSON.parse(text) as Input;
         let command = JSON.parse(text) as unknown;
         const normalize = game.normalizeInput?.bind(game);
         const source = `accepts or legal for slot ${slot}`;
-        inputs[slot] = command as Input;
         const accepted = guard(source, current, before, () => {
           if (normalize) {
             if (!game.accepts(command)) return false;
             command = normalize(command);
+            if (!storable(command, "normalizeInput", "normalized command")) return false;
           }
           const canonical = JSON.stringify(command);
           const ok = acceptsCommand(game, current, slot, command);
-          if (JSON.stringify(command) !== canonical) fail("mutation", source, `${source} changed its input`);
+          if (findMutation("inputs", canonical, command, tick, source))
+            fail("mutation", source, `${source} changed its input`);
           return ok;
         });
         if (failure) break;
-        if (accepted?.value) {
-          if (!storable(command, "normalizeInput", "normalized command")) break;
-          inputs[slot] = command as Input;
-        } else inputs[slot] = raws[slot] = null;
+        if (accepted?.value) inputs[slot] = command as Input;
+        else inputs[slot] = raws[slot] = null;
       }
       if (failure) break;
       const text = JSON.stringify(inputs);
       frame = JSON.parse(text) as Frame;
       const next = guard("step", current, before, () => game.step(current, inputs));
       if (!next) break;
-      if (JSON.stringify(inputs) !== text) {
+      if (findMutation("inputs", text, inputs, tick, "step")) {
         fail("mutation", "step", "step changed its inputs");
         break;
       }
@@ -204,9 +208,9 @@ export function fuzzGame<State, Input, View>(
         break;
       }
       state = next.value;
-      steps.push({ inputs, state });
+      played.push(text);
     }
-    return { failure, initial: start.state, frames, steps, finished };
+    return { failure, frames, states, played, finished };
   }
 
   function disturbed(run: number) {
@@ -282,14 +286,16 @@ export function fuzzGame<State, Input, View>(
   let finished = 0;
   for (let run = 1; run <= runs; run++) {
     const result = disturbed(seeds.integer(4294967296));
-    ticks += result.steps.length;
+    ticks += result.played.length;
     if (result.finished) finished++;
     if (!result.failure) continue;
-    const { failure, initial, steps } = shrink(result, result.failure);
+    const { failure, states, played } = shrink(result, result.failure);
     let trace: Trace<State, Input> | null = null;
+    const [initial, ...expected] = states.map(text => JSON.parse(text) as State);
     if (initial !== undefined) {
       const recorder = createTraceRecorder<State, Input>(identity.gameId, identity.rulesRevision, initial);
-      for (const step of steps) recorder.record(step.inputs, step.state);
+      for (const [index, state] of expected.entries())
+        recorder.record(JSON.parse(played[index] as string) as (Input | null)[], state);
       trace = recorder.snapshot();
     }
     return {
