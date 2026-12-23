@@ -124,6 +124,18 @@ export function fuzzGame<State, Input, View>(
       }
     }
 
+    /** JSON text alone hides an added function or undefined field, so also require plain JSON data. */
+    function unchanged(value: unknown, before: string, source: string, label: string) {
+      try {
+        validateJson(value, "$");
+        if (JSON.stringify(value) === before) return true;
+      } catch (error) {
+        if (!(error instanceof TraceValidationError)) throw error;
+      }
+      fail("mutation", source, `${source} changed its ${label}`);
+      return false;
+    }
+
     let start: { state: State } | undefined;
     try {
       start = { state: game.initial() };
@@ -169,20 +181,20 @@ export function fuzzGame<State, Input, View>(
         let command = JSON.parse(text) as unknown;
         const normalize = game.normalizeInput?.bind(game);
         const source = `accepts or legal for slot ${slot}`;
+        let canonical = text;
         const accepted = guard(source, current, before, () => {
           if (normalize) {
-            if (!game.accepts(command)) return false;
-            command = normalize(command);
+            const ok = game.accepts(command);
+            if (!unchanged(command, text, source, "input") || !ok) return false;
+            command = normalize(command as Input);
             if (!storable(command, "normalizeInput", "normalized command")) return false;
+            canonical = JSON.stringify(command);
           }
-          const canonical = JSON.stringify(command);
           const ok = acceptsCommand(game, current, slot, command);
-          if (findMutation("inputs", canonical, command, tick, source))
-            fail("mutation", source, `${source} changed its input`);
-          return ok;
+          return unchanged(command, canonical, source, "input") && ok;
         });
         if (failure) break;
-        if (accepted?.value) inputs[slot] = command as Input;
+        if (accepted?.value) inputs[slot] = JSON.parse(canonical) as Input;
         else inputs[slot] = raws[slot] = null;
       }
       if (failure) break;
@@ -190,10 +202,7 @@ export function fuzzGame<State, Input, View>(
       frame = JSON.parse(text) as Frame;
       const next = guard("step", current, before, () => game.step(current, inputs));
       if (!next) break;
-      if (findMutation("inputs", text, inputs, tick, "step")) {
-        fail("mutation", "step", "step changed its inputs");
-        break;
-      }
+      if (!unchanged(inputs, text, "step", "inputs")) break;
       // A second call must agree. Hidden counters, clocks and Math.random fail here.
       const again = guard("step", current, before, () => game.step(current, JSON.parse(text)));
       if (!again) break;
