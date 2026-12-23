@@ -80,8 +80,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   // first frame at tick 0.
   let held = false;
   let history: { tick: number; state: View }[] = [];
-  let arrivals: { tick: number; at: number }[] = [];
-  let leads: number[] = [];
+  let arrivals: { tick: number; at: number; gap: number }[] = [];
+  let leads: { low: number; high: number }[] = [];
   let responses: number[] = [];
   let pending: Pending<Input>[] = [];
   let chain: View[] = [];
@@ -113,15 +113,19 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     const { interval, offset } = clock();
     return Math.max(latest.tick, (now - offset) / interval);
   }
-  // A command that reaches the room during tick T - 1 applies at tick T. So each handled command bounds the
-  // delay from its send to its arrival, in ticks, between T - sent - 1 and T - sent. Take the middle of the
-  // typical bounds. A rare late arrival, such as a resend, moves only the outer samples.
+  // The usual ticks between snapshots: 1, or more with a snapshot cadence. The median ignores a missed snapshot.
+  function spacing() {
+    return sorted(arrivals.map(entry => entry.gap))[(arrivals.length - 1) >> 1] ?? 1;
+  }
+  // A command that reaches the room during tick T - 1 applies at tick T. When the snapshot at tick S handles it
+  // and the snapshot before came at tick P, T lies from P + 1 to S. So each handled command bounds the delay
+  // from its send to its arrival, in ticks, between P - sent and S - sent. Take the middle of the typical
+  // bounds. A rare late arrival, such as a resend, moves only the outer samples.
   function lead() {
     if (leads.length < 2) return 0.5;
-    const order = sorted(leads);
-    const low = order[Math.floor(order.length * 0.1)] ?? 0;
-    const high = order[Math.ceil(order.length * 0.9) - 1] ?? 0;
-    return Math.max(0, (low + high - 1) / 2);
+    const most = sorted(leads.map(entry => entry.high))[Math.floor(leads.length * 0.1)] ?? 0;
+    const least = sorted(leads.map(entry => entry.low))[Math.ceil(leads.length * 0.9) - 1] ?? 0;
+    return Math.max(0, (least + most) / 2);
   }
   // Interpolation waits one tick plus the usual lateness of a snapshot.
   function delay() {
@@ -249,7 +253,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         (phase !== undefined && phase !== "playing") ||
         tick === previous;
       if (tick !== previous) {
-        if (previous !== undefined) push(arrivals, { tick, at: now }, slopeSamples);
+        if (previous !== undefined) push(arrivals, { tick, at: now, gap: tick - previous }, slopeSamples);
         history = history.filter(entry => entry.tick >= tick - 8);
       } else history = history.filter(entry => entry.tick < tick);
       history.push({ tick, state: snapshot.state });
@@ -258,12 +262,13 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         return;
       }
       sequence = Math.max(sequence, ack);
-      // After a missed snapshot, the room may have handled a command in an earlier tick. Learn only from the next tick.
-      const consecutive = previous !== undefined && tick === previous + 1;
+      // After a missed snapshot, the handling tick is too uncertain. Learn only across the usual gap or less.
+      const after =
+        previous !== undefined && previous < tick && tick - previous <= spacing() ? previous : undefined;
       pending = pending.filter(entry => {
         if (entry.sequence > ack) return entry.applyTick >= tick - maxAhead;
         push(responses, now - entry.sentAt);
-        if (consecutive) push(leads, tick - entry.sentTick);
+        if (after !== undefined) push(leads, { low: after - entry.sentTick, high: tick - entry.sentTick });
         return false;
       });
     },

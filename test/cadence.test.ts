@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createMatch, roomTimer, stepClock } from "../src/server/match.ts";
+import type { Game } from "../src/game.ts";
 import { createPredictor } from "../src/predict.ts";
 import { game } from "../examples/seed-dash/game.ts";
 import { motion } from "../examples/seed-dash/motion.ts";
@@ -63,4 +64,65 @@ test("the timeout scheduler reaches tick 1800 at exactly one minute", t => {
   assert.equal(ticks, 1800);
   assert.equal(sent, 900);
   assert.throws(() => roomTimer({ tickMs: Number.NaN, cadence: { every: 1 } }), RangeError);
+});
+
+test("prediction learns the command delay at each snapshot cadence", () => {
+  type Walker = { x: number; step: 1 | -1 };
+  const tickMs = 1000 / 30;
+  const walk: Game<Walker, 1 | -1> = {
+    slots: 1,
+    tickMs,
+    initial: () => ({ x: 0, step: 1 }),
+    accepts: (value): value is 1 | -1 => value === 1 || value === -1,
+    step: (state, [input]) => {
+      const step = input ?? state.step;
+      return { x: state.x + step, step };
+    },
+  };
+  for (const every of [1, 2, 3]) {
+    const match = createMatch(walk);
+    const timer = roomTimer({ tickMs, cadence: { every } });
+    const display = createPredictor<Walker, 1 | -1>({
+      tickMs,
+      predict: (view, _slot, input) => walk.step(view, [input]),
+      blend: (from, to, t) => ({ ...to, x: from.x + (to.x - from.x) * t }),
+    });
+    // Messages take 80 ms each way. The player turns around at 700 ms intervals.
+    const events: { at: number; run: (now: number) => void }[] = [];
+    const jumps: number[] = [];
+    let ack = 0;
+    let sent = 0;
+    for (let ms = 0; ms < 30_000; ms++) {
+      while (events[0] && events[0].at <= ms) events.shift()?.run(ms);
+      if (ms >= match.tick * tickMs) {
+        match.advance();
+        if (timer.due(match.tick, match.state)) {
+          const frame = { slot: 0, connected: [true], state: match.state, tick: match.tick, ack };
+          events.push({
+            at: ms + 80,
+            run(now) {
+              const before = display.view(now)?.x ?? 0;
+              display.receive(frame, now);
+              if (now > 5000) jumps.push(Math.abs((display.view(now)?.x ?? 0) - before));
+            },
+          });
+        }
+      }
+      if (ms % 700 === 350) {
+        const sequence = ++sent;
+        const step = sequence % 2 ? -1 : 1;
+        display.input(sequence, step, ms);
+        events.push({
+          at: ms + 80,
+          run() {
+            match.queue(0, step);
+            ack = sequence;
+          },
+        });
+      }
+    }
+    // On a steady link, a snapshot confirms the prediction. A wrong delay moves the view by two steps or more.
+    assert(jumps.length > 200, String(jumps.length));
+    assert(Math.max(...jumps) < 0.1, `every ${every}: ${Math.max(...jumps)}`);
+  }
 });

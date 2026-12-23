@@ -328,6 +328,30 @@ test("a command handled across a missed snapshot adds no lead sample", () => {
   assert.equal(display.stats().aheadTicks, 0.5);
 });
 
+test("a reduced snapshot rate still skips a lead sample across a missed snapshot", () => {
+  const display = createPredictor<View, Move>(walk);
+  const frame = (tick: number, ack: number): Snapshot<View> => ({
+    slot: 0,
+    connected: [true],
+    state: { position: 0 },
+    tick,
+    ack,
+  });
+  for (const tick of [2, 4, 6, 8]) display.receive(frame(tick, 0), tick * 100);
+  display.input(1, { step: 1 }, 800);
+  display.input(2, { step: 1 }, 800);
+  // Ticks 10 to 14 never arrive, so the handling tick has four times the usual doubt.
+  display.receive(frame(16, 2), 1600);
+  display.view(1600);
+  assert.equal(display.stats().aheadTicks, 0.5);
+  // Both commands took one or two ticks: each delay lies between 0 and 2 ticks, so the lead becomes 1.
+  display.input(3, { step: 1 }, 1600);
+  display.input(4, { step: 1 }, 1600);
+  display.receive(frame(18, 4), 1800);
+  display.view(1800);
+  assert.equal(display.stats().aheadTicks, 1);
+});
+
 test("the clock follows a longer network delay within one second", () => {
   const display = createPredictor<View, Move>(walk);
   const frame = (tick: number): Snapshot<View> => ({
