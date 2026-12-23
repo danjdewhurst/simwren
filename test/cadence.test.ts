@@ -126,3 +126,32 @@ test("prediction learns the command delay at each snapshot cadence", () => {
     assert(Math.max(...jumps) < 0.1, `every ${every}: ${Math.max(...jumps)}`);
   }
 });
+
+test("interpolation moves in even steps at each snapshot cadence", () => {
+  const tickMs = 1000 / 30;
+  // Snapshots 10 ticks apart need a longer history than eight ticks.
+  for (const every of [1, 2, 3, 10]) {
+    const { due } = roomTimer({ tickMs, cadence: { every } });
+    const display = createPredictor<number, never>({
+      tickMs,
+      blend: (from, to, t) => from + (to - from) * t,
+    });
+    const steps: number[] = [];
+    let tick = 0;
+    let last = 0;
+    // The object moves one unit per tick. At 60 Hz each frame must move it half a unit.
+    for (let frame = 0; frame < 1200; frame++) {
+      const now = frame * (1000 / 60);
+      while ((tick + 1) * tickMs + 20 <= now) {
+        tick++;
+        const at = tick * tickMs + 20;
+        if (due(tick, null)) display.receive({ slot: 0, connected: [true], state: tick, tick }, at);
+      }
+      const shown = display.view(now) ?? 0;
+      if (now > 5000) steps.push(shown - last);
+      last = shown;
+    }
+    assert(steps.length > 800, String(steps.length));
+    for (const step of steps) assert(Math.abs(step - 0.5) < 1e-6, `every ${every}: ${step}`);
+  }
+});
