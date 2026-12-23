@@ -297,6 +297,60 @@ test("the trace holds commands that normalizeInput changed exactly once", () => 
   assert.deepEqual([lossy.code, lossy.source], ["state", "normalizeInput"]);
 });
 
+test("an edit by the rules cannot change the recorded match", () => {
+  const cyclic = (value: object) => Object.assign(value, { self: value });
+  const edits: ((state: State) => unknown)[] = [
+    state => (state.tick = 99),
+    cyclic,
+    state => Object.assign(state, { tick: 1n }),
+  ];
+  for (const edit of edits) {
+    const rules: Game<State, Give> = {
+      ...game,
+      step(state, inputs) {
+        const next = game.step(state, inputs);
+        if (state.tick === 2) edit(state);
+        return next;
+      },
+    };
+    const project = defineProject(rules, settings);
+    const result = project.fuzz();
+    assert(!result.ok && result.trace);
+    assert.deepEqual([result.code, result.source, result.tick], ["mutation", "step", 3]);
+    assert.deepEqual(
+      [result.trace.initialState, ...result.trace.steps.map(step => step.expectedState)].map(
+        state => state.tick,
+      ),
+      [0, 1, 2],
+    );
+    assert(project.replay(result.trace).ok);
+  }
+
+  const step = failure({
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      for (const input of inputs) if (input) cyclic(input);
+      return next;
+    },
+  });
+  assert.deepEqual([step.code, step.reason], ["mutation", "step changed its inputs"]);
+  const legal = failure({ legal: (_, __, input) => Boolean(cyclic(input)) });
+  assert.equal(legal.code, "mutation");
+  assert.match(legal.reason, /^accepts or legal for slot \d changed its input$/);
+  // The report stays printable, with the command as the player sent it.
+  for (const { inputs } of [step, legal]) assert.doesNotMatch(JSON.stringify(inputs), /self/);
+});
+
+test("a normalized command that JSON cannot store is a defect even if accepts would refuse it", () => {
+  const cycle: { give: number; self?: unknown } = { give: 1 };
+  cycle.self = cycle;
+  for (const command of [{ give: NaN }, { give: 1n }, cycle, { give: 1, act() {} }]) {
+    const result = failure({ normalizeInput: () => command as unknown as Give });
+    assert.deepEqual([result.code, result.source, result.tick], ["state", "normalizeInput", 1]);
+    assert.doesNotThrow(() => JSON.stringify(result));
+  }
+});
+
 test("a failure that happens only once keeps its original match", () => {
   let calls = 0;
   const result = failure({
