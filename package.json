@@ -160,6 +160,11 @@
       "import": "./dist/src/construction.js",
       "default": "./dist/src/construction.js"
     },
+    "./random": {
+      "types": "./dist/src/random.d.ts",
+      "import": "./dist/src/random.js",
+      "default": "./dist/src/random.js"
+    },
     "./physics": {
       "types": "./dist/src/physics.d.ts",
       "import": "./dist/src/physics.js",
@@ -438,6 +443,8 @@
     "dist/src/construction.d.ts",
     "dist/src/physics.js",
     "dist/src/physics.d.ts",
+    "dist/src/random.js",
+    "dist/src/random.d.ts",
     "dist/src/predict.js",
     "dist/src/predict.d.ts",
     "dist/src/character.js",

@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [RPG progression](rpg.md) · [Physics](physics.md)
 
-[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Levels and scenes](#levels-and-scenes)
+[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Repeatable randomness](#repeatable-randomness) · [Levels and scenes](#levels-and-scenes)
 
 ## Inventory
 
@@ -99,6 +99,46 @@ const newSeason = sky.events.includes("season"); // true, summer starts on day 3
 ```
 
 `parseCalendar` returns a fresh configuration. It throws `TypeError` for a non-object or array and `RangeError` for invalid or absent numbers. `environmentAt` checks the same fields and requires a non-negative safe integer tick or throws `RangeError`. It returns a fresh JSON value with `tick`, one-based `day`, `season`, `phase`, `weather`, `wind.west`, `wind.east` and `events`. Each changed field contributes its name once in day, season, phase, weather, wind order. Tick zero has no events. Seeking a tick reproduces just that tick's events. Consume them once per simulation step, since multiple snapshots can describe one tick. Studio exposes this value as `state.environment` on configured levels only.
+
+## Repeatable randomness
+
+Rules must give the same result on replay, so they cannot call `Math.random`. Store a position in the game state and pass it to `createRandom` in each step.
+
+<!-- guide: sdk -->
+```ts
+import type { Game } from "simwren";
+import { createRandom } from "simwren/random";
+
+type State = { deck: number[]; drawn: number | null; random: number };
+
+const game: Game<State, "draw"> = {
+  slots: 1,
+  tickMs: 100,
+  initial() {
+    const random = createRandom(7);
+    return { deck: random.shuffle([1, 2, 3, 4, 5]), drawn: null, random: random.state };
+  },
+  accepts: (value): value is "draw" => value === "draw",
+  step(state, [input]) {
+    if (!input) return state;
+    const random = createRandom(state.random);
+    return { ...state, drawn: random.pick(state.deck), random: random.state };
+  },
+};
+const next = game.step(game.initial(), ["draw"]);
+```
+
+| Member | Result |
+| --- | --- |
+| `next()` | A number from 0 up to but not including 1 |
+| `integer(limit)` | A whole number from 0 up to but not including `limit`, which can be 1 to 4,294,967,296 |
+| `pick(items)` | One item from a nonempty list |
+| `shuffle(items)` | A shuffled copy |
+| `state` | The position to store for the next step |
+
+A seed or position is an unsigned 32-bit integer. Invalid seeds, limits and empty `pick` lists throw `RangeError` before a draw. The same seed always gives the same sequence. A change to that sequence is a breaking change.
+
+If you forget to store `state`, the next step repeats the same draws. Keep the seed and position out of every player view in a private game. A player who knows either can predict each draw, and a player who sees enough results can work out the position. Do not use this module for credentials, invitations or prizes. A 32-bit position cannot reach every order of a list with more than 12 items.
 
 ## Levels and scenes
 
