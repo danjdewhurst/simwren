@@ -374,6 +374,15 @@ test("fuzz reports a repeatable short failure and saves it for retest", t => {
     ["assertion", false, "write"],
   );
 
+  const unused = file("unused.json");
+  write(
+    "simwren.ts",
+    entry.replace("defineProject(game,", "defineProject({ ...game, initial: () => ({ hidden: NaN }) },"),
+  );
+  const start = run(["fuzz", "--record-failure", unused], 1).result;
+  assert.deepEqual([start.code, start.tick, start.traceRecorded], ["state", 0, false]);
+  assert(!existsSync(unused));
+
   for (const option of ["--runs=0", "--runs=1.5", "--runs=100001", "--seed=-1", "--seed=4294967296"])
     assert.equal(run(["fuzz", option], 2).result.code, "usage", option);
   write(

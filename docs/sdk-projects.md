@@ -110,7 +110,7 @@ The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The C
 
 ## Fuzz the rules
 
-A playtest covers only what the bots do. `fuzz` plays the same bots in many disturbed matches and looks for a defect in the rules. It lets some players go idle, drops commands, repeats earlier commands, sends one player's command from another slot and changes single values as a modified client could. It then removes frames and commands from the failing match while the same defect remains.
+A playtest covers only what the bots do. `fuzz` plays the same bots in many disturbed matches and looks for a defect in the rules. It lets some players go idle, drops commands, repeats earlier commands, sends one player's command from another slot and changes single values as a modified client could. It then removes frames and commands from the failing match while the same defect remains. Two failures with the same callback and message, apart from numbers, count as the same defect.
 
 <!-- guide: counter -->
 ```sh
@@ -122,12 +122,12 @@ Add an `invariant(state, tick)` to the project settings to state what must hold 
 | Code | Defect |
 | --- | --- |
 | `assertion` | `invariant` returned a message. |
-| `exception` | `accepts`, `legal`, `normalizeInput`, `view`, `step`, `done` or `invariant` threw. In a live room, one player could end the match this way. |
+| `exception` | `initial`, `accepts`, `legal`, `normalizeInput`, `view`, `step`, `done` or `invariant` threw. In a live room, one player could end the match this way. |
 | `mutation` | A callback changed the existing state or a command. |
 | `repeatability` | `step` gave two results for the same state and inputs. |
-| `state` | `step` or `initial` returned a value that JSON cannot store, such as `NaN`. |
+| `state` | `step`, `initial` or `normalizeInput` returned a value that JSON cannot store, such as `NaN`. |
 
-A failure exits 1 with `reason`, the failing `tick` and `inputs` of the short match, the `run` and the tick where fuzz first found it (`foundAt`). Add `--record-failure FILE` to save the short match as a private trace. For `assertion`, use `retest FILE` before and after the fix. For the other codes the trace stops before the failing tick, so read `inputs` in the report. The output and trace can contain hidden state.
+A failure exits 1 with `reason`, the failing `tick` and `inputs` of the short match, the `run` and the tick where fuzz first found it (`foundAt`). Add `--record-failure FILE` to save the short match as a private trace. For `assertion`, use `retest FILE` before and after the fix. A failure in `view`, `done` or `invariant` also keeps the failing state in the trace. For a failure in `accepts`, `legal`, `normalizeInput` or `step` the trace stops before the failing tick, so read `inputs` in the report. Without a valid initial state there is no trace, so the CLI reports `traceRecorded: false` and the SDK returns `trace: null`. The output and trace can contain hidden state.
 
 The defaults are `--runs 100 --seed 1`. The same rules, bots, seed and runs give the same report. After a fix, repeat the seed with at least the same number of runs. Try other seeds for more coverage. Success returns `runs`, total `ticks` and the number of `finished` matches. Each run ends when `done` returns true or at `maxTicks`. An unfinished match, a bot that throws and a refused command are not defects.
 
