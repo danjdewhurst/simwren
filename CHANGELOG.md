@@ -2,6 +2,46 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.3.0](https://github.com/danjdewhurst/simwren/compare/v0.2.1...v0.3.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* `simwren check` and `simwren playtest` now exit 1 with code `mutation` if a rule, bot or project callback edits existing state, or if `accepts`, `legal` or `step` edits a command. Copy the data before you change it and return the copy. Use `normalizeInput` to adjust a live command. The `project.playtest()` result type also gains the `mutation` failure with `target` and `path`.
+
+### Features
+
+* capture private traces for stalled playtests and failed assertions ([28dba12](https://github.com/danjdewhurst/simwren/commit/28dba12beda86a4b7ae5be540a1452c649052f4d))
+* draw repeatable random numbers with simwren/random ([37c134b](https://github.com/danjdewhurst/simwren/commit/37c134b7e2a3179a35b41f5925c3f08fca52229e))
+* **examples:** defend a nest together in Thornwall ([d27388f](https://github.com/danjdewhurst/simwren/commit/d27388f93bd3085ea6b6915c6b49355e33cc1fc1))
+* find rule defects with simwren fuzz ([9e96011](https://github.com/danjdewhurst/simwren/commit/9e960114fa5be1169662554876abd264a8d517d3))
+* report rules that edit state or inputs in place ([fa4f5b4](https://github.com/danjdewhurst/simwren/commit/fa4f5b44df1b8447f3081d3e5e85c2a6e2bde9e6))
+* retest match completion on recorded inputs ([2e6394f](https://github.com/danjdewhurst/simwren/commit/2e6394fe6d5ed236ae0ace4fc9415bd50ec247b5))
+* retest project assertions on recorded inputs ([99034ac](https://github.com/danjdewhurst/simwren/commit/99034ac5607b8cb04b649a7cab2283b86930822b))
+
+
+### Bug Fixes
+
+* end CLI commands when a project import stalls or leaves handles open ([5ea1a41](https://github.com/danjdewhurst/simwren/commit/5ea1a41f12a49d6ed168ec48036ad25a54ad09e0))
+* hold remote Studio edits only for uncommitted text ([e2e8abb](https://github.com/danjdewhurst/simwren/commit/e2e8abb6974171c1ed4409c66478c1b4a932e759))
+* identify unsupported completion retests on older adapters ([f2f8a6a](https://github.com/danjdewhurst/simwren/commit/f2f8a6a99fc5b8e0ba9d0a76c7fdf935051db9c1))
+* ignore a refused Escape when Back closes the room lobby ([2ec9767](https://github.com/danjdewhurst/simwren/commit/2ec9767f20e3ea887fbfc2400bc3d8c544a8a9c7))
+* keep the room lobby open after repeated Escape ([ea82713](https://github.com/danjdewhurst/simwren/commit/ea82713c02061095d4684d35085d90a2a1809884))
+* keep the stored Studio draft when Redo leaves its work ([534feef](https://github.com/danjdewhurst/simwren/commit/534feef5287a8962734da7448829965092c12cd9))
+* let Android Back leave a page with an open room lobby ([89796d3](https://github.com/danjdewhurst/simwren/commit/89796d373fb86ef0212dcecb0cedd3f48011c681))
+* let remote Studio edits arrive while a checkbox has focus ([7cda21c](https://github.com/danjdewhurst/simwren/commit/7cda21cf1a50b90ff5421e40a92696b697582a90))
+* let slow project imports finish and report only stalled ones ([3451166](https://github.com/danjdewhurst/simwren/commit/3451166a22f2f049223d6fa45d4051107f5f351d))
+* normalize signed zero in Terrain and Trail input ([a2777d3](https://github.com/danjdewhurst/simwren/commit/a2777d3a620140d0f236115632a97fb996859d0f))
+* place the dev overlay correctly after characters that change length in lower case ([d4aa116](https://github.com/danjdewhurst/simwren/commit/d4aa116dd4315401e24ab6ebe93f5591e9a4fcb9))
+* resume Studio autosave after Undo returns to a stored draft ([ca1656f](https://github.com/danjdewhurst/simwren/commit/ca1656f0d7d3277e9a600f7d2a002119c0eb8b56))
+* retry a profile save that fails while its seat ends ([e782e7d](https://github.com/danjdewhurst/simwren/commit/e782e7d93251e89ee996406cd5211a43aa1fef32))
+* stop a climbing body before it enters a raised hinge ([e91df8c](https://github.com/danjdewhurst/simwren/commit/e91df8c824bdd9a115edd3fe4ba27ca96f2ba09a))
+
+
+### Performance Improvements
+
+* skip hinge lift checks for bodies outside the swing ([84608b0](https://github.com/danjdewhurst/simwren/commit/84608b0ac007d80237c90228e5ad7d9c0e6a1c62))
+
 ## [0.2.1](https://github.com/danjdewhurst/simwren/compare/v0.2.0...v0.2.1) (2026-12-20)
 
 
