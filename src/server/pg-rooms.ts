@@ -11,7 +11,8 @@ export interface RoomClient {
 
 // PostgreSQL session locks are reentrant on the same client.
 const owners = new WeakSet<RoomClient>();
-const lockKey = "hashtext('simwren_rooms'), current_schema::regnamespace::oid::int";
+// The cast parses its input as an SQL identifier, so quote the raw name.
+const lockKey = "hashtext('simwren_rooms'), quote_ident(current_schema)::regnamespace::oid::int";
 
 /** Reserve the current schema until close(). The caller must end the client after use. */
 export async function openPgRooms(client: RoomClient): Promise<RoomDatabase> {
