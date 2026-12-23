@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [Local development](dev.md)
 
-[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project)
+[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project) · [Fuzz the rules](#fuzz-the-rules)
 
 ## Create a standalone game
 
@@ -92,18 +92,43 @@ Use the locally installed executable from the game directory. These commands tak
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
 ```
 
-Use only trusted projects. Playtest, replay and retest import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+Use only trusted projects. Playtest, replay, retest and fuzz import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
 
 Create a private directory outside the repository with `trace_dir=$(mktemp -d)`. To diagnose a stalled match or failed assertion, run `./node_modules/.bin/simwren playtest --record-failure "$trace_dir/failure.json" --json` with a fresh path. The command still exits 1 on failure. If `traceRecorded` is true, use `./node_modules/.bin/simwren inspect "$trace_dir/failure.json" --tick N --json` with the reported tick. Keep the trace and CLI output private. See [failure capture and replay](sdk-cli.md#local-cli) for file limits and error fields.
 
 To verify an assertion fix, run `./node_modules/.bin/simwren retest "$trace_dir/failure.json" --json` before and after the edit. First confirm the original assertion fails at the expected tick. The trace does not store the failure message. Keep the same assertion in place while you change the rules.
 
-`project.retest(trace)` starts from the current initial state and runs the current `check` at tick zero and after each recorded frame. It validates commands against the current state and ignores recorded state differences, bots, `done` and the tick budget. A pass (`ok: true` and `ticks`) covers only this input sequence. Run a fresh playtest to check for stalls.
+`project.retest(trace)` starts from the current initial state and runs the current `invariant` and `check` at tick zero and after each recorded frame. It validates commands against the current state and ignores recorded state differences, bots, `done` and the tick budget. A pass (`ok: true` and `ticks`) covers only this input sequence. Run a fresh playtest to check for stalls.
 
 For a stalled playtest, run `./node_modules/.bin/simwren retest "$trace_dir/failure.json" --require-done --json` before and after the fix. This mode calls `project.retestCompletion(trace)`. At tick zero and after each legal frame, it runs any project assertion before `done`. It stops at the first completion and returns `ok: true` with that tick in `ticks`. If the match still has no result after the last frame, the CLI exits 1 with `code: "incomplete"` and the last `tick`.
 
 The recorded inputs set the limit. The current bots and tick budget have no effect. This mode needs no `check` callback. Run a fresh playtest as well to verify the current bots and budget.
 
-The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game. Default retest requires a project `check` callback. Retest rejects restored saves because their initial state comes from the trace.
+The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game. Default retest requires a project `check` or `invariant` callback. Retest rejects restored saves because their initial state comes from the trace.
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. A callback that changes the existing state or a command fails with code `mutation`, a `target` and a `path`. See [check without a browser](dev.md#check-without-a-browser). `runBots` from `simwren/testing` skips this comparison. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
+
+## Fuzz the rules
+
+A playtest covers only what the bots do. `fuzz` plays the same bots in many disturbed matches and looks for a defect in the rules. It lets some players go idle, drops commands, repeats earlier commands, sends one player's command from another slot and changes single values as a modified client could. It then removes frames and commands from the failing match while the same defect remains.
+
+<!-- guide: counter -->
+```sh
+./node_modules/.bin/simwren fuzz --json
+```
+
+Add an `invariant(state, tick)` to the project settings to state what must hold in every legal match. Return a failure message or undefined. For example, no score is negative or the deck always has 52 cards. `playtest`, `check` and `retest` run it before the project's `check`. `fuzz` runs `invariant` but not `check`, because a check can describe the route of the bots.
+
+| Code | Defect |
+| --- | --- |
+| `assertion` | `invariant` returned a message. |
+| `exception` | `accepts`, `legal`, `normalizeInput`, `view`, `step`, `done` or `invariant` threw. In a live room, one player could end the match this way. |
+| `mutation` | A callback changed the existing state or a command. |
+| `repeatability` | `step` gave two results for the same state and inputs. |
+| `state` | `step` or `initial` returned a value that JSON cannot store, such as `NaN`. |
+
+A failure exits 1 with `reason`, the failing `tick` and `inputs` of the short match, the `run` and the tick where fuzz first found it (`foundAt`). Add `--record-failure FILE` to save the short match as a private trace. For `assertion`, use `retest FILE` before and after the fix. For the other codes the trace stops before the failing tick, so read `inputs` in the report. The output and trace can contain hidden state.
+
+The defaults are `--runs 100 --seed 1`. The same rules, bots, seed and runs give the same report. After a fix, repeat the seed with at least the same number of runs. Try other seeds for more coverage. Success returns `runs`, total `ticks` and the number of `finished` matches. Each run ends when `done` returns true or at `maxTicks`. An unfinished match, a bot that throws and a refused command are not defects.
+
+`project.fuzz({ runs, seed })` returns the same report with the `trace`. Fuzz only finds commands that resemble those of the bots, so a bot that uses every action gives better coverage. A pass does not prove that the rules are correct. It does not test disconnects, saves, command batches or a rule that never returns.

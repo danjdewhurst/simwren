@@ -393,6 +393,8 @@
     "dist/src/testing/explore.js",
     "dist/src/testing/explore.d.ts",
     "dist/src/testing/index.d.ts",
+    "dist/src/testing/fuzz.js",
+    "dist/src/testing/fuzz.d.ts",
     "dist/src/testing/regression.js",
     "dist/src/testing/regression.d.ts",
     "dist/src/testing/replay.js",

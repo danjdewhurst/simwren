@@ -107,7 +107,7 @@ export function readTrace(file: string) {
   }
 }
 
-function writeTrace(file: string, trace: Trace, option = "--record") {
+export function writeTrace(file: string, trace: Trace, option = "--record") {
   try {
     publishTrace(file, trace);
   } catch (error) {

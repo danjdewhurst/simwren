@@ -2,12 +2,18 @@ import type { Game, PrivateGame } from "./game.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace, retestFrames } from "./testing/replay.ts";
+import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
 import { type BotMatch, type ProjectResult, runFromState } from "./testing/runner.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
 
 type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep"> & {
   gameId: string;
   rulesRevision: string;
+  /**
+   * Return a failure reason or undefined. This must hold in every match, however the players act.
+   * Runs before check in playtest and retest. Fuzz runs only this callback, because check may describe the bots' route.
+   */
+  invariant?: (state: State, tick: number) => string | undefined;
   /** Optional JSON data for developer output. Do not include private hands or credentials. */
   report?: (state: State) => Record<string, unknown>;
 };
@@ -46,6 +52,8 @@ export interface Project<State = unknown, Input = unknown> {
   retest?(trace: unknown): RetestResult<ReturnType<typeof assertionsPassed>>;
   /** Require the match to finish within the recorded inputs. */
   retestCompletion?(trace: unknown): RetestResult<ReturnType<typeof incomplete>>;
+  /** Play disturbed bot matches and return the shortest failure found. Older projects lack it. */
+  fuzz?(options?: FuzzOptions): FuzzResult<State, Input>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
   /** Older projects can continue to use dev without supporting private rooms. */
   createRoomHost?(
@@ -54,9 +62,9 @@ export interface Project<State = unknown, Input = unknown> {
   ): ReturnType<typeof createRoomHost>;
 }
 
-// Older project adapters can still serve existing commands without retest.
+// Older project adapters can still serve existing commands without retest or fuzz.
 type DefinedProject<State, Input> = Project<State, Input> &
-  Required<Pick<Project<State, Input>, "retest" | "retestCompletion">>;
+  Required<Pick<Project<State, Input>, "retest" | "retestCompletion" | "fuzz">>;
 
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
 export function defineProject<State, Input>(
@@ -80,6 +88,12 @@ export function defineProject<State, Input, View>(
   ) {
     throw new TypeError("Supply a nonempty gameId and rulesRevision.");
   }
+  const invariant = settings.invariant?.bind(settings);
+  const own = settings.check?.bind(settings);
+  const check =
+    invariant && own
+      ? (state: State, tick: number) => invariant(state, tick) ?? own(state, tick)
+      : (invariant ?? own);
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
@@ -90,7 +104,7 @@ export function defineProject<State, Input, View>(
         bots: settings.bots,
         maxTicks: settings.maxTicks,
         done: settings.done.bind(settings),
-        check: settings.check?.bind(settings),
+        check,
         onStep: recorder.record,
       };
       const result = runFromState(game, match, initial, true);
@@ -111,19 +125,25 @@ export function defineProject<State, Input, View>(
     retest(trace) {
       validateTrace(trace);
       if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
-      return retestFrames(game, trace, settings.check?.bind(settings), assertionsPassed);
+      return retestFrames(game, trace, check, assertionsPassed);
     },
     retestCompletion(trace) {
       validateTrace(trace);
       if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
-      return retestFrames(
-        game,
-        trace,
-        settings.check?.bind(settings),
-        incomplete,
-        settings.done.bind(settings),
-      );
+      return retestFrames(game, trace, check, incomplete, settings.done.bind(settings));
     },
+    fuzz: options =>
+      fuzzGame(
+        game,
+        {
+          bots: settings.bots,
+          maxTicks: settings.maxTicks,
+          done: settings.done.bind(settings),
+          check: invariant,
+        },
+        { gameId, rulesRevision },
+        options,
+      ),
     replay(trace) {
       validateTrace(trace);
       if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
