@@ -2,7 +2,7 @@
 
 The optional `simwren/predict` entry point makes real-time movement respond at once under network delay. It runs in the browser beside the connection. It never changes what the room decides. The room still validates every command, owns slots and scores, and records the same trace.
 
-- **Interpolation** shows a tick slightly in the past and blends the two snapshots around it. Movement looks smooth, but each command still waits a full round trip.
+- **Interpolation** shows a tick slightly in the past and blends the two snapshots around it. It waits for the usual gap between snapshots plus their usual lateness. The gap is one tick, or `every` ticks with a [snapshot cadence](rooms.md#snapshot-cadence). Movement looks smooth, but each command still waits a full round trip.
 - **Prediction** applies this player's commands to a local copy of the view at once, and runs a little ahead of the room. Each snapshot replaces the local base. The predictor then applies again the commands that the room has not handled yet. A rejected or changed command disappears from the display when the room acknowledges it.
 
 Turn-based games need neither feature. A game that does not import the module keeps its previous behaviour.
@@ -43,7 +43,7 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 | --- | --- | --- |
 | `tickMs` | Required | The game's tick length. A positive number. |
 | `predict(view, slot, input)` | Off | Advance this slot's view by one tick. `input` is this player's new command or `null`. Other players keep their last known commands, as the rules define. |
-| `blend(from, to, t)` | Off | Return a view between two views, for `t` from 0 to 1. The views are usually one tick apart. After a missed snapshot, interpolation blends the nearest snapshots, which can be further apart. Return `to` for a jump such as a new round. |
+| `blend(from, to, t)` | Off | Return a view between two views, for `t` from 0 to 1. The views are usually one tick apart. Interpolation blends the nearest snapshots. These are further apart with a [snapshot cadence](rooms.md#snapshot-cadence) or after a missed snapshot. Return `to` for a jump such as a new round. |
 | `inputPolicy` | `"last"` | Match the game's [input policy](https://github.com/danjdewhurst/simwren/blob/main/ARCHITECTURE.md#how-a-match-runs-today). |
 | `maxAheadMs` | 1000 | The longest look ahead of the latest snapshot. Prediction stops there during a stall. |
 | `predictionDelayMs` | 0 | Subtract this finite, non-negative delay in game milliseconds from the prediction lead. One tick equals `tickMs` even if the host clock runs slow. A half tick can spread movement over the full interval for commands sent on snapshot receipt. The display never falls behind the latest authoritative tick in prediction mode. This leaves command scheduling and remote interpolation unchanged. |

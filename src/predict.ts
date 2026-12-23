@@ -10,8 +10,8 @@ export interface PredictionOptions<View, Input> {
    */
   readonly predict?: (view: View, slot: number, input: Input | null) => View;
   /**
-   * Return a view between two views, for t from 0 to 1. They are usually one tick apart, but can be further
-   * apart after a missed snapshot. Omit to turn interpolation off.
+   * Return a view between two views, for t from 0 to 1. They are one tick apart, or further apart with a
+   * snapshot cadence or after a missed snapshot. Omit to turn interpolation off.
    */
   readonly blend?: (from: View, to: View, t: number) => View;
   /** Match the game's input policy. Defaults to "last". */
@@ -127,12 +127,12 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     const least = sorted(leads.map(entry => entry.low))[Math.ceil(leads.length * 0.9) - 1] ?? 0;
     return Math.max(0, (least + most) / 2);
   }
-  // Interpolation waits one tick plus the usual lateness of a snapshot.
+  // Interpolation waits for the next usual snapshot plus the usual lateness of one.
   function delay() {
     if (!arrivals.length) return 1;
     const { interval, offset } = clock();
     const late = sorted(arrivals.map(entry => (entry.at - entry.tick * interval - offset) / interval));
-    return 1 + Math.min(3, late[Math.floor((late.length - 1) * 0.9)] ?? 0);
+    return spacing() + Math.min(3, late[Math.floor((late.length - 1) * 0.9)] ?? 0);
   }
 
   // Prediction needs both counters. Without ack, the predictor cannot tell which commands the room handled.
@@ -254,7 +254,9 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         tick === previous;
       if (tick !== previous) {
         if (previous !== undefined) push(arrivals, { tick, at: now, gap: tick - previous }, slopeSamples);
-        history = history.filter(entry => entry.tick >= tick - 8);
+        // Keep a snapshot at or before the oldest tick that interpolation can show.
+        const kept = Math.max(8, 2 * spacing() + 3);
+        history = history.filter(entry => entry.tick >= tick - kept);
       } else history = history.filter(entry => entry.tick < tick);
       history.push({ tick, state: snapshot.state });
       if (ack === undefined) {
