@@ -260,6 +260,22 @@ test("a missed first snapshot does not look like a slow cadence", () => {
   assert.equal(display.stats().aheadTicks, 0.5);
 });
 
+test("interpolation moves between the first snapshots of a slow cadence", () => {
+  const display = createPredictor<number, number>({
+    tickMs: 10,
+    blend: (from, to, t) => from + (to - from) * t,
+  });
+  const receive = (tick: number) =>
+    display.receive({ slot: 0, connected: [true], state: tick, tick }, tick * 10);
+  receive(10);
+  for (const tick of [20, 30, 40]) {
+    receive(tick);
+    // The display enters each new gap from its start instead of jumping to its end.
+    const shown = [0, 25, 50, 75].map(ms => display.view(tick * 10 + ms));
+    assert.deepEqual(shown, [tick - 10, tick - 7.5, tick - 5, tick - 2.5]);
+  }
+});
+
 test("a command stays pending until the room acknowledges it, however long that takes", () => {
   const display = createPredictor<number, number>({
     tickMs: 100,

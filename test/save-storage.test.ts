@@ -10,7 +10,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { type FileHandle, open } from "node:fs/promises";
+import files, { type FileHandle, open } from "node:fs/promises";
+import { syncBuiltinESMExports } from "node:module";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
@@ -211,13 +212,54 @@ test("a removed save that returns during a write still counts towards the limit"
   await write(first, 1);
   // Remove the save after the store checks it and before the new version replaces it.
   const folder = join(path, "tally");
+  const slow = await holdSync(t);
   const replaced = write(first, 2);
-  while (!readdirSync(folder).some(name => name.endsWith(".tmp"))) await new Promise(setImmediate);
+  await slow.entered;
   rmSync(join(folder, first + ".json"));
-  const [kept, added] = await Promise.allSettled([replaced, write(second, 1)]);
-  assert.equal(kept.status, "fulfilled");
-  assert(added.status === "rejected" && added.reason.code === "limit");
+  await assert.rejects(write(second, 1), { code: "limit" });
+  slow.release();
+  await replaced;
   assert.deepEqual(saveFiles(folder), [first + ".json"]);
+});
+
+test("a recount during the check for an existing save cannot exceed the limit", async t => {
+  const path = directory();
+  const [first, second] = Array.from({ length: 2 }, () => profileId(createProfileKey())) as [string, string];
+  const store = createLocalSaveStore(path, { maxProfiles: 1 });
+  t.after(() => store.close());
+  const write = (id: string, points: number) => store.write("tally", id, encodeSave("tally", id, { points }));
+  await write(first, 1);
+  const file = join(path, "tally", first + ".json");
+  // Hold the answer that the first save exists until another profile takes its place.
+  const { lstat } = files;
+  let checked = () => {};
+  const waiting = new Promise<void>(resolve => {
+    checked = resolve;
+  });
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const mock = t.mock.method(files, "lstat", async (target: string) => {
+    const info = await lstat(target);
+    if (target === file) {
+      checked();
+      await gate;
+    }
+    return info;
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    mock.mock.restore();
+    syncBuiltinESMExports();
+  });
+  const replaced = write(first, 2);
+  await waiting;
+  rmSync(file);
+  await write(second, 1);
+  release();
+  await assert.rejects(replaced, { code: "limit" });
+  assert.deepEqual(saveFiles(join(path, "tally")), [second + ".json"]);
 });
 
 test("the local store refuses new profiles above its limit and keeps existing ones", async t => {

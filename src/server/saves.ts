@@ -260,6 +260,8 @@ export function createLocalSaveStore(
   let kept: Set<string> | undefined;
   let counting: Promise<void> | undefined;
   let countedAt = Number.NEGATIVE_INFINITY;
+  /** Finished recounts. */
+  let counts = 0;
   /** Writes that still run. close() waits for them before it releases the lock. */
   const running = new Set<Promise<void>>();
   /** Only a confirmed dead owner permits replacement. */
@@ -373,6 +375,7 @@ export function createLocalSaveStore(
       .finally(() => {
         counting = kept = undefined;
         countedAt = performance.now();
+        counts++;
       });
     return counting;
   }
@@ -453,13 +456,19 @@ export function createLocalSaveStore(
     if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");
     await ready();
     await privateDirectory(folder, true);
-    const created = await lstat(file).then(
-      () => false,
-      error => {
-        if (code(error) === "ENOENT") return true;
-        throw error;
-      },
-    );
+    let created: boolean;
+    let before: number;
+    do {
+      // A recount that finished during this check can have given away the place of a removed save.
+      before = counts;
+      created = await lstat(file).then(
+        () => false,
+        error => {
+          if (code(error) === "ENOENT") return true;
+          throw error;
+        },
+      );
+    } while (!created && before !== counts);
     const replacement = { file };
     if (created) {
       if (profiles + reserved >= maxProfiles) await recount();
