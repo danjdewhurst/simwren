@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
-import { launchChrome } from "./chrome.ts";
+import { changeScreen, launchChrome } from "./chrome.ts";
 import { fakeGamepad } from "./input-browser.ts";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
@@ -62,6 +62,11 @@ try {
   await desktop.locator("#status").filter({ hasText: "Push the crate" }).waitFor();
   await desktop.locator("#roster").filter({ hasText: "Solo" }).waitFor();
   await scene(desktop);
+  // Follow a new pixel ratio, then one above the limit of 1.5.
+  await changeScreen(desktop, { width: 800, height: 600, deviceScaleFactor: 1.25 }, [1000, 750]);
+  await changeScreen(desktop, { width: 600, height: 400, deviceScaleFactor: 2 }, [900, 600]);
+  await scene(desktop);
+  await changeScreen(desktop, { width: 1100, height: 800, deviceScaleFactor: 1 }, [1100, 800]);
   const second = phone.waitForEvent("websocket");
   await phone.goto(url);
   for (const page of [desktop, phone]) {

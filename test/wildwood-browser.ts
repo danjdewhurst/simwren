@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
-import { launchChrome } from "./chrome.ts";
+import { changeScreen, launchChrome } from "./chrome.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type Move, type State } from "../examples/wildwood/game.ts";
 import { createWildwoodHost } from "../examples/wildwood/serve.ts";
@@ -99,6 +99,10 @@ try {
   await desktop.goto(url);
   await desktop.getByText(/Solo/).waitFor();
   await scene(desktop);
+  await changeScreen(desktop, { width: 400, height: 300, deviceScaleFactor: 0.5 }, [200, 150]);
+  await changeScreen(desktop, { width: 500, height: 400, deviceScaleFactor: 2 }, [750, 600]);
+  await scene(desktop);
+  await changeScreen(desktop, { width: 1100, height: 800, deviceScaleFactor: 0.5 }, [550, 400]);
   await phone.goto(url);
   await shared("join", () => true);
   await desktop.getByText("Collect the gems together").waitFor();

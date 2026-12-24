@@ -2,6 +2,7 @@ import * as T from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createCameraDirector } from "../../src/client/camera3d.ts";
 import { loadModel, animateCharacter } from "../../src/client/model3d.ts";
+import { observeCanvas } from "../../src/client/ui.ts";
 import { gems, terrain, trees, type State } from "./game.ts";
 
 export function forest(scene: T.Scene) {
@@ -165,7 +166,6 @@ export function orbitZoom(aspect: number) {
 
 export async function createScene(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
-  renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFShadowMap;
   const scene = new T.Scene();
@@ -176,15 +176,15 @@ export async function createScene(canvas: HTMLCanvasElement) {
   camera.rotation.order = "YXZ";
   const director = createCameraDirector(camera, T);
   director.follow.orbit(0, 0.18);
-  function resize() {
-    const { clientWidth: w, clientHeight: h } = canvas;
-    if (!w || !h) return;
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    renderer.setSize(w, h, false);
-  }
-  new ResizeObserver(resize).observe(canvas);
-  resize();
+  observeCanvas(
+    canvas,
+    ({ width, height, ratio }) => {
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setDrawingBufferSize(width, height, ratio);
+    },
+    { maxRatio: 1.5 },
+  );
   const sun = new T.DirectionalLight(0xffebc3, 2.25);
   sun.position.set(-10, 22, -3);
   sun.target.position.z = -10;

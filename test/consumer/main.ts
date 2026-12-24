@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { simulate, playerView, projectInterest } from "simwren";
 import {
   isometric,
+  observeCanvas,
   bindControls,
   bindMovement,
   bindTiles,
@@ -393,6 +394,7 @@ assert.throws(() => {
   movement.clear();
   movement.unbind();
 }, RangeError);
+assert.throws(() => observeCanvas({} as HTMLCanvasElement, () => {}, { maxRatio: 0.5 }), RangeError);
 
 const board = isometric({ x: 32, y: 16 }, 8);
 assert.deepEqual(board.tile(board.project({ x: 0.5, y: 0.5 })), { x: 1, y: 1 });

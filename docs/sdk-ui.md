@@ -224,6 +224,30 @@ const tiles = bindTiles(document.querySelector("canvas")!, {
 
 The board must fill the canvas content box. A border is fine. Padding, `object-fit` and rotation are not supported. Supply `tabindex`, a role and an accessible name, draw a visible cursor and focus outline, and announce the tile in a live region.
 
+## Canvas size
+
+`observeCanvas(canvas, resize, options?)` reports the CSS size of a canvas and the device pixel ratio. Use it for a canvas that fills the window or its container. [Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/echo-valley/scene.ts) and [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) use it.
+
+<!-- guide: fragment -->
+```ts
+import { observeCanvas } from "simwren/ui";
+
+const canvas = document.querySelector("canvas")!;
+const stop = observeCanvas(canvas, ({ width, height, ratio }) => {
+  canvas.width = Math.floor(width * ratio);
+  canvas.height = Math.floor(height * ratio);
+  draw();
+});
+```
+
+- `resize({ width, height, ratio })` runs once during the call if the canvas has a size. It runs again only when a value changes, for example after a layout change, a browser zoom or a move to another monitor.
+- `width` and `height` are whole CSS pixels from `clientWidth` and `clientHeight`. A canvas with no width or no height, such as a hidden one, reports nothing.
+- `ratio` is `devicePixelRatio`, but at most `maxRatio`. The default is 2. A lower limit reduces GPU work. `maxRatio` must be finite and at least 1, or `observeCanvas` throws `RangeError`.
+- The helper never changes the canvas. A new bitmap size clears it, so draw again after you set one. With Three.js, call `renderer.setDrawingBufferSize(width, height, ratio)`.
+- Call `stop()` when you remove the canvas. A second call does nothing.
+
+Give the canvas a CSS width and height, such as `width: 100vw; height: 100dvh`. Without them, each new bitmap size changes the layout, and the canvas can grow without end. Do not add padding, because `clientWidth` includes it.
+
 ## Isometric boards
 
 Import `isometric` from `simwren/ui`. Call `const board = isometric(origin, halfWidth)` with the centre of tile (0,0) and the zoomed half-width in CSS pixels. Nonfinite camera values or a nonpositive width throw `RangeError`.
