@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mock } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { format } from "node:util";
 
 const main = fileURLToPath(new URL("../examples/cli.ts", import.meta.url));
 /** Run the checkout CLI in a new process. */
@@ -57,11 +58,20 @@ export function command(args: string[], status = 0, preload?: string) {
 export async function capture(run: () => Promise<unknown>): Promise<Output> {
   const output = { stdout: "", stderr: "" };
   const { exitCode } = process;
+  const write = (stream: "stdout" | "stderr") => (text: string) => {
+    output[stream] += text;
+    return true;
+  };
+  const print = (method: "log" | "info" | "debug" | "error" | "warn", stream: "stdout" | "stderr") =>
+    mock.method(console, method, (...values: unknown[]) => write(stream)(`${format(...values)}\n`));
   const mocks = [
-    mock.getter(process, "stdout", () => ({ write: (text: string) => (output.stdout += text) })),
-    mock.method(console, "error", (text: string) => {
-      output.stderr += `${text}\n`;
-    }),
+    mock.getter(process, "stdout", () => ({ write: write("stdout") })),
+    mock.getter(process, "stderr", () => ({ write: write("stderr") })),
+    print("log", "stdout"),
+    print("info", "stdout"),
+    print("debug", "stdout"),
+    print("error", "stderr"),
+    print("warn", "stderr"),
     // The CLI ends its process two seconds after a result. That would stop the test runner.
     mock.method(globalThis, "setTimeout", () => ({ unref() {} })),
   ];
