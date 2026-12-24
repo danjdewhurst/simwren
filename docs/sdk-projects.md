@@ -61,7 +61,15 @@ Tap the buttons or use the keys. R resets the game. Each tick lasts 100 ms and u
 
 Use `npm run dev` for live edits with one local player. Open the reported page in one tab only. The SDK runs the rules on the server and checks the bot route against a replay. Each game imports only the core types, project helper and browser connection. The original Canvas art ships under the SDK's MIT licence.
 
-Change the rules and solution in `game.ts`, increment the rules revision in `simwren.ts` and edit the pixel patterns in `client.ts`. The generated README explains how to add an action. After each change, run `npm run check` and `npm run export`. The export replaces `dist/play.html`. Copy that file alone and open it directly in a modern browser with import map support. It embeds the game, art, controls, local tick loop and licence. No SDK, network or server is necessary for play. The offline file has no shared scores or multiplayer authority. Extend `export.mjs` if you add external assets or runtime imports.
+Change the rules and solution in `game.ts`, increment the rules revision in `simwren.ts` and edit the pixel patterns in `client.ts`. The generated README explains how to add an action. After each change, run `npm run check` and `npm run export`. The export replaces `dist/play.html`. Copy that file alone and open it directly in a modern browser with import map support. It embeds the game, art, controls, local tick loop and licence. No SDK, network or server is necessary for play. The offline file has no shared scores or multiplayer authority.
+
+The import map of each game includes the same browser modules as [`simwren dev`](dev.md) serves, so `client.ts` can import `tone` from `simwren/audio` or `findRoute` from `simwren/level`. The export embeds each SDK module that `client.ts` or `game.ts` imports, such as `simwren/random` in the rules. It exits with code 1 and names the file and the import if it cannot embed one. The previous `dist/play.html` stays. These imports cannot go in the file:
+
+- A module of your own beside `client.ts` and `game.ts`, or another package.
+- An SDK module that loads other modules, such as `simwren/physics` or the 3D level modules.
+- An SDK module that needs a server: `simwren/assets`, `simwren/rooms` and `simwren/voice`. Without `simwren/assets`, use `tone()` for sound and draw the art in code.
+
+A project from an earlier SDK keeps its own `index.html` and `export.mjs`. To get this behaviour, create a new project with the same template and copy both files. Then repeat your edits to `index.html`.
 
 ## Run a trusted game project
 

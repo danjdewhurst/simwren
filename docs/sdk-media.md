@@ -80,7 +80,7 @@ createRoomHost(game, { ...files, ...assetFiles(".") }, options);
 
 ## Music and sound effects
 
-`createAudio(assets, options)` from `simwren/audio` plays declared `audio` assets in the browser. It uses the loader from `openAssets()`. Playback stays outside the rules, state and inputs. Keep one player per page. New starters include `"simwren/audio": "/simwren-audio.js"` in the import map. Add it to an older game. `dev`, `rooms`, `screenshot` and `deploy` serve the module. A custom host must also serve `/simwren-audio.js` from `simwren/audio`. The [audio example](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) in the full repository adds music, a chime and volume controls to the starter.
+`createAudio(assets, options)` from `simwren/audio` plays declared `audio` assets in the browser. It uses the loader from `openAssets()`. Playback stays outside the rules, state and inputs. Keep one player per page. New starters and solo games include `"simwren/audio": "/simwren-audio.js"` in the import map. Add it to an older game. `dev`, `rooms`, `screenshot` and `deploy` serve the module. A custom host must also serve `/simwren-audio.js` from `simwren/audio`. The [audio example](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) in the full repository adds music, a chime and volume controls to the starter.
 
 <!-- guide: fragment -->
 ```ts

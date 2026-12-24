@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { launchChrome } from "./chrome.ts";
+import { checkModules } from "./template-modules.ts";
 
 const routes = {
   platformer: "dwdwdwdd",
@@ -108,6 +109,11 @@ try {
         sockets.close();
         server.close();
       }
+    }
+    const key = { platformer: "d", survival: "f" }[genre];
+    if (key) {
+      await checkModules(browser, cwd, key);
+      console.log(genre + " SDK modules passed on the live page and in the exported file.");
     }
     rmSync(cwd, { recursive: true });
     const page = await browser.newPage({

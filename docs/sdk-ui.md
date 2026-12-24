@@ -4,7 +4,7 @@
 
 ## Browser UI
 
-Both starter import maps include `simwren/ui`. The responsive layout uses the scoreboard, controls and canvas helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
+Both starter import maps and the solo games include `simwren/ui`. The responsive layout uses the scoreboard, controls and canvas helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
 
 This example expects a canvas, a score container, a status paragraph and a button with ID `boost`. The server supplies each player's scores, turn and result. Keep command validation in the game rules.
 

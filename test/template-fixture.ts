@@ -1,10 +1,73 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { linkSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { npm } from "./guide-npm.ts";
 import { installPackage } from "./package-fixture.ts";
+
+/** Export with extra imports. Embed the supported modules and refuse the others without a new file. */
+function checkImports(cwd: string) {
+  const target = join(cwd, "dist/play.html");
+  const run = () => spawnSync(process.execPath, ["export.mjs"], { cwd, encoding: "utf8", timeout: 30000 });
+  const sources = Object.fromEntries(
+    ["game.ts", "client.ts"].map(name => [name, readFileSync(join(cwd, name), "utf8")]),
+  );
+  const add = (name: string, code: string) => writeFileSync(join(cwd, name), code + "\n" + sources[name]);
+  add(
+    "game.ts",
+    'import { createRandom } from "simwren/random";\nexport const lucky = createRandom(7).next();',
+  );
+  add(
+    "client.ts",
+    `import {
+  // A comment, "quotes" and a second line do not hide an import.
+  tone,
+} from "simwren/audio";
+/*
+import { missing } from "./missing.ts";
+*/
+// A comment about import(name) is not an import.
+export const sound = [tone, () => import("simwren/input")];`,
+  );
+  const good = run();
+  assert.equal(good.status, 0, good.stderr);
+  const saved = readFileSync(target, "utf8");
+  const { imports } = JSON.parse(saved.match(/<script type="importmap">(.*?)<\/script>/)?.[1] ?? "{}");
+  // The unused map entries and the root URLs are gone.
+  assert.deepEqual(Object.keys(imports).sort(), [
+    "simwren/audio",
+    "simwren/client",
+    "simwren/input",
+    "simwren/random",
+  ]);
+  for (const url of Object.values(imports)) assert.match(String(url), /^data:text\/javascript;base64,/);
+
+  writeFileSync(join(cwd, "art.ts"), "export const art = 1;\n");
+  const refused = [
+    ["client.ts", 'export { art } from "./art.ts";', "./art.js"],
+    ["client.ts", 'export const later = () => import("./art.ts");', "./art.js"],
+    ["client.ts", "export const load = (name: string) => import(name);", "import("],
+    ["client.ts", 'export * as assets from "simwren/assets";', "simwren/assets"],
+    ["client.ts", 'import { type State as Copy } from "./game.ts";\nexport type { Copy };', "./game.js"],
+    ["game.ts", 'export { platform } from "node:os";', "node:os"],
+    ["game.ts", 'export * as physics from "simwren/physics";', "simwren/physics"],
+    ["game.ts", 'export * as client from "simwren/client";', "simwren/client"],
+  ] as const;
+  for (const [name, code, specifier] of refused) {
+    for (const [file, source] of Object.entries(sources)) writeFileSync(join(cwd, file), source);
+    add(name, code);
+    const { status, stderr } = run();
+    assert.equal(status, 1, code);
+    const line = stderr.split("\n").find(line => line.startsWith("Error: Cannot export the import"));
+    assert(line?.includes(`"${specifier}`) && line.includes(`in ${name}.`), `${code}\n${stderr}`);
+    assert.equal(readFileSync(target, "utf8"), saved, code);
+  }
+  assert.deepEqual(
+    readdirSync(join(cwd, "dist")).filter(name => name.startsWith(".export-")),
+    [],
+  );
+}
 
 export function testTemplates(losses: Record<string, string[]>) {
   test(`installed templates compile, play and export: ${Object.keys(losses).join(", ")}`, t => {
@@ -71,6 +134,11 @@ export function testTemplates(losses: Record<string, string[]>) {
         ],
         options,
       );
+      if (genre === "platformer") {
+        // The failed export above left client.ts under the name scene.ts.
+        renameSync(join(cwd, "scene.ts"), join(cwd, "client.ts"));
+        checkImports(cwd);
+      }
     }
   });
 }

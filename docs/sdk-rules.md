@@ -175,7 +175,7 @@ const outside = game.accepts({ x: 13, run: true, tool: "axe" }); // false
 
 Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command that is not a flat object.
 
-**In the browser.** `dev`, `rooms` and the Docker image serve this module as `/simwren-input.js`. To import it in `client.ts`, add `"simwren/input": "/simwren-input.js"` to the import map. A custom host that serves `game.js` must also serve each module that the rules import.
+**In the browser.** `dev`, `rooms` and the Docker image serve this module as `/simwren-input.js`. [Solo games](sdk-projects.md#solo-game-templates) map it. For another game, add `"simwren/input": "/simwren-input.js"` to the import map before you import it in `client.ts`. A custom host that serves `game.js` must also serve each module that the rules import.
 
 ## Levels and scenes
 
