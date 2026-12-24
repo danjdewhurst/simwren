@@ -57,7 +57,7 @@ function mount() {
       img { width: 100%; display: block; aspect-ratio: 480 / 128; }
       section { padding: clamp(18px, 4svh, 28px) clamp(18px, 6vw, 32px); }
       h2 { outline: none; margin: 0; font: 700 30px/1.1 Georgia, serif; overflow-wrap: anywhere; }
-      p { font-size: 15px; line-height: 1.5; color: #d6d6f7; margin: 10px 0 20px; }
+      p { font-size: 15px; line-height: 1.5; color: #d6d6f7; margin: 10px 0 20px; overflow-wrap: anywhere; }
       button, input { border: 1px solid #888aba; border-radius: 10px; min-height: 46px; padding: 9px; width: 100%; }
       button { background: #303158; font-weight: 700; cursor: pointer; touch-action: manipulation; }
       button:hover { filter: brightness(1.15); }
@@ -71,6 +71,7 @@ function mount() {
       input { background: #10122c; font: bold clamp(16px, 4.9vw, 20px)/1.2 monospace;
         letter-spacing: .08em; text-align: center; text-transform: uppercase; }
       input[readonly] { text-transform: none; }
+      #name { font: 600 16px/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; margin-bottom: 12px; }
       input::placeholder { color: #9ea0c8; }
       details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
       summary { cursor: pointer; padding: 10px; }
@@ -87,6 +88,8 @@ function mount() {
         display: flex; align-items: center; gap: 8px; justify-content: center;
       }
       @media (max-width: 620px), (max-height: 510px) { #options span { display: none; } }
+      /* Seven long names need the space of the picture on a small phone. */
+      @media (max-height: 600px) { .long img { display: none; } }
       @media (max-height: 540px) {
         img { display: none; }
         section { padding: 14px 20px; }
@@ -110,6 +113,8 @@ function mount() {
         <h2 id="title" tabindex="-1"></h2>
         <p><span id="roster" role="status"></span> <span id="detail" role="status"></span></p>
         <small id="expiry" role="timer" hidden></small>
+        <input id="name" aria-label="Your name (optional)" placeholder="Your name (optional)" dir="auto"
+          maxlength="20" autocomplete="nickname" autocapitalize="words" spellcheck="false" hidden>
         <div id="actions"></div>
         <form hidden>
           <label for="invite">Or enter an invite code or link</label>
@@ -134,6 +139,7 @@ function mount() {
   const options = element<HTMLButtonElement>("#options");
   const form = element<HTMLFormElement>("form");
   const invite = element<HTMLInputElement>("#invite");
+  const name = element<HTMLInputElement>("#name");
   invite.oninput = () => {
     const link = splitLink(invite.value);
     if (link) invite.value = spaced(link.code);
@@ -158,12 +164,15 @@ function mount() {
     update();
   }
   let people: (() => string) | undefined;
+  function tell(text: string) {
+    // Screen readers can repeat a text that is set again, so write only a change.
+    if (roster.textContent !== text) roster.textContent = text;
+    dialog.classList.toggle("long", text.length > 80);
+  }
   /** Update the players and the time in an open view. Buttons, focus and the copy result stay. */
   function refresh(deadline?: number) {
     if (!people) return;
-    const text = people();
-    // Screen readers can repeat a text that is set again, so write only a change.
-    if (roster.textContent !== text) roster.textContent = text;
+    tell(people());
     if (deadline === undefined) stopClock();
     else countdown(deadline);
   }
@@ -225,10 +234,10 @@ function mount() {
     stopClock();
     people = players;
     title.textContent = heading;
-    roster.textContent = players?.() ?? "";
+    tell(players?.() ?? "");
     detail.textContent = text;
     actions.replaceChildren();
-    form.hidden = true;
+    name.hidden = form.hidden = true;
     options.hidden = true;
     visible = true;
     if (!dialog.open) dialog.showModal();
@@ -322,6 +331,7 @@ function mount() {
     dialog,
     form,
     invite,
+    name,
     join: element("#join"),
     detail,
     refresh,
@@ -361,6 +371,7 @@ export function connect<View, Input>(
   const key = "simwren.seat:" + location.pathname;
   // A durable profile key selects saved progress. It never resumes a seat.
   const profileKey = "simwren.profile:" + location.pathname;
+  const nameKey = "simwren.name:" + location.pathname;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let token: string | undefined;
   let seat: Seat | undefined;
@@ -372,6 +383,7 @@ export function connect<View, Input>(
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
   let connected: readonly boolean[] = [];
+  let names: Snapshot<View>["names"];
   // This survives a reconnect, so a match that starts during an outage still counts as news.
   let notice: "waiting" | "started" | undefined;
   let first = true;
@@ -398,6 +410,19 @@ export function connect<View, Input>(
       // Without storage, the host issues a new profile for each room.
     }
   }
+  try {
+    ui.name.value = localStorage.getItem(nameKey) ?? "";
+  } catch {
+    // Without storage, the player types the name on each visit.
+  }
+  ui.name.oninput = () => {
+    try {
+      if (ui.name.value) localStorage.setItem(nameKey, ui.name.value);
+      else localStorage.removeItem(nameKey);
+    } catch {
+      // The field still holds the name for this visit.
+    }
+  };
   function clearNotice() {
     notice = undefined;
     ui.labelTab();
@@ -423,7 +448,7 @@ export function connect<View, Input>(
     );
     ui.button("Create room", () => start({ type: "create" }), ready ? "" : "primary");
     ui.join.className = ready ? "primary" : "";
-    ui.form.hidden = false;
+    ui.name.hidden = ui.form.hidden = false;
   }
   ui.form.onsubmit = event => {
     event.preventDefault();
@@ -448,7 +473,16 @@ export function connect<View, Input>(
     phase = undefined;
     ui.show("Leaving", "Giving up your seat…");
   }
-  const player = () => `You are player ${(seat?.slot ?? 0) + 1}.`;
+  /** Isolate a name, so a right-to-left one cannot reorder the text around it. */
+  function nameOf(slot: number) {
+    const name = names?.[slot];
+    return name && `\u2068${name}\u2069`;
+  }
+  function player() {
+    const slot = seat?.slot ?? 0;
+    const name = nameOf(slot);
+    return `You are ${name ? name + ", " : ""}player ${slot + 1}.`;
+  }
   /** With two seats, the other texts already say who is here. */
   function count() {
     const here = connected.filter(Boolean).length;
@@ -457,12 +491,17 @@ export function connect<View, Input>(
       : "";
   }
   function dropped() {
-    if (connected.length <= 2) return "The other player lost connection.";
-    const absent = connected.flatMap((here, slot) => (here ? [] : [slot + 1]));
+    const absent = connected.flatMap((here, slot) => (here ? [] : [slot]));
+    const named = absent.some(nameOf);
+    if (connected.length <= 2 && !named) return "The other player lost connection.";
     // Name everyone in a room with up to eight seats. A longer list does not fit a phone.
     if (absent.length > 7) return `${absent.length} of ${connected.length} players lost connection.`;
-    const last = absent.pop();
-    return `${absent.length ? `Players ${absent.join(", ")} and` : "Player"} ${last} lost connection.`;
+    const labels = absent.map((slot, i) =>
+      named ? (nameOf(slot) ?? `${i ? "p" : "P"}layer ${slot + 1}`) : `${slot + 1}`,
+    );
+    const last = labels.pop();
+    const list = labels.length ? `${labels.join(", ")} and ${last}` : last;
+    return `${named ? "" : labels.length ? "Players " : "Player "}${list} lost connection.`;
   }
   function status() {
     if (phase === "playing") return ui.dismiss();
@@ -475,7 +514,11 @@ export function connect<View, Input>(
         seat?.invite
           ? "Send friends the link, or the code if they have the game open."
           : "Play starts when everyone joins.",
-        () => count() && `${count()} ${player()}`,
+        () => {
+          const here = count();
+          if (here) return `${here} ${player()}`;
+          return nameOf(seat?.slot ?? 0) ? player() : "";
+        },
       );
       if (seat?.invite) ui.share(seat.invite);
     }
@@ -549,6 +592,9 @@ export function connect<View, Input>(
     if (request.type !== "resume") {
       const saved = profile();
       if (saved) request = { ...request, profile: saved };
+      // Another script can store a longer text, and the host refuses more than 80 units.
+      const name = ui.name.value.trim().slice(0, 80);
+      if (name) request = { ...request, name };
     }
     ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
     let seated = request.type === "resume";
@@ -584,7 +630,7 @@ export function connect<View, Input>(
         }
         // The host still has to handle the request, so an update of the waiting room changes nothing here.
         const pending = leaving === client && frame.phase === "waiting";
-        connected = frame.connected;
+        ({ connected, names } = frame);
         if (!pending) leaving = undefined;
         if (!pending) {
           const same = frame.phase === phase;

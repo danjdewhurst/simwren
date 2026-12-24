@@ -7,6 +7,8 @@ export interface MatchDisplay {
   turn?: number | null;
   /** Override the automatic message, for example during solo practice. */
   message?: string;
+  /** One name per slot, for example `snapshot.names`. A null falls back to the fixed or default name. */
+  names?: readonly (string | null)[] | undefined;
 }
 
 function setText(node: HTMLElement, value: string) {
@@ -20,10 +22,10 @@ export function scoreboard(root: HTMLElement, status: HTMLElement, names?: reado
   status.setAttribute("role", "status");
   return (
     { slot, connected }: Pick<Snapshot<unknown>, "slot" | "connected">,
-    { scores, winner = null, turn = null, message }: MatchDisplay,
+    { scores, winner = null, turn = null, message, names: given }: MatchDisplay,
   ) => {
     const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < connected.length;
-    if (scores.length !== connected.length || (names && names.length !== connected.length)) {
+    if ([scores, names, given].some(list => list && list.length !== connected.length)) {
       throw new RangeError("Supply one score and one player name per slot, or omit names.");
     }
     if (!valid(slot) || (turn !== null && !valid(turn)) || (typeof winner === "number" && !valid(winner))) {
@@ -37,12 +39,14 @@ export function scoreboard(root: HTMLElement, status: HTMLElement, names?: reado
         const score = doc.createElement("strong");
         row.className = "player";
         row.dataset.slot = String(i);
+        // A right-to-left name must not move the score.
+        label.dir = "auto";
         row.append(label, " ", score);
         players.push({ row, label, score });
       }
       root.replaceChildren(...players.map(player => player.row));
     }
-    const name = (i: number) => names?.[i] ?? `Player ${i + 1}`;
+    const name = (i: number) => given?.[i] ?? names?.[i] ?? `Player ${i + 1}`;
     players.forEach(({ label, score }, i) => {
       setText(label, name(i) + (i === slot ? " (you)" : ""));
       setText(score, String(scores[i]));

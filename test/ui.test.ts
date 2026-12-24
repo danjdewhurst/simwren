@@ -65,6 +65,14 @@ test("scoreboard uses slot order and updates existing labels on a reset", () => 
   assert.equal(status.text, "Round 2");
   show(pair, { scores });
   assert.equal(status.text, "Playing");
+  // A name from the room comes first, then the fixed name.
+  show(pair, { scores, turn: 0, names: ["<b>Ana</b>", null] });
+  assert.equal(root.text, "<b>Ana</b> 3Sky (you) 9");
+  assert.equal(status.text, "<b>Ana</b>’s turn");
+  show(pair, { scores, names: undefined });
+  assert.equal(root.text, "Coral 3Sky (you) 9");
+  assert.equal(status.text, "Playing");
+  assert.throws(() => show(pair, { scores, names: ["Ana"] }), RangeError);
   assert.throws(() => show(pair, { scores: [1] }), RangeError);
   assert.throws(() => show(pair, { scores, winner: 2 }), RangeError);
   assert.throws(() => show(pair, { scores, turn: -1 }), RangeError);

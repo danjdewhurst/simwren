@@ -12,13 +12,15 @@
   small { color: #bfe295; font: bold .8rem monospace; letter-spacing: .22em }
   h1 { font: italic bold clamp(42px, 8vw, 72px)/1 Georgia, serif; margin: 8px 0 12px; letter-spacing: -.05em }
   p { margin: 0; color: #d3e2d8 }
-  header { display: flex; justify-content: space-between; margin: 24px 0 10px; font-weight: bold; gap: 8px }
+  header { display: grid; grid-template-columns: fit-content(50%) minmax(0, auto); justify-content: space-between; margin: 24px 0 10px; font-weight: bold; gap: 8px }
+  header span { display: flex; min-width: 0; white-space: pre }
+  header bdi { overflow: hidden; text-overflow: ellipsis }
   #coral { color: #ffac8b } #sky { color: #93ddfa }
   canvas { width: 100%; display: block; image-rendering: pixelated; cursor: crosshair;
     border-radius: 12px; box-shadow: 0 6px #081f1c; touch-action: manipulation }
   canvas:focus-visible { outline: 3px solid #ffde89; outline-offset: 3px }
   #tile { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
-  #status { margin-top: 22px; color: #ffde89; min-height: 3em }
+  #status { margin-top: 22px; color: #ffde89; min-height: 3em; overflow-wrap: anywhere }
   #network { color: #9fc2ad; font: .8rem monospace }
 
   #replay {

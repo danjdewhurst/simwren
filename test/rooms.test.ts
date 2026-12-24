@@ -1,10 +1,13 @@
 import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
+import type { RoomSnapshot } from "../src/room.ts";
 import type { RoomOptions } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
 import { requireLocalHost } from "../src/server.ts";
@@ -1721,4 +1724,344 @@ test("a restored match, an open roster and a verification room keep their rules"
       assert.deepEqual(rooms.list(), []);
     }
   });
+});
+
+/** Call this before the frame can arrive. Unlike until(), it also sees a frame that a later one replaces at once. */
+function arrival(
+  client: { socket: WebSocket },
+  check: (frame: RoomSnapshot<unknown>) => boolean = () => true,
+) {
+  return new Promise<RoomSnapshot<unknown>>(resolve => {
+    client.socket.on("message", data => {
+      const frame = JSON.parse(String(data));
+      if (frame.type !== "seat" && check(frame)) resolve(frame);
+    });
+  });
+}
+
+/** Create a one-seat room with a name and read the name back from its first frame. */
+async function named(url: string, name: unknown) {
+  const only = peer<number[]>(url, { type: "create", name } as never);
+  const { names } = await arrival(only);
+  only.socket.terminate();
+  await only.closed;
+  return names?.[0];
+}
+
+test("the host cleans each name before another player sees it", bounded, async t => {
+  const url = await serve(t, createRoomHost({ ...counter, slots: 1, initial: () => [0] }, {}));
+  for (const [raw, clean] of [
+    ["Ana", "Ana"],
+    ["  Ana \t\n Lee\u00a0\u3000 ", "Ana Lee"],
+    ["<img src=x onerror=1>", "<img src=x onerror=1"],
+    ["\u202eanA\u2066\u200f", "anA"],
+    ["A\u200bn\u200da\ufeff\u2060\u00ad", "Ana"],
+    ["A\u034fn\ufe0fa\u3164\u{e0041}", "Ana"],
+    ["A\u0000n\u001b\u0085a", "Ana"],
+    ["A\ud800n\udc00a", "Ana"],
+    ["\ud83d\ude00".repeat(21), "\ud83d\ude00".repeat(20)],
+    ["Zoe\u0308", "Zo\u00eb"],
+    ["Zoe\u200b\u0308", "Zo\u00eb"],
+    ["\u0301\u0302 Ana", "Ana"],
+    ["x" + "\u0316".repeat(79), "x" + "\u0316".repeat(3)],
+    ["1234567890123456789 x", "1234567890123456789"],
+    ["x".repeat(80), "x".repeat(20)],
+    ["أنا", "أنا"],
+    ["", undefined],
+    [" \u2800\u200b\u202e\ud800 ", undefined],
+  ] as const)
+    assert.equal(await named(url, raw), clean, JSON.stringify(raw));
+  for (const name of ["x".repeat(81), 1, null, true, ["Ana"], {}])
+    assert.equal(await peer(url, { type: "create", name } as never).closed, 4008, JSON.stringify(name));
+  assert.equal(await peer(url, { type: "join", invite: "unknown", name: 1 } as never).closed, 4008);
+  assert.equal(await peer(url, { type: "resume", token: "unknown", name: "Ana" } as never).closed, 4008);
+  // The longest legal admission stays inside the message limit, even with every unit escaped.
+  const profile = "a".repeat(43);
+  assert.equal(
+    await peer(url, { type: "join", invite: "A".repeat(12), profile, name: "\ud800".repeat(80) }).closed,
+    4001,
+  );
+});
+
+test("equal names get a number that no other seat has", bounded, async t => {
+  const long = "Maximilian the Great";
+  const given = [
+    ...["Ana", "Ana", "Ana 2", "Ana", "player 1", "Player 6", long, long, "ana", undefined],
+    ...["YOU", "you", "Coral (you)", "Fifteen big (You)", "Fifteen big (you)"],
+    ...["maximilian the gre 2", "Yousef", "PLAYER 18", long.toUpperCase()],
+  ];
+  const slots = given.length;
+  const game = { ...counter, slots, initial: () => Array<number>(slots).fill(0) };
+  const url = await serve(t, createRoomHost(game, {}));
+  const a = peer<number[]>(url, { type: "create", name: "Ana" });
+  await a.until(() => true);
+  const { invite } = a.seat;
+  assert(invite);
+  const full = arrival(a, f => f.phase === "playing");
+  for (const [slot, name] of given.entries()) {
+    if (!slot) continue;
+    await peer(url, { type: "join", invite, ...(name ? { name } : {}) }).until(f => f.slot === slot);
+  }
+  const { names } = await full;
+  assert(names);
+  const all = names.flatMap(name => name?.toLowerCase() ?? []);
+  assert.equal(new Set(all).size, slots - 1);
+  assert(all.every(name => name.length <= 20 && name !== "you" && !name.endsWith("(you)")));
+  assert.deepEqual(names, [
+    "Ana",
+    "Ana 2",
+    "Ana 2 2",
+    "Ana 3",
+    "player 1 2",
+    "Player 6",
+    long,
+    "Maximilian the Gre 2",
+    "ana 4",
+    null,
+    "YOU 2",
+    "you 3",
+    "Coral (you) 2",
+    "Fifteen big (You) 2",
+    "Fifteen big (you) 3",
+    "maximilian the gre 3",
+    "Yousef",
+    "PLAYER 18",
+    "MAXIMILIAN THE GRE 4",
+  ]);
+});
+
+test("without a name every wire message keeps its exact bytes", bounded, async t => {
+  const url = await serve(t, createRoomHost(counter, {}));
+  async function record(request: object) {
+    const socket = new WebSocket(url);
+    await once(socket, "open");
+    const messages: string[] = [];
+    const arrived = new EventEmitter();
+    socket.on("message", data => {
+      messages.push(String(data));
+      arrived.emit("message");
+    });
+    socket.send(JSON.stringify(request));
+    async function next(match: (text: string) => boolean) {
+      let found = messages.find(match);
+      while (!found) {
+        await once(arrived, "message", { signal: t.signal });
+        found = messages.find(match);
+      }
+      return found;
+    }
+    const seat = await next(() => true);
+    socket.send('{"type":"ready"}');
+    return { next, seat, offer: JSON.parse(seat) };
+  }
+  // A name of only invisible characters counts as no name.
+  const a = await record({ type: "create", name: "\u200b" });
+  const { roomId, token, invite } = a.offer;
+  assert.equal(
+    a.seat,
+    `{"type":"seat","roomId":"${roomId}","slot":0,"token":"${token}","reconnectMs":60000,"invite":"${invite}"}`,
+  );
+  const frame = (slot: number, phase: string, connected: string, tick: number, epoch: number, left = "") =>
+    `{"type":"snapshot","roomId":"${roomId}","phase":"${phase}","connected":[${connected}],"tick":${tick},` +
+    `${left}"epoch":${epoch},"slot":${slot},"state":[0,0],"ack":0}`;
+  const waiting = await a.next(text => text.includes('"waiting"'));
+  const left = `"expiresInMs":${JSON.parse(waiting).expiresInMs},`;
+  assert.equal(waiting, frame(0, "waiting", "true,false", 0, 1, left));
+  const b = await record({ type: "join", invite });
+  for (const [slot, player] of [a, b].entries())
+    for (const tick of [0, 1])
+      assert.equal(
+        await player.next(text => text.includes(`"playing"`) && text.includes(`"tick":${tick},`)),
+        frame(slot, "playing", "true,true", tick, 2),
+      );
+});
+
+test("only roster frames carry names, and a new player never gets the old name", bounded, async t => {
+  const { url, advance, drop, create, join, connect, resume } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  assert(!("names" in a.frame));
+  const enter = async (name?: string) => {
+    const guest = connect({ type: "join", invite, ...(name ? { name } : {}) });
+    await guest.until(() => true);
+    return guest;
+  };
+  const sees = (slot: number, name: string | null | undefined, connected: boolean) =>
+    a.until(f => f.connected[slot] === connected && f.names?.[slot] === name);
+
+  // The name waits for the confirmation of its player.
+  const pending = new WebSocket(url);
+  await once(pending, "open");
+  pending.send(JSON.stringify({ type: "join", invite, name: "Eve" }));
+  await once(pending, "message");
+  const b = await enter("Bo");
+  assert.equal(b.frame.slot, 2);
+  assert.deepEqual((await sees(2, "Bo", true)).names, [null, null, "Bo", null]);
+  const left = once(pending, "close");
+  pending.close();
+  await left;
+
+  // A player who gives up the seat takes the name along. An unnamed player follows.
+  release(b);
+  await b.closed;
+  assert(!("names" in (await a.until(f => !f.connected[2]))));
+  let c = await enter();
+  assert.equal(c.frame.slot, 1);
+  assert(!("names" in c.frame));
+
+  // An absent player keeps the name for the reserved seat, and a resume keeps it too.
+  const d = await enter("Di");
+  assert.equal(d.frame.slot, 2);
+  await sees(2, "Di", true);
+  await drop(d);
+  await sees(2, "Di", false);
+  const back = await resume(d);
+  assert.equal(back.frame.names?.[2], "Di");
+  await drop(back);
+  await sees(2, "Di", false);
+  // After the deadline the seat is free. The next player has another name or none.
+  advance(60_000);
+  await a.until(f => !f.connected[2] && f.names === undefined);
+  const e = await enter("Di");
+  assert.equal(e.frame.names?.[2], "Di");
+  release(e);
+  await e.closed;
+  const f = await join(invite);
+  assert.equal(f.frame.slot, 2);
+  assert(!("names" in f.frame));
+  // Free seat 1 and give it to a named player. The last one starts the match.
+  release(c);
+  await c.closed;
+  c = await enter("Cy");
+  assert.equal(c.frame.slot, 1);
+  const last = connect({ type: "join", invite, name: "Cy" });
+  assert.deepEqual((await arrival(last)).names, [null, "Cy", null, "Cy 2"]);
+  const players = [a, c, f, last];
+  for (const player of players) {
+    const frame = await player.until(f => f.phase === "playing" && f.tick > 0);
+    assert(!("names" in frame), "A step repeats no names.");
+  }
+});
+
+for (const partial of [false, true])
+  test(`a ${partial ? "partial" : "full"} open roster drops the name with the player`, bounded, async t => {
+    let now = 0;
+    t.mock.method(performance, "now", () => now);
+    const game = { ...counter, view: () => ({ entities: [] }) };
+    const host = createRoomHost(game, {}, { reconnectMs: 1000, partial, roster: state => [...state] });
+    const url = await serve(t, host);
+    const rosters: { epoch: number; connected: boolean[]; names?: unknown }[] = [];
+    const a = peer(url, { type: "create", name: "Ana" });
+    a.socket.on("message", data => {
+      const frame = JSON.parse(String(data));
+      if (frame.type !== "seat" && frame.epoch !== rosters.at(-1)?.epoch) rosters.push(frame);
+      else assert(!("names" in frame));
+    });
+    await a.until(f => f.tick > 0);
+    const { invite } = a.seat;
+    assert(invite);
+    let freed: Promise<unknown> | undefined;
+    for (const name of ["Bo", undefined, "Cy"]) {
+      const guest = peer(url, { type: "join", invite, ...(name ? { name } : {}) });
+      await guest.until(f => f.connected[1] === true);
+      await a.until(f => f.connected[1] === true);
+      guest.socket.terminate();
+      const { epoch } = await a.until(f => !f.connected[1]);
+      freed = arrival(a, f => f.epoch > epoch);
+      now += 1000;
+    }
+    // Without a replacement, the timer frees the seat and tells the players.
+    await freed;
+    const seen = rosters.map(({ connected, names }) => [connected[1], names]);
+    assert.deepEqual(seen, [
+      [false, ["Ana", null]],
+      [true, ["Ana", "Bo"]],
+      [false, ["Ana", "Bo"]],
+      // The free seat has no name before the next player arrives. An unnamed player changes nothing here.
+      [false, ["Ana", null]],
+      [true, ["Ana", null]],
+      [false, ["Ana", null]],
+      [true, ["Ana", "Cy"]],
+      [false, ["Ana", "Cy"]],
+      [false, ["Ana", null]],
+    ]);
+    const tick = a.frame.tick;
+    await a.until(f => f.tick > tick + 2);
+    assert.equal(rosters.length, 9);
+  });
+
+test("a name never reaches the rules, events, captures, records, saves or logs", bounded, async t => {
+  const seen: unknown[] = [];
+  const note =
+    (kind: string) =>
+    (...values: unknown[]) => {
+      seen.push([kind, JSON.stringify(values)]);
+    };
+  for (const method of ["log", "info", "warn", "error"] as const)
+    t.mock.method(console, method, note(method));
+  const game: Game<number[], number> = {
+    ...counter,
+    step(state, inputs) {
+      note("step")(state, inputs);
+      return counter.step(state, inputs);
+    },
+  };
+  const database = directory();
+  const saved = directory();
+  const hosts: RoomOptions<number[], number, number>[] = [
+    {
+      recovery: {
+        path: database,
+        gameId: "counter",
+        acceptsState: (value): value is number[] => Array.isArray(value),
+      },
+    },
+    {
+      saves: {
+        store: createLocalSaveStore(saved),
+        gameId: "counter",
+        progress: (state, slot) => state[slot] ?? 0,
+        accepts: (value): value is number => Number.isSafeInteger(value),
+        restore: (state, slot, saved) => state.with(slot, saved),
+      },
+    },
+  ];
+  for (const options of hosts) {
+    const host = createRoomHost(
+      game,
+      {},
+      {
+        ...options,
+        onEvent: note("event"),
+        capture(initial, roomId, start) {
+          note("capture")(initial, roomId, start);
+          return { record: note("record"), finish: note("finish") };
+        },
+      },
+    );
+    const url = await serve(t, host);
+    const a = peer<number[]>(url, { type: "create", name: "Zebedee" });
+    await a.until(f => f.names?.[0] === "Zebedee");
+    const { invite } = a.seat;
+    assert(invite);
+    const b = peer<number[]>(url, { type: "join", invite, name: "Zebedee" });
+    for (const player of [a, b]) await player.until(f => f.phase === "playing");
+    a.send(1);
+    b.send(2);
+    await b.until(f => f.state[0] === 1 && f.state[1] === 2);
+    note("list")(host.rooms.list());
+    b.socket.terminate();
+    await a.until(f => f.phase === "paused");
+    await host.rooms.stop();
+  }
+  const files = [database, saved].flatMap(path =>
+    readdirSync(dirname(path), { recursive: true, withFileTypes: true }).filter(file => file.isFile()),
+  );
+  assert(files.length >= 3);
+  for (const file of files) {
+    assert(!file.name.includes("Zebedee"));
+    assert(!readFileSync(join(file.parentPath, file.name)).includes("Zebedee"), file.name);
+  }
+  for (const kind of ["step", "event", "capture", "record", "finish", "list"])
+    assert(JSON.stringify(seen).includes(`["${kind}"`), kind);
+  assert(!JSON.stringify(seen).includes("Zebedee"));
 });

@@ -80,6 +80,15 @@ function isSeat(frame: Record<string, unknown>): frame is Seat & Record<string, 
   );
 }
 
+/** The host keeps at most 20 code points of each name. */
+function isNames(names: unknown, slots: number) {
+  return (
+    Array.isArray(names) &&
+    names.length === slots &&
+    names.every(name => name === null || (typeof name === "string" && name.length > 0 && name.length <= 40))
+  );
+}
+
 function isFrame(
   frame: Record<string, unknown>,
   seat: Seat,
@@ -87,14 +96,15 @@ function isFrame(
   tick: number,
   slots?: number,
 ): frame is RoomSnapshot<unknown> & Record<string, unknown> {
-  const { connected, phase, expiresInMs, ack } = frame;
+  const { connected, phase, expiresInMs, ack, names } = frame;
   return (
     frame.type === "snapshot" &&
     Object.keys(frame).length ===
       8 +
         (frame.rosterV1 === undefined ? 0 : 1) +
         (expiresInMs === undefined ? 0 : 1) +
-        (ack === undefined ? 0 : 1) &&
+        (ack === undefined ? 0 : 1) +
+        (names === undefined ? 0 : 1) &&
     (ack === undefined || (typeof ack === "number" && Number.isSafeInteger(ack) && ack >= 0)) &&
     (expiresInMs === undefined ||
       (phase !== "playing" &&
@@ -115,6 +125,7 @@ function isFrame(
     (slots === undefined || slots === connected.length) &&
     connected.every(v => typeof v === "boolean") &&
     connected[seat.slot] === true &&
+    (names === undefined || isNames(names, connected.length)) &&
     "state" in frame &&
     (phase === "waiting" || phase === "playing" || phase === "paused") &&
     (frame.rosterV1 === undefined
@@ -136,6 +147,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   let renderedEpoch = 0;
   let tick = -1;
   let slots: number | undefined;
+  let names: RoomSnapshot<View>["names"];
   let sequence = 0;
   let leaving = false;
   let ended: RoomClose | undefined;
@@ -234,11 +246,13 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       if (!isObject(frame) || !isFrame(frame, seat, epoch, tick, slots)) throw new Error();
       live();
       slots = frame.connected.length;
+      // Only the first frame of an epoch carries names, and a slow renderer can skip that frame.
+      if (frame.epoch > epoch || frame.names) names = frame.names;
       epoch = frame.epoch;
       tick = frame.tick;
       playing = frame.phase === "playing";
       // Only the paired game knows the type of its projection.
-      next = frame as RoomSnapshot<View>;
+      next = (names ? { ...frame, names } : frame) as RoomSnapshot<View>;
       void render();
     } catch {
       invalid();

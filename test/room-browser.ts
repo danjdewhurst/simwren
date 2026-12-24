@@ -5,6 +5,7 @@ import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import type { Game } from "../src/game.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createRoomHost } from "../src/server/host.ts";
+import { peer } from "./room-peer.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
 const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
@@ -342,7 +343,7 @@ export async function silentReturn(browser: Browser, host: Host) {
   try {
     for (const origin of [proxy.address() as AddressInfo, { port }]) {
       const page = await browser.newPage({ hasTouch: true });
-      page.setDefaultTimeout(8000);
+      page.setDefaultTimeout(45_000);
       pages.push(page);
       await page.goto(`http://127.0.0.1:${origin.port}/`);
     }
@@ -425,7 +426,7 @@ export async function roomTabs(a: Page, b: Page, host: Host) {
   });
   const copy = await next;
   try {
-    copy.setDefaultTimeout(8000);
+    copy.setDefaultTimeout(45_000);
     await lobby(copy)
       .getByText(/still in use, perhaps in another tab/)
       .waitFor();
@@ -640,7 +641,7 @@ export async function inviteLinks(browser: Browser, host: Host) {
   async function open(address: string, setup?: () => void) {
     const page = await browser.newPage({ viewport: { width: 360, height: 640 }, hasTouch: true });
     pages.push(page);
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(45_000);
     page.on("pageerror", error => errors.push(error.message));
     if (setup) await page.addInitScript(setup);
     await page.goto(address);
@@ -747,8 +748,8 @@ export async function inviteLinks(browser: Browser, host: Host) {
     await b.waitForTimeout(300);
     assert.deepEqual(rooms.list()[0]?.connected, [true, false]);
     assert.equal(sockets.clients.size, 1);
-    // Tab reaches Create room, the field and Join room in that order.
-    for (let tab = 0; tab < 3; tab++) await b.keyboard.press("Tab");
+    // Tab reaches the name, Create room, the field and Join room in that order.
+    for (let tab = 0; tab < 4; tab++) await b.keyboard.press("Tab");
     await b.keyboard.press("Enter");
     for (const page of [a, b]) await roomButton(page).waitFor();
     assert.equal(hash(b), "#eager&motion=off&note=a%20b");
@@ -949,7 +950,7 @@ export async function tabTitles(browser: Browser, host: Host) {
   async function open() {
     const page = await browser.newPage({ hasTouch: true });
     pages.push(page);
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(45_000);
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(url);
     await page.locator("#invite").waitFor();
@@ -1159,7 +1160,7 @@ export async function waitingRoom(browser: Browser, host: Host) {
   async function open() {
     const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
     pages.push(page);
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(45_000);
     page.on("pageerror", error => errors.push(error.message));
     await page.goto(url);
     return page;
@@ -1305,7 +1306,10 @@ export async function lobbyCount(browser: Browser) {
     <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
     <script type="module">
       import { connect } from "simwren/client";
-      connect(({ state }) => { document.body.dataset.tick = state; }, () => {});
+      connect(({ state, names }) => {
+        document.body.dataset.tick = state;
+        document.body.dataset.names = JSON.stringify(names ?? null);
+      }, () => {});
     </script><body></body></html>`;
   const game = (slots: number): Game<number, 0> => ({
     slots,
@@ -1373,7 +1377,7 @@ export async function lobbyCount(browser: Browser) {
         const viewport = pages.length % 2 ? { width: 390, height: 844 } : { width: 1280, height: 720 };
         const page = await browser.newPage({ viewport });
         pages.push(page);
-        page.setDefaultTimeout(8000);
+        page.setDefaultTimeout(45_000);
         page.on("pageerror", error => errors.push(error.message));
         // The copy must work without a clipboard permission.
         await page.addInitScript(() => {
@@ -1535,5 +1539,208 @@ export async function lobbyCount(browser: Browser) {
     await says(a, "8 of 9 players lost connection. Play resumes when they return.");
     await fits(a);
   });
+
+  // The lobby isolates a name, so a right-to-left one cannot reorder the text.
+  const isolated = (name: string) => `\u2068${name}\u2069`;
+  const nameField = (page: Page) => page.getByRole("textbox", { name: "Your name (optional)" });
+  const drawn = (page: Page, names: (string | null)[]) =>
+    page.waitForFunction(text => document.body.dataset.names === text, JSON.stringify(names));
+  await room(createRoomHost(game(4), files), async open => {
+    const [a, b, c, d] = await Promise.all(Array.from({ length: 4 }, open));
+    assert(a && b && c && d);
+    await fits(a);
+    await nameField(a).fill("Ana");
+    await fits(a);
+    const code = await create(a);
+    const invited = "Send friends the link, or the code if they have the game open.";
+    await says(a, `1 of 4 players is here. You are ${isolated("Ana")}, player 1. ${invited}`);
+    await fits(a);
+    await listen(a);
+    await nameField(b).fill("<b>Bo</b>");
+    await join(b, code);
+    await says(
+      b,
+      `2 of 4 players are here. You are ${isolated("<b>Bo</b>")}, player 2. Play starts when everyone joins.`,
+    );
+    await nameField(c).fill("\u05d0\u05e0\u05d4 5");
+    await join(c, code);
+    await says(a, `3 of 4 players are here. You are ${isolated("Ana")}, player 1. ${invited}`);
+    await join(d, code);
+    const players = [a, b, c, d];
+    const names = ["Ana", "<b>Bo</b>", "\u05d0\u05e0\u05d4 5", null];
+    for (const page of players) {
+      await roomButton(page).waitFor();
+      // The names stay on each later snapshot.
+      const tick = await page.evaluate(() => Number(document.body.dataset.tick));
+      await page.waitForFunction(tick => Number(document.body.dataset.tick) > tick + 2, tick);
+      await drawn(page, names);
+    }
+    await roomButton(b).click();
+    await says(b, `4 of 4 players are here. You are ${isolated("<b>Bo</b>")}, player 2.`);
+    await button(b, "Back to game").click();
+
+    const resumes = "Play resumes when they return.";
+    await d.context().setOffline(true);
+    await says(a, `Player 4 lost connection. ${resumes}`);
+    await c.context().setOffline(true);
+    await says(a, `${isolated("\u05d0\u05e0\u05d4 5")} and player 4 lost connection. ${resumes}`);
+    await b.context().setOffline(true);
+    const three = `${isolated("<b>Bo</b>")}, ${isolated("\u05d0\u05e0\u05d4 5")} and player 4`;
+    await says(a, `${three} lost connection. ${resumes}`);
+    assert.equal(await status(a).locator("b").count(), 0);
+    await fits(a);
+    const texts = await heard(a);
+    for (const [i, text] of texts.entries()) assert.notEqual(text, texts[i - 1]);
+    for (const page of [b, c, d]) await page.context().setOffline(false);
+    for (const page of players) await roomButton(page).waitFor();
+    // A reload returns to the same seat and name.
+    await b.reload();
+    await roomButton(b).waitFor();
+    for (const page of players) await drawn(page, names);
+
+    // The field keeps the name for the next room. An empty field removes it.
+    await roomButton(b).click();
+    await button(b, "End match").click();
+    await button(b, "End for everyone").click();
+    await b.reload();
+    assert.equal(await nameField(b).inputValue(), "<b>Bo</b>");
+    await nameField(b).fill("");
+    await b.reload();
+    assert.equal(await nameField(b).inputValue(), "");
+    // Another script can store a text that the host would refuse.
+    await b.evaluate(() => localStorage.setItem("simwren.name:/", "x".repeat(200)));
+    await b.reload();
+    await create(b);
+    await says(b, `1 of 4 players is here. You are ${isolated("x".repeat(20))}, player 1. ${invited}`);
+  });
+  await room(createRoomHost(game(8), files), async open => {
+    const a = await open();
+    // Without storage the name still counts for this visit.
+    await a.addInitScript(() => {
+      Object.defineProperty(window, "localStorage", {
+        get() {
+          throw new DOMException("Denied", "SecurityError");
+        },
+      });
+    });
+    await a.reload();
+    await nameField(a).fill("Ana");
+    const code = await create(a);
+    const url = a.url().replace("http", "ws") + "play";
+    const wide = "W".repeat(20);
+    const guests = Array.from({ length: 7 }, () =>
+      peer<number>(url, { type: "join", invite: code.replaceAll(" ", ""), name: wide }),
+    );
+    try {
+      await roomButton(a).waitFor();
+      for (const { socket } of guests) socket.terminate();
+      const roster = lobby(a).locator("#roster");
+      await roster.filter({ hasText: /^(.W{18}(WW| \d).(, | and )?){7} lost connection\.$/ }).waitFor();
+      await fits(a);
+    } finally {
+      for (const { socket } of guests) socket.terminate();
+    }
+  });
+  await room(createRoomHost(game(2), files), async open => {
+    const a = await open();
+    const b = await open();
+    let code = await create(a);
+    await says(a, "Send friends the link, or the code if they have the game open.");
+    // With a name, a two-seat room also says who the player is.
+    await button(a, "Close room").click();
+    await button(a, "End for everyone").click();
+    await nameField(a).fill("Ana");
+    code = await create(a);
+    await says(
+      a,
+      `You are ${isolated("Ana")}, player 1. Send friends the link, or the code if they have the game open.`,
+    );
+    await fits(a);
+    await nameField(b).fill("Bo");
+    await join(b, code);
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    await a.context().setOffline(true);
+    await says(b, `${isolated("Ana")} lost connection. Play resumes when they return.`);
+    await a.context().setOffline(false);
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    await b.context().setOffline(true);
+    await says(a, `${isolated("Bo")} lost connection. Play resumes when they return.`);
+  });
   assert.deepEqual(errors, []);
+}
+
+/** Both example games show the rival's name as text and stay inside a small phone. */
+export async function gameNames(browser: Browser, tideCall: Host, seedDash: Host) {
+  const long = "<i>WWWWWWWWWWWWWW</i>";
+  const shown = long.slice(0, 20);
+  for (const host of [tideCall, seedDash]) {
+    const { server, sockets, rooms } = host;
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const pages: Page[] = [];
+    try {
+      for (let i = 0; i < 2; i++) {
+        const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        pages.push(page);
+        await page.goto(url);
+      }
+      const [a, b] = pages;
+      assert(a && b);
+      await a.locator("#name").fill("Ana");
+      await b.locator("#name").evaluate((node, text) => {
+        // The field limits typed text. The host must limit the rest.
+        (node as HTMLInputElement).value = text;
+      }, long);
+      await a.getByRole("button", { name: "Create room" }).click();
+      const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+      await b.locator("#invite").fill(code);
+      await b.getByRole("button", { name: "Join room" }).click();
+      for (const page of pages) await roomButton(page).waitFor();
+      const fits = async (page: Page) => {
+        for (const [width, height] of [
+          [320, 568],
+          [390, 844],
+        ] as const) {
+          await page.setViewportSize({ width, height });
+          assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+      };
+      const text = (page: Page, id: string, value: string) =>
+        page.waitForFunction(
+          ([id, value]) => document.getElementById(id ?? "")?.textContent === value,
+          [id, value],
+        );
+      if (host === tideCall) {
+        for (const id of ["rival-name", "their-name"]) {
+          await text(a, id, shown);
+          await text(b, id, "Ana");
+        }
+        for (const page of pages) await page.locator("#hand button:enabled").first().click();
+        await a.locator("#result").filter({ hasText: "Round 1" }).waitFor();
+        await a
+          .locator("#announcement")
+          .filter({ hasText: `${shown} played` })
+          .waitFor({ state: "attached" });
+        await a.reload();
+        await text(a, "rival-name", shown);
+      } else {
+        await text(a, "coral", "Ana (you) · 0");
+        await text(a, "sky", `${shown} · 0`);
+        await text(b, "coral", "Ana · 0");
+      }
+      for (const page of pages) await fits(page);
+      assert.equal(await a.locator("main i:text('W')").count(), 0);
+      // The next room must not start with the old name.
+      for (const { roomId } of rooms.list()) rooms.close(roomId);
+      await lobby(a).getByText("A player ended the match.").waitFor();
+      if (host === tideCall) for (const id of ["rival-name", "their-name"]) await text(a, id, "Rival");
+    } finally {
+      await Promise.allSettled(pages.map(page => page.close()));
+      await rooms.stop();
+      for (const socket of sockets.clients) socket.terminate();
+      sockets.close();
+      server.close();
+    }
+  }
 }

@@ -61,7 +61,15 @@ function draw(room: Snapshot<Field>, shown: Field, cursor: Tile | null = null) {
 
   labels.forEach((text, i) => {
     const score = scores[i];
-    if (score && score.textContent !== text) score.textContent = text;
+    if (!score || score.textContent === text) return;
+    const name = room.names?.[i];
+    if (!name) score.textContent = text;
+    else {
+      // The page shortens a long name here, but never the score.
+      const label = document.createElement("bdi");
+      label.textContent = name;
+      score.replaceChildren(label, text.slice(name.length));
+    }
   });
   birds.forEach((b, i) => {
     if (!connected[i]) return;
