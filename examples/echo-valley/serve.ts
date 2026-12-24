@@ -7,8 +7,8 @@ import { game, type State, type Move } from "./game.ts";
 export function createValleyHost(capture?: Parameters<typeof createHost<State, Move>>[2]) {
   const files = trailFiles(
     "echo-valley",
-    ["sound"],
-    ["world3d", "dynamics3d", "client/spatial3d", "client/audio"],
+    ["display", "sound"],
+    ["world3d", "dynamics3d", "client/spatial3d", "client/audio", "predict"],
   );
   const host = createHost(game, files, capture);
   requireLocalHost(host.server);
