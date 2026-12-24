@@ -25,6 +25,7 @@ import {
   bannerTexts,
   changeSummary,
   frameMeter,
+  liveNotes,
   pillText,
   reloadNeeded,
   replayNote,
@@ -32,7 +33,8 @@ import {
   stepSummary,
   warmupMs,
 } from "../src/devtools/model.ts";
-import { createDevTools } from "../src/devtools/server.ts";
+import { recordMatch } from "../src/devtools/recording.ts";
+import { createDevTools, type LiveMatch } from "../src/devtools/server.ts";
 import { acceptsHost, requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { changedFields } from "../src/testing/timeline.ts";
@@ -505,8 +507,12 @@ const trace = {
   steps: [1, 2, 3].map(count => ({ inputs: [1], expectedState: { count } })),
 };
 
-async function serve(t: TestContext, replay = async () => ({ ok: true, ticks: 3 })) {
-  const devtools = createDevTools({ replay, modules: "dist/src" });
+async function serve(
+  t: TestContext,
+  replay: Parameters<typeof createDevTools>[0]["replay"] = async () => ({ ok: true, ticks: 3 }),
+  liveMatch?: () => LiveMatch,
+) {
+  const devtools = createDevTools({ replay, modules: "dist/src", liveMatch });
   const server: Server = createServer((req, res) => {
     if (!devtools.handle(req, res)) res.writeHead(418).end();
   });
@@ -600,6 +606,104 @@ test("a stale or missing trace id is refused and the oldest of five traces close
     ids.push(await open(base, { ...trace, rulesRevision: revision }));
   assert.equal((await fetch(`${base}tick?trace=${ids[0]}&n=0`)).status, 409);
   for (const id of ids.slice(1)) assert.equal((await fetch(`${base}tick?trace=${id}&n=0`)).status, 200);
+});
+
+test("the live route opens a copy of the current match, or says why it has none", async t => {
+  const project = { gameId: "counter", rulesRevision: "1" };
+  let live: LiveMatch = { ...project, supported: false, match: undefined };
+  const { base, devtools } = await serve(
+    t,
+    async trace => ({ ok: true, ticks: trace.steps.length, restored: true, note: "Saved progress." }),
+    () => live,
+  );
+  const post = (path: string, body = "{}", headers: Record<string, string> = json) =>
+    fetch(base + path, { method: "POST", headers, body });
+  const openLive = async () => {
+    const response = await post("live");
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  // A missing recording is an answer, not an HTTP error.
+  assert.deepEqual(await openLive(), {
+    ok: false,
+    code: "recording",
+    reason: "The host of this project does not record matches.",
+    nextStep: "Use createHost from the current SDK in simwren.ts, or open a trace file.",
+  });
+  live = { ...project, supported: true, match: undefined };
+  assert.equal((await openLive()).reason, "No match has started.");
+  live = { ...project, supported: true, match: recordMatch(Number.NaN, 20).open() };
+  assert.match((await openLive()).reason, /^The initial state cannot be recorded at \$: /);
+
+  const recorder = recordMatch({ count: 0 }, 20, { ticks: 2 });
+  recorder.record([1], { count: 1 });
+  recorder.record([null], { count: 1 });
+  recorder.record([1], { count: 2 });
+  live = { ...project, supported: true, match: recorder.open() };
+  devtools.roomFailed({ ok: false, code: "room", reason: "Room failed.", message: "Error: x" });
+  const summary = await openLive();
+  assert.deepEqual(summary, {
+    ok: true,
+    trace: summary.trace,
+    ...project,
+    ticks: 2,
+    startTick: 1,
+    failed: { reason: "Room failed.", message: "Error: x" },
+  });
+  const tick = async (n: number) => (await fetch(`${base}tick?trace=${summary.trace}&n=${n}`)).json();
+  assert.deepEqual(await tick(0), {
+    ok: true,
+    tick: 0,
+    inputs: null,
+    expectedState: { count: 1 },
+    changes: [],
+  });
+  assert.deepEqual((await tick(1)).changes, []);
+  assert.deepEqual(await tick(2), {
+    ok: true,
+    tick: 2,
+    inputs: [1],
+    expectedState: { count: 2 },
+    changes: ["$.count"],
+  });
+  assert.equal((await tick(3)).code, "usage");
+  // The note about saved progress of the CLI does not apply.
+  const replayed = await (await post("replay", JSON.stringify({ trace: summary.trace }))).json();
+  assert.deepEqual(replayed, {
+    ok: true,
+    ticks: 2,
+    restored: true,
+    ran: { generation: 1, buildOk: true },
+  });
+  // Later ticks do not change the open copy, and the same ticks keep one id.
+  assert.equal((await openLive()).trace, summary.trace);
+  recorder.record([1], { count: 3 });
+  live = { ...project, supported: true, match: recorder.open() };
+  assert.notEqual((await openLive()).trace, summary.trace);
+  assert.deepEqual((await tick(2)).expectedState, { count: 2 });
+
+  // The route has the same guards as the other developer routes.
+  for (const headers of [
+    { ...json, Origin: "https://example.invalid" },
+    { ...json, "Sec-Fetch-Site": "cross-site" },
+    { "Content-Type": "text/plain" },
+  ])
+    assert.equal((await post("live", "{}", headers)).status, 403);
+  assert.equal((await fetch(`${base}live`)).status, 404);
+});
+
+test("the debugger explains a stopped, a cut and an incomplete live match", () => {
+  assert.deepEqual(liveNotes({ ticks: 5, startTick: 0 }), []);
+  const failed = { reason: "Room failed during tick at tick 105.", message: "Error: x" };
+  assert.deepEqual(liveNotes({ ticks: 5, startTick: 100, failed }), [
+    "The match stopped after match tick 105. Room failed during tick at tick 105. Error: x",
+    "This match is too long to hold from the start. Tick 0 here is match tick 100. Earlier ticks are gone.",
+  ]);
+  // The recording ended before the match, so its last tick is not the last tick of the match.
+  assert.deepEqual(liveNotes({ ticks: 5, startTick: 0, failed, stopped: "Too slow." }), [
+    "The match stopped. Room failed during tick at tick 105. Error: x",
+    "Too slow. Later ticks have no recording.",
+  ]);
 });
 
 /** Stream a body of `size` bytes and resolve with the response, without waiting for the upload to end. */

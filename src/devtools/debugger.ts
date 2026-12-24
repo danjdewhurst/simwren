@@ -1,7 +1,15 @@
-// The replay debugger page of `simwren dev`. It opens a local trace file, reads recorded
+// The replay debugger page of `simwren dev`. It opens the current match or a local trace file, reads recorded
 // inputs and states through the dev host and replays the trace with the current rules.
 // Deployed hosts never serve it. Keep traces private: they hold the full game state.
-import { changeSummary, type DevStatus, marks, replayNote, stateLines } from "./model.ts";
+import {
+  changeSummary,
+  type DevStatus,
+  liveNotes,
+  type LiveSummary,
+  marks,
+  replayNote,
+  stateLines,
+} from "./model.ts";
 
 type Failure = { ok: false; code: string; reason: string; nextStep: string; path?: string };
 type Summary = {
@@ -11,6 +19,7 @@ type Summary = {
   rulesRevision: string;
   ticks: number;
   restored?: true;
+  startTick?: number;
 };
 type Inspected = {
   ok: true;
@@ -45,25 +54,27 @@ const style = `
   --accent: #ffda76; --changed: #4a3d12; --changed-line: #ffda76; --bad: #5c1a1a; --bad-line: #ff8a7a; --good: #9be7b0; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
-header, main, nav, .summary, .result { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
+header, main, nav, .summary, .result, .notes { max-width: 1200px; margin: 0 auto; padding: 0 16px; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding-top: 20px; padding-bottom: 12px; }
 h1 { margin: 0; font-size: 1.4rem; }
 h2 { margin: 0 0 8px; font-size: 1rem; }
 button, .open { font: inherit; border-radius: 6px; border: 1px solid var(--line); background: #2a2a44; color: var(--text);
   padding: 6px 12px; cursor: pointer; }
 button[aria-disabled=true] { opacity: .5; cursor: default; }
-.primary, .open { background: var(--accent); color: #1a1626; border-color: var(--accent); font-weight: 600; }
+.primary { background: var(--accent); color: #1a1626; border-color: var(--accent); font-weight: 600; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .open input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.open:focus-within { outline: 2px solid #fff; outline-offset: 2px; }
+.open:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .muted { color: var(--muted); }
 .summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
-.result { margin-top: 12px; }
-.result > div { border-radius: 8px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); }
+.result, .notes > div { margin-top: 12px; }
+.result > div, .notes > div { border-radius: 8px; padding: 10px 14px; border: 1px solid var(--line); background: var(--card); }
 .result .bad { background: var(--bad); border-color: var(--bad-line); }
 .result .good { border-color: var(--good); }
+.notes p { margin: 0; }
+.notes p + p { margin-top: 6px; }
 .result code { font-size: .95em; }
-td, .result, code, .build, .changes { overflow-wrap: anywhere; }
+td, .result, .notes, code, .build, .changes { overflow-wrap: anywhere; }
 .build { color: var(--muted); }
 .build.bad { color: #ffb3a8; }
 .stale { display: block; margin-top: 6px; color: var(--accent); }
@@ -150,6 +161,7 @@ document.head.append(sheet);
 
 const header = element("header");
 header.append(element("h1", {}, "Replay debugger"));
+const live = element("button", { class: "primary", type: "button" }, "Open the current match");
 // The input sits inside its label, so its name is the visible text.
 const open = element("label", { class: "open" }, "Open trace…");
 const input = element("input", { type: "file", accept: "application/json,.json" });
@@ -157,16 +169,18 @@ open.append(input);
 const status = element(
   "span",
   { class: "muted", role: "status" },
-  "Open a trace saved with playtest --record.",
+  "Open the match in the game page, or a trace saved with playtest --record.",
 );
 const buildState = element("span", { class: "build", role: "status" }, "Connecting to dev…");
-header.append(open, status, buildState);
+header.append(live, open, status, buildState);
 
 const summary = element("div", { class: "summary", hidden: "" });
 const about = element("span");
 const replayButton = element("button", { class: "primary", type: "button" }, "Replay with current rules");
 summary.append(about, replayButton);
 
+/** Facts about the recording of a live match. They stay while its trace is open. */
+const recording = element("div", { class: "notes", "aria-live": "polite" });
 const result = element("div", { class: "result", "aria-live": "polite" });
 
 const nav = element("nav", { hidden: "", "aria-label": "Tick" });
@@ -207,10 +221,12 @@ legend.append(changedKey, divergedKey);
 stateCard.append(stateTitle, changes, stateBody, legend);
 main.append(inputsCard, stateCard);
 
-document.body.append(header, summary, result, nav, main);
+document.body.append(header, summary, recording, result, nav, main);
 
 let trace = "";
 let ticks = 0;
+/** The match tick of tick 0. Only a long live match starts later than 0. */
+let startTick = 0;
 let current = 0;
 let divergence: { tick: number; path: string; actual: string } | undefined;
 let pending = 0;
@@ -227,7 +243,8 @@ function enable(button: HTMLButtonElement, enabled: boolean) {
 const enabled = (button: HTMLButtonElement) => button.getAttribute("aria-disabled") !== "true";
 
 function showFailure(failure: Failure) {
-  const box = element("div", { class: "bad" });
+  // A host without a recording is no error.
+  const box = element("div", { class: failure.code === "recording" ? "" : "bad" });
   box.append(element("strong", {}, failure.reason), " ", failure.nextStep);
   result.replaceChildren(box);
   failureShown = true;
@@ -276,10 +293,14 @@ function connect() {
 }
 connect();
 
+function showPosition(tick: number) {
+  position.textContent = `Tick ${tick} of ${ticks}${startTick ? ` · match tick ${startTick + tick}` : ""}`;
+}
+
 async function show(tick: number) {
   current = Math.max(0, Math.min(ticks, tick));
   slider.value = number.value = String(current);
-  position.textContent = `Tick ${current} of ${ticks}`;
+  showPosition(current);
   enable(previous, current > 0);
   enable(next, current < ticks);
   const ticket = ++pending;
@@ -293,7 +314,13 @@ async function show(tick: number) {
 
   if (data.inputs === null) {
     inputsBody.replaceChildren(
-      element("p", { class: "muted" }, "Tick 0 is the initial state. It has no inputs."),
+      element(
+        "p",
+        { class: "muted" },
+        startTick
+          ? `Tick 0 is the state after match tick ${startTick}. It has no inputs.`
+          : "Tick 0 is the initial state. It has no inputs.",
+      ),
     );
   } else {
     const table = element("table");
@@ -374,6 +401,34 @@ async function replay() {
   if (data.tick !== undefined) return show(data.tick);
 }
 
+/** Show a trace that the host opened. */
+function view(data: Summary, notes: string[], tick: number) {
+  trace = data.trace;
+  ticks = data.ticks;
+  startTick = data.startTick ?? 0;
+  divergence = undefined;
+  replayed = undefined;
+  showResult(element("div", { hidden: "" }));
+  const box = element("div");
+  box.append(...notes.map(note => element("p", {}, note)));
+  recording.replaceChildren(...(notes.length ? [box] : []));
+  about.textContent = `${data.gameId} · rules ${data.rulesRevision} · ${data.ticks} ticks${data.restored ? " · restored progress" : ""}`;
+  slider.max = number.max = String(ticks);
+  summary.hidden = nav.hidden = main.hidden = false;
+  return show(tick);
+}
+
+live.addEventListener("click", async () => {
+  if (!enabled(live)) return;
+  enable(live, false);
+  const data = await request<Summary & LiveSummary>("live", "{}");
+  enable(live, true);
+  if (!data.ok) return showFailure(data);
+  status.textContent = `Opened the current match up to tick ${data.startTick + data.ticks}.`;
+  // The defect that the author just saw is near the end.
+  await view(data, liveNotes(data), data.ticks);
+});
+
 input.addEventListener("change", async () => {
   const file = input.files?.[0];
   if (!file) return;
@@ -385,15 +440,7 @@ input.addEventListener("change", async () => {
     return showFailure(data);
   }
   status.textContent = `Opened ${file.name}.`;
-  trace = data.trace;
-  ticks = data.ticks;
-  divergence = undefined;
-  replayed = undefined;
-  showResult(element("div", { hidden: "" }));
-  about.textContent = `${data.gameId} · rules ${data.rulesRevision} · ${data.ticks} ticks${data.restored ? " · restored progress" : ""}`;
-  slider.max = number.max = String(ticks);
-  summary.hidden = nav.hidden = main.hidden = false;
-  await show(0);
+  await view(data, [], 0);
 });
 
 replayButton.addEventListener("click", () => {
@@ -408,7 +455,7 @@ next.addEventListener("click", () => {
 // Dragging the slider fires many events. Ask for the tick once the slider rests.
 let sliding: ReturnType<typeof setTimeout> | undefined;
 slider.addEventListener("input", () => {
-  position.textContent = `Tick ${slider.value} of ${ticks}`;
+  showPosition(Number(slider.value));
   clearTimeout(sliding);
   sliding = setTimeout(() => void show(Number(slider.value)), 60);
 });

@@ -95,6 +95,17 @@ export async function devTools(browser: Browser, screenshots?: string) {
         pages.push(page);
         return page;
       }
+      // Before a player joins, the debugger explains that it has no match. This is no error.
+      const live = await open();
+      await live.goto(url + "simwren-dev/debugger");
+      await live.getByText("Build 1 runs.").waitFor();
+      await shoot(live, "after-debugger-start.png");
+      const openLive = live.getByRole("button", { name: "Open the current match" });
+      await openLive.click();
+      await live.getByText("No match has started. Open the game page and play, then try again.").waitFor();
+      assert.equal(await live.locator(".result .bad").count(), 0);
+      assert.equal(await live.locator("main").isHidden(), true);
+
       const a = await open();
       const b = await open();
       await a.goto(url);
@@ -188,6 +199,47 @@ export async function devTools(browser: Browser, screenshots?: string) {
             return take;
           }),
         );
+
+      // One press opens the match that the author plays now, at its latest tick.
+      await (await turn()).click();
+      const state = live.locator("main pre");
+      const latest = async () => {
+        await openLive.click();
+        await live.locator("button.primary[aria-disabled=false]").first().waitFor();
+        return (await state.innerText()).includes('"lights": 10');
+      };
+      const deadline = Date.now() + 10000;
+      while (!(await latest())) {
+        assert(Date.now() < deadline, await state.innerText());
+        await live.waitForTimeout(100);
+      }
+      const tickNumber = live.getByLabel("Tick number");
+      const opened = Number(await tickNumber.inputValue());
+      await live.getByText(`Opened the current match up to tick ${opened}.`).waitFor();
+      await live.getByText(`Tick ${opened} of ${opened}`, { exact: true }).waitFor();
+      // Step back to the tick with the command of the player.
+      for (let tick = opened; !(await live.locator("table").innerText()).includes('"take":1'); ) {
+        assert(tick > 1, "no tick has the command");
+        await live.getByRole("button", { name: "Previous tick" }).click();
+        await live.getByText(`Recorded state after tick ${--tick}`, { exact: true }).waitFor();
+      }
+      assert.match(await live.locator(".changes").innerText(), /\$\.lights/);
+      // The starter gives each match a random id, so the replay starts from the recorded state.
+      await live.getByRole("button", { name: "Replay with current rules" }).click();
+      await live.getByText(`Replay matches all ${opened} ticks.`).waitFor();
+      await shoot(live, "after-debugger-live.png");
+      // A long match says where its recording starts.
+      await live.route("**/simwren-dev/live", async route => {
+        const response = await route.fetch();
+        await route.fulfill({ response, json: { ...(await response.json()), startTick: 4000 } });
+      });
+      await openLive.click();
+      await live
+        .getByText("This match is too long to hold from the start. Tick 0 here is match tick 4000.")
+        .waitFor();
+      await live.getByText(/^Tick (\d+) of \1 · match tick 4\d{3}$/).waitFor();
+      await live.unroute("**/simwren-dev/live");
+
       const taken = "const lights = state.lights - take;";
       assert(rules.includes(taken));
       const failing = a.waitForEvent("load");
@@ -202,6 +254,20 @@ export async function devTools(browser: Browser, screenshots?: string) {
       await banner.filter({ hasText: "Match stopped" }).waitFor();
       assert.match(await banner.innerText(), stopped);
       await shoot(a, "after-match-error.png");
+      // The debugger opens the stopped match up to its last complete tick and names the error.
+      await openLive.click();
+      const reason = live.getByText(
+        /^The match stopped after match tick \d+\. Room failed during tick at tick/,
+      );
+      await reason.waitFor();
+      const [, end] = /match tick (\d+)/.exec(await reason.innerText()) ?? [];
+      assert.match(await reason.innerText(), /Error: no lamp left at .*\(\.\/game\.ts:\d+:\d+\)/);
+      // A quick click can stop the match at its first step.
+      const heading = end === "0" ? "Recorded initial state" : `Recorded state after tick ${end}`;
+      await live.getByText(heading, { exact: true }).waitFor();
+      assert.match(await state.innerText(), /"lights": 11/);
+      await shoot(live, "after-debugger-stopped.png");
+      await live.close();
       await a.reload();
       await banner.filter({ hasText: "no lamp left" }).waitFor();
       const recovered = a.waitForEvent("load");

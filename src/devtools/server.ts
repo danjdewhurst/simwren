@@ -8,6 +8,7 @@ import { changedFields } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes } from "../trace-file.ts";
 import { type Build, type DevStatus, type Step, stepSummary } from "./model.ts";
+import { type RecordedMatch, recordedTrace } from "./recording.ts";
 
 /** Every developer route starts with this prefix. Only `simwren dev` serves it. */
 export const devPrefix = "/simwren-dev/";
@@ -44,6 +45,53 @@ export const browserModules = [
   "devtools/model.js",
   "testing/trace.js",
 ];
+
+/** The current match of the room, for a host that can record one. */
+export interface LiveMatch {
+  readonly gameId: string;
+  readonly rulesRevision: string;
+  /** False when the host of the project cannot report its steps. */
+  readonly supported: boolean;
+  /** Undefined until the first player joins. */
+  readonly match: RecordedMatch | { readonly stopped: string } | undefined;
+}
+
+/** An open trace. The ticks of a live match stay as text until a request needs them. */
+interface OpenTrace {
+  readonly ticks: number;
+  /** Tick 0 has no inputs. */
+  at(tick: number): { inputs: readonly unknown[] | null; state: unknown };
+  trace(): Trace;
+  /** The match tick of tick 0, for a live match only. */
+  readonly startTick?: number;
+}
+
+function openFile(trace: Trace): OpenTrace {
+  return {
+    ticks: trace.steps.length,
+    at(tick) {
+      const step = trace.steps[tick - 1];
+      return step
+        ? { inputs: step.inputs, state: step.expectedState }
+        : { inputs: null, state: trace.initialState };
+    },
+    trace: () => trace,
+  };
+}
+
+function openMatch(match: RecordedMatch, project: LiveMatch): OpenTrace {
+  return {
+    ticks: match.steps.length,
+    at(tick) {
+      const step = match.steps[tick - 1];
+      return step
+        ? { inputs: JSON.parse(step.inputs), state: JSON.parse(step.state) }
+        : { inputs: null, state: JSON.parse(match.initialState) };
+    },
+    trace: () => recordedTrace(match, project),
+    startTick: match.startTick,
+  };
+}
 
 function failure(code: string, reason: string, nextStep: string): Failure {
   return { ok: false, code, reason, nextStep };
@@ -106,6 +154,8 @@ export function debuggerNavigation(req: IncomingMessage) {
 export function createDevTools(options: {
   /** Replay with the current rules. Return the same JSON as `simwren replay --json`. */
   replay(trace: Trace): Promise<Record<string, unknown>>;
+  /** Read the recording of the current match. */
+  liveMatch?(): LiveMatch;
   /** The `dist/src` directory of the SDK, which holds the browser modules. */
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
@@ -119,7 +169,7 @@ export function createDevTools(options: {
   let watch: Build = { ok: true };
   let build: BuildStatus = { ok: true };
   let room: Build = { ok: true };
-  const traces = new Map<string, Trace>();
+  const traces = new Map<string, OpenTrace>();
   let steps: Step[] = [];
   let gap = false;
   let total = 0;
@@ -221,6 +271,50 @@ export function createDevTools(options: {
     });
   }
 
+  function keepTrace(id: string, trace: OpenTrace) {
+    traces.delete(id);
+    traces.set(id, trace);
+    for (const old of traces.keys()) if (traces.size > maxTraces) traces.delete(old);
+  }
+
+  /** Open a copy of the current match. The match goes on and the copy keeps its ticks. */
+  function openLive() {
+    const live = options.liveMatch?.();
+    if (!live?.supported) {
+      return failure(
+        "recording",
+        "The host of this project does not record matches.",
+        "Use createHost from the current SDK in simwren.ts, or open a trace file.",
+      );
+    }
+    const { match, gameId, rulesRevision } = live;
+    if (!match && !room.ok) {
+      const cause = [room.reason, room.message].filter(Boolean).join(" ");
+      return failure("room", `The match did not start. ${cause}`, room.nextStep ?? "");
+    }
+    if (!match) {
+      return failure("recording", "No match has started.", "Open the game page and play, then try again.");
+    }
+    if (!("steps" in match)) {
+      return failure(
+        "recording",
+        match.stopped,
+        "Keep the state and the inputs plain JSON and small, or open a trace file.",
+      );
+    }
+    keepTrace(match.id, openMatch(match, live));
+    return {
+      ok: true,
+      trace: match.id,
+      gameId,
+      rulesRevision,
+      ticks: match.steps.length,
+      startTick: match.startTick,
+      ...(match.stopped === undefined ? {} : { stopped: match.stopped }),
+      ...(room.ok ? {} : { failed: { reason: room.reason, message: room.message } }),
+    };
+  }
+
   function openTrace(res: ServerResponse, id: unknown) {
     if (typeof id !== "string" || !id) {
       json(res, 400, failure("usage", "Missing trace id.", "Send the id that POST trace returned."));
@@ -231,7 +325,11 @@ export function createDevTools(options: {
       json(
         res,
         409,
-        failure("trace", "That trace is not open.", "Open the trace file again. The host keeps four traces."),
+        failure(
+          "trace",
+          "That trace is not open.",
+          "Open the trace or the match again. The host keeps four.",
+        ),
       );
       return undefined;
     }
@@ -275,9 +373,7 @@ export function createDevTools(options: {
         });
       }
       const id = createHash("sha256").update(bytes).digest("hex").slice(0, 32);
-      traces.delete(id);
-      traces.set(id, value);
-      for (const old of traces.keys()) if (traces.size > maxTraces) traces.delete(old);
+      keepTrace(id, openFile(value));
       const { gameId, rulesRevision } = value;
       return json(res, 200, {
         ok: true,
@@ -288,27 +384,30 @@ export function createDevTools(options: {
         ...(value.restored ? { restored: true } : {}),
       });
     }
+    if (path === "live" && method === "POST") {
+      if ((await readJson(req, res)) === undefined) return;
+      return json(res, 200, openLive());
+    }
     if (path === "tick" && method === "GET") {
       const trace = openTrace(res, url.searchParams.get("trace"));
       if (!trace) return;
       const value = url.searchParams.get("n") ?? "";
       const tick = Number(value);
-      if (!/^\d+$/.test(value) || tick > trace.steps.length) {
+      if (!/^\d+$/.test(value) || tick > trace.ticks) {
         return json(
           res,
           400,
-          failure("usage", `Cannot inspect tick ${value}.`, `Choose a tick from 0 to ${trace.steps.length}.`),
+          failure("usage", `Cannot inspect tick ${value}.`, `Choose a tick from 0 to ${trace.ticks}.`),
         );
       }
-      // POST trace validated the whole trace once. Index it directly.
-      const step = trace.steps[tick - 1];
-      const before = tick > 1 ? trace.steps[tick - 2]?.expectedState : trace.initialState;
-      const state = step ? step.expectedState : trace.initialState;
-      const changes = tick ? changedFields(before, state, 201).map(change => change.path) : [];
+      const { inputs, state } = trace.at(tick);
+      const changes = tick
+        ? changedFields(trace.at(tick - 1).state, state, 201).map(change => change.path)
+        : [];
       return json(res, 200, {
         ok: true,
         tick,
-        inputs: step ? step.inputs : null,
+        inputs,
         expectedState: state,
         changes: changes.slice(0, 200),
         ...(changes.length > 200 ? { changesTruncated: true } : {}),
@@ -320,7 +419,10 @@ export function createDevTools(options: {
       const trace = openTrace(res, isContainer(body.value) ? body.value.trace : undefined);
       if (!trace) return;
       const ran = { generation, buildOk: build.ok };
-      return json(res, 200, { ...(await options.replay(trace)), ran });
+      const result = await options.replay(trace.trace());
+      // The CLI note explains saved progress. A live match only starts from its recorded state.
+      if (trace.startTick !== undefined) delete result.note;
+      return json(res, 200, { ...result, ran });
     }
     json(res, 404, failure("route", "Unknown developer route.", `Open ${devPrefix}debugger.`));
   }

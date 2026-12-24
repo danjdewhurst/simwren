@@ -17,6 +17,7 @@ export const heartbeat = { ms: 15000 };
 const stepObserver = Symbol.for("simwren.dev.stepObserver");
 const roomSlots = Symbol.for("simwren.dev.roomSlots");
 const seatBots = Symbol.for("simwren.dev.seatBots");
+const reportsMatch = Symbol.for("simwren.dev.reportsMatch");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
 export function requireLocalHost(server: Server, listener: Server = server) {
@@ -31,6 +32,17 @@ export interface StepObserver {
   idle(): void;
   /** A game callback threw, so the room stopped. The error can hold private state. */
   failed(reason: string, error: unknown): void;
+  /** A new roster replaces the match. If the next match cannot start, `failed` follows. */
+  matchReset?(): void;
+  /** A new roster started a match. Read the state now and keep no reference. Never throw. */
+  matchStarted?(initialState: unknown, tickMs: number): void;
+  /** One step ended and the players have its snapshot. Read the values now and never throw. */
+  matchStepped?(inputs: readonly unknown[], state: unknown): void;
+}
+
+/** @internal False for a custom host, an older SDK copy and a match that outlives its roster. */
+export function canRecordMatch(server: Server) {
+  return reportsMatch in server && !persistent.has(server);
 }
 
 /** @internal */
@@ -153,7 +165,7 @@ export function attachRoom<State, Input, View = State>(
   const handled = Array<number>(game.slots).fill(0);
   const applied = handled.slice();
   let match = createMatch(game);
-  Object.assign(server, { [roomSlots]: game.slots });
+  Object.assign(server, { [roomSlots]: game.slots, [reportsMatch]: true });
 
   const bots = () => (server as Server & { [seatBots]?: readonly SeatBot[] })[seatBots];
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
@@ -188,6 +200,9 @@ export function attachRoom<State, Input, View = State>(
   let idleTicks = 0;
   function reset(slot: number) {
     idleTicks = 0;
+    // An empty room starts no recording, so the last match stays open to the debugger.
+    const observer = players.some(Boolean) ? watcher() : undefined;
+    observer?.matchReset?.();
     chat?.reset(slot, ++chatRevision);
     if (persistent.has(server)) {
       match.clear(slot, game.resetSeat);
@@ -201,6 +216,7 @@ export function attachRoom<State, Input, View = State>(
       game,
       startCapture && players.some(Boolean) ? initial => startCapture(initial) : undefined,
     );
+    observer?.matchStarted?.(match.state, game.tickMs);
     publish();
   }
 
@@ -287,11 +303,19 @@ export function attachRoom<State, Input, View = State>(
       match.advance();
       return publish(true);
     }
+    let frame: readonly (Input | null)[] | undefined;
     const started = performance.now();
-    match.advance();
+    match.advance((_before, _after, inputs) => {
+      frame = inputs;
+    });
     const stepped = performance.now();
-    publish(true);
-    observer.step(stepped - started, performance.now() - stepped, match.tick);
+    try {
+      publish(true);
+      observer.step(stepped - started, performance.now() - stepped, match.tick);
+    } finally {
+      // Record outside the measured time. If a view throws, its tick is complete and still counts.
+      if (frame) observer.matchStepped?.(frame, match.state);
+    }
   }
 
   const stopTimer = cadence.start(() => run("tick", tick));
