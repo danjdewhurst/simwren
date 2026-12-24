@@ -1,5 +1,10 @@
 import type { Cell, Level, Placement } from "../../src/level3d.ts";
 
+/** @internal Name the rule and the source it lost. */
+export function missingSource(rule: number, { role, x, z }: Cell & { role: string }) {
+  return new Error(`Rule ${rule + 1} needs the ${role} at ${x}, ${z}. Change its source in Rules first.`);
+}
+
 /** Transform a detached draft. The caller validates the complete edit before commit. */
 export function transform(level: Level, from: Cell, to: Cell, action: "move" | "duplicate" | "rotate") {
   const match = (p: Cell) => p.x === from.x && p.z === from.z;
@@ -11,6 +16,10 @@ export function transform(level: Level, from: Cell, to: Cell, action: "move" | "
     return;
   }
   const members = source.group ? level.objects.filter(p => p.group === source.group) : [source];
+  // Rules find their source by cell. Another member can land there, so note the objects before they move.
+  const sources = level.rules?.handlers.map(({ on }) =>
+    members.find(p => p.x === on.x && p.z === on.z && p.role === on.role),
+  );
   let group = source.group;
   if (action === "duplicate" && group) {
     let i = 1;
@@ -35,4 +44,8 @@ export function transform(level: Level, from: Cell, to: Cell, action: "move" | "
       }
     }
   }
+  level.rules?.handlers.forEach(({ on }, i) => {
+    const moved = sources?.[i];
+    if (moved && (moved.x !== on.x || moved.z !== on.z)) throw missingSource(i, on);
+  });
 }

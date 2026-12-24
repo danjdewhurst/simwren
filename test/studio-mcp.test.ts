@@ -438,3 +438,33 @@ test("trimmed scene names require exact IDs and rejection survives a stale file"
     assert.equal((await call("commit", args)).isError, true);
   }
 });
+
+test("Studio MCP rejects a group move that would hand a rule to another switch", async t => {
+  const file = fixture(t);
+  const [level] = project.levels;
+  const toggle = { asset: "crate", role: "switch", group: "gate" };
+  const on = { role: "switch", x: 9, z: 10, active: true };
+  writeFileSync(
+    file,
+    JSON.stringify(
+      parseProject({
+        ...project,
+        levels: [
+          {
+            ...level,
+            objects: [
+              { ...toggle, x: 9, z: 10, channel: 1 },
+              { ...toggle, x: 7, z: 10, channel: 2 },
+            ],
+            rules: { variables: [], handlers: [{ on, conditions: [], actions: [{ outcome: "win" }] }] },
+          },
+        ],
+      }),
+    ),
+  );
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const result = await call("preview_move", { ...entity, revision, x: 11, z: 10 });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Rule 1 needs the switch at 9, 10/);
+});

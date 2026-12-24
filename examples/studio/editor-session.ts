@@ -3,6 +3,7 @@ import { projectLevel, readProject } from "../../src/project3d.ts";
 import { openDraft, sourceKey } from "./drafts.ts";
 import { el, input, notice, fail, same } from "./editor-ui.ts";
 import type { join } from "./shared.ts";
+import { missingSource } from "./transform.ts";
 import { editLevel, openWorkspace, type Workspace } from "./workspace.ts";
 
 export async function readHosted() {
@@ -92,18 +93,7 @@ export async function editorSession(
   }
   function commit(next: Level, message: string) {
     next.rules?.handlers.forEach(({ on }, i) => {
-      if (!next.objects.some(p => same(p, on) && p.role === on.role))
-        throw new Error(
-          "Rule " +
-            (i + 1) +
-            " needs the " +
-            on.role +
-            " at " +
-            on.x +
-            ", " +
-            on.z +
-            ". Change its source in Rules first.",
-        );
+      if (!next.objects.some(p => same(p, on) && p.role === on.role)) throw missingSource(i, on);
     });
     record(editLevel(workspace, next), message);
   }
