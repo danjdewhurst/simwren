@@ -335,6 +335,37 @@ test("rules that edit data shared by initial cannot change the start of later ma
   assert.equal(calls, 1);
 });
 
+test("rules that edit data shared by a later round cannot change the recorded states", () => {
+  function project() {
+    const coins = [5, 5];
+    const initial = () => ({ coins, tick: 0 });
+    return defineProject(
+      {
+        ...game,
+        initial,
+        step(state, inputs) {
+          const tick = state.tick + 1;
+          // A new round returns the shared coins.
+          if (tick === 2) return { ...initial(), tick };
+          const next = { ...state, tick };
+          // Defect: a copy of the state still holds the shared coins.
+          for (const [slot, input] of inputs.entries())
+            if (input && tick > 2) next.coins[slot] = (next.coins[slot] ?? 0) - input.give;
+          return next;
+        },
+      },
+      settings,
+    );
+  }
+  const shared = project();
+  const first = shared.fuzz();
+  assert(!first.ok && first.trace);
+  assert.deepEqual([first.code, first.source], ["mutation", "step"]);
+  for (const { expectedState } of first.trace.steps) assert.deepEqual(expectedState.coins, [5, 5]);
+  assert(project().replay(first.trace).ok);
+  assert.deepEqual(shared.fuzz(), first);
+});
+
 test("a shorter match with another failure from the same callback does not replace the first", () => {
   // Without the gift from slot 0, the same invariant reports a different problem.
   const project = defineProject(game, {

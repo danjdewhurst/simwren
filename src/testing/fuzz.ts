@@ -230,7 +230,8 @@ export function fuzzGame<State, Input, View>(
         );
         break;
       }
-      state = next.value;
+      // Rules can return data that they share between rounds. A copy keeps a later edit out of it.
+      state = JSON.parse(JSON.stringify(next.value)) as State;
       played.push(text);
     }
     return { failure, frames, states, played, finished };
