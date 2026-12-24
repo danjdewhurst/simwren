@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { type Burrow, checkDoors, game, levels, type Move, player } from "../examples/burrow/game.ts";
 import { hollow, meadow } from "../examples/burrow/levels.ts";
 import { runBurrowMatch } from "../examples/burrow/match.ts";
+import { walkInput } from "../examples/burrow/walk.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
 import { enterLevel, parseLevels } from "../src/level.ts";
 import { traceTimeline } from "../src/testing/index.ts";
@@ -246,4 +247,48 @@ test("the checkout CLI records and replays a Burrow match in separate processes"
     rulesRevision: "1",
   });
   assert.deepEqual(command(["inspect", file, "--tick", "0"]).expectedState.world.level, "meadow");
+});
+
+test("each press gives one step and a hold repeats after a delay", () => {
+  const input = walkInput(250);
+  const open = () => true;
+  // Three quick presses keep their order. A fourth is one too many.
+  for (const direction of ["right", "right", "up", "left"] as const) {
+    input.press(direction, 0);
+    input.release(direction);
+  }
+  assert.equal(input.repeat(1000, open), undefined);
+  assert.deepEqual([1, 2, 3, 4].map(input.pressed), ["right", "right", "up", undefined]);
+  assert.equal(input.repeat(1000, open), undefined);
+
+  input.press("down", 1000);
+  assert.equal(input.pressed(), "down");
+  assert.equal(input.repeat(1249, open), undefined);
+  assert.equal(input.repeat(1250, open), "down");
+  // With two directions down, the latest one wins if its tile is open.
+  input.press("right", 2000);
+  input.pressed();
+  assert.equal(input.repeat(2250, open), "right");
+  assert.equal(
+    input.repeat(2250, direction => direction !== "right"),
+    "down",
+  );
+  input.release("right");
+  assert.equal(input.repeat(2250, open), "down");
+  // An opposite direction does not send the wren back from a wall.
+  input.press("up", 3000);
+  input.pressed();
+  assert.equal(
+    input.repeat(3250, direction => direction === "down"),
+    undefined,
+  );
+  // A tap takes one step and does not change what is down. A dropped press leaves the hold.
+  input.tap("left");
+  assert.equal(input.pressed(), "left");
+  input.tap("left");
+  input.drop();
+  assert.equal(input.pressed(), undefined);
+  assert.equal(input.repeat(3250, open), "up");
+  input.clear();
+  assert.equal(input.repeat(9000, open), undefined);
 });
