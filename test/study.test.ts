@@ -71,7 +71,7 @@ test("standalone levels do not count as project saves and stalled frames do not 
   assert.equal(row?.measurementFailures, 1);
   assert.equal(row?.frameMs, null);
 });
-test("study CLI rejects invalid envelopes and hides project contents", t => {
+test("study CLI rejects invalid envelopes and hides project contents", async t => {
   const dir = mkdtempSync(join(tmpdir(), "study-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "sessions.json");
@@ -91,15 +91,24 @@ test("study CLI rejects invalid envelopes and hides project contents", t => {
   assert.equal(result.status, 0);
   assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
   assert(!result.stdout.includes("sensitiveMarker"));
-  for (const input of [
-    JSON.stringify({ ...valid, version: 2 }),
-    JSON.stringify({ ...valid, cohort: "other" }),
-    JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
-    "sensitiveMarker{",
-  ]) {
-    writeFileSync(file, input);
-    const rejected = run("sessions", file);
-    assert.equal(rejected.status, 1);
-    assert(!rejected.stderr.includes("sensitiveMarker"));
+  writeFileSync(file, "sensitiveMarker{");
+  const rejected = run("sessions", file);
+  assert.equal(rejected.status, 1);
+  assert(!rejected.stderr.includes("sensitiveMarker"));
+  // The runner reads its arguments on import, so each check needs a new copy of the module.
+  const { argv } = process;
+  t.after(() => {
+    process.argv = argv;
+  });
+  process.argv = [process.execPath, "run.ts", "sessions", file];
+  for (const [index, change] of [
+    { version: 2 },
+    { cohort: "other" },
+    { rows: Array(501).fill({}) },
+  ].entries()) {
+    writeFileSync(file, JSON.stringify({ ...valid, ...change }));
+    await assert.rejects(import(`./study/run.ts?check=${index}`), {
+      message: "Expected 1–500 version 1 sessions for one agent or human cohort",
+    });
   }
 });

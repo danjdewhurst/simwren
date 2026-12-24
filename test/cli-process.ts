@@ -3,26 +3,15 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { mock } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const main = fileURLToPath(new URL("../examples/cli.ts", import.meta.url));
-const moduleUrl = new URL("../src/cli/cli.ts", import.meta.url);
-const stub = `
-  import { runCli } from "${moduleUrl}";
-  await runCli(process.argv.slice(1), [{
-    name: "read", argument: "file", help: "read FILE [--at INDEX]", options: ["at", "as"],
-    run({ argument, options }) {
-      if (argument === "throw") throw new Error("private detail");
-      if (argument === "missing") return {ok: false, code: "missing", reason: "File absent.", nextStep: "Check the path."};
-      return {ok: true, file: argument, at: options.get("at")};
-    }
-  }]);
-`;
-
-export function invoke(args: string[], withStub = false, preload?: string) {
+/** Run the checkout CLI in a new process. */
+export function invoke(args: string[], preload?: string) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-cli-"));
   try {
-    const entry = withStub ? ["--input-type=module", "--eval", stub, "--"] : [main];
+    const entry = [main];
     if (preload) entry.unshift("--import", "data:text/javascript," + encodeURIComponent(preload));
     const result = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...entry, ...args], {
       cwd,
@@ -38,8 +27,14 @@ export function invoke(args: string[], withStub = false, preload?: string) {
   }
 }
 
-export function command(args: string[], status = 0, preload?: string) {
-  const child = invoke([...args, "--json"], false, preload);
+interface Output {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Read a JSON result and check that the exit status and stderr agree with it. */
+export function parseResult(child: Output, status = 0) {
   assert.equal(child.status, status, child.stderr || child.stdout);
   const result = JSON.parse(child.stdout);
   assert.equal(result.ok, status === 0);
@@ -50,6 +45,54 @@ export function command(args: string[], status = 0, preload?: string) {
     if (status === 2) assert.equal(result.code, "usage");
   }
   return result;
+}
+
+/** Run a checkout command in a new process. */
+export function command(args: string[], status = 0, preload?: string) {
+  return parseResult(invoke([...args, "--json"], preload), status);
+}
+
+/** Collect what the CLI writes in this process. Calls must not overlap. */
+export async function capture(run: () => Promise<unknown>): Promise<Output> {
+  const output = { stdout: "", stderr: "" };
+  const { exitCode } = process;
+  const mocks = [
+    mock.getter(process, "stdout", () => ({ write: (text: string) => (output.stdout += text) })),
+    mock.method(console, "error", (text: string) => {
+      output.stderr += `${text}\n`;
+    }),
+    // The CLI ends its process two seconds after a result. That would stop the test runner.
+    mock.method(globalThis, "setTimeout", () => ({ unref() {} })),
+  ];
+  process.exitCode = undefined;
+  try {
+    await run();
+    return { status: Number(process.exitCode ?? 0), ...output };
+  } finally {
+    process.exitCode = exitCode;
+    for (const { mock } of mocks) mock.restore();
+  }
+}
+
+let runs = 0;
+
+/** Run the checkout CLI in this process. Use `invoke` to test the process itself. */
+export function invokeHere(args: string[]) {
+  return capture(async () => {
+    const { argv } = process;
+    process.argv = [process.execPath, main, ...args];
+    try {
+      // A new query runs the entry again. The modules that it imports keep their instances.
+      await import(`${pathToFileURL(main)}?run=${runs++}`);
+    } finally {
+      process.argv = argv;
+    }
+  });
+}
+
+/** Run a checkout command in this process. A test can mock the game that it imports. */
+export async function commandHere(args: string[], status = 0) {
+  return parseResult(await invokeHere([...args, "--json"]), status);
 }
 
 export function temporaryTrace(t: import("node:test").TestContext) {

@@ -18,6 +18,7 @@ import { createAlphaHost } from "../deploy/serve.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
+import { commandHere, invokeHere, parseResult } from "./cli-process.ts";
 import { peer } from "./room-peer.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
@@ -28,26 +29,34 @@ import { fileURLToPath } from "node:url";
 import { defineProject } from "../src/project.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 
-function cli(args: string[], exit: number, command = "deploy") {
-  // A test must never start Docker even if validation regresses.
-  const result = spawnSync(process.execPath, ["examples/cli.ts", command, ...args, "--json"], {
-    env: { ...process.env, DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" },
+// A test must never start Docker even if validation regresses.
+const noEngine = { DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" };
+
+/** Check a command that fails before it needs an engine. */
+async function refuse(args: string[]) {
+  const { PATH, DOCKER_HOST } = process.env;
+  Object.assign(process.env, noEngine);
+  const output = await invokeHere([...args, "--json"]).finally(() => {
+    process.env.PATH = PATH;
+    if (DOCKER_HOST === undefined) delete process.env.DOCKER_HOST;
+    else process.env.DOCKER_HOST = DOCKER_HOST;
+  });
+  parseResult(output, 2);
+  assert(!JSON.stringify(output).includes("secret"));
+}
+
+/** Run a valid command in a new process without an engine. */
+function withoutEngine(args: string[]) {
+  const child = spawnSync(process.execPath, ["examples/cli.ts", ...args, "--json"], {
+    env: { ...process.env, ...noEngine },
     encoding: "utf8",
     timeout: 30_000,
   });
-  assert.equal(result.status, exit, result.stderr);
-  const body = JSON.parse(result.stdout);
-  assert.equal(body.ok, !exit);
-  if (exit) {
-    assert(result.stderr.includes(body.nextStep));
-    assert(!result.stderr.includes("secret"));
-    assert(!result.stdout.includes("secret"));
-  }
-  return body;
+  return parseResult(child, 1).code;
 }
 
-test("deploy checks arguments and fails closed without a local engine", () => {
-  assert.match(cli(["--help"], 0).help, /--image/);
+test("deploy checks arguments and fails closed without a local engine", async () => {
+  assert.match((await commandHere(["deploy", "--help"])).help, /--image/);
   for (const args of [
     ["--game", "other"],
     ["--port=-1"],
@@ -57,8 +66,8 @@ test("deploy checks arguments and fails closed without a local engine", () => {
     ["--max-rooms", "0"],
     ["--port", "4", "--port", "5"],
   ])
-    assert.equal(cli(args, 2).code, "usage");
-  assert.equal(cli(["--game", "seed-dash"], 1).code, "docker");
+    await refuse(["deploy", ...args]);
+  assert.equal(withoutEngine(["deploy", "--game", "seed-dash"]), "docker");
 });
 
 test("the image and CLI share limits and deploy a read-only host on loopback", () => {
@@ -477,12 +486,11 @@ test("startup rejects missing policies, assets, incorrect limits and broken game
   }
 });
 
-test("host requires a full deployment ID and an explicit action to change admission", () => {
-  assert.match(cli(["--help"], 0, "host").help, /status\|drain\|open/);
-  for (const args of [[], ["name"], ["a".repeat(12)], ["a".repeat(64), "--action", "delete"]]) {
-    assert.equal(cli(args, 2, "host").code, "usage");
-  }
-  assert.equal(cli(["a".repeat(64)], 1, "host").code, "host");
+test("host requires a full deployment ID and an explicit action to change admission", async () => {
+  assert.match((await commandHere(["host", "--help"])).help, /status\|drain\|open/);
+  for (const args of [[], ["name"], ["a".repeat(12)], ["a".repeat(64), "--action", "delete"]])
+    await refuse(["host", ...args]);
+  assert.equal(withoutEngine(["host", "a".repeat(64)]), "host");
 });
 
 test("private control pauses only new rooms and reports aggregate counts", {
@@ -597,6 +605,7 @@ esac
   for (const match of ["yes", "no"]) {
     const result = spawnSync(process.execPath, ["examples/cli.ts", "deploy", "--image", image, "--json"], {
       env: {
+        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE,
         PATH: dir,
         DOCKER_CONFIG: dir,
         DOCKER_HOST: "unix:///fake.sock",

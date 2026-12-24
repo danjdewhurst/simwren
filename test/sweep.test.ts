@@ -283,7 +283,8 @@ test("memory does not grow with the number of passed matches", () => {
   const collect = runInNewContext("gc") as () => void;
   const heap: number[] = [];
   const { sweep } = seededProject({
-    // Each start holds about 160 KB, and its trace holds further copies.
+    // Each start holds about 160 KB, and its trace holds a further copy. No match needs a tick.
+    done: () => true,
     start: (seed: number) => ({ seed, height: 0, data: Array.from({ length: 20_000 }, (_, i) => i + 0.5) }),
     report({ seed }: Climb) {
       if (seed === 4 || seed === 32) {
