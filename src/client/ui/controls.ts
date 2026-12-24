@@ -423,6 +423,7 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
     },
     options,
   );
+  // Listen in the capture phase. A dialog that opened during the hold, such as Room options, can stop the keyup.
   doc?.addEventListener(
     "keyup",
     event => {
@@ -431,7 +432,7 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
       // A hold callback can disable or hide the focused control. Its keyup then reaches the body.
       release(focusKey(event));
     },
-    options,
+    capture,
   );
 
   if (!doc || !view) return () => controller.abort();

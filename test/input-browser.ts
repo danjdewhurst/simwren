@@ -579,6 +579,57 @@ export async function checkInput(page: Page) {
   await page.evaluate(() => window.simwrenInput?.remove());
 }
 
+/** The lobby takes focus while a key is down. The release must still end the hold. */
+export async function checkLobbyHold(a: Page, b: Page) {
+  await a.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
+    const button = document.createElement("button");
+    button.id = "lobby-hold";
+    document.body.append(button);
+    const log: boolean[] = [];
+    const unbind = bindControls([{ button, key: "h", hold: held => log.push(held) }]);
+    Object.assign(window, {
+      simwrenHold: {
+        log,
+        remove() {
+          unbind();
+          button.remove();
+        },
+      },
+    });
+  });
+  const held = () =>
+    a.evaluate(() => ({
+      log: (window as unknown as { simwrenHold: { log: boolean[] } }).simwrenHold.log.splice(0),
+      held: document.querySelector("#lobby-hold")?.hasAttribute("data-held"),
+    }));
+  const options = a.getByRole("button", { name: "Room options" });
+  // The player opens the dialog with the mouse, then lets go of the key.
+  await a.keyboard.down("h");
+  assert.deepEqual(await held(), { log: [true], held: true });
+  await options.click();
+  await a.getByRole("button", { name: "Back to game" }).waitFor();
+  await a.keyboard.up("h");
+  assert.deepEqual(await held(), { log: [false], held: false }, "Room options");
+  // The dialog still keeps new presses away from the game.
+  await a.keyboard.press("h");
+  assert.deepEqual(await held(), { log: [], held: false }, "Press in Room options");
+  await a.getByRole("button", { name: "Back to game" }).click();
+  // The other player leaves, so the dialog opens on its own.
+  await a.keyboard.down("h");
+  assert.deepEqual(await held(), { log: [true], held: true });
+  await b.goto("about:blank");
+  await a.getByText("Match paused").waitFor();
+  await a.keyboard.up("h");
+  assert.deepEqual(await held(), { log: [false], held: false }, "Match paused");
+  await b.goBack();
+  for (const page of [a, b]) await page.getByRole("button", { name: "Room options" }).waitFor();
+  await a.keyboard.press("h");
+  assert.deepEqual(await held(), { log: [true, false], held: false }, "Press after the pause");
+  await a.evaluate(() => (window as unknown as { simwrenHold: { remove: () => void } }).simwrenHold.remove());
+}
+
 /** With the open modal in a shadow root, such as Room options, gamepad presses must send no move. */
 export async function checkShadowModal(page: Page, buttons: readonly number[]) {
   await fakeGamepad(page);
