@@ -47,11 +47,12 @@ function start() {
     pressed.clear();
     if (!x && !y && !active.size) return;
     // The rules accept eight directions, so turn a stick push to the nearest one.
-    const length = Math.hypot(x, y) || 1;
+    const angle = (Math.round((Math.atan2(y, x) * 4) / Math.PI) * Math.PI) / 4;
+    const moving = x || y ? 1 : 0;
     const id = ++sequence;
     const sent = room.send({
-      x: Math.round(x / length),
-      z: Math.round(y / length),
+      x: Math.round(Math.cos(angle) * moving),
+      z: Math.round(Math.sin(angle) * moving),
       jump: active.has("jump") ? id : (pending.get("jump")?.id ?? 0),
       throw: active.has("throw") ? id : (pending.get("throw")?.id ?? 0),
     });

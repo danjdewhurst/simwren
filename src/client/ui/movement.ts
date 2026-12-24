@@ -59,6 +59,7 @@ export function bindMovement(options: {
         ),
       ),
       reset: drop,
+      command: () => taps.clear(),
     },
   );
   const { signal } = input;
@@ -84,9 +85,7 @@ export function bindMovement(options: {
   view?.addEventListener("focus", settle, { signal });
   doc.addEventListener("visibilitychange", settle, { signal });
 
-  function readStick() {
-    const push = stick();
-    if (!push) waiting = false;
+  function readStick(push: ReturnType<typeof stick>) {
     if (!push || waiting || signal.aborted || !attentive(doc)) return { x: 0, y: 0 };
     const open = new Set(directions.filter(direction => input.allowed(options[direction])));
     if (!open.size) waiting = true;
@@ -101,7 +100,16 @@ export function bindMovement(options: {
   return {
     /** The direction now, with taps since the last read. Right and down are positive. */
     read(): { x: number; y: number } {
-      if (!held.size && !taps.size) return readStick();
+      // See a centred stick even while keys win, so its next push counts.
+      const push = stick();
+      if (!push) waiting = false;
+      // A dialog can open, or a button turn off, during a hold. No event reports that.
+      for (const direction of new Set([...held, ...taps])) {
+        if (input.allowed(options[direction])) continue;
+        input.release(options[direction]);
+        taps.delete(direction);
+      }
+      if (!held.size && !taps.size) return readStick(push);
       const move = limit(axis("left", "right"), axis("up", "down"));
       taps.clear();
       return move;

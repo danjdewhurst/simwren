@@ -170,6 +170,11 @@ try {
   await shared("stick west", s => s.players[0]?.dx === -1 && s.players[0].dz === 0);
   await desktop.evaluate(() => window.simwrenPad?.tilt(0.4, 0.5));
   await shared("stick south-east", s => (s.players[0]?.dx ?? 0) > 0.7 && (s.players[0]?.dz ?? 0) > 0.7);
+  // The border between two directions is at 22.5 degrees.
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0.47, 0.171));
+  await shared("stick at 20 degrees", s => s.players[0]?.dx === 1 && s.players[0].dz === 0);
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0.453, 0.211));
+  await shared("stick at 25 degrees", s => (s.players[0]?.dx ?? 0) > 0.7 && (s.players[0]?.dz ?? 0) > 0.7);
   assert(sent.every(move => [-1, 0, 1].includes(move.x) && [-1, 0, 1].includes(move.z)));
   await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
 
