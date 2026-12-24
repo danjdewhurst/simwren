@@ -31,9 +31,9 @@ The default bots produce this result. Slots start at zero.
 
 ## Local CLI
 
-After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary.
+After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary. `help` and `-h` print the same list. `version`, `--version` and `-v` print the SDK version, or `{"ok":true,"version":"…"}` with `--json`.
 
-Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `COMMAND --help` for its syntax.
+Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `help COMMAND` or `COMMAND --help` for its syntax.
 
 <!-- guide: checkout -->
 ```sh
@@ -84,7 +84,7 @@ Trace files can contain up to 16 MiB, including the final newline. Both trace re
 | 1 | Operation failed | `ok: false`, a stable `code`, `reason` and `nextStep` |
 | 2 | Invalid usage | The same error fields with `code: "usage"` |
 
-Invalid arguments exit 2. These include an unknown `--game`, a seed for Seed Dash, an invalid `--seed` and an invalid or out-of-range tick.
+Invalid arguments exit 2. The reason names an unknown command or option and suggests a name if one is clearly close. It escapes control characters, shortens a long word and omits the value after `=`. Other invalid arguments include an unknown `--game`, a seed for Seed Dash, an invalid `--seed` and an invalid or out-of-range tick.
 
 A missing or invalid Tide Call seed in a trace makes replay exit 1 with code `trace` and path `$.initialState.seed`. Inspection still works. File errors (`read`, `write`), invalid JSON (`json`), malformed or unsupported traces (`trace`), unknown trace game IDs (`unknown-game`) and replay mismatches exit 1. A stalled match (`budget`), changed replay state (`repeatability`), an edit to existing state or inputs in a `defineProject` game (`mutation`) or failed game module (`game`) also exits 1.
 

@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+
 export type CommandResult =
   | { ok: true; [field: string]: unknown }
   | { ok: false; code: string; reason: string; nextStep: string; [field: string]: unknown };
@@ -18,6 +21,79 @@ export interface Command {
   }) => CommandResult | Promise<CommandResult>;
 }
 
+/** The dispatcher answers these itself. They get the same help forms as a command. */
+const builtIns = [
+  {
+    name: "help",
+    help: "help [COMMAND] [--json]\n    Show all commands or the syntax of one. Also --help or -h.",
+  },
+  { name: "version", help: "version [--json]\n    Print the SDK version. Also --version or -v." },
+];
+const helpForms = new Set(["--help", "-h"]);
+const versionForms = new Set<string | undefined>(["version", "--version", "-v"]);
+
+function sdkVersion(): string {
+  // The package self-reference finds the same file from the source and from the build.
+  return JSON.parse(readFileSync(fileURLToPath(import.meta.resolve("simwren/package.json")), "utf8")).version;
+}
+
+/** Quote a typed word on one line. Omit the text after `=`, because it can be private. */
+function quoteWord(word: string) {
+  let text = "";
+  for (const char of word.replace(/=.*/s, "")) {
+    const next = escapeControls(char);
+    if (text.length + next.length > 40) return `"${text}…"`;
+    text += next;
+  }
+  return `"${text}"`;
+}
+
+/** Count added, removed, changed and swapped neighbouring letters. */
+function editDistance(from: string, to: string) {
+  let before: number[] = [];
+  let last = Array.from({ length: to.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= from.length; i++) {
+    const row = [i];
+    for (let j = 1; j <= to.length; j++) {
+      const same = from[i - 1] === to[j - 1];
+      let cost = Math.min((last[j] ?? 0) + 1, (row[j - 1] ?? 0) + 1, (last[j - 1] ?? 0) + (same ? 0 : 1));
+      if (i > 1 && j > 1 && from[i - 1] === to[j - 2] && from[i - 2] === to[j - 1])
+        cost = Math.min(cost, (before[j - 2] ?? 0) + 1);
+      row.push(cost);
+    }
+    before = last;
+    last = row;
+  }
+  return last[to.length] ?? 0;
+}
+
+/** Suggest a name only if it is close to the typed word and no other name is as close. */
+function suggestion(word: string, names: readonly string[]) {
+  const typed = word.replace(/=.*/s, "").replace(/^-+/, "").toLowerCase();
+  // No name is this long. The limit also bounds the comparison.
+  if (typed.length < 2 || typed.length > 30) return "";
+  const limit = typed.length > 5 ? 2 : 1;
+  const close = names
+    .map(name => ({ name, distance: editDistance(typed, name.replace(/^-+/, "")) }))
+    .filter(({ distance }) => distance <= limit)
+    .sort((a, b) => a.distance - b.distance);
+  const [best, second] = close;
+  return best && best.distance !== second?.distance ? ` Did you mean "${best.name}"?` : "";
+}
+
+/** Name an option that the command cannot use. `flags` and `options` have no leading dashes. */
+function optionProblem(
+  token: string,
+  where: string,
+  flags: readonly string[],
+  options: readonly string[] = [],
+) {
+  const [key = ""] = token.split("=", 1);
+  if (key !== token && flags.some(flag => key === `--${flag}`)) return `${key} takes no value.`;
+  const known = [...flags, ...options].map(name => `--${name}`);
+  return `Unknown option ${quoteWord(token)}${where}.${suggestion(token, known)}`;
+}
+
 function dispatch(
   args: string[],
   commands: readonly Command[],
@@ -34,14 +110,43 @@ function dispatch(
   const name = args.shift();
   const rest = args.filter(arg => arg !== "--json");
   if (!name) return usage("Specify a command or --help.");
-  if (name === "--help") {
-    if (rest.length) return usage("Unexpected arguments after --help.");
-    const names = commands.map(command => `  ${command.help}`);
+  const entries = [...commands, ...builtIns];
+  const unknownCommand = (word: string) => {
+    const names = entries.map(entry => entry.name);
+    return usage(`Unknown command ${quoteWord(word)}.${suggestion(word, names)}`);
+  };
+  const extra = (word = "") =>
+    usage(
+      word.startsWith("-")
+        ? optionProblem(word, ` for ${name}`, ["json"])
+        : `Unexpected arguments after ${name}.`,
+    );
+  const wantsHelp = rest.length === 1 && helpForms.has(rest[0] ?? "");
+  if (helpForms.has(name) || (name === "help" && !wantsHelp)) {
+    const [topic] = rest;
+    const topics = name === "help" ? 1 : 0;
+    if (rest.length > topics) return extra(rest[topics]);
+    if (topic === "") return usage("Empty argument.");
+    if (topic !== undefined) {
+      const entry = entries.find(item => item.name === topic);
+      return entry ? { ok: true, help: entry.help } : unknownCommand(topic);
+    }
+    const names = entries.map(entry => `  ${entry.help}`);
     return { ok: true, help: [`Usage: ${invocation} [--json] --help`, ...names].join("\n") };
   }
+  if (wantsHelp) {
+    const entry = entries.find(item => item.name === name);
+    if (entry) return { ok: true, help: entry.help };
+  }
+  if (versionForms.has(name)) {
+    if (rest.length) return extra(rest[0]);
+    return { ok: true, version: sdkVersion() };
+  }
   const command = commands.find(item => item.name === name);
-  if (!command) return usage("Unknown command or option.");
-  if (rest.length === 1 && rest[0] === "--help") return { ok: true, help: command.help };
+  if (!command)
+    return name.startsWith("-")
+      ? usage(optionProblem(name, "", ["help", "version", "json"]))
+      : unknownCommand(name);
 
   const options = new Map<string, string>();
   let argument = "";
@@ -58,7 +163,9 @@ function dispatch(
         continue;
       }
       if (!token.startsWith("--") || !command.options?.includes(key)) {
-        return usage(`Unknown option for ${name}.`);
+        if (helpForms.has(token)) return usage(`Use ${name} ${token} without other arguments.`);
+        const flags = [...(command.flags ?? []), "json"];
+        return usage(optionProblem(token, ` for ${name}`, flags, command.options));
       }
       if (options.has(key)) return usage(`Specify --${key} only once.`);
       // An attached value can start with a dash without consuming another option.
@@ -102,7 +209,11 @@ export async function runCli(
   try {
     result = await dispatch([...argv], commands, invocation);
     if (json) process.stdout.write(JSON.stringify(result) + "\n");
-    else if (result.ok) process.stdout.write((result.help ?? JSON.stringify(result, null, 2)) + "\n");
+    else if (result.ok) {
+      // Only the version forms print a bare version. A project summary can have a field with that name.
+      const version = versionForms.has(argv[0]) ? result.version : undefined;
+      process.stdout.write((result.help ?? version ?? JSON.stringify(result, null, 2)) + "\n");
+    }
   } catch {
     result = {
       ok: false,

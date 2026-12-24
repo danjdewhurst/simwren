@@ -101,10 +101,10 @@ A warning does not change the result or the exit code, because a custom `createH
 
 <!-- guide: output -->
 ```json
-{"ok":true,"ready":true,"port":49152}
+{"ok":true,"ready":true,"port":49152,"url":"http://127.0.0.1:49152/"}
 ```
 
-Open the root page on that port in two tabs, or in one tab with [`--bots`](#play-against-the-projects-bots). The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these paths and the [developer routes](#developer-routes). It ignores a query string on the paths in this table.
+Open the `url` in two tabs on the same computer, or in one tab with [`--bots`](#play-against-the-projects-bots). The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these paths and the [developer routes](#developer-routes). It ignores a query string on the paths in this table.
 
 | Request | Source |
 | --- | --- |

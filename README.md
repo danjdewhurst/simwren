@@ -65,7 +65,7 @@ The bots play a complete match. Player 0 wins in seven ticks.
 {"ok":true,"gameId":"last-light","ticks":7,"repeatable":true,"report":{"winner":0}}
 ```
 
-Run `npm run dev` and open the root page on port 3177 in two tabs. Play a round. Both tabs reload when you save a change.
+Run `npm run dev` and open the printed `url` in two tabs. Play a round. Both tabs reload when you save a change.
 
 ### Give your agent a new win condition
 

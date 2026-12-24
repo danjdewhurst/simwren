@@ -32,6 +32,84 @@ test("root and command help work in fresh processes without invoking a handler",
   assert.equal(help.stderr, "");
 });
 
+test("each help and version form succeeds in text and JSON", () => {
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  for (const form of ["--version", "-v", "version"]) {
+    const text = invoke([form]);
+    assert.deepEqual([text.status, text.stdout, text.stderr], [0, `${version}\n`, ""]);
+    assert.deepEqual(command([form]), { ok: true, version });
+  }
+  const root = command(["--help"]);
+  assert.match(root.help, /^ {2}help \[COMMAND\]/m);
+  assert.match(root.help, /^ {2}version /m);
+  for (const form of ["-h", "help"]) {
+    assert.deepEqual(command([form]), root);
+    const text = invoke([form]);
+    assert.deepEqual([text.status, text.stdout, text.stderr], [0, `${root.help}\n`, ""]);
+  }
+  for (const name of ["read", "help", "version"]) {
+    const forms = [
+      ["help", name],
+      [name, "--help"],
+      [name, "-h"],
+    ].map(args => invoke([...args, "--json"], true));
+    for (const { status, stdout, stderr } of forms) {
+      assert.deepEqual([status, stderr], [0, ""]);
+      assert(JSON.parse(stdout).help.startsWith(name + " "));
+      assert.equal(stdout, forms[0]?.stdout);
+    }
+  }
+});
+
+test("a usage error names the wrong word and suggests only one clear match", () => {
+  for (const [args, reason] of [
+    [["raed", "file"], 'Unknown command "raed". Did you mean "read"?'],
+    [["READ"], 'Unknown command "READ". Did you mean "read"?'],
+    [["help", "raed"], 'Unknown command "raed". Did you mean "read"?'],
+    [["zebra"], 'Unknown command "zebra".'],
+    [["x"], 'Unknown command "x".'],
+    [["--vresion"], 'Unknown option "--vresion". Did you mean "--version"?'],
+    [["--token=private"], 'Unknown option "--token".'],
+    [["token=private"], 'Unknown command "token".'],
+    [["help", "token=private"], 'Unknown command "token".'],
+    [["help", "--version"], 'Unknown command "--version". Did you mean "version"?'],
+    [["--json=1"], "--json takes no value."],
+    [["read", "a", "--ta=private"], 'Unknown option "--ta" for read. Did you mean "--at"?'],
+    [["read", "a", "-at", "1"], 'Unknown option "-at" for read. Did you mean "--at"?'],
+    [["read", "a", "--oops"], 'Unknown option "--oops" for read.'],
+    // Two options are equally close.
+    [["read", "a", "--ax"], 'Unknown option "--ax" for read.'],
+    [["read", "a", "--help"], "Use read --help without other arguments."],
+    [["help", "read", "extra"], "Unexpected arguments after help."],
+    [["help", ""], "Empty argument."],
+    [["-h", "read"], "Unexpected arguments after -h."],
+    [["version", "extra"], "Unexpected arguments after version."],
+    [["version", "--jsno"], 'Unknown option "--jsno" for version. Did you mean "--json"?'],
+    [["--help", "--jsno"], 'Unknown option "--jsno" for --help. Did you mean "--json"?'],
+    [["help", "read", "--jsno"], 'Unknown option "--jsno" for help. Did you mean "--json"?'],
+  ] as const) {
+    const result = invoke([...args, "--json"], true);
+    assert.equal(result.status, 2);
+    const failure = JSON.parse(result.stdout);
+    assert.equal(failure.code, "usage");
+    assert.equal(failure.reason, reason);
+    assert.equal(result.stderr, `${reason} ${failure.nextStep}\n`);
+  }
+});
+
+test("a usage error escapes control characters and bounds the typed word", () => {
+  const { reason } = command(["a\u001b[31m\n\u202eb"], 2);
+  assert.equal(reason, 'Unknown command "a\\u{1b}[31m\\u{a}\\u{202e}b".');
+  for (const word of ["x".repeat(100_000), "\u001b".repeat(1000), "--" + "😀".repeat(1000)]) {
+    for (const args of [[word], ["playtest", word.startsWith("-") ? word : "--" + word]]) {
+      const failure = command(args, 2);
+      assert.match(failure.reason, /^Unknown (command|option) ".+…"( for playtest)?\.$/u);
+      assert(failure.reason.length < 80, failure.reason);
+      assert.doesNotMatch(failure.reason, /[\p{Cc}\p{Cs}]/u);
+    }
+  }
+});
+
 test("dispatch passes arguments to a registered handler and separates diagnostics", () => {
   const result = invoke(["--json", "read", "my file", "--at", "4"], true);
   assert.equal(result.status, 0);

@@ -10,7 +10,7 @@ const moduleUrl = new URL("../src/cli/cli.ts", import.meta.url);
 const stub = `
   import { runCli } from "${moduleUrl}";
   await runCli(process.argv.slice(1), [{
-    name: "read", argument: "file", help: "read FILE [--at INDEX]", options: ["at"],
+    name: "read", argument: "file", help: "read FILE [--at INDEX]", options: ["at", "as"],
     run({ argument, options }) {
       if (argument === "throw") throw new Error("private detail");
       if (argument === "missing") return {ok: false, code: "missing", reason: "File absent.", nextStep: "Check the path."};

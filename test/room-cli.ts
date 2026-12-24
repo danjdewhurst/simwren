@@ -22,7 +22,8 @@ export async function roomCli(t: TestContext, cwd: string, bin: string, game?: s
       once(lines, "line", { signal: t.signal }),
       exited.then(() => assert.fail(stderr)),
     ]);
-    const { port, ...ready } = JSON.parse(line);
+    const { port, url, ...ready } = JSON.parse(line);
+    assert.equal(url, `http://127.0.0.1:${port}/`);
     assert.deepEqual(ready, { ok: true, ready: true, rooms: "private" });
     assert(Number.isInteger(port) && port > 0);
     const host = "127.0.0.1:" + port;

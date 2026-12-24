@@ -138,8 +138,9 @@ test("Seed Dash starts through a linked directory and keeps captures private", {
   const child = spawn(process.execPath, ["dist/examples/seed-dash/serve.js"], {
     cwd,
     env: { ...process.env, PORT: "0", SIMWREN_CAPTURE: "1" },
-    stdio: ["ignore", "pipe", "inherit"],
+    stdio: ["ignore", "pipe", "pipe"],
   });
+  const address = once(createInterface({ input: child.stderr }), "line", { signal: t.signal });
   const clients: WebSocket[] = [];
   try {
     const lines = createInterface({ input: child.stdout });
@@ -147,6 +148,7 @@ test("Seed Dash starts through a linked directory and keeps captures private", {
     const match = /^Seed Dash ready on port (\d+)$/.exec(ready);
     assert(match);
     const host = "127.0.0.1:" + match[1];
+    assert.deepEqual(await address, [`Open http://${host}/ on this computer.`]);
     for (const slot of [0, 1]) {
       const socket = new WebSocket("ws://" + host + "/play");
       clients.push(socket);
