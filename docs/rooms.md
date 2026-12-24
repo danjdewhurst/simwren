@@ -48,9 +48,13 @@ These commands accept `--help` without a build. Exit 2 means invalid usage. Exit
 
 By default the private host starts a simulation only when all slots have a live connection. A disconnect stops the clock and clears queued, uncommitted commands. It preserves the game state, slot ownership and trace. The game decides what a completed step commits. For example, a Tide Call card marked **sent** can still be lost. A card marked **locked** survives. A resumed player gets a complete, current projection, so the client must be able to draw it without earlier frames.
 
-The lobby keeps the latest reconnect token in memory and in session storage for this origin, tab and page path. It retries a lost connection with increasing delays up to five seconds. After 16 automatic retries, use **Retry now**. On a fresh page, an occupied seat gets three automatic retries to allow the prior socket to close. A `create` or `join` that the host refuses never resumes an older seat. The lobby returns to its start screen with the reason. After an outage in the same tab, the browser keeps the longer retry window while the server checks the old socket. An offline event pauses local input immediately. The browser tries again when it comes online. Browsers that deny storage can still recover in the open tab. A reload in that case, a closed tab, cleared storage or another device can lose access. The browser saves a replacement token before it confirms a resume. An interruption during this exchange leaves a retry path on the original deadline. After confirmation, the old token no longer works.
+The lobby keeps the latest reconnect token in memory and in session storage for this origin, tab and page path. It retries a lost connection with increasing delays up to five seconds. After 16 automatic retries, use **Retry now**. On a fresh page, an occupied seat gets four automatic retries over about 4.5 seconds, to allow the host to [replace a lost connection](#replace-a-lost-connection). A `create` or `join` that the host refuses never resumes an older seat. The lobby returns to its start screen with the reason. After an outage in the same tab, the browser keeps the longer retry window. An offline event pauses local input immediately. The browser tries again when it comes online. Browsers that deny storage can still recover in the open tab. A reload in that case, a closed tab, cleared storage or another device can lose access. The browser saves a replacement token before it confirms a resume. An interruption during this exchange leaves a retry path on the original deadline. After confirmation, the old token no longer works.
 
 With fixed seats, an expired invite, a missed reconnect deadline or an explicit end closes that whole match. A new player can never take over an old hand. A fully disconnected room keeps its state only until the earliest outstanding deadline. The lobby clears a rejected token and offers a fresh start.
+
+### Replace a lost connection
+
+A network can fail without closing the old connection. When a client presents the current token for a connected seat, the host refuses it with code 4009 and pings the existing connection. If no pong arrives within two seconds, the host drops that connection. The match pauses, the reconnect deadline starts and the next retry can take the seat. A connection that answers in time keeps the seat, so a duplicate tab cannot take it from a live player. A player whose round trip exceeds two seconds can lose the connection to a duplicate tab and must then reconnect. An unknown or retired token starts no check.
 
 ## Use the SDK
 
@@ -79,7 +83,7 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `maxRooms` | 32 | Maximum resident matches, including waiting and paused rooms. Choose 1–1024. |
 | `inviteMs` | 300000 | Time from creation to the last new player. A resume never extends this deadline. |
 | `reconnectMs` | 60000 | Time from detection of a lost connection to recovery of that seat. |
-| `heartbeatMs` | 15000 | Ping interval. The host drops a peer that owes a pong at the next check. |
+| `heartbeatMs` | 15000 | Ping interval. The host drops a peer that owes a pong at the next check. A returning player [does not wait for it](#replace-a-lost-connection). |
 | `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. Errors deny access. |
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
 | `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |

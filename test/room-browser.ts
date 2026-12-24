@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import type { Page } from "playwright-core";
+import { once } from "node:events";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
+import type { Browser, Page } from "playwright-core";
 import type { createRoomHost } from "../src/server/host.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
@@ -144,6 +146,67 @@ export async function recoverTideCall(a: Page, b: Page, host: Host) {
   assert.notEqual(host.rooms.list()[0]?.roomId, id);
   assert.equal(await cards(a).count(), 5);
   assert.equal(await a.locator("#round").textContent(), "1");
+}
+
+/** Lose a player's network without a close event, reload the page and wait for the same seat. */
+export async function silentReturn(browser: Browser, host: Host) {
+  const { server, sockets, rooms } = host;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  // The proxy can stop forwarding while the host's end stays open, as after a real network loss.
+  const links = new Set<{ client: Socket; upstream: Socket }>();
+  const proxy = createServer(client => {
+    const upstream = connect(port, "127.0.0.1");
+    const link = { client, upstream };
+    links.add(link);
+    client.on("data", data => links.has(link) && upstream.write(data));
+    upstream.on("data", data => links.has(link) && client.write(data));
+    client.on("close", () => links.has(link) && upstream.destroy());
+    upstream.on("close", () => client.destroy());
+    for (const socket of [client, upstream]) socket.on("error", () => socket.destroy());
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const lost: Socket[] = [];
+  const pages: Page[] = [];
+  try {
+    for (const origin of [proxy.address() as AddressInfo, { port }]) {
+      const page = await browser.newPage({ hasTouch: true });
+      page.setDefaultTimeout(8000);
+      pages.push(page);
+      await page.goto(`http://127.0.0.1:${origin.port}/`);
+    }
+    const [a, b] = pages;
+    assert(a && b);
+    await a.getByRole("button", { name: "Create room" }).click();
+    await b.locator("#invite").fill(await a.getByRole("textbox", { name: "Invite code" }).inputValue());
+    await b.getByRole("button", { name: "Join room" }).click();
+    for (const page of pages) await roomButton(page).waitFor();
+    const before = rooms.list()[0];
+    assert(before);
+    for (const { client, upstream } of links) {
+      lost.push(upstream);
+      client.destroy();
+    }
+    links.clear();
+    assert.equal(rooms.list()[0]?.phase, "playing");
+    await a.reload();
+    // The lobby must recover by itself, before the 15-second heartbeat.
+    for (const page of pages) await roomButton(page).waitFor();
+    const after = rooms.list()[0];
+    assert.equal(after?.roomId, before.roomId);
+    assert.deepEqual(after.connected, [true, true]);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    for (const { client, upstream } of links) for (const socket of [client, upstream]) socket.destroy();
+    for (const socket of lost) socket.destroy();
+    proxy.close();
+    await rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
 }
 
 /** Check browser lifecycle transitions that a raw socket test cannot represent. */
