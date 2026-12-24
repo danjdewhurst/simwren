@@ -553,7 +553,7 @@ test("deploy --output keeps a path that appears late and removes its own folder 
 test("deploy names an import that the image cannot contain before it needs Docker", {
   timeout: 60_000,
 }, t => {
-  const { cwd, bin, write } = splitGame(t);
+  const { cwd, bin, write, stubCompiler } = splitGame(t);
   function deploy() {
     // A test must never start Docker, even if the import check regresses.
     const child = spawnSync(process.execPath, [bin, "deploy", "--json"], {
@@ -566,10 +566,9 @@ test("deploy names an import that the image cannot contain before it needs Docke
     return JSON.parse(child.stdout);
   }
   assert.equal(deploy().code, "docker");
-  write(
-    "cards.ts",
-    'import { WebSocketServer } from "ws";\nimport "typescript/unstable/ast";\nexport const cards = () => 3;\nvoid WebSocketServer;',
-  );
+  // Change only one compiled module of the same build.
+  stubCompiler();
+  write("dist/cards.js", 'import "ws";\nimport "typescript/unstable/ast";\nexport const cards = () => 3;');
   const { code, reason, nextStep } = deploy();
   assert.equal(code, "build", reason);
   assert.match(reason, /^dist\/cards\.js imports typescript\/unstable\/ast\./);
@@ -695,24 +694,23 @@ test("the project walk refuses an import that it cannot stage and names both sid
     ['import "simwren/dist/src/game.js";', "simwren/dist/src/game.js"],
     ['import "#rules";', "#rules"],
     ['import "/etc/rules.js";', "/etc/rules.js"],
-    ['import "../../outside.js";', "../../outside.js"],
-    ['import "../../node_modules/kit/index.js";', "../../node_modules/kit/index.js"],
-    ['import "../stale.js";', "../stale.js"],
-    ['import "../missing.js";', "../missing.js"],
-    ['import data from "../data.json" with { type: "json" };', "../data.json"],
-    ['import "../old.cjs";', "../old.cjs"],
-    ['import "../other.js?fresh";', "../other.js?fresh"],
-    // Node reads this URL as ../missing, not as the emitted ../other.js.
-    ['import "../missing?x/../other.js";', "../missing?x/../other.js"],
-    ['import "../missing#x/../other.js";', "../missing#x/../other.js"],
-    ['import "../%6fther.js";', "../%6fther.js"],
+    ['import "../outside.js";', "../outside.js"],
+    ['import "../node_modules/kit/index.js";', "../node_modules/kit/index.js"],
+    ['import "./stale.js";', "./stale.js"],
+    ['import "./missing.js";', "./missing.js"],
+    ['import data from "./data.json" with { type: "json" };', "./data.json"],
+    ['import "./old.cjs";', "./old.cjs"],
+    ['import "./other.js?fresh";', "./other.js?fresh"],
+    // Node reads this URL as ./missing, not as the emitted ./other.js.
+    ['import "./missing?x/../other.js";', "./missing?x/../other.js"],
+    ['import "./missing#x/../other.js";', "./missing#x/../other.js"],
+    ['import "./%6fther.js";', "./%6fther.js"],
   ];
   for (const [source, specifier] of cases) {
     const result = await walk(
       t,
       {
-        "game.js": 'import "./rules/deck.js";',
-        "rules/deck.js": source,
+        "game.js": source,
         "other.js": "",
         "old.cjs": "",
         "data.json": "{}",
@@ -721,7 +719,7 @@ test("the project walk refuses an import that it cannot stage and names both sid
     );
     assert(!result.ok, source);
     assert.equal(result.code, "build");
-    assert(result.reason.startsWith("dist/rules/deck.js "), result.reason);
+    assert(result.reason.startsWith("dist/game.js "), result.reason);
     assert(result.reason.includes(` ${specifier}`), result.reason);
     assert(result.nextStep);
   }

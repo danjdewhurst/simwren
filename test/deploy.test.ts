@@ -1,33 +1,32 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { createServer, get } from "node:http";
-import { once } from "node:events";
-import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
-import { startControl, control } from "../deploy/control.ts";
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { createServer, get } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import test, { type TestContext } from "node:test";
+import { fileURLToPath } from "node:url";
 import { settings } from "../deploy/config.ts";
+import { control, startControl } from "../deploy/control.ts";
 import { createArgs } from "../deploy/docker.ts";
 import { probe } from "../deploy/probe.ts";
 import { health, hostOptions } from "../deploy/runtime.ts";
-import { createRoomHost } from "../src/server/host.ts";
-import { game } from "../examples/seed-dash/game.ts";
 import { createAlphaHost } from "../deploy/serve.ts";
-import type { RoomEvent } from "../src/server/rooms.ts";
+import { game } from "../examples/seed-dash/game.ts";
+import { defineProject } from "../src/project.ts";
+import { roomClientFiles } from "../src/server/client-files.ts";
+import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import type { RoomEvent } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
 import { commandHere, invokeHere, parseResult } from "./cli-process.ts";
+import { assertNoDevRoutes } from "./dev-routes.ts";
 import { peer } from "./room-peer.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
-import { assertNoDevRoutes } from "./dev-routes.ts";
-import { readFileSync } from "node:fs";
-import { dirname, relative, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
-import { defineProject } from "../src/project.ts";
-import { roomClientFiles } from "../src/server/client-files.ts";
 
 // A test must never start Docker even if validation regresses.
 const noEngine = { DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" };
@@ -707,7 +706,8 @@ esac
     const { status, result, log } = await run(["--data=" + name]);
     assert.deepEqual([status, result.code, log], [2, "usage", ""], name);
   }
-  assert.equal(cli(["--data", "game-saves"], 2).code, "usage");
+  // Only a project image takes a volume, so the checkout refuses the option.
+  await refuse(["deploy", "--data", "game-saves"]);
 });
 
 test("the examples Docker image includes every static server import", async () => {

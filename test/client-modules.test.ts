@@ -20,7 +20,7 @@ import { listImports, serverEntries } from "../src/devtools/imports.ts";
 import { defineProject } from "../src/project.ts";
 import { moduleRoutes } from "../src/server/client-files.ts";
 import { startDev } from "./dev-process.ts";
-import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
+import { client, fixture, game, html } from "./project-fixture.ts";
 
 /** Run the client walk on a hand-written dist folder. `extra` files exist, but this build did not emit them. */
 async function walk(
@@ -107,34 +107,68 @@ test("the client walk refuses each module that the page must not load and names 
     ['import "simwren/random";', "simwren/random", /no file for this module/],
     ['import "three";', "three", /no file for this module/],
   ];
-  for (const [source, specifier, fix] of cases) {
-    const { names, warnings } = await walk(
-      t,
-      {
-        "client.js": 'import "./rules/deck.js";',
-        "rules/deck.js": source,
-        "data.json": "{}",
-        "other.js": "",
-        "rooms.js": "",
-        "simwren-dev/kit.js": "",
-        // The secret is only reachable through a module that the host refuses.
-        "files.js": 'import "node:fs";\nimport "./secret.js";',
-        "secret.js": "",
-        "bare.js": 'export * from "fs/promises";',
-        "socket.js": 'import "ws";',
-        "host.js": 'import "simwren/server";',
-        "broken.js": "const = 1;",
-      },
-      { extra },
-    );
-    assert.deepEqual(names, ["rules/deck.js"], source);
-    assert.equal(warnings.length, 1, source);
-    assert(
-      warnings[0]?.startsWith(`The page cannot load "${specifier}", which rules/deck.ts imports. `),
-      warnings[0],
-    );
-    assert.match(warnings[0] ?? "", fix);
+  // One client imports a module for each case, so one walk checks them all.
+  const decks = cases.map((_, index) => `rules/deck${index}.js`);
+  const { names, warnings } = await walk(
+    t,
+    {
+      "client.js": decks.map(name => `import "./${name}";`).join("\n"),
+      ...Object.fromEntries(cases.map(([source], index) => [`rules/deck${index}.js`, source])),
+      "data.json": "{}",
+      "other.js": "",
+      "rooms.js": "",
+      "simwren-dev/kit.js": "",
+      // The secret is only reachable through a module that the host refuses.
+      "files.js": 'import "node:fs";\nimport "./secret.js";',
+      "secret.js": "",
+      "bare.js": 'export * from "fs/promises";',
+      "socket.js": 'import "ws";',
+      "host.js": 'import "simwren/server";',
+      "broken.js": "const = 1;",
+    },
+    { extra },
+  );
+  assert.deepEqual(names, decks.toSorted());
+  assert.equal(warnings.length, cases.length, warnings.join("\n"));
+  for (const [index, [source, specifier, fix]] of cases.entries()) {
+    const start = `The page cannot load "${specifier}", which rules/deck${index}.ts imports. `;
+    const found = warnings.filter(warning => warning.startsWith(start));
+    assert.equal(found.length, 1, source);
+    assert.match(found[0] ?? "", fix);
   }
+});
+
+test("the client walk warns only about names that the page and its import map cannot load", async t => {
+  const map = (text: string) => `<script type="importmap">${text}</script >`;
+  const load = async (page: string, ...names: string[]) => {
+    const files = { "client.js": names.map(name => `import "${name}";`).join("\n"), "art.js": "" };
+    return (await walk(t, files, { page })).warnings;
+  };
+  // The page can load a mapped name, a prefix, a served script, an asset and another site.
+  const names = '"simwren/ui":"/simwren-ui.js","kit/":"/kit/","/art.js":"/simwren-ui.js"';
+  assert.deepEqual(
+    await load(
+      map(`{"imports":{${names}}}`),
+      ...["simwren/ui", "kit/a.js", "./art.js", "./simwren-level.js", "/assets/a.js"],
+      // The last name is not a valid URL.
+      ...["https://example.test/a.js", "//example.test/a.js", "//["],
+    ),
+    [],
+  );
+  // A commented map does not count.
+  const missing = (name: string) =>
+    `The page cannot load "simwren/${name}", which client.ts imports. Add "simwren/${name}": "/simwren-${name}.js" to the import map in index.html.`;
+  assert.deepEqual(await load(`<!-- ${html} -->`, "simwren/ui", "simwren/client"), [
+    missing("ui"),
+    missing("client"),
+  ]);
+  // The check cannot judge these maps.
+  for (const page of [
+    map('{"imports":'),
+    map('{"scopes":{"/":{"./art.js":"/simwren-ui.js"}}}'),
+    map("{}") + map("{}"),
+  ])
+    assert.deepEqual(await load(page, "simwren/ui", "./art.js"), []);
 });
 
 test("an import map that names a server module or hides the check cannot publish it", async t => {
@@ -271,15 +305,18 @@ async function assertServed(base: string, file: (name: string) => string) {
   for (const path of hidden) assert.equal((await fetch(base + path)).status, 404, path);
 }
 
-test("dev and rooms serve only the modules that the client imports and name them", {
+test("dev and rooms serve and name only the modules that the client imports, and a custom route wins", {
   timeout: 60_000,
 }, async t => {
-  const { cwd, bin, file, run } = splitClient(t);
+  const { cwd, bin, file, run, stubCompiler } = splitClient(t);
   const notice =
     "The page loads these game modules, so every player can read them: rules/deep.js, rules/shared.js.";
   const checked = run(["check"]);
   assert(checked.stderr.includes(notice), checked.stderr);
   assert.doesNotMatch(checked.stderr, /Warning/);
+  await assertHosts(t, cwd, file);
+  // The sources stay the same, so both commands can use the first build.
+  stubCompiler();
   for (const command of ["dev", "rooms"]) {
     const child = spawn(process.execPath, [bin, command, "--port", "0", "--json"], { cwd });
     const exited = once(child, "close");
@@ -302,9 +339,8 @@ test("dev and rooms serve only the modules that the client imports and name them
   }
 });
 
-test("a dev host and a private host serve the same modules, and a custom route wins", async t => {
-  const { cwd, file, run } = splitClient(t);
-  run(["check"]);
+/** A dev host and a private host serve the same modules of the current build, and a custom route wins. */
+async function assertHosts(t: TestContext, cwd: string, file: (name: string) => string) {
   const home = process.cwd();
   process.chdir(cwd);
   t.after(() => process.chdir(home));
@@ -346,23 +382,30 @@ test("a dev host and a private host serve the same modules, and a custom route w
   await rooms.rooms.stop();
   assert.deepEqual(routes.filter(path => path.startsWith("/rules/")).sort(), servedModules);
   assert(!routes.includes("/game.js"));
-});
+}
 
 test("a reload adds and removes the game modules of the client", { timeout: 60_000 }, async t => {
-  const { cwd, bin, write, file } = fixture(t);
+  const { cwd, bin, write, file, stubCompiler } = fixture(t);
+  stubCompiler();
+  /** Save the client with the output that TypeScript would give it. */
+  function save(imports: string) {
+    write("dist/client.js", imports);
+    write("client.ts", imports + client);
+  }
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin);
   const status = async (path: string) => (await fetch(`http://127.0.0.1:${port}${path}`)).status;
   try {
     assert.equal(await status("/game.js"), 404);
-    write("client.ts", `import { game } from "./game.ts";\n${client}\nvoid game;`);
+    save('import "./game.js";\n');
     await until(data => data.generation === 2);
     assert.equal(await status("/game.js"), 200);
     await waitForStderr(/Reloaded build 2\.\nThe page loads these game modules, .*: game\.js\./);
     // A failed build keeps the modules of the running room.
+    rmSync(file("dist/client.js"));
     write("client.ts", "const broken: string = 1;");
     await until(data => !data.building && !data.build.ok);
     assert.equal(await status("/game.js"), 200);
-    write("client.ts", client);
+    save("");
     await until(data => data.generation === 3);
     // The file is still in dist, but the client no longer imports it.
     assert(existsSync(file("dist/game.js")));
@@ -371,18 +414,4 @@ test("a reload adds and removes the game modules of the client", { timeout: 60_0
     child.kill("SIGTERM");
     await exited;
   }
-});
-
-test("rules that import server code stay private, and the warning names the import", t => {
-  const { run, write } = fixture(t);
-  write("tsconfig.json", JSON.stringify({ ...config, include: ["*.ts"] }));
-  write("simwren.ts", entry);
-  write("game.ts", `import { platform } from "node:os";\n${game}\nvoid platform;`);
-  write("client.ts", `import { game } from "./game.ts";\n${client}\nvoid game;`);
-  const { stderr } = run(["check"]);
-  assert.match(
-    stderr,
-    /Warning: The page cannot load "\.\/game\.js", which client\.ts imports\. The module imports "node:os"/,
-  );
-  assert.doesNotMatch(stderr, /every player can read/);
 });
