@@ -335,3 +335,39 @@ export default { ...project, createRoomHost };
   assert.deepEqual(failed.exit, [1, null], failed.stderr);
   assert.match(failed.stderr, /The host did not stop cleanly\.[\s\S]*write failed/);
 });
+
+test("dev names the error of a failed reload and a failed replay once each and hides both from the page", {
+  timeout: 30000,
+}, async t => {
+  const { cwd, bin, file, run, write } = fixture(t);
+  run(["playtest", "--record", "match.json"]);
+  const thrown = (name: string) =>
+    `function ${name}(): never { throw new Error("${name} detail\\u001b[31m"); }\n`;
+  write("game.ts", thrown("rule") + game.replace("s.hidden +", "rule() + s.hidden +"));
+  const { child, exited, port, until, waitForStderr, stderr } = await startDev(t, cwd, bin);
+  try {
+    const dev = `http://127.0.0.1:${port}/simwren-dev/`;
+    const post = async (path: string, body: string) =>
+      (
+        await fetch(dev + path, { method: "POST", body, headers: { "Content-Type": "application/json" } })
+      ).json();
+    const { trace } = await post("trace", readFileSync(file("match.json"), "utf8"));
+    const replay = await post("replay", JSON.stringify({ trace }));
+    assert.equal(replay.code, "game");
+    assert.doesNotMatch(JSON.stringify(replay), /rule detail/);
+    await waitForStderr(/Error: rule detail\\u\{1b\}\[31m\nat rule \(\.\/game\.ts:1:/);
+
+    write("simwren.ts", `${thrown("reload")}${entry}\nreload();`);
+    const failed = await until(status => !status.building && !status.build.ok);
+    assert.doesNotMatch(JSON.stringify(failed), /reload detail/);
+    await waitForStderr(
+      /Error: reload detail\\u\{1b\}\[31m\nat reload \(\.\/simwren\.ts:1:\d+\)\nCannot load or run/,
+    );
+    child.kill("SIGTERM");
+    await exited;
+    for (const name of ["rule", "reload"]) assert.equal(stderr().split(`${name} detail`).length, 2, stderr());
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    await exited;
+  }
+});

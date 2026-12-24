@@ -175,13 +175,17 @@ Run `./node_modules/.bin/simwren rooms --port 0 --json` in the same directory. T
 
 ## Failures
 
-With `--json`, a startup or check failure writes one object with `ok: false`, `code`, `reason` and `nextStep`. Human diagnostics go to stderr. Without `--json`, failures leave stdout empty. If the import of `simwren.ts` waits on a promise that nothing can settle, the command fails with code `game`. If the project also leaves a timer or socket open, the command keeps waiting. Commands such as `check` and `playtest` exit within about two seconds of their result, even if project code left a timer or socket open.
+With `--json`, a startup or check failure writes one object with `ok: false`, `code`, `reason` and `nextStep`. Human diagnostics go to stderr. Without `--json`, failures leave stdout empty.
+
+If project code throws and stops a command, stderr first shows the error message and the first project file and line in its stack, for example `at step (./game.ts:12:9)`. This covers `check`, `playtest`, `replay`, `retest`, `sweep`, `fuzz`, `screenshot`, the start of `dev` and `rooms`, and a replay in the debugger. Control characters appear as text, for example `\u{1b}`. The message can hold private game state, so keep stderr private too. The JSON result and the browser never include it. `sweep` and `fuzz` report an error inside a match as a [failed match](sdk-projects.md#sweep-many-seeds) instead. A live room that fails names only the operation and tick, because its state belongs to the players.
+
+If the import of `simwren.ts` waits on a promise that nothing can settle, the command fails with code `game`. If the project also leaves a timer or socket open, the command keeps waiting. Commands such as `check` and `playtest` exit within about two seconds of their result, even if project code left a timer or socket open.
 
 | Exit | Code | Action |
 | --- | --- | --- |
 | 2 | `usage` | Check the arguments with `--help`. |
 | 1 | `build` | Check the project files, compiler diagnostics, dependencies and output paths. |
-| 1 | `game` | Check the default export, rules and bot callbacks. |
+| 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. |
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |

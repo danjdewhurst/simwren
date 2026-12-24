@@ -86,6 +86,11 @@ export function exitSoon() {
   }, 2000).unref();
 }
 
+/** Show control and format characters as text, so a message cannot change the terminal. */
+export function escapeControls(text: string) {
+  return text.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)?.toString(16)}}`);
+}
+
 /** Only the process adapter writes streams or sets an exit status. */
 export async function runCli(
   argv: readonly string[],
@@ -108,10 +113,7 @@ export async function runCli(
     if (json) process.stdout.write(JSON.stringify(result) + "\n");
   }
   if (!result.ok) {
-    const diagnostic = `${result.reason} ${result.nextStep}`;
-    console.error(
-      diagnostic.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, char => `\\u{${char.codePointAt(0)?.toString(16)}}`),
-    );
+    console.error(escapeControls(`${result.reason} ${result.nextStep}`));
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
   // A ready host outlives its result. It ends the process itself after a stop signal.
