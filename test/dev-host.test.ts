@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { acceptsHost } from "../src/server.ts";
-import { earlyErrors, startDevHost } from "../src/dev.ts";
+import { earlyScripts, startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
 import { entry, fixture, game, html } from "./project-fixture.ts";
@@ -70,7 +70,7 @@ test("dev serves four assets and a private room and releases its port on shutdow
     const page = await fetch("http://" + host + "/", options);
     assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
     const text = await page.text();
-    const start = earlyErrors + html;
+    const start = earlyScripts + html;
     assert(text.startsWith(start));
     assert.match(text.slice(start.length), overlayTag(1));
     for (const [path, type, body] of [

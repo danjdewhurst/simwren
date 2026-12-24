@@ -108,7 +108,7 @@ Open the `url` in two tabs on the same computer, or in one tab with [`--bots`](#
 
 | Request | Source |
 | --- | --- |
-| `/` | `index.html` with an inline error listener and the [developer overlay](#measure-simulation-and-frame-time) script before the last `</body>`, or at the end without one |
+| `/` | `index.html` with inline scripts for [page errors](#reload-after-an-edit) and the [seat of the tab](#keep-the-seat-of-a-tab), and the [developer overlay](#measure-simulation-and-frame-time) script before the last `</body>`, or at the end without one |
 | `/client.js` | `dist/client.js` |
 | `/simwren-client.js` | The installed SDK's `simwren/client` entry |
 | `/simwren-ui.js` | The optional [browser UI](sdk-ui.md#browser-ui) module from `simwren/ui` |
@@ -157,6 +157,16 @@ The first browser takes slot 0. The bots in `simwren.ts` play every seat without
 The host loads project files from the game directory again on each reload. A module outside that directory, for example a shared rules package that `simwren.ts` imports with `../`, loads once. If a reload returns the same project object, the build fails with a reason that says so. Restart `dev` after edits outside the directory. Node keeps every earlier copy of the project modules in memory until `dev` exits. Timers or sockets that project code starts at import time keep running. Restart `dev` after many reloads or if old timers misbehave. Dependencies in `node_modules`, including the SDK, load once. Restart `dev` after you update them. `rooms`, `check` and `screenshot` do not watch files.
 
 Use `--no-watch` to build once and serve without a watcher. Use `--no-overlay` to serve `index.html` unchanged. Browser tests, for example with Playwright, see the overlay's shadow DOM and its buttons unless you start `dev` with `--no-overlay`.
+
+### Keep the seat of a tab
+
+Each tab keeps its seat when the host starts a new room, so two tabs do not swap players after a save. The seats of the connected tabs wait three seconds for their pages. During that time, a new tab gets a seat that does not wait, or the message for a full room. After that time, a tab gets its last seat if it is free, else the lowest free seat.
+
+- An inline script gives each tab a random key and adds it to the `/play` address as `simwren-tab`. The host removes it before the room gets the request, so the rules never see it. The page can read it in `socket.url`, and the browser console can show it when a connection fails. The key only selects a seat on this host. It is not a password.
+- A copy of a tab gets its own key and seat. Two connections with one key never share a seat.
+- If an edit removes the slot of a tab, the tab takes a free seat and stays there. Without a free seat it gets the message for a full room, and its old seat after a later edit adds the slot again.
+- A restart of `dev` forgets the seats. A client without the key, such as a script, gets the lowest seat that does not wait.
+- There is no seat memory with `--no-overlay`, with a page policy that blocks inline scripts, or with a custom host that does not use `createHost` or `attachRoom` from the current SDK.
 
 ## Debug a replay
 

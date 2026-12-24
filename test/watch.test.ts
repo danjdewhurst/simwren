@@ -5,7 +5,7 @@ import { connect } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
-import { earlyErrors } from "../src/dev.ts";
+import { earlyScripts } from "../src/dev.ts";
 import { html } from "./project-fixture.ts";
 import { host, revision } from "./watch-fixture.ts";
 
@@ -49,7 +49,7 @@ test("the front server refuses wrong hosts and foreign origins and survives inva
   const status = watch.status();
   assert.equal(
     page,
-    `${earlyErrors}${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${status.boot}" data-simwren-generation="1"></script>`,
+    `${earlyScripts}${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${status.boot}" data-simwren-generation="1"></script>`,
   );
 });
 

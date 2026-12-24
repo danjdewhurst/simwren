@@ -7,10 +7,18 @@ import { listenHost } from "./server/listen.ts";
 import { assetFiles } from "./server/assets.ts";
 import { type ClientModules, moduleRoutes, roomClientFiles } from "./server/client-files.ts";
 import { serveAssets } from "./server/host.ts";
-import { acceptsHost, canRecordMatch, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
+import {
+  acceptsHost,
+  canRecordMatch,
+  chooseSeats,
+  fillSeats,
+  observeSteps,
+  requireLocalHost,
+} from "./server.ts";
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
 import { failedRecorder, type MatchRecorder, recordMatch } from "./devtools/recording.ts";
+import { seatMemory, tabSeat } from "./devtools/seat-memory.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
 import { maxPageErrors, pagePlace } from "./devtools/model.ts";
 import { errorDetail, startReload, type WatchOptions } from "./devtools/reload.ts";
@@ -105,11 +113,14 @@ export function devPage(html: string, tag: string, early = ""): string {
  * buffer has room for repeats, which the overlay drops. The overlay takes the events and removes the
  * listeners and the buffer, so the page does not hold the thrown values.
  */
-export const earlyErrors =
+const earlyErrors =
   `<script>{const events=[],keep=e=>{if(events.length<${maxPageErrors * 20}&&(e.target===window||e.target.tagName==="SCRIPT")` +
   `&&(!e.filename||e.filename.startsWith(location.origin+"/")))events.push(e)};` +
   `addEventListener("error",keep,true);addEventListener("unhandledrejection",keep);` +
   `window.simwrenDevErrors={events,stop(){removeEventListener("error",keep,true);removeEventListener("unhandledrejection",keep);delete window.simwrenDevErrors}}}</script>`;
+
+/** The inline scripts that run before the first script of the page. */
+export const earlyScripts = earlyErrors + tabSeat;
 
 /**
  * Serve one room on loopback, rebuild after each saved change and replace the room after a
@@ -148,6 +159,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     watching,
   });
   const { boot } = devtools.status();
+  const seats = options.overlay === false ? undefined : seatMemory();
   const refuse = (socket: Duplex) => {
     socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     socket.destroy();
@@ -161,6 +173,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   front.on("upgrade", (req, socket, head) => {
     if (req.url?.startsWith(devPrefix) && !acceptsHost(front, req.headers.host)) return refuse(socket);
     if (devtools.upgrade(req, socket, head)) return;
+    seats?.readKey(req);
     if (!host.server.emit("upgrade", req, socket, head)) socket.destroy();
   });
 
@@ -171,7 +184,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       ...singleRoomFiles(client),
       "/": [
         "text/html",
-        new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag, earlyErrors)),
+        new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag, earlyScripts)),
       ],
     });
     try {
@@ -183,6 +196,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       throw error;
     }
     requireLocalHost(created.server, front);
+    if (seats) chooseSeats(created.server, seats.choose);
     /** An error in the recorder must never stop the match. */
     function recording(action: () => void) {
       try {
@@ -244,6 +258,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       const old = host;
       project = next;
       host = created;
+      seats?.reserve();
       retire(old, 1012, "Reloading");
     },
   );

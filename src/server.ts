@@ -18,6 +18,7 @@ const stepObserver = Symbol.for("simwren.dev.stepObserver");
 const roomSlots = Symbol.for("simwren.dev.roomSlots");
 const seatBots = Symbol.for("simwren.dev.seatBots");
 const reportsMatch = Symbol.for("simwren.dev.reportsMatch");
+const seatChooser = Symbol.for("simwren.dev.seatChooser");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
 export function requireLocalHost(server: Server, listener: Server = server) {
@@ -89,6 +90,18 @@ export function fillSeats(
       "Correct bots in simwren.ts or run dev without --bots.",
     );
   Object.defineProperty(server, seatBots, { value: filled });
+}
+
+/** @internal Return one of the free slots, which are in order, or undefined for a full room. */
+export type SeatChooser = (
+  free: readonly number[],
+  socket: WebSocket,
+  request: IncomingMessage,
+) => number | undefined;
+
+/** @internal Only the dev host chooses seats. Other hosts give each player the lowest free slot. */
+export function chooseSeats(server: Server, chooser: SeatChooser) {
+  Object.defineProperty(server, seatChooser, { value: chooser });
 }
 
 export function acceptsHost(server: Server, host: string | undefined) {
@@ -248,8 +261,10 @@ export function attachRoom<State, Input, View = State>(
     if (!admitSocket(server, socket, request)) return;
     socket.on("pong", () => pendingPong.delete(socket));
     if (failed) return socket.close(1011, "Game failed");
-    const slot = players.indexOf(null);
-    if (slot === -1) return socket.close(4001, "Room full");
+    const free = players.flatMap((player, slot) => (player ? [] : [slot]));
+    const choose = (server as Server & { [seatChooser]?: SeatChooser })[seatChooser];
+    const slot = choose ? choose(free, socket, request) : free[0];
+    if (slot === undefined) return socket.close(4001, "Room full");
     players[slot] = socket;
     handled[slot] = 0;
     run("roster reset", () => reset(slot));
