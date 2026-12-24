@@ -279,7 +279,10 @@ function checkEntity(entity: unknown, path: string, needId: boolean): Entity {
       throw new LevelError("format", `${path}.${key}`, "Expected JSON data without -0 or holes");
     }
   }
-  return { ...structuredClone(entity), x: (entity.x as number) + 0, y: (entity.y as number) + 0 } as Entity;
+  // JSON has no undefined, so leave out those fields as JSON.stringify does. A trace rejects them.
+  const copy = structuredClone(entity);
+  for (const key of Object.keys(copy)) if (copy[key] === undefined) Reflect.deleteProperty(copy, key);
+  return { ...copy, x: (entity.x as number) + 0, y: (entity.y as number) + 0 } as Entity;
 }
 
 /**
