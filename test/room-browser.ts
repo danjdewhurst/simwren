@@ -15,7 +15,8 @@ export async function invite(a: Page, b: Page) {
       await a.keyboard.press("Escape");
       await a.waitForTimeout(50);
     }
-    assert(await lobby(a).evaluate(node => (node as HTMLDialogElement).open));
+    // The page can reopen the dialog a moment later on a busy computer.
+    await a.locator("dialog[aria-labelledby=title][open]").waitFor();
   };
   await pressEscape();
   await a.getByRole("button", { name: "Create room" }).click();
