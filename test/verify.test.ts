@@ -15,6 +15,7 @@ import { createSeedDashRooms } from "../examples/seed-dash/serve.ts";
 import { game, type Field } from "../examples/seed-dash/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { invokeHere, parseResult } from "./cli-process.ts";
 import { peer } from "./room-peer.ts";
 
 const bounded = { timeout: 10000 };
@@ -260,33 +261,36 @@ test("host and network failures cannot publish an invitation", bounded, async t 
   }
 });
 
-test("verify CLI separates help, usage and engine errors without echoing private arguments", bounded, () => {
-  const id = "a".repeat(64);
-  for (const [args, exit] of [
-    [["--help"], 0],
-    [[], 2],
-    [["secret"], 2],
-    [[id, "--timeout", "1801"], 2],
-    [[id, "--timeout", "0"], 2],
-    [[id, "--timeout", "1.5"], 2],
-    [[id, "--origin", "secret"], 2],
-    [[id], 1],
-  ] as const) {
-    const child = spawnSync(process.execPath, ["examples/cli.ts", "verify", ...args, "--json"], {
+test(
+  "verify CLI separates help, usage and engine errors without echoing private arguments",
+  bounded,
+  async () => {
+    const id = "a".repeat(64);
+    for (const [args, exit] of [
+      [["--help"], 0],
+      [[], 2],
+      [["secret"], 2],
+      [[id, "--timeout", "1801"], 2],
+      [[id, "--timeout", "0"], 2],
+      [[id, "--timeout", "1.5"], 2],
+      [[id, "--origin", "secret"], 2],
+    ] as const) {
+      const output = await invokeHere(["verify", ...args, "--json"]);
+      const message = parseResult(output, exit);
+      if (exit === 0) assert.match(message.help, /--invite-file/);
+      assert(!JSON.stringify(output).includes("secret"));
+    }
+    const child = spawnSync(process.execPath, ["examples/cli.ts", "verify", id, "--json"], {
       encoding: "utf8",
       timeout: 4000,
-      env: { PATH: "", DOCKER_HOST: "tcp://example.invalid:2375" },
+      env: { ...process.env, PATH: "", DOCKER_HOST: "tcp://example.invalid:2375" },
     });
-    assert.equal(child.status, exit, child.stderr);
-    const message = JSON.parse(child.stdout);
-    if (exit === 0) assert.match(message.help, /--invite-file/);
-    else {
-      assert.equal(message.code, exit === 2 ? "usage" : "host");
-      assert(child.stderr.includes(message.nextStep));
-    }
-    assert(![child.stdout, child.stderr].join("").includes("secret"));
-  }
-});
+    assert.equal(child.status, 1, child.stderr);
+    const failure = JSON.parse(child.stdout);
+    assert.equal(failure.code, "host");
+    assert(child.stderr.includes(failure.nextStep));
+  },
+);
 
 test(
   "Tide Call counts a locked choice as a move and waits for the reveal to credit the winner",

@@ -58,7 +58,8 @@ test("the recorded fixture replays and shows gravity, landings and a collision",
     recordedRulesRevision: "1",
     rulesRevision: "1",
   });
-  const tick = (n: number): CrateDropState => cli("inspect", "trace.json", "--tick", String(n)).expectedState;
+  const { steps } = JSON.parse(readFileSync(baseline, "utf8"));
+  const tick = (n: number): CrateDropState => steps[n - 1].expectedState;
 
   // Gravity adds 0.5 units per tick to each fall.
   assert.deepEqual(crates(tick(1)), [

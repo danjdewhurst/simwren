@@ -199,7 +199,7 @@ test("A wall or a crate beside a falling player gives no second jump", () => {
 });
 
 test("the checkout CLI replays Lantern Yard without trusting saved solver bytes", async t => {
-  const { command } = await import("./cli-process.ts");
+  const { command, commandHere } = await import("./cli-process.ts");
   const { join } = await import("node:path");
   const { tmpdir } = await import("node:os");
   const { mkdtempSync, rmSync, readFileSync, writeFileSync } = await import("node:fs");
@@ -209,12 +209,12 @@ test("the checkout CLI replays Lantern Yard without trusting saved solver bytes"
   const match = command(["playtest", "--game", "lantern-yard", "--record", file]);
   assert.equal(match.repeatable, true);
   assert.ok(match.ticks > startTicks);
-  assert.equal(command(["replay", file]).ticks, match.ticks);
+  assert.equal((await commandHere(["replay", file])).ticks, match.ticks);
   const invalid = JSON.parse(readFileSync(file, "utf8"));
   invalid.restored = true;
   invalid.initialState.snapshot = "bad";
   writeFileSync(file, JSON.stringify(invalid));
-  const failure = command(["replay", file], 1);
+  const failure = await commandHere(["replay", file], 1);
   assert.equal(failure.tick, 0);
 });
 

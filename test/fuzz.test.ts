@@ -641,29 +641,24 @@ test("a view that fails only on the final state is found", () => {
 });
 
 test("the search for a shorter match stops at its limit", () => {
-  let views = 0;
-  const limit = 3000;
-  const project = defineProject(
+  let matches = 0;
+  // Only the whole match fails. Without a limit the search would try about 500 shorter ones.
+  const length = 250;
+  const result = failure(
+    {},
     {
-      ...game,
-      view(_state: State, slot: number) {
-        if (slot === 0) views++;
-        return slot;
-      },
-    } as PrivateGame<State, Give, number>,
-    {
-      ...settings,
       bots: [() => null, () => null],
-      maxTicks: limit,
+      maxTicks: length,
       done: () => false,
-      invariant: ({ tick }) => (tick === limit ? "Too long" : undefined),
+      invariant({ tick }: State) {
+        if (tick === 0) matches++;
+        return tick === length ? "Too long" : undefined;
+      },
     },
   );
-  const result = project.fuzz();
-  assert(!result.ok);
-  assert.equal(result.tick, limit);
-  // One found match and at most 400 shorter ones. The bots also read a view on each tick of the first.
-  assert(views <= 402 * (limit + 1), String(views));
+  assert.equal(result.tick, length);
+  // The match that failed first, and 400 shorter ones.
+  assert.equal(matches, 401);
 });
 
 type Shop = "work" | { buy: number } | { refund: number };
