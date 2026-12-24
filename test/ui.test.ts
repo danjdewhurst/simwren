@@ -511,7 +511,17 @@ test("clips select frames at exact time boundaries and hold or loop at the end",
   // An animation frame timestamp can come before the start time.
   assert.equal(at(-16), 4);
   assert.equal(frameAt({ frames: [7], fps: 0.5 }, 1e12), 7);
-  for (const frames of [[], [-1], [1.5], [Number.NaN], ["1"], [Number.MAX_SAFE_INTEGER + 1]]) {
+  for (const frames of [
+    [],
+    [-1],
+    [1.5],
+    [Number.NaN],
+    ["1"],
+    [Number.MAX_SAFE_INTEGER + 1],
+    [undefined],
+    new Array(1),
+    [0, undefined],
+  ]) {
     assert.throws(() => frameAt({ frames: frames as number[], fps: 8 }, 0), RangeError);
   }
   for (const fps of [0, -1, Number.POSITIVE_INFINITY, Number.NaN]) {
