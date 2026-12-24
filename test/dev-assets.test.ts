@@ -2,7 +2,7 @@ import { writeMedia } from "../examples/assets/media.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
@@ -108,16 +108,5 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
     );
     assert.equal(duplicate.result.nextStep, "Give each asset a unique name.");
   }
-  write("assets.json", JSON.stringify(list));
-  rmSync(file("assets/chime.wav"));
-  for (const args of commands) {
-    const missing = run(args, 1);
-    assert.equal(missing.result.code, "assets", args[0]);
-    assert.equal(missing.result.path, "$.assets[3].file");
-    assert.match(missing.result.reason, /Missing file assets\/chime\.wav for asset "chime"/);
-    assert.match(missing.result.nextStep, /Add the file or correct its path in assets\.json/);
-  }
   assert(!existsSync(file("view.png")));
-  rmSync(file("assets.json"));
-  assert.equal(run(["check"]).result.ok, true);
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
-import { host } from "./watch-fixture.ts";
+import { host, skipCompile } from "./watch-fixture.ts";
 
 // A live match with a random id, like the starter. Replay must start from the recorded state.
 // The rules are in simwren.ts, because the fixture reloads only that module.
@@ -43,9 +43,9 @@ export default { ...project, createHost: ${createHost} } as typeof project;
 `;
 
 function start(t: TestContext) {
-  return host(t, { replay: async (current, trace) => ({ ...current.replay(trace) }) }, ({ write }) => {
-    write("simwren.ts", project());
-    write("client.ts", "export {};\n");
+  return host(t, { replay: async (current, trace) => ({ ...current.replay(trace) }) }, fixture => {
+    skipCompile(fixture);
+    fixture.write("simwren.ts", project());
   });
 }
 

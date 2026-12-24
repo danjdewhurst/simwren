@@ -1,14 +1,24 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
-import { entry, fixture } from "./project-fixture.ts";
+import type { Project } from "../src/project.ts";
+import { config, entry, fixture } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
 
 test("dev rebuilds for build inputs only, including nested helpers, renames and new directories", {
   timeout: 60000,
 }, async t => {
-  const { cwd, bin, write, file, run } = fixture(t);
+  const { cwd, bin, write, file } = fixture(t);
+  // Declarations that tsc writes inside the project must not start another build.
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, declaration: true, declarationDir: "types" },
+    }),
+  );
   // The rules revision reads a nested helper and a level module in their own directories.
   mkdirSync(file("rules"));
   mkdirSync(file("levels"));
@@ -28,13 +38,12 @@ test("dev rebuilds for build inputs only, including nested helpers, renames and 
     const dev = `http://127.0.0.1:${port}/simwren-dev/`;
     const json = { "Content-Type": "application/json" };
     assert.equal((await until()).generation, 1);
-    // Record a match while dev runs, as the starter README suggests. The recording does not rebuild.
-    run(["playtest", "--record", "match.json"]);
-    const opened = await fetch(`${dev}trace`, {
-      method: "POST",
-      headers: json,
-      body: readFileSync(file("match.json"), "utf8"),
-    });
+    assert(existsSync(file("types/game.d.ts")));
+    // Save a recorded match while dev runs, as the starter README suggests. It does not rebuild.
+    const { default: project }: { default: Project } = await import(pathToFileURL(file("simwren.ts")).href);
+    const match = JSON.stringify(project.playtest().trace);
+    write("match.json", match);
+    const opened = await fetch(`${dev}trace`, { method: "POST", headers: json, body: match });
     const body = JSON.stringify({ trace: (await opened.json()).trace });
     const rules = async () =>
       (await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json()).rulesRevision;
@@ -58,6 +67,7 @@ test("dev rebuilds for build inputs only, including nested helpers, renames and 
     renameSync(file("rules/bonus.ts.tmp"), file("rules/bonus.ts"));
     const renamed = await until(data => data.generation === 3);
     assert(renamed.changed.includes("rules/bonus.ts"), renamed.changed.join());
+    assert.equal(renamed.attempt, 3);
     assert.equal(await rules(), "1-2-one");
 
     // rm -rf levels && mkdir levels: later edits in the new directory still reload.

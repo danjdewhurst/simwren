@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { WebSocket } from "ws";
 
@@ -45,9 +45,7 @@ test("dev reloads saved edits, reports a compile error by file and debugs the ti
   const client = `import { connect } from "simwren/client";
 connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringify(snapshot.state); }, () => {});`;
   write("client.ts", client);
-  // The standalone project records the checkout baseline exactly.
-  assert.equal(run(["playtest", "--record", trace]).result.ticks, 51);
-  assert.deepEqual(JSON.parse(readFileSync(trace, "utf8")), JSON.parse(baseline));
+  writeFileSync(trace, baseline);
 
   const { child, exited, port, until, simulation, waitForStderr } = await startDev(t, cwd, bin);
   const clients: WebSocket[] = [];
@@ -87,6 +85,28 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.match(await (await fetch(`${dev}seats`)).text(), /src="\/simwren-dev\/devtools\/seats\.js"/);
     assert.equal(first.slots, 2);
     await waitForStderr(new RegExp(`Every seat on one page: ${dev}seats\n`));
+    const json = { "Content-Type": "application/json" };
+    const opened = await (
+      await fetch(`${dev}trace`, { method: "POST", headers: json, body: baseline })
+    ).json();
+    assert.deepEqual(opened, {
+      ok: true,
+      trace: opened.trace,
+      gameId: "seed-dash",
+      rulesRevision: "1",
+      ticks: 51,
+    });
+    const body = JSON.stringify({ trace: opened.trace });
+    const replayTrace = async () =>
+      (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
+    // The standalone project repeats the checkout baseline exactly.
+    assert.deepEqual(await replayTrace(), {
+      ok: true,
+      ticks: 51,
+      recordedRulesRevision: "1",
+      rulesRevision: "1",
+      ran: { generation: 1, buildOk: true },
+    });
 
     // Simulation timing comes from the room on the server.
     const player = new WebSocket(`ws://127.0.0.1:${port}/play`);
@@ -143,21 +163,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.equal(JSON.parse(raw.toString()).slot, 0);
 
     // The debugger reports the same divergence and tick as the CLI in the same directory.
-    const json = { "Content-Type": "application/json" };
-    const opened = await (
-      await fetch(`${dev}trace`, { method: "POST", headers: json, body: baseline })
-    ).json();
-    assert.deepEqual(opened, {
-      ok: true,
-      trace: opened.trace,
-      gameId: "seed-dash",
-      rulesRevision: "1",
-      ticks: 51,
-    });
-    const body = JSON.stringify({ trace: opened.trace });
-    const { ran, ...replayed } = await (
-      await fetch(`${dev}replay`, { method: "POST", headers: json, body })
-    ).json();
+    const { ran, ...replayed } = await replayTrace();
     assert.deepEqual(ran, { generation: 2, buildOk: true });
     const cli = run(["replay", trace], 1).result;
     assert.deepEqual(replayed, cli);
@@ -182,17 +188,15 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.match(broken.build.nextStep ?? "", /last successful build keeps running/);
     await waitForStderr(/Error: private detail\nat \.\/simwren\.ts:1:7/);
     // The replay uses the last successful build and says so.
-    const during = await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
+    const during = await replayTrace();
     assert.deepEqual(during.ran, { generation: 2, buildOk: false });
     write("simwren.ts", seedDashProject.replace('rulesRevision: "1"', 'rulesRevision: "2"'));
-    await until(data => data.generation === 3);
-    const fixed = await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
-    assert.equal(fixed.rulesRevision, "2");
-    assert.equal(fixed.tick, 12);
-
     // A reload also names an import that the page cannot load.
     write("client.ts", `${client}\nexport { createRandom } from "simwren/random";\n`);
-    await waitForStderr(/Reloaded build 4\.\nWarning: The page cannot load "simwren\/random"/);
+    await waitForStderr(/Reloaded build 3\.\nWarning: The page cannot load "simwren\/random"/);
+    const fixed = await replayTrace();
+    assert.equal(fixed.rulesRevision, "2");
+    assert.equal(fixed.tick, 12);
 
     const stopped = clients
       .filter(peer => peer.readyState === WebSocket.OPEN)

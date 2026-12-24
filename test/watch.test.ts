@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { connect } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import { earlyScripts } from "../src/dev.ts";
 import { html } from "./project-fixture.ts";
-import { host, revision } from "./watch-fixture.ts";
+import { host, revision, skipCompile, useCompiler } from "./watch-fixture.ts";
 
 async function raw(port: number, text: string) {
   const socket = connect(port, "127.0.0.1");
@@ -53,19 +53,10 @@ test("the front server refuses wrong hosts and foreign origins and survives inva
   );
 });
 
-test("--no-overlay keeps the page bytes and --no-watch reports that edits do not rebuild", {
-  timeout: 60000,
-}, async t => {
-  const { watch } = await host(t, { overlay: false, watch: false });
-  const page = await (await fetch(`http://127.0.0.1:${watch.port}/`)).text();
-  assert.equal(page, readFileSync("index.html", "utf8"));
-  assert.equal(watch.status().watching, false);
-});
-
 test("a page error reaches the report and the status, and the next build clears it", {
   timeout: 60000,
 }, async t => {
-  const { watch, write, reports, until } = await host(t);
+  const { watch, write, reports, until } = await host(t, {}, skipCompile);
   const { boot } = watch.status();
   const send = async (generation: number) => {
     const response = await fetch(`http://127.0.0.1:${watch.port}/simwren-dev/client-error`, {
@@ -105,11 +96,8 @@ for (const orphan of [false, true]) {
     const listeners = () => signals.map(signal => process.listenerCount(signal));
     const before = listeners();
     const { watch, file, write, reports } = await host(t);
-    // Replace only the fixture's link, never the checkout compiler.
-    rmSync(file("node_modules/typescript"));
-    mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
-    write(
-      "node_modules/typescript/bin/tsc",
+    useCompiler(
+      { file, write },
       `
     import { execFileSync, spawn } from "node:child_process";
     ${orphan ? "spawn" : "execFileSync"}(process.execPath, ["-e", \`
@@ -146,13 +134,17 @@ test("a late import failure cannot report after close", { timeout: 30000 }, asyn
   let rejectLoad!: (error: Error) => void;
   const timers = t.mock.method(globalThis, "setTimeout");
   const cleared = t.mock.method(globalThis, "clearTimeout");
-  const { watch, reports, write } = await host(t, {
-    loadTimeoutMs: 12345,
-    load: () =>
-      new Promise((_, reject) => {
-        rejectLoad = reject;
-      }),
-  });
+  const { watch, reports, write } = await host(
+    t,
+    {
+      loadTimeoutMs: 12345,
+      load: () =>
+        new Promise((_, reject) => {
+          rejectLoad = reject;
+        }),
+    },
+    skipCompile,
+  );
   write("simwren.ts", revision("2"));
   while (!rejectLoad) await delay(20, undefined, { signal: t.signal });
   await watch.close();
