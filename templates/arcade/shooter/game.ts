@@ -1,5 +1,5 @@
 import type { Game } from "simwren";
-const moves = ["left", "right", "fire", "reset"] as const;
+export const moves = ["left", "right", "fire", "reset"] as const;
 export type Move = (typeof moves)[number];
 
 function initial() {

@@ -1,5 +1,5 @@
 import type { Game } from "simwren";
-const moves = ["left", "right", "jump", "reset"] as const;
+export const moves = ["left", "right", "jump", "reset"] as const;
 export type Move = (typeof moves)[number];
 const gaps = [2, 3, 6, 7, 10, 11];
 

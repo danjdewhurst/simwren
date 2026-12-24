@@ -23,8 +23,26 @@ interface Failure {
   inputs: Frame | null;
 }
 
+/** How often the rules took or refused the commands that share a label. */
+export interface CommandCount {
+  accepted: number;
+  refused: number;
+}
+
 export type FuzzResult<State, Input> = { gameId: string; seed: number } & (
-  | { ok: true; runs: number; ticks: number; finished: number }
+  | {
+      ok: true;
+      runs: number;
+      ticks: number;
+      finished: number;
+      /**
+       * Counts for all commands sent, only if the project has a `commands` setting. A label is the text of a string
+       * command (at most 64 characters), the sorted keys of an object joined with commas, or a JSON type name.
+       */
+      commands?: Record<string, CommandCount>;
+      /** Set if the commands had more than 50 labels. The counts then leave out the later labels. */
+      commandsTruncated?: true;
+    }
   | ({
       ok: false;
       /** One-based run that failed. */
@@ -41,6 +59,8 @@ export type FuzzResult<State, Input> = { gameId: string; seed: number } & (
 
 const maxShrinkMatches = 400;
 const maxPool = 64;
+const maxListed = 1000;
+const maxLabels = 50;
 const oddValues = [0, 1, -1, 0.5, 2 ** 31, 2 ** 53, 1e308, "", "__proto__", true, null, [], {}] as const;
 
 /** Rules can throw any value, even one that has no text. */
@@ -50,6 +70,15 @@ function message(error: unknown) {
   } catch {
     return "a value without text";
   }
+}
+
+/** Name the kind of a decoded command, so a report can count each action. */
+function labelOf(command: unknown) {
+  if (typeof command === "string") return command.slice(0, 64);
+  if (Array.isArray(command)) return "array";
+  return command !== null && typeof command === "object"
+    ? Object.keys(command).sort().join(",")
+    : typeof command;
 }
 
 /** Change one value inside a decoded command, as a hand-written client could. */
@@ -75,18 +104,35 @@ function tamper(command: unknown, random: ReturnType<typeof createRandom>) {
 /** @internal Run disturbed bot matches against the same callbacks that a live room uses. */
 export function fuzzGame<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
-  match: Omit<BotMatch<State, Input, State | View>, "onStep">,
+  match: Omit<BotMatch<State, Input, State | View>, "onStep"> & {
+    commands?: (view: State | View, slot: number) => readonly Input[];
+  },
   identity: { gameId: string; rulesRevision: string },
   options: FuzzOptions = {},
 ): FuzzResult<State, Input> {
   const { seed = 1, runs = 100 } = options;
-  const { bots, maxTicks } = match;
+  const { bots, maxTicks, commands } = match;
   if (!Number.isInteger(runs) || runs < 1 || runs > 100_000)
     throw new RangeError("Use a whole number of runs from 1 to 100000.");
   if (!Number.isSafeInteger(maxTicks) || maxTicks < 0)
     throw new RangeError("Use a non-negative integer tick budget.");
   if (bots.length !== game.slots) throw new RangeError(`Provide one bot for each of ${game.slots} slots.`);
   const seeds = createRandom(seed);
+  // Only a success reports these counts. It has no shrink runs, so the counts cover the main runs alone.
+  const counts = new Map<string, CommandCount>();
+  let truncated = false;
+  function countOf(command: unknown) {
+    const label = labelOf(command);
+    const known = counts.get(label);
+    if (known) return known;
+    if (counts.size === maxLabels) {
+      truncated = true;
+      return undefined;
+    }
+    const count = { accepted: 0, refused: 0 };
+    counts.set(label, count);
+    return count;
+  }
   // JSON text of the initial state. Each match gets a fresh copy, so rules that edit data shared by
   // initial cannot change the start of a later match.
   let opening: string | undefined;
@@ -101,13 +147,16 @@ export function fuzzGame<State, Input, View>(
     }
   }
 
+  /** Propose a raw command. `list` reads the project's `commands` and reports a defect in them. */
+  type Choose = (slot: number, tick: number, state: State, list: () => readonly unknown[]) => unknown;
+
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
    * becomes null, as in a live room, so a shorter candidate stays a legal match. `frames` holds the commands before
    * normalizeInput, so another play normalizes each one once. `states` and `inputs` hold JSON text
    * of what the rules returned and received, so a rule that later edits those objects cannot change the evidence.
    */
-  function play(limit: number, choose: (slot: number, tick: number, state: State) => unknown) {
+  function play(limit: number, choose: Choose) {
     let tick = 0;
     let frame: Frame | null = null;
     const frames: Frame[] = [];
@@ -143,6 +192,23 @@ export function fuzzGame<State, Input, View>(
         fail("state", source, `The ${label} is not JSON${detail}`);
         return false;
       }
+    }
+
+    function listed(slot: number, state: State, before: string): readonly unknown[] {
+      const list = guard("commands", state, before, () => {
+        const all: unknown = commands?.(structuredClone(playerView(game, state, slot)), slot);
+        // Copy the items that fuzz can use, so a long list stays cheap.
+        return Array.isArray(all) ? (all.slice(0, maxListed) as unknown[]) : undefined;
+      });
+      if (!list) return [];
+      if (!list.value) {
+        fail("state", "commands", "commands did not return an array");
+        return [];
+      }
+      if (!storable(list.value, "commands", "command list")) return [];
+      // Report a listed action even if no match ever sends it. Null means no command.
+      for (const command of list.value) if (command !== null) countOf(command);
+      return list.value;
     }
 
     /** JSON text alone hides an added function or undefined field, so also require plain JSON data. */
@@ -193,7 +259,7 @@ export function fuzzGame<State, Input, View>(
       frame = inputs;
       frames.push(raws);
       for (let slot = 0; slot < game.slots && !failure; slot++) {
-        const raw = choose(slot, tick, current);
+        const raw = choose(slot, tick, current, () => listed(slot, current, before));
         if (raw === null || raw === undefined) continue;
         const text = JSON.stringify(raw);
         raws[slot] = JSON.parse(text);
@@ -215,6 +281,10 @@ export function fuzzGame<State, Input, View>(
           return unchanged(command, canonical, source, "input") && ok;
         });
         if (failure) break;
+        if (commands) {
+          const count = countOf(raws[slot]);
+          if (count) count[accepted?.value ? "accepted" : "refused"]++;
+        }
         if (accepted?.value) inputs[slot] = JSON.parse(canonical) as Input;
         else inputs[slot] = raws[slot] = null;
       }
@@ -263,7 +333,7 @@ export function fuzzGame<State, Input, View>(
     );
     const pool: unknown[] = [];
     const known = new Set<string>();
-    return play(maxTicks, (slot, tick, state) => {
+    return play(maxTicks, (slot, tick, state, list) => {
       if (tick >= (idleFrom[slot] ?? Infinity)) return null;
       let command: unknown = null;
       try {
@@ -282,7 +352,13 @@ export function fuzzGame<State, Input, View>(
       }
       if (random.next() >= disturbance) return command;
       const kind = random.integer(4);
-      if (kind === 0 || !pool.length) return null;
+      if (kind === 0) return null;
+      // Draw again only with the setting. Other projects keep the random sequence of earlier releases.
+      if (commands && random.integer(3) === 0) {
+        const options = list();
+        if (options.length) return random.pick(options);
+      }
+      if (!pool.length) return null;
       const chosen = random.pick(pool);
       return kind === 1 ? tamper(chosen, random) : chosen;
     });
@@ -329,7 +405,11 @@ export function fuzzGame<State, Input, View>(
     ticks += result.played.length;
     if (result.finished) finished++;
     if (!result.failure) continue;
-    const { failure, states, played } = shrink(result, result.failure);
+    // Shorter matches replay recorded commands and never call `commands`, so they cannot repeat its defect.
+    const { failure, states, played } =
+      result.failure.source === "commands"
+        ? { ...result, failure: result.failure }
+        : shrink(result, result.failure);
     let trace: Trace<State, Input> | null = null;
     const [initial, ...expected] = states.map(text => JSON.parse(text) as State);
     if (initial !== undefined) {
@@ -348,5 +428,15 @@ export function fuzzGame<State, Input, View>(
       ...failure,
     };
   }
-  return { ok: true, gameId: identity.gameId, seed, runs, ticks, finished };
+  return {
+    ok: true,
+    gameId: identity.gameId,
+    seed,
+    runs,
+    ticks,
+    finished,
+    // A command can be the text "__proto__". fromEntries keeps it as an ordinary key.
+    ...(commands ? { commands: Object.fromEntries(counts) } : {}),
+    ...(truncated ? { commandsTruncated: true as const } : {}),
+  };
 }
