@@ -194,9 +194,15 @@ export function attachManagedRooms<State, Input, View, Progress>(
   function checkLive(socket: WebSocket) {
     if (socket.readyState !== WebSocket.OPEN || checking.has(socket)) return;
     checking.add(socket);
-    const timeout = setTimeout(() => socket.terminate(), replyMs);
+    let unread: NodeJS.Immediate | undefined;
+    const timeout = setTimeout(() => {
+      // After a stall, a pong can still be unread. Read the sockets once before the decision.
+      unread = setImmediate(() => socket.terminate());
+    }, replyMs);
+    // An answer cancels only its own check, even if it arrives in that last read.
     const settle = () => {
       clearTimeout(timeout);
+      clearImmediate(unread);
       checking.delete(socket);
       socket.off("pong", settle);
       socket.off("close", settle);
