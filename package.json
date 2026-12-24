@@ -388,6 +388,7 @@
     "dist/src/client/ui/isometric.d.ts",
     "dist/src/client/ui/movement.d.ts",
     "dist/src/client/ui/tiles.d.ts",
+    "dist/src/client/ui/size.d.ts",
     "dist/src/client/ui/preferences.d.ts",
     "dist/src/client/assets.js",
     "dist/src/client/assets.d.ts",

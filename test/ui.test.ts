@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import {
   bindControls,
   bindMovement,
@@ -9,6 +9,7 @@ import {
   type Control,
   follow,
   frameAt,
+  observeCanvas,
   scoreboard,
   type Tile,
 } from "../src/client/ui.ts";
@@ -1203,6 +1204,163 @@ test("tile boards reject invalid sizes before they bind", () => {
         name: "RangeError",
         message: /tile columns and rows/,
       });
+});
+
+/** Install a page with one canvas size and one pixel ratio, and record the observers that remain. */
+function sizedPage(t: TestContext, options?: { maxRatio?: number }, onResize = () => {}) {
+  const canvas = { clientWidth: 300, clientHeight: 150 };
+  const observers = new Set<() => void>();
+  const queries: { text: string; target: EventTarget }[] = [];
+  const page = {
+    devicePixelRatio: 1,
+    matchMedia(text: string) {
+      const target = new EventTarget();
+      queries.push({ text, target });
+      return target;
+    },
+    ResizeObserver: class {
+      callback: () => void;
+      constructor(callback: () => void) {
+        this.callback = callback;
+      }
+      observe(target: unknown) {
+        assert.equal(target, canvas);
+        observers.add(this.callback);
+      }
+      disconnect() {
+        observers.delete(this.callback);
+      }
+    },
+  };
+  for (const [name, value] of Object.entries(page)) {
+    const before = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+    t.after(() => {
+      if (before) Object.defineProperty(globalThis, name, before);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+  const sizes: number[][] = [];
+  return {
+    canvas,
+    observers,
+    queries,
+    observe: () =>
+      observeCanvas(
+        canvas as HTMLCanvasElement,
+        ({ width, height, ratio }) => {
+          sizes.push([width, height, ratio]);
+          onResize();
+        },
+        options,
+      ),
+    layout(width: number, height: number) {
+      Object.assign(canvas, { clientWidth: width, clientHeight: height });
+      for (const callback of observers) callback();
+    },
+    /** Change the ratio. Only a query for the previous ratio hears about it. */
+    ratio(value: number) {
+      const previous = `(resolution: ${globalThis.devicePixelRatio}dppx)`;
+      Object.assign(globalThis, { devicePixelRatio: value });
+      for (const { text, target } of [...queries])
+        if (text === previous) target.dispatchEvent(new Event("change"));
+    },
+    // Return the calls since the last look.
+    calls: () => sizes.splice(0),
+  };
+}
+
+test("a canvas reports its size once, then only when a value changes", t => {
+  const page = sizedPage(t);
+  page.observe();
+  assert.deepEqual(page.calls(), [[300, 150, 1]]);
+  // Browsers report a new observer at once, and again for changes below one pixel.
+  page.layout(300, 150);
+  page.layout(300, 150);
+  assert.deepEqual(page.calls(), []);
+  page.layout(400, 150);
+  page.layout(400, 200);
+  assert.deepEqual(page.calls(), [
+    [400, 150, 1],
+    [400, 200, 1],
+  ]);
+  assert.deepEqual(page.canvas, { clientWidth: 400, clientHeight: 200 });
+});
+
+test("a canvas reports each pixel ratio up to the limit", t => {
+  const page = sizedPage(t);
+  page.observe();
+  page.calls();
+  for (const ratio of [1.25, 2, 3, 4, 1.5, 0.5]) page.ratio(ratio);
+  assert.deepEqual(page.calls(), [
+    [300, 150, 1.25],
+    [300, 150, 2],
+    [300, 150, 1.5],
+    [300, 150, 0.5],
+  ]);
+  // A zoom can change both values. The later layout report repeats the same size.
+  Object.assign(page.canvas, { clientWidth: 150, clientHeight: 75 });
+  page.ratio(1);
+  page.layout(150, 75);
+  assert.deepEqual(page.calls(), [[150, 75, 1]]);
+});
+
+test("a canvas uses its own ratio limit", t => {
+  const page = sizedPage(t, { maxRatio: 1.5 });
+  page.ratio(2);
+  page.observe();
+  page.ratio(3);
+  page.ratio(1);
+  assert.deepEqual(page.calls(), [
+    [300, 150, 1.5],
+    [300, 150, 1],
+  ]);
+});
+
+test("a canvas without a size reports nothing until it has one", t => {
+  const page = sizedPage(t);
+  Object.assign(page.canvas, { clientWidth: 0, clientHeight: 0 });
+  page.observe();
+  page.layout(300, 0);
+  page.layout(0, 150);
+  page.ratio(2);
+  assert.deepEqual(page.calls(), []);
+  page.layout(300, 150);
+  assert.deepEqual(page.calls(), [[300, 150, 2]]);
+  // A canvas that returns at the same size keeps its bitmap.
+  page.layout(0, 0);
+  page.layout(300, 150);
+  assert.deepEqual(page.calls(), []);
+});
+
+test("a stopped canvas observer reports nothing, and a second stop is safe", t => {
+  const page = sizedPage(t);
+  const stop = page.observe();
+  page.ratio(2);
+  page.calls();
+  stop();
+  stop();
+  assert.equal(page.observers.size, 0);
+  const queries = page.queries.length;
+  page.ratio(1);
+  page.layout(500, 500);
+  assert.deepEqual(page.calls(), []);
+  assert.equal(page.queries.length, queries);
+});
+
+test("a canvas observer leaves nothing behind when it cannot start", t => {
+  const failing = sizedPage(t, {}, () => {
+    throw new Error("No context");
+  });
+  assert.throws(failing.observe, /No context/);
+  assert.equal(failing.observers.size, 0);
+  assert.equal(failing.queries.length, 0);
+  for (const maxRatio of [0, 0.99, -1, Number.NaN, Number.POSITIVE_INFINITY, "2" as unknown as number]) {
+    const page = sizedPage(t, { maxRatio });
+    assert.throws(page.observe, { name: "RangeError", message: /maxRatio/ });
+    assert.deepEqual(page.calls(), []);
+    assert.equal(page.observers.size + page.queries.length, 0);
+  }
 });
 
 test("a custom host can serve the complete UI at one URL", async () => {

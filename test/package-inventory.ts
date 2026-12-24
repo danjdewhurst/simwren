@@ -105,6 +105,7 @@ export function checkSdkInventory(entries: Record<string, unknown>, files: strin
     "replay",
     "preferences",
     "scoreboard",
+    "size",
     "tiles",
   ])
     sdk.push("dist/src/client/ui/" + name + ".d.ts");

@@ -1,5 +1,5 @@
 import { isAbsolute, resolve } from "node:path";
-import { chromium, type LaunchOptions } from "playwright-core";
+import { chromium, type LaunchOptions, type Page } from "playwright-core";
 
 /** An unset path lets Playwright select its own Chromium build. */
 export function chromePath(env: NodeJS.ProcessEnv = process.env) {
@@ -22,4 +22,22 @@ export async function launchChrome(options: Omit<LaunchOptions, "executablePath"
       { cause },
     );
   }
+}
+
+/**
+ * Change the window size and pixel ratio of an open page, then wait for the new canvas bitmap.
+ * Change the size each time. Emulation sends no media query event for the ratio alone, but a real zoom does.
+ */
+export async function changeScreen(
+  page: Page,
+  screen: { width: number; height: number; deviceScaleFactor: number },
+  bitmap: [width: number, height: number],
+) {
+  const devtools = await page.context().newCDPSession(page);
+  await devtools.send("Emulation.setDeviceMetricsOverride", { ...screen, mobile: false });
+  await page.waitForFunction(([width, height]) => {
+    const canvas = document.querySelector("canvas");
+    return canvas?.width === width && canvas.height === height;
+  }, bitmap);
+  // Keep the session open. Chromium restores the first screen when it closes.
 }
