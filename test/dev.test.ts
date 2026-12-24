@@ -67,7 +67,7 @@ test("screenshot refuses an unknown seat and explains missing browser tools", ()
     entry.replace("export default", "const project =") +
       "\nexport default {...project, createHost() { throw Error('room started'); }};",
   );
-  const { result } = run([...recorded, "--slot", "1"], 1);
+  const { result } = run([...recorded, "--tick", "0", "--slot", "1"], 1);
   assert.equal(result.code, "browser");
   assert.match(result.nextStep, /CHROME_PATH/);
 });
