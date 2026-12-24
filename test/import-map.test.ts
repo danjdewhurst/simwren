@@ -28,7 +28,14 @@ test("each template import map URL is a package export that dev and deploy serve
     const map = read(page).match(/<script type="importmap">(.*?)<\/script>/)?.[1];
     assert(map, page);
     const imports: Record<string, string> = JSON.parse(map).imports;
-    assert(Object.keys(imports).length > 0, page);
+    // A module without an entry leaves the page at its first text.
+    assert.deepEqual(
+      Object.values(imports).sort(),
+      scripts("src/dev.ts")
+        .filter(url => url?.startsWith("/simwren-"))
+        .sort(),
+      page,
+    );
     for (const [name, url] of Object.entries(imports)) {
       assert(name.startsWith("simwren/"), `${page}: ${name}`);
       assert(exports["./" + name.slice("simwren/".length)], `${page}: ${name} is not a package export`);
