@@ -217,7 +217,7 @@ The [panel tests](../test/studio-panels.test.ts) exercise two real WebSocket cli
 
 Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, conflict, containment and validation tests. The package test starts the installed command.
 
-Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level.
+Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level. The [display tests](../test/studio-display.test.ts) cover blending, new starts and turns.
 
 After `npm run build`, run `CHROME_PATH=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
 
@@ -235,7 +235,7 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | [rules](../test/studio-browser/rules.ts) | Author custom rules and check routes for both players. |
 | [exportsAndTravel](../test/studio-browser/exportsAndTravel.ts) | Check loss conditions and travel between scenes in the editor and standalone game. |
 | [assets](../test/studio-browser/assets.ts) | Review, import and place generated models. |
-| [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. |
+| [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. Check the pictures between two ticks, the direction of the explorer, reduced motion and a still view that draws nothing. |
 | [quests](../test/studio-browser/quests.ts) | Check branches, rewards and seat replacement. |
 | [journey](../test/studio-browser/journey.ts) | Edit a project, export and reopen it, play solo, replace the host and join with two clients. |
 

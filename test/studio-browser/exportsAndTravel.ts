@@ -86,6 +86,55 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
     await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
     await player.close();
   });
+  // The world keeps moving while a model loads.
+  const slow = await serve({
+    ...sample,
+    assets: loss.assets,
+    heights: puzzle.heights,
+    objects: [{ asset: "bird", x: 3, z: 3 }],
+    npc: { x: 4, z: 6, behaviour: "patrol", waypoints: [{ x: 16, z: 6 }] },
+  });
+  const slowEditor = await open(slow.port);
+  const slowGame = await downloadFrom(slowEditor, "#exportGame");
+  await withGame(await slowGame.path(), async url => {
+    const player = await browser.newPage({ viewport: { width: 320, height: 240 } });
+    player.setDefaultTimeout(60000);
+    player.on("pageerror", error => errors.push(error.message));
+    await player.addInitScript(() => {
+      const held = new Promise<void>(resolve => Object.assign(window, { finishLoad: resolve }));
+      window.createImageBitmap = new Proxy(window.createImageBitmap, {
+        async apply(target, receiver, args) {
+          document.body.dataset.loading = "yes";
+          await held;
+          return Reflect.apply(target, receiver, args);
+        },
+      });
+    });
+    await player.goto(url);
+    await player.locator("body[data-loading]").waitFor({ state: "attached" });
+    await player.evaluate(async () => {
+      const { Scene } = await import("three");
+      const places = new Set<number>();
+      const original = Scene.prototype.onBeforeRender;
+      Scene.prototype.onBeforeRender = function (...args) {
+        // The NPC is the first group with two boot groups inside it.
+        const npc = this.children.find(
+          node =>
+            node.children.filter(child => child.type === "Group" && child.children.length === 1).length === 2,
+        );
+        if (npc) places.add(npc.position.x);
+        document.body.dataset.places = String(places.size);
+        original.apply(this, args);
+      };
+    });
+    await player.waitForFunction(() => Number(document.body.dataset.places) >= 3);
+    // The score waits for the model.
+    assert.doesNotMatch(await player.locator("#score").innerText(), /gems/);
+    await player.evaluate(() => (window as unknown as { finishLoad: () => void }).finishLoad());
+    await player.locator("#score").filter({ hasText: "gems" }).waitFor();
+    await player.close();
+  });
+  await slowEditor.close();
   await lossPage.locator("#levels button").first().click();
   await lossPage.locator("#test").click();
   await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();

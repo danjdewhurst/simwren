@@ -106,7 +106,8 @@ test("Studio exports only the start scene and a self-contained player", async t 
     assert.deepEqual(level.npc, first.npc);
     assert.deepEqual(level.rules, first.rules);
     assert.deepEqual(level.appearance, first.appearance);
-    assert.equal((await fetch(url + "/appearance.js")).status, 200);
+    for (const path of ["/appearance.js", "/display.js", "/src/predict.js"])
+      assert.equal((await fetch(url + path)).status, 200, path);
     assert.deepEqual(
       level.assets,
       project.assets.filter(a => a.id === "crate"),

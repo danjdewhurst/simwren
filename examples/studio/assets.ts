@@ -8,6 +8,7 @@ export const playerFiles = [
   "player-ui",
   "controls",
   "viewport",
+  "display",
   "appearance",
   "gltf",
   "pose",
@@ -20,6 +21,7 @@ export const browserFiles: Record<string, string> = {
   "/src/client/ui/movement.js": "src/client/ui/movement.js",
   "/src/environment.js": "src/environment.js",
   "/src/gltf.js": "src/gltf.js",
+  "/src/predict.js": "src/predict.js",
 };
 for (const name of playerFiles) browserFiles["/" + name + ".js"] = "examples/studio/" + name + ".js";
 for (const name of [...threeFiles, ...addons.map(n => "addons/" + n + ".js")])

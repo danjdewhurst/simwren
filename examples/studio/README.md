@@ -242,6 +242,8 @@ npm run start:studio -- project.json
 
 Open two fresh tabs on port 3184. Choose **Join hosted match** in each. The server assigns the two players, moves them every 50 ms and counts each gem once for the team. A change of players resets a match whose start has no exits, calendar or quest. Browser edits stay local.
 
+The [viewport](viewport.ts) uses [the SDK predictor](../../docs/prediction.md) with [`blend`](display.ts) to smooth explorers, the NPC and moving objects between two ticks. The world appears about one tick late. The room still decides every position. Explorers turn toward their steps and swing their boots. They look at the camera until the first step and keep the last direction at rest. The browser's reduced-motion preference turns off the smoothing and the swing, and explorers turn at once. The viewport draws only while something moves or an effect or imported model runs.
+
 See the [level format](../../docs/sdk-studio.md#studio-levels), [game rules](game.ts) and [test guide](../../docs/testing.md#studio).
 
 ## Player interface

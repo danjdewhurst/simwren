@@ -72,6 +72,7 @@ export function runtime() {
     "src/environment",
     "src/world3d",
     "src/gltf",
+    "src/predict",
     ...[
       "assets",
       "read",
