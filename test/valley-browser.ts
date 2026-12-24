@@ -193,6 +193,18 @@ try {
   assert.equal(await desktop.evaluate(() => window.channels.length), 3);
   assert.equal(await desktop.locator("#audio").getAttribute("aria-pressed"), "false");
   assert.equal(await desktop.locator("#audio").textContent(), "Sound off");
+  // The last view stays on screen when the window changes after a disconnect.
+  await changeScreen(desktop, { width: 900, height: 700, deviceScaleFactor: 1 }, [900, 700]);
+  const picture = await desktop.screenshot({ clip: { x: 350, y: 250, width: 200, height: 200 } });
+  const colours = await desktop.evaluate(async data => {
+    const image = new Image();
+    image.src = "data:image/png;base64," + data;
+    await image.decode();
+    const preview = document.createElement("canvas").getContext("2d");
+    preview?.drawImage(image, 0, 0, 32, 32);
+    return new Set(new Uint32Array(preview?.getImageData(0, 0, 32, 32).data.buffer ?? [])).size;
+  }, picture.toString("base64"));
+  assert(colours >= 16, `${colours} colours`);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();
