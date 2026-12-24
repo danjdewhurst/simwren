@@ -244,6 +244,63 @@ test("debugger lines mark changed and divergent fields with text, not colour alo
   ]);
 });
 
+test("debugger lines mark a field that only the current rules have inside its parent", () => {
+  /** Render the recorded state with a mark on the first difference that replay reports. */
+  function render(expected: unknown, actual: unknown) {
+    const game = { slots: 1, tickMs: 100, initial: () => expected, step: () => actual, accepts: () => true };
+    const steps = [{ inputs: [null], expectedState: expected }];
+    const trace = { version: 1 as const, gameId: "g", rulesRevision: "1", initialState: expected, steps };
+    const replayed = replayTrace(game as never, trace, "1");
+    assert(!replayed.ok && "path" in replayed);
+    assert.equal(replayed.missing, "expected");
+    const { path } = replayed;
+    const value = JSON.stringify(replayed.actual);
+    const lines = stateLines(expected, new Map([[path, "diverged"]]), { path, value });
+    const marked = lines.filter(line => line.mark);
+    assert.deepEqual(
+      marked.map(line => [line.path, line.mark, line.actual]),
+      [[path, "diverged", value]],
+    );
+    return lines.map(line => line.text);
+  }
+  assert.deepEqual(render({ tick: 1 }, { tick: 1, winner: null }), [
+    "{",
+    '  "tick": 1',
+    '  "winner": absent',
+    "}",
+  ]);
+  // The field goes in the right parent, also when another path starts with the same text.
+  assert.deepEqual(render({ a: { x: 1 }, ab: { x: 1 } }, { a: { x: 1 }, ab: { x: 1, 'odd "]key': 2 } }), [
+    "{",
+    '  "a": {',
+    '    "x": 1',
+    "  },",
+    '  "ab": {',
+    '    "x": 1',
+    '    "odd \\"]key": absent',
+    "  }",
+    "}",
+  ]);
+  assert.deepEqual(render({ a: {}, b: [] }, { a: { "0": 1 }, b: [] }), [
+    "{",
+    '  "a": {',
+    '    "0": absent',
+    "  },",
+    '  "b": []',
+    "}",
+  ]);
+  assert.deepEqual(render({}, { a: 1 }), ["{", '  "a": absent', "}"]);
+  assert.deepEqual(render({ birds: [1] }, { birds: [1, 2, 3] }), [
+    "{",
+    '  "birds": [',
+    "    1",
+    "    absent",
+    "  ]",
+    "}",
+  ]);
+  assert.deepEqual(render([[]], [[{ x: 1 }]]), ["[", "  [", "    absent", "  ]", "]"]);
+});
+
 test("the overlay goes before the last closing body tag in any case", () => {
   const tag = "<script></script>";
   assert.equal(devPage("<p></p></BODY></html>", tag), "<p></p><script></script></BODY></html>");

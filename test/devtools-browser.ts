@@ -263,6 +263,8 @@ export async function devTools(browser: Browser, screenshots?: string) {
       await replayButton.click();
       const second = JSON.parse(readFileSync(fixture, "utf8"));
       second.rulesRevision = "second";
+      // This trace predates a state field that the current rules add.
+      for (const step of second.steps.slice(2)) delete step.expectedState.winner;
       await debug.locator("input[type=file]").setInputFiles({
         name: "second.json",
         mimeType: "application/json",
@@ -278,7 +280,11 @@ export async function devTools(browser: Browser, screenshots?: string) {
       await debug.unroute("**/simwren-dev/replay");
       // The button works again for the open trace.
       await replayButton.click();
-      await debug.getByText(`First divergence at tick ${cli.tick}`).waitFor();
+      await debug.getByText("First divergence at tick 3").waitFor();
+      await debug.getByText("Recorded state after tick 3").waitFor();
+      assert.equal(await field.count(), 1);
+      assert.equal(await field.getAttribute("data-path"), "$.winner");
+      assert.match(await field.innerText(), /^≠\s*"winner": absent\s*← current rules: null/);
 
       // A new build marks the replay result stale.
       const generation = Number(/Build (\d+) runs/.exec(await debug.locator(".build").innerText())?.[1]);
