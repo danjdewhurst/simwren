@@ -212,33 +212,31 @@ test("an invariant-only retest accepts a fix that leaves the bot route", () => {
     ...settings,
     check: (state: State) => (state.coins[0] === 5 - state.tick ? undefined : "Off the route"),
   };
-  const invariantOnly = { invariantOnly: true };
   const broken = defineProject(defect, routed);
   const { trace } = failure({ step: defect.step }, routed);
-  const before = broken.retest(trace, invariantOnly);
+  const before = broken.retestInvariant(trace);
   assert(!before.ok && before.code === "assertion");
   assert.match(before.reason, /^Coins must stay at 10/);
 
   const fixed = defineProject(game, routed);
   const route = fixed.retest(trace);
   assert(!route.ok && route.code === "assertion" && route.reason === "Off the route");
-  assert.deepEqual(fixed.retest(trace, { invariantOnly: false }), route);
-  assert.deepEqual(fixed.retest(trace, invariantOnly), { ok: true, ticks: trace?.steps.length });
+  assert.deepEqual(fixed.retestInvariant(trace), { ok: true, ticks: trace?.steps.length });
 
   // A completion retest skips the same check and still needs an end.
-  const stalled = fixed.retestCompletion(trace, invariantOnly);
+  const stalled = fixed.retestInvariant(trace, { requireDone: true });
   assert(!stalled.ok && stalled.code === "incomplete");
   const ended = defineProject(game, { ...routed, done: () => true });
-  assert.deepEqual(ended.retestCompletion(trace, invariantOnly), { ok: true, ticks: 0 });
+  assert.deepEqual(ended.retestInvariant(trace, { requireDone: true }), { ok: true, ticks: 0 });
 
   const unguarded = defineProject(game, { ...routed, invariant: undefined });
-  for (const run of [unguarded.retest, unguarded.retestCompletion])
-    assert.deepEqual(run(trace, invariantOnly), {
+  for (const requireDone of [false, true])
+    assert.deepEqual(unguarded.retestInvariant(trace, { requireDone }), {
       ok: false,
       code: "config",
-      reason: "The project has no invariant callback.",
+      reason: "The project has no check or invariant callback.",
     });
-  assert.throws(() => fixed.retest({ ...trace, gameId: "other" }, invariantOnly), RangeError);
+  assert.throws(() => fixed.retestInvariant({ ...trace, gameId: "other" }), RangeError);
 });
 
 test("invalid runs, seeds and bot counts throw", () => {
@@ -364,6 +362,23 @@ test("rules that edit data shared by a later round cannot change the recorded st
   for (const { expectedState } of first.trace.steps) assert.deepEqual(expectedState.coins, [5, 5]);
   assert(project().replay(first.trace).ok);
   assert.deepEqual(shared.fuzz(), first);
+});
+
+test("a step that reuses its result object cannot hide a defect", () => {
+  // Both calls return the same object, so the second call overwrites the first result.
+  const counter = { coins: [5, 5], tick: 0 };
+  const unstable = failure({
+    step: () => {
+      counter.tick++;
+      return counter;
+    },
+  });
+  assert.deepEqual([unstable.code, unstable.source, unstable.tick], ["repeatability", "step", 1]);
+  // Equal results still edit the state that the room holds from the tick before.
+  const buffer = { coins: [5, 5], tick: 0 };
+  const reused = failure({ step: state => Object.assign(buffer, { tick: state.tick + 1 }) });
+  assert.deepEqual([reused.code, reused.source, reused.tick], ["mutation", "step", 2]);
+  assert.match(reused.reason, /earlier state/);
 });
 
 test("a shorter match with another failure from the same callback does not replace the first", () => {

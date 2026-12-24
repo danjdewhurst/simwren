@@ -104,7 +104,7 @@ For a stalled playtest, run `./node_modules/.bin/simwren retest "$trace_dir/fail
 
 The recorded inputs set the limit. The current bots and tick budget have no effect. This mode needs no `check` callback. Run a fresh playtest as well to verify the current bots and budget.
 
-Add `--invariant` to run the `invariant` but not the `check`. Use it for a trace from [`fuzz`](#fuzz-the-rules), because that match leaves the route of the bots. A `check` for that route can fail even after a correct fix. The SDK option is `project.retest(trace, { invariantOnly: true })`. You can combine it with `--require-done`, or pass the same option to `project.retestCompletion`.
+Add `--invariant` to run the `invariant` but not the `check`. Use it for a trace from [`fuzz`](#fuzz-the-rules), because that match leaves the route of the bots. A `check` for that route can fail even after a correct fix. The SDK call is `project.retestInvariant(trace)`. You can combine the flag with `--require-done`, or pass `{ requireDone: true }` to the SDK call. A project from an SDK without this call fails with `config`.
 
 The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game. Default retest requires a project `check` or `invariant` callback. With `--invariant`, retest requires an `invariant` and fails with `config` without one. Retest rejects restored saves because their initial state comes from the trace.
 

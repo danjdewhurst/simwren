@@ -11,7 +11,7 @@ import test, { type TestContext } from "node:test";
 import { type Database, start } from "./persistent-child.ts";
 import { peer } from "./room-peer.ts";
 import { bounded, directory } from "./save-fixtures.ts";
-import type { Tally } from "./save-game.ts";
+import { type Tally, tally } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
 
 function url(port: number) {
@@ -425,7 +425,14 @@ for (const inputPolicy of ["first", "last"] as const)
 test("a capture factory can end the room before its first step", bounded, async t => {
   const database = { path: directory() };
   let finishes = 0;
+  let steps = 0;
   const host = await serve(t, database, {
+    rules: {
+      step(state, inputs) {
+        steps++;
+        return tally.step(state, inputs);
+      },
+    },
     capture: (_, id) => {
       host.rooms.close(id);
       return { record() {}, finish: () => finishes++ };
@@ -433,7 +440,7 @@ test("a capture factory can end the room before its first step", bounded, async 
   });
   const { a } = await pair(host.url);
   assert.equal(await a.closed, 4004);
-  assert.equal(finishes, 1);
+  assert.deepEqual([finishes, steps], [1, 0]);
   await host.close();
   const next = await serve(t, database);
   assert.deepEqual(next.rooms.list(), []);

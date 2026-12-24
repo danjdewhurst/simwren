@@ -108,6 +108,8 @@ export function createMatch<State, Input, View>(
       restored = true;
       clearPending();
     },
+    /** Start a deferred capture now. Its factory can close the room, so check the room before prepare(). */
+    begin,
     /**
      * Prepare without changing the visible tick until persistent storage commits.
      * Return undefined when the match ended, for example inside the capture factory.

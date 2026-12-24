@@ -137,10 +137,12 @@ export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDe
     const root = path === ".";
     const link = !dependencies.recursive && dirname(path) !== "." && dependencies.isLink(path);
     const info = dependencies.stat(path);
-    if (!info || !(link || info.isDirectory())) return forget(path);
+    // Most paths are ordinary files or new directories. Nothing below them has a watcher, so skip the search.
+    const known = watchers.has(path) || broken.has(path);
+    if (!info || !(link || info.isDirectory())) return known ? forget(path) : undefined;
     const identity = `${info.dev}:${info.ino}:${info.birthtimeMs}`;
     if (watchers.get(path)?.identity === identity && !broken.has(path)) return;
-    forget(path);
+    if (known) forget(path);
     let watcher: FSWatcher;
     try {
       watcher = dependencies.watch(path, { recursive: dependencies.recursive && !root }, (event, name) => {

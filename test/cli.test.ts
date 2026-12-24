@@ -442,7 +442,7 @@ test("retest --invariant ignores the route check and needs an invariant", t => {
   for (const args of [["--invariant"], ["--invariant", "--require-done"]]) {
     const { result } = run(["retest", path, ...args], 1);
     assert.equal(result.code, "config");
-    assert.equal(result.reason, "The project has no invariant callback.");
+    assert.equal(result.reason, "The project has no check or invariant callback.");
     assert.match(result.nextStep, /Add an invariant callback .* without --invariant/);
   }
   assert.equal(run(["retest", path, "--invariant=yes"], 2).result.code, "usage");
@@ -468,6 +468,13 @@ test("older project adapters can still retest assertions without completion supp
   const failure = run(["retest", path, "--require-done"], 1).result;
   assert.equal(failure.code, "config");
   assert.match(failure.reason, /--require-done/);
+  // An adapter from before --invariant must not pass on its check alone.
+  write("simwren.ts", `${legacy}\nexport default { ...project, retestInvariant: undefined };`);
+  for (const args of [["--invariant"], ["--invariant", "--require-done"]]) {
+    const { result } = run(["retest", path, ...args], 1);
+    assert.deepEqual([result.code, result.nextStep], ["config", "Update the project SDK."]);
+    assert.match(result.reason, /--invariant/);
+  }
 });
 
 test("retest checks recorded inputs through the failure tick after the rules change", t => {

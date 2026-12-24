@@ -193,7 +193,9 @@ export function retestFrames<State, Input, End>(
     return {
       ok: false as const,
       code: "config" as const,
-      reason: trace.restored ? "Cannot retest restored progress." : "The project has no check callback.",
+      reason: trace.restored
+        ? "Cannot retest restored progress."
+        : "The project has no check or invariant callback.",
     };
   let state = game.initial();
   validateResult(state, 0);

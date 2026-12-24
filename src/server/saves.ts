@@ -254,6 +254,10 @@ export function createLocalSaveStore(
   let reserved = 0;
   /** New profiles written by this store. */
   let added = 0;
+  /** Replacements in progress. Each restores its file if an operator removes it before the rename. */
+  const replacing = new Set<{ file: string }>();
+  /** The files that the running count must include, even if it finds them removed. */
+  let kept: Set<string> | undefined;
   let counting: Promise<void> | undefined;
   let countedAt = Number.NEGATIVE_INFINITY;
   /** Writes that still run. close() waits for them before it releases the lock. */
@@ -343,30 +347,31 @@ export function createLocalSaveStore(
       throw error;
     }
   }
-  async function count() {
-    let total = 0;
+  async function count(files = new Set<string>()) {
     for (const entry of await readdir(root, { withFileTypes: true })) {
       if (!entry.isDirectory() || !gamePattern.test(entry.name)) continue;
       for (const name of await readdir(join(root, entry.name))) {
-        if (/^[a-f0-9]{64}\.json$/.test(name)) total++;
+        if (/^[a-f0-9]{64}\.json$/.test(name)) files.add(join(root, entry.name, name));
       }
     }
-    return total;
+    return files.size;
   }
   /**
    * An operator can remove saves while the host runs. Parallel new profiles share one count.
    * Clients choose their own keys, so count at most once a second.
    */
   async function recount() {
-    if (!counting && performance.now() - countedAt < 1000) return;
+    if (counting) return counting;
+    if (performance.now() - countedAt < 1000) return;
     const before = added;
-    counting ??= count()
+    kept = new Set([...replacing].map(({ file }) => file));
+    counting = count(kept)
       .then(total => {
         // The count can miss a save that finished during it. A save counted twice only makes the limit stricter.
         profiles = total + added - before;
       })
       .finally(() => {
-        counting = undefined;
+        counting = kept = undefined;
         countedAt = performance.now();
       });
     return counting;
@@ -455,6 +460,7 @@ export function createLocalSaveStore(
         throw error;
       },
     );
+    const replacement = { file };
     if (created) {
       if (profiles + reserved >= maxProfiles) await recount();
       if (profiles + reserved >= maxProfiles) {
@@ -465,6 +471,9 @@ export function createLocalSaveStore(
       }
       // Reserve the place before the write, so parallel new profiles cannot pass the limit.
       reserved++;
+    } else {
+      replacing.add(replacement);
+      kept?.add(file);
     }
     const temporary = join(folder, `.${key}.${randomUUID()}.tmp`);
     try {
@@ -487,6 +496,7 @@ export function createLocalSaveStore(
       throw error;
     } finally {
       if (created) reserved--;
+      else replacing.delete(replacement);
     }
     // Persist the rename where the platform allows directory sync.
     try {

@@ -533,6 +533,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
               return;
             }
             if (atomic) {
+              match.begin();
+              if (closed || closing || busy) return;
               const next = match.prepare();
               if (!next || closed || closing || busy) return;
               return checkpoint(() => {
