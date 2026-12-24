@@ -169,7 +169,7 @@ Keep the container's port on loopback. Run a trusted TLS reverse proxy on the sa
 npm run --silent simwren -- deploy --game tide-call --origin https://games.example.org --max-rooms 8 --json
 ```
 
-Forward the root page and its assets. Forward WebSocket upgrades on `/play`. Preserve the external Host header, including any non-default port, and the browser's Origin. The host ignores forwarded-host headers. Configure an idle timeout longer than the 15-second heartbeat. Disable caching across releases. Avoid access logs that include credentials or request bodies. The game host itself speaks plain HTTP inside the local boundary.
+Forward the root page and its assets. Forward WebSocket upgrades on `/play`. Preserve the external Host header, including any non-default port, and the browser's Origin. The host ignores forwarded-host headers. Configure an idle timeout longer than the 15-second heartbeat. Disable caching across releases. The host compresses text assets with gzip, so the proxy does not need to compress them. Forward `Accept-Encoding` and keep the `Vary` header. Avoid access logs that include credentials or request bodies. The game host itself speaks plain HTTP inside the local boundary.
 
 For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 inside the container. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](https://github.com/danjdewhurst/simwren/blob/main/deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
 

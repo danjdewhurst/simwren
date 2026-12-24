@@ -60,6 +60,8 @@ server.listen(3177, "127.0.0.1");
 
 Use a trusted game and a private project directory. The host reads the files once, relative to the working directory. It serves only the exact URL keys. The caller chooses the bind address and must close connected clients and the server on shutdown. Bundle browser imports or supply an import map for bare package names. The client entry has no Node imports. See the [standalone consumer test](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/main.ts) for bot, replay and private view examples.
 
+The host sends text, JSON, SVG and WebAssembly files over 1 KiB with gzip to a client that accepts it. It compresses off the main thread on the first request and keeps the copy in memory. Other files keep their original bytes.
+
 ## Player interest
 
 Call `projectInterest` from `PrivateGame.view(state, slot)` to limit a large scene for each browser and bot. Derive the observer and permissions from host state. For example, this view hides other players' private objects and always includes the permitted quest target.
