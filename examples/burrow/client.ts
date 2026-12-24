@@ -48,6 +48,7 @@ let latest: Snapshot<Burrow> | undefined;
 const walk = walkInput();
 // The last press or door command. The room keeps one command per tick, so the next one waits for its answer.
 let sent = 0;
+let epoch: unknown;
 function step() {
   if (!latest || !running || latest.state.winner !== null) return false;
   if ((latest.ack ?? 0) < sent) return true;
@@ -73,6 +74,15 @@ function show(snapshot: Snapshot<Burrow>) {
   // Presses for one level mean nothing in the next one. A partner can use a door at any time.
   if (latest && latest.state.world.level !== state.world.level) walk.drop();
   latest = snapshot;
+  // After a private room pauses, the old connection never answers.
+  const current = "epoch" in snapshot && snapshot.epoch;
+  if (epoch !== current) sent = 0;
+  epoch = current;
+  if (!running && !failed) {
+    // The same page can join another private room.
+    running = true;
+    drawing = requestAnimationFrame(frame);
+  }
   scenes.show(state.world.level);
   if (state.winner !== null) walk.clear();
   else if (!step()) keepWalking();
@@ -97,8 +107,11 @@ function show(snapshot: Snapshot<Burrow>) {
 // until the sheet is ready. Keep the assets when the page enters the back-forward cache.
 let running = true;
 let failed = false;
+let drawing = 0;
 const room = connect<Burrow, Move>(show, reason => {
   running = false;
+  cancelAnimationFrame(drawing);
+  epoch = undefined;
   walk.clear();
   scenes.end();
   message =
@@ -163,7 +176,7 @@ function frame(now: number) {
         sheet = null;
         notice = "The sprites do not match the game, so circles show the wrens and seeds.";
         showStatus();
-        requestAnimationFrame(frame);
+        drawing = requestAnimationFrame(frame);
         return;
       }
       running = false;
@@ -175,9 +188,9 @@ function frame(now: number) {
       return;
     }
   }
-  requestAnimationFrame(frame);
+  drawing = requestAnimationFrame(frame);
 }
-requestAnimationFrame(frame);
+drawing = requestAnimationFrame(frame);
 
 const keys: Record<Direction, string> = { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD" };
 function direction(move: Direction) {

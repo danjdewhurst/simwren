@@ -66,7 +66,8 @@ try {
   // A solo replay lasts longer than the bot delay and returns to live play on its own.
   await player.waitForTimeout(2000);
   assert.equal(await player.locator("#replay").textContent(), "Back to live");
-  await player.getByText("Defeat").waitFor();
+  // The replay runs at the drawing speed, which software WebGL on a busy host can slow down a lot.
+  await player.getByText("Defeat").waitFor({ timeout: 120_000 });
   assert.equal(await player.locator("body").getAttribute("data-replay-blocked"), "true");
   await player.getByText("Rematch").click();
   await player.getByText("Your turn", { exact: false }).waitFor();

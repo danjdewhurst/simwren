@@ -37,6 +37,7 @@ import { checkBoardFit, tapCorner } from "./board-fit.ts";
 import { beamYardKeys } from "./construction-keys.ts";
 import { burrowSprites, burrowWalk } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
+import { exampleRooms } from "./example-rooms-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -808,6 +809,8 @@ try {
   await burrowWalk(browser);
   console.log("Burrow Run sprites, layers, camera, text scores and fallbacks passed.");
   await privateExamples(browser);
+  await exampleRooms();
+  console.log("The other two-player examples passed by invite.");
   await smoke(browser, createTideCallHost(), tideCall);
   console.log("Tide Call passed.");
 } finally {

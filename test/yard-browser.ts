@@ -95,7 +95,12 @@ try {
         if (!other || !ready(frame.state)) continue;
         assert.equal(frame.slot, 0);
         assert.equal(other.slot, 1);
-        assert.deepEqual(frame.state, other.state, `${action} at tick ${tick}`);
+        // Only the press ID belongs to one seat.
+        assert.deepEqual(
+          { ...frame.state, press: 0 },
+          { ...other.state, press: 0 },
+          `${action} at tick ${tick}`,
+        );
         first.clear();
         second.clear();
         return frame.state;

@@ -1,13 +1,16 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { game, type Move, type State } from "../examples/castle-crash/game.ts";
+import { createCastleRooms } from "../examples/castle-crash/serve.ts";
 import { type Packet, pack, stones, trajectory, unpack } from "../examples/castle-crash/shared.ts";
 import { acceptsCommand, type Snapshot } from "../src/game.ts";
 import { roomTimer } from "../src/server/match.ts";
 import { attachRoom } from "../src/server.ts";
+import { peer } from "./room-peer.ts";
 
 const move: Move = { match: 0, round: 0, aim: 0, power: 65, weapon: 0, turn: 0 };
 
@@ -236,4 +239,22 @@ test("Castle Crash sends a landing, a win and a rematch on a skipped tick, once 
   assert.equal(win.view.winner, 0);
   once(win);
   once(game.step(win, [{ ...move, turn: win.view.turn }, null]));
+});
+
+test("each Castle Crash room gets its own match number", async t => {
+  const { server, sockets, rooms } = createCastleRooms();
+  t.after(async () => {
+    for (const socket of sockets.clients) socket.terminate();
+    server.close();
+    await rooms.stop();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const matches = [];
+  for (let i = 0; i < 2; i++) {
+    const creator = peer<Packet>(`ws://127.0.0.1:${port}/play`, { type: "create" });
+    matches.push((await creator.until(frame => frame.phase === "waiting")).state.match);
+  }
+  assert.notEqual(matches[0], matches[1]);
 });

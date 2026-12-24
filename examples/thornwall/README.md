@@ -4,6 +4,8 @@ Two gardeners plant thorns to protect a nest from six waves of beetles.
 
 Run `npm ci` in a fresh Simwren checkout, then `npm run start:thornwall`. Open the game on port 3182 in two tabs. The first tab plants orange discs. The second plants blue squares. One tab alone gives solo practice, and a second player resets the garden.
 
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game thornwall`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo practice.
+
 ![A garden in wave four with thorns from both players and beetles on the dotted walk](../../docs/assets/thornwall.png)
 
 ## How to play

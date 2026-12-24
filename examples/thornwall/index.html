@@ -26,6 +26,10 @@
   details { margin-top: 18px; color: #d2dac6 }
   summary { cursor: pointer; color: #f4efdc }
   li { margin: 5px 0 }
+  /* On a wide page the room button of a private match sits at the right, away from the garden and its buttons. */
+  @media (min-width: 560px) {
+    body { --simwren-room-inset: auto max(6px, env(safe-area-inset-right)) max(6px, env(safe-area-inset-bottom)) auto }
+  }
   /* A phone on its side: the garden and the status on the left, the values and the button on the right.
      A lower screen, such as a zoomed page, keeps one column and scrolls. */
   @media (orientation: landscape) and (min-width: 560px) and (min-height: 300px) and (max-height: 500px) {

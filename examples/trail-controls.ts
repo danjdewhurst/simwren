@@ -1,5 +1,6 @@
 import { bindControls, bindMovement } from "../src/client/ui.ts";
 import type { createFollowCamera } from "../src/client/follow3d.ts";
+import { pressCounter } from "./press-counter.ts";
 function required<T>(node: T | null) {
   if (!node) throw new Error("Missing trail interface");
   return node;
@@ -66,16 +67,17 @@ export function trailControls(
   const actions = [action("sprint", ["ShiftLeft", "ShiftRight"])];
   if (jump) actions.push(action("jump", ["Space"]));
   let unbind = bindControls(actions);
-  let jumpId = 0;
+  const jumps = pressCounter();
   return {
     clear,
+    resume: jumps.resume,
     read(jumpSeq = 0) {
       const { x, y: z } = movement.read();
       const active = new Set([...held, ...taps]);
       const press = taps.has("jump");
       taps.clear();
       if (!x && !z && !active.size) return;
-      if (press) jumpId++;
+      if (press) jumps.next();
       const c = Math.cos(follow.yaw),
         s = Math.sin(follow.yaw);
       return {
@@ -83,7 +85,7 @@ export function trailControls(
         command: {
           x: Math.round((x * c + z * s) * 100),
           z: Math.round((z * c - x * s) * 100),
-          jump: press || jumpSeq > 0 ? jumpId : 0,
+          jump: press || jumpSeq > 0 ? jumps.last : 0,
           sprint: active.has("sprint"),
         },
       };

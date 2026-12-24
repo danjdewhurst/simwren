@@ -4,6 +4,8 @@ Fox and Hare have ten minutes to escape five dungeon floors with one lantern.
 
 Run `npm ci` in a fresh Simwren checkout, then `npm run start:burrowbound`. Open the game on port 3180 in two tabs. The first tab controls Fox. The second controls Hare and starts the clock. Switch tabs to try both roles on one machine. Only the active tab receives keyboard events.
 
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game burrowbound`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players.
+
 ![The first floor with Fox and Hare beside the shared lantern](../../docs/assets/burrowbound.png)
 
 ## How to escape
@@ -13,7 +15,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:burrowbound`. Open
 - Press Space or tap Act to clear adjacent bats, break a gold crack or revive a partner with two hearts. Stand on the same tile or one step away.
 - Stand on the two blue diamonds at the same time. The gate stays open. Both players must reach the arch or a tile directly beside it. A new floor restores full health.
 - If both players fall or night arrives, the expedition ends. After a win or loss, either player can choose New expedition for the next seed. Each five gold adds a permanent heart for this room, up to three extra. The first upgrade extends revival to two steps.
-- Sound starts off. The field guide leaves the clock active. A disconnect or reload resets the entire room, including upgrades. This example uses one local host and no disk saves.
+- Sound starts off. The field guide leaves the clock active. A disconnect or reload resets the entire room, including upgrades, unless you play in a private room. This example uses one local host and no disk saves.
 - The walk ends when the page loses focus, the field guide opens, a new floor or expedition starts, you fall or a player disconnects. Press again to go on. After your own disconnect, the game controls turn off until you reload.
 
 ## How it works

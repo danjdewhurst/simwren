@@ -18,7 +18,17 @@ npm run build
 npm run --silent simwren -- rooms --game tide-call --port 0 --json
 ```
 
-Use `--game seed-dash` for the other example. Omit `--game` for Seed Dash. In a standalone game directory, use the installed CLI instead. It compiles and imports the trusted project just like `dev`.
+Choose a game with `--game NAME`. Omit `--game` for Seed Dash.
+
+| Name | Game |
+| --- | --- |
+| `seed-dash`, `tide-call` | [Seed Dash and Tide Call](sdk-demos.md) |
+| `thornwall`, `burrow`, `burrowbound` | Thornwall, Burrow Run and Burrowbound |
+| `castle-crash`, `echo-valley`, `wildwood`, `lantern-yard` | Castle Crash, Echo Valley, Wildwood and Lantern Yard. These need WebGL 2. |
+
+A private room starts when both players are present and pauses when one leaves, so it has no solo practice and no bot. Use the game's own `npm run start:…` command for that. The [example list](examples.md#checkout-only-examples) links each game.
+
+In a standalone game directory, use the installed CLI instead. It compiles and imports the trusted project just like `dev`.
 
 <!-- guide: starter -->
 ```sh
@@ -102,6 +112,8 @@ server.listen(3177, "127.0.0.1");
 ```
 
 Put `"simwren/client": "/simwren-client.js"` in the page's import map and serve any other modules the game imports. `roomClientFiles(path)` maps this client URL plus sibling files `rooms.js` and `simwren.svg` to their installed assets. The default path is `/simwren-client.js`. Supply a distinct absolute JavaScript path if the game imports another URL. The helper reads no game files.
+
+Two values in a client need care in a private room. After a reconnect, `ack` counts from 0 again. Each change of players also drops the unhandled commands of both players. If your client waits for an `ack`, forget the wait when `epoch` changes and when `closed` runs. If your rules ignore repeated press IDs, a reloaded page must continue after the last ID in the state. The [press counter](https://github.com/danjdewhurst/simwren/blob/main/examples/press-counter.ts) in Wildwood and Lantern Yard shows this.
 
 For an existing HTTP server, use `attachRooms(server, game, options)` instead of `createRoomHost`. It returns the same `sockets` and `rooms`. Attach just one transport per server. The host owner selects the bind address and controls access.
 

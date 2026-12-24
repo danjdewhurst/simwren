@@ -50,8 +50,16 @@ test("Lantern Yard replays every tick with contacts, jumps and recycled balls af
   const result = replayTrace(game, JSON.parse(JSON.stringify(recorder.snapshot())), "1");
   assert.ok(result.ok);
   assert.equal(result.ticks, 60);
-  assert.deepEqual(game.view(state, 0), game.view(state, 1));
-  assert.deepEqual(Object.keys(game.view(state, 0)).sort(), ["balls", "crates", "players", "tick"]);
+  // The players share one yard, but each one gets only the press ID of their own seat.
+  const [first, second] = [0, 1].map(slot => game.view(state, slot));
+  assert.deepEqual({ ...first, press: 0 }, { ...second, press: 0 });
+  assert.equal(first?.press, 60);
+  const later = game.step(state, [{ x: 0, z: 0, jump: 70, throw: 0 }, null]);
+  assert.deepEqual(
+    [0, 1].map(slot => game.view(later, slot).press),
+    [70, 60],
+  );
+  assert.deepEqual(Object.keys(game.view(state, 0)).sort(), ["balls", "crates", "players", "press", "tick"]);
 });
 
 test("A solo player pushes a crate up to the wall and stops on a null frame", () => {
