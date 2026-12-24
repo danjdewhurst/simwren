@@ -46,17 +46,56 @@ rotate.onclick = () => {
   render();
 };
 tools.append(rotate);
-const points = Array.from({ length: width * height }, (_, i) => {
-  const cell = { x: i % width, y: height - 1 - Math.floor(i / width) };
-  const button = document.createElement("button");
-  button.onclick = () => {
-    selected = true;
-    anchor = cell;
-    render();
-  };
-  board.append(button);
-  return { button, cell };
-});
+function child(parent: Element, role: string) {
+  const element = document.createElement("div");
+  element.setAttribute("role", role);
+  parent.append(element);
+  return element;
+}
+const rows = Array.from({ length: height }, (_, i) => ({ row: child(board, "row"), y: height - 1 - i }));
+const points = rows.flatMap(({ row, y }) =>
+  Array.from({ length: width }, (_, x) => {
+    const cell = { x, y };
+    const button = document.createElement("button");
+    button.tabIndex = -1;
+    button.onclick = () => {
+      selected = true;
+      anchor = cell;
+      render();
+    };
+    // The grid is one Tab stop: the cell that had the focus last.
+    button.onfocus = () => {
+      for (const other of points) other.button.tabIndex = other.button === button ? 0 : -1;
+    };
+    button.onkeydown = event => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const next = neighbour(cell, event.key);
+      if (!next) return;
+      event.preventDefault();
+      point(next)?.focus();
+    };
+    child(row, "gridcell").append(button);
+    return { button, cell };
+  }),
+);
+function point({ x, y }: Cell) {
+  return points.find(({ cell }) => cell.x === x && cell.y === y)?.button;
+}
+function neighbour({ x, y }: Cell, key: string): Cell | undefined {
+  if (key === "ArrowLeft") return { x: x - 1, y };
+  if (key === "ArrowRight") return { x: x + 1, y };
+  if (key === "ArrowUp") return { x, y: y + 1 };
+  if (key === "ArrowDown") return { x, y: y - 1 };
+  if (key === "Home") return { x: 0, y };
+  if (key === "End") return { x: width - 1, y };
+}
+point(anchor)?.setAttribute("tabindex", "0");
+/** A disabled button loses the focus. Return a keyboard player to the last selected cell. */
+function block(blocked: boolean) {
+  if (!confirm) return;
+  if (blocked && confirm.matches(":focus-visible")) point(anchor)?.focus();
+  confirm.disabled = blocked;
+}
 function command(cell: Cell): Edit {
   return kind === "remove" ? { ...cell, kind } : { ...cell, kind, vertical };
 }
@@ -96,7 +135,7 @@ function render() {
   const text = !selected ? "Select a snap point" : `${label(anchor)} · ${message}`;
   if (output.textContent !== text) output.textContent = text;
   output.className = selected && result.error ? "bad" : "";
-  confirm.disabled = pending > 0 || !selected || !!result.error;
+  block(pending > 0 || !selected || !!result.error);
 }
 const room = connect<Yard, Request>(
   frame => {
@@ -111,7 +150,7 @@ const room = connect<Yard, Request>(
   reason => {
     snapshot = undefined;
     player.textContent = reason === "full" ? "Room full" : "Disconnected";
-    confirm.disabled = true;
+    block(true);
   },
 );
 confirm.onclick = () => {
