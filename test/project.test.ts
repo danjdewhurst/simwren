@@ -476,3 +476,34 @@ test("rules cannot repair a command that a trace cannot store, and a rejected co
   assert(!result.ok && result.code === "input");
   assert.match(result.reason, /slot 1/);
 });
+
+test("a snapshot shows one recorded state as one connected player sees it", () => {
+  let steps = 0;
+  const cards: PrivateGame<{ hands: string[] }, number, { hand: string | undefined }> = {
+    slots: 2,
+    tickMs: 100,
+    initial: () => ({ hands: ["moon", "tide"] }),
+    accepts: (input): input is number => input === 1,
+    step(state) {
+      steps++;
+      return state;
+    },
+    view: (state, slot) => ({ hand: state.hands[slot] }),
+  };
+  const project = defineProject(cards, { ...settings, bots: [() => null, () => null], done: () => true });
+  const state = { hands: ["star", "wave"] };
+  assert.deepEqual(project.snapshot(state, 1, 7), {
+    slot: 1,
+    connected: [true, true],
+    state: { hand: "wave" },
+    tick: 7,
+    ack: 0,
+  });
+  assert.equal(project.snapshot(state, 0).tick, 0);
+  for (const slot of [-1, 2, 0.5, Number.NaN]) {
+    assert.throws(() => project.snapshot(state, slot), /Choose a slot from 0 to 1/);
+  }
+  assert.equal(steps, 0);
+  // A public game sends its whole state.
+  assert.equal(defineProject(game, settings).snapshot(5, 0).state, 5);
+});

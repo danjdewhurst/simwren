@@ -5,7 +5,9 @@ import { Worker } from "node:worker_threads";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { Browser } from "playwright-core";
-import type { Command } from "./cli.ts";
+import type { Command, CommandResult } from "./cli.ts";
+import { readTrace } from "./commands.ts";
+import type { RecordedView } from "./screenshot-host.ts";
 import { publishPrivateFile } from "../trace-file.ts";
 
 function dimension(input: string | undefined, fallback: number) {
@@ -15,11 +17,44 @@ function dimension(input: string | undefined, fallback: number) {
   if (value >= 240 && value <= 2560) return value;
 }
 
+/** Read only the selected state, so the rest of the trace never reaches the host or the page. */
+function recordedView(options: ReadonlyMap<string, string>): RecordedView | CommandResult | undefined {
+  const usage = (reason: string, nextStep: string) => ({
+    ok: false as const,
+    code: "usage",
+    reason,
+    nextStep,
+  });
+  const file = options.get("trace");
+  if (file === undefined) {
+    return options.has("tick") || options.has("slot")
+      ? usage("Use --tick and --slot only with --trace.", "Add --trace FILE or omit them.")
+      : undefined;
+  }
+  for (const key of ["tick", "slot"]) {
+    const value = options.get(key);
+    if (value !== undefined && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))))
+      return usage(`Invalid --${key}.`, `Provide a non-negative integer such as --${key} 0.`);
+  }
+  const data = readTrace(file);
+  if (!data.ok) return data;
+  const { gameId, steps, initialState } = data.trace;
+  const tick = Number(options.get("tick") ?? steps.length);
+  if (tick > steps.length)
+    return usage(`Cannot draw tick ${tick}.`, `Choose a tick from 0 to ${steps.length}.`);
+  const state = tick ? steps[tick - 1]?.expectedState : initialState;
+  return { gameId, state, tick, slot: Number(options.get("slot") ?? 0) };
+}
+
 export const screenshot: Command = {
   name: "screenshot",
-  help: "screenshot FILE.png [--width PX] [--height PX] [--json]\n    Save the local player's view. Default 1280×720. Range 240–2560.",
+  help: [
+    "screenshot FILE.png [--trace TRACE [--tick N] [--slot N]] [--width PX] [--height PX] [--json]",
+    "Save the local player's view. Default 1280×720. Range 240–2560.",
+    "--trace draws a recorded state instead of a new match. Defaults to its last tick and slot 0.",
+  ].join("\n    "),
   argument: "a new PNG file",
-  options: ["width", "height"],
+  options: ["width", "height", "trace", "tick", "slot"],
   async run({ argument, options }) {
     const width = dimension(options.get("width"), 1280);
     const height = dimension(options.get("height"), 720);
@@ -31,6 +66,8 @@ export const screenshot: Command = {
         nextStep: "Supply a new .png path and dimensions of 240–2560 pixels.",
       };
     }
+    const view = recordedView(options);
+    if (view && "ok" in view) return view;
     const build = await compileProject();
     if (!build.ok) return build;
     // Report an invalid asset list like check, dev and rooms, before the host or Chromium starts.
@@ -43,7 +80,10 @@ export const screenshot: Command = {
     }
     // Run the ephemeral host in a worker. Errors from a room timer or a player view
     // must fail this command without taking down its JSON output.
-    const worker = new Worker(new URL("./screenshot-host.js", import.meta.url), { stdout: true });
+    const worker = new Worker(new URL("./screenshot-host.js", import.meta.url), {
+      stdout: true,
+      workerData: view ?? null,
+    });
     worker.stdout.pipe(process.stderr, { end: false });
     const stopped = new Promise<never>((_, reject) => {
       worker.once("error", reject);
@@ -69,7 +109,7 @@ export const screenshot: Command = {
       const timeout = AbortSignal.timeout(12000);
       try {
         const png = await Promise.race([
-          capture(browser, ready.port, width, height),
+          capture(browser, ready.port, width, height, ready.frame),
           stopped,
           once(timeout, "abort").then(() => {
             throw new Error("Render timed out");
@@ -86,7 +126,13 @@ export const screenshot: Command = {
             nextStep: "Choose a new PNG file in an existing private directory with hard link support.",
           };
         }
-        return { ok: true, file: argument, width, height };
+        return {
+          ok: true,
+          file: argument,
+          width,
+          height,
+          ...(view ? { tick: view.tick, slot: view.slot } : {}),
+        };
       } finally {
         await browser.close();
       }
@@ -95,7 +141,9 @@ export const screenshot: Command = {
         ok: false,
         code: "screenshot",
         reason: "Cannot render the local game.",
-        nextStep: "Run simwren dev and check the first player draw and room connection.",
+        nextStep: view
+          ? "Check that the current client can draw the recorded state."
+          : "Run simwren dev and check the first player draw and room connection.",
       };
     } finally {
       await worker.terminate();
@@ -103,7 +151,7 @@ export const screenshot: Command = {
   },
 };
 
-async function capture(browser: Browser, port: number, width: number, height: number) {
+async function capture(browser: Browser, port: number, width: number, height: number, frame?: string) {
   const origin = "http://127.0.0.1:" + port;
   const context = await browser.newContext({
     viewport: { width, height },
@@ -138,6 +186,12 @@ async function capture(browser: Browser, port: number, width: number, height: nu
     route.onClose(() => {
       failed = true;
     });
+    if (frame !== undefined) {
+      // Draw the recorded view. The page never joins the room, so no later tick can replace it.
+      snapshot = true;
+      route.send(frame);
+      return;
+    }
     const server = route.connectToServer();
     server.onClose(() => {
       failed = true;

@@ -171,7 +171,7 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 
 ## Capture a player's view
 
-Use a trusted game. The command runs the same compiler and project as `dev`, starts its own fresh room on an ephemeral loopback port and opens one Chromium player. It takes no URL. The screenshot shows the first player's initial view, which may include a private hand. Keep images out of source control.
+Use a trusted game. The command runs the same compiler and project as `dev`, starts its own fresh room on an ephemeral loopback port and opens one Chromium player. It takes no URL. Without `--trace`, the screenshot shows the first player's initial view, which may include a private hand. Keep images out of source control.
 
 Install Playwright Core in the game directory and point `CHROME_PATH` at an existing Chrome or Chromium executable. This dependency is optional. The command does not download a browser. If you already installed Playwright's matching Chromium, you can omit `CHROME_PATH`.
 
@@ -187,5 +187,19 @@ The default viewport is 1280 × 720 CSS pixels. Both dimensions must be whole nu
 Usage errors exit 2. Build, project, asset list, browser, render and file errors exit 1. An invalid `assets.json` returns code `assets` before the host or Chromium starts. See `reason` and `nextStep` in the JSON result. Allow 10 seconds for Chromium startup and 12 seconds for the page, its first WebSocket snapshot, fonts and capture. These limits do not sandbox or limit execution time for trusted project code. The browser blocks off-origin page requests and other WebSockets. Use local assets. A screenshot does not test a second player or prove that your controls work.
 
 Capture uses a separate Node worker for the host. The browser permits one room connection and delivers just the first snapshot. Other local processes can still reach the host. The SDK connection emits a `simwren:draw` event on the window when your first draw callback completes. Return a promise if you need to decode assets or defer the draw. For a custom connection, dispatch `window.dispatchEvent(new Event("simwren:draw"))` after the first complete draw. Do not wait for a second player or another tick. The CLI waits for the event, fonts and a paint. Client-side clocks and animations can still change the image.
+
+### Capture a recorded tick
+
+Add `--trace FILE` to draw a state from a recorded match instead of a new one. Use it to see a late state, the second player's view or a result screen without playing to that point.
+
+<!-- guide: manual -->
+```sh
+./node_modules/.bin/simwren playtest --record match.json --json
+./node_modules/.bin/simwren screenshot result.png --trace match.json --slot 1 --json
+```
+
+`--tick N` selects a tick from 0 to the last step (default the last). `--slot N` selects the player (default 0). The result adds `tick` and `slot`. The page receives one snapshot with every seat connected and only that player's view. No rules run, so a trace from older rules still draws if the current client can read its state. To compare a drawing change, capture the same tick before and after the edit.
+
+Effects that a client starts from the difference between two snapshots do not appear. The image can show a private hand. A trace for another game returns `unknown-game`. A file error returns the same codes as [`inspect`](sdk-cli.md#local-cli). A project that builds its own adapter without `snapshot` returns `config`.
 
 The starter ignores `first.png` and the `.screenshots/` directory. Choose a private location for other names.
