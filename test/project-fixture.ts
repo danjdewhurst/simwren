@@ -13,6 +13,8 @@ export const config = {
     strict: true,
     rewriteRelativeImportExtensions: true,
     outDir: "dist",
+    // Library checks quadruple each compile. The package tests keep one full check of the published types.
+    skipLibCheck: true,
   },
 };
 export const html = `<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
