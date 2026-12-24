@@ -242,3 +242,31 @@ export function compilerError(diagnostics: string) {
   const general = /^error (TS\d+): (.*)$/m.exec(diagnostics);
   return general ? { message: `${general[1]}: ${general[2]}` } : {};
 }
+
+/** Name the first located error of a failed build. With one, `messages` drops the compiler's file lists. */
+export function describeBuildFailure({
+  diagnostics,
+  inputs: _inputs,
+  ...failed
+}: ReturnType<typeof failure>) {
+  const located = compilerError(diagnostics);
+  return {
+    failure: {
+      ...failed,
+      ...(located.file
+        ? {
+            reason: `TypeScript compilation failed in ${located.file}:${located.line}:${located.column}.`,
+            nextStep: "Fix the error and retry.",
+          }
+        : {}),
+      ...located,
+    },
+    // Without a located error, any line can be the only useful one.
+    messages: located.file
+      ? diagnostics
+          .split(/\r?\n/)
+          .filter(line => line.trim() && !line.startsWith("TSFILE: ") && !isAbsolute(line))
+          .join("\n")
+      : diagnostics,
+  };
+}

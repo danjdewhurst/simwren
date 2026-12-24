@@ -1,12 +1,12 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { isAbsolute, relative, resolve, sep } from "node:path";
+import { relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assetListFile } from "../server/assets.ts";
 import type { ClientModules } from "../server/client-files.ts";
 import type { Project } from "../project.ts";
 import type { Trace } from "../testing/trace.ts";
 import type { BuildStatus, createDevTools } from "./server.ts";
-import { compile, compilerError } from "./build.ts";
+import { compile, describeBuildFailure } from "./build.ts";
 import type { ClientImports } from "./imports.ts";
 import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
 
@@ -243,22 +243,11 @@ export function startReload(
     if (discovered) for (const file of files) pending.add(file);
     if (stale(discovered)) return;
     if (!build.ok) {
-      const { diagnostics, inputs: _inputs, ...failure } = build;
-      const located = compilerError(diagnostics);
-      const where = located.file ? `${located.file}:${located.line}:${located.column}` : undefined;
-      // Keep compiler messages. Drop the file lists that the build reads.
-      const messages = diagnostics
-        .split(/\r?\n/)
-        .filter(line => line.trim() && !line.startsWith("TSFILE: ") && !isAbsolute(line))
-        .join("\n");
+      const { failure, messages } = describeBuildFailure(build);
       return fail(
         {
           ...failure,
-          ...(where ? { reason: `TypeScript compilation failed in ${where}.` } : {}),
-          nextStep: where
-            ? "Fix the error and save. The last successful build keeps running."
-            : `${failure.nextStep} The last successful build keeps running.`,
-          ...located,
+          nextStep: `${failure.file ? "Fix the error and save." : failure.nextStep} The last successful build keeps running.`,
         },
         messages,
       );

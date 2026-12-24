@@ -2,7 +2,7 @@ import { type Game, type PrivateGame, playerView, type Snapshot } from "./game.t
 import { createRandom } from "./random.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
-import { replayTrace, retestFrames } from "./testing/replay.ts";
+import { type Divergence, divergenceOf, replayTrace, retestFrames } from "./testing/replay.ts";
 import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
 import {
   type BotMatch,
@@ -66,6 +66,8 @@ export interface Project<State = unknown, Input = unknown> {
       gameId: string;
       ticks: number;
       repeatable: boolean;
+      /** The first tick and field that differed on replay. */
+      divergence?: Divergence;
       report?: Record<string, unknown>;
     };
   };
@@ -205,12 +207,14 @@ function createProject<State, Input, View>(
         const trace = recorder.snapshot();
         // A mutation can also break a shared initial state, so a replay proves nothing.
         const mutated = !result.ok && result.code === "mutation";
-        const repeatable = !mutated && replayTrace(game, trace, rulesRevision).ok;
+        const divergence = mutated ? undefined : divergenceOf(replayTrace(game, trace, rulesRevision));
+        const repeatable = !mutated && !divergence;
         const summary = {
           ok: result.ok && repeatable,
           gameId,
           ticks: result.ticks,
           repeatable,
+          ...(divergence ? { divergence } : {}),
           ...(result.ok && settings.report ? { report: settings.report(result.state) } : {}),
         };
         validateJson(summary, "$.summary");

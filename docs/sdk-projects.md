@@ -137,7 +137,7 @@ export default defineProject(game, {
 | `seed`, `runs`, `passed` | The first seed, the number of matches and the number that passed. |
 | `ticks` | `min`, `mean` and `max` length of the passed matches, or `null` if none passed. |
 | `report` | A summary of each field of the project's `report` over the passed matches. A field that is always a number gives `min`, `mean` and `max`. Other fields give a count for each value, such as `{ "won": 98, "lost": 2 }`. The sweep omits a field with an object, a list, a text longer than 64 characters or more than 20 different values. It reads the first 50 fields. |
-| `failures` | The first 20 failures with `seed`, `code`, `tick` and `reason`. The code `input` adds the `slot` and short `command` of the refused command. `exception` means that the project threw. Its tick is `null` if that was before or after the match. `repeatability` means that the replay differed and has the tick `null`. |
+| `failures` | The first 20 failures with `seed`, `code`, `tick` and `reason`. The code `input` adds the `slot` and short `command` of the refused command. `exception` means that the project threw. Its tick is `null` if that was before or after the match. `repeatability` means that the replay differed. Its `tick` and `reason` name the first tick and field that changed. |
 
 Any failure exits 1 with the `code` of the first one. `nextStep` names the command that repeats it, such as `playtest --seed 7 --record-failure FILE`. That command saves the trace of the failed match. The sweep itself keeps no traces, so its memory does not grow with the number of runs.
 

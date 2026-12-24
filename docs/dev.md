@@ -222,11 +222,11 @@ If the import of `simwren.ts` waits on a promise that nothing can settle, the co
 | Exit | Code | Action |
 | --- | --- | --- |
 | 2 | `usage` | Check the arguments with `--help`. |
-| 1 | `build` | Check the project files, compiler diagnostics, dependencies and output paths. |
+| 1 | `build` | Correct the error at `file`, `line` and `column`. `message` gives the compiler text. Without a position, check the project files, compiler diagnostics on stderr, dependencies and output paths. |
 | 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. A `tick` names where a playtest threw. |
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
-| 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
+| 1 | `repeatability` | The rules gave another result for the same inputs. Check the rules that write the field at `path` in the reported `tick`. At tick 0, check `initial()`. Look for clocks, unseeded randomness and variables outside the state. The result never includes the values. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. For `dev --bots`, provide [one bot per slot](#play-against-the-projects-bots). |
 | 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](sdk-media.md#game-assets). |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |

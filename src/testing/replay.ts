@@ -38,6 +38,28 @@ export type ReplayResult = {
     }
 );
 
+/** Where a replay of a fresh recording first differed. `path` is absent if the rules refused a recorded command. */
+export interface Divergence {
+  tick: number;
+  path?: string;
+}
+
+/** @internal Read the first difference of a failed replay without its values, which can be private. */
+export function divergenceOf(result: ReplayResult): Divergence | undefined {
+  if (result.ok) return;
+  return { tick: result.tick, ...("path" in result ? { path: result.path } : {}) };
+}
+
+/** @internal Older projects do not name the difference. */
+export function divergenceReason(divergence?: Divergence) {
+  if (!divergence) return "The game state changed on replay";
+  const { tick, path } = divergence;
+  if (path === undefined) return `The replay refused a recorded command at tick ${tick}`;
+  return tick === 0
+    ? `initial() gave another state on replay, at ${path}`
+    : `The replay gave another value at tick ${tick}, ${path}`;
+}
+
 function isContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }

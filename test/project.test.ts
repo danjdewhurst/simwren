@@ -29,6 +29,7 @@ test("a project checks every tick and keeps the initial state that the bots rece
   assert(result.ok);
   assert.equal(summary.repeatable, false);
   assert.equal(summary.ok, false);
+  assert.deepEqual(summary.divergence, { tick: 0, path: "$" });
   assert.equal(initializations, 2);
   assert.throws(() => project.replay({ ...trace, gameId: "other" }), RangeError);
   assert.throws(() => project.replay(null), TraceValidationError);

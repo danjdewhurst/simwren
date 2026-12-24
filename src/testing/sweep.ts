@@ -1,5 +1,6 @@
 import { createRandom } from "../random.ts";
 import { message } from "./fuzz.ts";
+import { type Divergence, divergenceReason } from "./replay.ts";
 
 export interface SweepOptions {
   /** First unsigned 32-bit seed. Defaults to 1. */
@@ -18,7 +19,7 @@ interface SweepFailure {
   seed: number;
   /** A playtest failure code, `repeatability` or `exception`. */
   code: string;
-  /** Null for `repeatability`, and for an `exception` before or after the match. */
+  /** Null for an `exception` before or after the match. */
   tick: number | null;
   reason: string;
   /** Only `input` names the slot and the first 200 characters of the refused command. */
@@ -48,7 +49,7 @@ interface Match {
   result:
     | { ok: true }
     | { ok: false; code: string; tick: number; reason: string; slot?: number; command?: string };
-  summary: { ok: boolean; ticks: number; report?: Record<string, unknown> };
+  summary: { ok: boolean; ticks: number; divergence?: Divergence; report?: Record<string, unknown> };
 }
 
 const maxRuns = 10_000;
@@ -129,8 +130,8 @@ export function sweepSeeds(
       return {
         seed: current,
         code: "repeatability",
-        tick: null,
-        reason: "The game state changed on replay",
+        tick: summary.divergence?.tick ?? null,
+        reason: divergenceReason(summary.divergence),
       };
     passed++;
     ticks.add(summary.ticks);

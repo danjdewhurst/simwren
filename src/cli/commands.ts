@@ -1,6 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { errorDetail } from "../devtools/reload.ts";
-import { inspectTick, type replayTrace } from "../testing/replay.ts";
+import { type Divergence, divergenceReason, inspectTick, type replayTrace } from "../testing/replay.ts";
 import type { ThrownMatch } from "../testing/runner.ts";
 import { changedFields, traceTimeline } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
@@ -9,7 +9,7 @@ import { type Command, type CommandResult, escapeControls } from "./cli.ts";
 
 interface Match {
   trace: Trace;
-  summary: { ok: boolean };
+  summary: { ok: boolean; divergence?: Divergence };
   result: { ok: true } | FailedMatch;
 }
 
@@ -187,6 +187,19 @@ export function thrownFailure(error: unknown, match: ThrownMatch | undefined, lo
   };
 }
 
+/** Report a match that replays differently, with the first tick and field that changed. */
+export function replayChanged(divergence?: Divergence) {
+  return {
+    ...failure(
+      "repeatability",
+      `${divergenceReason(divergence)}.`,
+      "Check the initial state and rules for nondeterminism.",
+    ),
+    // A project supplies this object. Copy only the fields that cannot hold game state.
+    ...(divergence && { tick: divergence.tick, path: divergence.path }),
+  };
+}
+
 /** Save the completed steps of a failed match. Without a match there is nothing to save. */
 function recordFailure(
   file: string,
@@ -276,14 +289,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         // A match with an invalid setup never started.
         if (!result.ok) return fail(matchFailure(result), result.code === "config" ? undefined : trace);
         if (!summary.ok) {
-          return fail(
-            failure(
-              "repeatability",
-              "The game state changed on replay.",
-              "Check the rules for nondeterminism.",
-            ),
-            trace,
-          );
+          return fail(replayChanged(summary.divergence), trace);
         }
         const file = options.get("record");
         if (file) {
