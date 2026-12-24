@@ -11,9 +11,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { type IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { gunzipSync } from "node:zlib";
 import { writeMedia } from "../examples/assets/media.ts";
 import { AssetError as BrowserAssetError, openAssets } from "../src/client/assets.ts";
 import { AssetListError, assetFiles, readAssetList } from "../src/server/assets.ts";
@@ -271,6 +274,114 @@ test("host responses carry nosniff, no-cache and a content ETag that answers 304
   assert.equal(stale.status, 200);
   assert.equal((await stale.arrayBuffer()).byteLength, 2);
   assert.equal((await fetch(base + "/missing", { headers: { "If-None-Match": "*" } })).status, 404);
+});
+
+test("the host compresses larger text assets for a client that accepts gzip", async t => {
+  const game = {
+    slots: 1,
+    tickMs: 1000,
+    initial: () => 0,
+    accepts: (_value: unknown): _value is number => false,
+    step: (state: number) => state,
+  };
+  const text = Buffer.from("const seed = 1;\n".repeat(200));
+  const host = createHost(game, {
+    "/client.js": ["text/javascript", text],
+    "/list.json": ["application/json", text],
+    "/rules.wasm": ["application/wasm", text],
+    "/wren.svg": ["image/svg+xml", text],
+    "/star.svg": ["image/svg+xml", text],
+    "/wren.png": ["image/png", text],
+    "/star.ttf": ["font/ttf", text],
+    "/limit.js": ["text/javascript", text.subarray(0, 1024)],
+    "/over.js": ["text/javascript", text.subarray(0, 1025)],
+  });
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(close);
+  // Fetch decodes the body and adds its own Accept-Encoding, so read the raw response.
+  async function get(path: string, headers: Record<string, string> = {}, method = "GET") {
+    const sent = request({ host: "127.0.0.1", port, path, method, headers }).end();
+    const [response] = (await once(sent, "response")) as [IncomingMessage];
+    const chunks: Buffer[] = [];
+    for await (const chunk of response) chunks.push(chunk);
+    return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) };
+  }
+
+  const plain = await get("/client.js");
+  const etag = String(plain.headers.etag);
+  assert.match(etag, /^"[\w-]{43}"$/);
+  assert.equal(plain.headers["content-encoding"], undefined);
+  assert.equal(plain.headers.vary, "Accept-Encoding");
+  assert.deepEqual(plain.body, text);
+
+  for (const accept of ["gzip", "GZIP", "br, gzip;q=0.5", "deflate , gzip ; q=1.0", "*", "br;q=0, *;q=0.1"]) {
+    const packed = await get("/client.js", { "Accept-Encoding": accept });
+    assert.equal(packed.status, 200, accept);
+    assert.equal(packed.headers["content-encoding"], "gzip", accept);
+    assert.equal(packed.headers.etag, "W/" + etag);
+    assert.equal(packed.headers.vary, "Accept-Encoding");
+    assert.equal(packed.headers["content-type"], "text/javascript; charset=utf-8");
+    assert.equal(packed.headers["x-content-type-options"], "nosniff");
+    assert.equal(packed.headers["cache-control"], "no-cache");
+    assert(packed.body.length < text.length / 10);
+    assert.deepEqual(gunzipSync(packed.body), text);
+  }
+  for (const accept of [
+    "",
+    "identity",
+    "br, deflate",
+    "gzip;q=0",
+    "gzip; q=0.000",
+    "*;q=0",
+    "gzip;q=0, *",
+    "gzip;q=x",
+    "identity;q=1, gzip;q=0.1",
+    "gzipped",
+  ]) {
+    const response = await get("/client.js", { "Accept-Encoding": accept });
+    assert.equal(response.headers["content-encoding"], undefined, accept);
+    assert.equal(response.headers.etag, etag, accept);
+    assert.equal(response.headers.vary, "Accept-Encoding");
+    assert.deepEqual(response.body, text);
+  }
+
+  const gzip = { "Accept-Encoding": "gzip" };
+  for (const path of ["/list.json", "/rules.wasm", "/wren.svg", "/over.js"]) {
+    const response = await get(path, gzip);
+    assert.equal(response.headers["content-encoding"], "gzip", path);
+  }
+  for (const path of ["/wren.png", "/star.ttf", "/limit.js"]) {
+    const response = await get(path, gzip);
+    assert.equal(response.headers["content-encoding"], undefined, path);
+    assert.equal(response.headers.vary, undefined, path);
+    assert.match(String(response.headers.etag), /^"/, path);
+  }
+
+  // Both forms of the tag name the same content, so a client can change its accepted codings.
+  for (const tag of [etag, "W/" + etag]) {
+    for (const [headers, expected] of [
+      [gzip, "W/" + etag],
+      [{}, etag],
+    ] as const) {
+      const cached = await get("/client.js", { ...headers, "If-None-Match": tag });
+      assert.equal(cached.status, 304);
+      assert.equal(cached.headers.etag, expected);
+      assert.equal(cached.headers.vary, "Accept-Encoding");
+      assert.equal(cached.headers["content-encoding"], undefined);
+      assert.equal(cached.body.length, 0);
+    }
+  }
+  assert.equal((await get("/client.js", { ...gzip, "If-None-Match": 'W/"other"' })).status, 200);
+
+  // Requests that arrive during the first compression share it.
+  const together = await Promise.all(Array.from({ length: 8 }, () => get("/star.svg", gzip)));
+  for (const response of together) assert.deepEqual(gunzipSync(response.body), text);
+
+  const head = await get("/client.js", gzip, "HEAD");
+  assert.equal(head.status, 200);
+  assert.equal(head.headers["content-encoding"], "gzip");
+  assert.equal(head.headers.etag, "W/" + etag);
+  assert.equal(head.body.length, 0);
 });
 
 test("the host serves each declared file at its name and rejects other paths", async t => {
