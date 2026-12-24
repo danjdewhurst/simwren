@@ -12,6 +12,7 @@ type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep">
   /**
    * Return a failure reason or undefined. This must hold in every match, however the players act.
    * Runs before check in playtest and retest. Fuzz runs only this callback, because check may describe the bots' route.
+   * Retest a fuzz trace with `invariantOnly` for the same reason.
    */
   invariant?: (state: State, tick: number) => string | undefined;
   /** Optional JSON data for developer output. Do not include private hands or credentials. */
@@ -33,6 +34,11 @@ function incomplete(tick: number) {
 
 type RetestResult<End> = ReturnType<typeof retestFrames<unknown, unknown, End>>;
 
+interface RetestOptions {
+  /** Run the invariant but not check. Defaults to false. */
+  readonly invariantOnly?: boolean;
+}
+
 export interface Project<State = unknown, Input = unknown> {
   readonly gameId: string;
   readonly rulesRevision: string;
@@ -48,10 +54,13 @@ export interface Project<State = unknown, Input = unknown> {
     };
   };
   replay(trace: unknown): ReturnType<typeof replayTrace>;
-  /** Check recorded inputs with current assertions, independent of replay equality. */
-  retest?(trace: unknown): RetestResult<ReturnType<typeof assertionsPassed>>;
-  /** Require the match to finish within the recorded inputs. */
-  retestCompletion?(trace: unknown): RetestResult<ReturnType<typeof incomplete>>;
+  /**
+   * Check recorded inputs with current assertions, independent of replay equality.
+   * `invariantOnly` skips the project check. Use it for a fuzz trace, which leaves the route of the bots.
+   */
+  retest?(trace: unknown, options?: RetestOptions): RetestResult<ReturnType<typeof assertionsPassed>>;
+  /** Require the match to finish within the recorded inputs. `invariantOnly` skips the project check. */
+  retestCompletion?(trace: unknown, options?: RetestOptions): RetestResult<ReturnType<typeof incomplete>>;
   /** Play disturbed bot matches and return the shortest failure found. Older projects lack it. */
   fuzz?(options?: FuzzOptions): FuzzResult<State, Input>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
@@ -94,6 +103,22 @@ export function defineProject<State, Input, View>(
     invariant && own
       ? (state: State, tick: number) => invariant(state, tick) ?? own(state, tick)
       : (invariant ?? own);
+  function retest<End>(
+    trace: unknown,
+    { invariantOnly = false }: RetestOptions = {},
+    onEnd: (tick: number) => End,
+    done?: (state: State) => boolean,
+  ) {
+    validateTrace(trace);
+    if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
+    if (invariantOnly && !invariant && !trace.restored)
+      return {
+        ok: false as const,
+        code: "config" as const,
+        reason: "The project has no invariant callback.",
+      };
+    return retestFrames(game, trace, invariantOnly ? invariant : check, onEnd, done);
+  }
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
@@ -122,16 +147,8 @@ export function defineProject<State, Input, View>(
       validateJson(summary, "$.summary");
       return { result, trace, summary };
     },
-    retest(trace) {
-      validateTrace(trace);
-      if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
-      return retestFrames(game, trace, check, assertionsPassed);
-    },
-    retestCompletion(trace) {
-      validateTrace(trace);
-      if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
-      return retestFrames(game, trace, check, incomplete, settings.done.bind(settings));
-    },
+    retest: (trace, options) => retest(trace, options, assertionsPassed),
+    retestCompletion: (trace, options) => retest(trace, options, incomplete, settings.done.bind(settings)),
     fuzz: options =>
       fuzzGame(
         game,

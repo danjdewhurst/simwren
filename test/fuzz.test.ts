@@ -198,6 +198,49 @@ test("playtest and retest run the invariant before the project check", () => {
   assert(!broken.result.ok && broken.result.reason === "Broken");
 });
 
+test("an invariant-only retest accepts a fix that leaves the bot route", () => {
+  // The defect gives a coin away for free. The check describes the bots' route: slot 0 gives one each tick.
+  const defect: Game<State, Give> = {
+    ...game,
+    step(state, inputs) {
+      const next = game.step(state, inputs);
+      if (!inputs[0]) next.coins[0] = (next.coins[0] ?? 0) + 1;
+      return next;
+    },
+  };
+  const routed = {
+    ...settings,
+    check: (state: State) => (state.coins[0] === 5 - state.tick ? undefined : "Off the route"),
+  };
+  const invariantOnly = { invariantOnly: true };
+  const broken = defineProject(defect, routed);
+  const { trace } = failure({ step: defect.step }, routed);
+  const before = broken.retest(trace, invariantOnly);
+  assert(!before.ok && before.code === "assertion");
+  assert.match(before.reason, /^Coins must stay at 10/);
+
+  const fixed = defineProject(game, routed);
+  const route = fixed.retest(trace);
+  assert(!route.ok && route.code === "assertion" && route.reason === "Off the route");
+  assert.deepEqual(fixed.retest(trace, { invariantOnly: false }), route);
+  assert.deepEqual(fixed.retest(trace, invariantOnly), { ok: true, ticks: trace?.steps.length });
+
+  // A completion retest skips the same check and still needs an end.
+  const stalled = fixed.retestCompletion(trace, invariantOnly);
+  assert(!stalled.ok && stalled.code === "incomplete");
+  const ended = defineProject(game, { ...routed, done: () => true });
+  assert.deepEqual(ended.retestCompletion(trace, invariantOnly), { ok: true, ticks: 0 });
+
+  const unguarded = defineProject(game, { ...routed, invariant: undefined });
+  for (const run of [unguarded.retest, unguarded.retestCompletion])
+    assert.deepEqual(run(trace, invariantOnly), {
+      ok: false,
+      code: "config",
+      reason: "The project has no invariant callback.",
+    });
+  assert.throws(() => fixed.retest({ ...trace, gameId: "other" }, invariantOnly), RangeError);
+});
+
 test("invalid runs, seeds and bot counts throw", () => {
   const project = defineProject(game, settings);
   for (const runs of [0, 1.5, 100_001, NaN]) assert.throws(() => project.fuzz({ runs }), RangeError);

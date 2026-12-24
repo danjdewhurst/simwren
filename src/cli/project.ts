@@ -94,9 +94,9 @@ export function projectCommands() {
 
 const retest: Command = {
   name: "retest",
-  help: "retest FILE [--require-done] [--json]\n    Check assertions from tick zero. --require-done also requires completion within the recorded inputs.",
+  help: "retest FILE [--invariant] [--require-done] [--json]\n    Check assertions from tick zero. --invariant skips the project check, for a trace from fuzz. --require-done also requires completion within the recorded inputs.",
   argument: "a trace file",
-  flags: ["require-done"],
+  flags: ["invariant", "require-done"],
   async run({ argument, options }) {
     const data = readTrace(argument);
     if (!data.ok) return data;
@@ -110,7 +110,8 @@ const retest: Command = {
           nextStep: "Run retest in the original game directory.",
         };
       const requireDone = options.has("require-done");
-      const result = project[requireDone ? "retestCompletion" : "retest"]?.(data.trace);
+      const invariantOnly = options.has("invariant");
+      const result = project[requireDone ? "retestCompletion" : "retest"]?.(data.trace, { invariantOnly });
       if (!result)
         return {
           ok: false,
@@ -125,9 +126,13 @@ const retest: Command = {
         ...result,
         nextStep:
           result.code === "config"
-            ? requireDone
-              ? "Use a fresh playtest trace."
-              : "Use a fresh playtest trace and define a project check callback."
+            ? invariantOnly
+              ? data.trace.restored
+                ? "Use a fresh playtest or fuzz trace."
+                : "Add an invariant callback to the project settings or run retest without --invariant."
+              : requireDone
+                ? "Use a fresh playtest trace."
+                : "Use a fresh playtest trace and define a project check callback."
             : `Inspect the original trace with inspect FILE --tick ${result.tick}.`,
       };
     } catch (error) {
@@ -170,10 +175,11 @@ const fuzz: Command = {
         };
       if (result.ok) return result;
       const { trace, source: _source, reason, ...details } = result;
+      const again = `run fuzz with --seed ${result.seed} --runs ${result.run} or more.`;
       const failed = {
         ...details,
         reason: `Tick ${result.tick}: ${reason}.`,
-        nextStep: `Fix the rules, then run fuzz with --seed ${result.seed} --runs ${result.run} or more.`,
+        nextStep: `Fix the rules, then ${again}`,
       };
       const file = options.get("record-failure");
       if (!file) return failed;
@@ -187,7 +193,13 @@ const fuzz: Command = {
             traceError: error,
             nextStep: `${error.reason} ${error.nextStep}`,
           }
-        : { ...failed, traceRecorded: true };
+        : {
+            ...failed,
+            traceRecorded: true,
+            ...(result.code === "assertion"
+              ? { nextStep: `Fix the rules, then run retest FILE --invariant and ${again}` }
+              : {}),
+          };
     } catch (error) {
       return gameFailure(error, true);
     }
