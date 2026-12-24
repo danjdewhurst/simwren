@@ -449,7 +449,7 @@ export function tone(
     to?: number;
     /** Length from 0.02 to 10 seconds. Default 0.2. */
     seconds?: number;
-    /** Peak gain above 0 and at most 1. Default 0.1. */
+    /** Peak gain from 0.001 to 1. Default 0.1. */
     volume?: number;
     /** Start time on the clock of the context, in seconds. Default now. A past time cuts off the start. */
     at?: number;
@@ -460,9 +460,8 @@ export function tone(
   between("from", from, 20, 20000, "Hz");
   between("to", to, 20, 20000, "Hz");
   between("seconds", seconds, 0.02, 10, "seconds");
-  if (typeof volume !== "number" || !(volume > 0 && volume <= 1)) {
-    throw new RangeError("Use a number above 0 and at most 1 for the tone's volume.");
-  }
+  // The peak stays above the end of the fade, so a quiet tone cannot rise.
+  between("volume", volume, 0.001, 1, "of gain");
   if (!Number.isFinite(at) || at < 0) {
     throw new RangeError("Use a finite time of 0 or more for the tone's at.");
   }

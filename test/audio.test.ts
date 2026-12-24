@@ -863,7 +863,7 @@ test("a tone does nothing while the context is not running", () => {
 test("a tone accepts its bounds and rejects other values before it creates a node", () => {
   const accepted = [
     { from: 20, to: 20000, seconds: 0.02, volume: 1, at: 0 },
-    { from: 20000, to: 20, seconds: 10, volume: 0.0001 },
+    { from: 20000, to: 20, seconds: 10, volume: 0.001 },
   ];
   for (const options of accepted) {
     const { output, nodes } = toneContext("running");
@@ -874,7 +874,7 @@ test("a tone accepts its bounds and rejects other values before it creates a nod
     from: [undefined, null, "440", Number.NaN, 0, 19.9, 20001, Infinity],
     to: [null, "440", Number.NaN, -1, 19.9, 20001, Infinity],
     seconds: [null, "1", Number.NaN, 0, 0.019, 10.1, Infinity],
-    volume: [null, "1", Number.NaN, 0, -0.1, 1.01, Infinity],
+    volume: [null, "1", Number.NaN, 0, 0.0001, 0.00001, -0.1, 1.01, Infinity],
     at: [null, "1", Number.NaN, -0.1, Infinity],
   };
   // A locked context does not hide a mistake.
