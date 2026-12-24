@@ -108,6 +108,12 @@ try {
   assert.equal(current().thorns.length, 0);
   await second.close();
   await first.getByText(/Open a second tab/).waitFor();
+  // The keyboard marker does not replace the disconnect message.
+  for (const socket of sockets.clients) socket.terminate();
+  await first.getByText("Disconnected. Reload to rejoin.").waitFor();
+  await garden.focus();
+  await first.keyboard.press("ArrowUp");
+  assert.equal(await first.locator("#status").textContent(), "Disconnected. Reload to rejoin.");
   assert.deepEqual(errors, []);
   console.log("Thornwall browser check passed");
 } finally {
