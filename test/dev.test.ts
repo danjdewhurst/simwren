@@ -70,6 +70,29 @@ test("screenshot reads a recorded tick and slot before it needs a browser", t =>
       "\nexport default {...project, snapshot: undefined};",
   );
   assert.equal(run(recorded(), 1).result.code, "config");
+  // A bad adapter must not fall back to the live first player.
+  for (const snapshot of [
+    "() => undefined",
+    "(state: any, _slot: any, tick: any) => project.snapshot(state, 0, tick)",
+    "(state: any, slot: any) => project.snapshot(state, slot)",
+  ]) {
+    write(
+      "simwren.ts",
+      entry.replace("export default", "const project: any =") +
+        `\nexport default {...project, snapshot: ${snapshot}};`,
+    );
+    const { result } = run(recorded("--slot", "1"), 1);
+    assert.equal(result.code, "config", snapshot);
+    assert.match(result.reason, /no snapshot/);
+  }
+
+  // The recorded view needs no room, so broken rules cannot stop it. The missing browser does.
+  write(
+    "simwren.ts",
+    entry.replace("export default", "const project =") +
+      "\nexport default {...project, createHost() { throw Error('room started'); }};",
+  );
+  assert.equal(run(recorded(), 1).result.code, "browser");
 });
 
 test("the installed rooms command builds the game and serves only the private client files", {
