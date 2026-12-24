@@ -654,6 +654,54 @@ test("blur, a hidden page, pagehide and clear drop held input, taps and the stic
   movement.read();
   doc.key("keydown", "Meta", { metaKey: true });
   assert.deepEqual(movement.read(), rest);
+  up("KeyD");
+  // It also drops a tap that no read has seen.
+  down("KeyD");
+  doc.key("keydown", "Meta", { metaKey: true });
+  assert.deepEqual(movement.read(), rest);
+});
+
+test("a dialog or a disabled button ends held movement and pending taps before the key rises", () => {
+  const { doc, nodes, movement, down, up, tap } = movementPage();
+  for (const [block, allow] of [
+    [() => (doc.modals = [{}]), () => (doc.modals = [])],
+    [() => (nodes.up.disabled = true), () => (nodes.up.disabled = false)],
+  ] as const) {
+    down("KeyW");
+    assert.deepEqual(movement.read(), north);
+    block();
+    assert.deepEqual(movement.read(), rest);
+    allow();
+    assert.deepEqual(movement.read(), rest, "The key must rise first");
+    up("KeyW");
+    tap("KeyW");
+    block();
+    assert.deepEqual(movement.read(), rest);
+    allow();
+    assert.deepEqual(movement.read(), rest);
+    down("KeyW");
+    assert.deepEqual(movement.read(), north);
+    up("KeyW");
+  }
+  // Another direction keeps its hold.
+  down("KeyW");
+  down("KeyD");
+  nodes.up.disabled = true;
+  assert.deepEqual(movement.read(), east);
+});
+
+test("a stick that centres while a key wins counts at its next push", () => {
+  const { view, movement, down, up } = movementPage();
+  view.connect(0);
+  view.tilt(1, 0);
+  movement.clear();
+  down("KeyW");
+  view.tilt(0, 0);
+  assert.deepEqual(movement.read(), north);
+  view.tilt(1, 0);
+  up("KeyW");
+  // The hold ended after its tap was read.
+  assert.deepEqual(movement.read(), east);
 });
 
 // These tests use a fake navigator.getGamepads. They do not cover a physical gamepad.

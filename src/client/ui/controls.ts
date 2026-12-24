@@ -229,6 +229,8 @@ export function bindInput(
     codes?: ReadonlyMap<string, HTMLButtonElement>;
     /** Runs after focus loss, a hidden page or pagehide ends every hold. */
     reset?: () => void;
+    /** Runs after Command ends the key holds. */
+    command?: () => void;
   },
 ) {
   const shortcuts = new Map<string, HTMLButtonElement>();
@@ -345,6 +347,12 @@ export function bindInput(
       clicking = false;
     }
   }
+  // macOS sends no keyup for a key that is down while Command is pressed or released.
+  function commandKey(event: KeyboardEvent) {
+    if (event.key !== "Meta") return;
+    releaseAll("key:");
+    shortcutOptions?.command?.();
+  }
   const pressKey = (event: KeyboardEvent) => "key:" + (event.code || event.key);
   const focusKey = (event: KeyboardEvent) => "key:focus:" + (event.code || event.key);
   (actions as readonly ControlInput[]).forEach(({ button, run }, index) => {
@@ -420,8 +428,7 @@ export function bindInput(
     "keydown",
     event => {
       sweep();
-      // macOS sends no keyup for a key that is down while Command is pressed or released.
-      if (event.key === "Meta") releaseAll("key:");
+      commandKey(event);
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
         return;
       const physical = shortcutOptions?.codes?.get(event.code);
@@ -451,7 +458,7 @@ export function bindInput(
   doc?.addEventListener(
     "keyup",
     event => {
-      if (event.key === "Meta") releaseAll("key:");
+      commandKey(event);
       release(pressKey(event));
       // A hold callback can disable or hide the focused control. Its keyup then reaches the body.
       release(focusKey(event));
@@ -463,7 +470,10 @@ export function bindInput(
     signal,
     /** True if a key or gamepad can use the button now, even while CSS hides it. */
     allowed: (button: HTMLButtonElement) => !!doc && allowed(button, deepFocus(doc)),
-    release: () => releaseAll(),
+    /** End every hold, or every hold of one button. */
+    release(only?: HTMLButtonElement) {
+      for (const [source, button] of [...held]) if (!only || button === only) release(source);
+    },
     unbind: () => controller.abort(),
   };
   if (!doc || !view) return binding;
