@@ -160,6 +160,40 @@ requestAnimationFrame(frame);
 
 See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
 
+## Tile boards
+
+`bindTiles` selects square tiles on a canvas by mouse, pen, touch and keyboard. It keeps one cursor for all of them. It draws nothing and sends nothing. [Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/client.ts) and [Thornwall](https://github.com/danjdewhurst/simwren/blob/main/examples/thornwall/client.ts) use it.
+
+<!-- guide: fragment -->
+```html
+<canvas width="312" height="216" tabindex="0" role="application"
+  aria-label="Field, 13 by 9 tiles. Move with the arrow keys. Press Enter to select."></canvas>
+<p id="tile" role="status"></p>
+```
+
+<!-- guide: fragment -->
+```ts
+import { bindTiles } from "simwren/ui";
+
+const tiles = bindTiles(document.querySelector("canvas")!, {
+  columns: 13,
+  rows: 9,
+  select: ({ column, row }) => room.send({ x: column, y: row }),
+  change(tile, source) {
+    if (tile && source === "key")
+      document.querySelector("#tile")!.textContent = `Column ${tile.column + 1}, row ${tile.row + 1}`;
+  },
+});
+```
+
+- `select(tile)` runs once for a primary click or tap, and for Enter or Space on the focused canvas. A held key selects once. Set `press: true` to select when the pointer goes down, for games where the length of a click is too slow.
+- Mouse and pen hover, a selection and the arrow keys move the cursor. The first arrow key starts from the centre tile. The cursor stops at the edges. `change(tile, source)` runs when a pointer reaches or leaves a tile and on each arrow key, even at an edge. `source` is `"pointer"` or `"key"`.
+- Read `tiles.tile` when you draw the cursor. Tiles count from 0. It is `null` before the first move. It becomes `null` again when a mouse or pen leaves the canvas, unless the canvas has focus.
+- Keys with Ctrl, Alt or Meta keep their browser action. Points outside the board and canvases without a size do nothing.
+- `columns` and `rows` must be positive safe integers, or `bindTiles` throws `RangeError`. Call `unbind()` to remove the listeners.
+
+The board must fill the canvas content box. A border is fine. Padding, `object-fit` and rotation are not supported. Supply `tabindex`, a role and an accessible name, draw a visible cursor and focus outline, and announce the tile in a live region.
+
 ## Isometric boards
 
 Import `isometric` from `simwren/ui`. Call `const board = isometric(origin, halfWidth)` with the centre of tile (0,0) and the zoomed half-width in CSS pixels. Nonfinite camera values or a nonpositive width throw `RangeError`.

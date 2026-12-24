@@ -127,6 +127,25 @@ async function seedDash(a: Page, b: Page) {
     .locator("#network")
     .filter({ hasText: /^Prediction on · Delay \d+ ms$/ })
     .waitFor();
+  // Play the next seed with the keyboard alone. The cursor starts at the centre.
+  const board = a.getByRole("application", { name: /^Seed Dash field/ });
+  await board.focus();
+  for (let i = 0; i < 5; i++) await a.keyboard.press("ArrowLeft");
+  for (let i = 0; i < 4; i++) await a.keyboard.press("ArrowDown");
+  assert.equal(await a.locator("#tile").textContent(), "Column 2, row 9. Seed here.");
+  await a.waitForFunction(() => {
+    const context = document.querySelector("canvas")?.getContext("2d");
+    return context?.getImageData(24, 8 * 24, 1, 1).data.join() === "255,247,219,255";
+  });
+  await a.keyboard.press("Enter");
+  for (const page of [a, b]) await page.locator("#coral").filter({ hasText: "· 1" }).waitFor();
+  // A press moves the bird before the release, so a slow click adds no delay.
+  const box = await board.boundingBox();
+  assert(box);
+  await a.mouse.move(box.x + (9.5 * box.width) / 13, box.y + (2.5 * box.height) / 9);
+  await a.mouse.down();
+  for (const page of [a, b]) await page.locator("#coral").filter({ hasText: "· 2" }).waitFor();
+  await a.mouse.up();
   await b.close();
   if (await a.locator("#options").count()) await a.getByText("Match paused").waitFor();
   else {

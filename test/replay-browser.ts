@@ -131,6 +131,8 @@ async function check(host: typeof createSeedDashHost) {
       await second.keyboard.down("a");
     } else {
       await first.locator("canvas").click();
+      await first.keyboard.press("ArrowLeft");
+      await first.keyboard.press("Enter");
       await moveBird(6);
     }
     const latest = await shared(moved, x => (yard ? x < 1 : x === 6));

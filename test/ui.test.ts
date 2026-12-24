@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { bindControls, canvas2d, type Control, follow, frameAt, scoreboard } from "../src/client/ui.ts";
+import {
+  bindControls,
+  bindTiles,
+  canvas2d,
+  type Control,
+  follow,
+  frameAt,
+  scoreboard,
+  type Tile,
+} from "../src/client/ui.ts";
 
 class Label {
   ownerDocument = { createElement: () => new Label() };
@@ -696,6 +705,178 @@ test("follow centers a point and keeps the view inside the world", () => {
       assert.throws(() => follow({ x: 0, y: 0 }, canvas, area), /positive canvas and world/);
     }
   }
+});
+
+/** A 200 by 100 content box with a 10 px border, at (30, 40) on the page. It shows 4 by 2 tiles of 50 px. */
+class Board extends EventTarget {
+  offsetWidth = 220;
+  offsetHeight = 120;
+  clientLeft = 10;
+  clientTop = 10;
+  clientWidth = 200;
+  clientHeight = 100;
+  scale = 1;
+  root: { activeElement: unknown } = { activeElement: null };
+  getRootNode = () => this.root;
+  getBoundingClientRect = () => ({
+    left: 30,
+    top: 40,
+    width: this.offsetWidth * this.scale,
+    height: this.offsetHeight * this.scale,
+  });
+  fire(type: string, detail: object) {
+    const event = Object.assign(new Event(type, { cancelable: true }), detail);
+    this.dispatchEvent(event);
+    return event.defaultPrevented;
+  }
+  point(type: string, clientX: number, clientY: number, detail: object = {}) {
+    // Browsers mark the first pointer, but not the clicks that follow it.
+    const isPrimary = type !== "click";
+    return this.fire(type, { clientX, clientY, button: 0, pointerType: "mouse", isPrimary, ...detail });
+  }
+  key(key: string, detail: object = {}) {
+    return this.fire("keydown", { key, ...detail });
+  }
+}
+
+function tileBoard(options: { columns?: number; rows?: number; press?: boolean } = {}) {
+  const board = new Board();
+  const log: unknown[][] = [];
+  const at = (tile: Tile | null) => tile && [tile.column, tile.row];
+  const tiles = bindTiles(board as unknown as HTMLCanvasElement, {
+    columns: 4,
+    rows: 2,
+    ...options,
+    select: tile => log.push(["select", at(tile)]),
+    change: (tile, source) => log.push([source, at(tile)]),
+  });
+  // Return the calls since the last look.
+  return { board, tiles, calls: () => log.splice(0) };
+}
+
+test("tiles follow the pointer inside the border and ignore points outside the board", () => {
+  const { board, tiles, calls } = tileBoard();
+  assert.equal(tiles.tile, null);
+  board.point("pointermove", 40, 50);
+  board.point("pointermove", 89, 99);
+  assert.deepEqual(calls(), [["pointer", [0, 0]]]);
+  board.point("pointermove", 90, 100, { pointerType: "pen" });
+  assert.deepEqual(calls(), [["pointer", [1, 1]]]);
+  board.point("pointermove", 45, 55, { pointerType: "touch" });
+  // The border, both sides of the board and a secondary button select nothing.
+  for (const [x, y] of [
+    [39, 60],
+    [240, 60],
+    [60, 49],
+    [60, 150],
+  ] as const) {
+    board.point("pointermove", x, y);
+    board.point("click", x, y);
+  }
+  board.point("click", 60, 60, { button: 2 });
+  board.point("pointerdown", 60, 60);
+  assert.deepEqual(calls(), []);
+  assert.deepEqual(tiles.tile, { column: 1, row: 1 });
+  board.point("click", 239, 149);
+  board.point("click", 239, 149);
+  assert.deepEqual(calls(), [
+    ["pointer", [3, 1]],
+    ["select", [3, 1]],
+    ["select", [3, 1]],
+  ]);
+  // A CSS transform scales the box but not the layout sizes.
+  board.scale = 0.5;
+  board.point("click", 30 + 5 + 26, 40 + 5 + 24);
+  assert.deepEqual(calls(), [
+    ["pointer", [1, 0]],
+    ["select", [1, 0]],
+  ]);
+  board.scale = 1;
+  board.offsetWidth = board.offsetHeight = board.clientWidth = board.clientHeight = 0;
+  board.point("pointermove", 60, 60);
+  board.point("click", 60, 60);
+  assert.deepEqual(calls(), []);
+});
+
+test("the tile cursor clears when a mouse leaves, but not for touch or a focused canvas", () => {
+  const { board, tiles, calls } = tileBoard();
+  board.point("pointermove", 60, 60);
+  board.point("pointerleave", 0, 0, { pointerType: "touch" });
+  board.root.activeElement = board;
+  board.point("pointerleave", 0, 0);
+  assert.deepEqual(tiles.tile, { column: 0, row: 0 });
+  board.root.activeElement = null;
+  board.point("pointerleave", 0, 0);
+  board.point("pointerleave", 0, 0);
+  assert.equal(tiles.tile, null);
+  assert.deepEqual(calls(), [
+    ["pointer", [0, 0]],
+    ["pointer", null],
+  ]);
+});
+
+test("arrow keys start at the centre tile and stop at the edges", () => {
+  const { board, calls } = tileBoard({ columns: 5, rows: 3 });
+  // Nothing is selected before the first move, so Space can still scroll.
+  assert.equal(board.key("Enter"), false);
+  assert.equal(board.key(" "), false);
+  assert.deepEqual(calls(), []);
+  assert.equal(board.key("ArrowUp"), true);
+  assert.equal(board.key("ArrowUp"), true);
+  // A key against an edge reports its tile again.
+  assert.deepEqual(calls(), [
+    ["key", [2, 0]],
+    ["key", [2, 0]],
+  ]);
+  for (let i = 0; i < 3; i++) board.key("ArrowRight", { repeat: true });
+  board.key("ArrowDown");
+  board.key("ArrowLeft");
+  assert.deepEqual(calls(), [
+    ["key", [3, 0]],
+    ["key", [4, 0]],
+    ["key", [4, 0]],
+    ["key", [4, 1]],
+    ["key", [3, 1]],
+  ]);
+  assert.equal(board.key("Enter"), true);
+  assert.equal(board.key(" "), true);
+  assert.equal(board.key(" ", { repeat: true }), true);
+  assert.deepEqual(calls(), [
+    ["select", [3, 1]],
+    ["select", [3, 1]],
+  ]);
+  for (const modifier of ["ctrlKey", "altKey", "metaKey"])
+    for (const key of ["ArrowLeft", "Enter"]) assert.equal(board.key(key, { [modifier]: true }), false);
+  assert.equal(board.key("Tab"), false);
+  assert.equal(board.key("a"), false);
+  assert.deepEqual(calls(), []);
+});
+
+test("tiles can select on press, and unbind removes every listener", () => {
+  const { board, tiles, calls } = tileBoard({ press: true });
+  board.point("pointerdown", 60, 60, { pointerType: "touch" });
+  board.point("click", 60, 60);
+  board.point("pointerdown", 160, 60, { button: 2 });
+  // A second finger during a pinch is not a selection.
+  board.point("pointerdown", 160, 60, { pointerType: "touch", isPrimary: false });
+  assert.deepEqual(calls(), [
+    ["pointer", [0, 0]],
+    ["select", [0, 0]],
+  ]);
+  tiles.unbind();
+  for (const type of ["pointermove", "pointerdown", "click", "pointerleave"]) board.point(type, 160, 60);
+  assert.equal(board.key("ArrowRight"), false);
+  board.key("Enter");
+  assert.deepEqual(calls(), []);
+});
+
+test("tile boards reject invalid sizes before they bind", () => {
+  for (const size of [0, -1, 1.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53, "4"])
+    for (const name of ["columns", "rows"])
+      assert.throws(() => tileBoard({ [name]: size }), {
+        name: "RangeError",
+        message: /tile columns and rows/,
+      });
 });
 
 test("a custom host can serve the complete UI at one URL", async () => {

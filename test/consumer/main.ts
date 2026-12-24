@@ -3,6 +3,7 @@ import { simulate, playerView, projectInterest } from "simwren";
 import {
   isometric,
   bindControls,
+  bindTiles,
   canvas2d,
   follow,
   frameAt,
@@ -10,6 +11,7 @@ import {
   type Box,
   type Clip,
   type Sheet,
+  type Tile,
 } from "simwren/ui";
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { createAudio, type AudioChannel, type AudioProblem, type GameAudio } from "simwren/audio";
@@ -375,6 +377,12 @@ const double: Plugin<number, number> = {
 const plugin = enablePlugin(request, [double]);
 assert.equal(plugin.run(3), 6);
 plugin.unload();
+
+const chosen: Tile[] = [];
+assert.throws(
+  () => bindTiles({} as HTMLCanvasElement, { columns: 0, rows: 9, select: tile => chosen.push(tile) }),
+  RangeError,
+);
 
 const board = isometric({ x: 32, y: 16 }, 8);
 assert.deepEqual(board.tile(board.project({ x: 0.5, y: 0.5 })), { x: 1, y: 1 });

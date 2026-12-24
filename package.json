@@ -386,6 +386,7 @@
     "dist/src/client/ui/playback.d.ts",
     "dist/src/client/ui/canvas.d.ts",
     "dist/src/client/ui/isometric.d.ts",
+    "dist/src/client/ui/tiles.d.ts",
     "dist/src/client/ui/preferences.d.ts",
     "dist/src/client/assets.js",
     "dist/src/client/assets.d.ts",

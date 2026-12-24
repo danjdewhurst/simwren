@@ -57,6 +57,23 @@ try {
   await first.getByText("Column 8, row 4. You can plant here.").waitFor();
   await first.keyboard.press("Enter");
   await until(() => current().thorns.length === 1, "The keyboard did not plant a thorn");
+  // The marker follows the mouse. It stays when the mouse leaves a focused garden, and clears otherwise.
+  const garden = first.locator("canvas");
+  const area = await garden.boundingBox();
+  assert(area);
+  const hover = () => first.mouse.move(area.x + (2.5 * area.width) / columns, area.y + area.height / 2);
+  await hover();
+  await first.mouse.move(0, 0);
+  await first.keyboard.press("ArrowUp");
+  await first.getByText(/^Column 3, row 4\./).waitFor();
+  await garden.blur();
+  await hover();
+  await first.mouse.move(0, 0);
+  await garden.focus();
+  await first.keyboard.press("ArrowDown");
+  await first.getByText(/^Column 8, row 6\./).waitFor();
+  await first.keyboard.press("ArrowUp");
+  await first.keyboard.press("ArrowUp");
   const cell = 3 * columns + 7;
   await first.keyboard.press("ArrowUp");
   await first.keyboard.press("ArrowDown");
