@@ -223,6 +223,30 @@ test("prediction keeps the game's input policy and stops at the look-ahead limit
   assert.throws(() => createPredictor({ tickMs: 50, maxAheadMs: -1 }), RangeError);
 });
 
+test("the look-ahead never passes a limit that is not a whole number of ticks", () => {
+  const position = (maxAheadMs: number, blended: boolean) => {
+    const display = createPredictor<number, number>({
+      tickMs: 100,
+      maxAheadMs,
+      predict: view => view + 1,
+      ...(blended ? { blend: (from: number, to: number, t: number) => from + (to - from) * t } : {}),
+    });
+    display.receive({ slot: 0, connected: [true], state: 0, tick: 1, ack: 0 }, 100);
+    const view = display.view(60_000);
+    assert.equal(display.stats().aheadTicks, view);
+    return view;
+  };
+  // Blending can stop between two ticks. Without it, the display shows whole ticks only.
+  assert.deepEqual(
+    [0, 25, 150, 200].map(limit => position(limit, true)),
+    [0, 0.25, 1.5, 2],
+  );
+  assert.deepEqual(
+    [0, 1, 150, 200].map(limit => position(limit, false)),
+    [0, 0, 1, 2],
+  );
+});
+
 test("the default input policy predicts the last command of a tick", () => {
   const display = createPredictor<number, number>({
     tickMs: 50,
