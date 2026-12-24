@@ -17,7 +17,7 @@ import {
 import { AssetError, openAssets, type Assets, type SpriteSheet } from "simwren/assets";
 import { createAudio, type AudioChannel, type AudioProblem, type GameAudio } from "simwren/audio";
 import { connect } from "simwren/client";
-import { distanceFields, enterLevel, parseLevels, tileAt } from "simwren/level";
+import { distanceFields, enterLevel, findRoute, parseLevels, tileAt } from "simwren/level";
 import { connectRoom } from "simwren/rooms";
 import {
   assetFiles,
@@ -404,6 +404,8 @@ const _widerHandle: { run: (value: number | string) => number } = plugin;
 
 const route = distanceFields(3, 1)([2], () => false);
 assert.deepEqual(route(0), { distance: 2, next: 1 });
+const path: number[] | null = findRoute(0, { goal: n => n === 2, steps: n => [n + 1], key: n => n });
+assert.deepEqual(path, [1, 2]);
 
 const draws = createRandom(1);
 assert.equal(draws.integer(6), createRandom(1).integer(6));

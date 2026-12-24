@@ -15,6 +15,7 @@ export function terrainHost(input: unknown = generate(116)) {
     "/client.js": ["text/javascript", "dist/examples/terrain/client.js"],
     "/game.js": ["text/javascript", "dist/examples/terrain/game.js"],
     "/landscape.js": ["text/javascript", "dist/examples/terrain/landscape.js"],
+    "/src/level.js": ["text/javascript", "dist/src/level.js"],
     "/src/world3d.js": ["text/javascript", "dist/src/world3d.js"],
   });
   requireLocalHost(host.server);

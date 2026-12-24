@@ -413,3 +413,52 @@ export function distanceFields(width: number, height: number) {
     return last.read;
   };
 }
+
+/**
+ * Find a route with the fewest steps from `start` to a node that meets `goal`.
+ * The result excludes `start` and ends at the goal. It is empty when `start` meets the goal and null when no route exists.
+ * Routes of equal length follow the order of `steps`, from the first step onwards.
+ * Nodes with the same `key` are the same place. `limit` counts the start and each new node.
+ * A search that needs more nodes throws `RangeError`, because a route could still exist.
+ * The callbacks must be pure, and `steps` must return a finite list.
+ */
+export function findRoute<Node>(
+  start: Node,
+  options: {
+    goal(node: Node): boolean;
+    steps(node: Node): Iterable<Node>;
+    key(node: Node): string | number;
+    limit?: number;
+  },
+): Node[] | null {
+  const { limit = 65_536 } = options;
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1_048_576)
+    throw new RangeError("Use a route limit from 1 to 1048576 nodes");
+  function identify(node: Node) {
+    const key = options.key(node);
+    // A shared NaN or undefined key would merge separate nodes and hide a route.
+    if (typeof key !== "string" && !Number.isFinite(key))
+      throw new TypeError("Return a string or finite number from key");
+    return key;
+  }
+  const nodes = [start];
+  const parents = [0];
+  const seen = new Set([identify(start)]);
+  if (options.goal(start)) return [];
+  // The first goal discovered is also the first in queue order, so the search can stop there.
+  for (let head = 0; head < nodes.length; head++) {
+    for (const next of options.steps(nodes[head] as Node)) {
+      const key = identify(next);
+      if (seen.has(key)) continue;
+      if (nodes.length >= limit) throw new RangeError(`Route search needs more than ${limit} nodes`);
+      seen.add(key);
+      parents.push(head);
+      nodes.push(next);
+      if (!options.goal(next)) continue;
+      const route: Node[] = [];
+      for (let i = nodes.length - 1; i > 0; i = parents[i] as number) route.push(nodes[i] as Node);
+      return route.reverse();
+    }
+  }
+  return null;
+}

@@ -67,6 +67,7 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
     "environment",
     "plugins",
     "layout",
+    "level",
     "level3d",
     "level3d-core",
     "rules3d",
