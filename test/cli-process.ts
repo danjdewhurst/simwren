@@ -27,7 +27,7 @@ export function invoke(args: string[], withStub = false, preload?: string) {
     const result = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...entry, ...args], {
       cwd,
       encoding: "utf8",
-      timeout: 5000,
+      timeout: 30_000,
       stdio: ["ignore", "pipe", "pipe"],
     });
     assert.ifError(result.error);

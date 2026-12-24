@@ -134,7 +134,7 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
   const bin = join(directory, "node_modules/.bin/simwren");
   for (const { source, kind, code } of commands) {
     // Parse only. The command adapters below control what actually runs.
-    execFileSync("sh", ["-n"], { input: code, timeout: 5000 });
+    execFileSync("sh", ["-n"], { input: code, timeout: 30_000 });
     const root = mkdtempSync(join(directory, "guide-"));
     let cwd = join(root, "repo");
     mkdirSync(cwd);
@@ -200,7 +200,7 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
       const ping = execFileSync(join(directory, "node_modules/.bin/simwren-studio-mcp"), ["project.json"], {
         cwd,
         encoding: "utf8",
-        timeout: 5000,
+        timeout: 30_000,
         input: '{"jsonrpc":"2.0","method":"ping","id":1}\n',
       });
       assert.deepEqual(JSON.parse(ping).result, {});

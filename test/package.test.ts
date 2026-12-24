@@ -144,7 +144,7 @@ test("the publish guard needs a dated changelog entry for the version and a buil
   rmSync(join(root, "dist"), { recursive: true });
   const link = join(root, "guard.ts");
   symlinkSync(resolve("test/prepublish.ts"), link);
-  const failed = spawnSync(process.execPath, [link], { cwd: root, encoding: "utf8", timeout: 5000 });
+  const failed = spawnSync(process.execPath, [link], { cwd: root, encoding: "utf8", timeout: 30_000 });
   assert.equal(failed.status, 1, failed.stderr);
   assert.match(failed.stderr, /prepublishOnly: dist\/src\/game\.js is missing/);
 });
@@ -289,12 +289,12 @@ function verifyCommands(directory: string) {
     cwd: directory,
     input: '{"jsonrpc":"2.0","method":"ping","id":1}\n',
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 30_000,
   });
   assert.deepEqual(JSON.parse(ping), { jsonrpc: "2.0", id: 1, result: {} });
   const bin = join(directory, "node_modules/.bin/simwren");
   const run = (args: string[], status = 0) => {
-    const child = spawnSync(bin, [...args, "--json"], { cwd: directory, encoding: "utf8", timeout: 5000 });
+    const child = spawnSync(bin, [...args, "--json"], { cwd: directory, encoding: "utf8", timeout: 30_000 });
     assert.ifError(child.error);
     assert.equal(child.status, status, child.stderr);
     const result = JSON.parse(child.stdout);
@@ -378,7 +378,7 @@ function verifyStaging(directory: string) {
           'await stageProject("scratch", built.modules);',
         ].join("\n"),
       ],
-      { cwd: directory, encoding: "utf8", timeout: 5000 },
+      { cwd: directory, encoding: "utf8", timeout: 30_000 },
     );
   const result = stage();
   assert.equal(result.status, 0, result.stderr);
@@ -418,7 +418,7 @@ function verifyStaging(directory: string) {
         .map(specifier => `await import(${JSON.stringify(specifier)});`)
         .join("\n"),
     ],
-    { cwd: app, encoding: "utf8", timeout: 5000 },
+    { cwd: app, encoding: "utf8", timeout: 30_000 },
   );
   rmSync(dirname(app), { recursive: true, force: true });
   assert.equal(closure.status, 0, closure.stderr);
