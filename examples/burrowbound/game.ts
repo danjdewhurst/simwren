@@ -23,7 +23,7 @@ export type State = {
 export const limit = 4000,
   tether = 6;
 const point = (x: number, y: number) => ({ x, y });
-const moves = { up: point(0, -1), down: point(0, 1), left: point(-1, 0), right: point(1, 0) };
+export const moves = { up: point(0, -1), down: point(0, 1), left: point(-1, 0), right: point(1, 0) };
 
 function distance(a: Point, b: Point) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y);

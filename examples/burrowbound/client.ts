@@ -1,7 +1,9 @@
 import { tone } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
+import { bindControls } from "../../src/client/ui.ts";
+import { walkControl, walkInput } from "../walk.ts";
 import { paint } from "./art.ts";
-import { game, limit, tether, type Input, type State } from "./game.ts";
+import { game, limit, moves, tether, type Input, type State } from "./game.ts";
 
 function required<T>(value: T | null): T {
   if (!value) throw Error("Missing game interface");
@@ -11,7 +13,10 @@ const element = (id: string) => required(document.getElementById(id));
 const canvas = required(document.querySelector("canvas"));
 const ctx = required(canvas.getContext("2d"));
 const guide = required(document.querySelector("dialog"));
+// Every press counts, so the line of presses has no limit. Act waits in it too.
+const walk = walkInput<"act">(250, Infinity);
 element("help").onclick = () => {
+  walk.clear();
   guide.showModal();
 };
 guide.onclose = () => canvas.focus();
@@ -45,6 +50,13 @@ function music(s: State) {
   else if (s.tick % 16 === 0) chime([196, 294, 392, 330, 247, 294, 220, 262][(s.tick / 16) % 8] ?? 262);
 }
 const goal = element("goal");
+const restart = element("restart") as HTMLButtonElement;
+const actions = new Map(
+  [...document.querySelectorAll<HTMLButtonElement>("[data-action]")].map(button => [
+    button.dataset.action,
+    button,
+  ]),
+);
 function hint(s: State) {
   if (s.outcome)
     return (
@@ -60,8 +72,29 @@ function hint(s: State) {
     : "Stand on both blue diamonds together to open the gate.";
 }
 
+// The last press. The room keeps one command per tick, so the next one waits for its answer.
+let sent = 0;
+let acked = 0;
+/** Send the oldest press, or return false if none waits or is on its way. */
+function step() {
+  if (acked < sent) return true;
+  const input = walk.pressed();
+  if (input) sent = room.send(input) || 0;
+  return input !== undefined;
+}
+/** Send one step per snapshot while a direction stays down. The latest direction wins, also at a wall. */
+function keepWalking(s: State, slot: number) {
+  const direction = walk.repeat(performance.now(), () => true);
+  const player = s.players[slot];
+  if (!direction || !player) return;
+  const x = player.x + moves[direction].x;
+  const y = player.y + moves[direction].y;
+  // Each step into a bat costs a heart, so that takes a new press.
+  if (!s.enemies.some(enemy => enemy.x === x && enemy.y === y)) room.send(direction);
+}
+
 const room = connect<State, Input>(
-  ({ state: s, slot, connected }) => {
+  ({ state: s, slot, connected, ack = 0 }) => {
     const ready = connected.every(Boolean);
     music(s);
     paint(ctx, s, slot, Math.floor(s.tick / 3) % 2);
@@ -76,41 +109,60 @@ const room = connect<State, Input>(
     element("loot").textContent = "♦ " + s.gold + " gold";
     const seconds = Math.ceil(((limit - s.tick) * game.tickMs) / 1000);
     element("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-    element("restart").hidden = !ready || !s.outcome;
+    restart.hidden = !ready || !s.outcome;
     const message = ready ? hint(s) : "Open this page in a second tab to join the expedition.";
     if (goal.textContent !== message) goal.textContent = message;
 
+    // A new floor, a new expedition, a fall or a missing partner ends the walk.
+    if (!ready || s.outcome || !s.players[slot]?.hp || s.floor !== last?.floor || s.tick < last.tick)
+      walk.clear();
     last = s;
+    acked = ack;
+    if (!step()) keepWalking(s, slot);
   },
   reason => {
+    walk.clear();
+    for (const button of [restart, ...actions.values()]) {
+      button.disabled = true;
+      button.setAttribute("aria-describedby", goal.id);
+    }
     goal.textContent = reason === "full" ? "Both seats are taken." : "Connection lost. Reload to rejoin.";
   },
 );
-function press(input: Input) {
-  room.send(input);
+restart.onclick = () => room.send("restart");
+function action(name: string) {
+  const button = actions.get(name);
+  if (!button) throw Error("Missing game control");
+  return button;
 }
-element("restart").onclick = () => room.send("restart");
-const keys = new Map<string, Input>([
-  ["ArrowLeft", "left"],
-  ["ArrowRight", "right"],
-  ["ArrowUp", "up"],
-  ["ArrowDown", "down"],
-  ["KeyW", "up"],
-  ["KeyA", "left"],
-  ["KeyS", "down"],
-  ["KeyD", "right"],
-  ["Space", "act"],
-]);
-window.addEventListener("keydown", e => {
-  const input = keys.get(e.code);
-  if (!input || guide.open || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (e.code === "Space" && e.target instanceof HTMLButtonElement) return;
-  e.preventDefault();
-  if (!e.repeat) {
-    canvas.focus({ preventScroll: true });
-    press(input);
-  }
+// A held Enter clicks a focused button many times a tick. Each click would wait in line and move the player later.
+for (const button of actions.values())
+  button.addEventListener("keydown", event => {
+    if (event.repeat && event.key === "Enter") event.preventDefault();
+  });
+const direction = (name: keyof typeof moves, codes: string[]) => ({
+  ...walkControl(action(name), name, walk, step),
+  codes,
 });
-for (const button of document.querySelectorAll<HTMLButtonElement>("[data-action]")) {
-  button.onclick = () => press(button.dataset.action as Input);
-}
+// The controls end each hold here. Drop the presses that wait too.
+addEventListener("blur", walk.clear);
+addEventListener("pagehide", walk.clear);
+document.addEventListener("visibilitychange", walk.clear);
+bindControls([
+  direction("up", ["ArrowUp", "KeyW"]),
+  direction("down", ["ArrowDown", "KeyS"]),
+  direction("left", ["ArrowLeft", "KeyA"]),
+  direction("right", ["ArrowRight", "KeyD"]),
+  {
+    button: action("act"),
+    codes: ["Space"],
+    run() {
+      walk.tap("act");
+      step();
+    },
+  },
+]);
+// After a game key, Space must act and not press the button that had focus.
+addEventListener("keydown", event => {
+  if (event.defaultPrevented && !event.repeat) canvas.focus({ preventScroll: true });
+});

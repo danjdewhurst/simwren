@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { type Burrow, checkDoors, game, levels, type Move, player } from "../examples/burrow/game.ts";
 import { hollow, meadow } from "../examples/burrow/levels.ts";
 import { runBurrowMatch } from "../examples/burrow/match.ts";
-import { walkInput } from "../examples/burrow/walk.ts";
+import { walkInput } from "../examples/walk.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
 import { enterLevel, parseLevels } from "../src/level.ts";
 import { traceTimeline } from "../src/testing/index.ts";
@@ -291,4 +291,12 @@ test("each press gives one step and a hold repeats after a delay", () => {
   assert.equal(input.repeat(3250, open), "up");
   input.clear();
   assert.equal(input.repeat(9000, open), undefined);
+
+  // Other actions keep their place between the steps, and a hold goes on after them.
+  const long = walkInput<"act">(250, 5);
+  long.press("right", 0);
+  for (const press of ["act", "up", "act", "left", "down"] as const) long.tap(press);
+  assert.equal(long.repeat(1000, open), undefined);
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map(long.pressed), ["right", "act", "up", "act", "left", undefined]);
+  assert.equal(long.repeat(1000, open), "right");
 });
