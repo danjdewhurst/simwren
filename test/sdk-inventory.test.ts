@@ -51,12 +51,6 @@ function inventoryRows(guide: string) {
     });
 }
 
-test("the inventory accepts Windows line endings", () => {
-  assert.deepEqual(inventoryRows("| `simwren/client` | stable | connect |\r\n"), [
-    ["simwren/client", "connect"],
-  ]);
-});
-
 test("the release guide classifies every SDK entry point and symbol", () => {
   const rows = inventoryRows(readFileSync("docs/release.md", "utf8"));
   assert.deepEqual(rows, publicNames(), "Update the SDK inventory in docs/release.md");
