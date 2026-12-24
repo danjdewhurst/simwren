@@ -8,7 +8,14 @@ import { WebSocket } from "ws";
 import type { PrivateGame, Snapshot } from "../src/game.ts";
 import type { Project } from "../src/project.ts";
 import { createHost } from "../src/server/host.ts";
-import { fillSeats, heartbeat, observeSteps, SeatBotsError } from "../src/server.ts";
+import {
+  canRecordMatch,
+  fillSeats,
+  heartbeat,
+  observeSteps,
+  retainMatch,
+  SeatBotsError,
+} from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { fixture } from "./project-fixture.ts";
 
@@ -231,6 +238,67 @@ test("a dev observer gets the error of each game callback and the host prints no
     assert.equal(failures[0]?.[1], thrown);
   }
   assert.equal(errors.mock.callCount(), 0);
+});
+
+test("a dev observer gets each match from its start and each complete tick", { timeout: 10000 }, async t => {
+  // This view fails on the state after the second command, so that tick is complete.
+  const thrown = new Error("private view detail");
+  const host = createHost(
+    {
+      ...totals,
+      slots: 1,
+      initial: () => ({ total: [0] }),
+      view: (state: { total: number[] }) => {
+        if (state.total[0] === 2) throw thrown;
+        return { own: state.total };
+      },
+    },
+    {},
+  );
+  const events: unknown[][] = [];
+  observeSteps(host.server, {
+    step() {},
+    idle() {},
+    failed: reason => events.push(["failed", reason]),
+    matchStarted: (state, tickMs) => events.push(["started", structuredClone(state), tickMs]),
+    matchStepped: (inputs, state) => events.push(["stepped", ...structuredClone([inputs, state])]),
+  });
+  assert(canRecordMatch(host.server));
+  const port = await listen(t, host);
+  const a = player(t, port);
+  await a.until(({ tick }) => tick === 2);
+  assert.deepEqual(events.slice(0, 3), [
+    ["started", { total: [0] }, 10],
+    ["stepped", [null], { total: [0] }],
+    ["stepped", [null], { total: [0] }],
+  ]);
+  // An empty room starts no match, so the last one stays available.
+  const [remote] = host.sockets.clients;
+  assert(remote);
+  const left = once(remote, "close");
+  a.socket.close();
+  await left;
+  assert.equal(events.filter(([name]) => name === "started").length, 1);
+
+  const b = player(t, port);
+  await b.until(() => true);
+  assert.equal(events.filter(([name]) => name === "started").length, 2);
+  b.socket.send("1");
+  await b.until<{ own: number[] }>(({ state }) => state.own[0] === 1);
+  b.socket.send("1");
+  assert.equal((await b.closed)[0], 1011);
+  assert.deepEqual(events.at(-2), ["stepped", [1], { total: [2] }]);
+  assert.match(String(events.at(-1)?.[1]), /^Room failed during tick at tick \d+\.$/);
+});
+
+test("only a room that starts a match for each roster can be recorded", async t => {
+  const custom = createServer();
+  assert.equal(canRecordMatch(custom), false);
+  const host = createHost(totals, {});
+  await listen(t, host);
+  assert.equal(canRecordMatch(host.server), true);
+  retainMatch(host.server);
+  assert.equal(canRecordMatch(host.server), false);
 });
 
 test("fillSeats needs one bot function per slot and a room that supports it", async t => {

@@ -12,6 +12,7 @@ export const devRoutes = [
   "overlay.js",
   "debugger.js",
   "trace",
+  "live",
   "tick?trace=0&n=0",
   "replay",
 ];

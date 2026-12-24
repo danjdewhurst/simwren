@@ -449,6 +449,8 @@
     "dist/src/devtools/watch.d.ts",
     "dist/src/devtools/reload.js",
     "dist/src/devtools/reload.d.ts",
+    "dist/src/devtools/recording.js",
+    "dist/src/devtools/recording.d.ts",
     "dist/src/devtools/server.js",
     "dist/src/devtools/server.d.ts",
     "dist/src/devtools/overlay.js",

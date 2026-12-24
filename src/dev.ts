@@ -1,15 +1,16 @@
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import { fileURLToPath } from "node:url";
 import type { Duplex } from "node:stream";
 import { listenHost } from "./server/listen.ts";
 import { assetFiles } from "./server/assets.ts";
 import { type ClientModules, moduleRoutes, roomClientFiles } from "./server/client-files.ts";
 import { serveAssets } from "./server/host.ts";
-import { acceptsHost, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
+import { acceptsHost, canRecordMatch, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
+import { failedRecorder, type MatchRecorder, recordMatch } from "./devtools/recording.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
 import { errorDetail, startReload, type WatchOptions } from "./devtools/reload.ts";
 
@@ -103,8 +104,16 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   const modules = fileURLToPath(new URL("./", import.meta.resolve("simwren/project")));
   const watching = options.watch ?? true;
   let project = initial;
+  /** The latest match of each room. A new roster replaces it and a new room starts without one. */
+  const recorders = new WeakMap<Server, MatchRecorder>();
   const devtools = createDevTools({
     replay: trace => options.replay(project, trace),
+    liveMatch: () => ({
+      gameId: project.gameId,
+      rulesRevision: project.rulesRevision,
+      supported: canRecordMatch(host.server),
+      match: recorders.get(host.server)?.open(),
+    }),
     modules,
     watching,
   });
@@ -141,9 +150,21 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       throw error;
     }
     requireLocalHost(created.server, front);
+    /** An error in the recorder must never stop the match. */
+    function recording(action: () => void) {
+      try {
+        action();
+      } catch {
+        recorders.set(created.server, failedRecorder);
+      }
+    }
     observeSteps(created.server, {
       step: (ms, publishMs, tick) => devtools.recordStep(ms, publishMs, tick),
       idle: () => devtools.idle(),
+      matchReset: () => void recorders.delete(created.server),
+      matchStarted: (state, tickMs) =>
+        recording(() => recorders.set(created.server, recordMatch(state, tickMs))),
+      matchStepped: (inputs, state) => recording(() => recorders.get(created.server)?.record(inputs, state)),
       failed(reason, error) {
         // A replaced room can fail while it closes. Its error says nothing about the current rules.
         if (host !== created) return;

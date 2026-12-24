@@ -266,6 +266,32 @@ export function changeSummary(paths: readonly string[], truncated = false, shown
   return `Changed: ${list}${rest}.`;
 }
 
+export interface LiveSummary {
+  ticks: number;
+  /** The match tick of trace tick 0. */
+  startTick: number;
+  /** Why the recording has no later ticks. */
+  stopped?: string;
+  /** The error of a game callback that stopped the match. */
+  failed?: { reason?: string; message?: string };
+}
+
+/** What the reader must know about the recording of a live match. */
+export function liveNotes({ ticks, startTick, stopped, failed }: LiveSummary) {
+  const notes: string[] = [];
+  if (failed) {
+    const after = stopped ? "" : ` after match tick ${startTick + ticks}`;
+    notes.push([`The match stopped${after}.`, failed.reason, failed.message].filter(Boolean).join(" "));
+  }
+  if (startTick) {
+    notes.push(
+      `This match is too long to hold from the start. Tick 0 here is match tick ${startTick}. Earlier ticks are gone.`,
+    );
+  }
+  if (stopped) notes.push(`${stopped} Later ticks have no recording.`);
+  return notes;
+}
+
 /** Tell the reader whether a replay result still matches the rules that run now. */
 export function replayNote(ran: { generation: number; buildOk: boolean }, now: { generation: number }) {
   if (ran.generation !== now.generation) {
