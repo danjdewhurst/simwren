@@ -136,6 +136,31 @@ test("rejected saves stay untouched and other profiles cannot load them", bounde
   assert.deepEqual(restored.a.frame.state.points, [7, 0]);
 });
 
+test("a capture factory that ends its room gets one finish and no further step", bounded, async t => {
+  const counts = { steps: 0, records: 0, finishes: 0 };
+  const host = createRoomHost(
+    {
+      ...tally,
+      step(state, inputs) {
+        counts.steps++;
+        return tally.step(state, inputs);
+      },
+    },
+    {},
+    {
+      saves: tallySaves(createLocalSaveStore(directory())),
+      capture(_initial, roomId) {
+        host.rooms.close(roomId);
+        return { record: () => counts.records++, finish: () => counts.finishes++ };
+      },
+    },
+  );
+  const { a, b } = await pair(await serve(t, host));
+  assert.deepEqual(await Promise.all([a.closed, b.closed]), [4004, 4004]);
+  await new Promise(resolve => setTimeout(resolve, tally.tickMs * 3));
+  assert.deepEqual(counts, { steps: 0, records: 0, finishes: 1 });
+});
+
 test("a trace from a restored room says so and replays from its recorded state", bounded, async t => {
   const path = directory();
   const local = createLocalSaveStore(path);
