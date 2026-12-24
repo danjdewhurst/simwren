@@ -118,6 +118,7 @@ export function createDevTools(options: {
   let changed: string[] = [];
   let watch: Build = { ok: true };
   let build: BuildStatus = { ok: true };
+  let room: Build = { ok: true };
   const traces = new Map<string, Trace>();
   let steps: Step[] = [];
   let gap = false;
@@ -136,6 +137,7 @@ export function createDevTools(options: {
     watching: options.watching ?? true,
     watch,
     build,
+    room,
     simulation: simulation(),
   });
 
@@ -381,7 +383,7 @@ export function createDevTools(options: {
     reloaded(next: number) {
       generation = next;
       building = false;
-      build = { ok: true };
+      build = room = { ok: true };
       steps = [];
       total = published = 0;
       publish();
@@ -389,6 +391,11 @@ export function createDevTools(options: {
     failed(next: BuildStatus) {
       building = false;
       build = next;
+      publish();
+    },
+    /** A game callback threw, so the current room stopped. The next build that works starts a new room. */
+    roomFailed(next: Build) {
+      room = next;
       publish();
     },
     /** The watcher stopped, so saved edits no longer rebuild, or `{ ok: true }` after it recovers. */

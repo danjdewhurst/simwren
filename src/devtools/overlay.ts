@@ -24,6 +24,7 @@ const style = `
   padding: 10px 16px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; box-shadow: 0 4px 16px #0006;
   max-height: 40vh; overflow: auto; overflow-wrap: anywhere; }
 .banner .text { display: grid; gap: 2px; min-width: 0; }
+.banner .detail { white-space: pre-line; }
 .banner.collapsed .detail { display: none; }
 .banner[hidden], .panel[hidden], .pill[hidden], .show[hidden] { display: none; }
 .banner strong { color: #ffd6cf; }
@@ -118,7 +119,7 @@ try {
 }
 const root = element("div", { class: "root" });
 
-const banner = element("div", { class: "banner", role: "region", "aria-label": "Build status", hidden: "" });
+const banner = element("div", { class: "banner", role: "region", "aria-label": "Dev status", hidden: "" });
 const bannerBody = element("div", { class: "text", role: "alert" });
 const bannerToggle = element("button", { type: "button", "aria-expanded": "true" }, "Hide details");
 banner.append(bannerBody, bannerToggle);

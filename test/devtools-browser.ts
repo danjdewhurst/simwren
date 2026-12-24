@@ -177,6 +177,39 @@ export async function devTools(browser: Browser, screenshots?: string) {
       assert.equal(await banner.isHidden(), true);
       await b.locator("h1").filter({ hasText: "Last Light, edited" }).waitFor();
 
+      // An error in the rules stops the match. The banner gives the cause and the line, also after a reload.
+      const rules = read("game.ts");
+      // After a reload, the tab that joins first has the first turn.
+      const turn = () =>
+        Promise.any(
+          [a, b].map(async page => {
+            const take = page.locator("#one:enabled");
+            await take.waitFor();
+            return take;
+          }),
+        );
+      const taken = "const lights = state.lights - take;";
+      assert(rules.includes(taken));
+      const failing = a.waitForEvent("load");
+      write(
+        "game.ts",
+        rules.replace(taken, `${taken}\n    if (lights < 11) throw new Error("no lamp left");`),
+      );
+      await failing;
+      await (await turn()).click();
+      const stopped =
+        /Match stopped\s+Room failed during tick at tick \d+\.\s+Error: no lamp left\s+at .*\(\.\/game\.ts:\d+:\d+\)/;
+      await banner.filter({ hasText: "Match stopped" }).waitFor();
+      assert.match(await banner.innerText(), stopped);
+      await shoot(a, "after-match-error.png");
+      await a.reload();
+      await banner.filter({ hasText: "no lamp left" }).waitFor();
+      const recovered = a.waitForEvent("load");
+      write("game.ts", rules);
+      await recovered;
+      await turn();
+      assert.equal(await banner.isHidden(), true);
+
       // Swap in the Seed Dash rules with the known regression. The debugger finds tick 12.
       const swapped = a.waitForEvent("load");
       write("game.ts", regression);
