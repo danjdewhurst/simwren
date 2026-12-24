@@ -165,6 +165,7 @@ Each legend key is one printable ASCII character. `tiles` lists rows from top to
 | `tileAt(level, x, y)`, `solid(level, x, y)` | Read a legend entry, or `null` outside the map. `solid` is true for solid tiles and every position outside the map. |
 | `enterLevel(levels, id, serial, { carry, skipKinds, removed })` | Return a fresh `World` with `level`, `entities` and `serial`. Carried entities come first, with their IDs and data. Spawns follow in file order with the ID `levelId/spawnId`. `skipKinds` leaves out kinds such as start points. `removed` leaves out IDs that must not return, such as collected items. |
 | `addEntity(world, { kind, x, y, data })` | Add a runtime entity with the ID `kind#serial` and increase the serial. |
+| `findRoute(start, { goal, steps, key, limit })` | [Find a shortest route](#find-a-route) for one actor with your own movement rules. |
 | `sceneTracker({ enter, leave })` | Browser display only. Call `show(levelId)` with each snapshot and `end()` on shutdown. `leave` runs for the old scene before `enter` runs for the new one. Repeated snapshots of the same level call nothing. |
 
 Invalid data throws `LevelError` with a `code` (`format`, `version`, `tile`, `bounds`, `duplicate` or `level`), a JSON `path` such as `$.tiles[1][2]` and a `detail` message. Both functions return fresh data and never change their inputs, so a failure leaves the caller's state as it was. `enterLevel` checks the serial, each carried entity's `id`, `kind`, integer position and other fields, and duplicate IDs. It keeps extra fields such as `hp`. Every field must be JSON without `-0` or array holes. A carried entity outside the target map or on a solid tile fails with `bounds`. `parseLevel` does not check spawns against solid tiles. `addEntity` applies the same entity checks and checks for duplicate IDs. It cannot check tiles, because a world holds only the level ID, so call `solid()` first. JSON data must not contain `-0`, because JSON loses its sign. Spawn and carried coordinates at `-0` become `0`.
@@ -174,3 +175,40 @@ A live room has no recovery from an exception in `step`. Check every possible tr
 **In the browser.** Generated projects map `simwren/level` to `/simwren-level.js`, and the Docker image includes it. There is no bundler, so `client.ts` cannot import `game.ts` at runtime. Keep the tile data that the client draws in `client.ts`, or serve it from a custom host.
 
 **What survives a transition.** The game decides. Pass the entities that survive in `carry` and set their positions. Keep scores, collected IDs and other progress in your own state fields beside the world. Every other entity comes again from the target level's spawns. Keep the serial so runtime IDs never repeat. In the browser, keep animation, music and other display state outside game state and reset it in the scene tracker's `leave` handler.
+
+### Find a route
+
+Use `findRoute` when one actor needs a route, or when the step between two cells decides whether it can pass. Examples are a slope, a thin wall or an actor that stands between cells. Use [`distanceFields`](sdk-api.md#tile-routes) when many actors share goals on a grid with whole-cell blockers.
+
+<!-- guide: sdk -->
+```ts
+import { findRoute } from "simwren/level";
+
+const heights = [
+  [0, 3, 0],
+  [0, 1, 1],
+];
+type Cell = { x: number; y: number };
+const height = ({ x, y }: Cell) => heights[y]?.[x] ?? Infinity;
+
+const next = findRoute<Cell>(
+  { x: 0, y: 0 },
+  {
+    goal: cell => cell.x === 2 && cell.y === 0,
+    key: cell => `${cell.x},${cell.y}`,
+    steps: cell =>
+      [
+        { x: cell.x + 1, y: cell.y },
+        { x: cell.x - 1, y: cell.y },
+        { x: cell.x, y: cell.y + 1 },
+        { x: cell.x, y: cell.y - 1 },
+      ].filter(to => Math.abs(height(to) - height(cell)) <= 1),
+  },
+);
+```
+
+The route goes around the tall cell in four steps. It leaves out the start and ends at the goal. An empty list means that the start already meets the goal. `null` means that no route exists.
+
+The fewest steps win. There are no weighted costs. Routes of equal length follow the order of `steps`, from the first step onwards, so list the neighbours in a fixed order. `steps` returns only the nodes that the actor can enter from that node. The search discards nodes that it has already found, but your check still runs for them, so keep it cheap. Give each place its own `key`, a string or finite number. The callbacks must not change state, and `steps` must return a finite list. `findRoute` keeps nothing between calls.
+
+`limit` counts the start and each new node. The default is 65,536, and you can set a whole number from 1 to 1,048,576. A search that needs more nodes throws `RangeError`, because a route could still exist. Catch it, or set a limit that covers the whole map, because a live room cannot recover from an exception in `step`. An invalid limit throws `RangeError` and an invalid key throws `TypeError`. The [terrain example](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/game.ts) limits the height of each step, and [Studio](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/navigation.ts) moves its NPC around doors and loose objects.

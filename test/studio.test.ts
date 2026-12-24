@@ -111,6 +111,7 @@ test("studio serves the validated project and hosts its second level when select
   assert.deepEqual(await (await fetch(`http://${host}/project.json`)).json(), project);
   assert.deepEqual(await (await fetch(`http://${host}/level.json`)).json(), { version, assets, ...start });
   for (const path of [
+    "/src/level.js",
     "/src/project3d.js",
     "/src/rules3d.js",
     "/workspace.js",

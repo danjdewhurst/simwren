@@ -1,4 +1,5 @@
 import type { Game } from "../../src/game.ts";
+import { findRoute } from "../../src/level.ts";
 import { type Landscape, type Site, isSite, sample, stepLimit, width, depth } from "./landscape.ts";
 
 export function canStep(map: Landscape, a: Site, b: Site) {
@@ -13,31 +14,19 @@ export function canStep(map: Landscape, a: Site, b: Site) {
   );
 }
 export function route(map: Landscape, start: Site, end: Site) {
-  const queue = [start],
-    parent = new Map<Site, Site>(),
-    seen = new Set<number>();
-  const key = (p: Site) => p.z * (width + 1) + p.x;
-  seen.add(key(start));
-  for (const p of queue) {
-    if (p.x === end.x && p.z === end.z) {
-      const path: Site[] = [];
-      for (let q: Site | undefined = p; q && q !== start; q = parent.get(q)) path.push(q);
-      return path.reverse();
-    }
-    const { x, z } = p;
-    for (const next of [
-      { x: x + 1, z },
-      { x: x - 1, z },
-      { x, z: z + 1 },
-      { x, z: z - 1 },
-    ]) {
-      if (seen.has(key(next)) || !canStep(map, p, next)) continue;
-      seen.add(key(next));
-      parent.set(next, p);
-      queue.push(next);
-    }
-  }
-  return [];
+  return (
+    findRoute(start, {
+      goal: p => p.x === end.x && p.z === end.z,
+      key: p => p.z * (width + 1) + p.x,
+      steps: p =>
+        [
+          { x: p.x + 1, z: p.z },
+          { x: p.x - 1, z: p.z },
+          { x: p.x, z: p.z + 1 },
+          { x: p.x, z: p.z - 1 },
+        ].filter(next => canStep(map, p, next)),
+    }) ?? []
+  );
 }
 export function walker(map: Landscape): Game<Site & { y: number }, Site> {
   function position({ x, z }: Site) {

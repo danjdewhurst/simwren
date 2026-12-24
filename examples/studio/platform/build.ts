@@ -49,7 +49,7 @@ try {
       "level.json",
       "LICENSE",
       "node_modules/ws/LICENSE",
-      ...["project3d", "level3d", "level3d-core", "rules3d", "world3d"].map(n => "src/" + n + ".js"),
+      ...["project3d", "level", "level3d", "level3d-core", "rules3d", "world3d"].map(n => "src/" + n + ".js"),
       ...["game", "simulation", "behaviour", "navigation", "player-game", "profile", "panels"].map(
         n => "examples/studio/" + n + ".js",
       ),

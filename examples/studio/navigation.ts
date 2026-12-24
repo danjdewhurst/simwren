@@ -1,4 +1,5 @@
 import { decide, initialDecision, occludes } from "./behaviour.ts";
+import { findRoute } from "../../src/level.ts";
 import type { Cell, Level, Placement } from "../../src/level3d.ts";
 import { heightAt, overlaps, radius, travel, type World } from "../../src/world3d.ts";
 import type { State } from "./game.ts";
@@ -79,53 +80,31 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
           return [];
       }
       // At most 285 integer cells plus the current point between two neighbours.
-      const queue = [from],
-        parent = new Map<number, Cell>();
-      for (const p of queue) {
-        if (same(p, to)) {
-          const path = [p];
-          let cursor = p;
-          while (!same(cursor, from)) {
-            const previous = parent.get(key(cursor));
-            if (!previous) throw new Error("Missing NPC route predecessor");
-            path.push(previous);
-            cursor = previous;
-          }
-          return path.reverse();
-        }
-        const { x, z } = p;
-        const neighbours = !Number.isInteger(x)
-          ? [
-              { x: Math.floor(x), z },
-              { x: Math.ceil(x), z },
-            ]
-          : !Number.isInteger(z)
+      const path = findRoute(from, {
+        goal: p => same(p, to),
+        key,
+        steps(p) {
+          const { x, z } = p;
+          const neighbours = !Number.isInteger(x)
             ? [
-                { x, z: Math.floor(z) },
-                { x, z: Math.ceil(z) },
+                { x: Math.floor(x), z },
+                { x: Math.ceil(x), z },
               ]
-            : [
-                { x: x + 1, z },
-                { x: x - 1, z },
-                { x, z: z + 1 },
-                { x, z: z - 1 },
-              ];
-        for (const q of neighbours) {
-          if (
-            q.x < 1 ||
-            q.x > 19 ||
-            q.z < 1 ||
-            q.z > 15 ||
-            same(q, from) ||
-            parent.has(key(q)) ||
-            !clear(p, q)
-          )
-            continue;
-          parent.set(key(q), p);
-          queue.push(q);
-        }
-      }
-      return [];
+            : !Number.isInteger(z)
+              ? [
+                  { x, z: Math.floor(z) },
+                  { x, z: Math.ceil(z) },
+                ]
+              : [
+                  { x: x + 1, z },
+                  { x: x - 1, z },
+                  { x, z: z + 1 },
+                  { x, z: z - 1 },
+                ];
+          return neighbours.filter(q => q.x >= 1 && q.x <= 19 && q.z >= 1 && q.z <= 15 && clear(p, q));
+        },
+      });
+      return path ? [from, ...path] : [];
     };
   }
   const stops = [...npc.waypoints, npc];

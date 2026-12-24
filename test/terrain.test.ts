@@ -60,6 +60,33 @@ test("path and collision agree after edits", () => {
   assert.equal(game.accepts({ x: 1.1, z: 1 }), false);
   assert.deepEqual(game.step(game.initial(), [{ x: 70, z: 48 }]), game.initial());
 });
+test("equal routes prefer east, west, south, north and leave out the start", () => {
+  const map = generate(116);
+  map.heights = map.heights.map(row => row.map(() => 0));
+  const p = (x: number, z: number) => ({ x, z });
+  assert.deepEqual(route(map, center, p(65, 49)), [east, p(65, 49)]);
+  assert.deepEqual(route(map, center, p(63, 47)), [p(63, 48), p(63, 47)]);
+  assert.deepEqual(route(map, center, center), []);
+});
+test("host serves every module that the page imports", { timeout: 5000 }, async t => {
+  const { server, sockets } = terrainHost();
+  t.after(() => {
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const modules = new Set([`http://127.0.0.1:${address.port}/client.js`]);
+  for (const url of modules) {
+    const response = await fetch(url, { signal: t.signal });
+    assert.equal(response.status, 200, url);
+    for (const [, target] of (await response.text()).matchAll(/(?:from|import)\s*"(\.{1,2}\/[^"]+)"/g))
+      modules.add(new URL(target as string, url).href);
+  }
+  assert([...modules].some(url => url.endsWith("/src/level.js")));
+});
 test("host and replay follow the edited Studio samples across a seam", { timeout: 5000 }, async t => {
   const original = paint(generate(116), "Raise", center, 5);
   const json = JSON.stringify(original);

@@ -59,6 +59,24 @@ test("routes detour around colliders and resume on the tick a switch opens a clo
   assert.deepEqual(game.step(start, [null, null]), blocked);
   assert.equal(simulate(game, [[right, null], ...wait.slice(1)]).npc?.x, 8);
 });
+test("a route includes its start and prefers east, west, south, north on ties", () => {
+  const paths = navigation(compileLevel(flat), [], { ...npc, waypoints: [{ x: 5, z: 7 }] }).preview();
+  assert.deepEqual(
+    paths.map(p => p.path.map(({ x, z }) => [x, z])),
+    [
+      [
+        [4, 6],
+        [5, 6],
+        [5, 7],
+      ],
+      [
+        [5, 7],
+        [4, 7],
+        [4, 6],
+      ],
+    ],
+  );
+});
 test("a door stays open around a patrol and closes behind it", () => {
   const game = createGame(door);
   const forward = Array.from({ length: 8 }, () => [right, null]);
