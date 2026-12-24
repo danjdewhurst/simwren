@@ -248,7 +248,7 @@ test("a sweep continues after each kind of failure and keeps the first 20", () =
   assert.deepEqual(result.failures, [
     { seed: 2, code: "assertion", tick: 1, reason: "too high" },
     { seed: 4, code: "exception", tick: null, reason: "no deal" },
-    { seed: 5, code: "repeatability", tick: null, reason: "The game state changed on replay" },
+    { seed: 5, code: "repeatability", tick: 0, reason: "initial() gave another state on replay, at $.seed" },
     { seed: 7, code: "budget", tick: 10, reason: "Match did not finish within the tick budget" },
   ]);
   assert.deepEqual(result.report, { seed: { min: 1, mean: 4.5, max: 8 } });

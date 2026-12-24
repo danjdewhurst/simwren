@@ -9,6 +9,7 @@ import {
   readClientImports,
   startWatchHost,
 } from "../dev.ts";
+import { describeBuildFailure } from "../devtools/build.ts";
 import type { ClientImports } from "../devtools/imports.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
@@ -25,6 +26,7 @@ import {
   printDetail,
   projectFailure,
   readTrace,
+  replayChanged,
   thrownFailure,
   writeTrace,
 } from "./commands.ts";
@@ -329,8 +331,8 @@ function replayProject(project: Project, trace: Trace, seed?: string) {
 export async function compileProject() {
   const build = await buildProject();
   if (!build.ok) {
-    const { diagnostics, inputs: _inputs, ...failure } = build;
-    if (diagnostics) printDetail(diagnostics);
+    const { failure, messages } = describeBuildFailure(build);
+    if (messages) printDetail(messages);
     return failure;
   }
   const client = await readClientImports(build.emitted);
@@ -377,12 +379,7 @@ const check: Command = {
       });
       if (!result.ok) return matchFailure(result);
       if (!summary.repeatable) {
-        return {
-          ok: false,
-          code: "repeatability",
-          reason: "The game state changed on replay.",
-          nextStep: "Check the initial state and rules for nondeterminism.",
-        };
+        return replayChanged(summary.divergence);
       }
       return { ...summary, ok: true };
     } catch (error) {

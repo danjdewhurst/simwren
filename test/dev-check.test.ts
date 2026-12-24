@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 
+import { replayChanged } from "../src/cli/commands.ts";
+import { describeBuildFailure } from "../src/devtools/build.ts";
 import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
 
 test("check uses strict TypeScript, bounded bots and replay before it reports success", t => {
@@ -27,7 +29,69 @@ test("check uses strict TypeScript, bounded bots and replay before it reports su
   assert.match(run(["check"], 1).result.reason, /summary\.report\.complete/);
   write("simwren.ts", entry);
   write("game.ts", "let count = 0;\n" + game.replace("s.hidden +", "count++ + s.hidden +"));
-  assert.equal(run(["check"], 1).result.code, "repeatability");
+  const unstable = {
+    ok: false,
+    code: "repeatability",
+    reason: "The replay gave another value at tick 1, $.hidden.",
+    nextStep: "Check the initial state and rules for nondeterminism.",
+    tick: 1,
+    path: "$.hidden",
+  };
+  assert.deepEqual(run(["check"], 1).result, unstable);
+  const played = run(["playtest"], 1).result;
+  assert.deepEqual([played.reason, played.tick, played.path], [unstable.reason, 1, "$.hidden"]);
+});
+
+test("a replay difference never brings other project data into the result", () => {
+  const divergence = {
+    ok: true,
+    code: "divergence",
+    tick: 3,
+    path: "$.hand",
+    expected: "ace",
+    actual: "two",
+  };
+  assert.deepEqual(replayChanged(divergence), {
+    ok: false,
+    code: "repeatability",
+    reason: "The replay gave another value at tick 3, $.hand.",
+    nextStep: "Check the initial state and rules for nondeterminism.",
+    tick: 3,
+    path: "$.hand",
+  });
+});
+
+test("a build failure without a position keeps every compiler line", () => {
+  const failed = {
+    ok: false as const,
+    code: "build",
+    reason: "TypeScript compilation failed.",
+    nextStep: "Check it.",
+    inputs: [],
+  };
+  const diagnostics = "/opt/tsc: cannot execute binary file";
+  const { inputs: _, ...failure } = failed;
+  assert.deepEqual(describeBuildFailure({ ...failed, diagnostics }), { failure, messages: diagnostics });
+});
+
+test("check names the file and line of the first compile error", t => {
+  const { run, write } = fixture(t);
+  write("game.ts", `${game}\nconst wrong: number = "text";\n`);
+  const line = `${game}\n`.split("\n").length;
+  const { result, stderr } = run(["check"], 1);
+  const message = "TS2322: Type 'string' is not assignable to type 'number'.";
+  assert.deepEqual(result, {
+    ok: false,
+    code: "build",
+    reason: `TypeScript compilation failed in game.ts:${line}:7.`,
+    nextStep: "Fix the error and retry.",
+    file: "game.ts",
+    line,
+    column: 7,
+    message,
+  });
+  assert.match(stderr, /TS2322/);
+  assert.doesNotMatch(stderr, /TSFILE|node_modules/);
 });
 
 test("check and playtest reject rules that edit the existing state in place", t => {
