@@ -2,6 +2,7 @@ import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
+import { Worker } from "node:worker_threads";
 import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { requireLocalHost } from "../src/server.ts";
@@ -292,15 +293,16 @@ test("a valid seat token replaces a silent connection long before the heartbeat"
   const { token } = silent.seat;
   const started = performance.now();
   // Repeated attempts share one check and never extend it.
-  for (let i = 0; i < 4; i++) {
+  for (const at of [0, 300, 900, 1500]) {
+    await new Promise(resolve => setTimeout(resolve, started + at - performance.now()));
     assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
-    await new Promise(resolve => setTimeout(resolve, 300));
   }
   assert.equal(pings, 1);
   assert.equal(a.frame.phase, "playing");
   assert.equal(await silent.closed, 1006);
   const elapsed = performance.now() - started;
-  assert(elapsed > 1900 && elapsed < 4000, `The host took ${elapsed} ms.`);
+  // A deadline that the last attempt extended would end after 3500 ms.
+  assert(elapsed > 1900 && elapsed < 3000, `The host took ${elapsed} ms.`);
   const paused = await a.until(f => f.phase === "paused");
   assert.deepEqual(paused.connected, [true, false]);
   const back = peer<number[]>(url, { type: "resume", token });
@@ -353,6 +355,45 @@ test("a slow pong just before a heartbeat does not cost a live player the seat",
   b.send(2);
   await a.until(f => f.state[1] === 2);
   assert.equal(a.frame.epoch, epoch);
+});
+
+test("a stalled host reads a late pong before it drops the player", { timeout: 15000 }, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
+  const url = await serve(t, host);
+  const a = peer<number[]>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const [own] = host.sockets.clients;
+  // The guest runs on its own thread, so it answers while the host stalls.
+  const guest = new Worker(
+    `const { WebSocket } = require("ws");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const socket = new WebSocket(workerData.url);
+    socket.on("open", () => socket.send(JSON.stringify({ type: "join", invite: workerData.invite })));
+    socket.once("message", data => {
+      socket.send('{"type":"ready"}');
+      parentPort.postMessage(JSON.parse(data).token);
+    });`,
+    { eval: true, workerData: { url, invite: a.seat.invite } },
+  );
+  t.after(() => guest.terminate());
+  const [token] = await once(guest, "message", { signal: t.signal });
+  const { epoch } = await a.until(f => f.phase === "playing");
+  const socket = [...host.sockets.clients].find(client => client !== own);
+  assert(socket);
+  const ping = socket.ping.bind(socket);
+  t.mock.method(socket, "ping", () => {
+    ping();
+    // Stall after the socket reads of this turn, so the deadline passes before the pong is read.
+    setImmediate(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2300));
+  });
+  const answered = once(socket, "pong", { signal: t.signal });
+  const lost = once(socket, "close").then(() => assert.fail("The host dropped a responsive player."));
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
+  await Promise.race([answered, lost]);
+  a.send(1);
+  await a.until(f => f.state[0] === 1);
+  assert.equal(a.frame.epoch, epoch);
+  assert.equal(socket.readyState, WebSocket.OPEN);
 });
 
 test("a wrong, retired or unconfirmed token never checks a connection", bounded, async t => {

@@ -10,7 +10,14 @@ import { type Browser, type Page, firefox, webkit } from "playwright-core";
 import { chromePath, launchChrome } from "./chrome.ts";
 import { createConstructionHost } from "../examples/construction/serve.ts";
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
-import { invite, recoverTideCall, roomTabs, savedProfiles, silentReturn } from "./room-browser.ts";
+import {
+  invite,
+  recoverTideCall,
+  retrySchedule,
+  roomTabs,
+  savedProfiles,
+  silentReturn,
+} from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
 import {
@@ -736,6 +743,7 @@ async function privateExamples(browser: Browser) {
   await smoke(browser, rooms, async (a, b) => {
     await recoverTideCall(a, b, rooms);
     await roomTabs(a, b, rooms);
+    await retrySchedule(browser, a.url());
   });
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await silentReturn(browser, host);
   console.log(

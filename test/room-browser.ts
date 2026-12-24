@@ -148,6 +148,69 @@ export async function recoverTideCall(a: Page, b: Page, host: Host) {
   assert.equal(await a.locator("#round").textContent(), "1");
 }
 
+/** Check when a returning page retries after each mix of failures. */
+export async function retrySchedule(browser: Browser, url: string) {
+  // d: disconnected, b: busy, o: occupied, s: a seat offer and then a disconnect. The last one repeats.
+  async function attempts(script: string) {
+    const page = await browser.newPage();
+    try {
+      await page.clock.install();
+      await page.addInitScript(script => {
+        const times: number[] = [];
+        const token = "a".repeat(43);
+        sessionStorage.setItem("simwren.seat:/", token);
+        class ScriptedSocket {
+          static OPEN = 1;
+          readyState = 1;
+          onmessage?: (event: { data: string }) => void;
+          onclose?: (event: { code: number }) => void;
+          constructor() {
+            const step = script[times.length] ?? script.at(-1);
+            times.push(performance.now());
+            setTimeout(() => {
+              const seat = { type: "seat", roomId: "test", slot: 0, token, reconnectMs: 60000 };
+              if (step === "s") this.onmessage?.({ data: JSON.stringify(seat) });
+              this.onclose?.({ code: step === "o" ? 4009 : step === "b" ? 4010 : 1006 });
+            });
+          }
+          send() {}
+          close() {}
+        }
+        Object.assign(window, { WebSocket: ScriptedSocket, times });
+      }, script);
+      await page.goto(url);
+      await page.waitForFunction(() => (window as unknown as { times: number[] }).times.length > 0);
+      await page.clock.runFor(400_000);
+      const times = await page.evaluate(() => (window as unknown as { times: number[] }).times);
+      // The page stops by itself and offers the button.
+      await lobby(page).getByText("Connection lost").waitFor();
+      return times;
+    } finally {
+      await page.close();
+    }
+  }
+  const failed = "d".repeat(16);
+  const last = (times: number[], first: number) => Math.round((times.at(-1) ?? 0) - (times[first] ?? 0));
+  // A real duplicate tab waits no longer than its own four retries, whatever failed before.
+  for (const before of ["", "dddd", "bdbd", failed]) {
+    const times = await attempts(before + "o");
+    assert.equal(times.length, before.length + 5, before);
+    const wait = last(times, before.length);
+    assert(wait >= 4500 && wait < 4700, `${before}: ${wait} ms.`);
+  }
+  // Other failures during the check, or in a tab that already held a seat, still leave a later retry.
+  for (const [script, first] of [
+    [failed + "od", 16],
+    [failed + "ob", 16],
+    ["odobodob", 0],
+    ["s" + "d".repeat(15) + "o", 16],
+  ] as const) {
+    const times = await attempts(script);
+    assert(last(times, first) > 3000, script);
+    assert(times.length <= 38, `${script}: ${times.length} attempts.`);
+  }
+}
+
 /** Lose a player's network without a close event, reload the page and wait for the same seat. */
 export async function silentReturn(browser: Browser, host: Host) {
   const { server, sockets, rooms } = host;

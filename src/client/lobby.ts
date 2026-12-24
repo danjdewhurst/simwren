@@ -266,6 +266,7 @@ export function connect<View, Input>(
   let current: ReturnType<typeof connectRoom<View, Input>> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
+  let refusals = 0;
   let tick = 0;
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
@@ -300,7 +301,7 @@ export function connect<View, Input>(
     // Returning manually after a drop must also clear the game's private controls.
     if (seat) rendered = rendered.then(() => closed(reason));
     seat = undefined;
-    failures = 0;
+    failures = refusals = 0;
     ui.show(document.title.replace(/ · Simwren$/, "") || "Private room", text);
     ui.button("Create room", () => start({ type: "create" }), "primary");
     ui.form.hidden = false;
@@ -367,15 +368,23 @@ export function connect<View, Input>(
       const value = token;
       const resume = () => start({ type: "resume", token: value });
       const offline = !navigator.onLine;
-      // The host checks a silent connection for two seconds. The fourth retry lands well after that.
-      const automatic = !offline && failures < (reason === "occupied" && !seat ? 4 : 16);
+      // The first refusal starts a two-second check of the old connection on the host. Count refusals
+      // apart and restart the other count once, so earlier failures cannot use up the retries after it.
+      const occupied = reason === "occupied";
+      if (occupied && !refusals) failures = 0;
+      const tries = occupied ? refusals : failures;
+      const automatic = !offline && tries < (occupied && !seat ? 4 : 16);
       const message =
         automatic && reason === "disconnected" ? "Trying to restore your seat…" : messages[reason];
       if (offline) ui.show("Offline", "We’ll try to restore your seat when the connection returns.");
       else ui.show(automatic ? "Reconnecting" : "Connection lost", message);
       ui.button("Retry now", resume, "primary");
       ui.button("Return to lobby", () => home());
-      if (automatic) retry = setTimeout(resume, Math.min(5000, 300 * 2 ** failures++));
+      if (automatic) {
+        if (occupied) refusals++;
+        else failures++;
+        retry = setTimeout(resume, Math.min(5000, 300 * 2 ** tries));
+      }
       return;
     }
     home(messages[reason], reason === "unavailable" ? "full" : "disconnected");
@@ -405,7 +414,7 @@ export function connect<View, Input>(
         ui.invite.value = "";
       },
       async draw(frame) {
-        failures = 0;
+        failures = refusals = 0;
         tick = frame.tick;
         if (seat?.invite && frame.phase === "playing") {
           const owner = seat;
