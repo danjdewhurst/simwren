@@ -92,7 +92,7 @@ const tiles = bindTiles(canvas, {
   rows,
   select: ({ column, row }) => use(row * columns + column),
   change(tile, source) {
-    if (!tile || source !== "key" || !latest) return;
+    if (!tile || source !== "key" || !latest || !connected) return;
     const cell = tile.row * columns + tile.column;
     const reason = refusal(latest.state, latest.slot, cell);
     notice = `Column ${tile.column + 1}, row ${tile.row + 1}. ${owns(latest.state, latest.slot, cell) ? "Your thorn. Press Enter to dig it up." : (reason ?? "You can plant here.")}`;
