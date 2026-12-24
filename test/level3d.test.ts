@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { compileLevel, importOBJ, parseLevel, type Level } from "../src/level3d.ts";
+import { projectLibrary } from "../src/level3d-core.ts";
 import { enterWorld, travel } from "../src/world3d.ts";
 
 const crate = { id: "crate", color: "#ff00AB", width: 1, depth: 1, height: 0.5, vertices: [] };
@@ -89,6 +90,32 @@ test("invalid formats, dimensions, markers and collider conflicts fail on import
   assert.throws(() => compileLevel(edit), /gems/);
   edit.heights[1]?.fill(2, 2, 3);
   assert.throws(() => compileLevel(edit), /spawns/);
+});
+
+test("rounded scales keep colliders that touch each other or the terrain edge", () => {
+  const parse = (width: number, scale: number, others: object[], z = 6) =>
+    parseLevel({
+      ...level,
+      gems: [{ x: 1, z: 3 }],
+      assets: [
+        { ...crate, width, depth: width },
+        { ...crate, id: "rock", width: 3.2, depth: 3.2 },
+      ],
+      objects: [{ x: 10, z, asset: "crate", scale }, ...others],
+    });
+  // 3.2 * 1.5 rounds up to 4.800000000000001.
+  const rock = { asset: "rock", scale: 1.5 };
+  assert.equal(parse(1.2, 1, [{ ...rock, x: 13, z: 6 }]).objects.length, 2);
+  assert.equal(parse(1.2, 1, [{ ...rock, x: 10, z: 9 }]).objects.length, 2);
+  assert.throws(() => parse(1.3, 1, [{ ...rock, x: 13, z: 6 }]), /Overlapping colliders at objects\[1\]/);
+  assert.throws(() => parse(1.2001, 1, [{ ...rock, x: 10, z: 9 }]), /Overlapping/);
+  // 6.25 * 2.24 rounds up to 14.000000000000002, so this crate reaches z = 0 exactly.
+  assert.equal(parse(6.25, 2.24, [], 7).objects.length, 1);
+  assert.throws(() => parse(6.26, 2.24, [], 7), /Collider outside terrain at objects\[0\]/);
+  // A prefab as deep as the terrain follows the same rule.
+  const { template } = projectLibrary([{ ...crate, width: 1, depth: 8 }]);
+  assert.equal(template([{ x: 1, z: 8, asset: "crate", scale: 2 + 2 ** -51 }]).length, 1);
+  assert.throws(() => template([{ x: 1, z: 8, asset: "crate", scale: 2.001 }]), /Prefab cannot fit/);
 });
 
 test("custom asset data and OBJ imports reject malformed or excessive geometry", () => {
