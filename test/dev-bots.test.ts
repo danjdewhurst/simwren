@@ -8,7 +8,7 @@ import { WebSocket } from "ws";
 import type { PrivateGame, Snapshot } from "../src/game.ts";
 import type { Project } from "../src/project.ts";
 import { createHost } from "../src/server/host.ts";
-import { fillSeats, heartbeat, SeatBotsError } from "../src/server.ts";
+import { fillSeats, heartbeat, observeSteps, SeatBotsError } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { fixture } from "./project-fixture.ts";
 
@@ -203,6 +203,36 @@ test("a bot that throws stops only its room", { timeout: 10000 }, async t => {
   );
 });
 
+test("a dev observer gets the error of each game callback and the host prints nothing", {
+  timeout: 10000,
+}, async t => {
+  const errors = t.mock.method(console, "error", () => {});
+  const thrown = new Error("private rules detail");
+  const fail = () => {
+    throw thrown;
+  };
+  for (const [broken, operation] of [
+    [{ step: fail }, "tick"],
+    [{ legal: fail }, "message"],
+    [{ view: fail }, "roster reset"],
+  ] as const) {
+    const host = createHost({ ...totals, slots: 1, ...broken }, {});
+    const failures: [string, unknown][] = [];
+    observeSteps(host.server, {
+      step() {},
+      idle() {},
+      failed: (...failure) => failures.push(failure),
+    });
+    const a = player(t, await listen(t, host));
+    a.socket.on("open", () => a.socket.send("1"));
+    assert.equal((await a.closed)[0], 1011);
+    assert.equal(failures.length, 1);
+    assert.match(failures[0]?.[0] ?? "", new RegExp(`^Room failed during ${operation} at tick \\d+\\.$`));
+    assert.equal(failures[0]?.[1], thrown);
+  }
+  assert.equal(errors.mock.callCount(), 0);
+});
+
 test("fillSeats needs one bot function per slot and a room that supports it", async t => {
   const host = createHost(totals, {});
   await listen(t, host);
@@ -288,12 +318,19 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
     assert.equal((await first.closed)[0], 1012);
     const second = await play();
     assert.equal((await second.closed)[0], 1011);
-    const stderr = await waitForStderr(/Room failed during tick at tick \d+\. Check game callbacks/);
-    assert.doesNotMatch(stderr, /private bot detail/);
+    // The author needs the cause and the line. Later pages get the same status.
+    const { room, build } = await until(status => !status.room.ok);
+    assert.equal(build.ok, true);
+    assert.equal(room.code, "room");
+    assert.match(room.reason ?? "", /^Room failed during tick at tick \d+\.$/);
+    assert.match(room.message ?? "", /^Error: private bot detail\nat fail \(\.\/simwren\.ts:\d+:\d+\)$/);
+    const stderr = await waitForStderr(/Room failed during tick at tick \d+\. Fix the game code and save/);
+    assert.match(stderr, /Error: private bot detail\nat fail \(\.\/simwren\.ts:\d+:\d+\)\n/);
     assert.equal(child.exitCode, null);
 
     write("simwren.ts", starter);
-    await until(status => status.generation === 3);
+    const fixed = await until(status => status.generation === 3);
+    assert.deepEqual(fixed.room, { ok: true });
     await (await play()).until(answered);
     child.kill("SIGTERM");
     assert.deepEqual(await exited, [0, null]);

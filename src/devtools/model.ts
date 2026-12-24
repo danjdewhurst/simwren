@@ -38,6 +38,8 @@ export type DevStatus = {
   watching: boolean;
   watch: Build;
   build: Build;
+  /** The room of the current generation. It fails when a game callback throws. */
+  room: Build;
   simulation: Simulation;
 };
 
@@ -142,11 +144,16 @@ export function reloadNeeded(
   return page.boot !== status.boot || page.generation !== status.generation;
 }
 
+const titles = new Map([
+  ["build", "Build failed"],
+  ["watch", "Watching stopped"],
+  ["room", "Match stopped"],
+]);
+
 /** The text of one failure in the banner, or undefined when it works. */
 export function bannerText(build: Build) {
   if (build.ok) return undefined;
-  const title =
-    build.code === "build" ? "Build failed" : build.code === "watch" ? "Watching stopped" : "Reload failed";
+  const title = titles.get(build.code ?? "") ?? "Reload failed";
   const where = build.file
     ? `${build.file}:${build.line ?? 1}:${build.column ?? 1}`
     : (build.reason ?? "Unknown failure.");
@@ -154,9 +161,9 @@ export function bannerText(build: Build) {
   return { title, where, message, next: build.nextStep ?? "" };
 }
 
-/** Each failure that the banner shows: a stopped watcher first, then the latest build. */
-export function bannerTexts(status: Pick<DevStatus, "watch" | "build">) {
-  return [bannerText(status.watch), bannerText(status.build)].filter(text => text !== undefined);
+/** Each failure that the banner shows: a stopped watcher first, then the latest build, then the room. */
+export function bannerTexts(status: Pick<DevStatus, "watch" | "build" | "room">) {
+  return [status.watch, status.build, status.room].map(bannerText).filter(text => text !== undefined);
 }
 
 /** The pill text and its description. The accessible name stays "Diagnostics". */

@@ -476,19 +476,23 @@ test("watcher failures reach the report and a recreated directory gets a new wat
   assert.equal(errors.length, 2);
 });
 
-test("the banner shows a stopped watcher and a failed build together", () => {
+test("the banner shows a stopped watcher, a failed build and a stopped match together", () => {
   const watch = { ok: false, code: "watch", reason: "Cannot watch.", nextStep: "Restart dev." };
   const build = { ok: false, code: "build", reason: "Failed.", nextStep: "Fix it.", file: "game.ts" };
-  assert.deepEqual(bannerTexts({ watch: { ok: true }, build: { ok: true } }), []);
+  const room = { ok: false, code: "room", reason: "Tick 9.", nextStep: "Save.", message: "Error: x" };
+  assert.deepEqual(bannerTexts({ watch: { ok: true }, build: { ok: true }, room: { ok: true } }), []);
   assert.deepEqual(
-    bannerTexts({ watch, build }).map(text => text.title),
-    ["Watching stopped", "Build failed"],
+    bannerTexts({ watch, build, room }).map(text => text.title),
+    ["Watching stopped", "Build failed", "Match stopped"],
   );
-  assert.deepEqual(bannerTexts({ watch, build: { ok: true } }), [
+  assert.deepEqual(bannerTexts({ watch: { ok: true }, build: { ok: true }, room }), [
+    { title: "Match stopped", where: "Tick 9.", message: "Error: x", next: "Save." },
+  ]);
+  assert.deepEqual(bannerTexts({ watch, build: { ok: true }, room: { ok: true } }), [
     { title: "Watching stopped", where: "Cannot watch.", message: "", next: "Restart dev." },
   ]);
   assert.deepEqual(
-    bannerTexts({ watch: { ok: true }, build }).map(text => text.where),
+    bannerTexts({ watch: { ok: true }, build, room: { ok: true } }).map(text => text.where),
     ["game.ts:1:1"],
   );
 });

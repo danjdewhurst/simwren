@@ -23,12 +23,14 @@ export function requireLocalHost(server: Server, listener: Server = server) {
   Object.defineProperty(server, localOnly, { value: listener });
 }
 
-/** @internal Only the dev host times steps. Deployed hosts never set an observer. */
+/** @internal Only the dev host watches a room. Deployed hosts never set an observer. */
 export interface StepObserver {
   /** One room step: the rules step and the snapshot publish, in milliseconds. */
   step(stepMs: number, publishMs: number, tick: number): void;
   /** The tick timer fired, but the room waits for players. */
   idle(): void;
+  /** A game callback threw, so the room stopped. The error can hold private state. */
+  failed(reason: string, error: unknown): void;
 }
 
 /** @internal */
@@ -202,12 +204,13 @@ export function attachRoom<State, Input, View = State>(
     publish();
   }
 
+  const watcher = () => (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
   let failed = false;
   function run(operation: string, action: () => void) {
     if (failed) return;
     try {
       action();
-    } catch {
+    } catch (error) {
       // A callback may have partially changed the state. Never reuse this match.
       failed = true;
       stopTimer();
@@ -215,9 +218,11 @@ export function attachRoom<State, Input, View = State>(
       match.finish();
       for (const player of players) player?.close(1011, "Game failed");
       players.fill(null);
-      console.error(
-        `Room failed during ${operation} at tick ${match.tick}. Check game callbacks and restart the affected host.`,
-      );
+      const reason = `Room failed during ${operation} at tick ${match.tick}.`;
+      const observer = watcher();
+      // Without an observer, never print the error. It can hold the state of a player.
+      if (observer) observer.failed(reason, error);
+      else console.error(`${reason} Check game callbacks and restart the affected host.`);
     }
   }
 
@@ -260,7 +265,7 @@ export function attachRoom<State, Input, View = State>(
   }
 
   function tick() {
-    const observer = (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
+    const observer = watcher();
     // A peer can start to close and never finish. Its close event then comes only after a long timeout.
     players.forEach((player, slot) => {
       if (player && !isOpen(player)) vacate(player, slot);

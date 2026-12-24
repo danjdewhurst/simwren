@@ -11,7 +11,7 @@ import { acceptsHost, fillSeats, observeSteps, requireLocalHost } from "./server
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
-import { startReload, type WatchOptions } from "./devtools/reload.ts";
+import { errorDetail, startReload, type WatchOptions } from "./devtools/reload.ts";
 
 export { buildProject, compilerError, configChain } from "./devtools/build.ts";
 export { errorDetail, localPaths, maxStaleBuilds, type WatchOptions } from "./devtools/reload.ts";
@@ -144,6 +144,21 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     observeSteps(created.server, {
       step: (ms, publishMs, tick) => devtools.recordStep(ms, publishMs, tick),
       idle: () => devtools.idle(),
+      failed(reason, error) {
+        // A replaced room can fail while it closes. Its error says nothing about the current rules.
+        if (host !== created) return;
+        const failure = {
+          ok: false as const,
+          code: "room",
+          reason,
+          nextStep: watching
+            ? "Fix the game code and save it to start a new match."
+            : "Fix the game code and restart dev.",
+        };
+        const message = errorDetail(error);
+        devtools.roomFailed({ ...failure, message });
+        options.report({ ...failure, diagnostics: message });
+      },
     });
     return created;
   }
