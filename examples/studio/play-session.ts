@@ -22,9 +22,11 @@ export function bindPlaytest(
 ) {
   let stop: (() => void) | undefined;
   const canvasStyle = canvas.style;
-  const { held, command, checkpoint, select: choose } = controls(() => !!stop);
+  const { command, checkpoint, resetInput, select: choose } = controls(() => !!stop);
   function play(network: boolean) {
     if (stop) return;
+    // A stick that the author already holds must return to its centre first.
+    resetInput();
     cancelRoutes();
     const profile = timeline(viewport, network);
     const drawUI = playerUI(el("playerUI"), choose);
@@ -54,10 +56,9 @@ export function bindPlaytest(
       profile?.close();
       el("inspector").hidden = true;
       el("playerUI").replaceChildren();
-      choose();
       stop = undefined;
       close();
-      held.clear();
+      resetInput();
       canvasStyle.visibility = "";
       viewport.play();
       document.body.classList.remove("playing");

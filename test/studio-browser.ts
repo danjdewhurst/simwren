@@ -8,6 +8,7 @@ import { mechanics } from "./studio-browser/mechanics.ts";
 import { rules } from "./studio-browser/rules.ts";
 import { exportsAndTravel } from "./studio-browser/exportsAndTravel.ts";
 import { assets } from "./studio-browser/assets.ts";
+import { movement } from "./studio-browser/movement.ts";
 import { quests } from "./studio-browser/quests.ts";
 import { journey } from "./studio-browser/journey.ts";
 
@@ -20,6 +21,7 @@ const suites = {
   rules,
   exportsAndTravel,
   assets,
+  movement,
   quests,
   journey,
 };

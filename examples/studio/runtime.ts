@@ -62,6 +62,8 @@ export function runtime() {
     "src/server/sqlite",
     "src/testing/trace",
     "src/client/connection",
+    "src/client/ui/controls",
+    "src/client/ui/movement",
     "src/project3d",
     "src/level",
     "src/level3d",

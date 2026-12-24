@@ -16,6 +16,8 @@ export const browserFiles: Record<string, string> = {
   "/": "player.html",
   "/three-license": "three-LICENSE",
   "/src/client/connection.js": "src/client/connection.js",
+  "/src/client/ui/controls.js": "src/client/ui/controls.js",
+  "/src/client/ui/movement.js": "src/client/ui/movement.js",
   "/src/environment.js": "src/environment.js",
   "/src/gltf.js": "src/gltf.js",
 };
