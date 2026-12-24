@@ -4,11 +4,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
+import { Worker } from "node:worker_threads";
 import { WebSocket } from "ws";
 import { game, type Field } from "../examples/seed-dash/game.ts";
 import type { Snapshot } from "../src/game.ts";
-import { attachRoom } from "../src/server.ts";
+import { attachRoom, heartbeat, retainMatch } from "../src/server.ts";
 
 type View = Snapshot<Field>;
 function until(socket: WebSocket, match: (view: View) => boolean) {
@@ -107,4 +108,114 @@ test("cadence acknowledges skipped steps and closes a congested peer", { timeout
   Object.defineProperty(remote, "bufferedAmount", { value: 65537 });
   now = 80;
   await once(client, "close");
+});
+
+/** Run a room with short liveness checks. */
+async function shortChecks<State, Input>(
+  t: TestContext,
+  ms: number,
+  rules: Parameters<typeof attachRoom<State, Input>>[1],
+) {
+  t.mock.property(heartbeat, "ms", ms);
+  const server = createServer();
+  const sockets = attachRoom(server, rules);
+  t.after(() => {
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const url = "ws://127.0.0.1:" + address.port + "/play";
+  return { server, sockets, url, connect: (autoPong = true) => new WebSocket(url, { autoPong }) };
+}
+
+test("a silent peer loses its seat at the second check and a waiting player joins", {
+  timeout: 10000,
+}, async t => {
+  const { connect } = await shortChecks(t, 400, { ...game, tickMs: 10 });
+  const live = connect();
+  await until(live, () => true);
+  const silent = connect(false);
+  let pings = 0;
+  silent.on("ping", () => pings++);
+  assert.equal((await until(silent, () => true)).slot, 1);
+  await until(live, view => view.connected[1] === true);
+  assert.equal((await once(connect(), "close"))[0], 4001);
+
+  const reset = until(live, view => !view.connected[1]);
+  assert.equal((await once(silent, "close"))[0], 1006);
+  assert.equal(pings, 1);
+  assert.deepEqual((await reset).state, game.initial());
+  const next = connect();
+  const joined = await until(next, () => true);
+  assert.deepEqual([joined.slot, joined.connected], [1, [true, true]]);
+
+  for (let i = 0; i < 3; i++) await Promise.all([once(live, "ping"), once(next, "ping")]);
+  const later = await until(next, () => true);
+  assert.deepEqual(later.connected, [true, true]);
+});
+
+test("a retained match keeps its state when a silent peer loses its seat", { timeout: 5000 }, async t => {
+  const resets: number[] = [];
+  const { server, connect } = await shortChecks(t, 100, {
+    slots: 2,
+    tickMs: 10,
+    initial: () => 0,
+    accepts: (_value): _value is never => false,
+    step: (n: number) => n + 1,
+    resetSeat(n: number, slot: number) {
+      resets.push(slot);
+      return n;
+    },
+  });
+  retainMatch(server);
+  const live = connect();
+  await until(live, () => true);
+  const silent = connect(false);
+  const joined = await until(silent, () => true);
+  await until(live, view => view.connected[1] === true);
+  const alone = await until(live, view => !view.connected[1]);
+  assert(Number(alone.state) > Number(joined.state));
+  assert.deepEqual(resets, [0, 1, 1]);
+});
+
+test("a stalled server reads a late pong before it drops the peer", { timeout: 10000 }, async t => {
+  const { sockets, url } = await shortChecks(t, 100, { ...game, tickMs: 10 });
+  // The client runs on its own thread, so it answers while the server stalls.
+  const client = new Worker(
+    `const { WebSocket } = require("ws");
+    const { parentPort, workerData } = require("node:worker_threads");
+    new WebSocket(workerData).on("close", code => parentPort.postMessage(code));`,
+    { eval: true, workerData: url },
+  );
+  t.after(() => client.terminate());
+  const [peer] = (await once(sockets, "connection")) as [WebSocket];
+  const ping = peer.ping.bind(peer);
+  const lost = once(peer, "close").then(() => assert.fail("The server dropped a responsive peer."));
+  let checks = 0;
+  t.mock.method(peer, "ping", () => {
+    ping();
+    checks++;
+    // Stall after the socket reads of this turn, so the next check is due before the pong is read.
+    setImmediate(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300));
+  });
+  while (checks < 3) await Promise.race([once(peer, "pong"), lost]);
+});
+
+test("the liveness timer never holds the process and stops with the server", async t => {
+  const intervals = t.mock.method(globalThis, "setInterval");
+  const cleared = t.mock.method(globalThis, "clearInterval");
+  const { server, sockets } = await shortChecks(t, 12345, game);
+  const timer = intervals.mock.calls.find(call => call.arguments[1] === 12345)?.result;
+  assert(timer);
+  assert.equal(timer.hasRef(), false);
+  const stopped = () => cleared.mock.calls.some(call => call.arguments[0] === timer);
+  assert(!stopped());
+  sockets.close();
+  server.close();
+  await once(server, "close");
+  assert(stopped());
 });

@@ -6,6 +6,8 @@ Use one game host for several independent matches. The host owns the seats, stat
 
 If a game callback throws during play, `attachRoom` stops the timer, clears queued commands and closes the room with WebSocket code 1011 and reason `Game failed`. New connections to that room receive the same error. Other hosts in the process can continue. Fix the game and restart the affected host, or save a correction in `dev` and wait for a successful reload. A reconnect alone cannot restore the failed match. Errors during initial host construction still reach the caller.
 
+`attachRoom` pings each player every 15 seconds. A player who has not answered by the next check loses the connection and the seat, as with a normal disconnect. A lost network connection therefore frees the seat within about 30 seconds. Browsers and the `ws` package answer pings automatically. A custom client must answer them too.
+
 ## Play locally
 
 From a checkout with dependencies installed, build once and choose an example.
