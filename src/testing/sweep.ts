@@ -56,6 +56,7 @@ const maxText = 64;
 function summarize() {
   let count = 0;
   let sum = 0;
+  let mean = 0;
   let min = Infinity;
   let max = -Infinity;
   let numeric = true;
@@ -66,21 +67,21 @@ function summarize() {
       if (typeof value === "number") {
         count++;
         sum += value;
+        mean += value / count - mean / count;
         min = Math.min(min, value);
         max = Math.max(max, value);
       } else numeric = false;
       if (!counts) return;
-      const label = String(value);
-      const known = counts.get(label);
-      if (
-        (value !== null && typeof value === "object") ||
-        label.length > maxText ||
-        (known === undefined && counts.size === maxValues)
-      )
+      // An object can hold a toString field, so never convert it to text.
+      const label = value !== null && typeof value === "object" ? null : String(value);
+      const known = label === null ? undefined : counts.get(label);
+      if (label === null || label.length > maxText || (known === undefined && counts.size === maxValues))
         counts = null;
       else counts.set(label, (known ?? 0) + 1);
     },
-    range: (): Range | null => (numeric && count ? { min, mean: sum / count, max } : null),
+    // The sum gives an exact mean for ordinary values. The running mean covers a sum that overflows.
+    range: (): Range | null =>
+      numeric && count ? { min, mean: Number.isFinite(sum) ? sum / count : mean, max } : null,
     // A value can be the text "__proto__". fromEntries keeps it as an ordinary key.
     counts: () => counts && Object.fromEntries(counts),
   };

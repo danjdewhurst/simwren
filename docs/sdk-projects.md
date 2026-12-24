@@ -133,7 +133,7 @@ export default defineProject(game, {
 
 Any failure exits 1 with the `code` of the first one. `nextStep` names the command that repeats it, such as `playtest --seed 7 --record-failure FILE`. That command saves a trace only for `assertion` and `budget`. The sweep itself keeps no traces, so its memory does not grow with the number of runs.
 
-`playtest`, `replay` and `retest` accept the same `--seed N`. A trace does not store the seed, so note it and repeat it for `replay` and `retest`. Without it, `replay` fails at tick 0 with code `initial`. `retest` checks another match and adds a `note`, or a hint in `nextStep` if it fails. A project without `start` rejects `sweep` and `--seed` with code `config`.
+`playtest`, `replay` and `retest` accept the same `--seed N`. A trace does not store the seed, so note it and repeat it for `replay` and `retest`. If the seed changes the start and you omit it, `replay` fails at tick 0 with code `initial`. `retest` then checks another match and adds a `note`, or a hint in `nextStep` if it fails. A project without `start` rejects `sweep` and `--seed` with code `config`.
 
 In the SDK, `project.sweep({ seed, runs })` returns the report. `project.seeded(seed)` returns the same project with that start for all its calls, including `fuzz`. Its `createHost` and `createRoomHost` start every round and room from that seed, so use them to look at one deal and not for public play. Both methods are absent without `start`. All other commands and calls still use the game's `initial`.
 
