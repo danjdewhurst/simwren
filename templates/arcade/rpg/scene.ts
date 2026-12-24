@@ -59,4 +59,5 @@ play(
     }
     return `Lv ${s.rank} · HP ${s.hp} · Tonics ${s.tonics} · Foe ${s.foe} HP · Attack ${s.attack}`;
   },
+  (s, move) => move !== "potion" || s.tonics > 0,
 );
