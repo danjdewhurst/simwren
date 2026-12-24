@@ -191,7 +191,7 @@ export async function checkModules(browser: Browser, cwd: string, key: string) {
 }
 
 /** Check the page from `simwren dev` and the exported file. */
-async function checkBoth(browser: Browser, cwd: string, key: string, check: typeof checkPage) {
+export async function checkBoth(browser: Browser, cwd: string, key: string, check: typeof checkPage) {
   execFileSync("npm", ["run", "export"], { cwd });
   const file = cwd + "-modules.html";
   copyFileSync(join(cwd, "dist/play.html"), file);
@@ -207,7 +207,7 @@ async function checkBoth(browser: Browser, cwd: string, key: string, check: type
     const urls = [`http://127.0.0.1:${JSON.parse(line).port}`, pathToFileURL(file).href];
     const results = await Promise.allSettled(
       urls.map(async url => {
-        const context = await browser.newContext({ offline: url.startsWith("file:") });
+        const context = await browser.newContext({ hasTouch: true, offline: url.startsWith("file:") });
         try {
           await check(await context.newPage(), url, key);
         } finally {
@@ -217,7 +217,8 @@ async function checkBoth(browser: Browser, cwd: string, key: string, check: type
     );
     // Report the live page and the file together. They can fail for different reasons.
     const failures = results.flatMap(result => (result.status === "rejected" ? [result.reason] : []));
-    if (failures.length) throw new AggregateError(failures, "The client modules failed in a solo game.");
+    if (failures.length)
+      throw new AggregateError(failures, "A solo game failed on the live page or in the exported file.");
   } finally {
     child.kill();
     await exited;

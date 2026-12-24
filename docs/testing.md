@@ -270,6 +270,8 @@ After a build, run `node --test test/create*.test.ts test/package*.test.ts`. The
 
 Run `CHROME_PATH=/path/to/chrome npm run test:templates`. The test copies each HTML export out of its project and removes the project. Offline Chrome then plays to victory with keys, restarts by touch and taps an action at 390 × 844. This uses touch emulation. For two templates, it also imports the rules and `simwren/physics` in the client, then SDK modules in both. It checks the page from `simwren dev`, the exported file and `simwren screenshot`.
 
+For each template, the test also checks the live page and the exported file at 844 × 390, 667 × 375 and 568 × 320, before the first move and after the win. The canvas, status and buttons must fit without a scroll, and no overlay may cover a button. At 360 × 640, at 1280 × 720 and on a page zoomed to 200% the page must keep one column.
+
 See the [archived solo starter screenshots](archive/local.md#solo-templates).
 
 ## Guide examples
