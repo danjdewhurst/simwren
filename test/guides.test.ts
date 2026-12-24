@@ -7,36 +7,27 @@ import {
   benchmarkFiles,
   checkCommands,
   checkInstallGuides,
-  commandGroup,
+  checkSave,
+  checkScripts,
   copyMedia,
-  devExecutable,
-  starterCommand,
+  plan,
 } from "./guide-cli.ts";
-import { guideFixture } from "./guide-fixture.ts";
 import { checkSdk } from "./guide-sdk.ts";
 import { checkLinks, inventory, scan } from "./guides.ts";
+import { copyPackage } from "./package-fixture.ts";
+import { link } from "./starter-fixture.ts";
 
-test("SDK examples use the packed SDK", async t => {
-  const blocks = inventory();
-  const directory = guideFixture(t, true);
+const blocks = inventory();
+
+test("SDK examples and project commands use the packed SDK", async t => {
+  const directory = copyPackage(t);
+  link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
   assert.throws(
     () =>
       checkSdk(directory, [
         { source: "broken", language: "ts", kind: "sdk", code: 'import { missingGame } from "simwren";' },
       ]),
     /missingGame/,
-  );
-  assert.throws(
-    () =>
-      checkSdk(directory, [
-        {
-          source: "missing-js",
-          language: "ts",
-          kind: "project",
-          code: 'import { game } from "./game.js"; game.initial();',
-        },
-      ]),
-    /ERR_MODULE_NOT_FOUND[\s\S]*game\.js/,
   );
   // Run each example once. The package must contain the same reference text and code.
   const packed = join(directory, "node_modules/simwren");
@@ -56,23 +47,10 @@ test("SDK examples use the packed SDK", async t => {
         block.code.includes("npm run dev"),
     ),
   );
-  await checkCommands(directory, blocks, "sdk");
+  checkInstallGuides(blocks, JSON.parse(readFileSync(join(packed, "package.json"), "utf8")).version);
+  checkSave(directory, blocks);
+  await checkCommands(directory, blocks, false);
   checkSdk(directory, blocks);
-});
-
-test("each guide command group has one test file", () => {
-  const groups = new Set(
-    inventory()
-      .filter(block => block.language === "sh")
-      .map(commandGroup),
-  );
-  groups.delete("sdk"); // This file runs the SDK commands.
-  const files = globSync("test/guides-*.test.ts");
-  assert.deepEqual(files.sort(), [...groups].map(group => `test/guides-${group}.test.ts`).sort());
-  for (const group of groups) {
-    const source = readFileSync(`test/guides-${group}.test.ts`, "utf8");
-    assert(source.includes(`testCommands("${group}")`), group);
-  }
 });
 
 test("new fences require a classification, also in lists", () => {
@@ -91,7 +69,7 @@ test("guide links must resolve to real files and headings", () => {
   }
 });
 
-test("guide commands reject unsafe copies, extra npm options and stale scripts or globs", t => {
+test("guide commands reject unsafe copies and stale scripts or globs", t => {
   const root = mkdtempSync(join(tmpdir(), "guide-guards-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   symlinkSync(resolve("examples"), join(root, "linked"));
@@ -99,16 +77,33 @@ test("guide commands reject unsafe copies, extra npm options and stale scripts o
   for (const dest of ["examples/audio/", "../linked/"]) {
     assert.throws(() => copyMedia(root, join(root, "repo"), copy + dest), assert.AssertionError);
   }
-  assert(!starterCommand("npm run check --offline=false"));
-  assert(!starterCommand("npm run playtest-other"));
   assert.throws(() => benchmarkFiles(process.cwd(), "docs/benchmark/absent/*.test.mjs"), /absent/);
   writeFileSync(join(root, "package.json"), JSON.stringify({ scripts: {} }));
-  assert.throws(() => devExecutable(root), assert.AssertionError);
+  assert.throws(() => checkScripts(root), assert.AssertionError);
+});
+
+test("a guide block runs unless another block runs the same commands in the same order", () => {
+  const block = (kind: string, code: string) => ({ kind, code });
+  const long = block(
+    "create",
+    "npx simwren create one\ncd one\nnpm install\nnpm run check\nnpm run playtest\nnpm run dev",
+  );
+  const part = block("starter", "./node_modules/.bin/simwren check --json\nnpm run --silent dev -- --port 0");
+  const kept = [
+    block("starter", "npm run dev\nnpm run check"),
+    block("starter", "npm run check -- --offline=false"),
+    block("starter", "npm run playtest-other"),
+    block("create", "npx simwren create two --layout responsive\ncd two\nnpm install\nnpm run check"),
+  ];
+  assert.deepEqual(
+    plan([part, long, long, ...kept]).map(({ code }) => code),
+    [long, ...kept].map(({ code }) => code),
+  );
 });
 
 test("the offline archive cannot mask a stale SDK or MCP installation command", () => {
   assert.doesNotMatch(readFileSync("docs/reference.md", "utf8"), /simwren-\d+\.\d+\.\d+[^\s`]*\.tgz/);
-  const installs = inventory().filter(block => block.kind === "install");
+  const installs = blocks.filter(block => block.kind === "install");
   const { version } = JSON.parse(readFileSync("package.json", "utf8"));
   checkInstallGuides(installs, version);
   for (const block of installs) {

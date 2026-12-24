@@ -12,6 +12,7 @@ export const game: Game<number, number> = {
  step: (state, inputs) => state + (inputs[0] ?? 0) + (inputs[1] ?? 0),
 };`;
 
+/** Compile the examples in one program, then import each from its own directory in one process. */
 export function checkSdk(directory: string, snippets: Snippet[]) {
   const files: string[] = [];
   const runs: string[] = [];
@@ -86,12 +87,23 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
       "--types",
       "node",
       "--verbatimModuleSyntax",
+      // The package test checks the library declarations.
+      "--skipLibCheck",
       ...files,
     ],
     { cwd: directory, timeout: 30000, encoding: "utf8" },
   );
   if (result.error) throw result.error;
   assert.equal(result.status, 0, result.stdout + result.stderr);
-  for (const cwd of runs)
-    execFileSync(process.execPath, ["example.ts"], { cwd, timeout: 15000, stdio: "pipe" });
+  const main = join(directory, "examples.mjs");
+  writeFileSync(
+    main,
+    `import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+for (const cwd of ${JSON.stringify(runs)}) {
+  process.chdir(cwd);
+  await import(pathToFileURL(resolve("example.ts")).href);
+}`,
+  );
+  execFileSync(process.execPath, [main], { timeout: 30000, stdio: "pipe" });
 }
