@@ -104,7 +104,7 @@ A warning does not change the result or the exit code, because a custom `createH
 {"ok":true,"ready":true,"port":49152,"url":"http://127.0.0.1:49152/"}
 ```
 
-Open the `url` in two tabs on the same computer, or in one tab with [`--bots`](#play-against-the-projects-bots). The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these paths and the [developer routes](#developer-routes). It ignores a query string on the paths in this table.
+Open the `url` in two tabs on the same computer, or in one tab with [`--bots`](#play-against-the-projects-bots). To see all players in one window, use the [seats page](#show-every-seat-on-one-page). The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these paths and the [developer routes](#developer-routes). It ignores a query string on the paths in this table.
 
 | Request | Source |
 | --- | --- |
@@ -141,6 +141,21 @@ The first browser takes slot 0. The bots in `simwren.ts` play every seat without
 - If a bot throws, the [room stops](#reload-after-an-edit). Fix the bot and save to start a new room.
 - `dev --bots` exits 1 with code `project` if the project has no bots or if their number differs from the slots. After a reload, the same error keeps the previous room.
 - A game with one seat has no seat for a bot.
+
+### Show every seat on one page
+
+Open `/simwren-dev/seats` on the `dev` port. The page shows the game once for each seat, up to 8 seats, and you can play in each frame. Use it to compare the views of two players, for example to check that a private hand stays private. stderr shows the address when `dev` starts a game with more than one slot. The details of the [overlay](#measure-simulation-and-frame-time) have a link to it.
+
+- Each frame is an ordinary player. The frame **Player 1** always has slot 0, also after a reload. An outline shows the frame that gets your keys.
+- **Columns** and **Frame size** change the layout without a reload. The game gets a window of 390 × 844 or 1280 × 720 CSS pixels, and the page scales each frame to fit. A phone frame does not simulate touch.
+- **Restart match** loads all frames again, one after the other. Each join resets the match as usual.
+- If another tab has a seat, its frame tries for two seconds and then says **Room full: close the other tab**. Close that tab and choose **Restart match**.
+- One overlay on the outer page covers all frames. It shows the page errors of the frames, but not those of other tabs.
+- The page needs its inline script to give each frame the right player. If a Content Security Policy blocks inline scripts, the frames show a message and no game. They load after the next build that allows them.
+- All frames share `localStorage` and `sessionStorage`. If the client stores a player value there, the frames can mix it up. Then use separate browser profiles.
+- Several 3D views on one page can be slow. Measure frame times in a single tab.
+
+With `--no-overlay` this page does not exist, because it needs the inline scripts. A custom host that does not report its slots gets a message in place of the frames.
 
 ## Reload after an edit
 
@@ -204,11 +219,11 @@ A slow step makes every player late. A slow frame affects only the tab that show
 
 ## Developer routes
 
-Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed images answer them exactly like any other unknown path: 404 for most requests and 403 where the host refuses the request first. Their pages load no overlay. The host checks the Host header as for other routes. It refuses a request whose `Origin` header differs from the host, including `Origin: null`, and a request whose `Sec-Fetch-Site` header is not `same-origin` or `none`. One exception lets a link on another site open the debugger: a top-level `GET /simwren-dev/debugger` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`. The page then loads its scripts and data with same-origin requests. It sends no CORS headers, so a preflight fails. Requests that open a trace or a match, start a replay or report a page error need `Content-Type: application/json`. A browser on another site cannot read or change data through these routes. Any local process can still use them. Keep the port private.
+Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed images answer them exactly like any other unknown path: 404 for most requests and 403 where the host refuses the request first. Their pages load no overlay. The host checks the Host header as for other routes. It refuses a request whose `Origin` header differs from the host, including `Origin: null`, and a request whose `Sec-Fetch-Site` header is not `same-origin` or `none`. One exception lets a link on another site open the debugger or the seats page: a top-level `GET /simwren-dev/debugger` or `GET /simwren-dev/seats` with `Sec-Fetch-Mode: navigate` and `Sec-Fetch-Dest: document`. The page then loads its scripts and data with same-origin requests. It sends no CORS headers, so a preflight fails. Requests that open a trace or a match, start a replay or report a page error need `Content-Type: application/json`. A browser on another site cannot read or change data through these routes. Any local process can still use them. Keep the port private.
 
 | Request | Response |
 | --- | --- |
-| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
+| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation, slots }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `slots` is the number of seats, or absent for a custom host that does not report it. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
 | `WebSocket /simwren-dev/events` | A JSON `status` message on connect and at the start and end of each build, and `simulation` messages at most once per second while the room runs. The host checks the Host and Origin headers. A plain `GET` returns 426. |
 | `POST /simwren-dev/trace` | Opens the trace in the body. Returns `trace`, an id from the trace content, and `gameId`, `rulesRevision`, `ticks` and `restored` when set. An invalid trace returns 400 with `code: "trace"` and the JSON `path`. The limit is 16 MiB. A failed upload keeps the earlier traces. |
 | `POST /simwren-dev/live` | Opens a copy of the [current match](#debug-the-current-match). Send `{}` as the body. Returns the fields of `trace` without `restored`, plus `startTick`, the match tick of tick 0. `stopped` gives the reason when the recording ended early. `failed` holds the `reason` and `message` of a match that a callback stopped. Without a recording, the response is `ok: false` with `code: "recording"` and status 200. If the match could not start, the code is `room` and `reason` holds the error. |
@@ -216,6 +231,7 @@ Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed
 | `POST /simwren-dev/replay` | The `simwren replay FILE --json` result for the trace with the current build, plus `ran`: the `generation` that ran it and `buildOk`, false when the latest build failed. Send `{"trace":"ID"}` as the body. |
 | `POST /simwren-dev/client-error` | The overlay reports a page error here with `boot`, `generation`, `message` and the optional `file`, `line`, `column` and `source`. The limit is 4 KiB. `recorded` in the response is false for a repeat, an earlier build or an error over the limit of 20. |
 | `GET /simwren-dev/debugger` | The debugger page. Its scripts load from `/simwren-dev/devtools/` and `/simwren-dev/testing/`. |
+| `GET /simwren-dev/seats` | The [seats page](#show-every-seat-on-one-page). Not with `--no-overlay`. |
 
 To check an edit without a browser, first make sure that `watching` is true and `watch.ok` is true, and that the file is a build input (see [reload after an edit](#reload-after-an-edit)). Other files never start a build. Read `attempt` from `status`, save the file, then wait until `attempt` is higher and `building` is false. Use a deadline, for example 30 seconds. If `attempt` does not change by then, the save did not start a build. Then read `build`. A repeated failure has a new `attempt`. A page error appears in `client` only after a browser opens the page. Without a `trace` id, `tick` and `replay` return 400. An id that the host no longer keeps returns 409. A tick outside the trace returns 400. Traces contain full game state. Keep them private.
 

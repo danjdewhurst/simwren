@@ -70,6 +70,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
       "devtools/overlay.js",
       "devtools/debugger.js",
       "devtools/model.js",
+      "devtools/seats.js",
       "testing/trace.js",
     ]) {
       const response = await fetch(dev + path);
@@ -82,6 +83,10 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     const shell = await fetch(`${dev}debugger`);
     assert.match(shell.headers.get("content-security-policy") ?? "", /default-src 'none'/);
     assert.match(await shell.text(), /src="\/simwren-dev\/devtools\/debugger\.js"/);
+
+    assert.match(await (await fetch(`${dev}seats`)).text(), /src="\/simwren-dev\/devtools\/seats\.js"/);
+    assert.equal(first.slots, 2);
+    await waitForStderr(new RegExp(`Every seat on one page: ${dev}seats\n`));
 
     // Simulation timing comes from the room on the server.
     const player = new WebSocket(`ws://127.0.0.1:${port}/play`);

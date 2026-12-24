@@ -69,6 +69,7 @@ const internal = [
     "recording",
     "reload",
     "seat-memory",
+    "seats",
     "server",
     "watch",
   ].map(name => "devtools/" + name),

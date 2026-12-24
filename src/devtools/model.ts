@@ -45,6 +45,8 @@ export type DevStatus = {
   /** The first error that a page reported for this build. */
   client?: Build;
   simulation: Simulation;
+  /** The number of seats in the room. Absent for a custom host that does not report it. */
+  slots?: number;
 };
 
 function round(value: number) {
@@ -153,6 +155,29 @@ const titles = new Map([
   ["watch", "Watching stopped"],
   ["room", "Match stopped"],
 ]);
+
+/** The seats page shows at most this many frames. */
+export const maxFrames = 8;
+/** The CSS size of each frame before the page scales it. */
+export const frameSizes = { phone: { width: 390, height: 844 }, desktop: { width: 1280, height: 720 } };
+
+type Size = { width: number; height: number };
+
+/** Scale a frame down until it fits. Never enlarge it. */
+export function frameScale(frame: Size, space: Size) {
+  return Math.max(0.1, Math.min(1, space.width / frame.width, space.height / frame.height));
+}
+
+export const seatPrefix = "simwren-seat-";
+/** The window name of a frame on the seats page. The dev host gives this name exactly this slot. */
+export const seatName = (slot: number) => seatPrefix + slot;
+
+/** What the seats page must say about the number of seats. */
+export function seatsNote(slots: number | undefined) {
+  if (slots === undefined)
+    return "The host of this project does not report its seats. Open the game in one tab for each player.";
+  return slots > maxFrames ? `This page shows the first ${maxFrames} of ${slots} seats.` : "";
+}
 
 /** The text of one failure in the banner, or undefined when it works. */
 export function bannerText(build: Build) {

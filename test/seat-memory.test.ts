@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import type { IncomingMessage } from "node:http";
 import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
+import { seatName } from "../src/devtools/model.ts";
 import { reserveMs, seatMemory } from "../src/devtools/seat-memory.ts";
 import { entry } from "./project-fixture.ts";
 import { host } from "./watch-fixture.ts";
@@ -159,6 +160,24 @@ test("without a free seat, a tab waits for its slot to return", () => {
   assert.deepEqual([join("c").slot, join("a").slot, join("b").slot], [2, 0, 1]);
 });
 
+test("a frame of the seats page gets only the seat in its name", () => {
+  const { join, reload } = room(3);
+  const [zero, one, two] = [0, 1, 2].map(seatName) as [string, string, string];
+  const tab = join("tab");
+  // The tab holds the first seat, so the label of that frame would be wrong for any other seat.
+  assert.deepEqual([join(zero).slot, join(two).slot, join(one).slot], [undefined, 2, 1]);
+  // A second seats page finds no seat.
+  assert.equal(join(one).slot, undefined);
+  tab.leave();
+  assert.equal(join(zero).slot, 0);
+  reload();
+  assert.equal(join("tab").slot, undefined);
+  assert.deepEqual([join(two).slot, join(zero).slot, join(one).slot], [2, 0, 1]);
+  reload(2);
+  assert.deepEqual([join(two).slot, join(one).slot, join(zero).slot], [undefined, 1, 0]);
+  assert.equal(room(2).join("simwren-seat-").slot, undefined);
+});
+
 test("the memory forgets the oldest of many keys and keeps the query of the game", () => {
   for (const [others, slot] of [
     [63, 2],
@@ -199,6 +218,7 @@ test("the dev host keeps seats across builds and a new number of slots", { timeo
     .replace("() => null]", "() => null, () => null]");
   assert.notEqual(three, entry);
   const { port } = watch;
+  assert.equal(watch.status().slots, 2);
   assert.deepEqual([await join(t, port, "a"), await join(t, port, "b")], [0, 1]);
   const save = async (text: string, generation: number) => {
     write("simwren.ts", text);
@@ -207,16 +227,19 @@ test("the dev host keeps seats across builds and a new number of slots", { timeo
   await save(`${entry}\n// edited\n`, 2);
   assert.deepEqual([await join(t, port, "b"), await join(t, port, "a")], [1, 0]);
   await save(three, 3);
+  assert.equal(watch.status().slots, 3);
   assert.deepEqual(
     [await join(t, port, "c"), await join(t, port, "b"), await join(t, port, "a"), await join(t, port)],
     [2, 1, 0, "closed 4001"],
   );
 });
 
-test("--no-overlay adds no seat memory", { timeout: 60000 }, async t => {
+test("--no-overlay adds no seat memory and no seats page", { timeout: 60000 }, async t => {
   const { watch, write, until } = await host(t, { overlay: false });
   assert.deepEqual([await join(t, watch.port, "a"), await join(t, watch.port, "b")], [0, 1]);
   write("simwren.ts", `${entry}\n// edited\n`);
   await until(status => status.generation === 2);
   assert.equal(await join(t, watch.port, "b"), 0);
+  for (const path of ["seats", "devtools/seats.js"])
+    assert.equal((await fetch(`http://127.0.0.1:${watch.port}/simwren-dev/${path}`)).status, 404);
 });

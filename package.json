@@ -455,6 +455,8 @@
     "dist/src/devtools/recording.d.ts",
     "dist/src/devtools/seat-memory.js",
     "dist/src/devtools/seat-memory.d.ts",
+    "dist/src/devtools/seats.js",
+    "dist/src/devtools/seats.d.ts",
     "dist/src/devtools/server.js",
     "dist/src/devtools/server.d.ts",
     "dist/src/devtools/overlay.js",

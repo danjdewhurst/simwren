@@ -16,12 +16,16 @@ import {
   pageErrorText,
   pillText,
   reloadNeeded,
+  seatPrefix,
   type Simulation,
   slowFrameMs,
 } from "./model.ts";
 
 const prefix = "/simwren-dev/";
 const collapsedKey = "simwren-dev-overlay";
+/** The seats page shows one overlay for all its frames. A frame still reloads itself and sends its errors. */
+const seatsPage = location.pathname === `${prefix}seats`;
+const framed = parent !== window && window.name.startsWith(seatPrefix);
 
 const style = `
 :host { all: initial; }
@@ -61,7 +65,7 @@ a { color: #ffda76; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 `;
 
-function element<K extends keyof HTMLElementTagNameMap>(
+export function element<K extends keyof HTMLElementTagNameMap>(
   tag: K,
   attributes: Record<string, string> = {},
   text?: string,
@@ -190,11 +194,18 @@ const link = element(
   { href: `${prefix}debugger`, target: "_blank", rel: "noopener" },
   "Open the replay debugger",
 );
+const seatsLink = element(
+  "a",
+  { href: `${prefix}seats`, target: "_blank", rel: "noopener" },
+  "Show every seat",
+);
+const seatsNote = element("p", { hidden: "" });
+seatsNote.append(seatsLink);
 note.append(
   "Simulation time is the rules step on the server. Frame time is the gap between paints in this tab. ",
   link,
 );
-panel.append(simTitle, simList.list, frameTitle, frameList.list, reset, note);
+panel.append(simTitle, simList.list, frameTitle, frameList.list, reset, note, seatsNote);
 // The panel follows the pill in the DOM, so Tab moves from the pill into it.
 root.append(banner, dock, panel);
 shadow.append(root);
@@ -228,6 +239,12 @@ show.addEventListener("click", () => collapse(false, true));
 collapse(readSession(collapsedKey) === "collapsed");
 
 let status: DevStatus | undefined;
+let statusListener = (_status: DevStatus) => {};
+/** Tell the seats page about each new status. */
+export function onStatus(listener: typeof statusListener) {
+  statusListener = listener;
+  if (status) listener(status);
+}
 let online = false;
 
 // Browser frame time: the interval between animation frames while the page is visible.
@@ -294,10 +311,23 @@ function render() {
 }
 
 const pageErrors: PageError[] = [];
+/** The errors of the frames on the seats page. The key drops a repeat from another frame. */
+const frameErrors = new Map<string, PageError & typeof page>();
+if (seatsPage)
+  addEventListener("message", ({ origin, data }) => {
+    const error = origin === location.origin && data?.simwrenError;
+    if (!error) return;
+    frameErrors.set(JSON.stringify(error), error);
+    showBanner();
+  });
 
 function showBanner() {
   const texts = status ? bannerTexts(status) : [];
-  const failed = pageErrorText(pageErrors, status?.watching ?? true);
+  const now = status;
+  const errors = seatsPage
+    ? [...frameErrors.values()].filter(error => now && !reloadNeeded(error, now))
+    : pageErrors;
+  const failed = pageErrorText(errors, status?.watching ?? true);
   if (failed) texts.push(failed);
   banner.hidden = !texts.length;
   const key = JSON.stringify(texts);
@@ -336,6 +366,7 @@ async function showAndSend({ url, ...error }: PageError & { url: string }) {
   const source = error.line && (await sourceLine(url, error.line, error.column ?? 1));
   const report: PageError = { ...error, ...(source ? { source } : {}) };
   pageErrors.push(report);
+  if (framed) parent.postMessage({ simwrenError: { ...page, ...report } }, location.origin);
   showBanner();
   try {
     await fetch(`${prefix}client-error`, {
@@ -386,6 +417,8 @@ function connect() {
     // A newer build or another dev process replaced the room. Load its page and client code.
     if (reloadNeeded(page, next)) return location.reload();
     status = next;
+    seatsNote.hidden = seatsPage || (next.slots ?? 0) < 2;
+    statusListener(next);
     showBanner();
     render();
   });
@@ -400,4 +433,4 @@ connect();
 
 setInterval(render, 500);
 render();
-document.documentElement.append(host);
+if (!framed) document.documentElement.append(host);

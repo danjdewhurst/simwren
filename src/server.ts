@@ -51,6 +51,11 @@ export function observeSteps(server: Server, observer: StepObserver) {
   Object.defineProperty(server, stepObserver, { value: observer });
 }
 
+/** @internal The number of seats, or undefined for a custom host or an older SDK copy. */
+export function slotsOf(server: Server) {
+  return (server as Server & { [roomSlots]?: number })[roomSlots];
+}
+
 type SeatBot = (view: unknown, tick: number) => unknown;
 
 /** @internal The project's bots cannot fill the seats of the room. */
@@ -76,7 +81,7 @@ export function fillSeats(
       "The project does not expose its bots.",
       "Use defineProject from the current SDK and keep its bots in the default export, or run dev without --bots.",
     );
-  const slots = (server as Server & { [roomSlots]?: number })[roomSlots];
+  const slots = slotsOf(server);
   if (slots === undefined)
     throw new SeatBotsError(
       "The room of this project does not support bots.",

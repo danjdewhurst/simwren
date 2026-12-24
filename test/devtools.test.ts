@@ -25,6 +25,7 @@ import {
   bannerTexts,
   changeSummary,
   frameMeter,
+  frameScale,
   liveNotes,
   maxReportBytes,
   type PageEvent,
@@ -34,6 +35,7 @@ import {
   pillText,
   reloadNeeded,
   replayNote,
+  seatsNote,
   stateLines,
   stepSummary,
   warmupMs,
@@ -304,6 +306,18 @@ test("the overlay goes before the last closing body tag in any case", () => {
     "<!-- <script> --><i><SCRIPT>1</SCRIPT><script>2</script><script></script></body>",
   );
   assert.equal(devPage("<p></p></body>", tag, "<i>"), "<p></p><i><script></script></body>");
+});
+
+test("a frame shrinks to fit its column and the window, and the page names missing seats", () => {
+  const desktop = { width: 1280, height: 720 };
+  assert.equal(frameScale(desktop, { width: 640, height: 720 }), 0.5);
+  assert.equal(frameScale(desktop, { width: 1280, height: 180 }), 0.25);
+  assert.equal(frameScale({ width: 390, height: 844 }, { width: 2000, height: 2000 }), 1);
+  // A very low window can have no space below the controls.
+  assert.equal(frameScale(desktop, { width: 640, height: -20 }), 0.1);
+  assert.match(seatsNote(undefined), /does not report its seats/);
+  assert.equal(seatsNote(8), "");
+  assert.equal(seatsNote(9), "This page shows the first 8 of 9 seats.");
 });
 
 test("only build inputs start a rebuild", () => {
@@ -872,7 +886,7 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
     { "Sec-Fetch-Site": "same-site" },
   ];
   for (const headers of refusedHeaders) {
-    for (const path of ["status", `tick?trace=${id}&n=1`, "debugger", "devtools/overlay.js"]) {
+    for (const path of ["status", `tick?trace=${id}&n=1`, "debugger", "seats", "devtools/overlay.js"]) {
       const response = await fetch(base + path, { headers });
       assert.equal(response.status, 403, `${JSON.stringify(headers)} ${path}`);
       assert.equal(response.headers.get("access-control-allow-origin"), null);
@@ -885,7 +899,7 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
     });
     assert.equal(replay.status, 403);
   }
-  // A link from another site may open the debugger page. Its data routes stay closed to that site.
+  // A link from another site may open a developer page. Its data routes stay closed to that site.
   // fetch sets its own Sec-Fetch-Mode, so these requests use node:http.
   const navigate = {
     "Sec-Fetch-Site": "cross-site",
@@ -899,9 +913,13 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
     response.resume();
     return response as IncomingMessage;
   };
-  const page = await send("debugger", navigate);
-  assert.equal(page.statusCode, 200);
-  assert.match(String(page.headers["content-security-policy"]), /frame-ancestors 'none'/);
+  for (const path of ["debugger", "seats"]) {
+    const page = await send(path, navigate);
+    assert.equal(page.statusCode, 200);
+    const policy = String(page.headers["content-security-policy"]);
+    assert.match(policy, /default-src 'none'.*frame-ancestors 'none'/);
+    assert.equal(policy.includes("frame-src 'self'"), path === "seats");
+  }
   for (const path of ["status", `tick?trace=${id}&n=1`, "devtools/debugger.js", "debugger/x", "events"]) {
     assert.equal((await send(path, navigate)).statusCode, 403, path);
   }
@@ -909,9 +927,11 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
     { ...navigate, "Sec-Fetch-Dest": "iframe" },
     { ...navigate, "Sec-Fetch-Mode": "no-cors" },
   ]) {
-    assert.equal((await send("debugger", headers)).statusCode, 403, JSON.stringify(headers));
+    for (const path of ["debugger", "seats"])
+      assert.equal((await send(path, headers)).statusCode, 403, JSON.stringify(headers));
   }
-  assert.equal((await send("debugger", navigate, "POST")).statusCode, 403);
+  for (const path of ["debugger", "seats"])
+    assert.equal((await send(path, navigate, "POST")).statusCode, 403);
   assert.equal((await send("replay", { ...json, ...navigate }, "POST")).statusCode, 403);
   const acceptedHeaders: Record<string, string>[] = [
     {},
