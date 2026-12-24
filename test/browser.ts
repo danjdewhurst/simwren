@@ -33,6 +33,7 @@ import {
   fakeGamepad,
 } from "./input-browser.ts";
 import { checkBoardFit, tapCorner } from "./board-fit.ts";
+import { beamYardKeys } from "./construction-keys.ts";
 import { burrowSprites, burrowWalk } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
@@ -97,7 +98,7 @@ async function beamYard(a: Page, b: Page) {
   await cell(a, "D1").click();
   await a.mouse.move(1, 1);
   await cell(a, "C1").focus();
-  await a.keyboard.press("Tab");
+  await a.keyboard.press("ArrowRight");
   assert(await cell(a, "D1").evaluate(el => el.matches(":focus-visible") && !el.matches(":hover")));
   assert.equal(await cell(a, "D1").evaluate(el => getComputedStyle(el).outlineStyle), "solid");
   await cell(a, "I1").click();
@@ -797,6 +798,7 @@ try {
   await devTools(browser);
   console.log("Live reload, diagnostics and the replay debugger passed.");
   await smoke(browser, createConstructionHost(), beamYard);
+  await smoke(browser, createConstructionHost(), beamYardKeys);
   console.log("Beam Yard passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
