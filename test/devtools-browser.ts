@@ -249,6 +249,37 @@ export async function devTools(browser: Browser, screenshots?: string) {
       );
       await debug.getByText("Tick 51 of 51").waitFor();
 
+      // A replay reply for an earlier trace does not touch the trace that is open now.
+      let release = () => {};
+      const held = new Promise<void>(resolve => {
+        release = resolve;
+      });
+      await debug.route("**/simwren-dev/replay", async route => {
+        const response = await route.fetch();
+        await held;
+        await route.fulfill({ response });
+      });
+      const replayButton = debug.getByRole("button", { name: "Replay with current rules" });
+      await replayButton.click();
+      const second = JSON.parse(readFileSync(fixture, "utf8"));
+      second.rulesRevision = "second";
+      await debug.locator("input[type=file]").setInputFiles({
+        name: "second.json",
+        mimeType: "application/json",
+        buffer: Buffer.from(JSON.stringify(second)),
+      });
+      await debug.getByText("Opened second.json.").waitFor();
+      await debug.getByText("Tick 0 is the initial state").waitFor();
+      assert.equal(await replayButton.getAttribute("aria-disabled"), "true");
+      release();
+      await debug.locator("button.primary[aria-disabled=false]").waitFor();
+      assert.equal(await debug.locator(".result").innerText(), "");
+      assert.equal(await debug.getByLabel("Tick number").inputValue(), "0");
+      await debug.unroute("**/simwren-dev/replay");
+      // The button works again for the open trace.
+      await replayButton.click();
+      await debug.getByText(`First divergence at tick ${cli.tick}`).waitFor();
+
       // A new build marks the replay result stale.
       const generation = Number(/Build (\d+) runs/.exec(await debug.locator(".build").innerText())?.[1]);
       write("game.ts", `${regression}\n// edited\n`);

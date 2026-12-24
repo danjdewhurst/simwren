@@ -326,10 +326,13 @@ async function replay() {
   if (replaying || !trace) return;
   replaying = true;
   enable(replayButton, false);
+  const asked = trace;
   // A failed request has the same fields as a replay failure without a tick.
   const data = (await request<Replay>("replay", JSON.stringify({ trace }))) as Replay;
   replaying = false;
   enable(replayButton, true);
+  // The result belongs to the trace it replayed. Another one can be open by now.
+  if (asked !== trace) return;
   divergence = undefined;
   const note = element("span", { class: "stale" });
   replayed = data.ran ? { ...data.ran, note } : undefined;
