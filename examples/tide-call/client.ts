@@ -1,6 +1,6 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
-import type { Choice, View } from "./game.ts";
+import type { Command, View } from "./game.ts";
 
 function element(id: string) {
   const node = document.getElementById(id);
@@ -9,6 +9,8 @@ function element(id: string) {
 }
 
 const hand = element("hand");
+const next = element("next");
+const again = element("again");
 const retry = element("retry");
 const prompt = element("prompt");
 const announcement = element("announcement");
@@ -16,7 +18,7 @@ const instructions = document.querySelector("dialog");
 element("help").onclick = () => instructions?.showModal();
 
 // Focus moves after a reveal. A held key must not play the next hand or start a new match.
-for (const target of [hand, retry]) {
+for (const target of [hand, next]) {
   target.addEventListener("keydown", event => {
     if (event.key === "Enter" && event.repeat) event.preventDefault();
   });
@@ -44,13 +46,15 @@ function reveal(id: string, card: number, won: boolean) {
 }
 
 let sent = false;
+let opens = 0;
 let previous: Snapshot<View> | undefined;
-const room = connect<View, Choice>(draw, reason => {
+const room = connect<View, Command>(draw, reason => {
   previous = undefined;
   sent = false;
   hand.replaceChildren();
   prompt.textContent = reason === "full" ? "Room full · Two players are here" : "Disconnected";
   announcement.textContent = prompt.textContent;
+  again.hidden = true;
   retry.textContent = "Rejoin";
   retry.onclick = null;
   retry.hidden = false;
@@ -68,16 +72,36 @@ function lock(card: number, pending: boolean) {
   announcement.textContent = prompt.textContent;
 }
 
+/** Show who asked for another match. The next one starts only when both players have. */
+function offer(asked: boolean, rival: boolean) {
+  // Keep the button focused while the player waits, so the next hand can take the focus.
+  again.setAttribute("aria-disabled", String(asked || sent));
+  if (asked) prompt.textContent = "Waiting for your rival";
+  else if (sent) prompt.textContent = "Request sent";
+  else if (rival) prompt.textContent = "Your rival wants a rematch";
+}
+
 function draw(snapshot: Snapshot<View>) {
   const { slot, connected, state } = snapshot;
-  const { dealId, round, scores, tide, last, pending, winner } = state;
-  // Only a new deal, a reveal or our own commitment can change our view.
+  const { dealId, round, scores, tide, last, pending, winner, rematch } = state;
+  const rival = 1 - slot;
+  const asked = rematch[slot] === true;
+  const rivalAsked = rematch[rival] === true;
+  // Only a new deal, a reveal, our own commitment or a rematch request can change our view.
   const prior = previous?.state;
   const sameDeal =
     prior?.dealId === dealId &&
     previous?.connected.every(Boolean) === connected.every(Boolean) &&
     (!("epoch" in snapshot) || (previous && "epoch" in previous && previous.epoch === snapshot.epoch));
-  if (sameDeal && prior.round === round && prior.pending === pending && prior.winner === winner) return;
+  if (sameDeal && prior.round === round && prior.pending === pending && prior.winner === winner) {
+    if (prior.rematch.join() === rematch.join()) return;
+    previous = snapshot;
+    offer(asked, rivalAsked);
+    announcement.textContent = prompt.textContent;
+    return;
+  }
+  // The hand and the rematch button take the place and the focus of each other. A second quick press must do nothing.
+  if (prior && (prior.winner === null) !== (winner === null)) opens = performance.now() + 500;
   previous = snapshot;
   if (!sameDeal || prior.round !== round || winner !== null) sent = false;
   if (pending !== null && sameDeal && prior.round === round) {
@@ -85,7 +109,6 @@ function draw(snapshot: Snapshot<View>) {
     return;
   }
 
-  const rival = 1 - slot;
   const together = connected.every(Boolean);
   const flood = tide === "flood";
   element("you").textContent = String(scores[slot]);
@@ -118,7 +141,8 @@ function draw(snapshot: Snapshot<View>) {
     element("result").textContent = "vs";
   }
 
-  const restoreFocus = hand.contains(document.activeElement);
+  const active = document.activeElement;
+  const restoreFocus = hand.contains(active) || (winner === null && next.contains(active));
   hand.replaceChildren();
   // A resumed player can have a full hand but no legal actions until the reveal.
   for (const [index, card] of state.hand.entries()) {
@@ -131,7 +155,7 @@ function draw(snapshot: Snapshot<View>) {
     button.style.setProperty("--drop", `${offset ** 2 * 2}%`);
     button.disabled = !together || !choice;
     button.onclick = () => {
-      if (!choice || sent || !room.send(choice)) return;
+      if (!choice || sent || performance.now() < opens || !room.send(choice)) return;
       sent = true;
       lock(choice.card, false);
     };
@@ -158,7 +182,16 @@ function draw(snapshot: Snapshot<View>) {
         }
       : null;
     retry.hidden = false;
-    if (restoreFocus) retry.focus();
-  } else retry.hidden = true;
+    again.hidden = false;
+    again.onclick = () => {
+      if (sent || performance.now() < opens || again.getAttribute("aria-disabled") === "true") return;
+      if (!room.send({ dealId, rematch: true })) return;
+      sent = true;
+      offer(false, rivalAsked);
+      announcement.textContent = prompt.textContent;
+    };
+    offer(asked, rivalAsked);
+    if (restoreFocus) again.focus();
+  } else again.hidden = retry.hidden = true;
   announcement.textContent = `${outcome}You ${scores[slot]}. Rival ${scores[rival]}. Round ${round}. ${title}. ${rule}. ${prompt.textContent}.`;
 }

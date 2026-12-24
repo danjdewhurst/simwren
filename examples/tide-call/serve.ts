@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { roomClientFiles } from "../../src/server/client-files.ts";
 import { createHost, createRoomHost } from "../../src/server/host.ts";
 import type { RoomOptions } from "../../src/server/rooms.ts";
-import type { Deal, Choice } from "./game.ts";
+import type { Command, Deal } from "./game.ts";
 import { runHost } from "../host.ts";
 import { createTideCall, defaultSeed } from "./game.ts";
 
@@ -26,7 +26,7 @@ export function createTideCallHost() {
   return createHost(game, files);
 }
 
-export function createTideCallRooms(options: RoomOptions<Deal, Choice> = {}, extra: typeof files = {}) {
+export function createTideCallRooms(options: RoomOptions<Deal, Command> = {}, extra: typeof files = {}) {
   return createRoomHost(
     game,
     { ...files, ...extra, ...roomClientFiles("/src/client/connection.js") },

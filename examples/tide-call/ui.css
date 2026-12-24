@@ -173,7 +173,11 @@ button.card:enabled:is(:hover,:focus-visible), .card.chosen {
 }
 .card:disabled, .card.chosen { cursor: default; }
 #hand:has(.chosen) .card:not(.chosen) { opacity: .65; }
-#retry { margin-top: 2rem; font-size: max(15px, 2rem); text-shadow: none; }
+#next { display: flex; flex-wrap: wrap; justify-content: center; column-gap: 12px; }
+#next > * { margin-top: 2rem; padding: .8em 1em; font-size: max(15px, 2rem); text-shadow: none; }
+#again { color: var(--ink); background: var(--cream); border-color: var(--cream); }
+#again:hover { background: var(--sea); border-color: var(--sea); }
+#again[aria-disabled="true"] { opacity: .65; cursor: default; background: var(--cream); border-color: var(--cream); }
 dialog {
   max-width: min(92vw, 30em);
   padding: 1.5em;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { game as burrowGame } from "../examples/burrow/game.ts";
 import { gathererBot, travellerBot } from "../examples/burrow/match.ts";
-import { createTideCall } from "../examples/tide-call/game.ts";
+import { createTideCall, type View } from "../examples/tide-call/game.ts";
 import type { Game, PrivateGame } from "../src/game.ts";
 import { defineProject } from "../src/project.ts";
 
@@ -263,18 +263,23 @@ test("the templates and example games survive altered commands", async () => {
     for (const move of template.moves)
       assert((result.commands?.[move]?.accepted ?? 0) > 0, `${genre} never accepted ${move}`);
   }
+  const again = ({ winner, dealId }: View) => (winner === null ? null : { dealId, rematch: true as const });
+  let matches = 1;
   const cards = defineProject(createTideCall("fuzz"), {
     gameId: "tide-call",
-    rulesRevision: "1",
-    bots: [view => view.actions[0] ?? null, view => view.actions.at(-1) ?? null],
+    rulesRevision: "2",
+    bots: [view => view.actions[0] ?? again(view), view => view.actions.at(-1) ?? again(view)],
     maxTicks: 30,
     done: () => false,
-    invariant: ({ hands, scores }) =>
-      hands[0].length === hands[1].length && scores[0] + scores[1] <= 5
+    invariant({ hands, scores, match }) {
+      matches = Math.max(matches, match);
+      return hands[0].length === hands[1].length && scores[0] + scores[1] <= 5
         ? undefined
-        : "Each round uses one card from each hand and scores at most one point",
+        : "Each round uses one card from each hand and scores at most one point";
+    },
   }).fuzz(quiet);
   assert(cards.ok, JSON.stringify(cards));
+  assert(matches > 1, "The runs must reach a rematch");
   const burrow = defineProject(burrowGame, {
     gameId: "burrow",
     rulesRevision: "1",
@@ -813,7 +818,7 @@ test("a private game lists commands from the view of each player", () => {
   const seen: unknown[] = [];
   const cards = defineProject(createTideCall("fuzz"), {
     gameId: "tide-call",
-    rulesRevision: "1",
+    rulesRevision: "2",
     bots: [() => null, () => null],
     maxTicks: 10,
     done: () => false,

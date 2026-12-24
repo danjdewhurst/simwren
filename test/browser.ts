@@ -231,7 +231,18 @@ async function tideCall(a: Page, b: Page) {
       }
     }
   }
-  await a.getByText("New match").waitFor();
+  // The shared host keeps its reload link and lets both players start again without it.
+  const link = a.getByRole("link", { name: "New match" });
+  await link.waitFor();
+  assert.equal(await link.getAttribute("href"), "/");
+  // The button ignores a press just after the final reveal.
+  await a.waitForTimeout(500);
+  for (const page of [a, b]) await page.getByRole("button", { name: "Play again" }).click();
+  for (const page of [a, b]) {
+    await page.waitForSelector("#hand button:enabled");
+    assert.equal(await page.locator("#hand button").count(), 5);
+    assert.equal(await page.locator("#next > *:visible").count(), 0);
+  }
   await b.close();
   await a.waitForSelector("#hand button:disabled");
 }

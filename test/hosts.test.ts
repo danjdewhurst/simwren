@@ -214,7 +214,7 @@ async function connect(host: string, signal: AbortSignal) {
   };
 }
 
-type Table = Pick<View, "dealId" | "round" | "scores" | "last" | "winner">;
+type Table = Pick<View, "dealId" | "round" | "scores" | "last" | "winner" | "rematch">;
 
 function snapshot(
   table: Table,
@@ -246,7 +246,14 @@ function fresh(message: Snapshot<View>, slot: number, connected: boolean[]) {
     hand,
     [...new Set(hand)].sort((a, b) => a - b),
   );
-  const table: Table = { dealId, round: 1, scores: [0, 0], last: null, winner: null };
+  const table: Table = {
+    dealId,
+    round: 1,
+    scores: [0, 0],
+    last: null,
+    winner: null,
+    rematch: [false, false],
+  };
   assert.deepEqual(message, snapshot(table, slot, hand, null, connected));
   return table;
 }
@@ -311,6 +318,24 @@ test("Tide Call keeps choices private and scores each of five reveals once", { t
     await tick();
   }
   assert.equal(table.scores[0] + table.scores[1], 5);
+
+  // One request waits. The second one deals again without a new connection.
+  const ask = { dealId, rematch: true };
+  await a.send(ask);
+  table.rematch = [true, false];
+  await tick();
+  await a.send(ask);
+  await tick();
+  await b.send(ask);
+  t.mock.timers.tick(100);
+  const [mine, theirs] = await Promise.all([a.read(), b.read()]);
+  const again = fresh(mine, 0, [true, true]);
+  assert.notEqual(again.dealId, dealId);
+  assert.deepEqual(fresh(theirs, 1, [true, true]), again);
+  assert.equal(new Set([...mine.state.hand, ...theirs.state.hand]).size, 10);
+  await Promise.all([a.send(ask, { dealId, round: 1, card: mine.state.hand[0] }), b.send(ask)]);
+  t.mock.timers.tick(100);
+  assert.deepEqual(await Promise.all([a.read(), b.read()]), [mine, theirs]);
 
   const reset = once(b.socket, "message", { signal: t.signal });
   a.socket.close();

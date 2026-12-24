@@ -1,16 +1,24 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createTideCall, defaultSeed, isSeed } from "../examples/tide-call/game.ts";
+import {
+  type Choice,
+  createTideCall,
+  type Deal,
+  defaultSeed,
+  isSeed,
+  type Rematch,
+} from "../examples/tide-call/game.ts";
 import { runTideCallMatch } from "../examples/tide-call/match.ts";
 import { gameId, rulesRevision } from "../examples/tide-call/revision.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
 import { replayTrace } from "../src/testing/replay.ts";
+import { createTraceRecorder } from "../src/testing/trace.ts";
 
 const game = createTideCall(defaultSeed);
 
-test("Tide Call revision 1 deals unique cards in a stable order", () => {
+test("Tide Call revision 2 deals unique cards in a stable order", () => {
   assert.equal(gameId, "tide-call");
-  assert.equal(rulesRevision, "1");
+  assert.equal(rulesRevision, "2");
   assert.deepEqual(game.initial().hands, [
     [2, 4, 7, 10, 11],
     [3, 5, 6, 9, 14],
@@ -50,6 +58,7 @@ test("a choice stays private, cannot change after a step and reveals with the ot
     scores: [0, 0],
     last: null,
     winner: null,
+    rematch: [false, false],
   });
   const other = game.view(waiting, 1);
   assert.deepEqual(other, game.view(state, 1));
@@ -63,6 +72,7 @@ test("a choice stays private, cannot change after a step and reveals with the ot
     scores: [0, 0],
     last: null,
     winner: null,
+    rematch: [false, false],
   });
   other.scores[0] = 5;
   other.hand.pop();
@@ -174,5 +184,124 @@ test("bot matches finish all rounds and replay every step from a private trace",
       assert.equal(step.expectedState.winner === null, index < 4);
       assert.equal(step.expectedState.scores[0] + step.expectedState.scores[1], index + 1);
     }
+  }
+});
+
+/** Play every round with the lowest cards and return each step. */
+function finish(rules: typeof game, state: Deal) {
+  const steps: { inputs: [Choice, Choice]; state: Deal }[] = [];
+  while (state.winner === null) {
+    const { dealId, round, hands } = state;
+    const [left, right] = [hands[0][0], hands[1][0]];
+    assert(left && right);
+    const inputs: [Choice, Choice] = [
+      { dealId, round, card: left },
+      { dealId, round, card: right },
+    ];
+    state = rules.step(state, inputs);
+    steps.push({ inputs, state });
+  }
+  return { state, steps };
+}
+
+test("a rematch needs both players and starts from a new private deal", () => {
+  const start = game.initial();
+  const { state: final, steps } = finish(game, start);
+  const ask: Rematch = { dealId: final.dealId, rematch: true };
+  // Nobody can ask before the last reveal, in any round.
+  for (const state of [start, ...steps.slice(0, -1).map(step => step.state)]) {
+    assert.equal(acceptsCommand(game, state, 0, ask), false);
+    assert.deepEqual(game.step(state, [ask, ask]), state);
+  }
+  for (const slot of [0, 1]) {
+    const before = structuredClone(final);
+    const waiting = game.step(final, slot === 0 ? [ask, null] : [null, ask]);
+    assert.deepEqual(final, before);
+    assert.deepEqual(waiting, { ...final, rematch: [slot === 0, slot === 1] });
+    // The same player cannot supply the second request.
+    assert.equal(acceptsCommand(game, waiting, slot, ask), false);
+    assert.deepEqual(game.step(waiting, slot === 0 ? [ask, null] : [null, ask]), waiting);
+    assert.deepEqual(game.step(waiting, [null, null]), waiting);
+    for (const viewer of [0, 1]) {
+      const view = game.view(waiting, viewer);
+      assert.deepEqual(view.rematch, waiting.rematch);
+      assert.deepEqual(view.scores, final.scores);
+      view.rematch[0] = view.rematch[1] = true;
+      assert.deepEqual(waiting.rematch, [slot === 0, slot === 1]);
+    }
+    const next = game.step(waiting, slot === 0 ? [null, ask] : [ask, null]);
+    assert.deepEqual(next, game.step(final, [ask, ask]));
+    assert.notEqual(next.dealId, final.dealId);
+    assert.notDeepEqual(next.hands, start.hands);
+    assert.deepEqual(next, {
+      ...start,
+      match: 2,
+      dealId: next.dealId,
+      hands: next.hands,
+    });
+    assert.equal(new Set(next.hands.flat()).size, 10);
+    for (const viewer of [0, 1]) {
+      const view = game.view(next, viewer);
+      assert.deepEqual(view.hand, next.hands[viewer]);
+      assert.deepEqual(view.rematch, [false, false]);
+      for (const secret of ["seed", "hands", "match"]) assert(!Object.hasOwn(view, secret));
+      assert(!JSON.stringify(view).includes(defaultSeed));
+    }
+  }
+});
+
+test("commands from a finished match change nothing in the next one", () => {
+  const { state: final, steps } = finish(game, game.initial());
+  const ask: Rematch = { dealId: final.dealId, rematch: true };
+  const next = game.step(final, [ask, ask]);
+  const over = finish(game, next).state;
+  for (const state of [next, over]) {
+    const stale = [ask, ...steps.flatMap(step => step.inputs)];
+    // Even a card that the player holds again stays with its old deal.
+    for (const card of state.hands[0]) stale.push({ dealId: final.dealId, round: state.round, card });
+    for (const command of stale) {
+      for (const slot of [0, 1]) assert.equal(acceptsCommand(game, state, slot, command), false);
+      assert.deepEqual(game.step(state, [command, command]), state);
+    }
+  }
+  const { dealId } = final;
+  for (const input of [
+    { rematch: true },
+    { dealId },
+    { dealId, rematch: false },
+    { dealId, rematch: 1 },
+    { dealId: "x", rematch: true },
+    { dealId, rematch: true, slot: 1 },
+    { dealId, rematch: true, round: 5 },
+    { dealId, rematch: true, round: 5, card: 1 },
+    { dealId, round: 5, rematch: true },
+    Object.assign(Object.create({ dealId }), { rematch: true, round: 5 }),
+  ])
+    assert.equal(game.accepts(input), false, JSON.stringify(input));
+});
+
+test("each rematch deals different cards and one trace replays them all", () => {
+  for (const seed of [defaultSeed, "a", "b", "2"]) {
+    const rules = createTideCall(seed);
+    let state = rules.initial();
+    const recorder = createTraceRecorder<Deal, Choice | Rematch>(gameId, rulesRevision, state);
+    const deals = new Set<string>();
+    const hands = new Set<string>();
+    for (let match = 1; match <= 5; match++) {
+      assert.equal(state.match, match);
+      deals.add(state.dealId);
+      hands.add(JSON.stringify(state.hands));
+      const played = finish(rules, state);
+      for (const step of played.steps) recorder.record(step.inputs, step.state);
+      const ask: Rematch = { dealId: played.state.dealId, rematch: true };
+      const waiting = rules.step(played.state, [null, ask]);
+      recorder.record([null, ask], waiting);
+      state = rules.step(waiting, [ask, null]);
+      recorder.record([ask, null], state);
+    }
+    assert.equal(deals.size, 5);
+    assert.equal(hands.size, 5);
+    const copy = JSON.parse(JSON.stringify(recorder.snapshot()));
+    assert.equal(replayTrace(createTideCall(seed), copy, rulesRevision).ok, true);
   }
 });
