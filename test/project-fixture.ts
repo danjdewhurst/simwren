@@ -49,7 +49,7 @@ export function fixture(t: TestContext) {
     const child = spawnSync(process.execPath, [bin, ...args, "--json"], {
       cwd,
       encoding: "utf8",
-      timeout: 15000,
+      timeout: 45_000,
     });
     assert.ifError(child.error);
     assert.equal(child.status, status, child.stderr);

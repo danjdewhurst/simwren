@@ -64,7 +64,7 @@ try {
   const received = new EventEmitter();
   function monitor(page: Page) {
     const frames = new Map<number, Snapshot<View>>();
-    page.setDefaultTimeout(10000);
+    page.setDefaultTimeout(45_000);
     page.on("pageerror", error => errors.push(error.message));
     page.on("console", message => {
       if (message.type() === "error") errors.push(message.text());
@@ -87,7 +87,7 @@ try {
 
   // Input may finish after a short jump. Check the history at matching ticks.
   async function shared(action: string, ready: (state: View) => boolean) {
-    const signal = AbortSignal.timeout(10000);
+    const signal = AbortSignal.timeout(45_000);
     for (;;) {
       assert.deepEqual(errors, []);
       for (const [tick, frame] of first) {

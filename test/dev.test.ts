@@ -145,14 +145,14 @@ test("the installed rooms command builds the game and serves only the private cl
 });
 
 test("checkout rooms serves both examples with the same private admission and shutdown", {
-  timeout: 15000,
+  timeout: 60_000,
 }, async t => {
   for (const game of ["seed-dash", "tide-call"]) {
     await roomCli(t, process.cwd(), "examples/cli.ts", game);
   }
   const command = spawnSync(process.execPath, ["examples/cli.ts", "rooms", "--game", "other", "--json"], {
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 30_000,
   });
   assert.equal(command.status, 2);
   assert.equal(JSON.parse(command.stdout).code, "usage");

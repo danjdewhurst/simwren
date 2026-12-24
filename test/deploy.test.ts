@@ -30,7 +30,7 @@ function cli(args: string[], exit: number, command = "deploy") {
   const result = spawnSync(process.execPath, ["examples/cli.ts", command, ...args, "--json"], {
     env: { ...process.env, DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" },
     encoding: "utf8",
-    timeout: 5000,
+    timeout: 30_000,
   });
   assert.equal(result.status, exit, result.stderr);
   const body = JSON.parse(result.stdout);

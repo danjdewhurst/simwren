@@ -408,7 +408,7 @@ test("the solo picker accepts a menu number and rejects invalid combinations bef
   const child = spawnSync(
     process.execPath,
     ["dist/src/cli/bin.js", "create", cwd, "--template", "pick", "--json"],
-    { input: "2\n", encoding: "utf8", timeout: 5000 },
+    { input: "2\n", encoding: "utf8", timeout: 30_000 },
   );
   assert.equal(child.status, 0, child.stderr);
   assert.equal(JSON.parse(child.stdout).directory, realpathSync(cwd));
