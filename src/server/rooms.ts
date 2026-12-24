@@ -3,7 +3,7 @@ import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
-import { admitSocket } from "../server.ts";
+import { admitSocket, limitMessages } from "../server.ts";
 import { decode, roomTimer, createMatch, type RoomCapture } from "./match.ts";
 import { createProfiles, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
@@ -767,6 +767,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
         if (!busy) return run(action);
         deferred.push(() => run(action));
       }
+      let pongWindow = -Infinity;
+      let pongs = 0;
       let left = false;
       player.left = () => {
         if (left) return;
@@ -791,7 +793,13 @@ export function attachManagedRooms<State, Input, View, Progress>(
           if (message.type === "received" && fields === 4) return streams[slot]?.acknowledge(message.tick);
         }
         if (message.type === "ping" && fields === 1) {
-          if (socket.bufferedAmount <= 65536) socket.send('{"type":"pong"}');
+          // The write costs far more than the read, so answer ten in each window of a second. A client pings after 15 seconds of silence.
+          const now = performance.now();
+          if (now - pongWindow >= 1000) {
+            pongWindow = now;
+            pongs = 0;
+          }
+          if (++pongs <= 10 && socket.bufferedAmount <= 65536) socket.send('{"type":"pong"}');
           return;
         }
         if (message.type === "leave" && fields === 1) return close();
@@ -931,6 +939,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
   heartbeat.unref();
   let authorized = 0;
   sockets.on("connection", (socket, request) => {
+    limitMessages(socket, game);
     if (!admitSocket(server, socket, request)) return;
     if (!allowed(request, options.allowRequest)) return socket.close(1008, "Access denied");
     if (request.url !== "/play") return socket.close(1008, "Use /play without a query");
