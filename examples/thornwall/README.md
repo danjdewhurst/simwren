@@ -18,7 +18,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:thornwall`. Open t
 
 [The rules](game.ts) store a position from [`simwren/random`](../../docs/sdk-rules.md#repeatable-randomness) in the state, so replay repeats each gate and beetle. They call [`distanceFields`](../../docs/sdk-api.md#tile-routes) to move beetles and to refuse a tile that closes the last way. Two builds in the same tick are checked in slot order against the result of the first. All clients see the random position, so a modified client could predict the next beetle.
 
-[The client](client.ts) uses `createPredictor` with [`blend`](art.ts) to smooth the walk between snapshots. Reduced motion turns the smoothing off. On a narrow phone each tile is about 24 pixels wide.
+[The client](client.ts) uses `createPredictor` with [`blend`](art.ts) to smooth the walk between snapshots. Reduced motion turns the smoothing off. On a narrow phone each tile is about 24 pixels wide. On a phone on its side the garden fits the height of the screen, and the values and one button sit beside it. **Send the wave now** and **Play again** share that place, because only one works at a time.
 
 [The project](match.ts) sets an `invariant` for [`fuzz`](../../docs/sdk-projects.md#fuzz-the-rules). An early version let the egg count fall below zero when several beetles arrived together. The bots always won, so the playtest passed. Fuzz found the defect after it let players go idle. The bots only build, so `commands` also lists **ready**, **restart** and a sale of each thorn. `start` gives each seed its own gates and beetles, so a [sweep](../../docs/sdk-projects.md#sweep-many-seeds) can check many rounds.
 

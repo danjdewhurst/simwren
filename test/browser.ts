@@ -31,6 +31,7 @@ import {
   type Device,
   fakeGamepad,
 } from "./input-browser.ts";
+import { checkBoardFit, tapCorner } from "./board-fit.ts";
 import { burrowSprites, burrowWalk } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
@@ -79,8 +80,18 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
   }
 }
 
+const yardParts = { board: "#board", columns: 10, tile: 44, text: ["#player", "output"], buttons: 7 };
+
 async function beamYard(a: Page, b: Page) {
   await a.getByText(/Duo/).waitFor();
+  await checkBoardFit(b, yardParts, "Beam Yard with two players");
+  // The corner cells must take a tap on a phone on its side.
+  await b.setViewportSize({ width: 844, height: 390 });
+  await tapCorner(b, "#board", "top right");
+  await b.getByText(/^J6 · /).waitFor();
+  await tapCorner(b, "#board", "bottom left");
+  await b.getByText(/^A1 · /).waitFor();
+  await b.setViewportSize({ width: 390, height: 844 });
   const cell = (page: Page, name: string) => page.locator(`[aria-label^="${name} "]`);
   await cell(a, "D1").click();
   await a.mouse.move(1, 1);
@@ -120,11 +131,15 @@ async function beamYard(a: Page, b: Page) {
   await a.locator('[aria-label^="I4 P2 roof"]').waitFor();
   await a.locator("nav button").filter({ hasText: "remove" }).click();
   await a.getByText(/Estimated collapse count: 1/).waitFor();
+  await checkBoardFit(a, yardParts, "Beam Yard before a removal");
   await a.locator("#confirm").click();
   for (const page of [a, b]) {
     await page.locator(".built").first().waitFor({ state: "detached" });
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   }
+  await a.close();
+  await b.getByText(/Solo/).waitFor();
+  await checkBoardFit(b, yardParts, "Beam Yard alone");
 }
 
 async function seedDash(a: Page, b: Page) {
