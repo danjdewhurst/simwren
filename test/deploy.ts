@@ -2,7 +2,7 @@
 import { verifyDeployment } from "./verify-deploy.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -139,11 +139,13 @@ async function checkProject() {
   await writeFile(join(project, ".env"), "PRIVATE_VALUE=example");
   // The generated game declares an image, a sprite sheet, a font and an audio clip.
   addAssetExample(project);
-  // The image must stage every public SDK module that game rules can import.
+  // The image must stage every public SDK module that game rules can import, and each rule module of the game.
   const rules = join(project, "game.ts");
+  await mkdir(join(project, "rules"));
+  await writeFile(join(project, "rules/unit.ts"), 'export { physicsUnit } from "simwren/physics";\n');
   await writeFile(
     rules,
-    'import { physicsUnit } from "simwren/physics";\n' +
+    'import { physicsUnit } from "./rules/unit.ts";\n' +
       (await readFile(rules, "utf8")) +
       'if (!(physicsUnit > 0)) throw new Error("Missing physics module.");\n',
   );
@@ -171,6 +173,7 @@ async function checkProject() {
       "client.js",
       "game.js",
       "index.html",
+      "rules/unit.js",
       "simwren.js",
     ].map(name => "/app/dist/live/" + name),
   );
@@ -192,7 +195,13 @@ async function checkProject() {
     const cached = await fetch(base + "/assets/" + name, { headers: { "If-None-Match": etag } });
     assert.equal(cached.status, 304);
   }
-  for (const path of ["/assets/hero", "/assets/undeclared", "/assets/wren.png", "/assets.json"]) {
+  for (const path of [
+    "/assets/hero",
+    "/assets/undeclared",
+    "/assets/wren.png",
+    "/assets.json",
+    "/rules/unit.js",
+  ]) {
     assert.equal((await fetch(base + path)).status, 404, path);
   }
   // The image serves the optional audio player beside the asset loader.
