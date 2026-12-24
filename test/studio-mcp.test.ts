@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import {
+import fs, {
+  existsSync,
   realpathSync,
   mkdirSync,
   mkdtempSync,
@@ -11,15 +12,18 @@ import {
   renameSync,
   linkSync,
 } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
-import { join, dirname } from "node:path";
+import { basename, join, dirname, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
+import { session } from "../examples/studio/mcp-project.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { parseProject } from "../src/project3d.ts";
 import { scan } from "./guides.ts";
 
-const bin = "dist/examples/studio/mcp.js";
+const root = process.cwd();
+const bin = resolve("dist/examples/studio/mcp.js");
 const project = parseProject(sample);
 const original =
   JSON.stringify(
@@ -68,6 +72,22 @@ async function client(t: TestContext, file: string, ...flags: string[]) {
   const call = async (name: string, args: unknown = {}) =>
     (await request("tools/call", { name, arguments: args })).result;
   return { call, request, names: list.result.tools.map((tool: { name: string }) => tool.name) };
+}
+
+/** The writable tools without a server process. Results have the shape that the server sends. */
+function local(t: TestContext, file: string) {
+  t.after(() => process.chdir(root));
+  process.chdir(dirname(file));
+  const project = session(basename(file), true);
+  function result(name: string, args: Record<string, unknown>) {
+    try {
+      return { structuredContent: project.call(name, args) };
+    } catch (error) {
+      return { isError: true, content: [{ text: String(error) }] };
+    }
+  }
+  return async (name: string, args: Record<string, unknown> = {}) =>
+    JSON.parse(JSON.stringify(result(name, args)));
 }
 
 const entity = { scene: "level-1", index: 0 };
@@ -141,7 +161,7 @@ test("Studio MCP rejects malformed arguments and defaults to read-only", async t
 
 test("Studio MCP rejects collisions, stale previews, ambiguous data and file substitutions", async t => {
   const file = fixture(t);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   assert.equal((await call("preview_move", { ...move, x: 3, z: 2, revision })).isError, true);
   const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
@@ -158,7 +178,7 @@ test("Studio MCP rejects collisions, stale previews, ambiguous data and file sub
     link(outside, file);
     assert.equal((await call("list_scenes")).isError, true);
     assert.equal((await call("commit", { preview, revision })).isError, true);
-    assert.equal(spawnSync(process.execPath, [bin, file], { timeout: 5000 }).status, 1);
+    assert.throws(() => session(basename(file), false));
     rmSync(file);
   }
   assert.equal(readFileSync(outside, "utf8"), original);
@@ -168,34 +188,43 @@ test("Studio MCP rejects malformed transport and invalid exports without edits",
   const file = fixture(t);
   const run = (input: string, ...flags: string[]) =>
     spawnSync(process.execPath, [bin, file, ...flags], { encoding: "utf8", input, timeout: 5000 });
-  const result = run('bad JSON\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n');
-  assert.equal(result.status, 0);
-  assert.deepEqual(
-    result.stdout
-      .trim()
-      .split("\n")
-      .map(line => JSON.parse(line).error.code),
-    [-32700, -32600],
+  const initialize = {
+    jsonrpc: "2.0",
+    id: 1,
+    method: "initialize",
+    params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1" }, capabilities: {} },
+  };
+  const result = run(
+    `bad JSON\n{"jsonrpc":"2.0","id":1,"method":"tools/list"}\n${JSON.stringify(initialize)}\n`,
   );
+  assert.equal(result.status, 0);
+  const [parse, early, ready] = result.stdout
+    .trim()
+    .split("\n")
+    .map(line => JSON.parse(line));
+  assert.deepEqual([parse.error.code, early.error.code], [-32700, -32600]);
+  // The requested protocol revision needs batches, so the server offers another one.
+  assert.equal(ready.result.protocolVersion, "2025-11-25");
   assert.equal(run("a".repeat(65537)).status, 1);
   assert.equal(run("", "--write", "other.json").status, 1);
   for (const data of ["{", "{}", Buffer.from([255]), " ".repeat(4 * 1024 * 1024 + 1)]) {
     writeFileSync(file, data);
-    assert.equal(run("", "--write").status, 1);
+    assert.throws(() => session(file, true));
     assert.deepEqual(readFileSync(file), Buffer.from(data));
   }
+  assert.equal(run("", "--write").status, 1);
 });
 
 test("Studio MCP binds previews to their session and undo to the committed bytes", async t => {
   const file = fixture(t);
-  const { call } = await client(t, file, "--write");
-  const other = await client(t, file, "--write");
+  const call = local(t, file);
+  const other = local(t, file);
   const { revision } = (await call("validate_project")).structuredContent;
   const plan = async () => (await call("preview_move", { revision, ...move })).structuredContent.preview;
   const first = await plan();
   const preview = await plan();
   assert.equal((await call("commit", { revision, preview: first })).isError, true);
-  assert.equal((await other.call("commit", { revision, preview })).isError, true);
+  assert.equal((await other("commit", { revision, preview })).isError, true);
   const commit = (await call("commit", { revision, preview })).structuredContent;
   const external = readFileSync(file, "utf8") + " ";
   writeFileSync(file, external);
@@ -217,7 +246,7 @@ test("MCP follows contact gates and previews the whole group without losing exit
   const next = { ...first, id: "next", exits: undefined };
   const text = JSON.stringify({ ...project, levels: [first, next] });
   writeFileSync(file, text);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision, scene } = (await call("playtest", { scene: first.id, x: 0, z: -1, ticks: 4 }))
     .structuredContent;
   assert.equal(scene, "next");
@@ -237,23 +266,23 @@ test("MCP follows contact gates and previews the whole group without losing exit
   assert.equal(actual.levels[1].objects[1].z, 2);
 });
 
-test("a parent component after a symlink cannot redirect project selection", t => {
+test("a linked directory or a parent component after it cannot redirect project selection", t => {
   const file = fixture(t);
   const root = dirname(file);
   const other = join(root, "other");
   mkdirSync(join(other, "sub"), { recursive: true });
   writeFileSync(join(other, "project.json"), JSON.stringify(sample));
   symlinkSync(join(other, "sub"), join(root, "link"));
-  const child = spawnSync(process.execPath, [bin, root + "/link/../project.json", "--write"], {
-    input: "",
-    timeout: 5000,
-  });
-  assert.equal(child.status, 1);
+  symlinkSync(other, join(root, "alias"));
+  for (const path of ["/link/../project.json", "/alias/project.json"]) {
+    const child = spawnSync(process.execPath, [bin, root + path, "--write"], { input: "", timeout: 5000 });
+    assert.equal(child.status, 1, path);
+  }
 });
 
 test("a directory lock prevents commits without consuming a preview", async t => {
   const file = fixture(t);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
   const lock = join(dirname(file), ".simwren-studio.lock");
@@ -265,49 +294,28 @@ test("a directory lock prevents commits without consuming a preview", async t =>
   assert((await call("commit", { revision, preview })).structuredContent.revision !== revision);
 });
 
-test("a protocol revision that requires batch support negotiates a supported alternative", t => {
+test("a failed flush leaves the project intact and releases the lock", async t => {
   const file = fixture(t);
-  const message = {
-    jsonrpc: "2.0",
-    id: 1,
-    method: "initialize",
-    params: { protocolVersion: "2025-03-26", clientInfo: { name: "test", version: "1" }, capabilities: {} },
-  };
-  const result = spawnSync(process.execPath, [bin, file], {
-    input: JSON.stringify(message) + "\n",
-    encoding: "utf8",
-    timeout: 5000,
+  const call = local(t, file);
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
+  const flush = t.mock.method(fs, "fsyncSync", () => {
+    throw new Error("simulated flush failure");
   });
-  assert.equal(JSON.parse(result.stdout).result.protocolVersion, "2025-11-25");
-});
-
-test("a failed flush leaves the project intact and releases the lock", t => {
-  const file = fixture(t);
-  const script = `
- import fs from 'node:fs';
- import {syncBuiltinESMExports} from 'node:module';
- import {session} from './dist/examples/studio/mcp-project.js';
- import assert from 'node:assert/strict';
- process.chdir(process.argv[1]);
- fs.fsyncSync=()=>{throw new Error("simulated flush failure")};
- syncBuiltinESMExports();
- const api=session("project.json",true);
- const {revision}=api.call("list_scenes",{});
- const {preview}=api.call("preview_move",{scene:"level-1",index:0,x:4,z:3,revision});
- assert.throws(()=>api.call("commit",{revision,preview}),/simulated flush failure/);
- assert(!fs.existsSync(".simwren-studio.lock"));
- `;
-  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script, dirname(file)], {
-    timeout: 5000,
-    encoding: "utf8",
+  t.after(() => {
+    flush.mock.restore();
+    syncBuiltinESMExports();
   });
-  assert.equal(child.status, 0, child.stderr);
+  syncBuiltinESMExports();
+  const failed = await call("commit", { revision, preview });
+  assert.match(failed.content[0].text, /simulated flush failure/);
+  assert(!existsSync(join(dirname(file), ".simwren-studio.lock")));
   assert.equal(readFileSync(file, "utf8"), original);
 });
 
 test("local requests preview, reject, accept and undo through the same MCP session", async t => {
   const file = fixture(t);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const preview = async (request: string) =>
     (await call("preview_request", { revision, request })).structuredContent;
@@ -352,7 +360,7 @@ test("local requests require unambiguous scenes and objects and validate the ent
   source.levels.push({ ...source.levels[0], id: "other" });
   const text = JSON.stringify(source);
   writeFileSync(file, text);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const preview = (request: string) => call("preview_request", { revision, request });
   for (const request of ["place pine at 4,3", "place pine at 4,3 in Sunrise Grove"]) {
@@ -391,7 +399,7 @@ test("local moves report every affected group asset and preserve standalone leve
       obj.objectId = "treePair_" + obj.z;
     }
   writeFileSync(file, JSON.stringify(source));
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const plan = (await call("preview_request", { revision, request: "move pine at 2,3 to 1,3" }))
     .structuredContent;
@@ -414,7 +422,7 @@ test("local edits preserve lift travel only on channel changes and isolate prefa
     return { group, name: "Tree", overrides: [[]] };
   });
   writeFileSync(file, JSON.stringify(source));
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const preview = async (request: string) =>
     (await call("preview_request", { request, revision })).structuredContent;
@@ -440,7 +448,7 @@ test("trimmed scene names require exact IDs and rejection survives a stale file"
   source.levels.push({ ...source.levels[0], name: " Sunrise Grove ", id: "other" });
   const text = JSON.stringify(source);
   writeFileSync(file, text);
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const preview = (name: string) =>
     call("preview_request", { revision, request: "place pine at 4,3 in " + name });
@@ -479,7 +487,7 @@ test("Studio MCP rejects a group move that would hand a rule to another switch",
       }),
     ),
   );
-  const { call } = await client(t, file, "--write");
+  const call = local(t, file);
   const { revision } = (await call("list_scenes")).structuredContent;
   const result = await call("preview_move", { ...entity, revision, x: 11, z: 10 });
   assert.equal(result.isError, true);

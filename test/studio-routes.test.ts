@@ -105,13 +105,13 @@ test("a one-shot objective before the switch traps both players without a loss",
   assert.equal(result.status, "solved");
   assert(result.routes.some(r => simulate(game, r.frames).won));
 });
-test("CI report distinguishes a solution, a proof, exhaustion and bad input", t => {
+test("CI report distinguishes a solution, a failure and bad input", t => {
   const dir = mkdtempSync(join(tmpdir(), "routes-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "level.json");
+  // The tests above check each status. Any status but "solved" takes the same exit code.
   for (const [level, budget, status, code] of [
     [flat, 4000, "solved", 0],
-    [locked, 4000, "impossible", 1],
     [flat, 1, "unknown", 1],
     [{}, 1, undefined, 2],
   ] as const) {

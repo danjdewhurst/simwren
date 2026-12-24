@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
-import { identify, serialize, merge } from "../examples/studio/history.ts";
+import { history, identify, serialize, merge } from "../examples/studio/history.ts";
 import { report } from "../examples/studio/revision-report.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
@@ -80,8 +80,10 @@ test("Git branches compare and merge independent transforms, rules and assets in
     );
   const tool = resolve("examples/studio/history.ts");
   const name = "scene file.json";
-  const run = (action: string, ...args: string[]) =>
-    execFileSync(process.execPath, [tool, action, name, ...args], { cwd, encoding: "utf8" });
+  const root = process.cwd();
+  t.after(() => process.chdir(root));
+  process.chdir(cwd);
+  const run = (action: string, ...args: string[]) => history([action, name, ...args]);
   const save = (project: Project) => {
     writeFileSync(join(cwd, name), serialize(project));
     git("add", name);
@@ -109,7 +111,10 @@ test("Git branches compare and merge independent transforms, rules and assets in
   assert.match(html, /rules/);
   assert.match(html, /123456/);
   assert.equal(html.match(/<svg /g)?.length, 2);
-  const combined = readProject(run("merge", "base", "left", "right"));
+  const output = execFileSync(process.execPath, [tool, "merge", name, "base", "left", "right"], {
+    encoding: "utf8",
+  });
+  const combined = readProject(output);
   assert.deepEqual(combined.assets, a.assets);
   assert.equal(combined.levels[0]?.objects[0]?.rotation, 90);
   assert.equal(combined.levels[0]?.objects[1]?.scale, 0.75);
@@ -125,7 +130,6 @@ test("Git branches compare and merge independent transforms, rules and assets in
   y.objects[0] = { ...x.objects[0], rotation: 180 };
   save(b);
   const failure = spawnSync(process.execPath, [tool, "merge", name, "base", "left", "right"], {
-    cwd,
     encoding: "utf8",
   });
   assert.equal(failure.status, 1);
