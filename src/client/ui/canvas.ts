@@ -36,10 +36,11 @@ const finite = (...values: number[]) => values.every(Number.isFinite);
 
 function checkClip({ frames, fps, loop }: Clip, count = Number.POSITIVE_INFINITY) {
   if (!Array.isArray(frames) || frames.length === 0) throw new RangeError("Give a clip at least one frame.");
-  const bad = frames.find(index => !Number.isSafeInteger(index) || index < 0 || index >= count);
-  if (bad !== undefined) {
+  // Array.find also visits missing entries. Their value is undefined, so search for the position.
+  const bad = frames.findIndex(index => !Number.isSafeInteger(index) || index < 0 || index >= count);
+  if (bad !== -1) {
     const range = Number.isFinite(count) ? `from 0 to ${count - 1}` : "that are non-negative integers";
-    throw new RangeError(`Clip frame ${String(bad)} is invalid. Use sheet frame indices ${range}.`);
+    throw new RangeError(`Clip frame ${String(frames[bad])} is invalid. Use sheet frame indices ${range}.`);
   }
   if (!(Number.isFinite(fps) && fps > 0)) throw new RangeError("Use a positive, finite clip fps.");
   if (loop !== undefined && typeof loop !== "boolean") {
