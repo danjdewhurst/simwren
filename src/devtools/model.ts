@@ -195,7 +195,21 @@ export interface StateLine {
   actual?: string;
 }
 
-/** Pretty JSON with one element per line, so each path can mark its own line. */
+/** The key that `path` adds to its direct parent, or undefined when it names something else. */
+function directKey(parent: string, path: string, array: boolean) {
+  if (!path.startsWith(parent)) return undefined;
+  // The three forms of fieldPath: .name, [index] and ["other name"].
+  const match = /^(?:\.([\w$]+)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\])$/.exec(path.slice(parent.length));
+  if (!match) return undefined;
+  const [, name, index, quoted] = match;
+  if (array) return index;
+  return quoted === undefined ? name : (JSON.parse(quoted) as string);
+}
+
+/**
+ * Pretty JSON with one element per line, so each path can mark its own line. A field that differs
+ * because only the current rules have it gets an extra line at the end of its parent.
+ */
 export function stateLines(
   value: unknown,
   marked: ReadonlyMap<string, Mark>,
@@ -220,13 +234,16 @@ export function stateLines(
     const array = Array.isArray(item);
     const keys = Object.keys(item);
     const [open, close] = array ? ["[", "]"] : ["{", "}"];
-    if (!keys.length) return line(indent, label + open + close + comma, path);
+    const added = actual && directKey(path, actual.path, array);
+    const absent = added !== undefined && !Object.hasOwn(item, added);
+    if (!keys.length && !absent) return line(indent, label + open + close + comma, path);
     line(indent, label + open, path);
     keys.forEach((key, index) => {
       const child = (item as Record<string, unknown>)[key];
       const next = index < keys.length - 1 ? "," : "";
       visit(child, fieldPath(path, key, array), indent + 1, array ? "" : `${JSON.stringify(key)}: `, next);
     });
+    if (absent) line(indent + 1, `${array ? "" : `${JSON.stringify(added)}: `}absent`, actual?.path);
     line(indent, close + comma, undefined);
   }
   visit(value, "$", 0, "", "");
