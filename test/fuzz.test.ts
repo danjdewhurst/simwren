@@ -300,6 +300,41 @@ test("an invalid or failing initial state gives a report without a trace", () =>
   assert.deepEqual([thrown.reason, thrown.trace], ["initial threw: No deck", null]);
 });
 
+test("rules that edit data shared by initial cannot change the start of later matches", () => {
+  let calls = 0;
+  function project() {
+    const coins = [5, 5];
+    return defineProject(
+      {
+        ...game,
+        initial() {
+          calls++;
+          return { coins, tick: 0 };
+        },
+        step(state, inputs) {
+          // Defect: a copy of the state still holds the shared coins.
+          const next = { ...state, tick: state.tick + 1 };
+          for (const [slot, input] of inputs.entries())
+            if (input && state.tick > 1) next.coins[slot] = (next.coins[slot] ?? 0) - input.give;
+          return next;
+        },
+      },
+      settings,
+    );
+  }
+  const shared = project();
+  const first = shared.fuzz();
+  assert(!first.ok && first.trace);
+  assert.deepEqual([first.code, first.source], ["mutation", "step"]);
+  assert.deepEqual(first.trace.initialState, { coins: [5, 5], tick: 0 });
+  assert.deepEqual(first.trace.steps.at(-1)?.expectedState.coins, [5, 5]);
+  // A new process replays the match. The same process gives the same report again.
+  assert(project().replay(first.trace).ok);
+  calls = 0;
+  assert.deepEqual(shared.fuzz(), first);
+  assert.equal(calls, 1);
+});
+
 test("a shorter match with another failure from the same callback does not replace the first", () => {
   // Without the gift from slot 0, the same invariant reports a different problem.
   const project = defineProject(game, {
