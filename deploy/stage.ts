@@ -1,14 +1,23 @@
+import { spawnSync } from "node:child_process";
 import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
-import { createRequire } from "node:module";
-import { dirname, join, posix, sep } from "node:path";
+import { createRequire, isBuiltin } from "node:module";
+import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AssetListError, assetLimits, assetListFile, noFollow, readAssetList } from "../src/server/assets.ts";
 
-/** Assemble a closed Docker context. No project directory, .env, npm config or traces. */
-export async function stageProject(temp: string) {
+/** The server modules of a game: each path relative to dist, with the bytes that the import check read. */
+export type ProjectModules = ReadonlyMap<string, Uint8Array>;
+
+const sdkRoot = () => fileURLToPath(new URL("../../../", import.meta.resolve("simwren/server")));
+
+/**
+ * Assemble a closed Docker context. No project directory, .env, npm config or traces.
+ * `modules` comes from projectModules.
+ */
+export async function stageProject(temp: string, modules: ProjectModules) {
   const context = join(temp, "context");
   const app = join(context, "app");
-  const sdk = fileURLToPath(new URL("../../../", import.meta.resolve("simwren/server")));
+  const sdk = sdkRoot();
   const ws = dirname(createRequire(import.meta.url).resolve("ws/package.json"));
   async function copy(source: string, target: string) {
     if (!(await lstat(source)).isFile()) throw new Error("Expected a regular image input.");
@@ -35,9 +44,12 @@ export async function stageProject(temp: string) {
     await copy(join(ws, file), join(app, "node_modules/ws", file));
   }
   // The SDK package at the image root resolves the game's bare simwren imports.
-  for (const file of ["index.html", "client.js", "game.js", "simwren.js"]) {
-    const source = file === "index.html" ? file : join("dist", file);
-    await copy(source, join(app, "dist/live", file));
+  await copy("index.html", join(app, "dist/live/index.html"));
+  await copy("dist/client.js", join(app, "dist/live/client.js"));
+  for (const [file, bytes] of modules) {
+    const target = join(app, "dist/live", file);
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, bytes);
   }
   // Copy only the declared asset files. The image host serves them from the same relative paths.
   const assets = readAssetList();
@@ -131,6 +143,141 @@ export async function runtimeFiles(sdk: string) {
       );
   }
   return files.sort();
+}
+
+// V8 parses each module and lists its static imports. Nothing links or runs the module.
+const importLister = `
+import { text } from "node:stream/consumers";
+import { SourceTextModule } from "node:vm";
+const list = source => {
+  try {
+    const module = new SourceTextModule(source);
+    // Early Node 24 releases have only dependencySpecifiers.
+    return { imports: module.moduleRequests?.map(request => request.specifier) ?? module.dependencySpecifiers };
+  } catch (error) {
+    if (error instanceof SyntaxError) return { error: error.message };
+    throw error;
+  }
+};
+console.log(JSON.stringify(JSON.parse(await text(process.stdin)).map(list)));
+`;
+
+/** List the static imports of each source in a child process, because the module API of node:vm needs a flag. */
+function listImports(sources: string[]): ({ imports: string[] } | { error: string })[] | undefined {
+  const { status, stdout } = spawnSync(
+    process.execPath,
+    ["--experimental-vm-modules", "--no-warnings", "--input-type=module", "-e", importLister],
+    {
+      input: JSON.stringify(sources),
+      encoding: "utf8",
+      timeout: 15_000,
+      killSignal: "SIGKILL",
+      maxBuffer: 16 * 1024 * 1024,
+    },
+  );
+  try {
+    return status === 0 ? JSON.parse(stdout) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Read a file in dist without following a link. Return undefined for a link at any level or anything but a file. */
+async function readModule(file: string) {
+  const path = join(await realpath("."), "dist", file);
+  if ((await realpath(path).catch(() => "")) !== path) return undefined;
+  const handle = await open(path, noFollow).catch(() => undefined);
+  try {
+    return (await handle?.stat())?.isFile() ? await handle?.readFile() : undefined;
+  } finally {
+    await handle?.close();
+  }
+}
+
+/**
+ * Read dist/simwren.js, dist/game.js and every module that their import statements reach by a relative path.
+ * `emitted` lists the files that this compile wrote. The walk starts at the server modules, so the browser client
+ * stays out of it. A result with code `build` names the first import that the image cannot contain. The walk
+ * ignores import(), so a module must be reached by an import statement.
+ */
+export async function projectModules(emitted: readonly string[]) {
+  const failure = (reason: string, nextStep: string) => ({
+    ok: false as const,
+    code: "build" as const,
+    reason,
+    nextStep,
+  });
+  const { name, exports } = JSON.parse(await readFile(join(sdkRoot(), "package.json"), "utf8"));
+  const entries = new Set(
+    Object.keys(exports)
+      .filter(entry => exports[entry] !== null)
+      .map(entry => posix.join(name, entry)),
+  );
+  const compiled = new Set(emitted.map(file => resolve(file)));
+  const modules = new Map<string, Uint8Array>();
+  // Each round reads the files that the previous round found, with the import that led to each one.
+  let found = new Map([
+    ["simwren.js", ""],
+    ["game.js", ""],
+  ]);
+  while (found.size) {
+    const files = [...found.keys()];
+    const sources: string[] = [];
+    for (const [file, origin] of found) {
+      const bytes = await readModule(file);
+      if (!bytes)
+        return failure(
+          `dist/${file} is not a regular file inside dist.${origin}`,
+          "Replace a symbolic link, including dist itself, with the file or folder, then retry.",
+        );
+      modules.set(file, bytes);
+      sources.push(bytes.toString("utf8"));
+    }
+    const lists = listImports(sources);
+    if (!lists)
+      return failure(
+        `Cannot list the imports of dist/${files.join(", dist/")}.`,
+        "Check that Node.js can start a child process with --experimental-vm-modules, then retry.",
+      );
+    found = new Map();
+    for (const [index, list] of lists.entries()) {
+      const file = files[index] as string;
+      if ("error" in list)
+        return failure(
+          `Node.js cannot parse dist/${file}: ${list.error}.`,
+          'Set "target" to "ES2023" in tsconfig.json and check the module.',
+        );
+      for (const specifier of list.imports) {
+        if (!/^\.\.?\//.test(specifier)) {
+          if (specifier === "ws" || isBuiltin(specifier) || entries.has(specifier)) continue;
+          return failure(
+            `dist/${file} imports ${specifier}. The image has only this game, the SDK, ws and Node built-ins.`,
+            "Remove the import, or move the code that you need into a TypeScript file of the game.",
+          );
+        }
+        // Node reads a specifier as a URL, so these characters can name another file.
+        if (/[%?#\\\t\r\n]/.test(specifier) || !/\.m?js$/.test(specifier))
+          return failure(
+            `dist/${file} imports ${specifier}. The image accepts only plain paths to .js and .mjs game modules.`,
+            "Move the code or data into a TypeScript file of the game with a plain name.",
+          );
+        const target = posix.join(posix.dirname(file), specifier);
+        if (target.startsWith("../"))
+          return failure(
+            `dist/${file} imports ${specifier} from outside dist.`,
+            "Move the module into the game directory.",
+          );
+        if (!compiled.has(resolve("dist", target)))
+          return failure(
+            `dist/${file} imports ${specifier}, but this build did not emit dist/${target}.`,
+            "Write the module in TypeScript and include it in tsconfig.json.",
+          );
+        if (!modules.has(target) && !found.has(target))
+          found.set(target, ` dist/${file} imports it as ${specifier}.`);
+      }
+    }
+  }
+  return { ok: true as const, modules: modules as ProjectModules };
 }
 
 /**

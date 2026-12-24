@@ -4,6 +4,7 @@ import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
 import { settings } from "./config.ts";
 import { deploy, manage, imageId, type Deployment } from "./docker.ts";
+import { type ProjectModules, projectModules } from "./stage.ts";
 
 export function deployCommand(kind: "examples" | "project"): Command {
   const project = kind === "project";
@@ -33,9 +34,13 @@ export function deployCommand(kind: "examples" | "project"): Command {
           nextStep: error instanceof Error ? error.message : "Run deploy --help.",
         };
       }
+      let modules: ProjectModules | undefined;
       if (project && !config.image) {
         const build = await compileProject();
         if (!build.ok) return build;
+        const staged = await projectModules(build.emitted);
+        if (!staged.ok) return staged;
+        modules = staged.modules;
         try {
           readAssetList();
         } catch (error) {
@@ -49,7 +54,7 @@ export function deployCommand(kind: "examples" | "project"): Command {
       process.once("SIGINT", stop);
       process.once("SIGTERM", stop);
       try {
-        return await deploy(config, controller.signal);
+        return await deploy(config, controller.signal, modules);
       } finally {
         process.off("SIGINT", stop);
         process.off("SIGTERM", stop);
