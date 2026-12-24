@@ -1,7 +1,9 @@
 import { connect } from "../../src/client/connection.ts";
 import { trailControls } from "../trail-controls.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { terrain, type State, type Move } from "./game.ts";
+import { createPredictor } from "../../src/predict.ts";
+import { blend } from "./display.ts";
+import { game, terrain, type State, type Move } from "./game.ts";
 import { createScene } from "./scene.ts";
 import { createSound } from "./sound.ts";
 
@@ -15,6 +17,12 @@ const audio = required(document.querySelector<HTMLButtonElement>("#audio"));
 const roster = required(document.querySelector("#roster"));
 const level = required(document.querySelector("#level"));
 const sound = createSound();
+// Smoothing only. The room decides where everything moves.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const display = createPredictor<State, Move>({
+  tickMs: game.tickMs,
+  ...(still.matches ? {} : { blend }),
+});
 let latest: Snapshot<State> | undefined;
 let request = 0;
 audio.disabled = true;
@@ -58,8 +66,9 @@ async function start() {
   const { follow, draw } = await createScene(canvas);
   const { read, clear } = trailControls(canvas, follow, false);
   function frame() {
-    if (latest) {
-      const { state, slot, connected } = latest;
+    const state = display.view(performance.now());
+    if (state && latest) {
+      const { slot, connected } = latest;
       draw(state, slot, connected);
       const player = state.players[slot];
       if (player) sound.update(player, follow.yaw, state.players, state.animal);
@@ -71,6 +80,7 @@ async function start() {
     next => {
       if (!latest) audio.disabled = false;
       latest = next;
+      display.receive(next, performance.now());
       const { state, slot, connected } = next;
       const hint = objective(state, slot);
       if (status.textContent !== hint) status.textContent = hint;
@@ -87,6 +97,7 @@ async function start() {
     reason => {
       clear();
       latest = undefined;
+      display.reset();
       mute();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";

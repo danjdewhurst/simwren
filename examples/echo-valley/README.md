@@ -30,6 +30,8 @@ The directions assume the initial camera angle. You can finish both levels witho
 
 The [rules](game.ts) run every 50 ms. They validate the direction and sprint flag, move the lift and riders, resolve both pushes together and test the plate. An open gate leaves the collision list. The rules then move the foxes and test the distance to the bird. Only the server changes the level.
 
+The [client](client.ts) uses [the SDK predictor](../../docs/prediction.md) with [`blend`](display.ts) to smooth the foxes, crate, lift, bird and camera between snapshots. The world appears about one tick late, plus the usual network jitter. The camera angle still follows a drag at once. The client does not predict your own fox, because it would float above or sink into a delayed lift. A new valley, a new round or a jump of more than two metres snaps into place. Reduced motion turns the smoothing off. Reload the tab after you change that setting.
+
 The [scene](scene.ts) builds its mesh from the same triangles that the rules use for slopes. The trees and rocks share their positions with the collision boxes. The fox model and [controls](../trail-controls.ts) also serve [Wildwood](../wildwood/README.md). The [sound module](sound.ts) synthesises wind, footsteps and the bird call in the browser. The listener follows the local fox and faces the camera’s view direction.
 
 See the [SDK reference](../../docs/sdk-3d.md#terrain-and-scene-entry) for standalone imports and the [test guide](../../docs/testing.md#echo-valley) for replay and browser checks.

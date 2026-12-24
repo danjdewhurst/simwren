@@ -20,8 +20,62 @@ async function scene(page: Page) {
   });
 }
 
+/** Record what the client draws, beside the snapshots that it receives. */
+async function recordView(page: Page, url: string) {
+  // Wrap the scene module, so the test sees the view of each frame and the real scene still draws it.
+  const wrapper = `
+    import { createScene as create } from "/scene.js?real";
+    window.drawn = [];
+    export async function createScene(canvas) {
+      const scene = await create(canvas);
+      return {
+        ...scene,
+        draw(state, slot, connected) {
+          window.drawn.push(state);
+          if (!window.light) scene.draw(state, slot, connected);
+        },
+      };
+    }`;
+  await page.route("**/scene.js", route => route.fulfill({ contentType: "text/javascript", body: wrapper }));
+  await page.route("**/scene.js?real", async route =>
+    route.fulfill({ response: await route.fetch({ url: `${url}/scene.js` }) }),
+  );
+  const pose = ({ players, animal }: State) => [...players.flatMap(({ x, z }) => [x, z]), animal.x];
+  const received: number[][] = [];
+  page.on("websocket", socket =>
+    socket.on("framereceived", ({ payload }) => {
+      received.push(pose((JSON.parse(String(payload)) as Snapshot<State>).state));
+    }),
+  );
+  /** Count the drawn poses that no snapshot holds. Each must lie between two neighbours without a jump. */
+  return async function blended() {
+    const drawn = (await page.evaluate(() => window.drawn)).map(pose);
+    assert(drawn.length > 0);
+    const exact = new Set(received.map(String));
+    const between = drawn.filter(view => !exact.has(String(view)));
+    for (const view of between) {
+      const near = received.some((to, i) => {
+        const from = received[i - 1];
+        return from?.every((a, axis) => {
+          const b = to[axis] ?? 0;
+          const at = view[axis] ?? Number.NaN;
+          return Math.abs(b - a) <= 2 && at >= Math.min(a, b) - 1e-9 && at <= Math.max(a, b) + 1e-9;
+        });
+      });
+      assert(near, `drew ${view} away from every pair of snapshots`);
+    }
+    // The bird moves all the time, so count the frames that moved a fox apart from it.
+    const foxes = new Set(received.map(view => String(view.slice(0, -1))));
+    const moved = between.filter(view => !foxes.has(String(view.slice(0, -1))));
+    return { all: between.length, foxes: moved.length };
+  };
+}
+
 declare global {
   interface Window {
+    drawn: State[];
+    /** Skip WebGL. Software rendering draws so few frames that a fox rarely moves between two of them. */
+    light: boolean;
     channels: StereoPannerNode[];
     delayedAudio: AudioContext;
   }
@@ -38,7 +92,11 @@ try {
   assert(address && typeof address === "object");
   const url = `http://127.0.0.1:${address.port}`;
   const desktop = await browser.newPage({ viewport: { width: 1100, height: 800 } });
-  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const phone = await browser.newPage({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
   const errors: string[] = [];
   for (const page of [desktop, phone]) {
     page.setDefaultTimeout(30000);
@@ -48,6 +106,8 @@ try {
     });
   }
 
+  const smooth = await recordView(desktop, url);
+  const still = await recordView(phone, url);
   await desktop.addInitScript(recordTones);
   const first = desktop.waitForEvent("websocket");
   const model = new EventEmitter();
@@ -132,17 +192,23 @@ try {
   await desktop.mouse.down();
   await desktop.mouse.move(550, 400);
   await desktop.mouse.up();
+  await desktop.evaluate(() => {
+    window.light = true;
+  });
   await desktop.keyboard.down("w");
   await movement(0, "walk");
   await desktop.keyboard.down("Shift");
   await movement(0, "run");
-  // Software WebGL draws few frames, so keep running until one of them plays a footstep.
+  // Keep running until a frame plays a footstep.
   await desktop.waitForFunction(() =>
     window.tones.some(step => step.from === 195 && step.to === 65 && step.seconds === 0.14),
   );
   await desktop.keyboard.up("Shift");
   await desktop.keyboard.up("w");
   await movement(0, "idle");
+  await desktop.evaluate(() => {
+    window.light = false;
+  });
 
   // A simulated stick walks and stops too.
   await fakeGamepad(desktop);
@@ -169,9 +235,13 @@ try {
   await desktop.locator('#audio[aria-pressed="false"]').waitFor();
 
   await desktop.waitForFunction(() => window.channels[0]?.context.state === "closed");
+  // Reduced motion draws only the room's own positions.
+  assert.equal((await still()).all, 0);
   await phone.close();
   await desktop.locator("#roster").filter({ hasText: "Solo" }).waitFor();
   await scene(desktop);
+  // The desktop also drew between snapshots, but not between the old match and the new one.
+  assert((await smooth()).foxes > 0);
   // Delay resume until after the disconnect has muted and closed the context.
   await desktop.evaluate(() => {
     AudioContext.prototype.resume = function () {
