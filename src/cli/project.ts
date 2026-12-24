@@ -3,6 +3,7 @@ import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildProject, listenLocal, privateHost, startWatchHost } from "../dev.ts";
 import type { Project } from "../project.ts";
+import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
 import { type Command, type CommandResult, exitSoon } from "./cli.ts";
@@ -122,6 +123,12 @@ function seedHint(command: string, seed?: string) {
   return seed === undefined
     ? `If the match had a seed, run ${command} FILE --seed N with that seed.`
     : `Check that --seed ${seed} is the seed of the recorded match.`;
+}
+
+/** Report bots that cannot fill the seats. Other errors use the asset report. */
+function hostFailure(error: unknown) {
+  if (!(error instanceof SeatBotsError)) return assetFailure(error);
+  return { ok: false as const, code: error.code, reason: error.message, nextStep: error.nextStep };
 }
 
 export function projectCommands() {
@@ -372,9 +379,9 @@ export function roomsCommand(examples?: Examples): Command {
 
 const dev: Command = {
   name: "dev",
-  help: "dev [--port N] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. Use 0 for a free port (default 3177).",
+  help: "dev [--port N] [--bots] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. --bots plays each seat without a browser with the project's bots. Use 0 for a free port (default 3177).",
   options: ["port"],
-  flags: ["no-watch", "no-overlay"],
+  flags: ["bots", "no-watch", "no-overlay"],
   run({ options }) {
     return serve(options, "dev");
   },
@@ -428,6 +435,7 @@ async function serve(
               load: loadProject,
               inputs: compiled.inputs,
               emitted: compiled.emitted,
+              bots: options.has("bots"),
               watch: !options.has("no-watch"),
               overlay: !options.has("no-overlay"),
               async replay(project, trace) {
@@ -437,7 +445,7 @@ async function serve(
                   return gameFailure(error, true);
                 }
               },
-              describe: error => assetFailure(error) ?? gameFailure(error, true),
+              describe: error => hostFailure(error) ?? gameFailure(error, true),
               report(event) {
                 if (event.ok) return console.error(`Reloaded build ${event.generation}.`);
                 if ("diagnostics" in event && event.diagnostics) console.error(event.diagnostics);
@@ -461,8 +469,8 @@ async function serve(
     process.once("SIGTERM", stop);
     return { ok: true, ready: true, port: host.port, ...(mode === "dev" ? {} : { rooms: "private" }) };
   } catch (error) {
-    const assets = assetFailure(error);
-    if (assets) return assets;
+    const failed = hostFailure(error);
+    if (failed) return failed;
     if (error instanceof Error && "syscall" in error && error.syscall === "listen") {
       return {
         ok: false,

@@ -7,7 +7,7 @@ import { listenHost } from "./server/listen.ts";
 import { assetFiles } from "./server/assets.ts";
 import { roomClientFiles } from "./server/client-files.ts";
 import { serveAssets } from "./server/host.ts";
-import { acceptsHost, observeSteps, requireLocalHost } from "./server.ts";
+import { acceptsHost, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
 import { startReload, type WatchOptions } from "./devtools/reload.ts";
@@ -109,6 +109,14 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       ...singleRoomFiles(),
       "/": ["text/html", new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag))],
     });
+    try {
+      if (options.bots) fillSeats(created.server, next.bots);
+    } catch (error) {
+      // This room never opens. Stop its timer.
+      created.sockets.close();
+      created.server.close();
+      throw error;
+    }
     requireLocalHost(created.server, front);
     observeSteps(created.server, {
       step: (ms, publishMs, tick) => devtools.recordStep(ms, publishMs, tick),

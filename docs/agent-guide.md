@@ -36,7 +36,7 @@ trace_dir=$(mktemp -d)
 npm run --silent dev -- --port 0 --json
 ```
 
-Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. To find when a value changed, use `inspect FILE --path '$.lights'` with a [path from the state](sdk-cli.md#local-cli) instead of one tick at a time. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. Stop the server with Ctrl+C.
+Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. To find when a value changed, use `inspect FILE --path '$.lights'` with a [path from the state](sdk-cli.md#local-cli) instead of one tick at a time. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. For a quick look in one browser, add `--bots` and [the bots play the other seats](dev.md#play-against-the-projects-bots). Check agreement on the result and reset after a disconnect. Stop the server with Ctrl+C.
 
 Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules). If the start of a match is random, add `start(seed)` and [sweep many seeds](sdk-projects.md#sweep-many-seeds).
 
