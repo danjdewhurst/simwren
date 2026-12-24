@@ -13,6 +13,7 @@ import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examp
 import {
   invite,
   inviteLinks,
+  lobbyCount,
   recoverTideCall,
   retrySchedule,
   roomTabs,
@@ -782,6 +783,7 @@ async function privateExamples(browser: Browser) {
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await inviteLinks(browser, host);
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await tabTitles(browser, host);
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await waitingRoom(browser, host);
+  await lobbyCount(browser);
   console.log(
     browser.browserType().name(),
     browser.version(),
