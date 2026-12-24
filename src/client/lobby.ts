@@ -1,6 +1,38 @@
 import type { Snapshot } from "../game.ts";
 import { type Admission, connectRoom, type RoomClose, type Seat } from "./rooms.ts";
 
+function inviteCode(text: string) {
+  const code = text.replace(/[\s-]+/g, "").toUpperCase();
+  return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code : undefined;
+}
+
+const spaced = (code: string) => code.match(/.{4}/g)?.join(" ") ?? code;
+
+/** Split a valid invite from a link. The other fragment values belong to the game, so keep their exact text. */
+function splitLink(link: string) {
+  const start = link.indexOf("#");
+  if (start < 0) return;
+  const parts = link.slice(start + 1).split("&");
+  // The constructor drops one leading question mark, which can be part of a game's own key.
+  const value = (part: string) => new URLSearchParams("?" + part).get("invite");
+  const code = parts.map(part => inviteCode(value(part) ?? "")).find(Boolean);
+  if (!code) return;
+  const rest = parts.filter(part => value(part) === null).join("&");
+  return { code, rest: link.slice(0, start) + (rest && "#" + rest) };
+}
+
+let linked: string | undefined;
+/** Move an invite from the address to memory. The code is a secret, so it must not stay in view. */
+function takeInvite() {
+  const link = splitLink(location.href);
+  if (!link) return false;
+  history.replaceState(history.state, "", link.rest);
+  linked = link.code;
+  return true;
+}
+// Some games load assets before they connect. Clear the address before that.
+takeInvite();
+
 // This module replaces simwren/client only on a private host. Styles and controls
 // stay inside the shadow tree so a game's layout and keyboard shortcuts still work.
 function mount() {
@@ -33,8 +65,12 @@ function mount() {
       .primary { background: #ffcf76; color: #1f1b34; border-color: transparent; }
       .danger { color: #ffb8ad; background: transparent; border-color: #ae6a78; }
       button + button, input + button { margin-top: 12px; }
+      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .row button { margin: 0; }
+      .row, .row + button { margin-top: 12px; }
       input { background: #10122c; font: bold clamp(16px, 4.9vw, 20px)/1.2 monospace;
         letter-spacing: .08em; text-align: center; text-transform: uppercase; }
+      input[readonly] { text-transform: none; }
       input::placeholder { color: #9ea0c8; }
       details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
       summary { cursor: pointer; padding: 10px; }
@@ -56,7 +92,7 @@ function mount() {
         section { padding: 14px 20px; }
         h2 { font-size: 24px; }
         p, label { margin: 6px 0 10px; font-size: 14px; }
-        input + button, button + button { margin-top: 8px; }
+        input + button, button + button, .row, .row + button { margin-top: 8px; }
         details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
       summary { cursor: pointer; padding: 10px; }
       code { display: block; overflow-wrap: anywhere; padding: 6px 0 14px; user-select: all; }
@@ -76,10 +112,10 @@ function mount() {
         <small id="expiry" role="timer" hidden></small>
         <div id="actions"></div>
         <form hidden>
-          <label for="invite">Or enter an invite code</label>
+          <label for="invite">Or enter an invite code or link</label>
           <input id="invite" autocomplete="off" autocapitalize="characters" spellcheck="false"
-            placeholder="XXXX XXXX XXXX" maxlength="32" required>
-          <button>Join room</button>
+            placeholder="XXXX XXXX XXXX" required>
+          <button id="join">Join room</button>
         </form>
       </section>
     </dialog>`;
@@ -97,6 +133,10 @@ function mount() {
   const options = element<HTMLButtonElement>("#options");
   const form = element<HTMLFormElement>("form");
   const invite = element<HTMLInputElement>("#invite");
+  invite.oninput = () => {
+    const link = splitLink(invite.value);
+    if (link) invite.value = spaced(link.code);
+  };
   // Keep presses away from the game. Let releases through, so a key held before the dialog opened cannot stick.
   for (const type of ["keydown", "keypress"]) ui.addEventListener(type, event => event.stopPropagation());
   const expiry = element("#expiry");
@@ -196,25 +236,50 @@ function mount() {
     actions.append(details);
   }
   function share(code: string) {
+    // Leave out this player's own fragment. It can hold private values.
+    const link = location.origin + location.pathname + location.search + "#invite=" + code;
     const field = document.createElement("input");
     field.readOnly = true;
-    field.setAttribute("aria-label", "Invite code");
-    field.value = code.match(/.{4}/g)?.join(" ") ?? code;
     field.onclick = () => field.select();
-    actions.append(field);
-    const copy = button(
-      "Copy code",
-      async () => {
-        try {
-          await navigator.clipboard.writeText(code);
-          copy.textContent = "Copied";
-        } catch {
-          field.select();
-          copy.textContent = "Select and copy the code";
-        }
-      },
-      "primary",
+    function fill(name: "code" | "link") {
+      field.setAttribute("aria-label", "Invite " + name);
+      field.value = name === "code" ? spaced(code) : link;
+    }
+    fill("code");
+    async function copy(name: "code" | "link") {
+      let copied = true;
+      try {
+        await navigator.clipboard.writeText(name === "code" ? code : link);
+      } catch {
+        copied = false;
+      }
+      // The match can start before the browser answers.
+      if (!field.isConnected) return;
+      fill(copied ? "code" : name);
+      if (!copied) {
+        field.focus();
+        field.select();
+      }
+      // The status line also tells screen readers.
+      detail.textContent = copied ? `Invite ${name} copied.` : `Select and copy the ${name}.`;
+    }
+    async function send() {
+      try {
+        await navigator.share({ title: document.title, url: link });
+      } catch (error) {
+        // An AbortError means that the player closed the share sheet.
+        if (field.isConnected && (error as Error).name !== "AbortError") await copy("link");
+      }
+    }
+    const row = document.createElement("div");
+    row.className = "row";
+    row.append(
+      "share" in navigator
+        ? button("Share link", send, "primary")
+        : button("Copy link", () => copy("link"), "primary"),
+      button("Copy code", () => copy("code")),
     );
+    actions.append(field, row);
   }
   return {
     show,
@@ -226,6 +291,7 @@ function mount() {
     dialog,
     form,
     invite,
+    join: element("#join"),
     detail,
     countdown,
     dispose() {
@@ -293,27 +359,34 @@ export function connect<View, Input>(
       // Without storage, the host issues a new profile for each room.
     }
   }
-  function home(
-    text = "Create a private room and share the code with friends.",
-    reason: "full" | "disconnected" = "disconnected",
-  ) {
+  function home(text?: string, reason: "full" | "disconnected" = "disconnected") {
     clearTimeout(retry);
     remember();
     // Returning manually after a drop must also clear the game's private controls.
     if (seat) rendered = rendered.then(() => closed(reason));
     seat = undefined;
     failures = refusals = 0;
-    ui.show(document.title.replace(/ · Simwren$/, "") || "Private room", text);
-    ui.button("Create room", () => start({ type: "create" }), "primary");
+    // The field owns the code from here, so a later edit wins over the link.
+    const ready = linked !== undefined;
+    if (linked) ui.invite.value = spaced(linked);
+    linked = undefined;
+    ui.show(
+      document.title.replace(/ · Simwren$/, "") || "Private room",
+      text ??
+        (ready
+          ? "Your invite code is ready. Choose Join room to play."
+          : "Create a private room and send the link to friends."),
+    );
+    ui.button("Create room", () => start({ type: "create" }), ready ? "" : "primary");
+    ui.join.className = ready ? "primary" : "";
     ui.form.hidden = false;
   }
   ui.form.onsubmit = event => {
     event.preventDefault();
-    const invite = ui.invite.value.replace(/[\s-]+/g, "").toUpperCase();
-    if (!/^[A-HJ-NP-Z2-9]{12}$/.test(invite)) {
-      ui.detail.textContent = "Enter all 12 characters of the invite code.";
-      ui.invite.select();
-    } else start({ type: "join", invite });
+    const invite = inviteCode(ui.invite.value);
+    if (invite) return start({ type: "join", invite });
+    ui.detail.textContent = "Enter all 12 characters of the invite code or paste the whole link.";
+    ui.invite.select();
   };
 
   function end() {
@@ -331,7 +404,7 @@ export function connect<View, Input>(
       ui.show(
         "Waiting for players",
         seat?.invite
-          ? "Share this code with friends who have the game open."
+          ? "Send friends the link, or the code if they have the game open."
           : "Play starts when everyone joins.",
       );
       if (seat?.invite) ui.share(seat.invite);
@@ -413,6 +486,7 @@ export function connect<View, Input>(
           }
         }
         ui.invite.value = "";
+        linked = undefined;
       },
       async draw(frame) {
         failures = refusals = 0;
@@ -480,14 +554,38 @@ export function connect<View, Input>(
     },
     options,
   );
+  // A link pasted into the address bar of an open page does not reload it.
+  addEventListener(
+    "hashchange",
+    () => {
+      if (!takeInvite()) return;
+      // A live seat wins over a link.
+      if (seat) linked = undefined;
+      else if (!ui.form.hidden) home();
+    },
+    options,
+  );
   addEventListener(
     "pagehide",
     event => {
-      if (event.persisted) addEventListener("pageshow", () => location.reload(), { once: true });
+      if (event.persisted) {
+        const code = ui.form.hidden ? undefined : inviteCode(ui.invite.value);
+        const restore = () => {
+          // The address no longer holds the code. The next load takes it out again.
+          if (code) {
+            const address = location.href.replace(/#$/, "");
+            history.replaceState(history.state, "", `${address}${location.hash ? "&" : "#"}invite=${code}`);
+          }
+          location.reload();
+        };
+        addEventListener("pageshow", restore, { once: true });
+      }
       close();
     },
     options,
   );
+  // The address can change between the first load and this call.
+  takeInvite();
   try {
     token = sessionStorage.getItem(key) ?? undefined;
   } catch {

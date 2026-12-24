@@ -12,6 +12,7 @@ import { createConstructionHost } from "../examples/construction/serve.ts";
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
 import {
   invite,
+  inviteLinks,
   recoverTideCall,
   retrySchedule,
   roomTabs,
@@ -748,6 +749,7 @@ async function privateExamples(browser: Browser) {
     await retrySchedule(browser, a.url());
   });
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await silentReturn(browser, host);
+  for (const host of [createTideCallRooms(), createSeedDashRooms()]) await inviteLinks(browser, host);
   console.log(
     browser.browserType().name(),
     browser.version(),

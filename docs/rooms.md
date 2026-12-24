@@ -33,10 +33,16 @@ Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal 
 ```
 
 1. Open the root page on that port in two separate tabs. In the first tab, choose **Create room**. Only the creator sees the invite code.
-2. Copy the code. In the other tab, enter it and choose **Join room**. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
+2. Choose **Copy link** and open the link in the other tab. The code is ready in the form. Choose **Join room**. You can also use **Copy code** and enter the code, or paste the link into the form. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.
 5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. The CLI keeps rooms in memory. A custom SDK host can [recover full matches](#recover-private-matches). A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
+
+### Invite links
+
+The link is the page address with `#invite=CODE`. It keeps the query string of the page and leaves out other fragment values. Send it only if friends can open that address. A loopback link works only on the same computer. Where the browser has a share sheet, the button is **Share link**. If the browser refuses to share or copy, the lobby selects the text for you to copy.
+
+The lobby reads a valid code when the client module loads, removes it from the address and keeps the other fragment values. Your game can still read its own options there. The page never joins by itself, so a link preview cannot use the invite. A saved seat wins over a link. The lobby drops the code when that seat resumes, and offers it if the host refuses the seat. An invalid code changes nothing. Only private hosts read the link.
 
 For a problem report, open **Room options** and **Match reference**. **Copy reference** copies only the room ID and tick at menu open. The host can use them to [find a saved Seed Dash turn](capture.md#find-a-reported-turn) if capture is enabled.
 
@@ -339,7 +345,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 
 ## Trust boundary
 
-Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. Keep credentials out of URLs, logs, public reports and traces. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
+Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. Keep credentials out of URLs, logs, public reports and traces. An [invite link](#invite-links) is the one exception. Browsers do not send its fragment to the server, but the link can stay in a chat or in browser history. Send it as privately as the code. It stops working when the invite retires. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
 
 ## Ordered input batches
 
