@@ -290,7 +290,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/fair-play` | experimental | FairPlayEvidence, FairPlayLimits, FairPlaySample, createFairPlay |
 | `simwren/follow3d` | experimental | createFollowCamera |
 | `simwren/host` | experimental | AllocationError, Assignment, MatchInstance, createMatchHost |
-| `simwren/input` | experimental | CommandOf, command, flag, integer, oneOf |
+| `simwren/input` | experimental | CommandOf, anyOf, command, flag, integer, oneOf, text |
 | `simwren/inventory` | experimental | Catalogue, InventoryCommand, InventoryState, InventoryView, Stack, createInventory |
 | `simwren/layout` | experimental | LayoutPlan, LayoutResult, generateLayout |
 | `simwren/level` | stable | EnterOptions, Entity, JsonValue, Level, LevelError, LevelErrorCode, Spawn, Tile, World, addEntity, distanceFields, enterLevel, findRoute, levelFormat, levelVersion, parseLevel, parseLevels, sceneTracker, solid, spawnedId, tileAt |
