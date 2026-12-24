@@ -11,7 +11,7 @@ import { acceptsHost } from "../src/server.ts";
 import { startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
-import { fixture, game, html } from "./project-fixture.ts";
+import { entry, fixture, game, html } from "./project-fixture.ts";
 import { overlayTag } from "./dev-routes.ts";
 import { startDev } from "./dev-process.ts";
 
@@ -275,4 +275,60 @@ test("dev --no-overlay serves the page unchanged and --no-watch keeps the first 
     child.kill("SIGTERM");
     await exited;
   }
+});
+
+test("dev and rooms exit after a stop signal despite open project handles", { timeout: 45000 }, async t => {
+  // Each start leaves an interval open. `stopped` runs when the room host stops.
+  async function stop(command: string, signal: NodeJS.Signals, stopped = "") {
+    const { cwd, bin, write } = fixture(t);
+    const project = entry.replace("export default", "const project =");
+    write(
+      "simwren.ts",
+      `${project}
+setInterval(() => {}, 1000);
+const createRoomHost: NonNullable<typeof project.createRoomHost> = (files, options) => {
+  const host = project.createRoomHost!(files, options);
+  const { stop } = host.rooms;
+  return { ...host, rooms: { ...host.rooms, async stop() { await stop(); ${stopped} } } };
+};
+export default { ...project, createRoomHost };
+`,
+    );
+    const child = spawn(process.execPath, [bin, command, "--port", "0", "--json"], { cwd });
+    const exited = once(child, "close");
+    t.signal.addEventListener("abort", () => child.kill("SIGKILL"), { once: true });
+    let stderr = "";
+    child.stderr.on("data", chunk => {
+      stderr += chunk;
+    });
+    const lines = createInterface({ input: child.stdout });
+    const [line] = await Promise.race([
+      once(lines, "line", { signal: t.signal }),
+      exited.then(() => assert.fail(stderr)),
+    ]);
+    assert.equal(JSON.parse(line).ready, true, stderr);
+    child.kill(signal);
+    // Closing takes at most about one second here and the grace period two.
+    const timeout = globalThis.setTimeout(() => child.kill("SIGKILL"), 10000);
+    try {
+      return { exit: await exited, stderr };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  const [dev, rooms, failed] = await Promise.all([
+    stop("dev", "SIGTERM"),
+    // The final work of a room host outlasts the grace period and still completes.
+    stop(
+      "rooms",
+      "SIGINT",
+      'await new Promise(resolve => setTimeout(resolve, 3000)); console.error("saved");',
+    ),
+    stop("rooms", "SIGTERM", 'throw new Error("write failed");'),
+  ]);
+  assert.deepEqual(dev.exit, [0, null], dev.stderr);
+  assert.deepEqual(rooms.exit, [0, null], rooms.stderr);
+  assert.match(rooms.stderr, /saved/);
+  assert.deepEqual(failed.exit, [1, null], failed.stderr);
+  assert.match(failed.stderr, /The host did not stop cleanly\.[\s\S]*write failed/);
 });
