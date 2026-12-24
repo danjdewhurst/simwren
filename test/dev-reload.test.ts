@@ -8,7 +8,9 @@ import { fixture, html } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
 
 // Seed Dash as a standalone project records the same trace as the checkout fixture.
-const seedDash = readFileSync("examples/seed-dash/game.ts", "utf8").replace("../../src/game.ts", "simwren");
+const seedDash = readFileSync("examples/seed-dash/game.ts", "utf8")
+  .replace("../../src/game.ts", "simwren")
+  .replace("../../src/input.ts", "simwren/input");
 const seedDashProject = `import { defineProject } from "simwren/project";
 import { game } from "./game.ts";
 export default defineProject(game, {

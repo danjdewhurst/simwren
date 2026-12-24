@@ -44,6 +44,7 @@ import {
 } from "simwren/testing";
 import { spatial, firstHit, slide, physicsUnit, snap, stepBodies } from "simwren/physics";
 import { createRandom } from "simwren/random";
+import { type CommandOf, command, flag, integer, oneOf } from "simwren/input";
 import { createCharacter, stepCharacter } from "simwren/character";
 import { createPredictor } from "simwren/predict";
 import { enablePlugin, type Plugin } from "simwren/plugins";
@@ -412,3 +413,9 @@ assert.deepEqual(path, [1, 2]);
 const draws = createRandom(1);
 assert.equal(draws.integer(6), createRandom(1).integer(6));
 assert.equal(createRandom(draws.state).next(), draws.next());
+
+const dash = command({ lane: integer(0, 2), fast: flag(), gear: oneOf("low", "high") });
+const dashInput: CommandOf<typeof dash> = { lane: 1, fast: true, gear: "low" };
+assert(dash.accepts(dashInput));
+// @ts-expect-error The shape supplies the literal type.
+const _wrongGear: CommandOf<typeof dash> = { lane: 1, fast: true, gear: "reverse" };

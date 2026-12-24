@@ -29,7 +29,8 @@ Use a private directory and trusted code. Both commands run the project's local 
       "simwren/level": "/simwren-level.js",
       "simwren/assets": "/simwren-assets.js",
       "simwren/audio": "/simwren-audio.js",
-      "simwren/predict": "/simwren-predict.js"
+      "simwren/predict": "/simwren-predict.js",
+      "simwren/input": "/simwren-input.js"
     }
   }
 </script>
@@ -94,6 +95,7 @@ Open the root page on that port in two tabs, or in one tab with [`--bots`](#play
 | `/simwren-assets.js` | The optional [asset loader](sdk-media.md#game-assets) from `simwren/assets` |
 | `/simwren-audio.js` | The optional [audio player and tones](sdk-media.md#music-and-sound-effects) from `simwren/audio` |
 | `/simwren-predict.js` | The optional [prediction and smoothing](prediction.md) module from `simwren/predict` |
+| `/simwren-input.js` | The optional [command shapes](sdk-rules.md#command-shapes) module from `simwren/input` |
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |
 

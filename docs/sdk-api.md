@@ -23,6 +23,7 @@
 | `simwren/construction` | [Preview, build, remove and restore modular parts](sdk-demos.md#try-beam-yard). |
 | `simwren/physics` | Sweep circles and trace tile rays with `slide` and `firstHit` from `simwren/physics`. Find nearby points with `spatial` from `simwren/physics`. Move boxes under gravity and resolve collisions with exact, order-free results inside game rules. See [movement and collisions](physics.md). |
 | `simwren/random` | Draw numbers, pick items and shuffle lists with [repeatable results](sdk-rules.md#repeatable-randomness) inside game rules. |
+| `simwren/input` | Declare [the shape of an object command](sdk-rules.md#command-shapes) once for its type, check and normal form. |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](sdk-3d.md#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](sdk-studio.md#studio-projects) with one asset library. |
 | `simwren/combat` | Resolve [melee, hitscan and projectile attacks](sdk-rules.md#combat) on the host. |
