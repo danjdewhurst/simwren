@@ -60,9 +60,18 @@ const internal = [
   ...["bin", "cli", "commands", "create", "project", "screenshot", "screenshot-host", "verify"].map(
     name => "cli/" + name,
   ),
-  ...["build", "debugger", "imports", "model", "overlay", "recording", "reload", "server", "watch"].map(
-    name => "devtools/" + name,
-  ),
+  ...[
+    "build",
+    "debugger",
+    "imports",
+    "model",
+    "overlay",
+    "recording",
+    "reload",
+    "seat-memory",
+    "server",
+    "watch",
+  ].map(name => "devtools/" + name),
   ...[
     "assets",
     "chat",

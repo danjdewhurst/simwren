@@ -24,6 +24,7 @@ import {
 } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
+import { seatMemory } from "./seats-browser.ts";
 import {
   activate,
   checkCodes,
@@ -802,6 +803,8 @@ try {
   console.log("Audio passed blocked playback, retry, volumes, mute, scene changes and cleanup.");
   await devTools(browser);
   console.log("Live reload, diagnostics and the replay debugger passed.");
+  await seatMemory(browser);
+  console.log("Two tabs kept their seats in ten reloads.");
   await smoke(browser, createConstructionHost(), beamYard);
   await smoke(browser, createConstructionHost(), beamYardKeys);
   console.log("Beam Yard passed.");
