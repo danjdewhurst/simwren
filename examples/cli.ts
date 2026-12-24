@@ -85,6 +85,7 @@ const rooms = roomsCommand({
   "echo-valley": async () => (await import("./echo-valley/serve.ts")).createValleyRooms(),
   wildwood: async () => (await import("./wildwood/serve.ts")).createWildwoodRooms(),
   "lantern-yard": async () => (await import("./lantern-yard/serve.ts")).createYardRooms(),
+  "paint-quay": async () => (await import("./paint-quay/serve.ts")).createPaintQuayRooms(),
 });
 
 await runCli(process.argv.slice(2), [

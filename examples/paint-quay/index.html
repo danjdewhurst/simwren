@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Paint the Quay · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+  * { box-sizing: border-box }
+  [hidden] { display: none !important }
+  /* The room button of the lobby has its own corner at the top right. Every layout keeps that corner free. */
+  :root { --simwren-room-inset: 8px 8px auto auto }
+  body { margin: 0; background: #0f3b52; color: #fdf6e6; font: 16px/1.4 system-ui, sans-serif }
+  main { --board: min(100vw - 16px, 720px); display: grid; justify-content: center; gap: 8px; padding: 8px;
+    grid-template-columns: var(--board) }
+  p { margin: 0 }
+  header { display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 52px }
+  h1 { margin: 0 auto 0 0; font: 700 clamp(19px, 5.6vw, 32px)/1.05 Georgia, serif }
+  #clock { display: flex; flex-direction: column; align-items: center; line-height: 1.1; font-size: 14px; color: #bfe0e6 }
+  #time { font-size: 24px; color: #fff; font-variant-numeric: tabular-nums }
+  #time.soon { color: #ffd166 }
+  button { font: 700 16px system-ui, sans-serif; border: 0; border-radius: 10px; min-width: 44px; min-height: 44px;
+    background: #ffd166; color: #1b2438; touch-action: manipulation; cursor: pointer }
+  #help { background: #1d5975; color: #fff }
+  :is(button, canvas):focus-visible { outline: 3px solid #fff; outline-offset: 2px }
+  #scores { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin: 0; padding: 0; list-style: none }
+  #scores li { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 3px; border-radius: 8px;
+    background: #0a2c3f; font-size: 15px; white-space: nowrap }
+  #scores canvas, #table canvas { flex: none; width: 24px; height: 24px }
+  #scores b, #table b { margin-left: auto; font-variant-numeric: tabular-nums }
+  #scores li.you { outline: 2px solid #fff; outline-offset: -2px }
+  #scores li.away { opacity: .6 }
+  #scores .name { overflow: hidden; text-overflow: ellipsis; font-size: 14px }
+  #scores li:not(.you) .name { display: none }
+  #board { position: relative; aspect-ratio: 21.4 / 17.2 }
+  #quay { display: block; width: 100%; height: 100%; border-radius: 12px }
+  #status { min-height: 2.8em; text-align: center }
+  nav { display: none; grid-template: 58px 58px / repeat(3, 76px); gap: 8px; justify-content: center }
+  nav button { font-size: 26px; touch-action: none; user-select: none; -webkit-user-select: none }
+  nav button:active { background: #fff }
+  #up { grid-area: 1 / 2 } #left { grid-area: 2 / 1 } #down { grid-area: 2 / 2 } #right { grid-area: 2 / 3 }
+  #result { position: absolute; inset: 0; margin: auto; width: min(94%, 430px); height: fit-content; padding: 10px 14px;
+    border-radius: 14px; background: #0a2c3ff2; border: 2px solid #ffd166; text-align: center }
+  h2 { margin: 0 0 6px; font: 700 24px/1.15 Georgia, serif; color: #ffd166 }
+  #table { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; margin: 0 0 6px; padding: 0; list-style: none }
+  #table li { display: flex; align-items: center; gap: 7px; font-size: 15px; white-space: nowrap }
+  #table li.you { text-decoration: underline; text-underline-offset: 3px }
+  #next { color: #bfe0e6; font-size: 14px }
+  #where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  dialog { max-width: min(92vw, 440px); padding: 18px 22px; border: 0; border-radius: 16px; background: #fdf6e6; color: #1b2438 }
+  dialog::backdrop { background: #06202fcc }
+  dialog h2 { color: inherit }
+  dialog ul { margin: 0 0 14px; padding-left: 20px }
+  dialog li { margin: 6px 0 }
+  @media (pointer: coarse), (max-width: 700px) { nav { display: grid } }
+  @media (max-width: 620px) and (min-height: 780px) { nav { grid-template: 84px 84px / repeat(3, 108px); margin-top: 8px } }
+  /* The room button also shows its name on a wider screen. */
+  @media (min-width: 621px) { header { padding-right: 92px } }
+  /* A desktop window: the quay fills the height, with the scores beside it. */
+  @media (min-width: 900px) and (min-height: 501px) {
+    main { --board: min(100vw - 290px, (100svh - 32px) * 21.4 / 17.2, 1200px); min-height: 100svh; padding: 16px; gap: 12px 18px;
+      grid-template: auto auto auto 1fr / var(--board) 236px; align-content: center }
+    #board { grid-area: 1 / 1 / 5 }
+    header { grid-area: 1 / 2; flex-wrap: wrap; padding-right: 0 }
+    h1 { flex: 1 0 100%; padding-right: 86px; font-size: 32px }
+    #clock { align-items: flex-start; margin-right: auto }
+    #time { font-size: 40px }
+    #scores { grid-area: 2 / 2; grid-template-columns: 1fr }
+    #scores li { padding: 4px 10px 4px 5px; font-size: 17px }
+    #scores li:not(.you) .name { display: inline }
+    #scores .name { font-size: 16px }
+    #scores canvas { width: 28px; height: 28px }
+    #status { grid-area: 3 / 2; text-align: left }
+    nav { grid-area: 4 / 2; grid-template-columns: repeat(3, 1fr); align-content: end }
+    h2 { font-size: 32px }
+    #result { padding: 18px 24px }
+  }
+  /* A phone on its side: the scores on the left, the quay in the middle and the buttons under the right thumb. */
+  @media (orientation: landscape) and (min-width: 560px) and (min-height: 300px) and (max-height: 500px) {
+    main { --board: min(100vw - 328px, (100svh - 16px) * 21.4 / 17.2); height: 100svh; gap: 6px 8px;
+      grid-template: auto auto 1fr auto / 132px var(--board) 164px }
+    header { grid-area: 1 / 1; padding: 0; justify-content: space-between }
+    h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+    #clock { align-items: flex-start }
+    #scores { grid-area: 2 / 1; grid-template-columns: 1fr 1fr; gap: 4px }
+    #scores li { padding: 2px 5px 2px 2px }
+    #scores .name { display: none }
+    #board { grid-area: 1 / 2 / 5; align-self: center }
+    #status { grid-area: 3 / 1 / 5; font-size: 14px; text-align: left }
+    nav { grid-area: 4 / 3; grid-template: 62px 62px / repeat(3, 50px); gap: 7px }
+  }
+</style>
+<main>
+  <header>
+    <h1>Paint the Quay</h1>
+    <p id="clock"><span id="phase">Round</span><strong id="time">–</strong></p>
+    <button id="help" aria-label="How to play">?</button>
+  </header>
+  <ul id="scores" aria-label="Painted tiles"></ul>
+  <div id="board">
+    <canvas id="quay" role="img" aria-label="The quay, 20 by 14 tiles" aria-describedby="where"></canvas>
+    <section id="result" aria-labelledby="winner" hidden>
+      <h2 id="winner"></h2>
+      <ol id="table"></ol>
+      <p id="next"></p>
+    </section>
+  </div>
+  <p id="status" role="status">Create a room or join your friends.</p>
+  <nav aria-label="Walk">
+    <button id="up" aria-label="Up">↑</button>
+    <button id="left" aria-label="Left">←</button>
+    <button id="down" aria-label="Down">↓</button>
+    <button id="right" aria-label="Right">→</button>
+  </nav>
+  <p id="where"></p>
+  <dialog aria-labelledby="rules">
+    <h2 id="rules">How to play</h2>
+    <ul>
+      <li>Walk to paint each tile that you enter. You can paint over your rivals.</li>
+      <li>Hold an arrow key, a WASD key, an arrow button or the left stick of a gamepad.</li>
+      <li>Walk over a paint pot to splash nine tiles at once.</li>
+      <li>The painter with the most tiles after 60 seconds wins. The next round then starts by itself.</li>
+      <li>Friends can join at any time. The clock waits for a second painter, then runs until the round ends.</li>
+    </ul>
+    <form method="dialog"><button>Back to the quay</button></form>
+  </dialog>
+</main>
+<script type="module" src="/client.js"></script>
+</html>
