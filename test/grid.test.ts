@@ -128,3 +128,87 @@ test("a coarse coordinate cannot round the circle into a corner", () => {
   const end = slide(p(n, 0.75), p(3, -1), 0.4, (x, y) => x === n + 2 && y === 1);
   assert.deepEqual(end, p(n + 1.5, -0.25));
 });
+
+const flip = ({ x, y }: Point) => p(y, x);
+function repeat(pos: Point, d: Point, r: number, solid: (x: number, y: number) => boolean, times: number) {
+  for (let i = 0; i < times; i++) pos = slide(pos, d, r, solid);
+  return pos;
+}
+
+test("a circle that decimal steps leave level with a wall passes its corner", () => {
+  const row = (x: number, y: number) => y === 2 && x >= 5;
+  const column = (x: number, y: number) => row(y, x);
+  const level = repeat(p(3.5, 4.1), p(0, -0.1), 0.3, row, 8);
+  assert.ok(level.y < 3.3 && level.y > 3.3 - 1e-14);
+  const along = repeat(level, p(0.1, 0), 0.3, row, 100);
+  assert.ok(along.x > 13);
+  // The overlap ends at the wall. The circle can then retreat, leave or press against the wall.
+  assert.equal(along.y, 3.3);
+  assert.equal(slide(along, p(-1, 0), 0.3, row).x, along.x - 1);
+  assert.equal(slide(along, p(0, 1), 0.3, row).y, 4.3);
+  assert.deepEqual(slide(along, p(0, -1), 0.3, row), along);
+  assert.deepEqual(repeat(flip(level), p(0, 0.1), 0.3, column, 100), flip(along));
+  // A circle already over the wall within the tolerance is also tangent.
+  const over = p(7, level.y);
+  assert.deepEqual(slide(over, p(-1, 1), 0.3, row), p(6, 4.3));
+  assert.deepEqual(slide(over, p(0, 1), 0.3, row), p(7, level.y + 1));
+  assert.deepEqual(slide(flip(over), p(1, 1), 0.3, column), p(level.y + 1, 8));
+  // A deeper overlap still cancels the motion.
+  const inside = p(7, 3.3 - 1e-12);
+  assert.deepEqual(slide(inside, p(1, 1), 0.3, row), inside);
+});
+
+test("seeded decimal walks stay within the corner tolerance and never freeze", () => {
+  let seed = 485;
+  function random(n: number) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return Math.floor((seed / 2 ** 32) * n);
+  }
+  const directions = [p(1, 0), p(-1, 0), p(0, 1), p(0, -1), p(1, 1), p(1, -1), p(-1, 1), p(-1, -1)];
+  const probe = 2 ** -10;
+  let tangent = 0;
+  for (let trial = 0; trial < 400; trial++) {
+    const r = [0.2, 0.3, 0.35, 0.45, 0.5, 0.7, 1.3][trial % 7] as number;
+    // A far origin gives large coordinates. Its walks also cross long distances in one call.
+    const origin = [0, -20, 500][trial % 3] as number;
+    const tiles = Array.from({ length: 24 * 24 }, () => random(8) === 0);
+    const solid = (x: number, y: number) =>
+      Math.min(x, y) < origin ||
+      Math.max(x, y) >= origin + 24 ||
+      tiles[(y - origin) * 24 + x - origin] === true;
+    function overlap(at: Point) {
+      let deepest = Number.NEGATIVE_INFINITY;
+      for (let x = Math.floor(at.x - r) - 1; x <= at.x + r + 1; x++)
+        for (let y = Math.floor(at.y - r) - 1; y <= at.y + r + 1; y++) {
+          if (!solid(x, y)) continue;
+          const gap = p(Math.max(0, x - at.x, at.x - x - 1), Math.max(0, y - at.y, at.y - y - 1));
+          deepest = Math.max(deepest, r - Math.hypot(gap.x, gap.y));
+        }
+      return deepest;
+    }
+    let pos = p(origin + 2 + random(400) / 20, origin + 2 + random(400) / 20);
+    if (overlap(pos) > 0) continue;
+    for (let leg = 0; leg < 60; leg++) {
+      const size = [0.1, 0.05, 0.15, 0.2, 0.3, 1.7, 12.3][random(7)] as number;
+      const d = directions[random(8)] as Point;
+      for (let i = 0; i < 6; i++) {
+        pos = slide(pos, p(d.x * size, d.y * size), r, solid);
+        const depth = overlap(pos);
+        const scale = Math.max(Math.abs(pos.x), Math.abs(pos.y), r);
+        assert.ok(depth <= Math.min(r * 1e-8, 4 * Number.EPSILON * scale), `trial ${trial}, leg ${leg}`);
+        if (depth > 0) tangent++;
+      }
+      // Any axis step into clear space must move the circle.
+      for (const axis of directions.slice(0, 4)) {
+        const free = p(pos.x + axis.x * probe, pos.y + axis.y * probe);
+        if (overlap(free) > -1e-7) continue;
+        const next = slide(pos, p(axis.x * probe, axis.y * probe), r, solid);
+        assert.ok(
+          Math.hypot(next.x - free.x, next.y - free.y) < 1e-12,
+          `frozen in trial ${trial}, leg ${leg}`,
+        );
+      }
+    }
+  }
+  assert.ok(tangent > 1000);
+});

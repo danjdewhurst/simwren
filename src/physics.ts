@@ -472,39 +472,55 @@ function contact(edge: number, offset: number) {
 export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
   validate(start.x, start.y, delta.x, delta.y, r, start.x + delta.x, start.y + delta.y);
   if (r <= 0) throw new RangeError("Circle radius must be positive");
-  function sweep(a: number, b: number, move: number, vertical: boolean) {
+  // Return the new coordinate along the sweep and the settled coordinate across it.
+  function sweep(a: number, across: number, move: number, vertical: boolean) {
+    let b = across;
     const first = Math.floor(contact(Math.min(a, a + move), -r));
     const last = Math.floor(Math.max(a, a + move) + r);
-    if ((last - first + 1) * (Math.floor(b + r) - Math.floor(contact(b, -r)) + 1) > maxTileChecks)
+    const from = Math.floor(contact(b, -r));
+    const to = Math.floor(b + r);
+    if ((last - first + 1) * (to - from + 1) > maxTileChecks)
       throw new RangeError("Sweep exceeds the tile budget");
+    // Rounded steps can leave a tangent circle a few ulps inside a tile.
+    const tangent = r - Math.min(r * 1e-8, 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), r));
+    // Settle it on that face before it slides. The overlap then cannot outgrow a later, smaller tolerance.
+    for (let j = from; move && j <= to; j++) {
+      if (Math.max(j - b, b - j - 1) < tangent) continue;
+      const face = b < j ? contact(j, -r) : contact(j + 1, r);
+      if (b < j ? b <= face : b >= face) continue;
+      for (let i = first; i <= last; i++) {
+        if (!(vertical ? blocks(j, i) : blocks(i, j))) continue;
+        b = face;
+        break;
+      }
+    }
     let end = a + move;
-    for (let j = Math.floor(contact(b, -r)); j <= Math.floor(b + r); j++) {
+    for (let j = from; j <= to; j++) {
       // Compare against the same rounded contacts used by the other axis.
       if (b <= contact(j, -r) || b >= contact(j + 1, r)) continue;
       const gap = Math.max(0, j - b, b - j - 1);
-      if (gap >= r) continue;
+      if (gap >= tangent) continue;
       const reach = gap === 0 ? r : Math.sqrt(r - gap) * Math.sqrt(r + gap);
       for (let i = first; i <= last; i++) {
         if (!(vertical ? blocks(j, i) : blocks(i, j))) continue;
         const low = contact(i, -reach),
           high = contact(i + 1, reach);
         if (a > low && a < high) {
-          // At a rounded corner, the reverse sweep can differ by a few ulps.
           const along = Math.max(i - a, a - i - 1, 0);
-          const tolerance = 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), r);
-          if (!gap || !along || Math.hypot(along, gap) < r - Math.min(r * 1e-8, tolerance)) return null;
+          if (!along || Math.hypot(along, gap) < tangent) return null;
           if (a < i) end = Math.min(end, a);
           else end = Math.max(end, a);
         } else if (a <= low) end = Math.min(end, low);
         else end = Math.max(end, high);
       }
     }
-    return end;
+    return { end, b };
   }
-  const x = sweep(start.x, start.y, delta.x, false);
-  if (x === null) return { ...start };
-  const y = sweep(start.y, x, delta.y, true);
-  return { x, y: y ?? start.y };
+  const horizontal = sweep(start.x, start.y, delta.x, false);
+  if (!horizontal) return { ...start };
+  const { end: x, b: y } = horizontal;
+  const vertical = sweep(y, x, delta.y, true);
+  return vertical ? { x: vertical.b, y: vertical.end } : { x, y };
 }
 
 // Compare near-simultaneous crossings before any subtraction can round away a difference.
