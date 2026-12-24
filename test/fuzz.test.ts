@@ -642,8 +642,8 @@ test("a view that fails only on the final state is found", () => {
 
 test("the search for a shorter match stops at its limit", () => {
   let matches = 0;
-  // Only the whole match fails. Without a limit the search would try about 500 shorter ones.
-  const length = 250;
+  // Only the whole match fails. Without a limit the search would try more than 420 shorter ones.
+  const length = 210;
   const result = failure(
     {},
     {

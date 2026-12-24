@@ -58,6 +58,7 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { inspect } from "node:util";
 
 test("standalone levels do not count as project saves and stalled frames do not erase successes", async () => {
   const scene = projectLevel(fixture("rename"));
@@ -91,24 +92,24 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   assert.equal(result.status, 0);
   assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
   assert(!result.stdout.includes("sensitiveMarker"));
-  writeFileSync(file, "sensitiveMarker{");
-  const rejected = run("sessions", file);
-  assert.equal(rejected.status, 1);
-  assert(!rejected.stderr.includes("sensitiveMarker"));
   // The runner reads its arguments on import, so each check needs a new copy of the module.
   const { argv } = process;
   t.after(() => {
     process.argv = argv;
   });
   process.argv = [process.execPath, "run.ts", "sessions", file];
-  for (const [index, change] of [
-    { version: 2 },
-    { cohort: "other" },
-    { rows: Array(501).fill({}) },
+  for (const [index, input] of [
+    JSON.stringify({ ...valid, version: 2 }),
+    JSON.stringify({ ...valid, cohort: "other" }),
+    JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
+    "sensitiveMarker{",
   ].entries()) {
-    writeFileSync(file, JSON.stringify({ ...valid, ...change }));
-    await assert.rejects(import(`./study/run.ts?check=${index}`), {
-      message: "Expected 1–500 version 1 sessions for one agent or human cohort",
+    writeFileSync(file, input);
+    await assert.rejects(import(`./study/run.ts?check=${index}`), error => {
+      // An uncaught error prints this text.
+      const text = inspect(error);
+      assert.match(text, /^Error: Expected (1–500 version 1 sessions|valid session JSON)/);
+      return !text.includes("sensitiveMarker");
     });
   }
 });

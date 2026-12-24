@@ -42,6 +42,22 @@ function shoot(state: State, shot: Partial<Move>) {
 const miss = { power: 0 };
 const sink = { power: 90 };
 
+const flights = new Map<number, State[]>();
+/** Every state of a straight first shot, from its launch to the hand-over at index 99. Tests share the result. */
+function flight(weapon: number) {
+  let states = flights.get(weapon);
+  if (!states) {
+    let state = game.step(game.initial(), [{ ...move, weapon }, null]);
+    states = [state];
+    while (states.length < 100) {
+      state = game.step(state, [null, null]);
+      states.push(state);
+    }
+    flights.set(weapon, states);
+  }
+  return (tick: number) => states[tick] as State;
+}
+
 test("Castle Crash checks controls, shot ownership and delayed commands", () => {
   for (const input of [
     null,
@@ -67,10 +83,10 @@ test("Castle Crash checks controls, shot ownership and delayed commands", () => 
   assert.equal(game.requireFullRoom, true);
   assert.equal(game.cadence?.every, 5);
   assert.equal(acceptsCommand(game, state, 1, move), false);
-  const launched = game.step(state, [move, null]);
+  const launched = flight(0)(0);
   const reply = { ...move, turn: 1 };
   assert.equal(acceptsCommand(game, launched, 1, reply), false);
-  const next = advance(launched, 99);
+  const next = flight(0)(99);
   assert.equal(next.view.winner, null);
   assert.equal(next.view.elapsed, 0);
   assert.equal(next.view.bodies.length, state.view.bodies.length);
@@ -96,11 +112,12 @@ test("Castle Crash previews predict a cluster's centre from both sides", () => {
 
 test("A Castle Crash bomb disappears at detonation and leaves the crown to the next shots", () => {
   const start = game.initial();
-  const before = advance(game.step(start, [{ ...move, weapon: 1 }, null]), 33);
+  const bomb = flight(1);
+  const before = bomb(33);
   assert.equal(before.view.bodies.at(-1)?.kind, "ball");
-  const after = advance(before, 1);
+  const after = bomb(34);
   assert.equal(after.view.bodies.length, start.view.bodies.length);
-  const end = advance(after, 65);
+  const end = bomb(99);
   assert.equal(end.view.elapsed, 0);
   assert.equal(end.view.winner, null);
   assert.equal(acceptsCommand(game, end, 1, { ...move, turn: 1 }), true);
@@ -219,7 +236,7 @@ test("the Castle Crash bot starts low, moves toward the crown and sends legal sh
 });
 
 test("Castle Crash keeps the joint private and replays its impact after a JSON round trip", () => {
-  const state = advance(game.step(game.initial(), [{ ...move, weapon: 3 }, null]), 29);
+  const state = flight(3)(29);
   assert.deepEqual(Object.keys(game.view(state, 0)).sort(), [
     "elapsed",
     "match",
@@ -231,9 +248,10 @@ test("Castle Crash keeps the joint private and replays its impact after a JSON r
   ]);
   assert.deepEqual(game.view(state, 0), game.view(state, 1));
   const before = JSON.stringify(state);
-  const end = advance(state, 60);
-  assert.equal(JSON.stringify(state), before);
-  assert.deepEqual(advance(JSON.parse(before), 60), end);
+  const end = flight(3)(89);
+  const copy = JSON.parse(before);
+  assert.deepEqual(advance(copy, 60), end);
+  assert.equal(JSON.stringify(copy), before);
   const ball = end.view.bodies.at(-2);
   const anchor = end.view.bodies.at(-1);
   assert.ok(ball?.kind === "ball" && anchor?.kind === "anchor");
@@ -242,8 +260,8 @@ test("Castle Crash keeps the joint private and replays its impact after a JSON r
 
 test("Castle Crash rounds the network view and keeps the exact state", () => {
   for (const weapon of [0, 1, 2, 3]) {
-    let state = game.step(game.initial(), [{ ...move, weapon, aim: 18 }, null]);
     for (let i = 0; i < 99; i++) {
+      const state = flight(weapon)(i);
       const before = JSON.stringify(state);
       const packet: Packet = JSON.parse(JSON.stringify(game.view(state, 0)));
       assert.deepEqual(packet, game.view(state, 0));
@@ -260,7 +278,6 @@ test("Castle Crash rounds the network view and keeps the exact state", () => {
           assert.ok(Math.abs(copy[key] - body[key]) <= 0.000501, `${key} of body ${j}`);
       });
       assert.equal(JSON.stringify(state), before);
-      state = game.step(state, [null, null]);
     }
   }
   const { view } = game.initial();
@@ -358,7 +375,7 @@ test("Castle Crash sends a landing, a win and a rematch on a skipped tick, once 
     assert.equal(due(2, game.step(state, [null, null])), false);
     assert.equal(due(5, state), true);
   }
-  once(advance(game.step(game.initial(), [move, null]), 99));
+  once(flight(0)(99));
   const win = shoot(shoot(game.initial(), miss), sink);
   assert.equal(win.view.winner, 1);
   once(win);
