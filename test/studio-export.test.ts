@@ -20,6 +20,10 @@ test("Studio exports only the start scene and a self-contained player", async t 
   const target = join(dir, "game.tar");
   const run = () =>
     spawnSync(process.execPath, ["dist/examples/studio/export.js", source, target], { encoding: "utf8" });
+  writeFileSync(source, JSON.stringify({ ...puzzle, assets: [] }));
+  const invalid = run();
+  assert.equal(invalid.status, 1);
+  assert.match(invalid.stderr, /Unknown asset at .*objects\[0\].*model references/);
   const project = parseProject(puzzle);
   const first = project.levels[0];
   assert(first);

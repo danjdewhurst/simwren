@@ -77,10 +77,11 @@ test("the limit counts the start and each new node, and stops an endless search"
   assert.equal(line(10, 10), null);
   assert.throws(() => line(10, 9), RangeError);
   let calls = 0;
-  const endless = () =>
+  const endless = (limit?: number) =>
     findRoute(0, {
       goal: () => false,
       key: n => n,
+      limit,
       steps(n) {
         calls++;
         return [n + 1];
@@ -88,6 +89,8 @@ test("the limit counts the start and each new node, and stops an endless search"
     });
   assert.throws(() => endless(), /65536/);
   assert.equal(calls, 65_536);
+  assert.throws(() => endless(65_537), /65537/);
+  assert.equal(calls, 65_536 + 65_537);
   assert.deepEqual(line(3, 1_048_576), [1, 2, 3]);
 });
 
