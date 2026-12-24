@@ -2,7 +2,7 @@ import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { type Game, playerView, type PrivateGame } from "./game.ts";
-import { roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
+import { decode, roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
@@ -219,7 +219,7 @@ export function attachRoom<State, Input, View = State>(
         if (binary || waiting()) return;
         let input: unknown;
         try {
-          input = JSON.parse(data.toString());
+          input = decode(data.toString());
         } catch {
           return;
         }

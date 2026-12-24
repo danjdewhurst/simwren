@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket } from "../server.ts";
-import { roomTimer, createMatch, type RoomCapture } from "./match.ts";
+import { decode, roomTimer, createMatch, type RoomCapture } from "./match.ts";
 import { createProfiles, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
@@ -108,8 +108,8 @@ function invitation() {
 
 function read(data: string): Record<string, unknown> | undefined {
   try {
-    const value = JSON.parse(data);
-    if (value && typeof value === "object" && !Array.isArray(value)) return value;
+    const value = decode(data);
+    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
   } catch {
     // Invalid frames never become commands or diagnostics.
   }

@@ -7,6 +7,26 @@ import {
   type Snapshot,
 } from "../game.ts";
 
+/** Decode text from a client. JSON.parse keeps the sign of -0, but a trace or another JSON copy would lose it. */
+export function decode(text: string): unknown {
+  const value: unknown = JSON.parse(text);
+  // A walk costs far less than a JSON.parse reviver, and most commands have no minus sign.
+  return text.includes("-") ? unsign(value) : value;
+}
+
+function unsign(value: unknown): unknown {
+  if (value === 0) return 0;
+  if (value !== null && typeof value === "object") {
+    const parent = value as Record<string, unknown>;
+    for (const key of Object.keys(parent)) {
+      const child = parent[key];
+      if (Object.is(child, -0)) parent[key] = 0;
+      else if (typeof child === "object") unsign(child);
+    }
+  }
+  return value;
+}
+
 export interface RoomCapture<State, Input> {
   record(inputs: readonly (Input | null)[], state: State): void;
   finish(): void;
