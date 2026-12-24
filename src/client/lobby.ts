@@ -367,7 +367,8 @@ export function connect<View, Input>(
       const value = token;
       const resume = () => start({ type: "resume", token: value });
       const offline = !navigator.onLine;
-      const automatic = !offline && failures < (reason === "occupied" && !seat ? 3 : 16);
+      // The host checks a silent connection for two seconds. The fourth retry lands well after that.
+      const automatic = !offline && failures < (reason === "occupied" && !seat ? 4 : 16);
       const message =
         automatic && reason === "disconnected" ? "Trying to restore your seat…" : messages[reason];
       if (offline) ui.show("Offline", "We’ll try to restore your seat when the connection returns.");

@@ -76,6 +76,9 @@ type Request =
   | { type: "join"; invite: string; profile?: string }
   | { type: "resume"; token: string };
 
+/** A connected player must answer within this time when another connection presents the seat's token. */
+const replyMs = 2000;
+
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
 const heldInputs = 64;
 
@@ -184,6 +187,23 @@ export function attachManagedRooms<State, Input, View, Progress>(
     } catch {
       console.error("Room event handler failed. Check the host diagnostics.");
     }
+  }
+
+  // Keep this apart from pendingPong, or a heartbeat soon after the ping would drop a live player.
+  const checking = new WeakSet<WebSocket>();
+  function checkLive(socket: WebSocket) {
+    if (socket.readyState !== WebSocket.OPEN || checking.has(socket)) return;
+    checking.add(socket);
+    const timeout = setTimeout(() => socket.terminate(), replyMs);
+    const settle = () => {
+      clearTimeout(timeout);
+      checking.delete(socket);
+      socket.off("pong", settle);
+      socket.off("close", settle);
+    };
+    socket.on("pong", settle);
+    socket.on("close", settle);
+    socket.ping();
   }
 
   // Run game initialization before ending an absent player's match. Do not allocate
@@ -576,7 +596,11 @@ export function attachManagedRooms<State, Input, View, Progress>(
         return socket.close(4003, "Invite expired");
       if (presented && !tokens.has(presented)) return socket.close(4003, "Seat unavailable");
       if (!player) return socket.close(4001, "Room unavailable");
-      if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
+      if (player.socket || player.confirming) {
+        // Only the seat's own token can question its connection. The next attempt gets a lost seat.
+        if (presented && player.socket) checkLive(player.socket);
+        return socket.close(4009, "Seat in use");
+      }
       if (busy && presented) {
         if (deferred.length - owed >= slots * 3) return socket.close(4010, "Host busy");
         deferred.push(() => {

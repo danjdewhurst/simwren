@@ -69,6 +69,27 @@ test("a killed host restores the published state and rotates both seat keys", bo
   assert.deepEqual((await serve(t, path)).rooms.list(), []);
 });
 
+test("a returning player replaces a silent connection on a recovered host", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path, { heartbeatMs: 60_000 });
+  const { a, b } = await pair(host.url);
+  await host.stop();
+  const next = await serve(t, path, { heartbeatMs: 60_000 });
+  const resume = (token: string, autoPong = true) =>
+    peer<number>(next.url, { type: "resume", token }, { autoPong });
+  const live = resume(a.seat.token);
+  await live.until(f => f.phase === "paused");
+  const silent = resume(b.seat.token, false);
+  await live.until(f => f.phase === "playing");
+  assert.equal(await resume(silent.seat.token).closed, 4009);
+  await live.until(f => f.phase === "paused");
+  const back = resume(silent.seat.token);
+  await live.until(f => f.phase === "playing");
+  live.send(1);
+  await back.until(f => f.state === 2);
+  assert.equal(back.frame.slot, 1);
+});
+
 test("recovery rejects incompatible records and counts downtime toward expiry", bounded, async t => {
   const path = directory();
   const host = await serve(t, path);

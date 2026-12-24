@@ -550,6 +550,54 @@ test("a pending or failed deletion keeps a disconnected player's token retryable
   }
 });
 
+test("a silent connection loses its seat only after the pending commit", bounded, async t => {
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  let armed = false;
+  let notify = () => {};
+  const blocked = new Promise<void>(resolve => {
+    notify = resolve;
+  });
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql === "COMMIT" && armed) {
+          notify();
+          await gate;
+        }
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  try {
+    const a = peer<Tally>(host.url, { type: "create" });
+    await a.until(f => f.phase === "waiting");
+    assert(a.seat.invite);
+    const silent = peer<Tally>(host.url, { type: "join", invite: a.seat.invite }, { autoPong: false });
+    await silent.until(f => f.phase === "playing");
+    const resume = () => peer<Tally>(host.url, { type: "resume", token: silent.seat.token });
+    armed = true;
+    await blocked;
+    assert.equal(await resume().closed, 4009);
+    assert.equal(await silent.closed, 1006);
+    // The commit still owns the roster, so the seat stays closed to every attempt.
+    assert.equal(await resume().closed, 4009);
+    armed = false;
+    finish();
+    await a.until(f => f.phase === "paused");
+    const back = resume();
+    await back.until(f => f.phase === "playing");
+    assert.equal(back.frame.slot, 1);
+    await score(back, 1);
+  } finally {
+    finish();
+  }
+});
+
 for (const failure of ["timeout", "no row"])
   test(`a failed room removal (${failure}) leaves other PostgreSQL matches running`, bounded, async t => {
     let removals = 0;

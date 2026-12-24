@@ -278,6 +278,110 @@ test("a dead connection pauses only its match and heartbeat cleanup frees its pl
   await a.until(f => f.state[0] === 1);
 });
 
+test("a valid seat token replaces a silent connection long before the heartbeat", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
+  const url = await serve(t, host);
+  const a = peer<number[]>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  const silent = peer<number[]>(url, { type: "join", invite }, { autoPong: false });
+  await silent.until(f => f.phase === "playing");
+  let pings = 0;
+  silent.socket.on("ping", () => pings++);
+  const { token } = silent.seat;
+  const started = performance.now();
+  // Repeated attempts share one check and never extend it.
+  for (let i = 0; i < 4; i++) {
+    assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
+    await new Promise(resolve => setTimeout(resolve, 300));
+  }
+  assert.equal(pings, 1);
+  assert.equal(a.frame.phase, "playing");
+  assert.equal(await silent.closed, 1006);
+  const elapsed = performance.now() - started;
+  assert(elapsed > 1900 && elapsed < 4000, `The host took ${elapsed} ms.`);
+  const paused = await a.until(f => f.phase === "paused");
+  assert.deepEqual(paused.connected, [true, false]);
+  const back = peer<number[]>(url, { type: "resume", token });
+  await back.until(f => f.phase === "playing");
+  assert.equal(back.frame.slot, 1);
+  assert.equal(back.frame.roomId, paused.roomId);
+  assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
+  back.send(2);
+  await a.until(f => f.state[1] === 2);
+});
+
+test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 700 });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { epoch } = a.frame;
+  let pings = 0;
+  b.socket.on("ping", () => pings++);
+  // Attempts land at many points of the heartbeat cycle, for longer than one check lasts.
+  const end = performance.now() + 3000;
+  let attempts = 0;
+  while (performance.now() < end) {
+    assert.equal(await peer(url, { type: "resume", token: b.seat.token }).closed, 4009);
+    attempts++;
+    await new Promise(resolve => setTimeout(resolve, 90));
+  }
+  // At least one check outside the heartbeats, and never more than one for each attempt.
+  assert(pings > 5 && pings <= attempts + 5, `${pings} pings for ${attempts} attempts.`);
+  b.send(2);
+  await a.until(f => f.state[1] === 2);
+  assert.equal(a.frame.epoch, epoch);
+});
+
+test("a slow pong just before a heartbeat does not cost a live player the seat", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 1500 });
+  const url = await serve(t, host);
+  const a = peer<number[]>(url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const invite = a.seat.invite;
+  assert(invite);
+  const b = peer<number[]>(url, { type: "join", invite }, { autoPong: false });
+  await b.until(f => f.phase === "playing");
+  const { epoch } = b.frame;
+  b.socket.on("ping", () => setTimeout(() => b.socket.pong(), 600));
+  await once(b.socket, "ping", { signal: t.signal });
+  // The check starts 300 ms before the next heartbeat. Its pong arrives 300 ms after that heartbeat.
+  await new Promise(resolve => setTimeout(resolve, 1200));
+  assert.equal(await peer(url, { type: "resume", token: b.seat.token }).closed, 4009);
+  await new Promise(resolve => setTimeout(resolve, 2400));
+  b.send(2);
+  await a.until(f => f.state[1] === 2);
+  assert.equal(a.frame.epoch, epoch);
+});
+
+test("a wrong, retired or unconfirmed token never checks a connection", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
+  const url = await serve(t, host);
+  const { a, b, invite } = await pair(url);
+  const retired = b.seat.token;
+  b.socket.terminate();
+  await a.until(f => f.phase === "paused");
+  const back = peer<number[]>(url, { type: "resume", token: retired }, { autoPong: false });
+  await back.until(f => f.phase === "playing");
+  let pings = 0;
+  for (const player of [a, back]) player.socket.on("ping", () => pings++);
+  for (const token of [retired, "a".repeat(43), "", invite])
+    assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
+  assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
+  // A seat that awaits confirmation keeps its own five-second limit.
+  a.socket.terminate();
+  await back.until(f => f.phase === "paused");
+  const pending = await unconfirmed(url, a.seat.token);
+  pending.socket.on("ping", () => pings++);
+  assert.equal(await peer(url, { type: "resume", token: a.seat.token }).closed, 4009);
+  await new Promise(resolve => setTimeout(resolve, 2300));
+  assert.equal(pings, 0);
+  assert.equal(pending.socket.readyState, WebSocket.OPEN);
+  assert.equal(back.socket.readyState, WebSocket.OPEN);
+  pending.socket.terminate();
+});
+
 test("a failing game or capture cannot stop a different room", bounded, async t => {
   let matches = 0;
   const host = createRoomHost(
