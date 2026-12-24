@@ -11,7 +11,8 @@ const main = fileURLToPath(new URL("../examples/cli.ts", import.meta.url));
 export function invoke(args: string[], preload?: string) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-cli-"));
   try {
-    const entry = [main];
+    // Without the optimizing WebAssembly compiler, a short physics match uses a third of the CPU time.
+    const entry = ["--liftoff-only", main];
     if (preload) entry.unshift("--import", "data:text/javascript," + encodeURIComponent(preload));
     const result = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...entry, ...args], {
       cwd,
