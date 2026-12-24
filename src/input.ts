@@ -44,7 +44,10 @@ export function oneOf<const Values extends readonly Literal[]>(...values: Values
  * const game: Game<State, Move> = { ...move, slots: 2, tickMs: 100, initial, step };
  */
 export function command<Fields extends Record<string, Field<unknown>>>(fields: Fields) {
-  type Command = { [Key in keyof Fields]: Fields[Key] extends Field<infer Value> ? Value : never };
+  // JSON has no symbol keys, so the check and the type both leave them out.
+  type Command = {
+    [Key in keyof Fields as Exclude<Key, symbol>]: Fields[Key] extends Field<infer Value> ? Value : never;
+  };
   const entries = Object.entries(fields);
   if (entries.length < 1 || entries.length > 32) throw new RangeError("Declare 1 to 32 command fields.");
   // Copy each check, so a later edit to `fields` cannot change the rules.
@@ -55,7 +58,7 @@ export function command<Fields extends Record<string, Field<unknown>>>(fields: F
   });
 
   return {
-    /** Check the exact fields and their values. Never throws and never runs a getter. */
+    /** Check the exact fields and their values. Never throws and never runs a getter of the value. */
     accepts(value: unknown): value is Command {
       try {
         if (typeof value !== "object" || value === null || Array.isArray(value)) return false;

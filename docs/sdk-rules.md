@@ -171,7 +171,7 @@ const outside = game.accepts({ x: 13, run: true, tool: "axe" }); // false
 | `command(fields)` | `accepts` and `normalizeInput` for 1 to 32 fields |
 | `CommandOf<typeof shape>` | The command type |
 
-`accepts` requires exactly the declared fields as own enumerable properties. It rejects arrays, missing or extra fields, inherited fields and accessors. It never throws and never runs a getter. `normalizeInput` takes an accepted command. It returns a new object in the declared field order and changes -0 to 0, because JSON cannot store -0. Invalid bounds, an empty `oneOf` list and a wrong field count throw `RangeError` when you declare the shape. A field from another source throws `TypeError`.
+`accepts` requires exactly the declared fields as own enumerable properties. It rejects arrays, missing or extra fields, inherited fields and accessors. It never throws and never runs a getter of the command. A `Proxy`, which JSON cannot produce, can still run its own traps. `normalizeInput` takes an accepted command. It returns a new object in the declared field order and changes -0 to 0, because JSON cannot store -0. Invalid bounds, an empty `oneOf` list and a wrong field count throw `RangeError` when you declare the shape. A field without a `matches` function throws `TypeError`. Use only fields from `integer`, `flag` and `oneOf`.
 
 Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command that is not a flat object.
 
