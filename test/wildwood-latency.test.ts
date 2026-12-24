@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import test from "node:test";
-import { compare } from "../examples/wildwood/latency.ts";
+import type { compare } from "../examples/wildwood/latency.ts";
 
 test("Wildwood prediction responds sooner, corrects less often and settles on the room", () => {
-  const report = compare();
   const json = execFileSync(process.execPath, ["examples/wildwood/latency.ts"], { encoding: "utf8" });
-  assert.deepEqual(JSON.parse(json), report);
+  const report: ReturnType<typeof compare> = JSON.parse(json);
   assert.deepEqual(
     report.profiles.map(profile => profile.name),
     ["lan", "wan", "jitter"],

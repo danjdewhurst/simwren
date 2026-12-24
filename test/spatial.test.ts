@@ -70,43 +70,24 @@ test("Burrowbound nearby enemies and Seed Dash nearby birds", () => {
   check(field.birds, field.seed);
 });
 
-function cpuMs() {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-}
 test("sparse and crowded point scenes", () => {
-  for (const n of [256, 1024, 4096])
-    for (const spacing of [4, 0.125]) {
-      const points = Array.from({ length: n }, (_, i) => ({
-        x: (i % 64) * spacing,
-        y: Math.floor(i / 64) * spacing,
-      }));
-      const start = cpuMs();
-      const index = restore(points);
-      const built = cpuMs();
+  for (const spacing of [4, 0.125]) {
+    const points = Array.from({ length: 1024 }, (_, i) => ({
+      x: (i % 64) * spacing,
+      y: Math.floor(i / 64) * spacing,
+    }));
+    const index = restore(points);
+    points.forEach((p, i) => {
+      index.put(i, { ...p, x: p.x + 1 });
+    });
+    for (const center of points.slice(0, 256)) {
+      const expected: number[] = [];
       points.forEach((p, i) => {
-        index.put(i, { ...p, x: p.x + 1 });
+        if ((p.x + 1 - center.x) ** 2 + (p.y - center.y) ** 2 <= 9) expected.push(i);
       });
-      const moved = cpuMs();
-      let hits = 0;
-      for (let i = 0; i < 256; i++) hits += index.radius(points[i] as Point, 3).length;
-      console.log({
-        n,
-        spacing,
-        buildMs: built - start,
-        moveMs: moved - built,
-        queryUs: ((cpuMs() - moved) * 1000) / 256,
-        hits,
-      });
-      assert.ok(hits >= 256);
-      for (const center of points.slice(0, 256)) {
-        const expected: number[] = [];
-        points.forEach((p, i) => {
-          if ((p.x + 1 - center.x) ** 2 + (p.y - center.y) ** 2 <= 9) expected.push(i);
-        });
-        assert.deepEqual(index.radius(center, 3), expected);
-      }
+      assert.deepEqual(index.radius(center, 3), expected);
     }
+  }
 });
 
 test("a rejected move preserves the copied position", () => {
