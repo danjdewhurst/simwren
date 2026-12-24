@@ -1,7 +1,7 @@
 import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildProject, listenLocal, privateHost, startWatchHost } from "../dev.ts";
+import { buildProject, errorDetail, listenLocal, privateHost, startWatchHost } from "../dev.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
@@ -13,6 +13,8 @@ import {
   ImportStalled,
   matchCommands,
   matchFailure,
+  printDetail,
+  projectFailure,
   readTrace,
   writeTrace,
 } from "./commands.ts";
@@ -203,7 +205,7 @@ const retest: Command = {
             : `Inspect the original trace with inspect FILE --tick ${result.tick}.`),
       };
     } catch (error) {
-      return gameFailure(error, true);
+      return projectFailure(error);
     }
   },
 };
@@ -238,7 +240,7 @@ const sweep: Command = {
         nextStep: `Run playtest --seed ${first.seed} --record-failure FILE.`,
       };
     } catch (error) {
-      return gameFailure(error, true);
+      return projectFailure(error);
     }
   },
 };
@@ -290,7 +292,7 @@ const fuzz: Command = {
               : {}),
           };
     } catch (error) {
-      return gameFailure(error, true);
+      return projectFailure(error);
     }
   },
 };
@@ -328,7 +330,7 @@ export async function importProject() {
   try {
     return { ok: true as const, project: await loadProject() };
   } catch (error) {
-    return gameFailure(error, true);
+    return projectFailure(error);
   }
 }
 
@@ -357,7 +359,7 @@ const check: Command = {
       }
       return { ...summary, ok: true };
     } catch (error) {
-      return assetFailure(error) ?? gameFailure(error, true);
+      return assetFailure(error) ?? projectFailure(error);
     }
   },
 };
@@ -442,13 +444,13 @@ async function serve(
                 try {
                   return describeReplay(await replayProject(project, trace));
                 } catch (error) {
-                  return gameFailure(error, true);
+                  return projectFailure(error);
                 }
               },
               describe: error => hostFailure(error) ?? gameFailure(error, true),
               report(event) {
                 if (event.ok) return console.error(`Reloaded build ${event.generation}.`);
-                if ("diagnostics" in event && event.diagnostics) console.error(event.diagnostics);
+                if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
                 console.error(`${event.reason} ${event.nextStep}`);
               },
             });
@@ -479,6 +481,8 @@ async function serve(
         nextStep: "Choose another port or use --port 0.",
       };
     }
+    // The checkout serves its own examples, not a project.
+    if (typeof mode !== "object") printDetail(errorDetail(error));
     return {
       ok: false,
       code: "host",

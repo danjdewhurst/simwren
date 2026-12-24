@@ -94,3 +94,112 @@ test("a compiler spawn failure without pipes returns a build failure", t => {
   );
   assert.equal(result.status, 0, result.stderr);
 });
+
+// The message holds a terminal control that stderr must escape.
+const broken = `function broken(): never { throw new Error("private detail\\u001b[31m"); }\n`;
+const replayed = [
+  ["replay", "match.json"],
+  ["retest", "match.json", "--require-done"],
+];
+const hosts = [
+  ["dev", "--port", "0"],
+  ["rooms", "--port", "0"],
+  ["screenshot", "view.png"],
+];
+
+/** Expect the usual result on stdout and the message with its first project frame once on stderr. */
+function assertDetail(
+  { result, stderr }: ReturnType<ReturnType<typeof fixture>["run"]>,
+  file = "simwren.ts",
+) {
+  assert.doesNotMatch(JSON.stringify(result), /private detail|broken/);
+  assert.equal(stderr.split("private detail").length, 2, stderr);
+  assert(
+    stderr.includes(`Error: private detail\\u{1b}[31m\nat broken (./${file}:1:34)\n${result.reason}`),
+    stderr,
+  );
+}
+
+const failedGame = {
+  ok: false,
+  code: "game",
+  reason: "Cannot load or run the game.",
+  nextStep: "Run from a trusted game directory. Check the default export in simwren.ts and its rules.",
+};
+
+test("a rule, bot or view that throws names its message and first project line on stderr only", t => {
+  const { run, write } = fixture(t);
+  run(["playtest", "--record", "match.json"]);
+  function fails(commands: string[][], file: string) {
+    for (const args of commands) {
+      const failed = run(args, 1);
+      assert.deepEqual(failed.result, failedGame, args.join(" "));
+      assertDetail(failed, file);
+    }
+  }
+  write("game.ts", broken + game.replace("s.hidden +", "broken() + s.hidden +"));
+  fails([["check"], ["playtest"], ...replayed], "game.ts");
+  write("game.ts", broken + game.replace("String(slot)", "broken()"));
+  fails([["screenshot", "view.png", "--trace", "match.json"]], "game.ts");
+  write("game.ts", game);
+  write("simwren.ts", broken + entry.replace("Number(view) + 1", "broken()"));
+  fails([["check"], ["playtest"]], "simwren.ts");
+});
+
+test("every command that loads the project names an error at its top level", t => {
+  const { run, write } = fixture(t);
+  run(["playtest", "--record", "match.json"]);
+  write("simwren.ts", `${broken}${entry}\nbroken();`);
+  for (const args of [["check"], ["playtest"], ["sweep"], ["fuzz"], ...replayed, ...hosts]) {
+    const failed = run(args, 1);
+    assert.deepEqual(failed.result, failedGame, args.join(" "));
+    assertDetail(failed);
+  }
+});
+
+test("a host that the project cannot create names the error before the general failure", t => {
+  const { run, write } = fixture(t);
+  write(
+    "simwren.ts",
+    broken +
+      entry.replace("export default", "const project =") +
+      "\nexport default { ...project, createHost: () => broken(), createRoomHost: () => broken() };",
+  );
+  for (const [args, code] of [
+    [hosts[0], "host"],
+    [hosts[1], "host"],
+    [hosts[2], "screenshot"],
+  ] as const) {
+    const failed = run([...(args ?? [])], 1);
+    assert.equal(failed.result.code, code);
+    assertDetail(failed);
+  }
+});
+
+test("a thrown value of any kind keeps the result, and a precise reason adds no detail", t => {
+  const { run, write } = fixture(t);
+  for (const [value, shown] of [
+    ['"plain text"', "plain text"],
+    ["Object.create(null)", "The project threw a value without text."],
+    ['Object.assign(new Error("x"), { message: 1, stack: 2 })', "Error: 1"],
+  ] as const) {
+    write("simwren.ts", `${entry}\nthrow ${value};`);
+    const { result, stderr } = run(["playtest"], 1);
+    assert.deepEqual(result, failedGame);
+    assert(stderr.includes(`${shown}\n${failedGame.reason}`), stderr);
+  }
+  // The SDK throws this one. Its own frames do not count as project code.
+  write("simwren.ts", "export default {};");
+  const invalid = run(["playtest"], 1).stderr;
+  assert.equal(
+    invalid,
+    `TypeError: Export a project from simwren.ts.\n${failedGame.reason} ${failedGame.nextStep}\n`,
+  );
+  // Node cannot strip this syntax. Its stack has no frame in the file.
+  write("simwren.ts", `enum A { B }\n${entry}`);
+  assert.match(run(["playtest"], 1).stderr, /^SyntaxError: .*enum.*\nat \.\/simwren\.ts:1\nCannot load/);
+  write("simwren.ts", entry.replace("state.hidden === 1 })", "Number.NaN })"));
+  assert.doesNotMatch(run(["playtest"], 1).stderr, /Error:|^at /m);
+  write("simwren.ts", `${entry}\nawait new Promise(() => {});`);
+  assert.doesNotMatch(run(["playtest"], 1).stderr, /ImportStalled|^at /m);
+});

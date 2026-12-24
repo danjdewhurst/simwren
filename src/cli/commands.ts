@@ -1,9 +1,10 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
+import { errorDetail } from "../devtools/reload.ts";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
 import { changedFields, traceTimeline } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
-import type { Command, CommandResult } from "./cli.ts";
+import { type Command, type CommandResult, escapeControls } from "./cli.ts";
 
 interface Match {
   trace: Trace;
@@ -142,6 +143,22 @@ export function gameFailure(error: unknown, local: boolean) {
   );
 }
 
+/** Write text from the compiler or the project to stderr. Keep its lines and escape other controls. */
+export function printDetail(text: string) {
+  console.error(text.split(/\r?\n/).map(escapeControls).join("\n"));
+}
+
+/**
+ * Describe an error from project code. Its message can hold private state, so only stderr shows it.
+ * A reload prints the detail itself and calls `gameFailure`.
+ */
+export function projectFailure(error: unknown) {
+  // These errors already give a precise reason.
+  if (!(error instanceof ImportStalled || error instanceof TraceValidationError))
+    printDetail(errorDetail(error));
+  return gameFailure(error, true);
+}
+
 /** Explain a replay result as `simwren replay --json` reports it. The dev debugger shows the same JSON. */
 export function describeReplay(result: Replay): CommandResult {
   if ("nextStep" in result) return result;
@@ -187,7 +204,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         try {
           match = await game.playtest(seed);
         } catch (error) {
-          return gameFailure(error, local);
+          return local ? projectFailure(error) : gameFailure(error, false);
         }
         if ("code" in match) return match;
         const { result, summary, trace } = match;
@@ -247,7 +264,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         try {
           return describeReplay(await game.replay(data.trace, options.get("seed")));
         } catch (error) {
-          return gameFailure(error, local);
+          return local ? projectFailure(error) : gameFailure(error, false);
         }
       },
     },

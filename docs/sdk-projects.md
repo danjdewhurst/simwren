@@ -92,7 +92,7 @@ Use the locally installed executable from the game directory. These commands tak
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
 ```
 
-Use only trusted projects. Playtest, replay, retest, sweep and fuzz import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+Use only trusted projects. Playtest, replay, retest, sweep and fuzz import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. If project code throws, stderr also shows [the message and project line](dev.md#failures). Reserve stdout for the CLI. Keep reports, logs and traces private.
 
 Create a private directory outside the repository with `trace_dir=$(mktemp -d)`. To diagnose a stalled match or failed assertion, run `./node_modules/.bin/simwren playtest --record-failure "$trace_dir/failure.json" --json` with a fresh path. The command still exits 1 on failure. If `traceRecorded` is true, use `./node_modules/.bin/simwren inspect "$trace_dir/failure.json" --tick N --json` with the reported tick. Keep the trace and CLI output private. See [failure capture and replay](sdk-cli.md#local-cli) for file limits and error fields.
 

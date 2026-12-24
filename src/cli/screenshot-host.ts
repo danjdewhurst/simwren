@@ -1,7 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { startDevHost, startFileHost } from "../dev.ts";
+import { errorDetail, startDevHost, startFileHost } from "../dev.ts";
 import type { Project } from "../project.ts";
-import { gameFailure } from "./commands.ts";
+import { printDetail, projectFailure } from "./commands.ts";
 import { assetFailure, importProject } from "./project.ts";
 
 /** A recorded state to draw instead of the live room. */
@@ -42,7 +42,7 @@ function recordedFrame(project: Project, { gameId, state, tick, slot }: Recorded
   } catch (error) {
     if (error instanceof RangeError && /^Choose a slot /.test(error.message))
       return { ok: false as const, code: "usage", reason: "Invalid --slot.", nextStep: error.message };
-    return gameFailure(error, true);
+    return projectFailure(error);
   }
 }
 
@@ -63,7 +63,10 @@ else {
   } catch (error) {
     // An asset file can change after the parent checked the list.
     const failure = assetFailure(error);
-    if (!failure) throw error;
+    if (!failure) {
+      printDetail(errorDetail(error));
+      throw error;
+    }
     parentPort?.postMessage(failure);
   }
 }

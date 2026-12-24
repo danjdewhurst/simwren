@@ -19,14 +19,27 @@ export function localPaths(text: string, root = resolve(".")) {
 
 /** The message and first project stack frame of an import error, for stderr only. */
 export function errorDetail(error: unknown, root = resolve(".")) {
-  if (!(error instanceof Error)) return localPaths(String(error), root);
-  const lines = [`${error.name}: ${error.message.split("\n").slice(0, 6).join("\n")}`];
-  const url = pathToFileURL(root).href;
-  const frame = error.stack
-    ?.split("\n")
-    .find(line => /^\s+at /.test(line) && (line.includes(url) || line.includes(root)));
-  if (frame) lines.push(frame.trim());
-  return localPaths(lines.join("\n"), root);
+  try {
+    if (!(error instanceof Error)) return localPaths(String(error), root);
+    const lines = [`${error.name}: ${String(error.message).split("\n").slice(0, 6).join("\n")}`];
+    const url = pathToFileURL(root).href;
+    // The SDK can throw too. Its frames under node_modules do not show the project line.
+    const project = (line: string) =>
+      (line.includes(url) || line.includes(root)) && !/[\\/]node_modules[\\/]/.test(localPaths(line, root));
+    const stack = String(error.stack).split("\n");
+    const [first = ""] = stack;
+    // For syntax that Node cannot strip, such as an enum, the stack starts with the file and line.
+    if ((first.startsWith(url) || first.startsWith(root)) && /:\d+$/.test(first) && project(first))
+      lines.push(`at ${first}`);
+    else {
+      const frame = stack.find(line => /^\s+at /.test(line) && project(line));
+      if (frame) lines.push(frame.trim());
+    }
+    return localPaths(lines.join("\n"), root);
+  } catch {
+    // Project code can throw any value, for example an object without toString.
+    return "The project threw a value without text.";
+  }
 }
 
 type Failure = Exclude<BuildStatus, { ok: true }>;
