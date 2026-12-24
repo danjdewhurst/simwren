@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
-import { bindReplay, canvas2d } from "../../src/client/ui.ts";
+import { bindReplay, bindTiles, canvas2d, type Tile } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { columns, rows, type Field, type Point } from "./game.ts";
@@ -14,6 +14,7 @@ const board = required(document.querySelector("canvas"), "a canvas");
 const { ctx, rect, grid } = canvas2d(board);
 const status = required(document.querySelector("#status"), "#status");
 const network = required(document.querySelector("#network"), "#network");
+const announcement = required(document.querySelector("#tile"), "#tile");
 const scores = [
   required(document.querySelector("#coral"), "#coral"),
   required(document.querySelector("#sky"), "#sky"),
@@ -33,7 +34,7 @@ let room: Snapshot<Field> | undefined;
 let frame = 0;
 let shownDelay = "";
 
-function draw(room: Snapshot<Field>, shown: Field) {
+function draw(room: Snapshot<Field>, shown: Field, cursor: Tile | null = null) {
   const { slot, connected } = room;
   const { birds, seed, labels, message } = scene(room, shown);
   grid(columns, rows, ({ column, row, x, y, width, height }) => {
@@ -43,6 +44,14 @@ function draw(room: Snapshot<Field>, shown: Field) {
       rect(x + 7, y + 15, 2, 4, "#518064");
     }
   });
+  if (cursor) {
+    const x = cursor.column * tile,
+      y = cursor.row * tile;
+    rect(x, y, tile, 2, "#fff7db");
+    rect(x, y + tile - 2, tile, 2, "#fff7db");
+    rect(x, y, 2, tile, "#fff7db");
+    rect(x + tile - 2, y, 2, tile, "#fff7db");
+  }
   const sx = seed.x * tile,
     sy = seed.y * tile;
   rect(sx + 6, sy + 9, 12, 10, "#d78132");
@@ -81,10 +90,11 @@ function draw(room: Snapshot<Field>, shown: Field) {
 
 // Draw the room's snapshot with the birds where this player's display shows them.
 let replayFrame: Snapshot<Field> | undefined;
+let tiles: ReturnType<typeof bindTiles> | undefined;
 function paint() {
   const now = performance.now();
   const shown = display.view(now);
-  if (!replayFrame && room && shown) draw(room, shown);
+  if (!replayFrame && room && shown) draw(room, shown, tiles?.tile);
   const { responseMs } = display.stats();
   const delay = responseMs === undefined ? label : `${label} · Delay ${Math.round(responseMs)} ms`;
   if (delay !== shownDelay) network.textContent = shownDelay = delay;
@@ -135,15 +145,23 @@ export function start(chat?: {
     undefined,
     chat?.receive,
   );
-  board.onpointerdown = event => {
-    if (replay.active) return;
-    const box = board.getBoundingClientRect();
-    const target = {
-      x: Math.floor(((event.clientX - box.left) * columns) / box.width),
-      y: Math.floor(((event.clientY - box.top) * rows) / box.height),
-    };
-    display.input(connection.send(target), target, performance.now());
-  };
+  tiles = bindTiles(board, {
+    columns,
+    rows,
+    // A click would add the length of the press to the delay.
+    press: true,
+    select({ column, row }) {
+      if (replay.active) return;
+      const target = { x: column, y: row };
+      display.input(connection.send(target), target, performance.now());
+    },
+    change(tile, source) {
+      if (!tile || source !== "key" || !room || replay.active) return;
+      const { x, y } = room.state.seed;
+      const seed = x === tile.column && y === tile.row ? "here" : `at column ${x + 1}, row ${y + 1}`;
+      announcement.textContent = `Column ${tile.column + 1}, row ${tile.row + 1}. Seed ${seed}.`;
+    },
+  });
 
   return connection;
 }

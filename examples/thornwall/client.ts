@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
-import { bindControls } from "../../src/client/ui.ts";
+import { bindControls, bindTiles } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { blend, draw, tile } from "./art.ts";
@@ -30,7 +30,6 @@ const display = createPredictor<State, Move>({
   ...(still.matches ? {} : { blend }),
 });
 let latest: Snapshot<State> | undefined;
-let marker: number | null = null;
 let connected = true;
 // Keep the reason for a refused tile on screen until the player acts again.
 let notice = "";
@@ -77,7 +76,6 @@ function owns(state: State, slot: number, cell: number) {
 function use(cell: number) {
   if (!latest || !connected) return;
   const { state, slot } = latest;
-  marker = cell;
   if (owns(state, slot, cell)) {
     room.send({ sell: cell });
     notice = `You dug up a thorn for ${refund} coins.`;
@@ -89,44 +87,17 @@ function use(cell: number) {
   setText("#status", status(latest));
 }
 
-function cellAt(event: PointerEvent) {
-  const box = canvas.getBoundingClientRect();
-  const x = Math.floor(((event.clientX - box.left) / box.width) * columns);
-  const y = Math.floor(((event.clientY - box.top) / box.height) * rows);
-  return x < 0 || y < 0 || x >= columns || y >= rows ? null : y * columns + x;
-}
-canvas.addEventListener("pointermove", event => {
-  if (event.pointerType !== "touch") marker = cellAt(event);
-});
-canvas.addEventListener("pointerleave", () => {
-  if (document.activeElement !== canvas) marker = null;
-});
-canvas.addEventListener("click", event => {
-  const cell = cellAt(event as PointerEvent);
-  if (cell !== null) use(cell);
-});
-const steps: Record<string, [number, number]> = {
-  ArrowUp: [0, -1],
-  ArrowDown: [0, 1],
-  ArrowLeft: [-1, 0],
-  ArrowRight: [1, 0],
-};
-canvas.addEventListener("keydown", event => {
-  const step = steps[event.key];
-  if (step) {
-    event.preventDefault();
-    const from = marker ?? Math.floor(rows / 2) * columns + Math.floor(columns / 2);
-    const x = Math.min(columns - 1, Math.max(0, (from % columns) + step[0]));
-    const y = Math.min(rows - 1, Math.max(0, Math.floor(from / columns) + step[1]));
-    marker = y * columns + x;
-    if (!latest) return;
-    const reason = refusal(latest.state, latest.slot, marker);
-    notice = `Column ${x + 1}, row ${y + 1}. ${owns(latest.state, latest.slot, marker) ? "Your thorn. Press Enter to dig it up." : (reason ?? "You can plant here.")}`;
+const tiles = bindTiles(canvas, {
+  columns,
+  rows,
+  select: ({ column, row }) => use(row * columns + column),
+  change(tile, source) {
+    if (!tile || source !== "key" || !latest) return;
+    const cell = tile.row * columns + tile.column;
+    const reason = refusal(latest.state, latest.slot, cell);
+    notice = `Column ${tile.column + 1}, row ${tile.row + 1}. ${owns(latest.state, latest.slot, cell) ? "Your thorn. Press Enter to dig it up." : (reason ?? "You can plant here.")}`;
     setText("#status", status(latest));
-  } else if ((event.key === "Enter" || event.key === " ") && !event.repeat && marker !== null) {
-    event.preventDefault();
-    use(marker);
-  }
+  },
 });
 bindControls([
   { button: ready, run: () => room.send("ready") },
@@ -139,6 +110,7 @@ function frame(time: number) {
   const state = display.view(time);
   if (state && latest) {
     const { state: now, slot } = latest;
+    const marker = tiles.tile && tiles.tile.row * columns + tiles.tile.column;
     const allowed = marker !== null && (owns(now, slot, marker) || !refusal(now, slot, marker));
     draw(ctx, state, marker === null ? null : { cell: marker, allowed });
   }

@@ -90,7 +90,7 @@ Use the [full browser suite](#optional-browser-checks) for responsive controls, 
 
 Use `npm start` and the [example instructions](sdk-demos.md#try-seed-dash). Restart after edits.
 
-1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command.
+1. Open one client. Check that solo practice draws the field and accepts a pointer or touch command. Then use only the keyboard: press Tab to focus the board, move the cursor with the arrow keys and press Enter. The bird must go to the marked tile.
 2. Join with a second client. Verify distinct slots and a fresh round. Move one player to a seed. Both clients must show the same score.
 3. Try a third client. Verify the full-room message. Close one active client, then rejoin and verify the reset.
 4. Reload one client with `#motion=off` and then `#motion=smooth`. The line under the status must name the mode, and after a tap it must show the measured delay. Move a bird in each mode. With `off` it steps one tile per snapshot. With `smooth` and the default it glides.
@@ -282,4 +282,4 @@ Run `node test/guides.ts` for the inventory by file, block number, language and 
 
 ## Instant replay
 
-Run `npm run test:replay` with Chromium. Two clients join each of Seed Dash and Lantern Yard. One pauses, seeks and plays at half speed while the other moves. The test samples each partner on the canvas and checks live updates, input isolation, return to live play and reset after a departure. Run `node --test test/instant-replay.test.ts` for playback timing, eviction and private views without a browser.
+Run `npm run test:replay` with Chromium. Two clients join each of Seed Dash and Lantern Yard. One pauses, seeks and plays at half speed while the other moves. The test samples each partner on the canvas and checks live updates, pointer and keyboard input isolation, return to live play and reset after a departure. Run `node --test test/instant-replay.test.ts` for playback timing, eviction and private views without a browser.
