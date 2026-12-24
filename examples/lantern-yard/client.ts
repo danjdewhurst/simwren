@@ -13,10 +13,10 @@ const status = required(document.querySelector("#status"));
 const canvas = required(document.querySelector("canvas"));
 const camera = required(document.querySelector<HTMLButtonElement>("#camera"));
 const button = (key: string) => required(document.querySelector<HTMLButtonElement>(`[data-key="${key}"]`));
-const actions = new Map<string, string>([
-  ["Space", "jump"],
-  ["KeyF", "throw"],
-]);
+const actions = [
+  ["jump", "Space"],
+  ["throw", "KeyF"],
+] as const;
 function start() {
   const yard = createScene(canvas);
   camera.onclick = () => {
@@ -29,13 +29,9 @@ function start() {
     left: button("left"),
     right: button("right"),
   });
-  const keyboard = new Map<string, string>();
-  const buttons = new Set<string>();
+  const held = new Set<string>();
   const pressed = new Set<string>();
-  function clearKeys() {
-    keyboard.clear();
-    pressed.clear();
-  }
+  const clearTaps = () => pressed.clear();
   // Keep tap IDs in later movement packets until the server handles the first packet.
   // A held button requests a fresh action each tick. The rules enforce the cooldown.
   let sequence = 0;
@@ -43,7 +39,7 @@ function start() {
   function send(ack: number) {
     for (const [key, value] of pending) if (value.seq <= ack) pending.delete(key);
     const { x, y } = movement.read();
-    const active = new Set([...keyboard.values(), ...buttons, ...pressed]);
+    const active = new Set([...held, ...pressed]);
     pressed.clear();
     if (!x && !y && !active.size) return;
     // The rules accept eight directions, so turn a stick push to the nearest one.
@@ -69,8 +65,7 @@ function start() {
       if (reviewing) unbind();
       else unbind = bindActions();
       movement.clear();
-      clearKeys();
-      buttons.clear();
+      clearTaps();
       pending.clear();
       for (const button of document.querySelectorAll<HTMLButtonElement>("[data-key]"))
         button.disabled = reviewing;
@@ -101,48 +96,28 @@ function start() {
     reason => {
       latest = undefined;
       replay.reset();
-      clearKeys();
+      clearTaps();
       movement.clear();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },
   );
-  window.addEventListener("keydown", e => {
-    if (e.key === "Meta") clearKeys();
-    const action = actions.get(e.code);
-    if (
-      replay.active ||
-      e.target instanceof HTMLInputElement ||
-      e.target instanceof HTMLSelectElement ||
-      !action ||
-      e.defaultPrevented ||
-      e.metaKey ||
-      e.ctrlKey ||
-      e.altKey ||
-      e.isComposing ||
-      (e.target instanceof HTMLButtonElement && e.code === "Space")
-    )
-      return;
-    e.preventDefault();
-    if (e.repeat) return;
-    keyboard.set(e.code, action);
-    pressed.add(action);
-  });
-  window.addEventListener("keyup", e => {
-    if (e.key === "Meta") clearKeys();
-    keyboard.delete(e.code);
-  });
-  window.addEventListener("blur", clearKeys);
-  document.addEventListener("visibilitychange", clearKeys);
+  window.addEventListener("blur", clearTaps);
+  document.addEventListener("visibilitychange", clearTaps);
+  for (const type of ["keydown", "keyup"] as const)
+    window.addEventListener(type, e => {
+      if (e.key === "Meta") clearTaps();
+    });
   function bindActions() {
     return bindControls(
-      ["jump", "throw"].map(action => ({
+      actions.map(([action, code]) => ({
         button: button(action),
+        codes: [code],
         hold(down: boolean) {
           if (down && !reviewing) {
-            buttons.add(action);
+            held.add(action);
             pressed.add(action);
-          } else buttons.delete(action);
+          } else held.delete(action);
         },
       })),
     );

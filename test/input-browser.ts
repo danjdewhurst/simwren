@@ -712,6 +712,58 @@ export async function checkMovement(page: Page) {
   assert.deepEqual(await read(), [0, 0], "Unbound");
 }
 
+/** Space must reach the game from the canvas, but still activate a focused native control. */
+export async function checkCodes(page: Page) {
+  await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
+    const root = document.body.appendChild(document.createElement("div"));
+    root.id = "codes";
+    root.innerHTML = `<button id="codes-jump" style="display:none">Jump</button>
+      <canvas tabindex="0" width="20" height="20"></canvas><button id="codes-menu">Menu</button>
+      <details><summary>More</summary>Text</details><div role="button" tabindex="0">Custom</div>
+      <input type="checkbox"><div style="height:3000px"></div>`;
+    const log: string[] = [];
+    const button = root.querySelector<HTMLButtonElement>("#codes-jump");
+    if (!button) throw new Error("No jump button");
+    root.querySelector("#codes-menu")?.addEventListener("click", () => log.push("menu"));
+    const unbind = bindControls([
+      { button, codes: ["Space", "ShiftLeft"], hold: on => log.push(on ? "down" : "up") },
+    ]);
+    Object.assign(window, { simwrenCodes: { log, unbind } });
+  });
+  type Codes = { simwrenCodes: { log: string[]; unbind(): void } };
+  const take = () => page.evaluate(() => (window as unknown as Codes).simwrenCodes.log.splice(0));
+  const root = page.locator("#codes");
+  await root.locator("canvas").focus();
+  const top = await page.evaluate(() => scrollY);
+  await page.keyboard.press("Space");
+  assert.deepEqual(await take(), ["down", "up"], "Space on the canvas");
+  await page.keyboard.press("Shift");
+  assert.deepEqual(await take(), ["down", "up"], "Shift on the canvas");
+  await frames(page);
+  assert.equal(await page.evaluate(() => scrollY), top, "Space must not scroll the page");
+  await root.locator("#codes-menu").focus();
+  await page.keyboard.press("Space");
+  assert.deepEqual(await take(), ["menu"], "Space on a focused button");
+  await page.keyboard.press("Shift");
+  assert.deepEqual(await take(), ["down", "up"], "Shift on a focused button");
+  await root.locator("summary").focus();
+  await page.keyboard.press("Space");
+  assert.equal(await root.locator("details").getAttribute("open"), "", "Space on a summary");
+  await root.locator("[type=checkbox]").focus();
+  await page.keyboard.press("Space");
+  assert(await root.locator("[type=checkbox]").isChecked(), "Space on a checkbox");
+  await root.locator("[role=button]").focus();
+  await page.keyboard.press("Space");
+  assert.deepEqual(await take(), [], "Space on native and custom controls");
+  await page.evaluate(() => {
+    (window as unknown as Codes).simwrenCodes.unbind();
+    document.querySelector("#codes")?.remove();
+    scrollTo(0, 0);
+  });
+}
+
 /** The lobby takes focus while a key is down. The release must still end the hold. */
 export async function checkLobbyHold(a: Page, b: Page) {
   await a.evaluate(async () => {

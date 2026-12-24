@@ -39,8 +39,9 @@ export function bindMovement(options: {
   const held = new Set<Direction>();
   const taps = new Set<Direction>();
   const input = bindInput(
-    directions.map(direction => ({
+    directions.map((direction, i) => ({
       button: options[direction],
+      codes: layouts[keys].map(codes => codes[i] ?? ""),
       hold(on: boolean) {
         if (!on) {
           held.delete(direction);
@@ -53,11 +54,6 @@ export function bindMovement(options: {
       },
     })),
     {
-      codes: new Map(
-        layouts[keys].flatMap(codes =>
-          directions.map((direction, i) => [codes[i] ?? "", options[direction]] as const),
-        ),
-      ),
       reset: drop,
       command: () => taps.clear(),
     },

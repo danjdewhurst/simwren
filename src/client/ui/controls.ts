@@ -2,6 +2,11 @@ interface ControlInput {
   button: HTMLButtonElement;
   /** An optional KeyboardEvent.key shortcut, such as "1" or "ArrowLeft". */
   key?: string;
+  /**
+   * Physical keys by KeyboardEvent.code, such as "Space", "ShiftLeft" or "KeyF". Shift does not block them.
+   * They work while CSS hides the button, because touch buttons are often hidden on a desktop.
+   */
+  codes?: readonly string[];
   /** An optional button index in the standard gamepad layout, such as 0 for the bottom face button. */
   gamepad?: number;
   /** Runs once per activation: a native click, a shortcut press or a gamepad press. */
@@ -19,6 +24,12 @@ interface ControlInput {
 export type Control = ControlInput & ({ run: () => void } | { hold: (held: boolean) => void });
 
 const boundButtons = new WeakSet<HTMLButtonElement>();
+
+// The browser needs these keys. The helper ignores every key with Alt, Control or Meta.
+const reservedCode = /^((Numpad)?Enter|Tab|(Alt|Control|Meta)(Left|Right))$/;
+
+const spaceTargets =
+  'button, summary, audio, video, [role="button"], [role="checkbox"], [role="menuitem"], [role="option"], [role="radio"], [role="switch"], [role="tab"]';
 
 type View = Window & typeof globalThis;
 
@@ -222,11 +233,6 @@ export function bindInput(
   actions: readonly Control[],
   shortcutOptions?: {
     foldCase?: boolean;
-    /**
-     * Physical keys by KeyboardEvent.code. Several can hold one button. Shift does not block them.
-     * They work while CSS hides the button, because touch buttons are often hidden on a desktop.
-     */
-    codes?: ReadonlyMap<string, HTMLButtonElement>;
     /** Runs after focus loss, a hidden page or pagehide ends every hold. */
     reset?: () => void;
     /** Runs after Command ends the key holds. */
@@ -234,10 +240,11 @@ export function bindInput(
   },
 ) {
   const shortcuts = new Map<string, HTMLButtonElement>();
+  const positions = new Map<string, HTMLButtonElement>();
   const padButtons = new Map<number, HTMLButtonElement>();
   const buttons = new Set<HTMLButtonElement>();
   const doc = actions[0]?.button.ownerDocument;
-  for (const { button, key, gamepad, run, hold } of actions as readonly ControlInput[]) {
+  for (const { button, key, codes = [], gamepad, run, hold } of actions as readonly ControlInput[]) {
     if (button.ownerDocument !== doc || buttons.has(button)) {
       throw new Error("Use distinct buttons from one document.");
     }
@@ -252,6 +259,12 @@ export function bindInput(
         throw new Error("Use a unique non-negative integer gamepad button for each control.");
       }
       padButtons.set(gamepad, button);
+    }
+    for (const code of codes) {
+      if (positions.has(code) || !/^\w+$/.test(code) || reservedCode.test(code)) {
+        throw new Error("Use unique key codes and leave Enter, Tab, Alt, Control and Meta to the browser.");
+      }
+      positions.set(code, button);
     }
     if (key === undefined) continue;
     if (
@@ -454,13 +467,15 @@ export function bindInput(
       commandKey(event);
       if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
         return;
-      const physical = shortcutOptions?.codes?.get(event.code);
+      const physical = positions.get(event.code);
       if (event.shiftKey && event.key.length !== 1 && !physical) return;
       const target = event.composedPath()[0];
       if (
         isElement(target) &&
         (("isContentEditable" in target && target.isContentEditable) ||
-          target.closest("input, textarea, select"))
+          target.closest("input, textarea, select") ||
+          // Space activates these elements.
+          (event.code === "Space" && target.closest(spaceTargets)))
       )
         return;
       const focus = isElement(target) ? target : deepFocus(doc);

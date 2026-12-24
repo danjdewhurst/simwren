@@ -82,6 +82,14 @@ test("bindings reject conflicting controls before any listeners attach", () => {
   for (const key of ["", "Enter", " ", "Tab"]) {
     assert.throws(() => bindControls([{ ...action, key }]), /unique shortcuts/);
   }
+  for (const code of ["", "Key F", "Enter", "NumpadEnter", "Tab", "ControlLeft", "AltRight", "MetaLeft"]) {
+    assert.throws(
+      () => bindControls([{ button: action.button, codes: [code], run() {} }]),
+      /unique key codes/,
+    );
+  }
+  const jump = { button: {} as HTMLButtonElement, codes: ["Space"], run() {} };
+  assert.throws(() => bindControls([jump, { ...jump, button: {} as HTMLButtonElement }]), /unique key codes/);
   const pad = { button: {} as HTMLButtonElement, gamepad: 0, run() {} };
   assert.throws(
     () => bindControls([pad, { ...pad, button: {} as HTMLButtonElement }]),
@@ -369,6 +377,57 @@ test("Command, focus loss and a hidden page end key holds", () => {
     assert.deepEqual(take(), []);
   }
   unbind();
+});
+
+test("key codes hold a control by position, with Shift and while CSS hides the button", () => {
+  const { view, doc, button, take } = fakePage();
+  const sprint = button("s", { codes: ["ShiftLeft", "ShiftRight"], run: undefined });
+  const jump = button("j", { codes: ["Space", "KeyJ"], key: "j" });
+  const nodes = [sprint, jump].map(control => control.button as unknown as FakeButton);
+  const unbind = bindControls([sprint, jump]);
+  assert.deepEqual(
+    nodes.map(node => node.getAttribute("aria-keyshortcuts")),
+    [null, "j"],
+  );
+  const shift = { shiftKey: true };
+  // One Shift release keeps the hold of the other Shift key. Space still works.
+  assert(doc.key("keydown", "Shift", { code: "ShiftLeft", ...shift }));
+  assert(doc.key("keydown", "Shift", { code: "ShiftRight", ...shift }));
+  doc.key("keyup", "Shift", { code: "ShiftLeft", ...shift });
+  assert.deepEqual(take(), ["s down"]);
+  assert(doc.key("keydown", " ", { code: "Space", ...shift }));
+  assert(doc.key("keydown", " ", { code: "Space", ...shift, repeat: true }), "A repeat must not scroll");
+  doc.key("keyup", " ", { code: "Space", ...shift });
+  doc.key("keyup", "Shift", { code: "ShiftRight" });
+  assert.deepEqual(take(), ["j down", "j", "j up", "s up"]);
+  // A key that matches both `key` and `codes` counts once.
+  doc.key("keydown", "j", { code: "KeyJ" });
+  doc.key("keyup", "j", { code: "KeyJ" });
+  assert.deepEqual(take(), ["j down", "j", "j up"]);
+  // The position counts, not the letter. The letter still needs a visible button.
+  for (const node of nodes) node.shown = false;
+  assert(doc.key("keydown", "h", { code: "KeyJ" }));
+  doc.key("keyup", "h", { code: "KeyJ" });
+  assert.deepEqual(take(), ["j down", "j", "j up"]);
+  assert.equal(doc.key("keydown", "j", { code: "KeyC" }), false);
+  for (const node of nodes) node.disabled = true;
+  assert.equal(doc.key("keydown", " ", { code: "Space" }), false);
+  for (const node of nodes) node.disabled = false;
+  doc.modals = [{}];
+  assert.equal(doc.key("keydown", " ", { code: "Space" }), false);
+  doc.modals = [];
+  assert.deepEqual(take(), []);
+  for (const end of [
+    () => view.dispatchEvent(new Event("blur")),
+    () => doc.key("keydown", "Meta", { code: "MetaLeft", metaKey: true }),
+    unbind,
+  ]) {
+    doc.key("keydown", " ", { code: "Space" });
+    end();
+    assert.deepEqual(take(), ["j down", "j", "j up"]);
+    doc.key("keyup", " ", { code: "Space" });
+    assert.deepEqual(take(), []);
+  }
 });
 
 test("pointer holds end on cancel, lost capture, a context menu and an event without buttons", () => {
