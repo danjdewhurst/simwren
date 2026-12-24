@@ -70,7 +70,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   const delayMs = options.predictionDelayMs ?? 0;
   if (!Number.isFinite(delayMs) || delayMs < 0)
     throw new RangeError("Use a predictionDelayMs of 0 or more for the predictor.");
-  const maxAhead = Math.ceil(maxAheadMs / tickMs);
+  // Without blending, the display shows whole ticks. The small margin absorbs the rounding of a tick such as 1000 / 30.
+  const maxAhead = blend ? maxAheadMs / tickMs : Math.floor(maxAheadMs / tickMs + 1e-9);
 
   let latest: Snapshot<View> | undefined;
   let receivedAt = 0;
