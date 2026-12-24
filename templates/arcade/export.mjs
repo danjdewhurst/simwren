@@ -18,10 +18,13 @@ const parse = `
 `;
 function importsOf(path) {
   const flags = ["--experimental-vm-modules", "--disable-warning=ExperimentalWarning", "--input-type=module"];
-  const names = JSON.parse(execFileSync(process.execPath, [...flags, "--eval", parse, path], { encoding: "utf8" }));
+  // A preload from the caller could write to stdout, which carries the result.
+  const options = { encoding: "utf8", env: { ...process.env, NODE_OPTIONS: "" } };
+  const names = JSON.parse(execFileSync(process.execPath, [...flags, "--eval", parse, path], options));
   // The parser omits import(). Ignore whole-line comments and accept only a fixed name.
   const code = read(path).replace(/^\s*\/\/.*$/gm, "");
-  for (const [, rest] of code.matchAll(/(?<![.\w$])import\s*\(\s*([^\n]*)/g)) {
+  // The lookahead finds each import() on a line.
+  for (const [, rest] of code.matchAll(/(?<![.\w$])import\s*\(\s*(?=([^\n]*))/g)) {
     names.push(/^(["'`])([^"'`$\\]+)\1\s*[,)]/.exec(rest)?.[2] ?? `import(${rest}`);
   }
   return names;
@@ -39,7 +42,13 @@ function embed(stage) {
         stop("Only simwren modules can go in the file. Move the code into this file. Use import type for types.");
       }
       if (live.includes(name)) stop("This module needs a server.");
-      const path = fileURLToPath(import.meta.resolve(name));
+      let path;
+      try {
+        path = fileURLToPath(import.meta.resolve(name));
+      } catch {
+        stop("The installed SDK has no such module.");
+      }
+      if (!path.endsWith(".js")) stop("This is not a JavaScript module.");
       if (importsOf(path).length) stop("This module loads other modules, so the file cannot hold it.");
       modules[name] = moduleUrl(read(path));
     }
@@ -92,7 +101,8 @@ try {
   const kept = Object.entries(map.imports).filter(([, url]) => !url.startsWith("/"));
   map.imports = { ...Object.fromEntries(kept), "simwren/client": adapter, ...modules };
   const output = html
-    .replace(tag, (_, open, _map, close) => open + JSON.stringify(map) + close)
+    // An escaped < cannot end the script element.
+    .replace(tag, (_, open, _map, close) => open + JSON.stringify(map).replaceAll("<", "\\u003c") + close)
     .replace('"/client.js"', () => JSON.stringify(moduleUrl(read(join(stage,"client.js")))));
   const file = join(stage,"play.html");
   writeFileSync(file, output + "\n<!--\n" + read("SIMWREN-NOTICE") + "-->\n", {flag:"wx"});
