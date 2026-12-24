@@ -40,7 +40,7 @@ console.log(enterWorld(world));
 | `version`, `name` | The number `1` and a nonblank name of at most 64 characters. |
 | `heights` | 17 rows of 21 heights from 0 to 3 m in 0.25 m steps. Use `heights[z][x]` with origin (0, 0) and 1 m spacing. |
 | `assets` | Up to 16 reusable `Asset` records. Each has a unique `id` of 1–32 ASCII letters, digits, underscores or hyphens, a `#rrggbb` string in `color`, full `width` and `depth` of 0.1–8 m, `height` of 0.5–8 m and a `vertices` array. |
-| `objects` | Up to 128 `Placement` records. Each adds an `asset` ID to a `Cell`. The axis-aligned footprints must fit the terrain and may touch but cannot overlap. |
+| `objects` | Up to 128 `Placement` records. Each adds an `asset` ID to a `Cell`. The axis-aligned footprints must fit the terrain and may touch but cannot overlap. A rounding error of up to 1e-9 m counts as contact. |
 | `spawns`, `gems` | Exactly two player starts in slot order and 1–32 gems (0–32 with custom rules). Use distinct cells with a slope at most 0.75 and space for the player footprint. |
 
 A `Cell` has integer `x` from 1 to 19 and integer `z` from 1 to 15. Validation checks each marker locally. Test the paths between them in play.

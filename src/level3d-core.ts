@@ -134,6 +134,8 @@ const builtins = new Set(["pine", "oak", "rock", "crate"]);
 type Triangle = [number, number, number, number, number, number, number, number, number];
 const triangles = 2048;
 const maxSlope = 0.75;
+/** Rounded sizes can pass an exact contact by a few ulps. Match the slack of the world colliders. */
+const epsilon = 1e-9;
 
 function record(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
@@ -331,11 +333,13 @@ function geometry(input: unknown, { models, counts }: ReturnType<typeof library>
     const width = sphere ? diameter : (rotated ? model.depth : model.width) * scale;
     const depth = sphere ? diameter : (rotated ? model.width : model.depth) * scale;
     const height = sphere ? diameter : model.height * scale;
-    if (heights && (x - width / 2 < 0 || x + width / 2 > 20 || z - depth / 2 < 0 || z + depth / 2 > 16))
+    if (heights && (Math.min(x, 20 - x) < width / 2 - epsilon || Math.min(z, 16 - z) < depth / 2 - epsilon))
       throw new RangeError(`Collider outside terrain at ${path}`);
     if (
       placements.some(
-        p => Math.abs(p.x - x) < (p.width + width) / 2 && Math.abs(p.z - z) < (p.depth + depth) / 2,
+        p =>
+          Math.abs(p.x - x) < (p.width + width) / 2 - epsilon &&
+          Math.abs(p.z - z) < (p.depth + depth) / 2 - epsilon,
       )
     )
       throw new RangeError(`Overlapping colliders at ${path}`);
@@ -452,8 +456,8 @@ export function projectLibrary(input: unknown) {
         ["x", "width", 20],
         ["z", "depth", 16],
       ] as const) {
-        const min = Math.max(...placements.map(p => Math.ceil(p[size] / 2 - p[axis])));
-        const max = Math.min(...placements.map(p => Math.floor(extent - p[size] / 2 - p[axis])));
+        const min = Math.max(...placements.map(p => Math.ceil(p[size] / 2 - epsilon - p[axis])));
+        const max = Math.min(...placements.map(p => Math.floor(extent - p[size] / 2 + epsilon - p[axis])));
         if (min > max) throw new RangeError("Prefab cannot fit on terrain");
       }
       return objects;
