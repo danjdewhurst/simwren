@@ -325,6 +325,8 @@ test("a player who never finishes the close handshake leaves at once and can ret
     assert(invite);
     const b = peer<number[]>(url, { type: "join", invite });
     await Promise.all([a, b].map(p => p.until(f => f.connected.every(Boolean))));
+    const [, old] = host.sockets.clients;
+    assert(old);
     // A paused socket sends its close frame but never reads the reply or the end of the connection.
     b.socket.pause();
     b.socket.close();
@@ -337,7 +339,10 @@ test("a player who never finishes the close handshake leaves at once and can ret
     await a.until(f => f.state[1] === 2);
     // The late close of the old connection does not touch the new one.
     const { epoch } = back.frame;
+    assert.equal(old.readyState, WebSocket.CLOSING);
+    const ended = once(old, "close", { signal: t.signal });
     b.socket.terminate();
+    await ended;
     back.send(1);
     await a.until(f => f.state[1] === 3);
     assert.equal(back.frame.epoch, epoch);
@@ -350,12 +355,14 @@ test("a returning player replaces a half-closed connection while the match is pa
   const { a, b } = await pair(url);
   a.socket.terminate();
   await b.until(f => f.phase === "paused");
+  const [old] = host.sockets.clients;
   b.socket.pause();
   b.socket.close();
-  // Let the host read the close frame. The paused match has no tick that could notice it.
-  await new Promise(resolve => setTimeout(resolve, 100));
+  // The paused match has no tick that could notice the close frame.
+  await poll(() => old?.readyState === WebSocket.CLOSING);
   const back = peer<number[]>(url, { type: "resume", token: b.seat.token });
   assert.deepEqual((await back.until(f => f.phase === "paused")).connected, [false, true]);
+  b.socket.terminate();
 });
 
 test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {

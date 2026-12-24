@@ -775,6 +775,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         afterCommit(() => {
           if (player.socket !== socket) return;
           player.socket = null;
+          player.left = undefined;
           player.deadline = deadline;
           rosterChanged({ ...info(), type: "disconnected", slot });
         });
