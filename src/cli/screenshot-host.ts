@@ -48,6 +48,9 @@ function recordedFrame(project: Project, { gameId, state, tick, slot }: Recorded
 
 // One worker owns the host, including any project timers, until capture finishes.
 const build = await importProject();
+// The command can see the exit of a worker before its last message. Stay alive until it stops this worker, so a
+// refusal keeps its code. Start after the import, because a stalled import shows only when the worker runs dry.
+parentPort?.on("message", () => {});
 const view: RecordedView | null = workerData;
 const recorded = build.ok && view ? recordedFrame(build.project, view) : undefined;
 if (!build.ok) parentPort?.postMessage(build);
