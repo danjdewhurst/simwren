@@ -248,7 +248,14 @@ export function createLocalSaveStore(
   let locked = false;
   let closed = false;
   let closing: Promise<void> | undefined;
+  /** Saves on disk at the last count, plus the new ones since then. */
   let profiles = 0;
+  /** New profiles that are not on disk yet. */
+  let reserved = 0;
+  /** New profiles written by this store. */
+  let added = 0;
+  let counting: Promise<void> | undefined;
+  let countedAt = Number.NEGATIVE_INFINITY;
   /** Writes that still run. close() waits for them before it releases the lock. */
   const running = new Set<Promise<void>>();
   /** Only a confirmed dead owner permits replacement. */
@@ -330,18 +337,39 @@ export function createLocalSaveStore(
     await privateDirectory(root, true);
     await take();
     try {
-      let count = 0;
-      for (const entry of await readdir(root, { withFileTypes: true })) {
-        if (!entry.isDirectory() || !gamePattern.test(entry.name)) continue;
-        for (const name of await readdir(join(root, entry.name))) {
-          if (/^[a-f0-9]{64}\.json$/.test(name)) count++;
-        }
-      }
-      profiles = count;
+      profiles = await count();
     } catch (error) {
       await release();
       throw error;
     }
+  }
+  async function count() {
+    let total = 0;
+    for (const entry of await readdir(root, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !gamePattern.test(entry.name)) continue;
+      for (const name of await readdir(join(root, entry.name))) {
+        if (/^[a-f0-9]{64}\.json$/.test(name)) total++;
+      }
+    }
+    return total;
+  }
+  /**
+   * An operator can remove saves while the host runs. Parallel new profiles share one count.
+   * Clients choose their own keys, so count at most once a second.
+   */
+  async function recount() {
+    if (!counting && performance.now() - countedAt < 1000) return;
+    const before = added;
+    counting ??= count()
+      .then(total => {
+        // The count can miss a save that finished during it. A save counted twice only makes the limit stricter.
+        profiles = total + added - before;
+      })
+      .finally(() => {
+        counting = undefined;
+        countedAt = performance.now();
+      });
+    return counting;
   }
   async function release() {
     if (!locked) return;
@@ -420,22 +448,23 @@ export function createLocalSaveStore(
     if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");
     await ready();
     await privateDirectory(folder, true);
-    const added = await lstat(file).then(
+    const created = await lstat(file).then(
       () => false,
       error => {
         if (code(error) === "ENOENT") return true;
         throw error;
       },
     );
-    if (added) {
-      if (profiles >= maxProfiles) {
+    if (created) {
+      if (profiles + reserved >= maxProfiles) await recount();
+      if (profiles + reserved >= maxProfiles) {
         throw new SaveError(
           "limit",
           `The save directory holds ${maxProfiles} profiles. Remove old saves or raise maxProfiles.`,
         );
       }
       // Reserve the place before the write, so parallel new profiles cannot pass the limit.
-      profiles++;
+      reserved++;
     }
     const temporary = join(folder, `.${key}.${randomUUID()}.tmp`);
     try {
@@ -449,10 +478,15 @@ export function createLocalSaveStore(
       // Never replace a save after close() starts. The next host may write newer progress.
       if (closed) throw new Error("The save store closed before the write finished.");
       await rename(temporary, file);
+      if (created) {
+        profiles++;
+        added++;
+      }
     } catch (error) {
-      if (added) profiles--;
       await unlink(temporary).catch(() => {});
       throw error;
+    } finally {
+      if (created) reserved--;
     }
     // Persist the rename where the platform allows directory sync.
     try {

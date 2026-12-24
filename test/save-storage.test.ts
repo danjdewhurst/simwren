@@ -1,6 +1,15 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { type FileHandle, open } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -171,6 +180,27 @@ test(
     );
   },
 );
+
+test("the local store accepts new profiles after old saves are removed", async t => {
+  const path = directory();
+  const ids = Array.from({ length: 5 }, () => profileId(createProfileKey()));
+  const store = createLocalSaveStore(path, { maxProfiles: 2 });
+  t.after(() => store.close());
+  const write = (id: string) => store.write("tally", id, encodeSave("tally", id, { points: 1 }));
+  const [first, second, ...others] = ids as [string, string, string, string, string];
+  await write(first);
+  await write(second);
+  await assert.rejects(write(others[0] as string), { code: "limit" });
+  rmSync(join(path, "tally", first + ".json"));
+  // The store counts the files at most once a second.
+  await new Promise(resolve => setTimeout(resolve, 1050));
+  // Parallel new profiles share one free place.
+  const results = await Promise.allSettled(others.map(write));
+  assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(saveFiles(join(path, "tally")).length, 2);
+  for (const result of results)
+    if (result.status === "rejected") assert.equal((result.reason as SaveError).code, "limit");
+});
 
 test("the local store refuses new profiles above its limit and keeps existing ones", async t => {
   const path = directory();
