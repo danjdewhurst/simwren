@@ -47,6 +47,9 @@ const samples = 16;
 const slopeSamples = 32;
 const offsetSamples = 8;
 
+/** The most unhandled commands to keep. */
+const maxPending = 1024;
+
 function sorted(values: readonly number[]) {
   return [...values].sort((a, b) => a - b);
 }
@@ -269,7 +272,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       const after =
         previous !== undefined && previous < tick && tick - previous <= spacing() ? previous : undefined;
       pending = pending.filter(entry => {
-        if (entry.sequence > ack) return entry.applyTick >= tick - maxAhead;
+        if (entry.sequence > ack) return true;
         push(responses, now - entry.sentAt);
         if (after !== undefined) push(leads, { low: after - entry.sentTick, high: tick - entry.sentTick });
         return false;
@@ -282,7 +285,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       sequence = sent;
       const sentTick = serverTick(now);
       const applyTick = Math.max(latest.tick + 1, Math.ceil(sentTick + lead()));
-      pending.push({ sequence: sent, input, sentAt: now, sentTick, applyTick });
+      // Keep commands until the room handles them. The bound only guards against a room that never does.
+      push(pending, { sequence: sent, input, sentAt: now, sentTick, applyTick }, maxPending);
       chain = [];
     },
     /** The view to draw now. Undefined before the first snapshot. */

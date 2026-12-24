@@ -247,6 +247,27 @@ test("the look-ahead never passes a limit that is not a whole number of ticks", 
   );
 });
 
+test("a command stays pending until the room acknowledges it, however long that takes", () => {
+  const display = createPredictor<number, number>({
+    tickMs: 100,
+    maxAheadMs: 100,
+    predict: (view, _slot, input) => view + (input ?? 0),
+  });
+  const receive = (tick: number, state: number, ack: number) =>
+    display.receive({ slot: 0, connected: [true], state, tick, ack }, tick * 100);
+  receive(1, 0, 0);
+  display.input(1, 5, 100);
+  for (let tick = 2; tick <= 40; tick++) {
+    receive(tick, 0, 0);
+    assert.equal(display.stats().pending, 1);
+    assert.equal(display.view(tick * 100 + 60), 5);
+  }
+  receive(41, 5, 1);
+  assert.equal(display.stats().pending, 0);
+  assert.equal(display.stats().responseMs, 4000);
+  assert.equal(display.view(4160), 5);
+});
+
 test("the default input policy predicts the last command of a tick", () => {
   const display = createPredictor<number, number>({
     tickMs: 50,
