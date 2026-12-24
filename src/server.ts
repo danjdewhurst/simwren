@@ -50,7 +50,10 @@ export class SeatBotsError extends Error {
  * @internal Only the dev host fills seats. A bot plays each seat without a socket while a player is connected.
  * Pass one bot per slot. Deployed hosts never set bots.
  */
-export function fillSeats(server: Server, bots: readonly SeatBot[] | undefined) {
+export function fillSeats(
+  server: Server,
+  bots: readonly ((view: never, tick: number) => unknown)[] | undefined,
+) {
   if (!bots)
     throw new SeatBotsError(
       "The project does not expose its bots.",
@@ -62,7 +65,8 @@ export function fillSeats(server: Server, bots: readonly SeatBot[] | undefined) 
       "The room of this project does not support bots.",
       "Use createHost or attachRoom from the current SDK, or run dev without --bots.",
     );
-  const filled = Array.from(bots);
+  // The room gives each bot the view of its own slot.
+  const filled = Array.from(bots) as SeatBot[];
   if (filled.length !== slots || filled.some(bot => typeof bot !== "function"))
     throw new SeatBotsError(
       `The room needs one bot function for each of its ${slots} slots.`,

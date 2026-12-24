@@ -49,8 +49,8 @@ type RetestResult<End> = ReturnType<typeof retestFrames<unknown, unknown, End>>;
 export interface Project<State = unknown, Input = unknown> {
   readonly gameId: string;
   readonly rulesRevision: string;
-  /** One bot per slot, for `simwren dev --bots`. Older projects lack it. */
-  readonly bots?: readonly ((view: unknown, tick: number) => Input | null)[];
+  /** One bot per slot, for `simwren dev --bots`. Each needs the view of its own game. Older projects lack it. */
+  readonly bots?: readonly ((view: never, tick: number) => Input | null)[];
   playtest(): {
     result: ProjectResult<State>;
     trace: Trace<State, Input>;
@@ -169,8 +169,7 @@ function createProject<State, Input, View>(
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
-    // The room gives each bot the view of its own slot.
-    bots: settings.bots as Project<State, Input>["bots"],
+    bots: settings.bots,
     playtest() {
       const initial = game.initial();
       const recorder = createTraceRecorder<State, Input>(gameId, rulesRevision, initial);
