@@ -314,6 +314,50 @@ test("a valid seat token replaces a silent connection long before the heartbeat"
   await a.until(f => f.state[1] === 2);
 });
 
+test("a player who never finishes the close handshake leaves at once and can return", bounded, async t => {
+  for (const roster of [undefined, (state: number[]) => state]) {
+    const host = createRoomHost(counter, {}, { heartbeatMs: 60_000, ...(roster ? { roster } : {}) });
+    const url = await serve(t, host);
+    const a = peer<number[]>(url, { type: "create" });
+    // An open roster plays before the guest arrives.
+    await a.until(f => f.phase === (roster ? "playing" : "waiting"));
+    const invite = a.seat.invite;
+    assert(invite);
+    const b = peer<number[]>(url, { type: "join", invite });
+    await Promise.all([a, b].map(p => p.until(f => f.connected.every(Boolean))));
+    // A paused socket sends its close frame but never reads the reply or the end of the connection.
+    b.socket.pause();
+    b.socket.close();
+    const left = await a.until(f => f.connected[1] === false, 1000);
+    assert.equal(left.phase, roster ? "playing" : "paused");
+    const back = peer<number[]>(url, { type: "resume", token: b.seat.token });
+    await back.until(f => f.phase === "playing" && f.connected.every(Boolean));
+    assert.equal(back.frame.slot, 1);
+    back.send(2);
+    await a.until(f => f.state[1] === 2);
+    // The late close of the old connection does not touch the new one.
+    const { epoch } = back.frame;
+    b.socket.terminate();
+    back.send(1);
+    await a.until(f => f.state[1] === 3);
+    assert.equal(back.frame.epoch, epoch);
+  }
+});
+
+test("a returning player replaces a half-closed connection while the match is paused", bounded, async t => {
+  const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  b.socket.pause();
+  b.socket.close();
+  // Let the host read the close frame. The paused match has no tick that could notice it.
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const back = peer<number[]>(url, { type: "resume", token: b.seat.token });
+  assert.deepEqual((await back.until(f => f.phase === "paused")).connected, [false, true]);
+});
+
 test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {
   const host = createRoomHost(counter, {}, { heartbeatMs: 700 });
   const url = await serve(t, host);

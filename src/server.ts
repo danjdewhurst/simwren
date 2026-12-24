@@ -226,14 +226,22 @@ export function attachRoom<State, Input, View = State>(
         match.queue(slot, input);
       }),
     );
-    socket.on("close", () => {
-      players[slot] = null;
-      run("roster reset", () => reset(slot));
-    });
+    socket.on("close", () => vacate(socket, slot));
   });
+
+  function vacate(socket: WebSocket, slot: number) {
+    if (players[slot] !== socket) return;
+    players[slot] = null;
+    run("roster reset", () => reset(slot));
+  }
 
   function tick() {
     const observer = (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
+    // A peer can start to close and never finish. Its close event then comes only after a long timeout.
+    players.forEach((player, slot) => {
+      if (player && !isOpen(player)) vacate(player, slot);
+    });
+    if (failed) return;
     if (!players.some(Boolean)) return observer?.idle();
     if (waiting()) {
       observer?.idle();

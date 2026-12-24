@@ -63,6 +63,8 @@ export function allowed(request: IncomingMessage, policy?: RoomOptions<unknown, 
 
 interface Player<Progress> {
   socket: WebSocket | null;
+  /** Vacate the seat of this socket. */
+  left?: () => void;
   token: string;
   replacement?: string;
   confirming?: WebSocket;
@@ -424,6 +426,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }
       match.finish();
     }
+    // A peer can start to close and never finish. Its close event then comes only after a long timeout.
+    function vacate(player: Player<Progress> | undefined) {
+      if (player?.socket && !open(player)) player.left?.();
+    }
     function remaining() {
       return (
         Math.min(waitingForGuests() ? deadline : Infinity, ...players.map(p => p.deadline)) -
@@ -544,7 +550,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (!stopTimer && active()) {
         function advance() {
           run(() => {
-            if (closing || !active()) return;
+            if (closing) return;
+            players.forEach(vacate);
+            if (closed || closing || !active()) return;
             if (busy) {
               // Serialize catch-up steps with roster and input events, up to one bounded backlog.
               if (owed < cadence.backlog) {
@@ -596,6 +604,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     // Until the client confirms, the slot remains paused with no game access.
     function reserve(socket: WebSocket, slot: number, presented?: string, profile?: SeatProfile<Progress>) {
       if (atomic && closing && presented) return socket.close(4010, "Room closure pending");
+      if (presented) vacate(players[slot]);
       if (expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (roster && started && !presented && (!waitingForGuests() || performance.now() >= deadline))
@@ -758,7 +767,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
         if (!busy) return run(action);
         deferred.push(() => run(action));
       }
-      socket.on("close", () => {
+      let left = false;
+      player.left = () => {
+        if (left) return;
+        left = true;
         const deadline = performance.now() + reconnectMs;
         afterCommit(() => {
           if (player.socket !== socket) return;
@@ -766,7 +778,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
           player.deadline = deadline;
           rosterChanged({ ...info(), type: "disconnected", slot });
         });
-      });
+      };
+      socket.on("close", player.left);
       socket.on("message", (data, binary) => {
         if (binary || player.socket !== socket || socket.readyState !== WebSocket.OPEN || expired()) return;
         const message = read(data.toString());

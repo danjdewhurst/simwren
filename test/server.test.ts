@@ -158,6 +158,26 @@ test("a silent peer loses its seat at the second check and a waiting player join
   assert.deepEqual(later.connected, [true, true]);
 });
 
+test("a peer that never finishes the close handshake frees its seat at once", { timeout: 5000 }, async t => {
+  const { connect } = await shortChecks(t, 60_000, { ...game, tickMs: 10 });
+  const live = connect();
+  await until(live, () => true);
+  const half = connect();
+  assert.equal((await until(half, () => true)).slot, 1);
+  await until(live, view => view.connected[1] === true);
+  // A paused socket sends its close frame but never reads the reply or the end of the connection.
+  const reset = until(live, view => !view.connected[1]);
+  half.pause();
+  half.close();
+  assert.deepEqual((await reset).state, game.initial());
+  const next = connect();
+  assert.equal((await until(next, () => true)).slot, 1);
+  // The late close of the old connection does not free the new player's seat.
+  half.terminate();
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.deepEqual((await until(next, () => true)).connected, [true, true]);
+});
+
 test("a retained match keeps its state when a silent peer loses its seat", { timeout: 5000 }, async t => {
   const resets: number[] = [];
   const { server, connect } = await shortChecks(t, 100, {
