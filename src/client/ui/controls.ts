@@ -382,6 +382,16 @@ export function bindInput(
       },
       options,
     );
+    // An open menu cancels the touch. Listen here, because a closed shadow root hides the button from the document.
+    button.addEventListener(
+      "contextmenu",
+      event => {
+        for (const [source, target] of held) {
+          if (target === button && source.startsWith("touch:")) event.preventDefault();
+        }
+      },
+      options,
+    );
     if (run) return;
     // A hold-only control has no click action, so Enter and Space hold it while it has focus.
     const activation = (event: KeyboardEvent) => event.key === "Enter" || event.key === " ";
@@ -428,15 +438,10 @@ export function bindInput(
     );
   }
   // A context menu takes the mouse. A long touch also asks for one while the finger is still down.
-  // Stop that menu on the held button, because an open menu cancels the touch.
   doc?.addEventListener(
     "contextmenu",
     event => {
       if ((event as PointerEvent).pointerType === "mouse") releaseAll("touch:");
-      const path = event.composedPath();
-      for (const [source, button] of held) {
-        if (source.startsWith("touch:") && path.includes(button)) event.preventDefault();
-      }
       releaseAll("pointer:");
     },
     capture,

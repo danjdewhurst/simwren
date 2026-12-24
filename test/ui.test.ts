@@ -406,9 +406,12 @@ test("a long touch keeps its hold and stops the context menu on the held button"
   const node = control.button as unknown as FakeButton;
   const mouse = other.button as unknown as FakeButton;
   const unbind = bindControls([control, other]);
-  const menu = (pointerType: string | undefined, path: object[]) =>
-    doc.pointer("contextmenu", { pointerType, button: -1, composedPath: () => [...path, doc] });
-  const icon = {};
+  // The document sees the menu first. Its event path can hide the button, as in a closed shadow root.
+  const menu = (pointerType: string | undefined, target?: FakeButton) => {
+    const init = { pointerType, button: -1 };
+    const stopped = doc.pointer("contextmenu", init);
+    return target ? doc.pointer("contextmenu", init, target) : stopped;
+  };
   const ends: [string, () => void][] = [
     ["pointerup", () => doc.pointer("pointerup", { pointerId: 1 })],
     ["pointercancel", () => doc.pointer("pointercancel", { pointerId: 1 })],
@@ -424,31 +427,31 @@ test("a long touch keeps its hold and stops the context menu on the held button"
         doc.visibilityState = "visible";
       },
     ],
-    ["mouse right-click", () => assert.equal(menu("mouse", [node]), false)],
+    ["mouse right-click", () => assert.equal(menu("mouse", node), false)],
   ];
   for (const pointerType of ["touch", "pen"]) {
     for (const [label, end] of ends) {
       doc.pointer("pointerdown", { pointerId: 1, pointerType, buttons: 1 }, node);
-      assert.equal(menu(pointerType, [icon, node]), true, "A menu on the held button must not open");
+      assert.equal(menu(pointerType, node), true, "A menu on the held button must not open");
       // Some browsers send a MouseEvent, which has no pointer type.
-      assert.equal(menu(undefined, [node]), true);
-      assert.equal(menu("touch", []), false, "A second finger elsewhere can open its menu");
-      assert.equal(menu("touch", [mouse]), false, "A button without a hold keeps its menu");
+      assert.equal(menu(undefined, node), true);
+      assert.equal(menu("touch"), false, "A second finger elsewhere can open its menu");
+      assert.equal(menu("touch", mouse), false, "A button without a hold keeps its menu");
       assert.deepEqual(take(), ["t down"], label);
       assert.equal(node.dataset.held, "");
       end();
       assert.deepEqual(take(), ["t up"], label);
-      assert.equal(menu("touch", [node]), false, "The menu works again after the hold");
+      assert.equal(menu("touch", node), false, "The menu works again after the hold");
     }
   }
   // A menu ends a mouse hold but leaves the touch hold of another button.
   doc.pointer("pointerdown", { pointerId: 1, pointerType: "touch", buttons: 1 }, node);
   doc.pointer("pointerdown", { pointerId: 2, pointerType: "mouse", buttons: 1 }, mouse);
-  menu("touch", []);
+  menu("touch");
   assert.deepEqual(take(), ["t down", "m down", "m up"]);
   unbind();
   assert.deepEqual(take(), ["t up"]);
-  assert.equal(menu("touch", [node]), false);
+  assert.equal(menu("touch", node), false);
 });
 
 test("a hold-only control holds with Enter or Space, and an assistive click toggles it", () => {
