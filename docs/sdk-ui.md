@@ -78,7 +78,7 @@ A code follows the rules of a `key` shortcut, with these differences:
 
 - Shift does not block it.
 - It works while CSS hides the button, for example on a desktop layout. A disabled, `hidden` or inert button turns it off.
-- Space keeps its native action while a button, a summary, a media player or an element with an interactive role such as `role="button"` has focus.
+- Space keeps its native action while a button, a summary, a media player or an element with an interactive role such as `role="button"` contains the focus. The helper cannot see inside a closed shadow root. Give its host an interactive role, or stop the event in the component.
 - The helper does not set `aria-keyshortcuts`, because letters differ by layout. Show the keys on the page.
 
 Enter, Tab, Alt, Control, Meta and a duplicate in one call throw. Codes work beside [`bindMovement`](#movement), as in Wildwood and Lantern Yard. If your game stores short taps until its next read, clear them on focus loss and Command, because `hold(false)` does not.

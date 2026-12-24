@@ -88,6 +88,9 @@ test("bindings reject conflicting controls before any listeners attach", () => {
       /unique key codes/,
     );
   }
+  for (const codes of ["Space", [1], [null], {}] as unknown as string[][]) {
+    assert.throws(() => bindControls([{ button: action.button, codes, run() {} }]), /key codes/);
+  }
   const jump = { button: {} as HTMLButtonElement, codes: ["Space"], run() {} };
   assert.throws(() => bindControls([jump, { ...jump, button: {} as HTMLButtonElement }]), /unique key codes/);
   const pad = { button: {} as HTMLButtonElement, gamepad: 0, run() {} };

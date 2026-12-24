@@ -208,12 +208,16 @@ try {
     Object.defineProperty(performance, "now", { configurable: true, value: () => quarter });
     await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
   });
+  // The tour forgets a held Shift key. The other Shift key must still start a sprint after it.
+  await desktop.keyboard.down("ShiftLeft");
   await desktop.locator("#tour").click();
   await desktop.keyboard.press("Escape");
   await desktop.getByText("Tour", { exact: true }).waitFor();
   await desktop.keyboard.down("w");
   const moved = await shared("movement after interruption", s => s.players[0]?.motion === "walk");
-  await desktop.keyboard.up("w");
+  await desktop.keyboard.down("ShiftRight");
+  await shared("sprint after interruption", s => s.players[0]?.motion === "run");
+  for (const key of ["ShiftRight", "ShiftLeft", "w"]) await desktop.keyboard.up(key);
   const recorded = trace.snapshot();
   assert(recorded.steps.length >= moved);
   const command = recorded.steps[moved - 1]?.inputs[0];
