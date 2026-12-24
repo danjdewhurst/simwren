@@ -17,6 +17,10 @@ test("platform packages validate projects and start independently of the checkou
       env: {},
     });
   }
+  writeFileSync(project, JSON.stringify({ ...puzzle, assets: [] }));
+  const invalid = build("linux");
+  assert.notEqual(invalid.status, 0);
+  assert.match(invalid.stderr, /Unknown asset at .*objects\[0\]/);
   writeFileSync(project, JSON.stringify(puzzle));
   assert.match(build("android").stderr, /Set ANDROID_BUILD_TOOLS/);
   const result = build("linux");
