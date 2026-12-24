@@ -142,7 +142,7 @@ If you forget to store `state`, the next step repeats the same draws. Keep the s
 
 ## Command shapes
 
-Declare an object command once with `command`. The shape supplies `accepts`, `normalizeInput` and the TypeScript type. The optional module has no Node or browser imports.
+Declare a command once with `command`. The shape supplies `accepts`, `normalizeInput` and the TypeScript type. The optional module has no Node or browser imports.
 
 <!-- guide: sdk -->
 ```ts
@@ -168,12 +168,34 @@ const outside = game.accepts({ x: 13, run: true, tool: "axe" }); // false
 | `integer(min, max)` | A whole number in an inclusive range. Both bounds must be safe integers. |
 | `flag()` | A boolean |
 | `oneOf(...values)` | One of the listed strings, finite numbers or booleans |
+| `text({ min, max, pattern })` | A string of `min` to `max` UTF-16 code units. `min` defaults to 1, and `max` is at most 1,024. An optional regular expression must also match. |
 | `command(fields)` | `accepts` and `normalizeInput` for 1 to 32 fields |
+| `anyOf(...forms)` | The same for a game with 1 to 32 kinds of command. A form is a fixed string or a shape. |
 | `CommandOf<typeof shape>` | The command type |
 
-`accepts` requires exactly the declared fields as own enumerable properties. It rejects arrays, missing or extra fields, inherited fields and accessors. It never throws and never runs a getter of the command. A `Proxy`, which JSON cannot produce, can still run its own traps. `normalizeInput` takes an accepted command. It returns a new object in the declared field order and changes -0 to 0, because JSON cannot store -0. Invalid bounds, an empty `oneOf` list and a wrong field count throw `RangeError` when you declare the shape. A field without a `matches` function throws `TypeError`. Use only fields from `integer`, `flag` and `oneOf`.
+`accepts` requires exactly the declared fields as own enumerable properties. It rejects arrays, missing or extra fields, inherited fields and accessors. It never throws and never runs a getter of the command. A `Proxy`, which JSON cannot produce, can still run its own traps. `normalizeInput` takes an accepted command. It returns a new object in the declared field order and changes -0 to 0, because JSON cannot store -0. Invalid bounds, an empty `oneOf` list and a wrong field count throw `RangeError` when you declare the shape. A field without a `matches` function throws `TypeError`. Use only fields from `integer`, `flag`, `oneOf` and `text`.
 
-Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command that is not a flat object.
+Use `anyOf` for a game with several commands. The first form that matches a command supplies its `normalizeInput`. A repeated string throws `RangeError`. Use only shapes from `command` and `anyOf`, because `anyOf` trusts the check of each form.
+
+<!-- guide: sdk -->
+```ts
+import { anyOf, type CommandOf, command, integer, text } from "simwren/input";
+
+const cell = integer(0, 134);
+const move = anyOf(
+  "ready",
+  command({ build: cell }),
+  command({ sell: cell }),
+  command({ guess: text({ max: 24, pattern: /^[a-z ]+$/ }) }),
+);
+type Move = CommandOf<typeof move>; // "ready" | { build: number } | { sell: number } | { guess: string }
+const built = move.accepts({ build: 12 }); // true
+const both = move.accepts({ build: 12, sell: 3 }); // false
+```
+
+Start a pattern with `^` and end it with `$`. Without them, a part of the text can match. The length check runs first, so keep `max` low if a pattern is slow. A pattern with the `g` or `y` flag throws `RangeError`, because it keeps state between checks. Text from a player is not safe HTML: show it with `textContent`.
+
+Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command with nested objects or lists.
 
 **In the browser.** `dev`, `rooms` and the Docker image serve this module as `/simwren-input.js`. [Solo games](sdk-projects.md#solo-game-templates) map it. For another game, add `"simwren/input": "/simwren-input.js"` to the import map before you import it in `client.ts`. A custom host that serves `game.js` must also serve each module that the rules import.
 

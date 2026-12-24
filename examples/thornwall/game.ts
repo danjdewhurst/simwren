@@ -1,4 +1,5 @@
 import type { Game } from "../../src/game.ts";
+import { anyOf, type CommandOf, command, integer } from "../../src/input.ts";
 import { distanceFields } from "../../src/level.ts";
 import { createRandom } from "../../src/random.ts";
 
@@ -55,7 +56,10 @@ export interface State {
   random: number;
   outcome: "won" | "lost" | null;
 }
-export type Move = { build: number } | { sell: number } | "ready" | "restart";
+
+const cell = integer(0, columns * rows - 1);
+const move = anyOf("ready", "restart", command({ build: cell }), command({ sell: cell }));
+export type Move = CommandOf<typeof move>;
 
 const fields = distanceFields(columns, rows);
 
@@ -94,9 +98,6 @@ export function refusal(state: State, slot: number, cell: number): string | null
     return "Leave a way through for the beetles.";
   return null;
 }
-
-const wholeCell = (value: unknown): value is number =>
-  Number.isInteger(value) && (value as number) >= 0 && (value as number) < columns * rows;
 
 export function initial(seed = 1): State {
   return {
@@ -171,15 +172,10 @@ function enter(next: State) {
 }
 
 export const game: Game<State, Move> = {
+  ...move,
   slots: 2,
   tickMs: 100,
   initial: () => initial(),
-  accepts(value): value is Move {
-    if (value === "ready" || value === "restart") return true;
-    if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
-    if (Object.keys(value).length !== 1) return false;
-    return wholeCell("build" in value ? value.build : "sell" in value ? value.sell : undefined);
-  },
   legal(state, slot, move) {
     if (move === "restart") return state.outcome !== null;
     if (move === "ready") return state.outcome === null && state.rest > 0;

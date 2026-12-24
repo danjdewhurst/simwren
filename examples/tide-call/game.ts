@@ -1,22 +1,19 @@
 import { createHash } from "node:crypto";
 import type { PrivateGame } from "../../src/game.ts";
+import { anyOf, type CommandOf, command, integer, oneOf, text } from "../../src/input.ts";
 
 type Pair<T> = [T, T];
 type Tide = "flood" | "ebb";
 
-export interface Choice {
-  dealId: string;
-  round: number;
-  card: number;
-}
-
+const dealId = text({ min: 64, max: 64, pattern: /^[a-f0-9]+$/ });
+const choice = command({ dealId, round: integer(1, 5), card: integer(1, 15) });
 /** Ask for another match in the same room. The next deal needs a request from both players. */
-export interface Rematch {
-  dealId: string;
-  rematch: true;
-}
+const rematch = command({ dealId, rematch: oneOf(true) });
+const commands = anyOf(choice, rematch);
 
-export type Command = Choice | Rematch;
+export type Choice = CommandOf<typeof choice>;
+export type Rematch = CommandOf<typeof rematch>;
+export type Command = CommandOf<typeof commands>;
 
 interface Table {
   dealId: string;
@@ -94,28 +91,6 @@ function view(state: Deal, slot: number): View {
   };
 }
 
-function accepts(value: unknown): value is Command {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-  const { dealId, round, card, rematch } = value as Partial<Choice & Rematch>;
-  if (!Object.hasOwn(value, "dealId") || typeof dealId !== "string" || !/^[a-f0-9]{64}$/.test(dealId))
-    return false;
-  const fields = Object.keys(value).length;
-  if (Object.hasOwn(value, "rematch")) return fields === 2 && rematch === true;
-  return (
-    fields === 3 &&
-    Object.hasOwn(value, "round") &&
-    typeof round === "number" &&
-    Number.isInteger(round) &&
-    round >= 1 &&
-    round <= 5 &&
-    Object.hasOwn(value, "card") &&
-    typeof card === "number" &&
-    Number.isInteger(card) &&
-    card >= 1 &&
-    card <= 15
-  );
-}
-
 function legal(state: Deal, slot: number, command: Command): boolean {
   // Each deal has its own ID, so no command from a finished match can reach the next one.
   if (state.dealId !== command.dealId) return false;
@@ -155,5 +130,5 @@ function step(state: Deal, inputs: readonly (Command | null)[]): Deal {
 export function createTideCall(seed: string): PrivateGame<Deal, Command, View> {
   if (!isSeed(seed))
     throw new RangeError("Use 1–64 ASCII letters, digits, underscores or hyphens for the deal seed.");
-  return { slots: 2, tickMs: 100, initial: () => deal(seed), view, accepts, legal, step };
+  return { slots: 2, tickMs: 100, initial: () => deal(seed), view, ...commands, legal, step };
 }
