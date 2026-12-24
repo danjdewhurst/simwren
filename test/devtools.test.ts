@@ -359,6 +359,23 @@ test("messages for the page and stderr use project-relative paths", () => {
   const error = new Error("private detail");
   error.stack = `Error: private detail\n    at other (node:internal/x:1:1)\n    at ${url}/simwren.ts?simwren-import=4:2:7`;
   assert.equal(errorDetail(error, root), "Error: private detail\nat ./simwren.ts:2:7");
+  // A long message keeps its start and the project line.
+  const long = new Error("x".repeat(5_000_000));
+  long.stack = `Error: ${long.message}\n    at rule (${url}/game.ts:3:1)`;
+  const shown = errorDetail(long, root);
+  assert(shown.length < 2100 && shown.startsWith("Error: xxx"));
+  assert(shown.endsWith("...\nat rule (./game.ts:3:1)"));
+  assert.equal(errorDetail("y".repeat(5_000_000), root).length, 2003);
+  // One unreadable property does not hide the others.
+  const hostile = (key: string) =>
+    Object.defineProperty(new Error("kept"), key, {
+      get() {
+        throw new Error("getter");
+      },
+    });
+  assert.match(errorDetail(hostile("stack"), root), /^Error: kept$/);
+  assert.match(errorDetail(hostile("name"), root), /^Error: kept/);
+  assert.match(errorDetail(hostile("message"), root), /^Error: The project threw a value without text\./);
 });
 
 class FakeWatcher extends EventEmitter {
