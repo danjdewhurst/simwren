@@ -22,6 +22,7 @@ import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
 import {
   activate,
+  checkCodes,
   checkInput,
   checkMovement,
   checkLobbyHold,
@@ -476,6 +477,7 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     await a.evaluate(() => window.focus());
     await checkInput(b);
     await checkMovement(b);
+    await checkCodes(b);
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
     assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");

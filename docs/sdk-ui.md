@@ -62,6 +62,27 @@ const unbindThrust = bindControls([
 ]);
 ```
 
+Use `codes` for actions on Space, Shift or a fixed key position. It takes a list of [`KeyboardEvent.code`](https://developer.mozilla.org/en-US/docs/Web/API/UI_Events/Keyboard_event_code_values) values, and any of them activates the control.
+
+<!-- guide: fragment -->
+```ts
+const jump = document.querySelector<HTMLButtonElement>("#jump")!;
+const sprint = document.querySelector<HTMLButtonElement>("#sprint")!;
+const unbindActions = bindControls([
+  { button: jump, codes: ["Space"], hold: held => room.send({ jump: held }) },
+  { button: sprint, codes: ["ShiftLeft", "ShiftRight"], hold: held => room.send({ sprint: held }) },
+]);
+```
+
+A code follows the rules of a `key` shortcut, with these differences:
+
+- Shift does not block it.
+- It works while CSS hides the button, for example on a desktop layout. A disabled, `hidden` or inert button turns it off.
+- Space keeps its native action while a button, a summary, a media player or an element with an interactive role such as `role="button"` has focus.
+- The helper does not set `aria-keyshortcuts`, because letters differ by layout. Show the keys on the page.
+
+Enter, Tab, Alt, Control, Meta and a duplicate in one call throw. Codes work beside [`bindMovement`](#movement), as in Wildwood and Lantern Yard. If your game stores short taps until its next read, clear them on focus loss and Command, because `hold(false)` does not.
+
 `Control` was an interface with a required `run` before gamepad and hold support. It is now a type alias. Code that reads `control.run` from a `Control` must handle `undefined`. An interface cannot extend `Control`. Use an intersection type instead.
 
 **Player preferences.** Import `playerPreferences`, `preferenceProblem`, `subtitle` and the `PlayerPreferences` type from `simwren/ui`. The [Last Light audio example](https://github.com/danjdewhurst/simwren/tree/main/examples/audio) shows a complete editor and game.
@@ -188,9 +209,9 @@ function sendMove() {
 - Focus loss, a hidden page, `pagehide` and `clear()` drop all input, including taps. A key, button or stick that is still held must be released before it counts again. The same applies after `read()` finds that a dialog or a disabled button blocks the input, and to a stick pushed at binding. Command drops held keys and taps.
 - `unbind()` removes the listeners. After it, `read()` returns 0 for both axes.
 
-The buttons and keys follow the [`bindControls` rules](#browser-ui) for modifiers, composition, text fields, dialogs and Command, with two differences. Shift does not block a movement key, because it often means sprint. The keys and the stick also work while CSS hides the buttons, for example on a desktop layout. A disabled, `hidden` or inert button turns off its keys and its side of the stick.
+The buttons and keys follow the [`bindControls` rules](#browser-ui) for modifiers, composition, text fields, dialogs and Command, with the differences of `codes`. Shift does not block a movement key, because it often means sprint. The keys and the stick also work while CSS hides the buttons, for example on a desktop layout. A disabled, `hidden` or inert button turns off its keys and its side of the stick.
 
-An invalid `deadZone` or `keys` value throws `RangeError`. Use four distinct buttons that no other binding holds. Bind jump, sprint and other actions with `bindControls` or in the game. The server must still validate each command. If the rules accept only some directions, round the result first, as Lantern Yard does. The stick is tested with a simulated gamepad. No physical gamepad was tested.
+An invalid `deadZone` or `keys` value throws `RangeError`. Use four distinct buttons that no other binding holds. Bind jump, sprint and other actions with [`codes` in `bindControls`](#browser-ui). The server must still validate each command. If the rules accept only some directions, round the result first, as Lantern Yard does. The stick is tested with a simulated gamepad. No physical gamepad was tested.
 
 ## Tile boards
 
