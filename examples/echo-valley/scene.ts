@@ -262,6 +262,8 @@ export async function createScene(canvas: HTMLCanvasElement) {
       camera.aspect = width / height;
       camera.updateProjectionMatrix();
       renderer.setDrawingBufferSize(width, height, ratio);
+      // A new bitmap is blank. Draw again, because the last view stays on screen after a disconnect.
+      if (renderer.info.render.frame) renderer.render(scene, camera);
     },
     { maxRatio: 1.5 },
   );
