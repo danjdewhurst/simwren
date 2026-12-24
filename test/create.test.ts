@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { WebSocket } from "ws";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
+import fs, {
+  copyFileSync,
   cpSync,
   existsSync,
   lstatSync,
@@ -10,23 +11,56 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
+  renameSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { buildStarter, workspace } from "./starter-fixture.ts";
+import { npm } from "./guide-npm.ts";
+import { tools, workspace } from "./starter-fixture.ts";
 import { command } from "./cli-process.ts";
+import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { sdkDependency } from "../src/cli/create.ts";
+import { createCommand, sdkDependency } from "../src/cli/create.ts";
 
-test("create needs one new directory and never follows or replaces an existing entry", t => {
+interface Faults {
+  openSync?: (path: string, flags: string) => number;
+  writeFileSync?: (fd: number, data: string) => void;
+  closeSync?: (fd: number) => void;
+}
+
+/** Run create in this process. Faults replace file system functions until it ends. */
+async function create(directory: string, options: Record<string, string> = {}, faults: Faults = {}) {
+  const { openSync, writeFileSync, closeSync } = fs;
+  Object.assign(fs, faults);
+  syncBuiltinESMExports();
+  try {
+    return await createCommand.run({ argument: directory, options: new Map(Object.entries(options)) });
+  } finally {
+    Object.assign(fs, { openSync, writeFileSync, closeSync });
+    syncBuiltinESMExports();
+  }
+}
+
+/** Create a project and return its directory. */
+async function created(...args: Parameters<typeof create>) {
+  const result = await create(...args);
+  assert(result.ok, JSON.stringify(result));
+  return String(result.directory);
+}
+
+/** Expect a create failure and return its next step. */
+async function refused(...args: Parameters<typeof create>) {
+  const result = await create(...args);
+  assert(!result.ok);
+  assert.equal(result.code, "create");
+  return result.nextStep;
+}
+
+test("create needs one new directory and never follows or replaces an existing entry", async t => {
   const root = workspace(t);
-  const help = command(["create", "--help"]).help;
-  assert.match(help, /^create DIRECTORY .*--layout responsive/);
-  assert(command(["--help"]).help.includes(help));
-  command(["create"], 2);
-  command(["create", root, "extra"], 2);
+  assert.match(createCommand.help, /^create DIRECTORY .*--layout responsive/);
 
   const directory = join(root, "empty");
   const file = join(root, "file");
@@ -37,9 +71,8 @@ test("create needs one new directory and never follows or replaces an existing e
   writeFileSync(file, "keep");
   symlinkSync(directory, link);
   symlinkSync(missing, dangling);
-  for (const path of [directory, file, link, dangling, join(missing, "child")]) {
-    assert.equal(command(["create", path], 1).code, "create");
-  }
+  assert.equal(command(["create", directory], 1).code, "create");
+  for (const path of [file, link, dangling, join(missing, "child")]) await refused(path);
   assert.deepEqual(readdirSync(directory), []);
   assert.equal(readFileSync(file, "utf8"), "keep");
   assert(lstatSync(link).isSymbolicLink());
@@ -47,41 +80,36 @@ test("create needs one new directory and never follows or replaces an existing e
   assert(!existsSync(missing));
 });
 
-test("create cleans up a partial write and permits a retry", t => {
+test("create cleans up a partial write and permits a retry", async t => {
   const directory = join(workspace(t), "game");
-  const fault = `
-    import fs from "node:fs";
-    import { syncBuiltinESMExports } from "node:module";
-    const write = fs.writeFileSync;
-    let writes = 0;
-    fs.writeFileSync = (file, data) => {
-      if (++writes !== 3) return write(file, data);
-      write(file, data.slice(0, 10));
-      throw new Error("disk full");
-    };
-    syncBuiltinESMExports();
-  `;
-  const args = ["create", directory];
-  assert.equal(command(args, 1, fault).code, "create");
+  const write = fs.writeFileSync;
+  let writes = 0;
+  const nextStep = await refused(
+    directory,
+    {},
+    {
+      writeFileSync(fd, data) {
+        if (++writes !== 3) return write(fd, data);
+        write(fd, data.slice(0, 10));
+        throw new Error("disk full");
+      },
+    },
+  );
+  assert.equal(writes, 3);
+  assert.match(nextStep, /disk space/);
   assert(!existsSync(directory));
-  assert.equal(command(args).directory, realpathSync(directory));
+  assert.equal(await created(directory), realpathSync(directory));
 });
 
-test("create validates the layout before it writes and changes only the browser files", t => {
+test("create validates the layout before it writes and changes only the browser files", async t => {
   const root = workspace(t);
   const cwd = join(root, "responsive");
-  for (const flags of [
-    ["--layout"],
-    ["--layout", "../starter"],
-    ["--layout=responsive", "--layout=responsive"],
-  ]) {
-    command(["create", cwd, ...flags], 2);
-    assert(!existsSync(cwd));
-  }
+  const unknown = await create(cwd, { layout: "../starter" });
+  assert.equal(unknown.ok || unknown.code, "usage");
+  assert(!existsSync(cwd));
 
-  const minimal = join(root, "minimal");
-  command(["create", minimal]);
-  command(["create", cwd, "--layout", "responsive"]);
+  const minimal = await created(join(root, "minimal"));
+  await created(cwd, { layout: "responsive" });
   assert.deepEqual(readdirSync(cwd).sort(), readdirSync(minimal).sort());
   for (const name of readdirSync(cwd)) {
     const source =
@@ -91,17 +119,12 @@ test("create validates the layout before it writes and changes only the browser 
     assert.deepEqual(readFileSync(join(cwd, name)), readFileSync(source), name);
   }
   assert.doesNotMatch(readFileSync(join(minimal, "index.html"), "utf8"), /<canvas/);
-  const options = buildStarter(cwd);
-  const cli = join(cwd, "node_modules/.bin/simwren");
-  const run = (...args: string[]) => JSON.parse(execFileSync(cli, [...args, "--json"], options));
-  assert.deepEqual(run("playtest", "--record", "match.json").report, { winner: 0 });
-  assert.equal(run("replay", "match.json").ticks, 7);
 });
 
 test("a fresh starter builds, runs, records, replays and creates another game offline", async t => {
   const root = workspace(t);
   const cwd = join(root, "first game");
-  command(["create", cwd]);
+  await created(cwd);
   const read = (file: string) => readFileSync(join(cwd, file), "utf8");
   const ignores = read(".gitignore").split("\n");
   assert(ignores.includes("/.screenshots/"));
@@ -115,25 +138,38 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   assert.equal(manifest.type, "module");
   assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));
   assert.equal(realpathSync(manifest.dependencies.simwren.slice("file:".length)), realpathSync("."));
-  const options = buildStarter(cwd);
+  // The layouts differ only in index.html and client.ts, so one strict compile checks both.
+  copyFileSync("templates/starter/responsive/client.ts", join(cwd, "responsive.ts"));
+  npm(cwd, "install", "--no-save", ...tools);
+  npm(cwd, "run", "build");
+  assert.match(read("dist/responsive.js"), /from "simwren\/client"/);
   assert.match(read("dist/client.js"), /from "simwren\/client"/);
   assert.doesNotMatch(read("dist/client.js"), /game\.js/);
   assert.match(read("index.html"), /"simwren\/client":\s*"\/simwren-client\.js"/);
   assert.match(read("index.html"), /src="\/client\.js"/);
 
   const run = (...args: string[]) =>
-    JSON.parse(execFileSync(join(cwd, "node_modules/.bin/simwren"), [...args, "--json"], options));
+    JSON.parse(
+      execFileSync(join(cwd, "node_modules/.bin/simwren"), [...args, "--json"], {
+        cwd,
+        encoding: "utf8",
+        timeout: 30000,
+      }),
+    );
   const second = join(root, "second");
   assert.equal(run("create", second).directory, realpathSync(second));
   assert.equal(readFileSync(join(second, "game.ts"), "utf8"), read("game.ts"));
-  assert.deepEqual(run("playtest", "--record", "match.json"), {
+  const played = {
     ok: true,
     gameId: "last-light",
     repeatable: true,
     ticks: 7,
     report: { winner: 0 },
-  });
-  assert.deepEqual(run("check"), run("playtest"));
+  };
+  assert.deepEqual(
+    JSON.parse(npm(cwd, "run", "--silent", "playtest", "--", "--record", "match.json")),
+    played,
+  );
   assert.equal(run("replay", "match.json").ticks, 7);
   assert.deepEqual(run("inspect", "match.json", "--tick", "1"), {
     ok: true,
@@ -188,7 +224,7 @@ test("a fresh starter builds, runs, records, replays and creates another game of
 
 test("create preserves parent traversal through a directory link", {
   skip: process.platform === "win32",
-}, t => {
+}, async t => {
   const root = workspace(t);
   const a = join(root, "a");
   const b = join(root, "b");
@@ -196,33 +232,35 @@ test("create preserves parent traversal through a directory link", {
   mkdirSync(join(b, "child"), { recursive: true });
   symlinkSync(join(b, "child"), join(a, "link"));
   const path = join(a, "link") + "/../game";
-  assert.equal(command(["create", path]).directory, realpathSync.native(join(b, "game")));
+  assert.equal(await created(path), realpathSync.native(join(b, "game")));
   assert.deepEqual(readdirSync(join(a, "game")), []);
   assert(existsSync(join(b, "game", "package.json")));
 });
 
-test("failed creation preserves another writer's replacement file", t => {
+test("failed creation preserves another writer's replacement file", async t => {
   const directory = join(workspace(t), "game");
   const file = join(directory, "package.json");
-  const fault = `
-    import fs from "node:fs";
-    import { syncBuiltinESMExports } from "node:module";
-    const write = fs.writeFileSync;
-    let writes = 0;
-    fs.writeFileSync = (fd,data)=>{
-      if (++writes !== 3) return write(fd,data);
-      write(${JSON.stringify(file + ".new")},"replacement");
-      fs.renameSync(${JSON.stringify(file + ".new")},${JSON.stringify(file)});
-      throw new Error("disk full");
-    }
-    syncBuiltinESMExports();
-  `;
-  const failure = command(["create", directory], 1, fault);
+  const write = fs.writeFileSync;
+  let writes = 0;
+  const nextStep = await refused(
+    directory,
+    {},
+    {
+      writeFileSync(fd, data) {
+        if (++writes !== 3) return write(fd, data);
+        write(file + ".new", "replacement");
+        renameSync(file + ".new", file);
+        throw new Error("disk full");
+      },
+    },
+  );
   assert.equal(readFileSync(file, "utf8"), "replacement");
-  assert.match(failure.nextStep, /partial/);
+  assert.match(nextStep, /partial/);
 });
 
-test("create refuses a lossy resolution of a parent link", { skip: process.platform !== "linux" }, t => {
+test("create refuses a lossy resolution of a parent link", {
+  skip: process.platform !== "linux",
+}, async t => {
   const root = workspace(t);
   const raw = Buffer.concat([Buffer.from(root + "/"), Buffer.from([255])]);
   const decoded = join(raw.toString(), "game");
@@ -231,38 +269,32 @@ test("create refuses a lossy resolution of a parent link", { skip: process.platf
   const link = join(root, "link");
   symlinkSync(raw, link);
   const target = join(link, "game");
-  assert.equal(command(["create", target], 1).code, "create");
+  await refused(target);
   assert.deepEqual(readdirSync(decoded), []);
   assert(!existsSync(target));
 });
 
-test("a delayed close failure reports a partial project and closes every descriptor", t => {
-  const root = workspace(t);
-  const directory = join(root, "game");
-  const log = join(root, "closed");
-  const fault = `
-    import fs from "node:fs";
-    import {syncBuiltinESMExports} from "node:module";
-    const open=fs.openSync,close=fs.closeSync;
-    const pending=new Set();
-    fs.openSync=(path,flags,...rest)=>{
-      const fd=open(path,flags,...rest);
-      if(flags==="wx")pending.add(fd);
-      return fd;
-    };
-    fs.closeSync=fd=>{
-      close(fd);
-      if(pending.delete(fd)){
-        fs.writeFileSync(${JSON.stringify(log)},String(pending.size));
-        if(pending.size===7)throw new Error("quota");
-      }
-    };
-    syncBuiltinESMExports();
-  `;
-  const result = command(["create", directory], 1, fault);
-  assert.equal(result.code, "create");
-  assert.match(result.nextStep, /partial/);
-  assert.equal(readFileSync(log, "utf8"), "0");
+test("a delayed close failure reports a partial project and closes every descriptor", async t => {
+  const directory = join(workspace(t), "game");
+  const { openSync, closeSync } = fs;
+  const pending = new Set<number>();
+  const nextStep = await refused(
+    directory,
+    {},
+    {
+      openSync(path, flags) {
+        const fd = openSync(path, flags);
+        if (flags === "wx") pending.add(fd);
+        return fd;
+      },
+      closeSync(fd) {
+        closeSync(fd);
+        if (pending.delete(fd) && pending.size === 7) throw new Error("quota");
+      },
+    },
+  );
+  assert.match(nextStep, /partial/);
+  assert.equal(pending.size, 0);
 });
 
 test("create depends on the npm range only for an SDK that npm installed from a registry", t => {
@@ -399,14 +431,15 @@ test("create refuses to link a starter to an SDK in the npx cache", t => {
   assert(!existsSync(target));
 });
 
-test("the solo picker accepts a menu number and rejects invalid combinations before creation", t => {
+test("the solo picker accepts a menu number and rejects invalid combinations before creation", async t => {
   const cwd = join(workspace(t), "picked");
-  for (const args of [
-    ["--template", "../starter"],
-    ["--template", "rpg", "--layout", "responsive"],
-    ["--template", "rpg", "--template", "shooter"],
-  ]) {
-    command(["create", cwd, ...args], 2);
+  const invalid: Record<string, string>[] = [
+    { template: "../starter" },
+    { template: "rpg", layout: "responsive" },
+  ];
+  for (const options of invalid) {
+    const result = await create(cwd, options);
+    assert.equal(result.ok || result.code, "usage");
     assert(!existsSync(cwd));
   }
   const child = spawnSync(

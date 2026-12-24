@@ -1,0 +1,150 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
+import { createCommand } from "../src/cli/create.ts";
+import { linkStarter, workspace } from "./starter-fixture.ts";
+
+/** A new platformer whose type checks are off, because the template test already checks its types. */
+async function platformer(t: TestContext) {
+  const cwd = join(workspace(t), "platformer");
+  const created = await createCommand.run({ argument: cwd, options: new Map([["template", "platformer"]]) });
+  assert(created.ok);
+  linkStarter(cwd);
+  const config = JSON.parse(readFileSync(join(cwd, "tsconfig.json"), "utf8"));
+  config.compilerOptions.noCheck = true;
+  writeFileSync(join(cwd, "tsconfig.json"), JSON.stringify(config));
+  // A preload that writes to stdout must not reach the list of imports.
+  const preload = "--import=data:text/javascript,console.log(1)";
+  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${preload}` };
+  const run = () =>
+    spawnSync(process.execPath, ["export.mjs"], { cwd, encoding: "utf8", env, timeout: 30000 });
+  const target = join(cwd, "dist/play.html");
+  const importMap = () => {
+    const [, map = "{}"] =
+      readFileSync(target, "utf8").match(/<script type="importmap">(.*?)<\/script>/) ?? [];
+    return JSON.parse(map).imports;
+  };
+  const sources = Object.fromEntries(
+    ["game.ts", "client.ts"].map(name => [name, readFileSync(join(cwd, name), "utf8")]),
+  );
+  const add = (name: string, code: string) => writeFileSync(join(cwd, name), code + "\n" + sources[name]);
+  const restore = () => {
+    for (const [name, source] of Object.entries(sources)) writeFileSync(join(cwd, name), source);
+  };
+  return { cwd, target, run, importMap, add, restore };
+}
+
+test("an export embeds its imports and does not write through a link to the previous file", async t => {
+  const { cwd, target, run, importMap, add } = await platformer(t);
+  const previous = join(cwd, "previous.html");
+  mkdirSync(join(cwd, "dist"));
+  writeFileSync(previous, "previous");
+  linkSync(previous, target);
+  add(
+    "game.ts",
+    'import { createRandom } from "simwren/random";\nexport const lucky = createRandom(7).next();',
+  );
+  add(
+    "client.ts",
+    `import {
+  // A comment, "quotes" and a second line do not hide an import.
+  tone,
+} from "simwren/audio";
+/*
+import { missing } from "./missing.ts";
+*/
+// A comment about import(name) is not an import.
+export const sound = [tone, () => [import("simwren/input"), import("simwren/random")]];`,
+  );
+  // This value must not end the import map element early.
+  const html = join(cwd, "index.html");
+  const page = readFileSync(html, "utf8");
+  const odd = "data:text/javascript,/*<\\/script>*/";
+  const marked = page.replace('"imports":{', `"imports":{"odd": "${odd}",`);
+  assert.notEqual(marked, page);
+  writeFileSync(html, marked);
+  const good = run();
+  writeFileSync(html, page);
+  assert.equal(good.status, 0, good.stderr);
+  assert.equal(readFileSync(previous, "utf8"), "previous");
+  const imports = importMap();
+  // The unused map entries and the root URLs are gone.
+  assert.equal(imports.odd, "data:text/javascript,/*</script>*/");
+  delete imports.odd;
+  assert.deepEqual(Object.keys(imports).sort(), [
+    "play:/game.js",
+    "simwren/audio",
+    "simwren/client",
+    "simwren/input",
+    "simwren/random",
+  ]);
+  for (const url of Object.values(imports)) assert.match(String(url), /^data:text\/javascript;base64,/);
+
+  // The file holds the game's own modules under fixed names, with one copy of a shared or cyclic module.
+  mkdirSync(join(cwd, "rules"));
+  writeFileSync(join(cwd, "rules/art.ts"), 'export { extra } from "../extra.ts";\nexport const art = 1;\n');
+  writeFileSync(
+    join(cwd, "extra.ts"),
+    'import { art } from "./rules/art.ts";\nexport { physicsUnit } from "simwren/physics";\nexport const extra = () => art;\n',
+  );
+  add("game.ts", 'export { art } from "./rules/art.ts";');
+  add("client.ts", 'import { game } from "./game.ts";\nexport { art } from "./rules/art.ts";\nvoid game;');
+  const split = run();
+  assert.equal(split.status, 0, split.stderr);
+  assert.deepEqual(Object.keys(importMap()).sort(), [
+    "play:/extra.js",
+    "play:/game.js",
+    "play:/rules/art.js",
+    "simwren/client",
+    "simwren/physics",
+  ]);
+});
+
+test("an export refuses each unsupported import and keeps the previous file", async t => {
+  const { cwd, target, run, add, restore } = await platformer(t);
+  mkdirSync(join(cwd, "dist"));
+  writeFileSync(target, "previous");
+  writeFileSync(join(cwd, "art.ts"), "export const art = 1;\n");
+  writeFileSync(join(cwd, "save.ts"), 'export { platform } from "node:os";\n');
+  const refused = [
+    ["client.ts", 'export { default as project } from "./simwren.ts";', "./simwren.js"],
+    ["client.ts", 'export const both = () => [import("simwren/input"), import("./art.ts")];', "./art.js"],
+    ["client.ts", 'import "simwren/missing";', "simwren/missing"],
+    ["client.ts", 'import "simwren/package.json";', "simwren/package.json"],
+    ["client.ts", "export const load = (name: string) => import(name);", "import("],
+    ["client.ts", 'export * as assets from "simwren/assets";', "simwren/assets"],
+    ["client.ts", 'export { platform } from "./save.ts";', "node:os", "save.ts"],
+    ["game.ts", 'export * as layout from "simwren/layout";', "simwren/layout"],
+    ["game.ts", 'export * as client from "simwren/client";', "simwren/client"],
+  ] as const;
+  for (const [name, code, specifier, source = name] of refused) {
+    restore();
+    add(name, code);
+    const { status, stderr } = run();
+    assert.equal(status, 1, code);
+    const line = stderr.split("\n").find(line => line.startsWith("Error: Cannot export the import"));
+    assert(line?.includes(`"${specifier}`) && line.includes(`in ${source}.`), `${code}\n${stderr}`);
+    assert.doesNotMatch(stderr, /^\s+at /m, code);
+    assert.equal(readFileSync(target, "utf8"), "previous", code);
+  }
+  // The compiler names the line, so a stack of the script would only hide it. This case needs the type checks.
+  restore();
+  const config = JSON.parse(readFileSync(join(cwd, "tsconfig.json"), "utf8"));
+  Object.assign(config.compilerOptions, { noCheck: false, skipLibCheck: true });
+  writeFileSync(join(cwd, "tsconfig.json"), JSON.stringify(config));
+  add("client.ts", 'const wrong: number = "text";');
+  const failed = run();
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /client\.ts.*TS2322/);
+  assert.equal(
+    failed.stderr,
+    "Error: TypeScript compilation failed. Correct the errors above, then export again.\n",
+  );
+  assert.equal(readFileSync(target, "utf8"), "previous");
+  assert.deepEqual(
+    readdirSync(join(cwd, "dist")).filter(name => name.startsWith(".export-")),
+    [],
+  );
+});

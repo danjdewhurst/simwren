@@ -19,11 +19,11 @@ import { dirname, join, posix, resolve } from "node:path";
 import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 import { sample } from "../examples/studio/sample.ts";
-import { npm } from "./guide-npm.ts";
 import { inventory } from "./guides.ts";
 import { installPackage } from "./package-fixture.ts";
 import { checkSdkInventory } from "./package-inventory.ts";
 import { latestRelease, publishProblems, validReleaseDate } from "./prepublish.ts";
+import { link } from "./starter-fixture.ts";
 
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -248,44 +248,60 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     } else assert(file.startsWith("dist/src/"), file);
   }
 
-  for (const name of ["game.ts", "main.ts", "simwren.ts"])
-    copyFileSync(join("test/consumer", name), join(directory, name));
   const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
   checkSdkInventory(installed.exports, packed);
   assert.deepEqual(installed.bin, manifest.bin);
-  const compile = (...files: string[]) =>
-    execFileSync(
-      process.execPath,
-      [
-        resolve("node_modules/typescript/bin/tsc"),
-        "--ignoreConfig",
-        "--rewriteRelativeImportExtensions",
-        "--module",
-        "NodeNext",
-        "--target",
-        "ES2023",
-        "--strict",
-        "--types",
-        "node",
-        "--skipLibCheck",
-        "false",
-        ...files,
-      ],
-      { ...options, cwd: directory },
-    );
-  assert(!existsSync(join(directory, "node_modules/three")));
-  compile("main.ts", "simwren.ts");
+  // A game without the optional renderer must not need its types.
+  const needsThree = manifest.files.filter(
+    (file: string) =>
+      file.endsWith(".d.ts") &&
+      /["']three/.test(readFileSync(join(directory, "node_modules/simwren", file), "utf8")),
+  );
+  assert.deepEqual(
+    needsThree.sort(),
+    ["camera3d", "follow3d", "model3d"].map(name => `dist/src/client/${name}.d.ts`),
+  );
+
+  // One program checks each public declaration and the full library declarations.
+  const sources = ["game.ts", "main.ts", "scene.ts", "simwren.ts"];
+  for (const name of sources) copyFileSync(join("test/consumer", name), join(directory, name));
+  const entries = Object.keys(manifest.exports).filter(name => name !== "./package.json");
+  writeFileSync(
+    join(directory, "entries.ts"),
+    entries.map((name, i) => `import type * as entry${i} from "${posix.join("simwren", name)}";`).join("\n"),
+  );
+  const three = ["three", "@types/three"].map(name => join(directory, "node_modules", name));
+  assert(!existsSync(three[0] ?? ""));
+  link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
+  execFileSync(
+    process.execPath,
+    [
+      resolve("node_modules/typescript/bin/tsc"),
+      "--ignoreConfig",
+      "--rewriteRelativeImportExtensions",
+      "--module",
+      "NodeNext",
+      "--target",
+      "ES2023",
+      "--strict",
+      "--types",
+      "node",
+      "--skipLibCheck",
+      "false",
+      ...sources,
+      "entries.ts",
+    ],
+    { ...options, cwd: directory },
+  );
+  execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
+  // Only the scene has the renderer.
+  for (const path of three) rmSync(path);
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
   verifyStaging(directory);
-
-  // Add the optional renderer only after the headless consumer and image tests.
-  npm(directory, "install", resolve("node_modules/three"), resolve("node_modules/@types/three"));
-  copyFileSync("test/consumer/scene.ts", join(directory, "scene.ts"));
-  compile("scene.ts");
-  execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
 });
 
+// Check the installed commands. The CLI, dev, deploy and verify tests cover their options and failures.
 function verifyCommands(directory: string) {
   writeFileSync(join(directory, "studio.json"), JSON.stringify(sample));
   const ping = execFileSync(join(directory, "node_modules/.bin/simwren-studio-mcp"), ["studio.json"], {
@@ -305,11 +321,18 @@ function verifyCommands(directory: string) {
     if (status !== 0) assert(result.nextStep && child.stderr.includes(result.nextStep));
     return result;
   };
-  assert.match(run(["verify", "--help"]).help, /--invite-file/);
-  assert.equal(run(["verify", "short"], 2).code, "usage");
-  assert.match(run(["deploy", "--help"]).help, /--image/);
-  assert.match(run(["host", "--help"]).help, /--action/);
-  assert.equal(run(["host", "short"], 2).code, "usage");
+  const { help } = run(["--help"]);
+  assert.match(help, /^Usage: simwren /);
+  for (const command of [
+    /^ {2}create DIRECTORY /m,
+    /^ {2}playtest .*--record/m,
+    /^ {2}replay .*--seed N/m,
+    /^ {2}deploy .*--image/m,
+    /^ {2}host .*--action/m,
+    /^ {2}verify .*--invite-file/m,
+  ])
+    assert.match(help, command);
+  assert.doesNotMatch(help, /recorded gameId/);
   assert.equal(run(["deploy", "--game", "other"], 2).code, "usage");
   assert.equal(run(["deploy"], 1).code, "build");
   const starter = join(directory, "new game");
@@ -324,17 +347,10 @@ function verifyCommands(directory: string) {
     'import out, { log } from "node:console"; console.log("diagnostic"); out.info("default"); log("named");\n' +
       readFileSync(entry, "utf8"),
   );
-  const { help } = run(["replay", "--help"]);
-  assert.match(help, /--seed N/);
-  assert.doesNotMatch(help, /recorded gameId/);
-  assert.match(run(["--help"]).help, /Usage: simwren /);
   const file = "match.json";
   const expected = { ok: true, gameId: "consumer", ticks: 1, repeatable: true, report: { complete: true } };
   assert.deepEqual(run(["playtest", "--record", file]), expected);
   assert.equal(run(["replay", file]).ticks, 1);
-  assert.equal(run(["inspect", file, "--tick", "1"]).expectedState.hidden, 1);
-  assert.equal(run(["playtest", "--game", "tide-call"], 2).code, "usage");
-  assert.equal(run(["playtest", "--record", file], 1).code, "write");
   const trace = JSON.parse(readFileSync(join(directory, file), "utf8"));
   writeFileSync(join(directory, "foreign.json"), JSON.stringify({ ...trace, gameId: "../other" }));
   assert.equal(run(["replay", "foreign.json"], 1).code, "unknown-game");
@@ -345,12 +361,9 @@ function verifyCommands(directory: string) {
   assert.equal(mismatch.tick, 1);
   assert.equal(mismatch.path, "$.hidden");
   assert.equal(mismatch.actual, 2);
-  assert.equal(run(["playtest"], 1).code, "budget");
-  writeFileSync(join(directory, "simwren.ts"), 'throw new Error("private game detail");');
-  assert.equal(run(["replay", file], 1).code, "game");
-  assert.match(run(["playtest", "--help"]).help, /--record/);
-  assert.equal(run(["inspect", file, "--tick", "0"]).tick, 0);
-  rmSync(join(directory, "simwren.ts"));
+  // Inspection needs only the trace.
+  rmSync(entry);
+  assert.equal(run(["inspect", file, "--tick", "1"]).expectedState.hidden, 1);
   const missing = run(["playtest"], 1);
   assert.equal(missing.code, "game");
   assert.match(missing.nextStep, /simwren\.ts/);

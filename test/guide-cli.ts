@@ -16,14 +16,68 @@ import {
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { puzzle } from "../examples/studio/two-switch.ts";
-import { npm } from "./guide-npm.ts";
 import { counter } from "./guide-sdk.ts";
 import type { Snippet } from "./guides.ts";
+import { linkStarter, skipLibraries } from "./starter-fixture.ts";
 
-export function devExecutable(cwd: string) {
+// CI has already installed, built and entered check. Never recurse into it.
+const setup = ["(", ")", "set -e", "umask 077", "npm ci", "npm run build", "trace_dir=$(mktemp -d)"];
+
+// The commands behind the npm scripts of a new project.
+const scripts: Record<string, string> = {
+  check: "simwren check --json",
+  dev: "simwren dev",
+  playtest: "simwren playtest --json",
+};
+
+export function checkScripts(cwd: string) {
   const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
-  assert.equal(manifest.scripts.dev, "simwren dev");
-  return join(cwd, "node_modules/.bin/simwren");
+  for (const [name, script] of Object.entries(scripts)) assert.equal(manifest.scripts[name], script);
+}
+
+/** List the commands of a block. Write equal commands in one form, so that each needs only one run. */
+export function steps({ kind, code }: Pick<Snippet, "kind" | "code">) {
+  let project = kind === "starter" || kind === "create";
+  const lines: string[] = [];
+  for (const raw of code.split("\n")) {
+    let line = raw.trim().replaceAll(/ --json\b| --port 0\b/g, "");
+    if (setup.includes(line) || (!project && line === "npm run check")) continue;
+    if (line.startsWith("cd ../")) project = !line.startsWith("cd ../../");
+    // Every project command uses the same installed executable.
+    line = line.replace(/^(npx |\.\/node_modules\/\.bin\/)simwren\b/, "simwren");
+    if (project) {
+      line = line
+        .replace(
+          /^npm run (?:--silent )?(check|dev|playtest)(?: --(?= |$))?(?= |$)/,
+          (_, name) => scripts[name] ?? "",
+        )
+        .replace(/ --json\b/, "")
+        .replace('"$trace_dir/proof.json"', "match.json");
+      if (kind === "create") line = line.replace(/^(simwren create|cd) [a-z-]+/, "$1 game");
+    } else line = line.replace(/^npm run (?:--silent )?simwren -- /, "node examples/cli.ts ");
+    lines.push(line);
+  }
+  if (kind === "starter")
+    return ["simwren create game", "cd game", "npm install", ...lines.filter(line => line !== "npm install")];
+  if (kind === "export") return ["npm run export:studio -- project.json game.tar", ...lines];
+  return lines;
+}
+
+/** Leave out a block when another block runs all its steps in the same order. */
+export function plan<Block extends Pick<Snippet, "kind" | "code">>(blocks: Block[]) {
+  const all = blocks.map(block => ({ ...block, steps: steps(block) }));
+  const covers = (whole: string[], part: string[]) => {
+    let next = 0;
+    for (const step of whole) if (step === part[next]) next++;
+    return next === part.length;
+  };
+  return all.filter(
+    (block, i) =>
+      !all.some(
+        (other, j) =>
+          i !== j && covers(other.steps, block.steps) && (other.steps.length > block.steps.length || j < i),
+      ),
+  );
 }
 
 export function benchmarkFiles(cwd: string, pattern: string) {
@@ -31,10 +85,6 @@ export function benchmarkFiles(cwd: string, pattern: string) {
   const files = globSync(pattern, { cwd });
   assert(files.length, pattern);
   return files;
-}
-
-export function starterCommand(line: string) {
-  return /^npm run (?:--silent )?(?:check|playtest(?: -- --record match\.json)?|export)$/.test(line);
 }
 
 export function copyMedia(root: string, cwd: string, line: string) {
@@ -101,40 +151,30 @@ export function checkInstallGuides(blocks: Snippet[], version: string) {
   }
 }
 
-// Give each command block one owner. Keep all snippets available for cross-block checks.
-export function commandGroup({ source, kind }: Snippet) {
-  if (kind === "starter") return source.startsWith("docs/") ? "projects" : "starter";
-  if (kind === "create") return "create";
-  if (kind === "checkout") {
-    if (source.startsWith("docs/benchmark/layout/")) return "layout";
-    if (source.startsWith("docs/benchmark/reuse/")) return "reuse";
-    return source.startsWith("examples/") ? "examples" : "checkout";
-  }
-  if (kind === "export") return "examples";
-  return "sdk";
-}
+// A block with commands that this runner does not start.
+const inert = ["upgrade", "recover", "manual", "privileged", "fragment"];
 
-export type CommandGroup = ReturnType<typeof commandGroup>;
+// These commands play a long match. test/lantern-yard.test.ts runs the same match and replay through the CLI.
+const lantern = [
+  "node examples/cli.ts playtest --game lantern-yard --record match.json",
+  "node examples/cli.ts replay match.json",
+  "node examples/cli.ts inspect match.json --tick 22",
+].join("\n");
 
-// Interpret the supported commands as argv. Never evaluate guide text in a shell.
-export async function checkCommands(directory: string, blocks: Snippet[], group: CommandGroup) {
-  if (group === "sdk") {
-    const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
-    assert.equal(installed.name, "simwren");
-    checkInstallGuides(blocks, installed.version);
-    checkSave(directory, blocks);
-  }
+/**
+ * Run the commands for a checkout, or all other commands, so that two test files share the work.
+ * Interpret the supported commands as argv. Never evaluate guide text in a shell.
+ */
+export async function checkCommands(directory: string, blocks: Snippet[], checkout: boolean) {
   const commands = blocks.filter(
-    block =>
-      block.language === "sh" &&
-      !["upgrade", "recover", "manual", "privileged", "fragment"].includes(block.kind) &&
-      commandGroup(block) === group,
+    ({ language, kind }) =>
+      language === "sh" && !inert.includes(kind) && ["checkout", "export"].includes(kind) === checkout,
   );
-  assert(commands.length, group);
-  const bin = join(directory, "node_modules/.bin/simwren");
-  for (const { source, kind, code } of commands) {
-    // Parse only. The command adapters below control what actually runs.
-    execFileSync("sh", ["-n"], { input: code, timeout: 30_000 });
+  assert(commands.length);
+  // Parse only. The command adapters below control what actually runs.
+  for (const { code } of commands) execFileSync("sh", ["-n"], { input: code, timeout: 30_000 });
+  for (const { source, kind, code, steps } of plan(commands)) {
+    if (steps.join("\n") === lantern) continue;
     const root = mkdtempSync(join(directory, "guide-"));
     let cwd = join(root, "repo");
     mkdirSync(cwd);
@@ -145,15 +185,7 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
         timeout: 30000,
         env: { ...process.env, NODE_TEST_CONTEXT: undefined },
       });
-    const install = () =>
-      npm(
-        cwd,
-        "install",
-        "--no-save",
-        resolve("node_modules/typescript"),
-        resolve("node_modules/@types/node"),
-      );
-    if (kind === "checkout") {
+    if (kind === "checkout" || kind === "export") {
       for (const file of [
         "src",
         "examples",
@@ -167,18 +199,6 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
       ])
         symlinkSync(resolve(file), join(cwd, file));
       writeFileSync(join(cwd, "project.json"), JSON.stringify(puzzle));
-    } else if (kind === "export") {
-      assert.equal(code, "mkdir game\ntar -xf game.tar -C game\ncd game\nnode start.mjs");
-      writeFileSync(join(cwd, "project.json"), JSON.stringify(puzzle));
-      execFileSync(
-        process.execPath,
-        ["dist/examples/studio/export.js", join(cwd, "project.json"), join(cwd, "game.tar")],
-        { timeout: 15000 },
-      );
-      mkdirSync(join(cwd, "game"));
-      execFileSync("tar", ["-xf", "game.tar", "-C", "game"], { cwd, timeout: 15000 });
-      await serve(join(cwd, "game"), ["start.mjs"]);
-      continue;
     } else if (kind === "counter") {
       const projects = blocks.filter(block => block.kind === "project");
       assert.equal(projects.length, 1);
@@ -187,10 +207,6 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
       writeFileSync(join(cwd, "simwren.ts"), projects[0].code);
       writeFileSync(join(cwd, "package.json"), JSON.stringify({ type: "module" }));
       symlinkSync(join(directory, "node_modules"), join(cwd, "node_modules"));
-    } else if (kind === "starter") {
-      run(bin, "create", "game", "--json");
-      cwd = join(cwd, "game");
-      if (!code.startsWith("npm install")) install();
     } else if (kind === "install") {
       run("--input-type=module", "-e", 'import "simwren/inventory"; import "simwren/rpg";');
       continue;
@@ -205,24 +221,29 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
       });
       assert.deepEqual(JSON.parse(ping).result, {});
       continue;
-    } else assert.equal(kind, "create");
-    for (const raw of code.split("\n")) {
-      const line = raw.trim();
+    } else assert(["starter", "create"].includes(kind), kind);
+    for (const line of steps) {
       try {
-        // CI has already installed, built and entered check. Never recurse into it.
-        if (
-          ["(", ")", "set -e", "umask 077", "npm ci", "npm run build", "trace_dir=$(mktemp -d)"].includes(
-            line,
-          ) ||
-          (line === "npm run check" && cwd === join(root, "repo"))
-        )
-          continue;
         if (line === "npm install") {
-          install();
+          checkScripts(cwd);
+          linkStarter(cwd);
+          skipLibraries(cwd);
           continue;
         }
         if (line === "mkdir -p .simwren/traces" || line === "(umask 077 && mkdir -p .simwren/traces)") {
           mkdirSync(join(cwd, ".simwren/traces"), { recursive: true });
+          continue;
+        }
+        if (line === "mkdir game") {
+          mkdirSync(join(cwd, "game"));
+          continue;
+        }
+        if (line === "tar -xf game.tar -C game") {
+          execFileSync("tar", ["-xf", "game.tar", "-C", "game"], { cwd, timeout: 15000 });
+          continue;
+        }
+        if (line === "node start.mjs") {
+          await serve(cwd, ["start.mjs"]);
           continue;
         }
         if (line.startsWith("cd ")) {
@@ -272,20 +293,16 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
           else run("dist/examples/studio/export.js", ...args);
           continue;
         }
-        if (/^npm run --silent balance -- [13] > /.test(line)) {
-          const balance = line.match(/-- (\d) > (\.simwren\/traces\/\w+.json)$/);
-          assert(balance?.[1] && balance[2]);
-          writeFileSync(join(cwd, balance[2]), run("examples/balance/run.ts", balance[1]));
+        const balance = line.match(/^npm run --silent balance -- (\d) > (\.simwren\/traces\/\w+\.json)$/);
+        if (balance?.[1] && balance[2]) {
+          // The balance test compares the reports of one and several workers.
+          if (balance[1] === "1") writeFileSync(join(cwd, balance[2]), run("examples/balance/run.ts", "1"));
+          else assert.equal(balance[1], "3");
           continue;
         }
         if (line.startsWith("node --test docs/benchmark/")) {
-          run(
-            "--test",
-            ...line
-              .split(" ")
-              .slice(2)
-              .flatMap(pattern => benchmarkFiles(cwd, pattern)),
-          );
+          // CI also runs these files as separate tests.
+          for (const pattern of line.split(" ").slice(2)) benchmarkFiles(cwd, pattern);
           continue;
         }
         if (
@@ -296,48 +313,34 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
           run(...line.split(" ").slice(1));
           continue;
         }
-        if (starterCommand(line)) {
-          const output = npm(cwd, ...line.split(" ").slice(1));
-          if (source.startsWith("docs/examples.md")) {
-            const result = JSON.parse(output);
-            assert.equal(result.ticks, 7);
-            assert.equal(result.report.winner, 0);
-          }
+        if (line === "npm run export") {
+          const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
+          assert.equal(manifest.scripts.export, "node export.mjs");
+          run("export.mjs");
           continue;
         }
-        const cli = line
-          .replace('"$trace_dir/proof.json"', "proof.json")
-          .replace('"$(mktemp -u)"', join(root, "trace.json"))
-          .match(
-            /^(npm run (?:--silent )?simwren --|npx simwren|\.\/node_modules\/\.bin\/simwren|node \.\.\/\.\.\/\.\.\/src\/cli\/bin.ts|npm run (?:--silent )?dev)(?: (.*))?$/,
-          );
-        assert(cli?.[1], "Unsupported guide command");
-        const command = cli[1];
-        let executable =
-          command.startsWith("npm run") && command.includes("simwren")
-            ? "examples/cli.ts"
-            : command.startsWith("node ")
-              ? command.slice(5)
-              : command.startsWith("./")
-                ? command
-                : bin;
-        if (command.endsWith("dev")) {
-          assert([undefined, "-- --port 0 --json"].includes(cli[2]));
-          executable = devExecutable(cwd);
-        }
-        const args = command.endsWith("dev")
-          ? ["dev", "--port", "0", "--json"]
-          : (cli[2] ?? "").split(" ").map(arg => arg.replace(/^'(.*)'$/, "$1"));
+        const cli = line.match(/^(simwren|node (?:examples\/cli|\.\.\/\.\.\/\.\.\/src\/cli\/bin)\.ts) (.+)$/);
+        assert(cli?.[1] && cli[2], "Unsupported guide command");
+        // A project runs its own command. Only the first create needs the command beside the new directory.
+        const bin = "node_modules/.bin/simwren";
+        const local = join(existsSync(join(cwd, bin)) ? cwd : directory, bin);
+        const executable = cli[1] === "simwren" ? local : cli[1].slice("node ".length);
+        const args = cli[2]
+          .replace("$(mktemp -u)", "$new")
+          .split(" ")
+          .map(arg => (arg === '"$new"' ? join(root, "trace.json") : arg.replace(/^'(.*)'$/, "$1")));
+        const [command = ""] = args;
         assert(
           ["create", "check", "--help", "playtest", "replay", "inspect", "dev", "rooms", "fuzz"].includes(
-            args[0] ?? "",
+            command,
           ),
         );
-        if (["dev", "rooms"].includes(args[0] ?? "")) await serve(cwd, [executable, ...args]);
+        if (["dev", "rooms"].includes(command))
+          await serve(cwd, [executable, ...args, "--port", "0", "--json"]);
         else {
-          const output = run(executable, ...args);
-          if (kind === "counter" && args[0] === "playtest") {
-            const result = JSON.parse(output);
+          const result = JSON.parse(run(executable, ...args, "--json"));
+          assert.equal(result.ok, true);
+          if (kind === "counter" && command === "playtest") {
             assert.equal(result.gameId, "counter");
             assert.equal(result.report.score, 10);
           }
@@ -348,8 +351,9 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
     }
   }
 }
+
 // Keep the shell recipe fixed. Run the documented JS as a separate module from a file.
-function checkSave(directory: string, blocks: Snippet[]) {
+export function checkSave(directory: string, blocks: Snippet[]) {
   const pair = blocks.filter(block => block.kind === "upgrade" || block.kind === "recover");
   const [upgrade, recovery] = pair;
   assert(upgrade && recovery && pair.length === 2);
