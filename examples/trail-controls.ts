@@ -1,4 +1,4 @@
-import { bindControls } from "../src/client/ui.ts";
+import { bindControls, bindMovement } from "../src/client/ui.ts";
 import type { createFollowCamera } from "../src/client/follow3d.ts";
 function required<T>(node: T | null) {
   if (!node) throw new Error("Missing trail interface");
@@ -30,16 +30,14 @@ export function trailControls(
   };
   required(document.getElementById("out")).onclick = () => follow.zoom(1);
   required(document.getElementById("in")).onclick = () => follow.zoom(-1);
+  const button = (key: string) => required(document.querySelector<HTMLButtonElement>(`[data-key="${key}"]`));
+  const movement = bindMovement({
+    up: button("up"),
+    down: button("down"),
+    left: button("left"),
+    right: button("right"),
+  });
   const keys = new Map<string, string>([
-    ["KeyW", "up"],
-    ["KeyS", "down"],
-    ["KeyA", "left"],
-    ["KeyD", "right"],
-    ["ArrowUp", "up"],
-    ["ArrowDown", "down"],
-    ["ArrowLeft", "left"],
-    ["ArrowRight", "right"],
-
     ["ShiftLeft", "sprint"],
     ["ShiftRight", "sprint"],
   ]);
@@ -49,6 +47,7 @@ export function trailControls(
   const taps = new Set<string>();
   function clear() {
     drag = undefined;
+    movement.clear();
     keyboard.clear();
     buttons.clear();
     taps.clear();
@@ -78,43 +77,33 @@ export function trailControls(
     keyboard.delete(e.code);
   });
   bindControls(
-    Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key]"), button => {
-      const action = required(button.dataset.key ?? null);
-      return {
-        button,
-        hold(down: boolean) {
-          if (down) {
-            buttons.add(action);
-            taps.add(action);
-          } else buttons.delete(action);
-        },
-      };
-    }),
+    (jump ? ["sprint", "jump"] : ["sprint"]).map(action => ({
+      button: button(action),
+      hold(down: boolean) {
+        if (down) {
+          buttons.add(action);
+          taps.add(action);
+        } else buttons.delete(action);
+      },
+    })),
   );
   let jumpId = 0;
   return {
     clear,
     read(jumpSeq = 0) {
-      const held = new Set([...keyboard.values(), ...buttons]);
-      if (!held.size && !taps.size) return;
+      const { x, y: z } = movement.read();
+      const active = new Set([...keyboard.values(), ...buttons, ...taps]);
       const press = taps.has("jump");
-      if (press) jumpId++;
-      const active = new Set([...held, ...taps]);
       taps.clear();
-      function axis(pos: string, neg: string) {
-        const source = held.has(pos) || held.has(neg) ? held : active;
-        return Number(source.has(pos)) - Number(source.has(neg));
-      }
-      const x = axis("right", "left"),
-        z = axis("down", "up");
-      const scale = 100 / Math.max(1, Math.hypot(x, z));
+      if (!x && !z && !active.size) return;
+      if (press) jumpId++;
       const c = Math.cos(follow.yaw),
         s = Math.sin(follow.yaw);
       return {
         press,
         command: {
-          x: Math.round((x * c + z * s) * scale),
-          z: Math.round((z * c - x * s) * scale),
+          x: Math.round((x * c + z * s) * 100),
+          z: Math.round((z * c - x * s) * 100),
           jump: press || jumpSeq > 0 ? jumpId : 0,
           sprint: active.has("sprint"),
         },

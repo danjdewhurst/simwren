@@ -16,6 +16,7 @@ import { devTools } from "./devtools-browser.ts";
 import {
   activate,
   checkInput,
+  checkMovement,
   checkLobbyHold,
   checkShadowModal,
   type Device,
@@ -467,6 +468,7 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     // checkUi removes a focused frame. Return focus as a player would before a gamepad move.
     await a.evaluate(() => window.focus());
     await checkInput(b);
+    await checkMovement(b);
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
     assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");

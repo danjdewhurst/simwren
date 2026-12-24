@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
   bindControls,
+  bindMovement,
   bindTiles,
   canvas2d,
   type Control,
@@ -100,7 +101,13 @@ test("bindings reject conflicting controls before any listeners attach", () => {
 class FakeWindow extends EventTarget {
   document: FakeDocument;
   errors: unknown[] = [];
-  pads: { index: number; connected: boolean; buttons: { pressed: boolean }[] }[] = [];
+  pads: {
+    index: number;
+    connected: boolean;
+    mapping: string;
+    axes: number[];
+    buttons: { pressed: boolean }[];
+  }[] = [];
   frames = new Map<number, () => void>();
   nextFrame = 1;
   navigator = { getGamepads: () => this.pads };
@@ -125,7 +132,13 @@ class FakeWindow extends EventTarget {
     this.errors.push(error);
   }
   connect(index: number) {
-    const pad = { index, connected: true, buttons: Array.from({ length: 17 }, () => ({ pressed: false })) };
+    const pad = {
+      index,
+      connected: true,
+      mapping: "standard",
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false })),
+    };
     this.pads[index] = pad;
     this.dispatchEvent(Object.assign(new Event("gamepadconnected"), { gamepad: pad }));
   }
@@ -134,6 +147,12 @@ class FakeWindow extends EventTarget {
     assert(pad);
     pad.connected = false;
     this.dispatchEvent(Object.assign(new Event("gamepaddisconnected"), { gamepad: pad }));
+  }
+  /** Move the left stick. */
+  tilt(x: number, y: number, index = 0) {
+    const pad = this.pads[index];
+    assert(pad);
+    pad.axes = [x, y, 0, 0];
   }
   /** Change one gamepad button and run one animation frame. */
   pad(index: number, button: number, pressed: boolean) {
@@ -476,6 +495,265 @@ test("with focus outside every modal, one open modal accepts only its own contro
   press();
   assert.deepEqual(take(), []);
   unbind();
+});
+
+const rest = { x: 0, y: 0 };
+const north = { x: 0, y: -1 };
+const south = { x: 0, y: 1 };
+const west = { x: -1, y: 0 };
+const east = { x: 1, y: 0 };
+
+function movementPage(options: { keys?: "both" | "arrows" | "wasd"; deadZone?: number } = {}) {
+  const view = new FakeWindow();
+  const doc = view.document;
+  const nodes = {
+    up: new FakeButton(doc),
+    down: new FakeButton(doc),
+    left: new FakeButton(doc),
+    right: new FakeButton(doc),
+  };
+  const buttons = nodes as unknown as Record<keyof typeof nodes, HTMLButtonElement>;
+  const movement = bindMovement({ ...buttons, ...options });
+  const down = (code: string, init = {}) => doc.key("keydown", code, { code, ...init });
+  const up = (code: string) => doc.key("keyup", code, { code });
+  const tap = (code: string, init = {}) => {
+    down(code, init);
+    up(code);
+  };
+  return { view, doc, nodes, buttons, movement, down, up, tap };
+}
+
+test("movement keeps a tap until one read, and the last of two opposite taps wins", () => {
+  const { movement, tap, nodes, doc } = movementPage();
+  assert.deepEqual(movement.read(), rest);
+  for (const [code, expected] of [
+    ["KeyW", north],
+    ["ArrowUp", north],
+    ["KeyS", south],
+    ["ArrowDown", south],
+    ["KeyA", west],
+    ["ArrowLeft", west],
+    ["KeyD", east],
+    ["ArrowRight", east],
+  ] as const) {
+    tap(code);
+    assert.deepEqual(movement.read(), expected, code);
+    assert.deepEqual(movement.read(), rest, code + " is consumed");
+  }
+  tap("KeyA");
+  tap("KeyD");
+  assert.deepEqual(movement.read(), east);
+  tap("KeyD");
+  tap("KeyA");
+  assert.deepEqual(movement.read(), west);
+  // Taps on both axes give one diagonal of length 1, from any device.
+  tap("KeyW");
+  doc.pointer("pointerdown", { pointerId: 1, buttons: 1 }, nodes.right);
+  doc.pointer("pointerup", { pointerId: 1 });
+  const { x, y } = movement.read();
+  assert.equal(x, -y);
+  assert(x > 0 && Math.abs(Math.hypot(x, y) - 1) < 1e-12);
+  assert.deepEqual(movement.read(), rest);
+});
+
+test("a held direction wins over a tap on its axis, and opposite held directions cancel", () => {
+  const { movement, down, up, tap } = movementPage();
+  assert(down("KeyD"), "Movement keys must not scroll the page");
+  tap("KeyA");
+  assert.deepEqual(movement.read(), east);
+  assert.deepEqual(movement.read(), east);
+  down("ArrowLeft");
+  assert.deepEqual(movement.read(), rest);
+  up("KeyD");
+  assert.deepEqual(movement.read(), west);
+  // Two keys hold one direction until both are up.
+  down("KeyA");
+  up("ArrowLeft");
+  assert.deepEqual(movement.read(), west);
+  up("KeyA");
+  assert.deepEqual(movement.read(), rest);
+});
+
+test("movement keys follow the chosen layout and ignore guarded input", () => {
+  for (const [keys, on, off] of [
+    ["arrows", "ArrowUp", "KeyW"],
+    ["wasd", "KeyW", "ArrowUp"],
+  ] as const) {
+    const { movement, tap, down } = movementPage({ keys });
+    assert.equal(down(off), false);
+    assert.deepEqual(movement.read(), rest);
+    tap(on);
+    assert.deepEqual(movement.read(), north);
+  }
+  const { movement, nodes, doc, tap, down } = movementPage();
+  const field = { nodeType: 1, closest: (selector: string) => (selector.includes("input") ? {} : null) };
+  const editor = { nodeType: 1, isContentEditable: true, closest: () => null };
+  for (const init of [
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { isComposing: true },
+    { repeat: true },
+    { composedPath: () => [field] },
+    { composedPath: () => [editor] },
+  ]) {
+    tap("KeyW", init);
+    assert.deepEqual(movement.read(), rest, Object.keys(init)[0]);
+  }
+  // Shift often means sprint, so it must not block an arrow key.
+  tap("ArrowUp", { shiftKey: true });
+  assert.deepEqual(movement.read(), north);
+  // Desktop pages hide touch buttons with CSS. Their keys still work.
+  nodes.up.shown = false;
+  tap("KeyW");
+  assert.deepEqual(movement.read(), north);
+  nodes.up.disabled = true;
+  assert.equal(down("KeyW"), false);
+  assert.deepEqual(movement.read(), rest);
+  nodes.up.disabled = false;
+  doc.modals = [{}];
+  tap("KeyW");
+  assert.deepEqual(movement.read(), rest);
+});
+
+test("blur, a hidden page, pagehide and clear drop held input, taps and the stick", () => {
+  const { view, doc, nodes, movement, down, up, tap } = movementPage();
+  view.connect(0);
+  const hide = () => {
+    doc.visibilityState = "hidden";
+    doc.dispatchEvent(new Event("visibilitychange"));
+    assert.deepEqual(movement.read(), rest);
+    doc.visibilityState = "visible";
+    doc.dispatchEvent(new Event("visibilitychange"));
+  };
+  for (const drop of [
+    () => view.dispatchEvent(new Event("blur")),
+    () => view.dispatchEvent(new Event("pagehide")),
+    hide,
+    () => movement.clear(),
+  ]) {
+    tap("KeyW");
+    down("KeyA");
+    doc.pointer("pointerdown", { pointerId: 1, buttons: 1 }, nodes.down);
+    view.tilt(1, 0);
+    drop();
+    assert.deepEqual(movement.read(), rest);
+    down("KeyA", { repeat: true });
+    assert.deepEqual(movement.read(), rest, "A key still down must rise first");
+    view.tilt(0, 0);
+    assert.deepEqual(movement.read(), rest);
+    view.tilt(1, 0);
+    assert.deepEqual(movement.read(), east);
+    view.tilt(0, 0);
+    up("KeyA");
+    tap("KeyA");
+    assert.deepEqual(movement.read(), west);
+  }
+  // Command ends key holds, because macOS sends no keyup for them.
+  down("KeyD");
+  movement.read();
+  doc.key("keydown", "Meta", { metaKey: true });
+  assert.deepEqual(movement.read(), rest);
+});
+
+// These tests use a fake navigator.getGamepads. They do not cover a physical gamepad.
+test("the left stick moves outside the dead zone, and keys win over it", () => {
+  const { view, doc, nodes, movement, down, up } = movementPage();
+  view.connect(0);
+  view.connect(1);
+  for (const [x, y, expected] of [
+    [0.2, 0, rest],
+    [0.12, 0.12, rest],
+    [-0, -0, rest],
+    [Number.NaN, 0.5, { x: 0, y: 0.5 }],
+    [0.3, -0.4, { x: 0.3, y: -0.4 }],
+    [-1, 0, west],
+  ] as const) {
+    view.tilt(x, y);
+    assert.deepEqual(movement.read(), expected, `${x}, ${y}`);
+  }
+  view.tilt(1, 1);
+  const corner = movement.read();
+  assert(Math.abs(Math.hypot(corner.x, corner.y) - 1) < 1e-12);
+  // Keys win as a whole, even when opposite keys cancel.
+  view.tilt(1, 0);
+  down("KeyW");
+  assert.deepEqual(movement.read(), north);
+  down("KeyS");
+  assert.deepEqual(movement.read(), rest);
+  up("KeyW");
+  up("KeyS");
+  assert.deepEqual(movement.read(), east);
+  // A disabled button turns off only its side of the stick.
+  nodes.right.disabled = true;
+  view.tilt(0.6, 0.6);
+  assert.deepEqual(movement.read(), { x: 0, y: 0.6 });
+  nodes.right.disabled = false;
+  // The page needs focus. After a dialog, the stick must return to its centre.
+  doc.focused = false;
+  assert.deepEqual(movement.read(), rest);
+  doc.focused = true;
+  view.dispatchEvent(new Event("focus"));
+  assert.deepEqual(movement.read(), rest);
+  view.tilt(0, 0);
+  movement.read();
+  view.tilt(0, 1);
+  assert.deepEqual(movement.read(), south);
+  doc.modals = [{}];
+  assert.deepEqual(movement.read(), rest);
+  doc.modals = [];
+  assert.deepEqual(movement.read(), rest);
+  view.tilt(0, 0);
+  movement.read();
+  view.tilt(0, 1);
+  assert.deepEqual(movement.read(), south);
+  // Only the first connected standard gamepad counts.
+  view.tilt(-1, 0, 1);
+  assert.deepEqual(movement.read(), south);
+  const [first] = view.pads;
+  assert(first);
+  first.mapping = "";
+  assert.deepEqual(movement.read(), west);
+  view.disconnect(1);
+  assert.deepEqual(movement.read(), rest);
+  view.navigator.getGamepads = () => {
+    throw new Error("Blocked by a permissions policy");
+  };
+  assert.deepEqual(movement.read(), rest);
+});
+
+test("a stick already pushed at binding must return to its centre", () => {
+  const { view, buttons, movement } = movementPage();
+  view.connect(0);
+  view.tilt(0.1, 0);
+  assert.deepEqual(movement.read(), rest);
+  movement.unbind();
+  const exact = bindMovement({ ...buttons, deadZone: 0 });
+  assert.deepEqual(exact.read(), rest);
+  view.tilt(0, 0);
+  assert.deepEqual(exact.read(), rest);
+  view.tilt(0.1, 0);
+  assert.deepEqual(exact.read(), { x: 0.1, y: 0 });
+});
+
+test("movement rejects bad options and shared buttons, and unbind stops every source", () => {
+  const { view, buttons, movement, down } = movementPage();
+  assert.throws(() => bindMovement(buttons), /Unbind this button/);
+  view.connect(0);
+  down("KeyW");
+  view.tilt(1, 0);
+  movement.unbind();
+  assert.deepEqual(movement.read(), rest);
+  assert.equal(down("KeyW"), false);
+  assert.deepEqual(movement.read(), rest);
+  for (const deadZone of [-0.1, 1, Number.NaN, Number.POSITIVE_INFINITY]) {
+    assert.throws(() => bindMovement({ ...buttons, deadZone }), RangeError);
+  }
+  // @ts-expect-error Only the named layouts exist.
+  assert.throws(() => bindMovement({ ...buttons, keys: "ijkl" }), RangeError);
+  assert.throws(() => bindMovement({ ...buttons, down: buttons.up }), /distinct buttons/);
+  // A rejected call binds nothing.
+  bindMovement(buttons).unbind();
 });
 
 test("canvas grid covers non-square boards and bars clamp finite fractions", () => {

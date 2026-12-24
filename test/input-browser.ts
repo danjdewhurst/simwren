@@ -5,6 +5,7 @@ interface TestPad {
   connect(index?: number): void;
   disconnect(index?: number): void;
   set(button: number, pressed: boolean, index?: number): void;
+  tilt(x: number, y: number): void;
 }
 
 declare global {
@@ -49,6 +50,9 @@ export async function fakeGamepad(page: Page) {
         device.connected = false;
         list = list.with(device.index, null);
         announce("gamepaddisconnected", device);
+      },
+      tilt(x, y) {
+        pad().axes = [x, y, 0, 0];
       },
       set(index, pressed, device) {
         const target = pad(device);
@@ -577,6 +581,83 @@ export async function checkInput(page: Page) {
     await gamepad(page, 4, false);
   });
   await page.evaluate(() => window.simwrenInput?.remove());
+}
+
+/** Check bindMovement with real keys, touch, focus and dialogs. The stick is simulated. */
+export async function checkMovement(page: Page) {
+  await fakeGamepad(page);
+  await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindMovement }: typeof import("../src/client/ui.ts") = await import(entry);
+    const root = document.createElement("div");
+    root.id = "move";
+    root.style.cssText = "position:fixed;left:8px;top:8px;z-index:9;touch-action:none";
+    const button = (id: string) => {
+      const node = document.createElement("button");
+      node.id = "move-" + id;
+      node.textContent = id;
+      node.style.cssText = "width:64px;height:64px";
+      root.append(node);
+      return node;
+    };
+    const [up, down, left, right] = [button("up"), button("down"), button("left"), button("right")];
+    const text = document.createElement("input");
+    const dialog = document.createElement("dialog");
+    dialog.append(document.createElement("button"));
+    root.append(text, dialog);
+    document.body.append(root);
+    const movement = bindMovement({ up, down, left, right });
+    Object.assign(window, { simwrenMove: movement });
+  });
+  const read = () =>
+    page.evaluate(() => {
+      const { simwrenMove } = window as unknown as { simwrenMove: { read(): { x: number; y: number } } };
+      const { x, y } = simwrenMove.read();
+      return [x, y];
+    });
+  const tilt = (x: number, y: number) =>
+    page.evaluate(([x, y]) => window.simwrenPad?.tilt(x, y), [x, y] as const);
+  await page.keyboard.press("w");
+  assert.deepEqual(await read(), [0, -1], "Tap");
+  assert.deepEqual(await read(), [0, 0], "Consumed tap");
+  await page.keyboard.down("Shift");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.up("Shift");
+  assert.deepEqual(await read(), [1, 0], "Shift and an arrow");
+  await page.locator("#move-left").tap();
+  assert.deepEqual(await read(), [-1, 0], "Touch tap");
+  await page.keyboard.down("d");
+  assert.deepEqual(await read(), [1, 0], "Held key");
+  await page.locator("#move dialog").evaluate((node: HTMLDialogElement) => node.showModal());
+  await page.keyboard.up("d");
+  assert.deepEqual(await read(), [0, 0], "Release in a dialog");
+  await page.keyboard.press("d");
+  await tilt(0, 1);
+  assert.deepEqual(await read(), [0, 0], "Key and stick in a dialog");
+  await page.locator("#move dialog").evaluate((node: HTMLDialogElement) => node.close());
+  assert.deepEqual(await read(), [0, 0], "Stick still pushed after a dialog");
+  await tilt(0, 0);
+  await read();
+  await tilt(0.3, 0.4);
+  assert.deepEqual(await read(), [0.3, 0.4], "Stick");
+  await tilt(0, 0);
+  await page.locator("#move input").focus();
+  await page.keyboard.press("d");
+  assert.deepEqual(await read(), [0, 0], "Text field");
+  assert.equal(await page.locator("#move input").inputValue(), "d");
+  await page.locator("#move input").blur();
+  // A desktop layout can hide the touch buttons. The keys must still work.
+  await page.locator("#move").evaluate((node: HTMLElement) => {
+    node.style.display = "none";
+  });
+  await page.keyboard.press("s");
+  assert.deepEqual(await read(), [0, 1], "Buttons hidden by CSS");
+  await page.evaluate(() => {
+    (window as unknown as { simwrenMove: { unbind(): void } }).simwrenMove.unbind();
+    document.querySelector("#move")?.remove();
+  });
+  await page.keyboard.press("s");
+  assert.deepEqual(await read(), [0, 0], "Unbound");
 }
 
 /** The lobby takes focus while a key is down. The release must still end the hold. */

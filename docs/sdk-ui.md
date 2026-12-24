@@ -160,6 +160,36 @@ requestAnimationFrame(frame);
 
 See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/burrow/render.ts) animates two wrens and seeds, follows the local wren, marks items outside the view and describes the picture in text.
 
+## Movement
+
+`bindMovement` turns held keys, held buttons, short taps and a gamepad stick into one direction. Read it once per snapshot or tick. It sends nothing. [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/client.ts), [Wildwood and Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/trail-controls.ts) use it.
+
+<!-- guide: fragment -->
+```ts
+import { bindMovement } from "simwren/ui";
+
+const button = (id: string) => document.querySelector<HTMLButtonElement>(id)!;
+const movement = bindMovement({
+  up: button("#up"), down: button("#down"), left: button("#left"), right: button("#right"),
+});
+// Call this for each snapshot.
+function sendMove() {
+  const { x, y } = movement.read();
+  if (x || y) room.send({ x, y });
+}
+```
+
+- `read()` returns `x` and `y` from -1 to 1. Right and down are positive. The vector is never longer than 1, so a diagonal is not faster.
+- `read()` includes each tap since the last read, then consumes it. A held direction wins over a tap on the same axis. Two opposite held directions cancel. The last of two opposite taps wins.
+- `keys` is `"both"` (default), `"arrows"` or `"wasd"`. Keys match `KeyboardEvent.code`, the position on the keyboard, so WASD keeps its shape on other layouts. The helper does not set `aria-keyshortcuts`, because the letters differ by layout.
+- The left stick of the first connected gamepad with the standard mapping moves too. Keys and buttons win over it. `deadZone` is the distance from the centre that reads as 0, from 0 up to but not including 1. The default is 0.2. Outside it, the stick keeps its value.
+- Focus loss, a hidden page, `pagehide` and `clear()` drop all input, including taps. A key, button or stick that is still held must be released before it counts again. The same applies to a stick pushed at binding or while a dialog blocks the buttons.
+- `unbind()` removes the listeners. After it, `read()` returns 0 for both axes.
+
+The buttons and keys follow the [`bindControls` rules](#browser-ui) for modifiers, composition, text fields, dialogs and Command, with two differences. Shift does not block a movement key, because it often means sprint. The keys and the stick also work while CSS hides the buttons, for example on a desktop layout. A disabled, `hidden` or inert button turns off its keys and its side of the stick.
+
+An invalid `deadZone` or `keys` value throws `RangeError`. Use four distinct buttons that no other binding holds. Bind jump, sprint and other actions with `bindControls` or in the game. The server must still validate each command. If the rules accept only some directions, round the result first, as Lantern Yard does. The stick is tested with a simulated gamepad. No physical gamepad was tested.
+
 ## Tile boards
 
 `bindTiles` selects square tiles on a canvas by mouse, pen, touch and keyboard. It keeps one cursor for all of them. It draws nothing and sends nothing. [Seed Dash](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/client.ts) and [Thornwall](https://github.com/danjdewhurst/simwren/blob/main/examples/thornwall/client.ts) use it.

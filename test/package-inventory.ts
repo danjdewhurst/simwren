@@ -100,6 +100,7 @@ export function checkSdkInventory(entries: Record<string, unknown>, files: strin
     "canvas",
     "controls",
     "isometric",
+    "movement",
     "playback",
     "replay",
     "preferences",
