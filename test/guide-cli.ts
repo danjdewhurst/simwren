@@ -325,7 +325,9 @@ export async function checkCommands(directory: string, blocks: Snippet[], group:
           assert([undefined, "-- --port 0 --json"].includes(cli[2]));
           executable = devExecutable(cwd);
         }
-        const args = command.endsWith("dev") ? ["dev", "--port", "0", "--json"] : (cli[2] ?? "").split(" ");
+        const args = command.endsWith("dev")
+          ? ["dev", "--port", "0", "--json"]
+          : (cli[2] ?? "").split(" ").map(arg => arg.replace(/^'(.*)'$/, "$1"));
         assert(
           ["create", "check", "--help", "playtest", "replay", "inspect", "dev", "rooms", "fuzz"].includes(
             args[0] ?? "",

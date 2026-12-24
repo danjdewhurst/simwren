@@ -4,7 +4,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { join } from "node:path";
 import { type WebSocket, WebSocketServer } from "ws";
-import { fieldPath, type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
+import { changedFields } from "../testing/timeline.ts";
+import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes } from "../trace-file.ts";
 import { type Build, type DevStatus, type Step, stepSummary } from "./model.ts";
 
@@ -50,21 +51,6 @@ function failure(code: string, reason: string, nextStep: string): Failure {
 
 function isContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
-}
-
-/** List leaf paths that differ between two JSON values, in the path format of replay. */
-export function changedPaths(before: unknown, after: unknown, limit = 200, path = "$", out: string[] = []) {
-  if (out.length >= limit || Object.is(before, after)) return out;
-  if (!isContainer(before) || !isContainer(after) || Array.isArray(before) !== Array.isArray(after)) {
-    out.push(path);
-    return out;
-  }
-  const array = Array.isArray(after);
-  const keys = array
-    ? Object.keys(Array.isArray(before) && before.length >= after.length ? before : after)
-    : [...new Set([...Object.keys(before), ...Object.keys(after)])].sort();
-  for (const key of keys) changedPaths(before[key], after[key], limit, fieldPath(path, key, array), out);
-  return out;
 }
 
 const page = `<!doctype html>
@@ -316,7 +302,7 @@ export function createDevTools(options: {
       const step = trace.steps[tick - 1];
       const before = tick > 1 ? trace.steps[tick - 2]?.expectedState : trace.initialState;
       const state = step ? step.expectedState : trace.initialState;
-      const changes = tick ? changedPaths(before, state, 201) : [];
+      const changes = tick ? changedFields(before, state, 201).map(change => change.path) : [];
       return json(res, 200, {
         ok: true,
         tick,

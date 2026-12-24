@@ -79,7 +79,9 @@ const internal = [
     "sqlite",
     "world",
   ].map(name => "server/" + name),
-  ...["explore", "fuzz", "regression", "replay", "runner", "trace"].map(name => "testing/" + name),
+  ...["explore", "fuzz", "regression", "replay", "runner", "timeline", "trace"].map(
+    name => "testing/" + name,
+  ),
 ];
 
 export function checkSdkInventory(entries: Record<string, unknown>, files: string[]) {

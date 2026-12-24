@@ -1,5 +1,6 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
+import { changedFields, traceTimeline } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
 import type { Command, CommandResult } from "./cli.ts";
@@ -250,21 +251,49 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
     },
     {
       name: "inspect",
-      help: "inspect FILE --tick N [--json]\n    Read private trace data without running game rules.",
+      help: [
+        "inspect FILE (--tick N [--changes] | --path PATH [--from N] [--to N]) [--json]",
+        "Read private trace data without running game rules.",
+        "--changes lists the fields that differ from the tick before.",
+        "--path lists each tick where one value changed, for example --path '$.players[0].score'.",
+      ].join("\n    "),
       argument: "a trace file",
-      options: ["tick"],
+      options: ["tick", "path", "from", "to"],
+      flags: ["changes"],
       run({ argument, options }) {
-        const value = options.get("tick");
-        const tick = Number(value);
-        if (!value || !/^\d+$/.test(value) || !Number.isSafeInteger(tick)) {
-          return failure(
-            "usage",
-            "Invalid or absent --tick.",
-            "Provide a non-negative integer such as --tick 0.",
-          );
+        const path = options.get("path");
+        const other = ["tick", "changes"].find(key => options.has(key));
+        if (path !== undefined && other) {
+          return failure("usage", `Cannot use --${other} with --path.`, "Choose one of --tick or --path.");
+        }
+        const ticks: Record<string, number | undefined> = {};
+        for (const key of path === undefined ? ["tick"] : ["from", "to"]) {
+          const value = options.get(key);
+          if (path !== undefined && value === undefined) continue;
+          const tick = Number(value);
+          if (!value || !/^\d+$/.test(value) || !Number.isSafeInteger(tick)) {
+            return failure(
+              "usage",
+              `Invalid or absent --${key}.`,
+              `Provide a non-negative integer such as --${key} 0.`,
+            );
+          }
+          ticks[key] = tick;
+        }
+        if (path === undefined && (options.has("from") || options.has("to"))) {
+          return failure("usage", "Use --from and --to only with --path.", "Add --path or omit the range.");
         }
         const data = readTrace(argument);
         if (!data.ok) return data;
+        if (path !== undefined) {
+          try {
+            return { ok: true, ...traceTimeline(data.trace, path, ticks) };
+          } catch (error) {
+            if (!(error instanceof RangeError)) throw error;
+            return failure("usage", error.message, "Run inspect with --tick N to see the fields of a state.");
+          }
+        }
+        const { tick = 0 } = ticks;
         if (tick > data.trace.steps.length) {
           return failure(
             "usage",
@@ -272,7 +301,20 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
             `Choose a tick from 0 to ${data.trace.steps.length}.`,
           );
         }
-        return { ok: true, ...inspectTick(data.trace, tick) };
+        const { inputs, expectedState } = inspectTick(data.trace, tick);
+        if (options.has("changes")) {
+          const { initialState, steps } = data.trace;
+          const before = tick > 1 ? steps[tick - 2]?.expectedState : initialState;
+          const changes = changedFields(before, expectedState, 201);
+          return {
+            ok: true,
+            tick,
+            inputs,
+            changes: changes.slice(0, 200),
+            ...(changes.length > 200 ? { changesTruncated: true } : {}),
+          };
+        }
+        return { ok: true, tick, inputs, expectedState };
       },
     },
   ];
