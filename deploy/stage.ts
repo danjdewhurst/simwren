@@ -170,6 +170,8 @@ function listImports(sources: string[]): ({ imports: string[] } | { error: strin
     {
       input: JSON.stringify(sources),
       encoding: "utf8",
+      // A preload from the caller could write to stdout, which carries the result.
+      env: { ...process.env, NODE_OPTIONS: "" },
       timeout: 15_000,
       killSignal: "SIGKILL",
       maxBuffer: 16 * 1024 * 1024,

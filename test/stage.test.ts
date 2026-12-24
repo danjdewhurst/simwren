@@ -442,6 +442,16 @@ test("the project walk reports a module that Node.js cannot parse and a failed i
   }
 });
 
+test("a preload that prints cannot break the import check", async t => {
+  const previous = process.env.NODE_OPTIONS;
+  process.env.NODE_OPTIONS = '--import "data:text/javascript,console.log(1)"';
+  t.after(() => {
+    if (previous === undefined) delete process.env.NODE_OPTIONS;
+    else process.env.NODE_OPTIONS = previous;
+  });
+  assert((await walk(t, {})).ok);
+});
+
 test("the project walk refuses an import that it cannot stage and names both sides", async t => {
   const extra = { "stale.js": "", "../outside.js": "", "../node_modules/kit/index.js": "" };
   const cases: [source: string, specifier: string][] = [
