@@ -28,8 +28,10 @@ const boundButtons = new WeakSet<HTMLButtonElement>();
 // The browser needs these keys. The helper ignores every key with Alt, Control or Meta.
 const reservedCode = /^((Numpad)?Enter|Tab|(Alt|Control|Meta)(Left|Right))$/;
 
-const spaceTargets =
-  'button, summary, audio, video, [role="button"], [role="checkbox"], [role="menuitem"], [role="option"], [role="radio"], [role="switch"], [role="tab"]';
+// Space activates these elements while they or their content have focus.
+const spaceRoles =
+  "button checkbox menuitem menuitemcheckbox menuitemradio option radio switch tab treeitem".split(" ");
+const spaceTargets = ["button, summary, audio, video", ...spaceRoles.map(role => `[role="${role}"]`)].join();
 
 type View = Window & typeof globalThis;
 
@@ -260,8 +262,9 @@ export function bindInput(
       }
       padButtons.set(gamepad, button);
     }
+    if (!Array.isArray(codes)) throw new Error("Use a list of key codes.");
     for (const code of codes) {
-      if (positions.has(code) || !/^\w+$/.test(code) || reservedCode.test(code)) {
+      if (typeof code !== "string" || positions.has(code) || !/^\w+$/.test(code) || reservedCode.test(code)) {
         throw new Error("Use unique key codes and leave Enter, Tab, Alt, Control and Meta to the browser.");
       }
       positions.set(code, button);
@@ -473,9 +476,13 @@ export function bindInput(
       if (
         isElement(target) &&
         (("isContentEditable" in target && target.isContentEditable) ||
-          target.closest("input, textarea, select") ||
-          // Space activates these elements.
-          (event.code === "Space" && target.closest(spaceTargets)))
+          target.closest("input, textarea, select"))
+      )
+        return;
+      // The path crosses open shadow roots, so it includes an interactive host.
+      if (
+        event.code === "Space" &&
+        event.composedPath().some(node => isElement(node) && node.matches(spaceTargets))
       )
         return;
       const focus = isElement(target) ? target : deepFocus(doc);

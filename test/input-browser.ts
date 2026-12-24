@@ -756,6 +756,15 @@ export async function checkCodes(page: Page) {
   assert(await root.locator("[type=checkbox]").isChecked(), "Space on a checkbox");
   await root.locator("[role=button]").focus();
   await page.keyboard.press("Space");
+  // A custom element can put its role on the host and the focus inside an open shadow root.
+  await root.evaluate(node => {
+    const host = node.appendChild(document.createElement("div"));
+    host.setAttribute("role", "menuitemcheckbox");
+    const inner = host.attachShadow({ mode: "open" }).appendChild(document.createElement("span"));
+    inner.tabIndex = 0;
+    inner.focus();
+  });
+  await page.keyboard.press("Space");
   assert.deepEqual(await take(), [], "Space on native and custom controls");
   await page.evaluate(() => {
     (window as unknown as Codes).simwrenCodes.unbind();

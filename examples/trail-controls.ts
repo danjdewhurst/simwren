@@ -42,7 +42,9 @@ export function trailControls(
   function clear() {
     drag = undefined;
     movement.clear();
-    held.clear();
+    // A new binding also forgets keys that are still down, so the next press counts.
+    unbind();
+    unbind = bindControls(actions);
     taps.clear();
   }
   window.addEventListener("blur", clear);
@@ -63,7 +65,7 @@ export function trailControls(
   });
   const actions = [action("sprint", ["ShiftLeft", "ShiftRight"])];
   if (jump) actions.push(action("jump", ["Space"]));
-  bindControls(actions);
+  let unbind = bindControls(actions);
   let jumpId = 0;
   return {
     clear,
