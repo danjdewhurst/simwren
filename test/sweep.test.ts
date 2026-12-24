@@ -79,15 +79,15 @@ test("a seeded project keeps the methods of class rules and the captured identit
   class Rules implements Game<Climb, number> {
     slots = 1;
     tickMs = 20;
-    size = 1;
+    #size = 1;
     initial() {
       return { seed: 0, height: 0 };
     }
     accepts(input: unknown): input is number {
-      return input === this.size;
+      return input === this.#size;
     }
     step(state: Climb, inputs: readonly (number | null)[]) {
-      return { ...state, height: state.height + (inputs[0] ?? 0) * this.size };
+      return { ...state, height: state.height + (inputs[0] ?? 0) * this.#size };
     }
   }
   class Settings {
@@ -110,6 +110,25 @@ test("a seeded project keeps the methods of class rules and the captured identit
   assert(match?.summary.ok);
   assert.equal(match.trace.gameId, "climb");
   assert.equal(match.result.state.seed, 105);
+  assert(seeded?.(5).replay(match.trace).ok);
+  const frozen = defineProject(Object.freeze(new Rules()), config).seeded?.(5).playtest();
+  assert(frozen?.summary.ok);
+});
+
+test("a sweep keeps going when a report holds awkward but valid JSON", () => {
+  const { sweep } = seededProject({
+    report: ({ seed }: Climb) => ({
+      detail: { toString: 1 },
+      huge: 1e308,
+      swing: seed % 2 ? 1e308 : -1e308,
+    }),
+  });
+  const result = sweep?.({ runs: 4 });
+  assert.equal(result?.passed, 4);
+  assert.deepEqual(Object.keys(result.report), ["huge", "swing"]);
+  const { huge, swing } = result.report as Record<string, { min: number; mean: number; max: number }>;
+  assert(huge && Math.abs(huge.mean / 1e308 - 1) < 1e-12);
+  assert(swing && Number.isFinite(swing.mean) && Math.abs(swing.mean) <= 1e308);
 });
 
 test("a sweep summarizes ticks and report fields", () => {

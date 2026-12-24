@@ -153,8 +153,15 @@ function createProject<State, Input, View>(
   function seeded(seed: number) {
     // Reject an invalid seed now. The generator also turns -0 into 0, which JSON can store.
     const { state } = createRandom(seed);
-    // Inherit the rules, because a class instance would lose its methods in a spread copy.
-    const rules: typeof game = Object.create(game, { initial: { value: () => start?.(state) } });
+    // Call each rule on the original game. A copy would lose the methods and private fields of a class instance.
+    // The empty target lets a frozen game pass the proxy checks.
+    const rules: typeof game = new Proxy(Object.create(game), {
+      get(_, key) {
+        if (key === "initial") return () => start?.(state);
+        const value = Reflect.get(game, key);
+        return typeof value === "function" ? value.bind(game) : value;
+      },
+    });
     return createProject(rules, settings, { gameId, rulesRevision });
   }
   return Object.freeze<DefinedProject<State, Input>>({
