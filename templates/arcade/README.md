@@ -1,6 +1,6 @@
 # {{title}}
 
-{{goal}} Use the labelled buttons or their keys. R restarts at any time. Play solo, one action per beat.
+{{goal}} Use the labelled buttons or their keys. R restarts at any time. Play solo, one action per beat. The page keeps up to three quick presses and plays them on the next beats.
 
 Use Node.js 24+ and npm. Run `npm install`, then `npm run dev` and open the printed address.
 Run `npm run check` to compile and check the project. Run `npm run playtest` to play the solution and replay it.

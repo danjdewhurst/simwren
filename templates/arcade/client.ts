@@ -36,8 +36,36 @@ export function sky(top: string, bottom: string) {
 }
 
 export function play(actions: [string, string, Move][], draw: (state: State) => string) {
+  // The room keeps one move per tick. Hold up to three quick presses until it handles the last one.
+  const waiting: Move[] = [];
+  let sent = 0;
+  let epoch: unknown;
+  function clear() {
+    waiting.length = 0;
+    sent = 0;
+  }
+  function next() {
+    const move = waiting.shift();
+    if (!move) return;
+    sent = room.send(move) || 0;
+    if (!sent) clear();
+  }
+  function press(move: Move) {
+    if (waiting.length < 3) waiting.push(move);
+    if (!sent) next();
+  }
   const room = connect<State, Move>(
-    ({ state }) => {
+    snapshot => {
+      const { state, ack = sent } = snapshot;
+      // A private room has a new epoch after a reconnect. The old connection never answers.
+      const current = "epoch" in snapshot && snapshot.epoch;
+      if (epoch !== current) clear();
+      epoch = current;
+      if (state.result !== "play") waiting.length = 0;
+      if (ack >= sent) {
+        sent = 0;
+        next();
+      }
       const info = draw(state);
       const message =
         state.result === "play"
@@ -49,6 +77,7 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
       reset.disabled = false;
     },
     reason => {
+      clear();
       status.textContent =
         reason === "full"
           ? "Solo seat in use. Close the other tab, then reload."
@@ -56,12 +85,15 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
       for (const button of document.querySelectorAll("button")) button.disabled = true;
     },
   );
-  reset.onclick = () => room.send("reset");
+  reset.onclick = () => {
+    waiting.splice(0, waiting.length, "reset");
+    next();
+  };
   const keys = new Map<string, HTMLButtonElement>([["r", reset]]);
   for (const [key, label, move] of actions) {
     const button = document.createElement("button");
     button.textContent = label + " · " + key.toUpperCase();
-    button.onclick = () => room.send(move);
+    button.onclick = () => press(move);
     controls.append(button);
     keys.set(key, button);
   }

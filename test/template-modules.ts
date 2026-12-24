@@ -36,8 +36,8 @@ import { frameAt } from "simwren/ui";
 import { connect }`,
     ],
     [
-      "({ state }) => {",
-      `snapshot => {
+      "const { state, ack = sent } = snapshot;",
+      `const { ack = sent } = snapshot;
       display.receive(snapshot, performance.now());
       const state = display.view(performance.now()) ?? snapshot.state;
       document.title = snapshot.tick + "/" + snapshot.ack;`,
