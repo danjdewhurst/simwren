@@ -87,6 +87,9 @@ export function fuzzGame<State, Input, View>(
     throw new RangeError("Use a non-negative integer tick budget.");
   if (bots.length !== game.slots) throw new RangeError(`Provide one bot for each of ${game.slots} slots.`);
   const seeds = createRandom(seed);
+  // JSON text of the initial state. Each match gets a fresh copy, so rules that edit data shared by
+  // initial cannot change the start of a later match.
+  let opening: string | undefined;
 
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
@@ -144,14 +147,16 @@ export function fuzzGame<State, Input, View>(
       return false;
     }
 
-    let start: { state: State } | undefined;
-    try {
-      start = { state: game.initial() };
-    } catch (error) {
-      fail("exception", "initial", `initial threw: ${message(error)}`);
+    if (opening === undefined) {
+      try {
+        const start = game.initial();
+        if (storable(start, "initial")) opening = JSON.stringify(start);
+      } catch (error) {
+        fail("exception", "initial", `initial threw: ${message(error)}`);
+      }
     }
-    if (!start || !storable(start.state, "initial")) return { failure, frames, states, played, finished };
-    let { state } = start;
+    if (opening === undefined) return { failure, frames, states, played, finished };
+    let state = JSON.parse(opening) as State;
     for (;;) {
       const current = state;
       const before = JSON.stringify(current);
