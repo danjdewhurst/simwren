@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
-import type { Browser, Page } from "playwright-core";
+import type { Browser, Page, WebSocketRoute } from "playwright-core";
 import type { createRoomHost } from "../src/server/host.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
@@ -1007,13 +1007,14 @@ export async function tabTitles(browser: Browser, host: Host) {
       await status(a, "Offline");
       assert.equal(await a.title(), waiting);
       await join(code);
-      await status(b, "Match paused");
+      await status(b, "Waiting for players");
+      assert.equal(await b.title(), waiting);
     } finally {
       await a.context().setOffline(false);
     }
     for (const page of [a, b]) await playing(page);
     assert.equal(await a.title(), started);
-    // The guest did not wait, so the guest's title never changes.
+    // The guest saw the start, so the guest's title is back.
     assert.equal(await b.title(), title);
     // A later outage of either player keeps the news.
     // Refuse the retries until the check ends, so a slow computer cannot miss the outage.
@@ -1135,6 +1136,156 @@ export async function tabTitles(browser: Browser, host: Host) {
         title: label,
         after: "Held",
       });
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    await rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
+}
+
+/** The creator goes away before the start. A guest waits and leaves, and the next guest still gets a match. */
+export async function waitingRoom(browser: Browser, host: Host) {
+  const { server, sockets, rooms } = host;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const errors: string[] = [];
+  const pages: Page[] = [];
+  async function open() {
+    const page = await browser.newPage({ viewport: { width: 844, height: 390 } });
+    pages.push(page);
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(url);
+    return page;
+  }
+  const button = (page: Page, name: string) => lobby(page).getByRole("button", { name, exact: true });
+  const heading = (page: Page, name: string) => lobby(page).getByRole("heading", { name }).waitFor();
+  async function join(page: Page, code: string) {
+    await page.locator("#invite").fill(code);
+    await button(page, "Join room").click();
+  }
+  try {
+    const a = await open();
+    const b = await open();
+    const title = await b.title();
+    await button(a, "Create room").click();
+    const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+    // The creator closes the room for everyone, so that text stays.
+    await button(a, "Close room").click();
+    await lobby(a)
+      .getByText(/closes the room for everyone/)
+      .waitFor();
+    await button(a, "Cancel").click();
+    const { roomId } = rooms.list()[0] ?? {};
+    assert(roomId);
+    await a.context().setOffline(true);
+    try {
+      await heading(a, "Offline");
+      await join(b, code);
+      await heading(b, "Waiting for players");
+      assert.equal(await button(b, "Close room").count(), 0);
+      // Leave by keyboard only. The first press of Tab goes to the safe choice.
+      await button(b, "Leave room").press("Enter");
+      await heading(b, "Leave this room?");
+      assert(!(await lobby(b).innerText()).includes("everyone"));
+      await b.keyboard.press("Tab");
+      await b.keyboard.press("Enter");
+      await heading(b, "Waiting for players");
+      await button(b, "Leave room").press("Enter");
+      await b.keyboard.press("Tab");
+      await b.keyboard.press("Tab");
+      await b.keyboard.press("Enter");
+      await lobby(b).getByText("You left the room.").waitFor();
+      assert.equal(await b.title(), title);
+      assert(await b.evaluate(() => !sessionStorage.getItem("simwren.seat:/")));
+      assert.equal(rooms.list()[0]?.roomId, roomId);
+      // The same invite admits the next guest, who reloads while the creator is still away.
+      const c = await open();
+      await join(c, code);
+      await heading(c, "Waiting for players");
+      await c.reload();
+      await heading(c, "Waiting for players");
+      await button(c, "Leave room").waitFor();
+    } finally {
+      await a.context().setOffline(false);
+    }
+    const c = pages[2];
+    assert(c);
+    for (const page of [a, c]) await roomButton(page).waitFor();
+    assert.deepEqual(rooms.list()[0]?.connected, [true, true]);
+    assert.equal(rooms.list()[0]?.roomId, roomId);
+    // After the start, a guest again ends the match for everyone.
+    await endMatch(c, a);
+
+    // Delay the host's messages, so the guest answers from an old view of the room.
+    const d = await open();
+    let hold = false;
+    let link: WebSocketRoute | undefined;
+    const held: (() => void)[] = [];
+    await d.routeWebSocket("**/play", route => {
+      link = route;
+      const upstream = route.connectToServer();
+      upstream.onMessage(data => {
+        if (hold) held.push(() => route.send(data));
+        else route.send(data);
+      });
+      upstream.onClose((code, reason) => {
+        if (hold) held.push(() => void route.close({ code, reason }));
+        else void route.close({ code, reason });
+      });
+    });
+    await d.reload();
+    async function leaveLate() {
+      await button(a, "Create room").click();
+      const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+      await a.context().setOffline(true);
+      await heading(a, "Offline");
+      await join(d, code);
+      await button(d, "Leave room").click();
+      hold = true;
+    }
+    async function reached(check: () => boolean) {
+      const deadline = Date.now() + 8000;
+      while (!check()) {
+        assert(Date.now() < deadline, "The host did not reach the expected state.");
+        await d.waitForTimeout(20);
+      }
+    }
+    const full = () => rooms.list()[0]?.connected.every(Boolean) === true;
+    try {
+      // The match starts before the request arrives. The guest is still in it and can play.
+      await leaveLate();
+      await a.context().setOffline(false);
+      await reached(full);
+      await button(d, "Leave room").click();
+      await heading(d, "Leaving");
+      hold = false;
+      for (const message of held.splice(0)) message();
+      for (const page of [a, d]) await roomButton(page).waitFor();
+      assert.equal(await lobby(d).isVisible(), false);
+      assert(full());
+      // The guest kept the token, so a reload returns to the same match.
+      await d.reload();
+      for (const page of [a, d]) await roomButton(page).waitFor();
+      await endMatch(d, a);
+
+      // The host frees the seat, but the connection drops before the guest hears it.
+      await leaveLate();
+      await button(d, "Leave room").click();
+      await heading(d, "Leaving");
+      await reached(() => rooms.list()[0]?.connected.some(Boolean) === false);
+      hold = false;
+      held.length = 0;
+      await link?.close({ code: 3001 });
+      await lobby(d).getByText("You left the room.").waitFor();
+      assert.equal(rooms.list().length, 1);
+    } finally {
+      await a.context().setOffline(false);
+    }
     assert.deepEqual(errors, []);
   } finally {
     await Promise.allSettled(pages.map(page => page.close()));

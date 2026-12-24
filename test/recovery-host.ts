@@ -42,7 +42,7 @@ async function transferWorker(path: string) {
       {
         maxRooms: 1,
         onEvent(event) {
-          if (process.argv[5] === "pause-test" && event.type === "disconnected" && event.phase === "paused")
+          if (process.argv[5] === "pause-test" && event.type === "disconnected" && event.phase !== "playing")
             writeFileSync(path + ".paused", "");
         },
         recovery: {

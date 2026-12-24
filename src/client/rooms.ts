@@ -259,6 +259,14 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     },
     /** Reserve the seat for a later resume. */
     close: disconnect,
+    /**
+     * Ask to give up only this guest's seat while the room waits for players. The room then closes this
+     * connection with `ended`. If the match starts first, the host ignores this and play continues.
+     */
+    release() {
+      if (tick < 0 || playing || leaving || socket.readyState !== WebSocket.OPEN) return false;
+      return send({ type: "release" });
+    },
     /** End the match for every player, including any reserved seats. */
     leave() {
       if (tick < 0 || leaving || socket.readyState !== WebSocket.OPEN) return false;

@@ -82,12 +82,14 @@ test("browser SDK resumes with fresh credentials and only sends commands during 
   const a = player(t, { type: "create" });
   const target = { x: 6, y: 4 };
   assert(!a.send(target));
+  assert(!a.release());
   await a.until(frame => frame.phase === "waiting");
   assert(!a.send(target));
   const invite = a.seat.invite;
   assert(invite);
   const b = player(t, { type: "join", invite });
   await a.until(frame => frame.phase === "playing");
+  assert(!a.release());
   assert(a.send(target));
   await b.until(frame => frame.state.birds[0]?.score === 1);
   a.close();

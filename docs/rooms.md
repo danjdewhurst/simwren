@@ -33,7 +33,7 @@ Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal 
 ```
 
 1. Open the `url` in two separate tabs on the same computer. In the first tab, choose **Create room**. Only the creator sees the invite code.
-2. Choose **Copy link** and open the link in the other tab. The code is ready in the form. Choose **Join room**. You can also use **Copy code** and enter the code, or paste the link into the form. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
+2. Choose **Copy link** and open the link in the other tab. The code is ready in the form. Choose **Join room**. You can also use **Copy code** and enter the code, or paste the link into the form. The form accepts lower case, spaces and hyphens. The invite retires when all players are connected together.
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.
 5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. The CLI keeps rooms in memory. A custom SDK host can [recover full matches](#recover-private-matches). A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
@@ -56,11 +56,28 @@ These commands accept `--help` without a build. Exit 2 means invalid usage. Exit
 
 ## What survives a disconnect
 
+### Before the match starts
+
+A room with fixed seats waits until every seat has a live connection at the same time. Until then its phase is `waiting` and an absence does not end it.
+
+- The creator can be away until the invite deadline, for example to send the invite from another app. The seat and the invite stay.
+- An absent guest keeps the seat for `reconnectMs`. After that the host retires the token and the next guest can take the seat.
+- A guest can choose **Leave room**. This gives up only that seat. If the match starts before the request arrives, the guest stays in the match. If the creator chooses **Close room**, the room closes for everyone.
+- The invite deadline still closes the room for everyone, even if a guest joined a moment before.
+
+An abandoned waiting room therefore counts toward `maxRooms` for up to `inviteMs`, five minutes by default. A smaller `inviteMs` frees it sooner.
+
+A waiting guest already sees the first state for that seat. The next guest in the seat gets the same state. If a game with three or more seats deals secret hands in `initial()`, a guest who leaves and joins another seat still knows the first hand. Deal in the first step if that matters.
+
+On a host with `saves` or `recovery`, a guest who leaves or misses the reconnect deadline closes the room. The state or a stored record already holds that guest. The rules for the creator and the invite are the same as above. The lobby then shows **Close room** to a guest who has a saved profile. It cannot detect a host with only `recovery` or a browser that blocks storage, so there **Leave room** also closes the room. An [open co-op roster](#open-co-op-roster) and a verification room have no such wait and keep their own rules.
+
+### After the match starts
+
 By default the private host starts a simulation only when all slots have a live connection. A disconnect stops the clock and clears queued, uncommitted commands. It preserves the game state, slot ownership and trace. The game decides what a completed step commits. For example, a Tide Call card marked **sent** can still be lost. A card marked **locked** survives. A resumed player gets a complete, current projection, so the client must be able to draw it without earlier frames.
 
 The lobby keeps the latest reconnect token in memory and in session storage for this origin, tab and page path. It retries a lost connection with increasing delays up to five seconds. After 16 automatic retries, use **Retry now**. On a fresh page, an occupied seat gets four automatic retries over about 4.5 seconds, to allow the host to [replace a lost connection](#replace-a-lost-connection). Earlier network failures do not use up these retries. A `create` or `join` that the host refuses never resumes an older seat. The lobby returns to its start screen with the reason. After an outage in the same tab, the browser keeps the longer retry window. An offline event pauses local input immediately. The browser tries again when it comes online. Browsers that deny storage can still recover in the open tab. A reload in that case, a closed tab, cleared storage or another device can lose access. The browser saves a replacement token before it confirms a resume. An interruption during this exchange leaves a retry path on the original deadline. After confirmation, the old token no longer works.
 
-With fixed seats, an expired invite, a missed reconnect deadline or an explicit end closes that whole match. A new player can never take over an old hand. A fully disconnected room keeps its state only until the earliest outstanding deadline. The lobby clears a rejected token and offers a fresh start.
+With fixed seats, a missed reconnect deadline or an explicit end closes that whole match. A new player can never take over an old hand. A fully disconnected room keeps its state only until the earliest outstanding deadline. The lobby clears a rejected token and offers a fresh start.
 
 ### Replace a lost connection
 
@@ -91,8 +108,8 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `maxRooms` | 32 | Maximum resident matches, including waiting and paused rooms. Choose 1–1024. |
-| `inviteMs` | 300000 | Time from creation to the last new player. A resume never extends this deadline. |
-| `reconnectMs` | 60000 | Time from detection of a lost connection to recovery of that seat. |
+| `inviteMs` | 300000 | Time from creation until all players are connected together. A resume never extends this deadline. |
+| `reconnectMs` | 60000 | Time from detection of a lost connection to recovery of that seat. The creator has [until the invite deadline](#before-the-match-starts) before the start. |
 | `heartbeatMs` | 15000 | Ping interval. The host drops a peer that owes a pong at the next check. A returning player [does not wait for it](#replace-a-lost-connection). |
 | `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. `request.url` includes any query string. If the host ignores the query to find an asset, it asks again with only the path, and both answers must be true. Errors deny access. |
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
@@ -303,7 +320,7 @@ const client = connectRoom<View, Move>({ type: "create" }, {
 });
 ```
 
-Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms every seat after the callback returns. It serializes asynchronous draws, keeps only the latest pending snapshot and waits for an active draw before it calls `closed`. Use the optional `transportClosed(reason)` callback for immediate recovery while a draw is still in progress. The lobby orders draws across reconnects. If `draw` throws or its promise rejects, the SDK closes the connection with the reason `invalid`. It then passes the original error to `reportError()`, or to `console.error()` in a browser without it. The client rejects input until a draw completes for the current roster. Send a move with `client.send(move)`. A positive sequence number means the client sent the frame, and `false` means it did not. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone and returns false before the first snapshot, without a live connection or after a prior leave.
+Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest token synchronously in the `seat` callback. The SDK confirms every seat after the callback returns. It serializes asynchronous draws, keeps only the latest pending snapshot and waits for an active draw before it calls `closed`. Use the optional `transportClosed(reason)` callback for immediate recovery while a draw is still in progress. The lobby orders draws across reconnects. If `draw` throws or its promise rejects, the SDK closes the connection with the reason `invalid`. It then passes the original error to `reportError()`, or to `console.error()` in a browser without it. The client rejects input until a draw completes for the current roster. Send a move with `client.send(move)`. A positive sequence number means the client sent the frame, and `false` means it did not. The host can still reject a stale or illegal move. `client.close()` disconnects for a later resume. `client.leave()` requests a permanent end for everyone. `client.release()` gives up only the seat of a [guest who still waits](#before-the-match-starts). The host then closes the connection and the client reports `ended`. If the match starts first, the host ignores the request, so keep the token until that close. `release()` also returns false during play. `leave()` returns false before the first snapshot, without a live connection or after a prior leave.
 
 ### Wire messages
 
@@ -319,26 +336,26 @@ type Admission =
 
 The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host without saves ignores a valid key. A malformed key fails admission with 4008. The host closes an admission with any other field with 4008.
 
-The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only while slots remain unclaimed. A host with saves adds `profile` with a new profile key when the request had none. The client accepts only the documented `seat` and `snapshot` fields. It closes with 4002 when a message has a field that it does not know, so a new wire field is a [breaking change](release.md#version-policy). Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
+The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only until all players are connected together. A host with saves adds `profile` with a new profile key when the request had none. The client accepts only the documented `seat` and `snapshot` fields. It closes with 4002 when a message has a field that it does not know, so a new wire field is a [breaking change](release.md#version-policy). Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
 Store the token from `seat` and confirm within five seconds. Send `{"type":"ready"}` unless the seat includes [a partial journal](#partial-entity-snapshots). In that case, process its events first and add `receivedV1` with the journal tick to the confirmation. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. The invite deadline starts at creation. If the creator never confirms, the host removes the room at the earlier of the two deadlines. The host waits for this confirmation before it sends a live snapshot or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
 
 If a resume breaks before confirmation, retry with the latest token you received. The host keeps at most the presented token and its replacement. The next attempt retires any unpresented alternative. Neither an incomplete exchange nor a failed attempt extends the original deadline. If a new seat never reached confirmation, repeat the original create or join request.
 
-Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch`, `tick` and `ack`. `ack` is the highest input `sequence` from this connection that the room handled, or 0. See [acknowledgements](prediction.md#acknowledgements-on-the-wire). Reload tabs that were open before a host upgrade, because the client and the host must come from the same package version. The phase is `waiting`, `playing` or `paused`. During a wait or pause, optional `expiresInMs` reports the time from transmission to the earliest room deadline. The countdown is approximate. The server owns the deadline. Tick 0 precedes the first step. A tick counts one simulation step even if the game resets an internal counter. Each roster change advances the epoch and clears pending inputs.
+Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch`, `tick` and `ack`. `ack` is the highest input `sequence` from this connection that the room handled, or 0. See [acknowledgements](prediction.md#acknowledgements-on-the-wire). Reload tabs that were open before a host upgrade, because the client and the host must come from the same package version. The phase is `waiting` until all players are connected together, then `playing` or `paused`. During a wait or pause, optional `expiresInMs` reports the time from transmission until the room closes. The countdown is approximate. The server owns the deadline. Tick 0 precedes the first step. A tick counts one simulation step even if the game resets an internal counter. Each roster change advances the epoch and clears pending inputs.
 
 After 15 seconds without an update, the browser sends `{"type":"ping"}`. The host answers with `{"type":"pong"}`. If no reply or snapshot arrives within ten more seconds, the client reports a disconnect even if the socket still appears open. This check also covers a paused or waiting room.
 
 The host drops a connection that floods it, because the reads would delay every match in the process. Each connection has a budget of 2,000 messages a second, or four times a full batch and one receipt per step if that is higher. WebSocket ping and pong frames count too. A connection saves up to eight seconds of unused budget. That covers a seat that sends at its full rate for the 25 seconds of silence after which the client gives up, so a host stall does not cost a player the seat. The drop has no close code. The client reports `disconnected`, and the seat stays reserved for the usual reconnect time. The host answers at most ten `ping` messages in each window of one second. `attachRoom` has the same budget and frees the seat at once. The limit covers one connection. Limit the number and rate of connections at the [proxy](deploy.md#private-proxy-configuration).
 
-Send `{ type: "input", epoch, sequence, input }` during play. Use the current epoch and a strictly increasing positive safe integer sequence per connection. The client SDK supplies both. The server rejects duplicate and out-of-order inputs. Game-specific turn or round checks still belong in `legal`. Send `{ type: "leave" }` to end the match.
+Send `{ type: "input", epoch, sequence, input }` during play. Use the current epoch and a strictly increasing positive safe integer sequence per connection. The client SDK supplies both. The server rejects duplicate and out-of-order inputs. Game-specific turn or round checks still belong in `legal`. Send `{ type: "leave" }` to end the match for everyone, also before the start. A waiting guest sends `{ type: "release" }` to [give up only that seat](#before-the-match-starts). The host ignores a release from the creator or after the start.
 
 | Close code | Client reason | Meaning |
 | --- | --- | --- |
 | 4000 | `disconnected` | Admission or confirmation timed out |
 | 4001 | `unavailable` | Invite unknown, retired or full |
 | 4003 | `expired` | Room or reservation expired, or token invalid |
-| 4004 | `ended` | Player or host ended the match |
+| 4004 | `ended` | Player or host ended the match, or this guest left a waiting room |
 | 4009 | `occupied` | The seat still has a socket, or the profile has a seat with a live connection or a load in progress |
 | 4010 | `busy` | Host at capacity or stopped |
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
