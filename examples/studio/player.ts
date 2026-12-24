@@ -27,8 +27,12 @@ if (status && canvas && title) {
       if (!menu?.open) menu?.showModal();
     }
     pause.onclick = suspend;
-    resume.onclick = () => menu.close();
-    menu.onclose = resetInput;
+    // Reset before the dialog closes. The close event comes late and would drop a key pressed right after it.
+    resume.onclick = () => {
+      resetInput();
+      menu.close();
+    };
+    menu.oncancel = resetInput;
     document.addEventListener("visibilitychange", () => {
       if (document.hidden) suspend();
     });

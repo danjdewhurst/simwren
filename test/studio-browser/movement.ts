@@ -127,6 +127,17 @@ export async function movement({ browser, open, errors }: StudioFixture) {
     await client.keyboard.down("ArrowRight");
     await guest.changed(paused, "x", 1);
     await client.keyboard.up("ArrowRight");
+    // A key pressed in the same task as Resume counts too. The dialog sends its close event later.
+    from = await guest.rest();
+    await client.locator("#pause").click();
+    await client.evaluate(() => {
+      document.getElementById("resume")?.click();
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyA", key: "a", bubbles: true }));
+    });
+    await guest.changed(from, "x", -1);
+    await client.evaluate(() =>
+      document.body.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyA", key: "a", bubbles: true })),
+    );
     await client.close();
   });
 }
