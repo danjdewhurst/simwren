@@ -1,4 +1,4 @@
-import type { Game, PrivateGame } from "./game.ts";
+import { type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace, retestFrames } from "./testing/replay.ts";
@@ -68,6 +68,11 @@ export interface Project<State = unknown, Input = unknown> {
   ): RetestResult<ReturnType<typeof assertionsPassed> | ReturnType<typeof incomplete>>;
   /** Play disturbed bot matches and return the shortest failure found. Older projects lack it. */
   fuzz?(options?: FuzzOptions): FuzzResult<State, Input>;
+  /**
+   * Project a recorded state to the snapshot that one player receives with every seat connected.
+   * It runs no rules step. A slot that the game does not have throws RangeError. Older projects lack it.
+   */
+  snapshot?(state: unknown, slot: number, tick?: number): Snapshot<unknown>;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
   /** Older projects can continue to use dev without supporting private rooms. */
   createRoomHost?(
@@ -76,9 +81,11 @@ export interface Project<State = unknown, Input = unknown> {
   ): ReturnType<typeof createRoomHost>;
 }
 
-// Older project adapters can still serve existing commands without retest or fuzz.
+// Older project adapters can still serve existing commands without these methods.
 type DefinedProject<State, Input> = Project<State, Input> &
-  Required<Pick<Project<State, Input>, "retest" | "retestCompletion" | "retestInvariant" | "fuzz">>;
+  Required<
+    Pick<Project<State, Input>, "retest" | "retestCompletion" | "retestInvariant" | "fuzz" | "snapshot">
+  >;
 
 // NoInfer covers the whole settings type. Around each parameter it would widen the strings in a `commands` list.
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
@@ -172,6 +179,12 @@ export function defineProject<State, Input, View>(
       validateTrace(trace);
       if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
       return replayTrace(game, trace, rulesRevision);
+    },
+    snapshot(state, slot, tick = 0) {
+      if (!Number.isInteger(slot) || slot < 0 || slot >= game.slots)
+        throw new RangeError(`Choose a slot from 0 to ${game.slots - 1}.`);
+      const connected = Array<boolean>(game.slots).fill(true);
+      return { slot, connected, state: playerView(game, state as State, slot), tick, ack: 0 };
     },
     createHost: files => createHost(game, files),
     createRoomHost: (files, options) => createRoomHost(game, files, options),

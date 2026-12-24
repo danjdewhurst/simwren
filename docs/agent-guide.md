@@ -40,7 +40,7 @@ Keep the temporary directory and inspection output private. Use a new file for e
 
 Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules).
 
-See [reload after an edit](dev.md#reload-after-an-edit) for build status and [capture a player's view](dev.md#capture-a-players-view) for screenshots. Keep private traces and screenshots out of commits.
+See [reload after an edit](dev.md#reload-after-an-edit) for build status and [capture a player's view](dev.md#capture-a-players-view) for screenshots, including any tick of a recorded match. Keep private traces and screenshots out of commits.
 
 ## Deploy a verified game
 

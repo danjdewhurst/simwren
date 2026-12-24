@@ -1,5 +1,5 @@
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { existsSync, writeFileSync, readFileSync, rmSync, statSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
@@ -604,19 +604,47 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
     );
     const slow = join(cwd, "slow.PNG");
     await screenshot(0, slow);
-    const viewer = await browser.newPage();
-    try {
-      const pixel = await viewer.evaluate(async src => {
-        const image = new Image();
-        image.src = src;
-        await image.decode();
-        const ctx = document.createElement("canvas").getContext("2d");
-        ctx?.drawImage(image, 0, 0);
-        return Array.from(ctx?.getImageData(0, 0, 1, 1).data ?? []);
-      }, "data:image/png;base64," + readFileSync(slow).toString("base64"));
-      assert.deepEqual(pixel, [21, 74, 120, 255]);
-    } finally {
-      await viewer.close();
+    async function firstPixel(image: string) {
+      const viewer = await browser.newPage();
+      try {
+        return await viewer.evaluate(async src => {
+          const image = new Image();
+          image.src = src;
+          await image.decode();
+          const ctx = document.createElement("canvas").getContext("2d");
+          ctx?.drawImage(image, 0, 0);
+          return Array.from(ctx?.getImageData(0, 0, 1, 1).data ?? []);
+        }, "data:image/png;base64," + readFileSync(image).toString("base64"));
+      } finally {
+        await viewer.close();
+      }
+    }
+    assert.deepEqual(await firstPixel(slow), [21, 74, 120, 255]);
+
+    // Encode the recorded tick, slot, roster and state in one colour. A command must not change the view.
+    writeFileSync(
+      client,
+      `import {connect} from "simwren/client";
+    import type {Move,State} from "./game.ts";
+    const room=connect<State,Move>(({slot,tick,connected,state})=>{
+      const seats=connected.filter(Boolean).length;
+      document.body.style.background="rgb("+[slot*100+seats,state.lights,tick]+")";
+      setTimeout(()=>room.send({match:state.match,step:state.step,take:1}));
+    },()=>{document.body.style.background="red";});`,
+    );
+    const trace = join(cwd, "match.json");
+    execFileSync(join(cwd, "node_modules/.bin/simwren"), ["playtest", "--record", trace, "--json"], { cwd });
+    const { initialState, steps } = JSON.parse(readFileSync(trace, "utf8"));
+    for (const [args, tick, slot] of [
+      [["--tick", "3", "--slot", "1"], 3, 1],
+      [["--tick", "0"], 0, 0],
+      [[], steps.length, 0],
+    ] as const) {
+      const image = join(cwd, `tick-${tick}.png`);
+      const result = await screenshot(0, image, "--trace", trace, ...args);
+      assert.deepEqual(result, { ok: true, file: image, width: 1280, height: 720, tick, slot });
+      const { lights } = tick ? steps[tick - 1].expectedState : initialState;
+      assert.deepEqual(await firstPixel(image), [slot * 100 + 2, lights, tick, 255]);
     }
 
     // A failed DNS lookup would also cause a console error. Prove neither
