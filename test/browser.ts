@@ -13,7 +13,14 @@ import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examp
 import { invite, recoverTideCall, roomTabs, savedProfiles } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
-import { activate, checkInput, checkShadowModal, type Device, fakeGamepad } from "./input-browser.ts";
+import {
+  activate,
+  checkInput,
+  checkLobbyHold,
+  checkShadowModal,
+  type Device,
+  fakeGamepad,
+} from "./input-browser.ts";
 import { burrowSprites } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
@@ -548,6 +555,7 @@ async function starter(browser: Browser, layout: "minimal" | "responsive") {
         // The move buttons are available, so only the lobby's modal can stop these presses.
         await a.locator("#status").filter({ hasText: "Your turn" }).waitFor();
         await a.locator("#one:enabled").waitFor();
+        await checkLobbyHold(a, b);
       }
       await a.getByRole("button", { name: "Room options" }).click();
       if (layout === "responsive") await checkShadowModal(a, [14, 15, 0]);
