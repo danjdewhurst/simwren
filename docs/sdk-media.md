@@ -160,7 +160,7 @@ if (context && state.score > previous.score) {
 | `from` | Required. Start frequency from 20 to 20000 Hz. |
 | `to` | End frequency from 20 to 20000 Hz. The pitch glides to it. Default `from`. |
 | `seconds` | Length from 0.02 to 10. Default 0.2. |
-| `volume` | Peak gain above 0 and at most 1. Default 0.1. |
+| `volume` | Peak gain from 0.001 to 1. Default 0.1. |
 | `at` | Start time on the clock of the context, in seconds. Finite and 0 or more. Default `context.currentTime`. Add an offset to play a sequence. A past time cuts off the start of the tone. |
 
 The tone rises for 12 ms, or half its length if that is shorter, then fades out. It disconnects its nodes when it ends. An invalid value throws `RangeError` before the function creates a node, also while audio is locked.
