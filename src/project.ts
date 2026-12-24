@@ -84,6 +84,7 @@ export interface Project<State = unknown, Input = unknown> {
   snapshot?(state: unknown, slot: number, tick?: number): Snapshot<unknown>;
   /**
    * The same project with every match started from `start(seed)`, including each round and room of its hosts.
+   * A rule that restarts with `this.initial()` keeps the seed too, if the game is a plain object.
    * Present only with a `start` setting. A trace does not store the seed, so replay and retest it with the same seed.
    */
   seeded?(seed: number): Project<State, Input>;
@@ -120,11 +121,15 @@ export function defineProject<State, Input, View>(
   return createProject(game, settings, settings);
 }
 
-/** A seeded copy passes the captured identity, so a later edit to the settings cannot change it. */
+/**
+ * A seeded copy passes the captured identity, so a later edit to the settings cannot change it.
+ * It also passes the original game, so a new seed never wraps the rules of an earlier one.
+ */
 function createProject<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   settings: Settings<State, Input, State | View>,
   { gameId, rulesRevision }: { gameId: string; rulesRevision: string },
+  original = game,
 ): DefinedProject<State, Input> {
   if (
     typeof gameId !== "string" ||
@@ -155,16 +160,20 @@ function createProject<State, Input, View>(
   function seeded(seed: number) {
     // Reject an invalid seed now. The generator also turns -0 into 0, which JSON can store.
     const { state } = createRandom(seed);
-    // Call each rule on the original game. A copy would lose the methods and private fields of a class instance.
+    // A rule can restart the match with this.initial(), so a plain game runs with the seeded rules as `this`.
+    // A class instance needs its own private fields, so any game with another prototype runs on the original.
+    const prototype = Object.getPrototypeOf(original);
+    const plain = prototype === null || prototype === Object.prototype;
     // The empty target lets a frozen game pass the proxy checks.
-    const rules: typeof game = new Proxy(Object.create(game), {
+    const rules: typeof game = new Proxy(Object.create(original), {
       get(_, key) {
         if (key === "initial") return () => start?.(state);
-        const value = Reflect.get(game, key);
-        return typeof value === "function" ? value.bind(game) : value;
+        const self = plain ? rules : original;
+        const value = Reflect.get(original, key, self);
+        return typeof value === "function" ? value.bind(self) : value;
       },
     });
-    return createProject(rules, settings, { gameId, rulesRevision });
+    return createProject(rules, settings, { gameId, rulesRevision }, original);
   }
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,

@@ -115,6 +115,68 @@ test("a seeded project keeps the methods of class rules and the captured identit
   assert(frozen?.summary.ok);
 });
 
+test("a seeded project keeps its seed when a plain game restarts through this.initial()", () => {
+  // A step at height 1 starts the next round.
+  const restarting: Game<Climb & { round: number }, number> = {
+    slots: 1,
+    tickMs: 20,
+    initial: () => ({ seed: 0, height: 0, round: 1 }),
+    accepts: (input): input is number => input === 1,
+    step(state, [input]) {
+      if (state.height) return { ...this.initial(), round: state.round + 1 };
+      return { ...state, height: input ?? 0 };
+    },
+  };
+  // An accessor can return a rule that captures its receiver.
+  const accessor: typeof restarting = {
+    ...restarting,
+    get step() {
+      return (state: Climb & { round: number }, inputs: readonly (number | null)[]) =>
+        restarting.step.call(this, state, inputs);
+    },
+  };
+  const bare: typeof restarting = Object.assign(Object.create(null), restarting);
+  for (const rules of [restarting, Object.freeze({ ...restarting }), accessor, bare]) {
+    const project = defineProject(rules, {
+      gameId: "climb",
+      rulesRevision: "1",
+      bots: [() => 1],
+      maxTicks: 10,
+      done: ({ round }) => round === 3,
+      start: seed => ({ seed, height: 0, round: 1 }),
+      report: ({ seed }) => ({ seed }),
+    });
+    const seeded = project.seeded?.(7);
+    const match = seeded?.playtest();
+    assert(match?.result.ok && match.summary.ok);
+    assert.deepEqual(match.result.state, { seed: 7, height: 0, round: 3 });
+    assert(seeded?.replay(match.trace).ok);
+    // A second seed replaces the first in every round.
+    const again = seeded?.seeded?.(9).playtest().result;
+    assert(again?.ok);
+    assert.equal(again.state.seed, 9);
+    const swept = seeded?.sweep?.({ seed: 20, runs: 2 });
+    assert.deepEqual(swept?.report.seed, { min: 20, mean: 20.5, max: 21 });
+    // The project itself keeps the start of the game.
+    const fixed = project.playtest().result;
+    assert(fixed.ok);
+    assert.equal(fixed.state.seed, 0);
+  }
+});
+
+test("a seeded game with inherited rules still plays from the seed", () => {
+  // Another prototype can hold private fields, so its rules keep the original receiver.
+  const inherited: typeof game = Object.create({
+    ...game,
+    step(state: Climb, inputs: readonly (number | null)[]) {
+      return game.step(state, inputs);
+    },
+  });
+  const result = defineProject(inherited, settings).seeded?.(5).playtest().result;
+  assert(result?.ok);
+  assert.equal(result.state.seed, 5);
+});
+
 test("a sweep keeps going when a report holds awkward but valid JSON", () => {
   const { sweep } = seededProject({
     report: ({ seed }: Climb) => ({
