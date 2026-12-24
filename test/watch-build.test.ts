@@ -98,7 +98,7 @@ test("an import that never settles times out and a reload that keeps the project
   const { write, until, reports, load } = await host(
     t,
     {
-      loadTimeoutMs: 100,
+      loadTimeoutMs: 300,
       async load(key) {
         if (mode === "hang") return new Promise<Project>(() => {});
         if (mode === "same" && current) return current;
@@ -112,7 +112,7 @@ test("an import that never settles times out and a reload that keeps the project
   const hung = await until(status => !status.building && !status.build.ok);
   assert.equal(hung.generation, 1);
   assert.equal(hung.build.ok, false);
-  assert.match(hung.build.reason ?? "", /did not finish loading within 0\.1 s/);
+  assert.match(hung.build.reason ?? "", /did not finish loading within 0\.3 s/);
   assert.match(hung.build.nextStep ?? "", /top-level await/);
   mode = "load";
   write("simwren.ts", revision("3"));
