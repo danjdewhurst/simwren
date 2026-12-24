@@ -9,6 +9,7 @@ import { roomClientFiles } from "./server/client-files.ts";
 import { serveAssets } from "./server/host.ts";
 import { acceptsHost, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
+import { clientImportWarnings } from "./devtools/imports.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
 import { startReload, type WatchOptions } from "./devtools/reload.ts";
 
@@ -35,6 +36,18 @@ function singleRoomFiles(): Parameters<Project["createHost"]>[0] {
     ...browserFiles(),
     "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
   };
+}
+
+/** Describe each import in the built client that the default page cannot load. */
+export async function importWarnings() {
+  let served: string[];
+  try {
+    served = Object.keys(singleRoomFiles());
+  } catch {
+    // The command reports an invalid asset list itself.
+    return [];
+  }
+  return clientImportWarnings(served);
 }
 
 /** Start one local room after a successful build. The caller owns shutdown. */

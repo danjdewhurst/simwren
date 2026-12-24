@@ -16,7 +16,7 @@ Use a private directory and trusted code. Both commands run the project's local 
 
 - Set `"type": "module"` in `package.json`. Install the compiler with `npm install --save-dev typescript@7 @types/node`.
 - Put rules in `game.ts`. In `simwren.ts`, export the result of `defineProject(game, settings)` as the default.
-- Put all browser runtime code in `client.ts`. Use `import type` for shared game types. Import `connect` from `"simwren/client"`. There is no bundler.
+- Put all browser runtime code in `client.ts`. Use `import type` for shared game types. Import `connect` from `"simwren/client"`. There is no bundler. [Import warnings](#check-without-a-browser) name an import that the page cannot load.
 - Include the import map before the module script in `index.html`.
 
 <!-- guide: fragment -->
@@ -73,6 +73,12 @@ Both commands compile in strict mode before they import the project. They requir
 ```
 
 The check covers only the code that the bots reach. It does not detect changes to data outside the state and inputs, such as module variables or a separate view object. It also misses an edit that leaves the same JSON text, for example `null` to `NaN`. Each comparison serializes the state, so a large state or many slots make both commands slower.
+
+Each command that builds the project also reads the static imports of `dist/client.js`. If the default page cannot load one, stderr gives the import and the fix. The usual causes are a value import from another project file, or an SDK module that is absent from the import map. Without the fix the page stays at its first text, and only the browser console shows an error.
+
+For example: `Warning: The page cannot load "./game.js", which client.ts imports. Move the code into client.ts. For types, use import type.`
+
+A warning does not change the result or the exit code, because a custom `createHost` can serve more files. The check does not read `import()`.
 
 ## Start and stop a match
 
