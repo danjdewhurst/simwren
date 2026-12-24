@@ -11,6 +11,8 @@ export type Build = {
   line?: number;
   column?: number;
   message?: string;
+  /** The text of the line in a page error. */
+  source?: string;
 };
 
 export type Simulation = {
@@ -40,6 +42,8 @@ export type DevStatus = {
   build: Build;
   /** The room of the current generation. It fails when a game callback throws. */
   room: Build;
+  /** The first error that a page reported for this build. */
+  client?: Build;
   simulation: Simulation;
 };
 
@@ -164,6 +168,128 @@ export function bannerText(build: Build) {
 /** Each failure that the banner shows: a stopped watcher first, then the latest build, then the room. */
 export function bannerTexts(status: Pick<DevStatus, "watch" | "build" | "room">) {
   return [status.watch, status.build, status.room].map(bannerText).filter(text => text !== undefined);
+}
+
+/** Each tab shows and reports this many different errors. More would only repeat the cause. */
+export const maxPageErrors = 5;
+/**
+ * The longest message, path and source line of a page error. With JSON escapes of six bytes for each
+ * character, a report still fits in `maxReportBytes`.
+ */
+export const pageErrorLimits = { message: 400, file: 100, source: 100 };
+export const maxReportBytes = 4096;
+
+/** One error of the game page. `file` is a path in the project, or the URL path of an SDK file. */
+export interface PageError {
+  message: string;
+  file?: string;
+  line?: number;
+  column?: number;
+  source?: string;
+}
+
+/** Put text from the page on one line and cut it, so it cannot imitate other output or fill a log. */
+export function oneLine(text: string, max: number) {
+  const line = text
+    .slice(0, max * 4)
+    .replace(/\s+/g, " ")
+    .trim();
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line;
+}
+
+/** Name the project file behind a URL of the page. Other origins, such as extensions, give undefined. */
+function pageFile(url: string, origin: string) {
+  if (!url.startsWith(`${origin}/`) || !URL.canParse(url)) return undefined;
+  const { pathname } = new URL(url);
+  if (pathname === "/") return "index.html";
+  const built = /\.m?js$/.test(pathname) && !pathname.startsWith("/simwren-");
+  return oneLine(built ? `dist${pathname}` : pathname, pageErrorLimits.file);
+}
+
+/** The URL and position of the first frame in a Chromium, Firefox or Safari stack. */
+function firstFrame(stack: string) {
+  // A long message comes before the frames, so read the end of the stack.
+  const frame = /^(?: *at (?:.*\()?|[^@\n]*@)([\w+.-]+:\/\/\S+?):(\d+):(\d+)\)?$/m.exec(stack.slice(-20_000));
+  return { url: frame?.[1] ?? "", line: Number(frame?.[2] ?? 0), column: Number(frame?.[3] ?? 0) };
+}
+
+/** Read text from a value that game code threw. Its getters and toString can throw too. */
+function textOf(read: () => unknown) {
+  try {
+    return String(read() ?? "");
+  } catch {
+    return "";
+  }
+}
+
+/** The fields of an `error` or `unhandledrejection` event that name its cause. */
+export interface PageEvent {
+  message?: unknown;
+  filename?: string;
+  lineno?: number;
+  colno?: number;
+  reason?: unknown;
+  target?: unknown;
+}
+
+/**
+ * Describe an error event of the page. `url` is the file to read the line from. Return undefined for
+ * other origins, the developer tools and events that are no fault of the game.
+ */
+export function pageError(event: PageEvent, origin: string): (PageError & { url: string }) | undefined {
+  let message: string;
+  let at: { url: string; line: number; column: number };
+  const script = event.target as { tagName?: string; src?: string } | null | undefined;
+  // A failed image or sound also sends an event, and the game can handle it.
+  if (script?.tagName && script.tagName !== "SCRIPT") return undefined;
+  if (script?.tagName) {
+    message = "The browser cannot load this script or one of its imports.";
+    at = { url: script.src ?? "", line: 0, column: 0 };
+  } else if ("reason" in event) {
+    message = textOf(() => event.reason);
+    at = firstFrame(textOf(() => (event.reason as { stack?: unknown } | null)?.stack));
+  } else {
+    message = textOf(() => event.message).replace(/^Uncaught /, "");
+    at = { url: event.filename ?? "", line: event.lineno ?? 0, column: event.colno ?? 0 };
+  }
+  const file = at.url ? pageFile(at.url, origin) : undefined;
+  if ((at.url && !file) || file?.startsWith("/simwren-dev/")) return undefined;
+  // Browsers send this after an observer callback that changes the layout. The next frame continues.
+  if (message.startsWith("ResizeObserver loop")) return undefined;
+  return {
+    message: oneLine(message, pageErrorLimits.message) || "The page threw a value without text.",
+    url: at.url,
+    ...(file ? { file } : {}),
+    ...(file && at.line > 0 ? { line: at.line } : {}),
+    ...(file && at.line > 0 && at.column > 0 ? { column: at.column } : {}),
+  };
+}
+
+/** The file, line and column of a page error, as far as the browser knows them. */
+export function pagePlace({ file, line, column }: Pick<PageError, "file" | "line" | "column">) {
+  return [file, line, column].filter(part => part !== undefined).join(":");
+}
+
+export function pageErrorStep(watching: boolean) {
+  return watching
+    ? "Fix the game code and save it to reload the page."
+    : "Fix the game code and restart dev.";
+}
+
+/** The banner text of the errors in this tab. It gives the first one, because later ones often follow from it. */
+export function pageErrorText(errors: readonly PageError[], watching: boolean) {
+  const [first] = errors;
+  if (!first) return undefined;
+  const more = errors.length - 1;
+  const others = more
+    ? ` This page has ${more} more ${more === 1 ? "error" : "errors"}. See the terminal of dev.`
+    : "";
+  return {
+    title: "Page error",
+    where: pagePlace(first) || "The browser gives no file.",
+    message: [first.message, first.source].filter(Boolean).join("\n"),
+    next: pageErrorStep(watching) + others,
+  };
 }
 
 /** The pill text and its description. The accessible name stays "Diagnostics". */

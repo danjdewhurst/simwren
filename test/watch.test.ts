@@ -5,6 +5,7 @@ import { connect } from "node:net";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
+import { earlyErrors } from "../src/dev.ts";
 import { html } from "./project-fixture.ts";
 import { host, revision } from "./watch-fixture.ts";
 
@@ -48,7 +49,7 @@ test("the front server refuses wrong hosts and foreign origins and survives inva
   const status = watch.status();
   assert.equal(
     page,
-    `${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${status.boot}" data-simwren-generation="1"></script>`,
+    `${earlyErrors}${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${status.boot}" data-simwren-generation="1"></script>`,
   );
 });
 
@@ -59,6 +60,38 @@ test("--no-overlay keeps the page bytes and --no-watch reports that edits do not
   const page = await (await fetch(`http://127.0.0.1:${watch.port}/`)).text();
   assert.equal(page, readFileSync("index.html", "utf8"));
   assert.equal(watch.status().watching, false);
+});
+
+test("a page error reaches the report and the status, and the next build clears it", {
+  timeout: 60000,
+}, async t => {
+  const { watch, write, reports, until } = await host(t);
+  const { boot } = watch.status();
+  const send = async (generation: number) => {
+    const response = await fetch(`http://127.0.0.1:${watch.port}/simwren-dev/client-error`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ boot, generation, message: "Error: x", file: "dist/client.js", line: 9 }),
+    });
+    return (await response.json()).recorded;
+  };
+  assert.equal(await send(1), true);
+  assert.deepEqual(reports, [
+    {
+      ok: false,
+      code: "client",
+      reason: "The page has an error.",
+      nextStep: "Fix the game code and save it to reload the page.",
+      diagnostics: "Page error: Error: x\n    at dist/client.js:9",
+    },
+  ]);
+  assert.equal((await until(status => Boolean(status.client))).client?.message, "Error: x");
+  write("simwren.ts", revision("2"));
+  assert.equal((await until(status => status.generation === 2)).client, undefined);
+  // A tab of the replaced build can still send its error.
+  assert.equal(await send(1), false);
+  assert.equal(watch.status().client, undefined);
+  assert.equal(await send(2), true);
 });
 
 for (const orphan of [false, true]) {

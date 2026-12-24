@@ -13,6 +13,7 @@ export const devRoutes = [
   "debugger.js",
   "trace",
   "live",
+  "client-error",
   "tick?trace=0&n=0",
   "replay",
 ];

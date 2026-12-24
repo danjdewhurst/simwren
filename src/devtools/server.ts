@@ -7,7 +7,17 @@ import { type WebSocket, WebSocketServer } from "ws";
 import { changedFields } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes } from "../trace-file.ts";
-import { type Build, type DevStatus, type Step, stepSummary } from "./model.ts";
+import {
+  type Build,
+  type DevStatus,
+  maxReportBytes,
+  oneLine,
+  type PageError,
+  pageErrorLimits,
+  pageErrorStep,
+  type Step,
+  stepSummary,
+} from "./model.ts";
 import { type RecordedMatch, recordedTrace } from "./recording.ts";
 
 /** Every developer route starts with this prefix. Only `simwren dev` serves it. */
@@ -37,6 +47,8 @@ const maxTraces = 4;
 const maxSockets = 32;
 /** Drop a socket that stops reading instead of buffering status for it. */
 const maxBuffered = 64 * 1024;
+/** Report this many different page errors for each build. A page can send more, but nobody reads them. */
+const maxClientErrors = 20;
 
 /** Browser modules under `dist/src` that the dev host serves at the same relative path. */
 export const browserModules = [
@@ -101,6 +113,29 @@ function isContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
+/** Check a page error again, because any script on the page can send one. */
+function clientError(value: Record<string, unknown>): PageError | undefined {
+  const text = (key: keyof typeof pageErrorLimits) => {
+    const field = value[key];
+    return typeof field === "string" ? oneLine(field, pageErrorLimits[key]) : "";
+  };
+  const place = (key: string) => {
+    const field = value[key];
+    return Number.isSafeInteger(field) && Number(field) > 0 ? Number(field) : undefined;
+  };
+  const [message, file, source] = [text("message"), text("file"), text("source")];
+  const line = file ? place("line") : undefined;
+  const column = line ? place("column") : undefined;
+  if (!message) return undefined;
+  return {
+    message,
+    ...(file ? { file } : {}),
+    ...(line ? { line } : {}),
+    ...(column ? { column } : {}),
+    ...(source ? { source } : {}),
+  };
+}
+
 const page = `<!doctype html>
 <html lang="en">
 <head>
@@ -156,6 +191,8 @@ export function createDevTools(options: {
   replay(trace: Trace): Promise<Record<string, unknown>>;
   /** Read the recording of the current match. */
   liveMatch?(): LiveMatch;
+  /** Print a page error. Each different one arrives once for each build. */
+  clientFailed?(error: PageError, nextStep: string): void;
   /** The `dist/src` directory of the SDK, which holds the browser modules. */
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
@@ -169,6 +206,8 @@ export function createDevTools(options: {
   let watch: Build = { ok: true };
   let build: BuildStatus = { ok: true };
   let room: Build = { ok: true };
+  let client: Build | undefined;
+  const clientErrors = new Set<string>();
   const traces = new Map<string, OpenTrace>();
   let steps: Step[] = [];
   let gap = false;
@@ -188,6 +227,7 @@ export function createDevTools(options: {
     watch,
     build,
     room,
+    ...(client ? { client } : {}),
     simulation: simulation(),
   });
 
@@ -227,7 +267,12 @@ export function createDevTools(options: {
   }
 
   /** Read a JSON body. On failure the response is sent and the result is undefined. */
-  function readJson(req: IncomingMessage, res: ServerResponse) {
+  function readJson(
+    req: IncomingMessage,
+    res: ServerResponse,
+    limit = maxTraceBytes,
+    tooLarge = failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace."),
+  ) {
     // A JSON content type forces a CORS preflight, which this host never approves.
     const type = req.headers["content-type"]?.split(";")[0]?.trim().toLowerCase();
     if (type !== "application/json") {
@@ -243,14 +288,12 @@ export function createDevTools(options: {
       let size = 0;
       const data = (chunk: Buffer) => {
         size += chunk.length;
-        if (size <= maxTraceBytes) return void chunks.push(chunk);
+        if (size <= limit) return void chunks.push(chunk);
         // Answer first, then close, so the client reads the 413 before the reset.
         req.off("data", data).off("end", end);
         req.pause();
         res.on("finish", () => req.destroy());
-        json(res, 413, failure("read", "Trace exceeds 16 MiB.", "Use a shorter match trace."), {
-          Connection: "close",
-        });
+        json(res, 413, tooLarge, { Connection: "close" });
         resolve(undefined);
       };
       const end = () => {
@@ -313,6 +356,21 @@ export function createDevTools(options: {
       ...(match.stopped === undefined ? {} : { stopped: match.stopped }),
       ...(room.ok ? {} : { failed: { reason: room.reason, message: room.message } }),
     };
+  }
+
+  /** Keep and print a new error of the current page. Return false for an old build or a repeat. */
+  function recordClientError(from: Record<string, unknown>, error: PageError) {
+    if (from.boot !== boot || from.generation !== generation) return false;
+    const key = JSON.stringify([error.message, error.file, error.line, error.column]);
+    if (clientErrors.size >= maxClientErrors || clientErrors.has(key)) return false;
+    clientErrors.add(key);
+    const nextStep = pageErrorStep(options.watching ?? true);
+    if (!client) {
+      client = { ok: false, code: "client", reason: "The page has an error.", nextStep, ...error };
+      publish();
+    }
+    options.clientFailed?.(error, nextStep);
+    return true;
   }
 
   function openTrace(res: ServerResponse, id: unknown) {
@@ -383,6 +441,21 @@ export function createDevTools(options: {
         ticks: value.steps.length,
         ...(value.restored ? { restored: true } : {}),
       });
+    }
+    if (path === "client-error" && method === "POST") {
+      const body = await readJson(
+        req,
+        res,
+        maxReportBytes,
+        failure("read", "Page error exceeds 4 KiB.", "Send a shorter message."),
+      );
+      if (body === undefined) return;
+      const value = isContainer(body.value) ? body.value : {};
+      const error = clientError(value);
+      if (!error) {
+        return json(res, 400, failure("request", "Missing error message.", "Send the message as text."));
+      }
+      return json(res, 200, { ok: true, recorded: recordClientError(value, error) });
     }
     if (path === "live" && method === "POST") {
       if ((await readJson(req, res)) === undefined) return;
@@ -486,6 +559,8 @@ export function createDevTools(options: {
       generation = next;
       building = false;
       build = room = { ok: true };
+      client = undefined;
+      clientErrors.clear();
       steps = [];
       total = published = 0;
       publish();

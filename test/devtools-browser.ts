@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Browser, Page } from "playwright-core";
-import { launchChrome } from "./chrome.ts";
+import { chromePath, launchChrome } from "./chrome.ts";
 
 const fixture = resolve("test/fixtures/seed-dash.json");
 // Seed Dash as a standalone project, with an extra point at tick 12 that disappears at tick 13.
@@ -68,7 +68,7 @@ export async function devTools(browser: Browser, screenshots?: string) {
         "--no-audit",
         "--no-fund",
         "--ignore-scripts",
-        ...["typescript", "@types/node"].map(pkg => resolve("node_modules", pkg)),
+        ...["typescript", "@types/node", "playwright-core"].map(pkg => resolve("node_modules", pkg)),
       ],
       { ...flags, cwd },
     );
@@ -276,6 +276,134 @@ export async function devTools(browser: Browser, screenshots?: string) {
       await turn();
       assert.equal(await banner.isHidden(), true);
 
+      // The page shows each kind of error in the client, and the host reports it once for both tabs.
+      const status = async () => (await fetch(`${url}simwren-dev/status`)).json();
+      const failures: { name: string; code: string; where: RegExp; message: string; key?: string }[] = [
+        {
+          name: "top",
+          code: `${client}\nthrow new Error("test lamp: top");\n`,
+          where: /^dist\/client\.js:\d+:\d+$/,
+          message: "Error: test lamp: top",
+        },
+        {
+          name: "draw",
+          code: client.replace(
+            "latest = state;",
+            'latest = state;\n    if (state.lights) throw new Error("test lamp: draw");',
+          ),
+          where: /^dist\/client\.js:\d+:\d+$/,
+          message: "Error: test lamp: draw",
+        },
+        {
+          name: "key",
+          code: `${client}\ndocument.addEventListener("keydown", () => { throw new Error("test lamp: <img src=x>"); });\n`,
+          where: /^dist\/client\.js:\d+:\d+$/,
+          message: "Error: test lamp: <img src=x>",
+          key: "x",
+        },
+        {
+          name: "promise",
+          code: `${client}\nsetTimeout(() => void Promise.reject(new Error("test lamp: promise")));\n`,
+          where: /^dist\/client\.js:\d+:\d+$/,
+          message: "Error: test lamp: promise",
+        },
+        {
+          name: "bare import",
+          code: `import "simwren/random";\n${client}`,
+          where: /^index\.html$/,
+          message: 'TypeError: Failed to resolve module specifier "simwren/random".',
+        },
+        {
+          name: "missing import",
+          code: `// @ts-nocheck\nimport "./absent.js";\n${client}`,
+          where: /^dist\/client\.js$/,
+          message: "The browser cannot load this script or one of its imports.",
+        },
+      ];
+      for (const { name, code, where, message, key } of failures) {
+        assert.notEqual(code, client);
+        const loads = [a, b].map(tab => tab.waitForEvent("load"));
+        write("client.ts", code);
+        await Promise.all(loads);
+        for (const tab of [a, b]) {
+          const shown = tab.locator("[data-simwren-dev] .banner");
+          if (key) {
+            await tab.locator("[data-simwren-dev] .pill:not(.offline)").waitFor();
+            assert.equal(await shown.isHidden(), true, `${name} shows an earlier error`);
+            // The same error twice still counts once.
+            await tab.keyboard.press(key);
+            await tab.keyboard.press(key);
+          }
+          await shown.filter({ hasText: message }).waitFor();
+          assert.match(await shown.locator(".where").innerText(), where, name);
+          assert.equal(await shown.locator("strong").innerText(), "Page error");
+          assert.equal(await shown.locator("img").count(), 0);
+          assert.doesNotMatch(await shown.innerText(), /more error/);
+        }
+        if (name === "top") await shoot(a, "after-page-error.png");
+        const deadline = Date.now() + 10000;
+        while (!(await status()).client) assert(Date.now() < deadline, `${name}: no status`);
+        const { client: reported } = await status();
+        assert.equal(reported.code, "client");
+        assert(reported.message.startsWith(message), reported.message);
+        assert.match([reported.file, reported.line, reported.column].filter(Boolean).join(":"), where);
+        if (reported.line) {
+          const line = readFileSync(join(cwd, "dist/client.js"), "utf8").split("\n")[reported.line - 1];
+          assert.equal(reported.source, line?.trim().replace(/\s+/g, " "));
+          assert.match(reported.source, /test lamp/);
+        }
+        if (name !== "draw") continue;
+        // The screenshot command stops at the error. Without it, the wait for the first draw takes 10 seconds.
+        const started = performance.now();
+        const shot = spawn(join(cwd, "node_modules/.bin/simwren"), ["screenshot", "failed.png", "--json"], {
+          cwd,
+          env: { ...process.env, CHROME_PATH: chromePath() },
+          timeout: 45000,
+        });
+        let output = "";
+        let detail = "";
+        shot.stdout.on("data", chunk => {
+          output += chunk;
+        });
+        shot.stderr.on("data", chunk => {
+          detail += chunk;
+        });
+        const [exit] = await once(shot, "close");
+        const elapsed = performance.now() - started;
+        assert.equal(exit, 1, detail);
+        assert.equal(JSON.parse(output).code, "screenshot", detail);
+        assert.doesNotMatch(output, /test lamp/);
+        assert.match(detail, /^Page error: Error: test lamp: draw\n {4}at dist\/client\.js:\d+:\d+$/m);
+        assert(elapsed < 8000, `screenshot took ${elapsed} ms`);
+      }
+      // A classic script can fail before the page is complete. Repeats do not hide the next error.
+      const html = readFileSync(join(cwd, "index.html"), "utf8");
+      const classic = `<script>for (let i = 0; i < 10; i++) dispatchEvent(new ErrorEvent("error",
+        { message: "test lamp: again", filename: location.href, lineno: 1 }));
+        throw new Error("test lamp: classic");</script>`;
+      const early = [a, b].map(tab => tab.waitForEvent("load"));
+      write("client.ts", client);
+      write("index.html", classic + html);
+      await Promise.all(early);
+      await banner.filter({ hasText: "test lamp: again" }).filter({ hasText: "1 more error." }).waitFor();
+      assert.equal(await a.evaluate(() => "simwrenDevErrors" in window), false);
+      const printed = Date.now() + 10000;
+      while (!stderr.includes("Page error: Error: test lamp: classic")) {
+        assert(Date.now() < printed, stderr);
+        await a.waitForTimeout(50);
+      }
+
+      // A fix reloads both tabs and clears the error.
+      const fixed = [a, b].map(tab => tab.waitForEvent("load"));
+      write("index.html", html);
+      await Promise.all(fixed);
+      await turn();
+      for (const tab of [a, b])
+        assert.equal(await tab.locator("[data-simwren-dev] .banner").isHidden(), true);
+      assert.equal((await status()).client, undefined);
+      for (const { message } of failures)
+        assert.equal(stderr.split(`Page error: ${message}`).length, 2, `${message}\n${stderr}`);
+
       // Swap in the Seed Dash rules with the known regression. The debugger finds tick 12.
       const swapped = a.waitForEvent("load");
       write("game.ts", regression);
@@ -400,9 +528,11 @@ export async function devTools(browser: Browser, screenshots?: string) {
       child.kill("SIGTERM");
       await exited;
     }
-    // Chrome logs the expected 413 as a failed resource load.
+    // Chrome logs the expected 413 and the absent module as failed resource loads.
+    const expected =
+      /\/simwren-dev\/trace .*\b413\b|\/absent\.js .*\b404\b|test lamp: |specifier "simwren\/random"/;
     assert.deepEqual(
-      errors.filter(error => !/\/simwren-dev\/trace .*\b413\b/.test(error)),
+      errors.filter(error => !expected.test(error)),
       [],
     );
   } finally {

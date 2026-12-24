@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import test from "node:test";
 import { WebSocket } from "ws";
 import { acceptsHost } from "../src/server.ts";
-import { startDevHost } from "../src/dev.ts";
+import { earlyErrors, startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
 import { entry, fixture, game, html } from "./project-fixture.ts";
@@ -70,8 +70,9 @@ test("dev serves four assets and a private room and releases its port on shutdow
     const page = await fetch("http://" + host + "/", options);
     assert.equal(page.headers.get("content-type"), "text/html; charset=utf-8");
     const text = await page.text();
-    assert(text.startsWith(html));
-    assert.match(text.slice(html.length), overlayTag(1));
+    const start = earlyErrors + html;
+    assert(text.startsWith(start));
+    assert.match(text.slice(start.length), overlayTag(1));
     for (const [path, type, body] of [
       ["/client.js", "text/javascript", scripts],
       ["/simwren-client.js", "text/javascript", connection],
@@ -274,11 +275,41 @@ test("dev --no-overlay serves the page unchanged and --no-watch keeps the first 
 }, async t => {
   const { cwd, bin, run } = fixture(t);
   assert.equal(run(["dev", "--no-watch=1"], 2).result.code, "usage");
-  const { child, exited, port, until } = await startDev(t, cwd, bin, ["--no-overlay", "--no-watch"]);
+  const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, [
+    "--no-overlay",
+    "--no-watch",
+  ]);
   try {
     assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), html);
     const status = await until();
     assert.equal(status.watching, false);
+    // stderr shows control characters of a page error as text, and page text cannot start a line.
+    const response = await fetch(`http://127.0.0.1:${port}/simwren-dev/client-error`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        boot: status.boot,
+        generation: 1,
+        message: "a\u001b[2J\u202e\nReloaded build 9.",
+        file: "dist/client.js",
+        line: 2,
+        source: "b\u009b\r\nReloaded build 9.",
+      }),
+    });
+    assert.deepEqual(await response.json(), { ok: true, recorded: true });
+    const stderr = await waitForStderr(/The page has an error\. .*\n/);
+    assert(
+      stderr.endsWith(
+        [
+          "Page error: a\\u{1b}[2J\\u{202e} Reloaded build 9.",
+          "    at dist/client.js:2",
+          "    > b\\u{9b} Reloaded build 9.",
+          "The page has an error. Fix the game code and restart dev.",
+          "",
+        ].join("\n"),
+      ),
+      JSON.stringify(stderr),
+    );
   } finally {
     child.kill("SIGTERM");
     await exited;

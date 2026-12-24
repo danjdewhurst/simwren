@@ -12,6 +12,7 @@ import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
 import { failedRecorder, type MatchRecorder, recordMatch } from "./devtools/recording.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
+import { maxPageErrors, pagePlace } from "./devtools/model.ts";
 import { errorDetail, startReload, type WatchOptions } from "./devtools/reload.ts";
 
 export { buildProject, compilerError, configChain } from "./devtools/build.ts";
@@ -89,12 +90,26 @@ export function listenLocal(host: Parameters<typeof listenHost>[0], port: number
 /**
  * Add the overlay at the end of the body. A module script before the import map would
  * stop the browser from applying the map. Other routes keep their bytes.
+ * The `early` script goes before the first script of the page.
  */
-export function devPage(html: string, tag: string) {
+export function devPage(html: string, tag: string, early = ""): string {
+  const first = [...html.matchAll(/<!--[\s\S]*?-->|<script\b/gi)].find(([text]) => !text.startsWith("<!--"));
+  if (early && first) return html.slice(0, first.index) + early + devPage(html.slice(first.index), tag);
   // Search the original text. A change of case can change its length.
   const at = [...html.matchAll(/<\/body>/gi)].at(-1)?.index ?? -1;
-  return at < 0 ? html + tag : html.slice(0, at) + tag + html.slice(at);
+  return at < 0 ? html + early + tag : html.slice(0, at) + early + tag + html.slice(at);
 }
+
+/**
+ * Keep the first page errors until the overlay loads. This classic script runs before the game. The
+ * buffer has room for repeats, which the overlay drops. The overlay takes the events and removes the
+ * listeners and the buffer, so the page does not hold the thrown values.
+ */
+export const earlyErrors =
+  `<script>{const events=[],keep=e=>{if(events.length<${maxPageErrors * 20}&&(e.target===window||e.target.tagName==="SCRIPT")` +
+  `&&(!e.filename||e.filename.startsWith(location.origin+"/")))events.push(e)};` +
+  `addEventListener("error",keep,true);addEventListener("unhandledrejection",keep);` +
+  `window.simwrenDevErrors={events,stop(){removeEventListener("error",keep,true);removeEventListener("unhandledrejection",keep);delete window.simwrenDevErrors}}}</script>`;
 
 /**
  * Serve one room on loopback, rebuild after each saved change and replace the room after a
@@ -114,6 +129,21 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       supported: canRecordMatch(host.server),
       match: recorders.get(host.server)?.open(),
     }),
+    clientFailed(error, nextStep) {
+      const place = pagePlace(error);
+      options.report({
+        ok: false,
+        code: "client",
+        reason: "The page has an error.",
+        nextStep,
+        // Each part is one line with a label, so page text cannot imitate another message.
+        diagnostics: [
+          `Page error: ${error.message}`,
+          ...(place ? [`    at ${place}`] : []),
+          ...(error.source ? [`    > ${error.source}`] : []),
+        ].join("\n"),
+      });
+    },
     modules,
     watching,
   });
@@ -139,7 +169,10 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     const tag = `<script type="module" src="${devPrefix}devtools/overlay.js" data-simwren-boot="${boot}" data-simwren-generation="${stamp}"></script>`;
     const created = next.createHost({
       ...singleRoomFiles(client),
-      "/": ["text/html", new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag))],
+      "/": [
+        "text/html",
+        new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag, earlyErrors)),
+      ],
     });
     try {
       if (options.bots) fillSeats(created.server, next.bots);

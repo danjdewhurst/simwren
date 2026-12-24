@@ -26,6 +26,11 @@ import {
   changeSummary,
   frameMeter,
   liveNotes,
+  maxReportBytes,
+  type PageEvent,
+  pageError,
+  pageErrorLimits,
+  pageErrorText,
   pillText,
   reloadNeeded,
   replayNote,
@@ -294,6 +299,11 @@ test("the overlay goes before the last closing body tag in any case", () => {
   );
   assert.equal(devPage("İİ<p></p></body>", tag), "İİ<p></p><script></script></body>");
   assert.equal(devPage("<p>no body</p>", tag), "<p>no body</p><script></script>");
+  assert.equal(
+    devPage("<!-- <script> --><SCRIPT>1</SCRIPT><script>2</script></body>", tag, "<i>"),
+    "<!-- <script> --><i><SCRIPT>1</SCRIPT><script>2</script><script></script></body>",
+  );
+  assert.equal(devPage("<p></p></body>", tag, "<i>"), "<p></p><i><script></script></body>");
 });
 
 test("only build inputs start a rebuild", () => {
@@ -499,6 +509,89 @@ test("the banner shows a stopped watcher, a failed build and a stopped match tog
   );
 });
 
+const origin = "http://127.0.0.1:3177";
+
+test("a page error names the project file, line and column of each browser event", () => {
+  const place = (event: PageEvent) => {
+    const found = pageError(event, origin);
+    assert(found);
+    const { url: _url, ...error } = found;
+    return error;
+  };
+  assert.deepEqual(
+    place({ message: "Uncaught Error: no", filename: `${origin}/client.js`, lineno: 9, colno: 7 }),
+    { message: "Error: no", file: "dist/client.js", line: 9, column: 7 },
+  );
+  // A module that does not resolve has no line.
+  assert.deepEqual(place({ message: "Uncaught TypeError: no", filename: `${origin}/?a=1`, lineno: 0 }), {
+    message: "TypeError: no",
+    file: "index.html",
+  });
+  assert.deepEqual(place({ message: "Script error.", filename: "" }), { message: "Script error." });
+  assert.equal(place({ message: "x", filename: `${origin}/simwren-ui.js` }).file, "/simwren-ui.js");
+  assert.deepEqual(place({ target: { tagName: "SCRIPT", src: `${origin}/client.js` } }), {
+    message: "The browser cannot load this script or one of its imports.",
+    file: "dist/client.js",
+  });
+  for (const stack of [
+    `Error: no\n    at async load (${origin}/rules/a.js:3:5)\n    at ${origin}/client.js:1:1`,
+    `Error: no\n    at ${origin}/rules/a.js:3:5`,
+    `load@${origin}/rules/a.js:3:5\n@${origin}/client.js:1:1`,
+  ]) {
+    const reason = Object.assign(new Error("no"), { stack });
+    assert.deepEqual(place({ reason }), {
+      message: "Error: no",
+      file: "dist/rules/a.js",
+      line: 3,
+      column: 5,
+    });
+  }
+  assert.deepEqual(place({ reason: "plain" }), { message: "plain" });
+  const hostile = {
+    get stack() {
+      throw new Error("stack");
+    },
+    toString() {
+      throw new Error("text");
+    },
+  };
+  for (const reason of [undefined, hostile])
+    assert.deepEqual(place({ reason }), { message: "The page threw a value without text." });
+});
+
+test("a page error ignores extensions, the developer tools, images and observer notices", () => {
+  const ignored: PageEvent[] = [
+    { message: "x", filename: "chrome-extension://abc/content.js", lineno: 1 },
+    { message: "x", filename: `${origin}0/client.js`, lineno: 1 },
+    { reason: { stack: "Error: x\n    at chrome-extension://abc/content.js:1:2" } },
+    { message: "x", filename: `${origin}/simwren-dev/devtools/overlay.js`, lineno: 1 },
+    { target: { tagName: "IMG", src: `${origin}/absent.png` } },
+    { target: { tagName: "SCRIPT", src: "https://example.invalid/a.js" } },
+    { message: "ResizeObserver loop completed with undelivered notifications.", filename: `${origin}/` },
+  ];
+  for (const event of ignored) assert.equal(pageError(event, origin), undefined, JSON.stringify(event));
+});
+
+test("page error text stays on one line, and the banner shows the first error", () => {
+  const long = pageError({ message: `a\n\u2028b${"\u0001".repeat(9999)}`, filename: "" }, origin);
+  assert.equal(long?.message.length, pageErrorLimits.message);
+  assert.match(long.message, /^a b.*…$/);
+  assert.equal(pageErrorText([], true), undefined);
+  const first = { message: "Error: x", file: "dist/client.js", line: 9, column: 7, source: "boom();" };
+  assert.deepEqual(pageErrorText([first], true), {
+    title: "Page error",
+    where: "dist/client.js:9:7",
+    message: "Error: x\nboom();",
+    next: "Fix the game code and save it to reload the page.",
+  });
+  const two = pageErrorText([{ message: "y" }, first], false);
+  assert.equal(two?.where, "The browser gives no file.");
+  assert.equal(
+    two?.next,
+    "Fix the game code and restart dev. This page has 1 more error. See the terminal of dev.",
+  );
+});
+
 const trace = {
   version: 1,
   gameId: "counter",
@@ -511,8 +604,9 @@ async function serve(
   t: TestContext,
   replay: Parameters<typeof createDevTools>[0]["replay"] = async () => ({ ok: true, ticks: 3 }),
   liveMatch?: () => LiveMatch,
+  clientFailed?: Parameters<typeof createDevTools>[0]["clientFailed"],
 ) {
-  const devtools = createDevTools({ replay, modules: "dist/src", liveMatch });
+  const devtools = createDevTools({ replay, modules: "dist/src", liveMatch, clientFailed });
   const server: Server = createServer((req, res) => {
     if (!devtools.handle(req, res)) res.writeHead(418).end();
   });
@@ -841,6 +935,83 @@ test("developer routes refuse other sites and answer no CORS preflight", async t
   assert(preflight.status >= 400);
   assert.equal(preflight.headers.get("access-control-allow-origin"), null);
   assert.equal(preflight.headers.get("access-control-allow-methods"), null);
+});
+
+test("the page error route reports each error once, checks it and bounds it", async t => {
+  const printed: string[] = [];
+  const { devtools, base } = await serve(t, undefined, undefined, error =>
+    printed.push(JSON.stringify(error)),
+  );
+  const { boot } = devtools.status();
+  const post = (body: unknown, headers: Record<string, string> = json) =>
+    fetch(`${base}client-error`, {
+      method: "POST",
+      headers,
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  const send = async (fields: object) => (await post({ boot, generation: 1, ...fields })).json();
+  const error = { message: "Error: x", file: "dist/client.js", line: 9, column: 7, source: "boom();" };
+
+  // Another site, another content type and a broken body record nothing.
+  for (const headers of [
+    { ...json, Origin: "https://example.invalid" },
+    { ...json, Origin: "null" },
+    { ...json, "Sec-Fetch-Site": "cross-site" },
+    { "Content-Type": "text/plain" },
+  ])
+    assert.equal((await post({ boot, generation: 1, ...error }, headers)).status, 403);
+  assert.equal((await fetch(`${base}client-error`)).status, 404);
+  assert.equal((await post("{")).status, 400);
+  for (const body of [null, [], "1", { boot, generation: 1 }, { boot, generation: 1, message: " \n" }])
+    assert.equal((await post(body)).status, 400, JSON.stringify(body));
+  const large = await post({ boot, generation: 1, message: "x".repeat(maxReportBytes) });
+  assert.equal(large.status, 413);
+  assert.match((await large.json()).reason, /4 KiB/);
+  // A page of an earlier build or process.
+  assert.deepEqual(await send({ ...error, generation: 0 }), { ok: true, recorded: false });
+  assert.deepEqual(await send({ ...error, boot: "old" }), { ok: true, recorded: false });
+  assert.deepEqual(printed, []);
+  assert.equal("client" in devtools.status(), false);
+
+  assert.deepEqual(await send(error), { ok: true, recorded: true });
+  assert.deepEqual(await send(error), { ok: true, recorded: false });
+  const failure = {
+    ok: false,
+    code: "client",
+    reason: "The page has an error.",
+    nextStep: "Fix the game code and save it to reload the page.",
+    ...error,
+  };
+  assert.deepEqual((await (await fetch(`${base}status`)).json()).client, failure);
+  // The host cuts the text and drops wrong positions. The first error stays in the status.
+  await send({ message: `a\nb${"c".repeat(1000)}`, file: 5, line: 3 });
+  await send({ message: "d", file: "dist/a.js", line: -1, column: 2, source: {} });
+  assert.deepEqual(printed.slice(1), [
+    JSON.stringify({ message: `a b${"c".repeat(pageErrorLimits.message - 4)}…` }),
+    JSON.stringify({ message: "d", file: "dist/a.js" }),
+  ]);
+  assert.deepEqual(devtools.status().client, failure);
+
+  // The longest report of the overlay fits, also when each character needs an escape.
+  const longest = JSON.stringify({
+    boot,
+    generation: Number.MAX_SAFE_INTEGER,
+    message: "\u0001".repeat(pageErrorLimits.message),
+    file: "\u0001".repeat(pageErrorLimits.file),
+    line: Number.MAX_SAFE_INTEGER,
+    column: Number.MAX_SAFE_INTEGER,
+    source: "\u0001".repeat(pageErrorLimits.source),
+  });
+  assert(Buffer.byteLength(longest) <= maxReportBytes, String(longest.length));
+
+  // A page that never stops sending cannot fill the log.
+  for (let index = 0; index < 30; index++) await send({ message: `Error ${index}` });
+  assert.equal(printed.length, 20);
+  devtools.reloaded(2);
+  assert.equal("client" in devtools.status(), false);
+  assert.equal((await send(error)).recorded, false);
+  assert.equal((await send({ ...error, generation: 2 })).recorded, true);
+  assert.equal(printed.length, 21);
 });
 
 /** Send one raw request line, so the client cannot normalise the path. */

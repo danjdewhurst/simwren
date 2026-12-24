@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 
 import { fixture, html } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
+import { earlyErrors } from "../src/dev.ts";
 
 // Seed Dash as a standalone project records the same trace as the checkout fixture.
 const seedDash = readFileSync("examples/seed-dash/game.ts", "utf8")
@@ -63,7 +64,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     const page = await (await fetch(`${base}/`)).text();
     assert.equal(
       page,
-      `${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${first.boot}" data-simwren-generation="1"></script>`,
+      `${earlyErrors}${html}<script type="module" src="/simwren-dev/devtools/overlay.js" data-simwren-boot="${first.boot}" data-simwren-generation="1"></script>`,
     );
     for (const path of [
       "devtools/overlay.js",
