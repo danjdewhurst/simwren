@@ -22,6 +22,7 @@
   button { font: 700 1rem system-ui, sans-serif; min-height: 46px; padding: 0 18px; border: 0; border-radius: 8px;
     background: #f1c550; color: #22230f; touch-action: manipulation }
   button:disabled { background: #3a4a3e; color: #a3b09d }
+  #solo { margin-top: 14px; color: #b9c7ae }
   details { margin-top: 18px; color: #d2dac6 }
   summary { cursor: pointer; color: #f4efdc }
   li { margin: 5px 0 }
@@ -36,6 +37,7 @@
     <div><dt>Nest</dt><dd id="lives">–</dd></div>
     <div><dt>Your coins</dt><dd id="mine">–</dd></div>
     <div><dt>Partner's coins</dt><dd id="theirs">–</dd></div>
+    <div><dt id="next">Next wave</dt><dd id="left">–</dd></div>
   </dl>
   <canvas width="900" height="540" tabindex="0" role="application" aria-describedby="status"
     aria-label="Garden, 15 by 9 tiles. Move the marker with the arrow keys. Press Enter to plant or dig up."></canvas>
@@ -44,6 +46,7 @@
     <button id="ready" disabled>Send the wave now</button>
     <button id="restart" disabled>Play again</button>
   </nav>
+  <p id="solo" hidden>Solo practice. Open a second tab to play together. The garden then resets.</p>
   <details>
     <summary>How to play</summary>
     <ul>

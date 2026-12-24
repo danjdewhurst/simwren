@@ -45,10 +45,58 @@ try {
     await (slot === 0 ? canvas.click({ position }) : canvas.tap({ position }));
   }
 
+  // Record what the page shows from its first frame, so a slow test host misses nothing.
+  await first.addInitScript(() => {
+    const log: string[] = [];
+    Object.assign(window, { thornwallLog: log });
+    const read = (selector: string) => document.querySelector(selector)?.textContent ?? "";
+    new MutationObserver(() => {
+      const line = `${read("#next")} ${read("#left")} | ${read("#status")}`;
+      if (/\d/.test(read("#left")) && log.at(-1) !== line) log.push(line);
+    }).observe(document, { subtree: true, childList: true, characterData: true });
+  });
   await first.goto(url);
   await first.getByText(/Open a second tab/).waitFor();
+  // In solo practice the page counts down to the wave, counts the beetles and returns to planting.
+  const planting = "Plant thorns before the beetles arrive.";
+  const attack = "Beetles are in the garden. You can still plant thorns.";
+  await until(() => current().wave === 2, "The first wave did not end");
+  const recorded = () => first.evaluate(() => (window as unknown as { thornwallLog: string[] }).thornwallLog);
+  let log: string[] = [];
+  let wave = -1;
+  let next = -1;
+  for (const limit = Date.now() + 5000; next < 0; ) {
+    log = await recorded();
+    wave = log.findIndex(line => line.endsWith(attack));
+    next = log.findIndex((line, index) => wave > 0 && index > wave && line.endsWith(planting));
+    assert(next > 0 || Date.now() < limit, log.join("\n"));
+  }
+  const numbers = (lines: string[], label: string) =>
+    lines.map(line => {
+      const [, name, value] = /^(Next wave|Beetles left) (\d+)/.exec(line) ?? [];
+      assert.equal(name, label, line);
+      return Number(value);
+    });
+  const seconds = numbers(log.slice(0, wave), "Next wave");
+  assert(
+    seconds.length > 2 && seconds.every((value, index) => index === 0 || value < (seconds[index - 1] ?? 0)),
+  );
+  assert.equal(seconds.at(-1), 1);
+  const beetles = numbers(log.slice(wave, next), "Beetles left");
+  assert(
+    beetles.length > 2 && beetles.every((value, index) => index === 0 || value < (beetles[index - 1] ?? 0)),
+  );
+  assert.match(log[next] ?? "", /^Next wave 6 s/);
+
+  // A new player resets the garden, so an old notice about a tile goes away.
+  await first.locator("canvas").focus();
+  await first.keyboard.press("ArrowUp");
+  await first.keyboard.press("ArrowDown");
+  await first.getByText(/^Column 8, row 5\./).waitFor();
   await second.goto(url);
   await second.getByText("You plant blue squares").waitFor();
+  await first.getByText(planting).waitFor();
+  await first.getByText(/Open a second tab/).waitFor({ state: "hidden" });
   assert.equal(await second.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
 
   // Plant with the keyboard. The marker starts in the middle and moves one tile up.

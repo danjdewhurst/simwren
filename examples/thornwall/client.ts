@@ -16,6 +16,7 @@ if (!context) throw new Error("Thornwall requires a 2D canvas");
 const ctx = context;
 const ready = required<HTMLButtonElement>("#ready");
 const restart = required<HTMLButtonElement>("#restart");
+const solo = required<HTMLElement>("#solo");
 
 /** Write text only when it changes, so a screen reader hears each message once. */
 function setText(selector: string, text: string) {
@@ -34,19 +35,21 @@ let connected = true;
 // Keep the reason for a refused tile on screen until the player acts again.
 let notice = "";
 
-function status({ state, connected: seats }: Snapshot<State>) {
+function status({ state }: Snapshot<State>) {
   if (state.outcome === "won") return `The nest is safe with ${state.lives} of ${startLives} eggs. You win!`;
   if (state.outcome === "lost") return `The beetles took the nest in wave ${state.wave}.`;
   if (notice) return notice;
-  if (!seats.every(Boolean))
-    return "Solo practice. Open a second tab to play together. The garden then resets.";
-  return state.rest > 0
+  return resting(state)
     ? "Plant thorns before the beetles arrive."
     : "Beetles are in the garden. You can still plant thorns.";
 }
 
+const resting = (state: State) => state.rest > 0;
+
 function show(snapshot: Snapshot<State>) {
-  if (latest && latest.state.outcome !== snapshot.state.outcome) notice = "";
+  // A new phase is news, and a new roster resets the garden. Both replace an older notice.
+  const news = ({ state, connected }: Snapshot<State>) => `${state.outcome} ${resting(state)} ${connected}`;
+  if (latest && news(latest) !== news(snapshot)) notice = "";
   latest = snapshot;
   display.receive(snapshot, performance.now());
   const { state, slot } = snapshot;
@@ -55,14 +58,22 @@ function show(snapshot: Snapshot<State>) {
   setText("#lives", `${state.lives} of ${startLives} eggs`);
   setText("#mine", String(state.coins[slot] ?? 0));
   setText("#theirs", String(state.coins[1 - slot] ?? 0));
+  setText("#next", resting(state) ? "Next wave" : "Beetles left");
+  setText(
+    "#left",
+    resting(state)
+      ? `${Math.ceil((state.rest * game.tickMs) / 1000)} s`
+      : String(state.coming + state.beetles.length),
+  );
   setText("#status", status(snapshot));
-  ready.disabled = state.outcome !== null || state.rest === 0;
+  solo.hidden = snapshot.connected.every(Boolean);
+  ready.disabled = state.outcome !== null || !resting(state);
   restart.disabled = state.outcome === null;
 }
 
 const room = connect<State, Move>(show, reason => {
   connected = false;
-  ready.disabled = restart.disabled = true;
+  ready.disabled = restart.disabled = solo.hidden = true;
   setText(
     "#status",
     reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.",

@@ -12,7 +12,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:thornwall`. Open t
 - The dotted line shows the shortest way from each gate to the nest. Plant thorns to make it longer. You cannot close the last way or trap a beetle.
 - A thorn shoots the beetle nearest the nest within two and a half tiles, then reloads for half a second. Both players share each bounty.
 - Red scouts are quick. Purple shells are slow, take more hits and appear from wave two. Each beetle that reaches the nest takes one of ten eggs.
-- **Send the wave now** ends the rest between waves. **Play again** starts a new round with different beetles.
+- **Send the wave now** ends the rest between waves. The line above the garden shows the seconds left, or the beetles left during a wave. **Play again** starts a new round with different beetles.
 
 ## How it works
 
