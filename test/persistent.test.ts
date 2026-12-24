@@ -598,6 +598,78 @@ test("a silent connection loses its seat only after the pending commit", bounded
   }
 });
 
+test("a profile key cannot take a silent seat from a pending commit", bounded, async t => {
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  let armed = false;
+  let notify = () => {};
+  const blocked = new Promise<void>(resolve => {
+    notify = resolve;
+  });
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql === "COMMIT" && armed) {
+          notify();
+          await gate;
+        }
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  try {
+    const a = peer<Tally>(host.url, { type: "create" });
+    await a.until(f => f.phase === "waiting");
+    assert(a.seat.invite);
+    const silent = peer<Tally>(host.url, { type: "join", invite: a.seat.invite }, { autoPong: false });
+    await silent.until(f => f.phase === "playing");
+    const { profile, token } = silent.seat;
+    assert(profile);
+    const create = () => peer(host.url, { type: "create", profile }).closed;
+    armed = true;
+    await blocked;
+    assert.deepEqual(await Promise.all([create(), create()]), [4009, 4009]);
+    assert.equal(await silent.closed, 1006);
+    assert.equal(await create(), 4009);
+    armed = false;
+    finish();
+    await a.until(f => f.phase === "paused");
+    // The stored match keeps the profile. Only the seat token returns to it.
+    assert.equal(await create(), 4009);
+    assert.equal(host.rooms.list().length, 1);
+    const back = peer<Tally>(host.url, { type: "resume", token });
+    await back.until(f => f.phase === "playing");
+    assert.equal(back.frame.slot, 1);
+    await score(back, 1);
+    assert.equal(await create(), 4009);
+    assert.equal(host.rooms.list().length, 1);
+  } finally {
+    finish();
+  }
+});
+
+test("a profile key drops a silent connection in a restored match", bounded, async t => {
+  const database = { path: directory() };
+  const first = await serve(t, database);
+  const { a, b } = await play(first.url);
+  await first.close();
+  const host = await serve(t, database);
+  const live = peer<Tally>(host.url, { type: "resume", token: a.token });
+  await live.until(f => f.phase === "paused");
+  const silent = peer<Tally>(host.url, { type: "resume", token: b.token }, { autoPong: false });
+  await live.until(f => f.phase === "playing");
+  const create = () => peer(host.url, { type: "create", profile: b.profile }).closed;
+  assert.equal(await create(), 4009);
+  assert.equal(await silent.closed, 1006);
+  await live.until(f => f.phase === "paused");
+  assert.equal(await create(), 4009);
+  assert.equal(host.rooms.list().length, 1);
+});
+
 for (const failure of ["timeout", "no row"])
   test(`a failed room removal (${failure}) leaves other PostgreSQL matches running`, bounded, async t => {
     let removals = 0;
