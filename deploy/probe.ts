@@ -62,11 +62,15 @@ export async function probe(host: ReturnType<typeof createRoomHost>, config: Set
           socket.send(JSON.stringify({ type: "ready" }));
           continue;
         }
+        // Hosts with partial snapshots send the entities in place of a full state.
+        const viewed =
+          frame?.type === "partial"
+            ? frame.version === 1 && Array.isArray(frame.changed)
+            : frame?.type === "snapshot" && "state" in frame;
         if (
-          frame?.type !== "snapshot" ||
+          !viewed ||
           frame.roomId !== roomId ||
           frame.slot !== slot ||
-          !("state" in frame) ||
           !Array.isArray(frame.connected) ||
           frame.connected.length !== slots ||
           frame.connected[frame.slot] !== true

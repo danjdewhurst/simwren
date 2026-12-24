@@ -276,6 +276,23 @@ const probeFiles: Parameters<typeof createRoomHost>[1] = {
   "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
 };
 
+test("startup accepts a host that sends partial snapshots", { timeout: 15000 }, async () => {
+  const config = settings("seed-dash", "1");
+  const partial = {
+    slots: 2,
+    tickMs: 50,
+    initial: () => ({ entities: [{ id: 1, x: 0 }] }),
+    accepts: (_: unknown): _ is never => false,
+    step: (state: { entities: { id: number; x: number }[] }) => ({
+      entities: state.entities.map(({ id, x }) => ({ id, x: x + 1 })),
+    }),
+  };
+  await probe(
+    createRoomHost(partial, probeFiles, { ...hostOptions(config, () => {}), partial: true }),
+    config,
+  );
+});
+
 test("startup rejects missing policies, assets, incorrect limits and broken game initialization", {
   timeout: 15000,
 }, async () => {
