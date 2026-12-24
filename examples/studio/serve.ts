@@ -75,6 +75,8 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
     "gltf",
     "world3d",
     "client/connection",
+    "client/ui/controls",
+    "client/ui/movement",
   ])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];
   for (const name of threeFiles) files[`/${name}`] = ["text/javascript", fileURLToPath(new URL(name, three))];

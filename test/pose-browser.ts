@@ -123,25 +123,10 @@ try {
       await Promise.all(clients.map(c => c.close()));
     }
   });
-  // Use the editor after export so the isolated controls probe cannot affect gameplay.
-  assert.equal(
-    await page.evaluate(async () => {
-      const path = "/controls.js";
-      const { controls } = await import(path);
-      const input = controls(() => true);
-      const speed = document.querySelector<HTMLInputElement>(".poses input");
-      if (!speed) throw new Error("Missing speed input");
-      for (const [type, key] of [
-        ["keydown", "d"],
-        ["keydown", "ArrowRight"],
-        ["keyup", "ArrowRight"],
-      ]) {
-        speed.dispatchEvent(new KeyboardEvent(type ?? "", { key, bubbles: true }));
-      }
-      return input.move().x;
-    }),
-    1,
-  );
+  // A field that a pointer used gives the movement keys back.
+  const field = page.getByLabel("Speed", { exact: true });
+  await field.click();
+  assert.equal(await field.evaluate(input => input === document.activeElement), false);
   assert.deepEqual(errors, []);
   console.log(browser.version(), "Studio and two players passed");
 } finally {

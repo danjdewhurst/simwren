@@ -368,6 +368,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
   speed.onkeydown = e => {
     if (e.key.startsWith("Arrow")) e.stopPropagation();
   };
+  // Movement keys do nothing while a field has focus. Give them back after a pointer uses one.
+  poses.onclick = e => {
+    if (e.detail && document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+  };
   let fallen = false;
   function fall(value: boolean) {
     fallen = value;

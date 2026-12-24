@@ -122,7 +122,7 @@ cd game
 node start.mjs
 ```
 
-Open the root page on local port 3185. Use WASD, arrows or touch. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
+Open the root page on local port 3185. Use WASD, arrows, touch or the left stick of a gamepad. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
 
 For private invites and seat recovery, [deploy the archive with local Docker](../../docs/deploy.md#deploy-a-studio-export).
 
@@ -149,7 +149,7 @@ Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:stud
 1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
 2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
 3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem unless the level has custom rules.
-4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys or the on-screen controls. Follow the level rules, then press Escape or select **Exit play**.
+4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys, the on-screen controls or the left stick of a gamepad. Follow the level rules, then press Escape or select **Exit play**.
 
 The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
 

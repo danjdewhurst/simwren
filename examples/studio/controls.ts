@@ -1,9 +1,24 @@
+import { bindMovement } from "../../src/client/ui/movement.ts";
 import type { PlayerCommand as Command } from "./player-game.ts";
 import type { Choice } from "./panels.ts";
 import type { Level } from "../../src/level3d.ts";
 import type { State } from "./game.ts";
+
+/** Turn a movement direction into the nearest of the eight steps that the rules accept. */
+export function step({ x, y }: { x: number; y: number }) {
+  // An axis counts from 22.5 degrees off the other one.
+  const least = Math.hypot(x, y) * Math.sin(Math.PI / 8);
+  const axis = (value: number) => (Math.abs(value) > least ? Math.sign(value) : 0);
+  return { x: axis(x), z: axis(y) };
+}
+
 export function controls(active: () => boolean) {
-  const held = new Set<string>();
+  function pad(direction: string) {
+    const button = document.querySelector<HTMLButtonElement>(`[data-dir="${direction}"]`);
+    if (!button) throw new Error("Missing movement button");
+    return button;
+  }
+  const movement = bindMovement({ up: pad("w"), down: pad("s"), left: pad("a"), right: pad("d") });
   let action: "retry" | "restart" | Choice | undefined;
   const buttons = (["retry", "restart"] as const).flatMap(key => {
     const button = document.getElementById(key);
@@ -23,43 +38,15 @@ export function controls(active: () => boolean) {
       action = undefined;
       return input;
     }
-    return move();
-  }
-  function move() {
-    const down = (key: string, arrow: string) =>
-      Number(held.has(key) || held.has(arrow) || held.has("pad:" + key));
-    return {
-      x: down("d", "arrowright") - down("a", "arrowleft"),
-      z: down("s", "arrowdown") - down("w", "arrowup"),
-    };
-  }
-  window.onkeydown = e => {
-    if (!active()) return;
-    const key = e.key.toLowerCase();
-    held.add(key);
-  };
-  window.onkeyup = e => {
-    const key = e.key.toLowerCase();
-    held.delete(key);
-  };
-  window.onblur = () => held.clear();
-  for (const button of document.querySelectorAll<HTMLButtonElement>("[data-dir]")) {
-    const key = "pad:" + button.dataset.dir;
-    button.onpointerdown = e => {
-      button.setPointerCapture(e.pointerId);
-      held.add(key);
-    };
-    button.onlostpointercapture = () => held.delete(key);
+    return step(movement.read());
   }
   function resetInput() {
-    held.clear();
+    movement.clear();
     action = undefined;
   }
   return {
-    move,
     resetInput,
     command,
-    held,
     checkpoint,
     select(value?: Choice) {
       action = value;
