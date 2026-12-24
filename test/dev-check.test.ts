@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
 import test from "node:test";
 
-import { entry, fixture, game } from "./project-fixture.ts";
+import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
 
 test("check uses strict TypeScript, bounded bots and replay before it reports success", t => {
   const { run, write } = fixture(t);
@@ -63,6 +63,69 @@ test("commands report an import that never settles and exit despite open project
   assert.equal(result.code, "game");
   assert.match(result.reason, /import never finished/);
   assert.match(result.nextStep, /top-level await/);
+});
+
+test("a build warns about each import that the default page cannot load", t => {
+  const { run, write } = fixture(t);
+  const warnings = (args = ["check"]) =>
+    [...run(args).stderr.matchAll(/^Warning: (.*)$/gm)].map(([, text]) => text);
+  const warning = (name: string, fix: string) =>
+    `The page cannot load "${name}", which client.ts imports. ${fix}`;
+  const move = "Move the code into client.ts. For types, use import type.";
+  const add = (name: string, path: string) =>
+    `Add "simwren/${name}": "${path}" to the import map in index.html.`;
+  const none = "The default page has no file for this module. Remove the import. For types, use import type.";
+  assert.deepEqual(warnings(), []);
+
+  write("art.ts", "export const art = 1;\nexport type Art = number;\n");
+  write(
+    "client.ts",
+    `import type { Art } from "./art.ts";
+// import "./comment.ts";
+import { art } from "./art.ts";
+import { bindControls } from "simwren/ui";
+import * as physics from "simwren/physics";
+${client}
+const text: Art = art;
+console.log('import "./text.ts"', text, bindControls, physics);`,
+  );
+  const expected = [
+    warning("./art.js", move),
+    warning("simwren/ui", add("ui", "/simwren-ui.js")),
+    warning("simwren/physics", none),
+  ];
+  assert.deepEqual(warnings(), expected);
+
+  // The page can load a mapped name, a prefix, a served path and a URL.
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, noUncheckedSideEffectImports: false },
+    }),
+  );
+  write(
+    "index.html",
+    html.replace('"imports":{', '"imports":{"simwren/ui":"/simwren-ui.js","kit/":"/kit/",'),
+  );
+  write(
+    "client.ts",
+    `import "simwren/ui";\nimport "kit/a.js";\nimport "./simwren-level.js";\nimport "https://example.test/a.js";\n${client}`,
+  );
+  assert.deepEqual(warnings(), []);
+
+  // A commented map does not count. A map that the check cannot judge hides only the bare names.
+  write("client.ts", `import "simwren/ui";\nimport "./art.ts";\n${client}`);
+  write("index.html", `<!-- ${html} -->`);
+  assert.deepEqual(warnings(), [
+    warning("simwren/ui", add("ui", "/simwren-ui.js")),
+    warning("./art.js", move),
+    warning("simwren/client", add("client", "/simwren-client.js")),
+  ]);
+  for (const map of ['{"imports":', '{"scopes":{"/":{}}}']) {
+    write("index.html", `<script type="importmap">${map}</script>`);
+    assert.deepEqual(warnings(), [warning("./art.js", move)]);
+  }
 });
 
 test("a compiler spawn failure without pipes returns a build failure", t => {

@@ -41,11 +41,9 @@ test("dev reloads saved edits, reports a compile error by file and debugs the ti
   const trace = file("baseline.json");
   write("game.ts", seedDash);
   write("simwren.ts", seedDashProject);
-  write(
-    "client.ts",
-    `import { connect } from "simwren/client";
-connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringify(snapshot.state); }, () => {});`,
-  );
+  const client = `import { connect } from "simwren/client";
+connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringify(snapshot.state); }, () => {});`;
+  write("client.ts", client);
   // The standalone project records the checkout baseline exactly.
   assert.equal(run(["playtest", "--record", trace]).result.ticks, 51);
   assert.deepEqual(JSON.parse(readFileSync(trace, "utf8")), JSON.parse(baseline));
@@ -185,6 +183,10 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     const fixed = await (await fetch(`${dev}replay`, { method: "POST", headers: json, body })).json();
     assert.equal(fixed.rulesRevision, "2");
     assert.equal(fixed.tick, 12);
+
+    // A reload also names an import that the page cannot load.
+    write("client.ts", `${client}\nexport { game } from "./game.ts";\n`);
+    await waitForStderr(/Reloaded build 4\.\nWarning: The page cannot load "\.\/game\.js"/);
 
     const stopped = clients
       .filter(peer => peer.readyState === WebSocket.OPEN)

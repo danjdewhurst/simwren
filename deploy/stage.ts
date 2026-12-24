@@ -1,8 +1,8 @@
-import { spawnSync } from "node:child_process";
 import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { listImports } from "../src/devtools/imports.ts";
 import { AssetListError, assetLimits, assetListFile, noFollow, readAssetList } from "../src/server/assets.ts";
 
 /** The server modules of a game: each path relative to dist, with the bytes that the import check read. */
@@ -145,45 +145,6 @@ export async function runtimeFiles(sdk: string) {
   return files.sort();
 }
 
-// V8 parses each module and lists its static imports. Nothing links or runs the module.
-const importLister = `
-import { text } from "node:stream/consumers";
-import { SourceTextModule } from "node:vm";
-const list = source => {
-  try {
-    const module = new SourceTextModule(source);
-    // Early Node 24 releases have only dependencySpecifiers.
-    return { imports: module.moduleRequests?.map(request => request.specifier) ?? module.dependencySpecifiers };
-  } catch (error) {
-    if (error instanceof SyntaxError) return { error: error.message };
-    throw error;
-  }
-};
-console.log(JSON.stringify(JSON.parse(await text(process.stdin)).map(list)));
-`;
-
-/** List the static imports of each source in a child process, because the module API of node:vm needs a flag. */
-function listImports(sources: string[]): ({ imports: string[] } | { error: string })[] | undefined {
-  const { status, stdout } = spawnSync(
-    process.execPath,
-    ["--experimental-vm-modules", "--no-warnings", "--input-type=module", "-e", importLister],
-    {
-      input: JSON.stringify(sources),
-      encoding: "utf8",
-      // A preload from the caller could write to stdout, which carries the result.
-      env: { ...process.env, NODE_OPTIONS: "" },
-      timeout: 15_000,
-      killSignal: "SIGKILL",
-      maxBuffer: 16 * 1024 * 1024,
-    },
-  );
-  try {
-    return status === 0 ? JSON.parse(stdout) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 /** Read a file in dist without following a link. Return undefined for a link at any level or anything but a file. */
 async function readModule(file: string) {
   const path = join(await realpath("."), "dist", file);
@@ -235,7 +196,7 @@ export async function projectModules(emitted: readonly string[]) {
       modules.set(file, bytes);
       sources.push(bytes.toString("utf8"));
     }
-    const lists = listImports(sources);
+    const lists = await listImports(sources);
     if (!lists)
       return failure(
         `Cannot list the imports of dist/${files.join(", dist/")}.`,

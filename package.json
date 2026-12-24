@@ -443,6 +443,8 @@
     "dist/src/dev.d.ts",
     "dist/src/devtools/build.js",
     "dist/src/devtools/build.d.ts",
+    "dist/src/devtools/imports.js",
+    "dist/src/devtools/imports.d.ts",
     "dist/src/devtools/watch.js",
     "dist/src/devtools/watch.d.ts",
     "dist/src/devtools/reload.js",

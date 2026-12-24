@@ -1,7 +1,14 @@
 import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildProject, errorDetail, listenLocal, privateHost, startWatchHost } from "../dev.ts";
+import {
+  buildProject,
+  errorDetail,
+  importWarnings,
+  listenLocal,
+  privateHost,
+  startWatchHost,
+} from "../dev.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
@@ -323,7 +330,13 @@ export async function compileProject() {
     if (diagnostics) printDetail(diagnostics);
     return failure;
   }
+  await warnImports();
   return build;
+}
+
+/** A custom host can serve more files, so an import that the default page cannot load is only a warning. */
+async function warnImports() {
+  for (const warning of await importWarnings()) console.error(escapeControls(`Warning: ${warning}`));
 }
 
 export async function importProject() {
@@ -449,7 +462,10 @@ async function serve(
               },
               describe: error => hostFailure(error) ?? gameFailure(error, true),
               report(event) {
-                if (event.ok) return console.error(`Reloaded build ${event.generation}.`);
+                if (event.ok) {
+                  console.error(`Reloaded build ${event.generation}.`);
+                  return void warnImports();
+                }
                 if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
                 console.error(escapeControls(`${event.reason} ${event.nextStep}`));
               },
