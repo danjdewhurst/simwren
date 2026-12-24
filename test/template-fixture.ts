@@ -9,7 +9,11 @@ import { installPackage } from "./package-fixture.ts";
 /** Export with extra imports. Embed the supported modules and refuse the others without a new file. */
 function checkImports(cwd: string) {
   const target = join(cwd, "dist/play.html");
-  const run = () => spawnSync(process.execPath, ["export.mjs"], { cwd, encoding: "utf8", timeout: 30000 });
+  // A preload that writes to stdout must not reach the list of imports.
+  const preload = "--import=data:text/javascript,console.log(1)";
+  const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${preload}` };
+  const run = () =>
+    spawnSync(process.execPath, ["export.mjs"], { cwd, encoding: "utf8", env, timeout: 30000 });
   const sources = Object.fromEntries(
     ["game.ts", "client.ts"].map(name => [name, readFileSync(join(cwd, name), "utf8")]),
   );
@@ -28,13 +32,23 @@ function checkImports(cwd: string) {
 import { missing } from "./missing.ts";
 */
 // A comment about import(name) is not an import.
-export const sound = [tone, () => import("simwren/input")];`,
+export const sound = [tone, () => [import("simwren/input"), import("simwren/random")]];`,
   );
+  // This value must not end the import map element early.
+  const html = join(cwd, "index.html");
+  const page = readFileSync(html, "utf8");
+  const odd = "data:text/javascript,/*<\\/script>*/";
+  const marked = page.replace('"imports":{', `"imports":{"odd": "${odd}",`);
+  assert.notEqual(marked, page);
+  writeFileSync(html, marked);
   const good = run();
+  writeFileSync(html, page);
   assert.equal(good.status, 0, good.stderr);
   const saved = readFileSync(target, "utf8");
   const { imports } = JSON.parse(saved.match(/<script type="importmap">(.*?)<\/script>/)?.[1] ?? "{}");
   // The unused map entries and the root URLs are gone.
+  assert.equal(imports.odd, "data:text/javascript,/*</script>*/");
+  delete imports.odd;
   assert.deepEqual(Object.keys(imports).sort(), [
     "simwren/audio",
     "simwren/client",
@@ -47,6 +61,9 @@ export const sound = [tone, () => import("simwren/input")];`,
   const refused = [
     ["client.ts", 'export { art } from "./art.ts";', "./art.js"],
     ["client.ts", 'export const later = () => import("./art.ts");', "./art.js"],
+    ["client.ts", 'export const both = () => [import("simwren/input"), import("./art.ts")];', "./art.js"],
+    ["client.ts", '// @ts-ignore\nimport "simwren/missing";', "simwren/missing"],
+    ["client.ts", '// @ts-ignore\nimport "simwren/package.json";', "simwren/package.json"],
     ["client.ts", "export const load = (name: string) => import(name);", "import("],
     ["client.ts", 'export * as assets from "simwren/assets";', "simwren/assets"],
     ["client.ts", 'import { type State as Copy } from "./game.ts";\nexport type { Copy };', "./game.js"],
