@@ -481,11 +481,11 @@ test("a room can wait for all assigned players without accepting commands or rec
   a.send('{"x":7,"y":4}');
   await flush(a);
   assert.equal(accepts.mock.callCount(), calls);
-  const [paused] = await tick(a);
-  assert.deepEqual(paused?.state, left?.state);
-  assert.deepEqual(paused?.connected, [true, false]);
+  // The next tick frees the seat. The late close event does not reset the room again.
+  assert.deepEqual(await tick(a), [{ ...waiting, ack: 3 }]);
+  const ended = once(peer, "close");
   b.resume();
-  assert.deepEqual(await snapshot(a), { ...waiting, ack: 3 });
+  await ended;
   assert.deepEqual(await tick(a), [{ ...waiting, ack: 3 }]);
   const replacement = connect();
   await Promise.all([snapshot(a), snapshot(replacement)]);
