@@ -76,6 +76,7 @@ test("restore at dusk, advance without effects and reset without changing ordina
 });
 
 test("two clients, a replacement and headless replay agree through season changes", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const { server, sockets } = createStudioHost(level);
   t.after(async () => {
     const closed = once(server, "close");
@@ -90,6 +91,7 @@ test("two clients, a replacement and headless replay agree through season change
   assert(address && typeof address === "object");
   const port = address.port;
   const signal = AbortSignal.timeout(8000);
+  let last = 0;
   function connect() {
     const socket = new WebSocket("ws://127.0.0.1:" + port + "/play");
     const messages = on(socket, "message", { signal });
@@ -97,6 +99,11 @@ test("two clients, a replacement and headless replay agree through season change
       socket,
       async read(min = 0): Promise<Snapshot<State>> {
         for (;;) {
+          // The host steps only here, so a read that waits for a later tick can never miss one.
+          if (last < min) {
+            t.mock.timers.tick(50);
+            last++;
+          }
           const { value } = await messages.next();
           assert(value);
           const s: Snapshot<State> = JSON.parse(value[0].toString());

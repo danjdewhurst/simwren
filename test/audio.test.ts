@@ -178,9 +178,17 @@ function setup(options: Setup = {}) {
   return { audio, context, loads, failing, problems, hold, changes: () => changes };
 }
 
+/** Pass the 250 ms that unlock waits for a gesture. */
+async function endWait(t: TestContext, unlock: Promise<boolean>) {
+  await settle();
+  t.mock.timers.tick(250);
+  return unlock;
+}
+
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-test("blocked playback keeps the music request and starts it after a gesture", async () => {
+test("blocked playback keeps the music request and starts it after a gesture", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { audio, context, problems } = setup();
   assert.equal(audio.status, "locked");
   assert.equal(await audio.music("theme"), false);
@@ -188,7 +196,7 @@ test("blocked playback keeps the music request and starts it after a gesture", a
   assert.equal(audio.playing, null);
   assert.equal(await audio.effect("chime"), false);
   // Without a gesture the browser keeps resume pending. Unlock gives up and reports it.
-  assert.equal(await audio.unlock(), false);
+  assert.equal(await endWait(t, audio.unlock()), false);
   assert.deepEqual(
     problems.map(problem => [problem.code, problem.asset]),
     [["blocked", null]],
@@ -646,7 +654,8 @@ test("a resume that rejects reports blocked", async () => {
   assert.equal(audio.status, "locked");
 });
 
-test("a resume that finishes after the wait reports blocked, then starts the track once", async () => {
+test("a resume that finishes after the wait reports blocked, then starts the track once", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { audio, context, problems } = setup();
   let finish = () => {};
   context.onresume = () =>
@@ -658,7 +667,7 @@ test("a resume that finishes after the wait reports blocked, then starts the tra
     });
   void audio.music("theme");
   // The wait ends first. Sound can still start later through the state change.
-  assert.equal(await audio.unlock(), false);
+  assert.equal(await endWait(t, audio.unlock()), false);
   assert.deepEqual(
     problems.map(problem => problem.code),
     ["blocked"],
@@ -686,11 +695,12 @@ test("a context that locks again during a load starts the track when it runs aga
   assert.equal(context.sources.length, 1);
 });
 
-test("close during the unlock wait resolves false without a blocked problem", async () => {
+test("close during the unlock wait resolves false without a blocked problem", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { audio, problems } = setup();
   const unlock = audio.unlock();
   await audio.close();
-  assert.equal(await unlock, false);
+  assert.equal(await endWait(t, unlock), false);
   assert.deepEqual(problems, []);
 });
 

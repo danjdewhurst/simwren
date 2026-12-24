@@ -70,9 +70,12 @@ test("equal routes prefer east, west, south, north and leave out the start", () 
 });
 test("host serves every module that the page imports", { timeout: 5000 }, async t => {
   const { server, sockets } = terrainHost();
-  t.after(() => {
+  // Wait, because the next test mocks clearInterval and this host must still clear its own timer.
+  t.after(async () => {
+    const closed = once(server, "close");
     sockets.close();
     server.close();
+    await closed;
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -88,13 +91,16 @@ test("host serves every module that the page imports", { timeout: 5000 }, async 
   assert([...modules].some(url => url.endsWith("/src/level.js")));
 });
 test("host and replay follow the edited Studio samples across a seam", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const original = paint(generate(116), "Raise", center, 5);
   const json = JSON.stringify(original);
   const { server, sockets } = terrainHost(JSON.parse(json));
-  t.after(() => {
+  t.after(async () => {
+    const closed = once(server, "close");
     for (const peer of sockets.clients) peer.terminate();
     sockets.close();
     server.close();
+    await closed;
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -110,7 +116,9 @@ test("host and replay follow the edited Studio samples across a seam", { timeout
     }
     let state: ReturnType<typeof game.initial>;
     do {
-      const [raw] = await once(socket, "message");
+      const message = once(socket, "message");
+      t.mock.timers.tick(game.tickMs);
+      const [raw] = await message;
       state = JSON.parse(raw.toString()).state;
       if (state.x !== p.x) assert.deepEqual(state, simulate(game, frames.slice(0, -1)));
     } while (state.x !== p.x);

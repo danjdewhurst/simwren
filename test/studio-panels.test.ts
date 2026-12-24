@@ -91,7 +91,8 @@ test("a choice expires on a reset, a level exit or an outcome", () => {
   assert.equal(host.legal?.(host.initial(), 0, command), false);
 });
 
-async function isolate(url: string) {
+/** Call `tick` before each read of a host with a mocked clock. */
+async function isolate(url: string, tick = () => {}) {
   const sockets: WebSocket[] = [];
   const signal = AbortSignal.timeout(10000);
   function connect() {
@@ -99,7 +100,9 @@ async function isolate(url: string) {
     sockets.push(socket);
     let ack = 0;
     async function read(): Promise<Snapshot<PlayerState>> {
-      const [data] = await once(socket, "message", { signal });
+      const message = once(socket, "message", { signal });
+      tick();
+      const [data] = await message;
       return JSON.parse(data.toString());
     }
     async function send(input: unknown) {
@@ -163,19 +166,23 @@ test("Studio and standalone hosts isolate private choices through seat replaceme
     ...project,
     levels: project.levels.map(l => ({ ...l, quest: crossroads })),
   });
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const { server, sockets } = createStudioHost(withQuest);
-  t.after(() => {
+  t.after(async () => {
+    const closed = once(server, "close");
+    for (const peer of sockets.clients) peer.terminate();
     sockets.close();
     server.close();
+    await closed;
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
   assert(address && typeof address === "object");
-  await isolate("http://127.0.0.1:" + address.port);
+  await isolate("http://127.0.0.1:" + address.port, () => t.mock.timers.tick(50));
   const dir = mkdtempSync(join(tmpdir(), "studio-panels-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "game.tar");
   writeFileSync(path, new Uint8Array(await archive(runtime(), withQuest).arrayBuffer()));
-  await withGame(path, isolate);
+  await withGame(path, url => isolate(url));
 });

@@ -341,6 +341,7 @@ test("rules gate an exit, reset variables and channels on entry and recover a fa
 });
 
 test("host publishes a shared checkpoint to a replacement peer and pauses an empty room", async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const { server, sockets } = createStudioHost(course);
   t.after(async () => {
     const closed = once(server, "close");
@@ -357,7 +358,9 @@ test("host publishes a shared checkpoint to a replacement peer and pauses an emp
   const signal = AbortSignal.timeout(8000);
   async function read(socket: WebSocket, accept: (s: Snapshot<State>) => boolean = () => true) {
     for (;;) {
-      const [data] = await once(socket, "message", { signal });
+      const message = once(socket, "message", { signal });
+      t.mock.timers.tick(50);
+      const [data] = await message;
       const snapshot: Snapshot<State> = JSON.parse(data.toString());
       if (accept(snapshot)) return snapshot;
     }
