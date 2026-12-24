@@ -41,6 +41,11 @@ export interface Snapshot<View> {
   ack?: number;
   /** Present only on single-room hosts with chat. Changes on each join or leave. */
   chatRevision?: number;
+  /**
+   * One display name per slot, or null. Present only in private rooms where a player gave a name.
+   * This is text from other players, so draw it only as text.
+   */
+  names?: readonly (string | null)[];
 }
 
 /** Choose by presence of the projection. Even null is a valid private view. */

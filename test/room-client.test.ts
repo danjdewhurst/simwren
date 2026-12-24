@@ -588,3 +588,79 @@ test("a paired client drains the full journal before the first resumed step", { 
     Array.from({ length: 96 }, (_, i) => i + 1),
   );
 });
+
+test("the client keeps the names of an epoch, even when it never draws the roster frame", {
+  timeout: 5000,
+}, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const connection = once(server, "connection");
+  const first = gate();
+  const seen: (readonly (string | null)[] | undefined)[] = [];
+  const drawn = new EventTarget();
+  const client = connectRoom<number, number>(
+    { type: "create", name: "Ana" },
+    {
+      seat() {},
+      async draw(frame) {
+        seen.push(frame.names);
+        drawn.dispatchEvent(new Event("draw"));
+        if (seen.length === 1) await first.promise;
+      },
+      closed() {},
+    },
+  );
+  const [socket] = await connection;
+  assert.deepEqual(JSON.parse(String((await once(socket, "message"))[0])), { type: "create", name: "Ana" });
+  socket.send(JSON.stringify(seat));
+  async function send(frame: object) {
+    socket.send(JSON.stringify(frame));
+    const received = once(socket, "pong");
+    socket.ping();
+    await received;
+  }
+  async function draws(count: number) {
+    while (seen.length < count) await once(drawn, "draw", { signal: t.signal });
+  }
+  const play = { ...frame, phase: "playing", connected: [true, true] };
+  // The first draw is slow. It skips a roster frame with Bo and one with the player who replaced Bo.
+  await send({ ...play, names: ["Ana", null] });
+  await send({ ...play, epoch: 2, names: ["Ana", "Bo"] });
+  await send({ ...play, epoch: 3, tick: 1, names: ["Ana", "Cy"] });
+  await send({ ...play, epoch: 3, tick: 2 });
+  first.resolve();
+  await draws(2);
+  await send({ ...play, epoch: 3, tick: 3 });
+  await draws(3);
+  // An epoch without names has none.
+  await send({ ...play, epoch: 4, tick: 3 });
+  await draws(4);
+  assert.deepEqual(seen, [["Ana", null], ["Ana", "Cy"], ["Ana", "Cy"], undefined]);
+  client.close();
+});
+
+test("the client rejects names of a wrong length, type or size", { timeout: 5000 }, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  for (const names of [
+    ["Ana"],
+    ["Ana", "Bo", "Cy"],
+    ["Ana", 2],
+    ["Ana", ""],
+    ["Ana", "x".repeat(41)],
+    null,
+    {},
+    "ab",
+  ]) {
+    const connection = once(server, "connection");
+    const ended = new Promise<RoomClose>(resolve => {
+      connectRoom<number, number>(
+        { type: "create" },
+        { seat() {}, draw: () => assert.fail("Invalid names reached the game."), closed: resolve },
+      );
+    });
+    const [socket] = await connection;
+    await once(socket, "message");
+    socket.send(JSON.stringify(seat));
+    socket.send(JSON.stringify({ ...frame, names }));
+    assert.equal(await ended, "invalid", JSON.stringify(names));
+  }
+});

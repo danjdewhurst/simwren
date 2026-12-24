@@ -4,10 +4,11 @@ import type { Snapshot } from "./game.ts";
  * Send one request as the first text frame. Never put credentials in a URL.
  * `profile` is an optional secret profile key for hosts that save progress. A host of this
  * version without saves ignores it. Older hosts close a request that carries it with 4008.
+ * `name` is an optional display name of at most 80 UTF-16 units. Other players see it after the host cleans it.
  */
 export type Admission =
-  | { type: "create"; profile?: string }
-  | { type: "join"; invite: string; profile?: string }
+  | { type: "create"; profile?: string; name?: string }
+  | { type: "join"; invite: string; profile?: string; name?: string }
   | { type: "resume"; token: string };
 
 /** Private to the receiving player. A confirmed resume replaces the previous token. */

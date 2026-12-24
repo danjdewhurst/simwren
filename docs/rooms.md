@@ -59,9 +59,25 @@ The lobby reads a valid code when the client module loads, removes it from the a
 
 In a room with more than two seats, the waiting dialog and **Room options** show how many players are connected, for example **2 of 4 players are here.** The waiting dialog also gives the player's own number. The count goes down when a player drops. With an [open co-op roster](#open-co-op-roster) there is no waiting dialog, so only **Room options** shows the count.
 
-A pause names the players who dropped, for example **Player 3 lost connection.** If more than seven players drop, it gives only their number. A two-seat room says **The other player lost connection.**
+A pause names the players who dropped, for example **Player 3 lost connection.** If more than seven players drop, it gives only their number. A two-seat room says **The other player lost connection.** A player who gave a [name](#player-names) appears by name, for example **Ana and player 4 lost connection.**
 
 A change updates the text and the time in the open dialog. The buttons, the focus and the copy result stay. A screen reader hears each change once.
+
+### Player names
+
+The start screen has an optional field **Your name (optional)**. The browser keeps the text in local storage for this page path and sends it with **Create room** or **Join room**. The waiting dialog and **Room options** show the player's own name, and a pause shows the names of players who dropped. Tide Call and Seed Dash show the names in the game.
+
+In your game, read the optional `names` from the snapshot. It has one entry per slot, a string or `null`. It is absent if no player gave a name, on a single-room host and after a [restored match](#recover-private-matches), so always keep a default. The [scoreboard](sdk-ui.md#browser-ui) takes the list directly.
+
+<!-- guide: fragment -->
+```ts
+const name = (slot: number) => snapshot.names?.[slot] ?? `Player ${slot + 1}`;
+label.textContent = name(snapshot.slot);
+```
+
+A name is text from another player. Draw it only as text, never as HTML, and limit its width. The host removes control, invisible and direction characters, limits stacked accents, joins spaces and keeps the first 20 characters. It adds a number to a name that another seat has, without regard to case. It does the same for **You**, a name that ends in **(you)** and the default **Player N** of another seat. A name is not proof of identity. It can still look like another name, for example with letters from another alphabet.
+
+The name belongs to the seat. A resume keeps it. When the seat becomes free, the name goes. In an [open co-op roster](#open-co-op-roster), the end of a named player's reservation therefore advances the epoch. A player who takes over a free seat brings a new name or none. The host keeps names only in memory. They never enter the rules, state, events, traces, captures, saves or room records.
 
 ### Browser tab title
 
@@ -350,12 +366,12 @@ Use text JSON on `/play` without a query. The host allows five seconds for admis
 <!-- guide: fragment -->
 ```ts
 type Admission =
-  | { type: "create"; profile?: string }
-  | { type: "join"; invite: string; profile?: string }
+  | { type: "create"; profile?: string; name?: string }
+  | { type: "join"; invite: string; profile?: string; name?: string }
   | { type: "resume"; token: string };
 ```
 
-The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host without saves ignores a valid key. A malformed key fails admission with 4008. The host closes an admission with any other field with 4008.
+The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host without saves ignores a valid key. A malformed key fails admission with 4008. The optional `name` is a [player name](#player-names) of at most 80 UTF-16 units. A longer name or another type fails admission with 4008. If nothing remains after the host cleans it, the player has no name. The host closes an admission with any other field with 4008.
 
 The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only until all players are connected together. A host with saves adds `profile` with a new profile key when the request had none. The client accepts only the documented `seat` and `snapshot` fields. It closes with 4002 when a message has a field that it does not know, so a new wire field is a [breaking change](release.md#version-policy). Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
@@ -363,7 +379,7 @@ Store the token from `seat` and confirm within five seconds. Send `{"type":"read
 
 If a resume breaks before confirmation, retry with the latest token you received. The host keeps at most the presented token and its replacement. The next attempt retires any unpresented alternative. Neither an incomplete exchange nor a failed attempt extends the original deadline. If a new seat never reached confirmation, repeat the original create or join request.
 
-Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch`, `tick` and `ack`. `ack` is the highest input `sequence` from this connection that the room handled, or 0. See [acknowledgements](prediction.md#acknowledgements-on-the-wire). Reload tabs that were open before a host upgrade, because the client and the host must come from the same package version. The phase is `waiting` until all players are connected together, then `playing` or `paused`. During a wait or pause, optional `expiresInMs` reports the time from transmission until the room closes. The countdown is approximate. The server owns the deadline. Tick 0 precedes the first step. A tick counts one simulation step even if the game resets an internal counter. Each roster change advances the epoch and clears pending inputs.
+Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch`, `tick` and `ack`. `ack` is the highest input `sequence` from this connection that the room handled, or 0. See [acknowledgements](prediction.md#acknowledgements-on-the-wire). Reload tabs that were open before a host upgrade, because the client and the host must come from the same package version. The phase is `waiting` until all players are connected together, then `playing` or `paused`. If at least one player has a name, the first `snapshot` of each epoch also carries `names`, with a string or `null` per slot. `connectRoom` adds these names to every later snapshot of that epoch. A custom client must keep them itself and drop them when the epoch changes. During a wait or pause, optional `expiresInMs` reports the time from transmission until the room closes. The countdown is approximate. The server owns the deadline. Tick 0 precedes the first step. A tick counts one simulation step even if the game resets an internal counter. Each roster change advances the epoch and clears pending inputs.
 
 After 15 seconds without an update, the browser sends `{"type":"ping"}`. The host answers with `{"type":"pong"}`. If no reply or snapshot arrives within ten more seconds, the client reports a disconnect even if the socket still appears open. This check also covers a paused or waiting room.
 

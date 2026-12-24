@@ -11,6 +11,7 @@ import { chromePath, launchChrome } from "./chrome.ts";
 import { createConstructionHost } from "../examples/construction/serve.ts";
 import { createSeedDashHost, createSeedDashRooms, seedDashSaves } from "../examples/seed-dash/serve.ts";
 import {
+  gameNames,
   invite,
   inviteLinks,
   lobbyCount,
@@ -785,6 +786,7 @@ async function privateExamples(browser: Browser) {
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await tabTitles(browser, host);
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await waitingRoom(browser, host);
   await lobbyCount(browser);
+  await gameNames(browser, createTideCallRooms(), createSeedDashRooms());
   console.log(
     browser.browserType().name(),
     browser.version(),

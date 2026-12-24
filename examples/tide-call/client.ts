@@ -45,6 +45,18 @@ function reveal(id: string, card: number, won: boolean) {
   place.classList.toggle("won", won);
 }
 
+/** Write the rival's name between two texts. It comes from the other player, so it stays text and cannot grow the page. */
+function nameRival(id: string, name: string | null | undefined, before = "", after = "") {
+  if (!name) {
+    element(id).textContent = `${before}Rival${after}`;
+    return;
+  }
+  const label = document.createElement("bdi");
+  label.className = "name";
+  label.textContent = name;
+  element(id).replaceChildren(before, label, after);
+}
+
 let sent = false;
 let opens = 0;
 let previous: Snapshot<View> | undefined;
@@ -52,6 +64,7 @@ const room = connect<View, Command>(draw, reason => {
   previous = undefined;
   sent = false;
   hand.replaceChildren();
+  for (const id of ["rival-name", "their-name"]) nameRival(id, undefined);
   prompt.textContent = reason === "full" ? "Room full · Two players are here" : "Disconnected";
   announcement.textContent = prompt.textContent;
   again.hidden = true;
@@ -85,6 +98,8 @@ function draw(snapshot: Snapshot<View>) {
   const { slot, connected, state } = snapshot;
   const { dealId, round, scores, tide, last, pending, winner, rematch } = state;
   const rival = 1 - slot;
+  const name = snapshot.names?.[rival];
+  const called = name ?? "Rival";
   const asked = rematch[slot] === true;
   const rivalAsked = rematch[rival] === true;
   // Only a new deal, a reveal, our own commitment or a rematch request can change our view.
@@ -114,13 +129,15 @@ function draw(snapshot: Snapshot<View>) {
   element("you").textContent = String(scores[slot]);
   element("rival").textContent = String(scores[rival]);
   element("round").textContent = String(round);
+  for (const id of ["rival-name", "their-name"]) nameRival(id, name);
   Array.from(element("dots").children).forEach((dot, index) => {
     dot.classList.toggle("done", index < (last?.round ?? 0));
     dot.classList.toggle("current", index + 1 === round && winner === null);
   });
   const title =
-    winner === null ? (flood ? "Flood tide" : "Ebb tide") : winner === slot ? "You win!" : "Rival wins";
-  element("tide").textContent = title;
+    winner === null ? (flood ? "Flood tide" : "Ebb tide") : winner === slot ? "You win!" : `${called} wins`;
+  if (winner === rival) nameRival("tide", name, "", " wins");
+  else element("tide").textContent = title;
   element("direction").classList.toggle("ebb", !flood);
   element("direction").classList.toggle("finished", winner !== null);
   const rule = winner === null ? (flood ? "High card wins" : "Low card wins") : "Match complete";
@@ -131,8 +148,9 @@ function draw(snapshot: Snapshot<View>) {
     const theirs = slot === 0 ? last.cards[1] : last.cards[0];
     reveal("mine", mine, last.winner === slot);
     reveal("theirs", theirs, last.winner === rival);
-    element("result").textContent = `Round ${last.round}\n${last.winner === slot ? "You" : "Rival"} +1`;
-    outcome = `Round ${last.round}. You played ${mine}. Rival played ${theirs}. ${last.winner === slot ? "You" : "Rival"} won. `;
+    if (last.winner === rival) nameRival("result", name, `Round ${last.round}\n`, " +1");
+    else element("result").textContent = `Round ${last.round}\nYou +1`;
+    outcome = `Round ${last.round}. You played ${mine}. ${called} played ${theirs}. ${last.winner === slot ? "You" : called} won. `;
   } else {
     for (const id of ["mine", "theirs"]) {
       element(id).querySelector(".card")?.remove();
@@ -193,5 +211,5 @@ function draw(snapshot: Snapshot<View>) {
     offer(asked, rivalAsked);
     if (restoreFocus) again.focus();
   } else again.hidden = retry.hidden = true;
-  announcement.textContent = `${outcome}You ${scores[slot]}. Rival ${scores[rival]}. Round ${round}. ${title}. ${rule}. ${prompt.textContent}.`;
+  announcement.textContent = `${outcome}You ${scores[slot]}. ${called} ${scores[rival]}. Round ${round}. ${title}. ${rule}. ${prompt.textContent}.`;
 }

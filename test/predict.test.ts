@@ -641,6 +641,9 @@ test("Seed Dash takes scores and the result from the room, not the prediction", 
   assert.equal(frame.message, "Two players · Race for the gold seed.");
   assert.deepEqual(frame.birds, shown.birds);
   assert.deepEqual(frame.seed, room.seed);
+  const named = { slot: 0, connected: [true, true], state: { ...room, winner: 1 }, names: [null, "Bo"] };
+  assert.deepEqual(scene(named, room).labels, ["Coral (you) · 0", "Bo · 0"]);
+  assert.equal(scene(named, room).message, "Bo wins! New round soon.");
   assert.deepEqual(scene({ slot: 1, connected: [false, true], state: room }, room).labels, [
     "Coral · —",
     "Sky (you) · 0",

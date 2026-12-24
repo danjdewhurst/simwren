@@ -47,16 +47,17 @@ export function displayOptions(mode: string | null, reduceMotion = false) {
 export const names = ["Coral", "Sky"];
 
 /** The text and seed come from the room. Only the birds come from the display, which can run ahead. */
-export function scene({ slot, connected, state }: Snapshot<Field>, shown: Field) {
+export function scene({ slot, connected, state, names: given }: Snapshot<Field>, shown: Field) {
+  const name = (i: number) => given?.[i] ?? names[i];
   return {
     birds: shown.birds,
     seed: state.seed,
     labels: state.birds.map(
-      (bird, i) => names[i] + (i === slot ? " (you)" : "") + " · " + (connected[i] ? bird.score : "—"),
+      (bird, i) => name(i) + (i === slot ? " (you)" : "") + " · " + (connected[i] ? bird.score : "—"),
     ),
     message:
       state.winner !== null
-        ? names[state.winner] + " wins! New round soon."
+        ? name(state.winner) + " wins! New round soon."
         : connected.every(Boolean)
           ? "Two players · Race for the gold seed."
           : "Solo practice · Open a second tab to start a match.",
