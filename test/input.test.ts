@@ -84,6 +84,16 @@ test("a __proto__ field is ordinary data", () => {
   assert(!move.accepts(JSON.parse('{"x":1,"run":true,"tool":"axe","__proto__":{}}')));
 });
 
+test("a symbol field is absent from the check and the type", () => {
+  const token = Symbol("token");
+  const shape = command({ x: flag(), [token]: flag() });
+  const value: CommandOf<typeof shape> = { x: true };
+  assert(shape.accepts(value));
+  assert.deepEqual(shape.normalizeInput(value), { x: true });
+  // @ts-expect-error The command has no symbol field.
+  assert.equal(value[token], undefined);
+});
+
 test("the module has no imports", () => {
   assert.doesNotMatch(readFileSync("src/input.ts", "utf8"), /\bimport\b|\bprocess\b|\bwindow\b|\bdocument\b/);
 });
