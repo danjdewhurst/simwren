@@ -4,7 +4,7 @@ Run `npm run start:castle` from the repository root after `npm ci`. Open the roo
 
 Crimson fires first. Open a second tab before the first shot for a human opponent. Otherwise the first shot connects a bot to the second seat. A change of players resets the match.
 
-Knock the other crown into the sea. Select a projectile, adjust aim and power, then press Fire or Space. Top view shows the depth of the shot. Positive aim moves the shot toward the foreground in side view. The dots show the centre path before collision.
+Knock the other crown into the sea. Select a projectile, adjust aim and power, then press Fire or Space. Top view shows the depth of the shot. Positive aim moves the shot toward the foreground in side view. The dots show the centre path before collision. The camera follows each shot. If your system asks for reduced motion, the camera stays still and shows both castles.
 
 - Boulder transfers momentum to individual stones.
 - Bomb pushes nearby bodies away at detonation.

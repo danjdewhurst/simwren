@@ -18,6 +18,7 @@ const aim = get<HTMLInputElement>("#aim"),
 const weapons = Array.from(document.querySelectorAll<HTMLButtonElement>("section button"));
 const teams = [get("#red"), get("#blue")];
 const render = createScene(get<HTMLCanvasElement>("canvas"));
+const still = matchMedia("(prefers-reduced-motion: reduce)");
 let top = false,
   weapon = 0,
   solo = false,
@@ -37,10 +38,11 @@ function draw() {
   requestAnimationFrame(() => {
     scheduled = false;
     const v = replayFrame ?? view;
-    if (v) render(v, command(v), top, blast);
+    if (v) render(v, command(v), top, still.matches, blast);
   });
 }
 window.onresize = draw;
+still.onchange = draw;
 aim.oninput = () => {
   get("#direction").textContent = aim.value;
   draw();

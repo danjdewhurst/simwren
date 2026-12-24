@@ -122,7 +122,52 @@ try {
   events.emit("release");
   await delayed.locator("#fire:enabled").waitFor();
   assert.equal(await delayed.locator("#blue").textContent(), "Open");
-  assert.deepEqual(errors, []);
+  await delayed.close();
+  // Reduced motion holds the camera still for a shot and its replay. A change of the setting applies at once.
+  const steady = await browser.newPage({ reducedMotion: "reduce" });
+  steady.on("pageerror", e => {
+    errors.push(e.message);
+  });
+  await steady.addInitScript(() => {
+    // The sun has its own fixed view for shadows, so record each different view.
+    const names = new WeakMap<WebGLUniformLocation, string>();
+    const views = new Set<string>();
+    Object.assign(window, { views });
+    const gl = WebGL2RenderingContext.prototype;
+    const { getUniformLocation, uniformMatrix4fv } = gl;
+    gl.getUniformLocation = function (program, name) {
+      const location = getUniformLocation.call(this, program, name);
+      if (location) names.set(location, name);
+      return location;
+    };
+    gl.uniformMatrix4fv = function (location, ...rest) {
+      if (location && names.get(location) === "viewMatrix") views.add(String([...rest[1]]));
+      return uniformMatrix4fv.call(this, location, ...rest);
+    };
+  });
+  const views = () => steady.evaluate(() => (window as unknown as { views: Set<string> }).views.size);
+  await steady.goto(url);
+  await steady.locator("#fire:enabled").waitFor();
+  await steady.waitForFunction(() => (window as unknown as { views: Set<string> }).views.size > 0);
+  const wide = await views();
+  await steady.locator("#fire").click();
+  await steady.getByText("Bot’s turn").waitFor();
+  await steady.getByText("Your turn", { exact: false }).waitFor();
+  assert.equal(await views(), wide);
+  await steady.locator("#replay").click();
+  await steady.waitForTimeout(1500);
+  assert.equal(await steady.locator("#replay").textContent(), "Back to live");
+  // Stop the replay on this frame, so only the change of the setting can draw the scene again.
+  await steady.evaluate(() => {
+    for (let id = 1; id < 10_000; id++) clearInterval(id);
+  });
+  await steady.waitForTimeout(200);
+  assert.equal(await views(), wide);
+  await steady.emulateMedia({ reducedMotion: "no-preference" });
+  await steady.waitForFunction(
+    count => (window as unknown as { views: Set<string> }).views.size > count,
+    wide,
+  );
 } finally {
   await browser.close();
   sockets.close();

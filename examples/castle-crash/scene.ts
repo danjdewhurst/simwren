@@ -197,7 +197,7 @@ export function createScene(canvas: HTMLCanvasElement) {
     mesh(scene, rock, i % 2 ? 0xff7007 : 0xffd334, 0, 0, 0, 0.3, 0.3, 0.3),
   );
   let lastTurn = -1;
-  return (view: View, move: Move, top: boolean, blast?: Body & { tick: number }) => {
+  return (view: View, move: Move, top: boolean, still: boolean, blast?: Body & { tick: number }) => {
     const { bodies, elapsed, turn } = view;
     if (lastTurn !== turn) {
       // Keep the original tower trim attached to the same stones after a collapse.
@@ -256,7 +256,7 @@ export function createScene(canvas: HTMLCanvasElement) {
       renderer.setSize(w, h, false);
     camera.aspect = w / h;
     const distance = Math.max(29, 44 / camera.aspect);
-    const follow = top ? 0 : Math.min(1, elapsed / 28, (100 - elapsed) / 23);
+    const follow = top || still ? 0 : Math.min(1, elapsed / 28, (100 - elapsed) / 23);
     const ball = bodies.find(b => b.kind === "ball");
     const focus = ball && elapsed < 36 ? ball.x : turn % 2 ? 10 : -10;
     const target = focus * follow;
