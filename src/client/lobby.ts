@@ -359,6 +359,8 @@ export function connect<View, Input>(
   // This survives a reconnect, so a match that starts during an outage still counts as news.
   let notice: "waiting" | "started" | undefined;
   let first = true;
+  /** The connection that asked to give up its seat. The host decides, because the match can start first. */
+  let leaving: typeof current;
   let stopped = false;
   // A resumed connection can arrive before the previous renderer has settled.
   let rendered = Promise.resolve();
@@ -415,11 +417,20 @@ export function connect<View, Input>(
     ui.invite.select();
   };
 
+  /** Before the start, a guest gives up only their own seat. A host with saves then closes the room, and such a host issued a profile. */
+  const givesUpSeat = () => phase === "waiting" && !!seat?.slot && !profile();
   function end() {
     if (!current?.leave()) return;
     remember();
     phase = undefined;
     ui.show("Match over", "Closing the room…");
+  }
+  function giveUpSeat() {
+    if (!current?.release()) return;
+    // Keep the token. If the match starts first, this player is still in it.
+    leaving = current;
+    phase = undefined;
+    ui.show("Leaving", "Giving up your seat…");
   }
   function status() {
     if (phase === "playing") return ui.dismiss();
@@ -436,10 +447,16 @@ export function connect<View, Input>(
       if (seat?.invite) ui.share(seat.invite);
     }
     if (deadline !== undefined) ui.countdown(deadline);
-    ui.button("Close room", confirmEnd);
+    ui.button(givesUpSeat() ? "Leave room" : "Close room", confirmEnd);
   }
   function confirmEnd() {
     if (!phase) return;
+    if (givesUpSeat()) {
+      ui.show("Leave this room?", "You give up your seat.");
+      ui.button("Cancel", status, "primary");
+      ui.button("Leave room", giveUpSeat, "danger");
+      return;
+    }
     ui.show("End this match?", "This closes the room for everyone. Any unsaved progress will be lost.");
     ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
     ui.button("End for everyone", end, "danger");
@@ -487,11 +504,15 @@ export function connect<View, Input>(
       }
       return;
     }
-    home(messages[reason], reason === "unavailable" ? "full" : "disconnected");
+    // After a lost reply, the resume finds that the seat is gone.
+    const left = leaving && (reason === "ended" || reason === "expired");
+    const text = left ? "You left the room." : messages[reason];
+    home(text, reason === "unavailable" ? "full" : "disconnected");
   }
   function start(request: Admission) {
     clearTimeout(retry);
     if (current || stopped) return;
+    if (request.type !== "resume") leaving = undefined;
     if (request.type !== "resume") {
       const saved = profile();
       if (saved) request = { ...request, profile: saved };
@@ -528,7 +549,10 @@ export function connect<View, Input>(
           if (frame.rosterV1) expiry = setTimeout(expire, frame.rosterV1);
           else expire();
         }
-        if (phase !== "playing" || frame.phase !== phase) {
+        // The host still has to handle the request, so an update of the waiting room changes nothing here.
+        const pending = leaving === client && frame.phase === "waiting";
+        if (!pending) leaving = undefined;
+        if (!pending && (phase !== "playing" || frame.phase !== phase)) {
           phase = frame.phase;
           deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
           status();
@@ -536,7 +560,7 @@ export function connect<View, Input>(
             notice = "waiting";
             ui.labelTab("Waiting");
           } else if (notice && (phase === "playing" || frame.tick > 0)) {
-            // A slow draw can skip the playing frames. A pause at tick 0 can come before the start.
+            // A slow draw can skip the playing frames. In a verification room, a pause at tick 0 can come before the start.
             if (document.hidden) {
               notice = "started";
               ui.labelTab("Your match started");

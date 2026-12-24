@@ -98,13 +98,13 @@ test("an absent seat's key cannot join its own room and keeps that room", bounde
   const invite = a.seat.invite;
   assert(invite);
   a.socket.terminate();
-  await poll(() => host.rooms.list()[0]?.phase === "paused");
+  await poll(() => host.rooms.list()[0]?.connected[0] === false);
   // That player must resume the seat. The host neither reads the save nor ends the room.
   assert.equal(await peer(url, { type: "join", invite, profile: key }).closed, 4009);
   assert.equal(reads.length, 1);
   assert.equal(host.rooms.list().length, 1);
   const b = peer<Tally>(url, { type: "join", invite });
-  await b.until(frame => frame.phase === "paused");
+  await b.until(frame => frame.phase === "waiting");
 });
 
 test("a failed load keeps the absent seat's match, and a later load ends it", bounded, async t => {

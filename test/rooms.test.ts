@@ -1,17 +1,19 @@
 import { WebSocket } from "ws";
 import assert from "node:assert/strict";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
+import type { RoomOptions } from "../src/server/rooms.ts";
+import { createLocalSaveStore } from "../src/server/saves.ts";
 import { requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
 import { type Command, createTideCall, type Deal, type View } from "../examples/tide-call/game.ts";
 import { rulesRevision } from "../examples/tide-call/revision.ts";
 import { peer } from "./room-peer.ts";
-import { poll } from "./save-fixtures.ts";
+import { directory, poll } from "./save-fixtures.ts";
 
 const counter: Game<number[], number> = {
   slots: 2,
@@ -609,7 +611,7 @@ test("malformed admissions cannot allocate rooms or act as a leave", bounded, as
 });
 
 test(
-  "a four-seat room retains the creator invite through a pause until all slots have owners",
+  "a four-seat room retains the creator invite through an absence until all slots have owners",
   bounded,
   async t => {
     const game = { ...counter, slots: 4, initial: () => [0, 0, 0, 0] };
@@ -623,10 +625,11 @@ test(
     const b = peer<number[]>(url, { type: "join", invite });
     await b.until(f => f.phase === "waiting");
     a.socket.close();
-    const paused = await b.until(f => f.phase === "paused");
-    assert.deepEqual(paused.connected, [false, true, false, false]);
+    const absent = await b.until(f => !f.connected[0]);
+    assert.equal(absent.phase, "waiting");
+    assert.deepEqual(absent.connected, [false, true, false, false]);
     const c = peer<number[]>(url, { type: "join", invite });
-    await c.until(f => f.phase === "paused");
+    await c.until(f => f.phase === "waiting");
     assert.equal(c.seat.slot, 2);
     assert.equal(c.seat.invite, undefined);
     const back = peer<number[]>(url, { type: "resume", token: a.seat.token });
@@ -1199,4 +1202,523 @@ test("a connection that floods before admission is dropped", bounded, async t =>
   await closed;
   assert(terminated.mock.callCount() > 0);
   assert.deepEqual(host.rooms.list(), []);
+});
+
+const table: Game<number[], number> = { ...counter, slots: 4, initial: () => [0, 0, 0, 0] };
+
+/** A host whose clock and timers move only with advance(). */
+async function waitingHost(
+  t: TestContext,
+  options: RoomOptions<number[], number, number> = {},
+  game: Game<number[], number> = counter,
+) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  // Whole milliseconds, so the sum of two steps meets a deadline exactly.
+  let now = Math.ceil(performance.now());
+  let step = 0;
+  t.mock.method(performance, "now", () => {
+    now += step;
+    return now;
+  });
+  const events = new EventEmitter();
+  const log: string[] = [];
+  const host = createRoomHost(
+    game,
+    {},
+    {
+      inviteMs: 300_000,
+      reconnectMs: 60_000,
+      ...options,
+      onEvent(event) {
+        log.push(event.type + ("slot" in event ? " " + event.slot : ""));
+        events.emit(event.type);
+      },
+    },
+  );
+  const url = await serve(t, host);
+  type Client = ReturnType<typeof peer<number[]>>;
+  const clients: Client[] = [];
+  // A socket that closes in a later test would clear one of that test's mocked timers.
+  t.after(async () => {
+    for (const { socket } of clients) socket.terminate();
+    await Promise.all(clients.map(client => client.closed));
+  });
+  function connect(request: Parameters<typeof peer>[1]) {
+    const client = peer<number[]>(url, request);
+    clients.push(client);
+    return client;
+  }
+  return {
+    url,
+    connect,
+    log,
+    rooms: host.rooms,
+    room: () => host.rooms.list()[0],
+    advance(ms: number) {
+      now += ms;
+      t.mock.timers.tick(ms);
+    },
+    /** Move the clock at each read, so a deadline can pass between two checks. */
+    creep(ms: number) {
+      step = ms;
+    },
+    /** Move the clock but run no timer, as on a busy host. */
+    skip(ms: number) {
+      now += ms;
+    },
+    /** Lose a connection and wait until the host knows. */
+    async drop(client: Client) {
+      const dropped = once(events, "disconnected", { signal: t.signal });
+      client.socket.terminate();
+      await dropped;
+    },
+    async create() {
+      const a = connect({ type: "create" });
+      await a.until(() => true);
+      const invite = a.seat.invite;
+      assert(invite);
+      return { a, invite };
+    },
+    async join(invite: string) {
+      const guest = connect({ type: "join", invite });
+      await guest.until(() => true);
+      return guest;
+    },
+    async resume(client: Client) {
+      const back = connect({ type: "resume", token: client.seat.token });
+      await back.until(() => true);
+      return back;
+    },
+    refused: (request: Parameters<typeof peer>[1]) => connect(request).closed,
+  };
+}
+
+const leave = (client: { socket: WebSocket }) => client.socket.send(JSON.stringify({ type: "leave" }));
+const release = (client: { socket: WebSocket }) => client.socket.send(JSON.stringify({ type: "release" }));
+
+test("the creator can be away until the invite ends before the match starts", bounded, async t => {
+  const { room, advance, drop, create, join, resume, refused } = await waitingHost(t);
+  const { a, invite } = await create();
+  await drop(a);
+  assert.equal(room()?.phase, "waiting");
+  advance(200_000);
+  assert.equal(room()?.phase, "waiting");
+  // The guest waits. Two seats have owners, but they were never connected together.
+  const b = await join(invite);
+  assert.equal(b.frame.phase, "waiting");
+  assert.deepEqual(b.frame.connected, [false, true]);
+  assert.equal(b.frame.expiresInMs, 100_000);
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  advance(99_999);
+  const back = await resume(a);
+  assert.equal(back.seat.invite, invite);
+  assert.equal(back.frame.roomId, a.frame.roomId);
+  await Promise.all([back, b].map(p => p.until(f => f.phase === "playing" && f.tick > 0)));
+  // The start retires the invite and its deadline.
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  advance(1000);
+  b.send(2);
+  await back.until(f => f.state[1] === 2);
+  assert.equal(await refused({ type: "resume", token: a.seat.token }), 4003);
+});
+
+test("an absent guest gives up the seat and the waiting room stays open", bounded, async t => {
+  const { url, log, room, advance, drop, create, join, resume, refused } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  const b = await join(invite);
+  const c = await join(invite);
+  await drop(b);
+  const dropped = await a.until(f => f.connected[2] === true && f.connected[1] === false);
+  // The players see the time that the room has left, not the time that the seat has left.
+  assert.equal(dropped.phase, "waiting");
+  assert.equal(dropped.expiresInMs, 300_000);
+  // Until the reconnect deadline the seat belongs to its player. A new guest takes the next one.
+  advance(59_999);
+  const back = await resume(b);
+  assert.equal(back.frame.slot, 1);
+  await drop(back);
+  await a.until(f => f.connected[1] === false && f.epoch > back.frame.epoch);
+  const d = await join(invite);
+  assert.equal(d.frame.slot, 3);
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  // An unconfirmed return does not extend the deadline.
+  advance(58_000);
+  const pending = await unconfirmed(url, back.seat.token);
+  const { epoch } = await a.until(f => f.connected[3] === true);
+  advance(2000);
+  assert.equal((await pending.closed)[0], 4003);
+  const released = await a.until(f => f.epoch > epoch);
+  assert.equal(released.phase, "waiting");
+  assert.deepEqual(released.connected, [true, false, true, true]);
+  for (const token of [back.seat.token, pending.token])
+    assert.equal(await refused({ type: "resume", token }), 4003);
+  assert.equal(room()?.tick, 0);
+  const e = await join(invite);
+  assert.equal(e.frame.slot, 1);
+  const players = [a, e, c, d];
+  await Promise.all(players.map(p => p.until(f => f.phase === "playing" && f.tick > 0)));
+  e.send(2);
+  for (const player of players) await player.until(f => f.state[1] === 2);
+  assert(!log.some(entry => entry.startsWith("closed")));
+});
+
+test("a new guest can take an expired seat before its timer runs", bounded, async t => {
+  const { skip, drop, create, join, refused } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  const b = await join(invite);
+  await join(invite);
+  await drop(b);
+  await join(invite);
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  skip(60_000);
+  const next = await join(invite);
+  assert.equal(next.frame.slot, 1);
+  assert.equal(await refused({ type: "resume", token: b.seat.token }), 4003);
+  await a.until(f => f.phase === "playing" && f.tick > 0);
+});
+
+test("a waiting room outlives the absence of both players", bounded, async t => {
+  const { rooms, room, advance, drop, create, join, resume, refused } = await waitingHost(t);
+  const { a, invite } = await create();
+  await drop(a);
+  const b = await join(invite);
+  await drop(b);
+  assert.equal(room()?.phase, "waiting");
+  advance(60_000);
+  assert.equal(await refused({ type: "resume", token: b.seat.token }), 4003);
+  const back = await resume(a);
+  assert.equal(back.frame.phase, "waiting");
+  assert.equal(back.seat.invite, invite);
+  const next = await join(invite);
+  assert.equal(next.frame.slot, 1);
+  await back.until(f => f.phase === "playing" && f.tick > 0);
+  leave(next);
+  assert.equal(await back.closed, 4004);
+  assert.deepEqual(rooms.list(), []);
+});
+
+test("a guest can leave a waiting room without the other players", bounded, async t => {
+  const { log, rooms, create, join, refused } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  const b = await join(invite);
+  const c = await join(invite);
+  // The creator cannot give up the first seat.
+  release(a);
+  release(b);
+  assert.equal(await b.closed, 4004);
+  const left = await a.until(f => f.connected[2] === true && f.connected[1] === false);
+  assert.equal(left.phase, "waiting");
+  assert.equal(await refused({ type: "resume", token: b.seat.token }), 4003);
+  const d = await join(invite);
+  assert.equal(d.frame.slot, 1);
+  // The late close of the old connection does not touch the new guest.
+  assert.deepEqual(log, ["joined 0", "joined 1", "joined 2", "disconnected 1", "joined 1"]);
+  leave(a);
+  assert.deepEqual(await Promise.all([a, c, d].map(p => p.closed)), [4004, 4004, 4004]);
+  assert.deepEqual(rooms.list(), []);
+});
+
+test("a release that arrives after the start changes nothing", bounded, async t => {
+  const { log, rooms, create, join } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  const guests = [await join(invite), await join(invite)];
+  const last = await join(invite);
+  const [b] = guests;
+  assert(b);
+  // The guest sent this before the first playing frame arrived.
+  release(b);
+  await b.until(f => f.phase === "playing");
+  b.send(2);
+  for (const player of [a, ...guests, last]) await player.until(f => f.state[1] === 2);
+  assert.deepEqual(log, ["joined 0", "joined 1", "joined 2", "joined 3"]);
+  // It also changes nothing during a pause.
+  last.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  release(b);
+  b.socket.send(JSON.stringify({ type: "ping" }));
+  await new Promise<void>(resolve =>
+    b.socket.on("message", bytes => {
+      if (JSON.parse(bytes.toString()).type === "pong") resolve();
+    }),
+  );
+  assert.deepEqual(rooms.list()[0]?.connected, [true, true, true, false]);
+  leave(b);
+  assert.equal(await a.closed, 4004);
+});
+
+test("a leave from a waiting guest still ends the room", bounded, async t => {
+  const { rooms, create, join } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  leave(await join(invite));
+  assert.equal(await a.closed, 4004);
+  assert.deepEqual(rooms.list(), []);
+});
+
+test("two guest deadlines during one check cannot close a waiting room", bounded, async t => {
+  for (let gap = 0; gap <= 8; gap++)
+    await t.test(`${gap} reads before the first deadline`, async t => {
+      const { log, advance, skip, creep, drop, create, join } = await waitingHost(t, {}, table);
+      const { a, invite } = await create();
+      const b = await join(invite);
+      const c = await join(invite);
+      await drop(b);
+      skip(1);
+      await drop(c);
+      await a.until(f => !f.connected[1] && !f.connected[2]);
+      // The second deadline is one read after the first.
+      skip(59_999 - gap);
+      creep(1);
+      await join(invite);
+      creep(0);
+      advance(10);
+      for (let guest = 0; guest < 2; guest++) await join(invite);
+      await a.until(f => f.phase === "playing");
+      assert(!log.some(entry => entry.startsWith("closed")));
+    });
+});
+
+test("a deadline between two checks never revives a released seat", bounded, async t => {
+  const results: string[] = [];
+  for (let gap = 1; gap <= 8; gap++)
+    await t.test(`${gap} reads before the deadline`, async t => {
+      const { url, log, rooms, skip, creep, drop, create, join, refused } = await waitingHost(t, {}, table);
+      const { a, invite } = await create();
+      const b = await join(invite);
+      await drop(b);
+      const pending = await unconfirmed(url, b.seat.token);
+      const { epoch } = await a.until(f => f.connected[1] === false && f.epoch > b.frame.epoch);
+      skip(60_000 - gap);
+      creep(1);
+      const outcome = Promise.race([
+        pending.closed.then(([code]) => String(code)),
+        once(pending.socket, "message").then(() => "resumed"),
+      ]);
+      pending.socket.send(JSON.stringify({ type: "ready" }));
+      const result = await outcome;
+      creep(0);
+      results.push(result);
+      await a.until(f => f.epoch > epoch);
+      if (result === "resumed") {
+        assert.deepEqual(log.slice(2), ["disconnected 1", "resumed 1"]);
+        pending.socket.terminate();
+        await pending.closed;
+      } else {
+        assert.equal(result, "4003");
+        assert.deepEqual(log.slice(2), ["disconnected 1"]);
+        assert.equal(await refused({ type: "resume", token: pending.token }), 4003);
+        assert.equal((await join(invite)).frame.slot, 1);
+      }
+      assert.equal(rooms.list().length, 1);
+    });
+  // The range covers both sides of the deadline.
+  assert.deepEqual([...new Set(results)].sort(), ["4003", "resumed"]);
+});
+
+test("a new guest cannot confirm across the invite deadline", bounded, async t => {
+  const results: string[] = [];
+  for (let gap = 1; gap <= 8; gap++)
+    await t.test(`${gap} reads before the deadline`, async t => {
+      const { url, rooms, skip, creep, create } = await waitingHost(t, {}, table);
+      const { a, invite } = await create();
+      const socket = new WebSocket(url);
+      await once(socket, "open");
+      socket.send(JSON.stringify({ type: "join", invite }));
+      await once(socket, "message");
+      const closed = once(socket, "close").then(([code]) => String(code));
+      const joined = once(socket, "message").then(() => "joined");
+      skip(300_000 - gap);
+      creep(1);
+      socket.send(JSON.stringify({ type: "ready" }));
+      const result = await Promise.race([closed, joined]);
+      creep(0);
+      results.push(result);
+      if (result === "4003") {
+        assert.equal(await a.closed, 4003);
+        assert.deepEqual(rooms.list(), []);
+      } else socket.terminate();
+      await closed;
+    });
+  assert(results.includes("4003"));
+});
+
+test("the invite deadline ends a waiting room for everyone", bounded, async t => {
+  const { rooms, advance, drop, create, join, refused } = await waitingHost(t, {}, table);
+  const { a, invite } = await create();
+  const b = await join(invite);
+  const c = await join(invite);
+  advance(290_000);
+  await drop(a);
+  await drop(c);
+  // Neither absence outlives the invite, although the guest has a longer reconnect time.
+  const waiting = await b.until(f => !f.connected[0] && !f.connected[2]);
+  assert.equal(waiting.expiresInMs, 10_000);
+  advance(9999);
+  assert.equal(rooms.list().length, 1);
+  advance(1);
+  assert.equal(await b.closed, 4003);
+  assert.deepEqual(rooms.list(), []);
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  for (const client of [a, c])
+    assert.equal(await refused({ type: "resume", token: client.seat.token }), 4003);
+});
+
+test("a full room keeps its reconnect rules, even before the first step", bounded, async t => {
+  for (const tickMs of [20, 2_000_000_000]) {
+    for (const ending of ["expiry", "leave"]) {
+      await t.test(`${ending} with ${tickMs} ms ticks`, async t => {
+        const game = { ...counter, tickMs };
+        const { rooms, advance, drop, create, join, resume, refused } = await waitingHost(t, {}, game);
+        const { a, invite } = await create();
+        const b = await join(invite);
+        await Promise.all([a, b].map(p => p.until(f => f.phase === "playing")));
+        if (tickMs === 20) await a.until(f => f.tick > 0);
+        assert.equal(await refused({ type: "join", invite }), 4001);
+        if (ending === "leave") {
+          leave(b);
+          assert.equal(await a.closed, 4004);
+        } else {
+          await drop(a);
+          const paused = await b.until(f => f.phase === "paused");
+          assert.equal(paused.expiresInMs, 60_000);
+          const back = await resume(a);
+          assert.equal(back.seat.invite, undefined);
+          await drop(b);
+          assert.equal((await back.until(f => f.phase === "paused")).expiresInMs, 60_000);
+          advance(59_999);
+          assert.equal(rooms.list().length, 1);
+          advance(1);
+          assert.equal(await back.closed, 4003);
+        }
+        assert.deepEqual(rooms.list(), []);
+      });
+    }
+  }
+});
+
+test("a host with saves or recovery never gives a waiting seat to another player", bounded, async t => {
+  const hosts: Record<string, () => RoomOptions<number[], number, number>> = {
+    saves: () => ({
+      saves: {
+        store: createLocalSaveStore(directory()),
+        gameId: "counter",
+        progress: (state, slot) => state[slot] ?? 0,
+        accepts: (value): value is number => Number.isSafeInteger(value),
+        restore: (state, slot, saved) => state.with(slot, saved),
+      },
+    }),
+    recovery: () => ({
+      recovery: {
+        path: directory(),
+        gameId: "counter",
+        acceptsState: (value): value is number[] => Array.isArray(value),
+      },
+    }),
+  };
+  for (const [name, options] of Object.entries(hosts)) {
+    await t.test(name, async t => {
+      const { rooms, room, advance, drop, create, join, resume, refused } = await waitingHost(t, options());
+      // The creator can be away and the invite stays, as on other hosts.
+      const first = await create();
+      await drop(first.a);
+      assert.equal(room()?.phase, "waiting");
+      advance(200_000);
+      const guest = await join(first.invite);
+      assert.equal(guest.frame.phase, "waiting");
+      assert.equal(await refused({ type: "join", invite: first.invite }), 4001);
+      const back = await resume(first.a);
+      assert.equal(back.seat.invite, first.invite);
+      await Promise.all([back, guest].map(p => p.until(f => f.phase === "playing" && f.tick > 0)));
+      leave(back);
+      assert.equal(await guest.closed, 4004);
+      // A guest who leaves or stays away still ends the room.
+      for (const code of [4004, 4003]) {
+        const { a, invite } = await create();
+        await drop(a);
+        const b = await join(invite);
+        if (code === 4004) {
+          release(b);
+          assert.equal(await b.closed, 4004);
+        } else {
+          await drop(b);
+          advance(59_999);
+          assert.equal(rooms.list().length, 1);
+          advance(1);
+        }
+        assert.deepEqual(rooms.list(), []);
+        assert.equal(await refused({ type: "resume", token: a.seat.token }), 4003);
+      }
+    });
+  }
+});
+
+test("a restored match, an open roster and a verification room keep their rules", bounded, async t => {
+  const recovery = {
+    path: directory(),
+    gameId: "counter",
+    acceptsState: (value: unknown): value is number[] => Array.isArray(value),
+  };
+  const slow = { ...counter, tickMs: 2_000_000_000 };
+  let token = "";
+  await t.test("saved before the first step", async t => {
+    const { rooms, create, join } = await waitingHost(t, { recovery }, slow);
+    const { a, invite } = await create();
+    await join(invite);
+    await a.until(f => f.phase === "playing");
+    token = a.seat.token;
+    await rooms.stop();
+  });
+  await t.test("restored before the first step", async t => {
+    const { connect, rooms, room, advance } = await waitingHost(t, { recovery }, slow);
+    assert.equal(room()?.phase, "paused");
+    const back = connect({ type: "resume", token });
+    const paused = await back.until(f => f.phase === "paused");
+    assert(paused.tick === 0 && paused.expiresInMs && paused.expiresInMs <= 60_000);
+    advance(60_000);
+    assert.equal(await back.closed, 4003);
+    assert.deepEqual(rooms.list(), []);
+  });
+  await t.test("open roster", async t => {
+    const { rooms, room, advance, drop, create, join } = await waitingHost(t, { roster: s => [...s] }, table);
+    for (const ending of ["leave", "expiry"]) {
+      const { a, invite } = await create();
+      assert.equal(a.frame.phase, "playing");
+      const b = await join(invite);
+      if (ending === "leave") {
+        release(b);
+        b.send(2);
+        await a.until(f => f.state[1] === 2);
+        leave(b);
+        assert.equal(await a.closed, 4004);
+      } else {
+        await drop(b);
+        await drop(a);
+        assert.equal(room()?.phase, "paused");
+        advance(60_000);
+      }
+      assert.deepEqual(rooms.list(), []);
+    }
+  });
+  await t.test("verification", async t => {
+    const { rooms, room, advance, drop, join } = await waitingHost(t, { verifyScore: () => false });
+    for (const ending of ["expiry", "guest", "leave"]) {
+      const run = rooms.verify();
+      assert(run.ok);
+      const a = await join(run.invite);
+      await drop(a);
+      assert.equal(room()?.phase, "paused");
+      if (ending !== "expiry") {
+        const b = await join(run.invite);
+        assert.equal(b.frame.phase, "paused");
+        if (ending === "leave") {
+          leave(b);
+          assert.equal(await b.closed, 4004);
+        } else {
+          await drop(b);
+          advance(60_000);
+        }
+      } else advance(60_000);
+      assert.equal(run.progress().closeCode, ending === "leave" ? 4004 : 4003);
+      assert.deepEqual(rooms.list(), []);
+    }
+  });
 });

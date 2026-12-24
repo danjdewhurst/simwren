@@ -250,6 +250,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
     const atomic = score ? undefined : combined;
+    /** False until every seat has a live connection at the same time. Other kinds of room skip that wait. */
+    let filled = !!(saved || roster || score);
+    /** Until then a guest seat can go to a new player, unless the state or a stored record already holds its owner. */
+    const releasable = () => !filled && !progress && !journal;
     let committed = saved?.seats;
     let attempted: Checkpoint<State>["seats"] | undefined;
     let committedTick = match.tick;
@@ -352,7 +356,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       const connected = players.map(open);
       const phase = active()
         ? "playing"
-        : players.some((player, i) => player.token && !connected[i])
+        : filled && players.some((player, i) => player.token && !connected[i])
           ? "paused"
           : "waiting";
       return { roomId, phase, connected, tick: storageFailed ? committedTick : match.tick };
@@ -430,11 +434,18 @@ export function attachManagedRooms<State, Input, View, Progress>(
     function vacate(player: Player<Progress> | undefined) {
       if (player?.socket && !open(player)) player.left?.();
     }
-    function remaining() {
-      return (
-        Math.min(waitingForGuests() ? deadline : Infinity, ...players.map(p => p.deadline)) -
-        performance.now()
-      );
+    /** Take the seat from its player. The next guest can have it while the invite lasts. */
+    function release(player: Player<Progress>) {
+      tokens.delete(player.token);
+      if (player.replacement) tokens.delete(player.replacement);
+      player.confirming?.close(4003, "Seat expired");
+      player.confirming = undefined;
+      player.replacement = undefined;
+      player.token = "";
+      player.deadline = Infinity;
+    }
+    function remaining(now = performance.now()) {
+      return Math.min(waitingForGuests() ? deadline : Infinity, ...players.map(p => p.deadline)) - now;
     }
     function expired() {
       if (roster && started && !closed) {
@@ -446,19 +457,23 @@ export function attachManagedRooms<State, Input, View, Progress>(
           }
         }
         for (const player of players) {
-          if (now < player.deadline) continue;
-          tokens.delete(player.token);
-          if (player.replacement) tokens.delete(player.replacement);
-          player.confirming?.close(4003, "Seat expired");
-          player.confirming = undefined;
-          player.replacement = undefined;
-          player.token = "";
-          player.deadline = Infinity;
+          if (now >= player.deadline) release(player);
         }
         if (!players.some(player => player.token)) close(4003, "Room expired");
         return closed;
       }
-      if (!closed && !closing && remaining() <= 0) close(4003, "Room expired");
+      // Read the clock once. A guest deadline that passes during this check waits for the next one.
+      const now = performance.now();
+      if (!closed && releasable() && now < deadline) {
+        const absent = players.filter(player => now >= player.deadline);
+        if (absent.length) {
+          absent.forEach(release);
+          epoch++;
+          run(publish);
+        }
+        return closed;
+      }
+      if (!closed && !closing && remaining(now) <= 0) close(4003, "Room expired");
       return closed || closing;
     }
     function scheduleExpiry() {
@@ -484,7 +499,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
         deliver = false;
       }
       const status = info();
-      const ms = status.phase === "playing" ? Infinity : remaining();
+      // An absent guest does not end a waiting room, so show the time that the invite has left.
+      const ms =
+        status.phase === "playing" ? Infinity : releasable() ? deadline - performance.now() : remaining();
       players.forEach(({ socket }, slot) => {
         if (!socket || (socket.readyState !== WebSocket.OPEN && !(atomic && periodic))) return;
         // A pause can be the last frame for a minute. Recover a slow peer instead of losing that transition.
@@ -539,7 +556,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
         match.clear(event.slot, (state, slot) => roster(state, slot, event.type, match.tick));
       }
       if (!journal) report(event);
-      epoch++;
       match.clear();
       if (!roster || !active()) {
         stopTimer?.();
@@ -547,6 +563,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }
       scheduleExpiry();
       if (closed || closing) return;
+      // The expiry can publish a released seat, and each publication needs its own epoch.
+      epoch++;
       if (!stopTimer && active()) {
         function advance() {
           run(() => {
@@ -729,6 +747,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
         }
         clearTimeout(timeout);
         const ready = () => {
+          // Check while the seat still names this socket, so a release here also ends this offer.
+          if (!roster && expired()) return socket.close(4003, "Room expired");
           if (player.confirming !== socket || socket.readyState !== WebSocket.OPEN) return;
           if (journal) stream?.acknowledge(journal.tick);
           player.confirming = undefined;
@@ -743,7 +763,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function accept(socket: WebSocket, slot: number, offered: string) {
-      if (!roster && expired()) return socket.close(4003, "Room expired");
       const player = players[slot];
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) return socket.close(4009, "Seat in use");
@@ -761,7 +780,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.token = fingerprint(offered);
       player.replacement = undefined;
       tokens.set(player.token, { room, slot });
-      if (!roster && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
+      filled ||= players.every(open);
+      if (!roster && filled && waitingForGuests() && players.every(p => p.token)) invites.delete(invite);
       let held: { window: number; sequence: number; inputs: unknown[] } | undefined;
       let heldCount = 0;
       function afterCommit(action: () => void) {
@@ -774,12 +794,13 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.left = () => {
         if (left) return;
         left = true;
-        const deadline = performance.now() + reconnectMs;
+        // Nobody plays yet, so the creator can be away for as long as the invite lasts.
+        const until = slot === 0 && !filled ? deadline : performance.now() + reconnectMs;
         afterCommit(() => {
           if (player.socket !== socket) return;
           player.socket = null;
           player.left = undefined;
-          player.deadline = deadline;
+          player.deadline = until;
           rosterChanged({ ...info(), type: "disconnected", slot });
         });
       };
@@ -804,6 +825,16 @@ export function attachManagedRooms<State, Input, View, Progress>(
           return;
         }
         if (message.type === "leave" && fields === 1) return close();
+        if (message.type === "release" && fields === 1) {
+          // The match can start before this message arrives. The guest then stays in it.
+          if (slot === 0 || info().phase !== "waiting") return;
+          if (!releasable()) return close();
+          player.socket = null;
+          player.left = undefined;
+          release(player);
+          socket.close(4004, "Seat released");
+          return run(() => rosterChanged({ ...info(), type: "disconnected", slot }));
+        }
         if (message.type !== "input" || fields !== 4 || !("input" in message) || message.epoch !== epoch)
           return;
         const sequence = message.sequence;
@@ -868,7 +899,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function guestSlot() {
-      if (roster) expired();
+      if (roster || releasable()) expired();
       return !closed && waitingForGuests() && (checks || started || players[0]?.token)
         ? players.findIndex(p => !p.token && !p.confirming)
         : -1;

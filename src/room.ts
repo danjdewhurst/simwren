@@ -17,7 +17,7 @@ export interface Seat {
   slot: number;
   token: string;
   reconnectMs: number;
-  /** Only the creator sees this, and only while there are unclaimed slots. */
+  /** Only the creator sees this, and only until all seats are connected together. */
   invite?: string;
   /** A new secret profile key from a host that saves progress. Store it apart from the seat token. */
   profile?: string;
@@ -39,6 +39,9 @@ export interface RoomSnapshot<View> extends Snapshot<View> {
 
 export type RoomCommand<Input> =
   | { type: "input"; epoch: number; sequence: number; input: Input }
+  /** End the match for every player. */
   | { type: "leave" }
+  /** Give up only this guest's seat. The host ignores it after the match starts. */
+  | { type: "release" }
   | { type: "ready" }
   | { type: "ping" };
