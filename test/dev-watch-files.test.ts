@@ -59,6 +59,7 @@ function project(t: TestContext) {
   });
   let seen: string[] = [];
   let wake = () => {};
+  let markers = 0;
   function watch() {
     const errors: unknown[] = [];
     const watcher = watchProject({
@@ -73,7 +74,14 @@ function project(t: TestContext) {
   }
   /** Run a save, then wait until the watcher reports the file. Events from earlier saves do not count. */
   async function reports(path: string, save: () => void) {
-    await new Promise(resolve => setTimeout(resolve, 200));
+    // The system reports changes in order, so this file comes after every earlier save.
+    // The pause keeps a new directory from getting the inode and creation time of a removed one.
+    const marker = `marker ${++markers}`;
+    await arrives(marker, () => writeFileSync(marker, ""));
+    await new Promise(resolve => setTimeout(resolve, 20));
+    return arrives(path, save);
+  }
+  async function arrives(path: string, save: () => void) {
     seen = [];
     save();
     const deadline = AbortSignal.timeout(5000);

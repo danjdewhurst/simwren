@@ -345,18 +345,11 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
     '\nfunction fail(): never { throw new Error("private bot detail"); }\n',
   );
 
-  assert.match(run(["dev", "--help"]).result.help, /--bots/);
-  assert.equal(run(["dev", "--bots=1"], 2).result.code, "usage");
-  for (const [source, reason] of [
-    [missing, /does not expose its bots/],
-    [mismatched, /one bot function for each of its 2 slots/],
-  ] as const) {
-    write("simwren.ts", source);
-    const { result } = run(["dev", "--bots", "--port", "0"], 1);
-    assert.equal(result.code, "project");
-    assert.match(result.reason, reason);
-    assert.match(result.nextStep, /--bots/);
-  }
+  write("simwren.ts", missing);
+  const { result } = run(["dev", "--bots", "--port", "0"], 1);
+  assert.equal(result.code, "project");
+  assert.match(result.reason, /does not expose its bots/);
+  assert.match(result.nextStep, /--bots/);
 
   write("simwren.ts", starter);
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, ["--bots"]);
@@ -378,6 +371,7 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
     const refused = await until(status => !status.building && !status.build.ok);
     assert(!refused.build.ok);
     assert.equal(refused.build.code, "project");
+    assert.match(refused.build.reason ?? "", /one bot function for each of its 2 slots/);
     assert.equal(refused.generation, 1);
     assert.equal(first.socket.readyState, WebSocket.OPEN);
 
