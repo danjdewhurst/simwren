@@ -72,7 +72,13 @@ export function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown
   }
   const server = createServer((req, res) => {
     if (!acceptsHost(server, req.headers.host) || !allowed(req, policy)) return res.writeHead(403).end();
-    const asset = assets.get(req.url ?? "");
+    let asset = assets.get(req.url ?? "");
+    if (!asset && req.url?.includes("?")) {
+      // Outside tools add parameters to a shared link. The policy must also allow the path that the host then serves.
+      req.url = req.url.split("?", 1)[0] as string;
+      asset = assets.get(req.url);
+      if (asset && !allowed(req, policy)) return res.writeHead(403).end();
+    }
     if (!asset) return res.writeHead(404).end();
     const packed = acceptsGzip(req.headers["accept-encoding"]) ? asset.gzip : undefined;
     const sent = packed?.headers ?? asset.headers;

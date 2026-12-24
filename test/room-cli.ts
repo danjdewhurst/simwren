@@ -36,6 +36,7 @@ export async function roomCli(t: TestContext, cwd: string, bin: string, game?: s
     const browser = [
       "/",
       "/client.js",
+      "/?utm_source=x",
       game ? directory + "connection.js" : "/simwren-client.js",
       directory + "rooms.js",
       directory + "simwren.svg",
@@ -47,7 +48,7 @@ export async function roomCli(t: TestContext, cwd: string, bin: string, game?: s
       if (path.endsWith(".js")) assert.doesNotMatch(text, /node:/);
       if (path.endsWith(".svg")) assert.equal(response.headers.get("content-type"), "image/svg+xml");
     }
-    for (const path of ["/simwren.ts", "/package.json", "/rooms", "/src/server.js", "/client.js?key"]) {
+    for (const path of ["/simwren.ts", "/package.json", "/rooms", "/src/server.js"]) {
       const response = await fetch(base + path, { signal: t.signal });
       assert.equal(response.status, 404);
       assert.equal(await response.text(), "");

@@ -84,7 +84,7 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `inviteMs` | 300000 | Time from creation to the last new player. A resume never extends this deadline. |
 | `reconnectMs` | 60000 | Time from detection of a lost connection to recovery of that seat. |
 | `heartbeatMs` | 15000 | Ping interval. The host drops a peer that owes a pong at the next check. A returning player [does not wait for it](#replace-a-lost-connection). |
-| `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. Errors deny access. |
+| `allowRequest(request)` | absent | Optional synchronous policy. Return true to allow an upgrade or, with `createRoomHost`, an asset request. `request.url` includes any query string. If the host ignores the query to find an asset, it asks again with only the path, and both answers must be true. Errors deny access. |
 | `onEvent(event)` | absent | Optional synchronous observer for roster changes and closure. Receives room metadata and either the affected slot or the close code. |
 | `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |
 | `capture(initial, roomId, start)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. `start.restored` is true when `initial` holds restored saved progress. |
