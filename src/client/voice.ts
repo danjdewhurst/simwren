@@ -1,8 +1,14 @@
 // Run the microphone at the AudioContext sample rate. Never send partial frames.
+// The audio thread calls a processor until it returns false, even after its node disconnects.
 const processor = `
 class Packetizer extends AudioWorkletProcessor {
   frame = new DataView(new ArrayBuffer(640))
   offset = 0
+  live = true
+  constructor() {
+    super()
+    this.port.onmessage = () => { this.live = false }
+  }
   process(inputs) {
     for (const sample of inputs[0][0] ?? []) {
       this.frame.setInt16(this.offset, Math.max(-1,Math.min(1,sample))*32767,true)
@@ -12,7 +18,7 @@ class Packetizer extends AudioWorkletProcessor {
         this.offset = 0
       }
     }
-    return true
+    return this.live
   }
 }
 registerProcessor("packetizer",Packetizer)`;
@@ -47,6 +53,8 @@ export function createVoice(send: (voice: string) => void, status: (message: str
     stream = undefined;
     source?.disconnect();
     source = undefined;
+    // Any message ends the processor.
+    node?.port.postMessage("stop");
     node?.port.close();
     node?.disconnect();
     node = undefined;
