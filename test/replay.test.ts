@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Game, simulate } from "../src/game.ts";
-import { inspectTick, replayTrace } from "../src/testing/replay.ts";
+import { createRandom } from "../src/random.ts";
+import { firstDifference, inspectTick, replayTrace, sameJson } from "../src/testing/replay.ts";
 import { TraceValidationError } from "../src/testing/trace.ts";
 
 function state(tick: number, left: number, right: number) {
@@ -257,4 +258,83 @@ test("explicit null overrides the default initial state for ordinary and restore
     assert.equal(replayTrace(nullable, empty, "r2").ok, !!mode.restored);
     assert.equal(replayTrace(nullable, empty, "r2", undefined).ok, !!mode.restored);
   }
+});
+
+test("each unequal state keeps its exact first difference", () => {
+  const own = (text: string): unknown => JSON.parse(text);
+  const cases: [unknown, unknown, object][] = [
+    [0, "0", { path: "$", expected: 0, actual: "0" }],
+    [null, {}, { path: "$", expected: null, actual: {} }],
+    [[], {}, { path: "$", expected: [], actual: {} }],
+    [
+      { b: 1, a: { c: 1 } },
+      { b: 2, a: { c: 2 } },
+      { path: "$.a.c", expected: 1, actual: 2 },
+    ],
+    [{ a: [1, [2]] }, { a: [1, [3]] }, { path: "$.a[1][0]", expected: 2, actual: 3 }],
+    [{ a: 1 }, { b: 1 }, { path: "$.a", expected: 1, actual: null, missing: "actual" }],
+    [{ b: 1 }, { a: null, b: 2 }, { path: "$.a", expected: null, actual: null, missing: "expected" }],
+    [[1, 2], [1], { path: "$[1]", expected: 2, actual: null, missing: "actual" }],
+    [[], [null], { path: "$[0]", expected: null, actual: null, missing: "expected" }],
+    [
+      own('{"__proto__":1}'),
+      own('{"toString":1}'),
+      { path: "$.__proto__", expected: 1, actual: null, missing: "actual" },
+    ],
+    [
+      { "odd key": "\ud800" },
+      { "odd key": "\ud801" },
+      { path: '$["odd key"]', expected: "\ud800", actual: "\ud801" },
+    ],
+  ];
+  for (const [expected, actual, difference] of cases) {
+    const rules: Game<unknown, number> = {
+      slots: 0,
+      tickMs: 1,
+      initial: () => expected,
+      accepts: (value): value is number => typeof value === "number",
+      step: () => actual,
+    };
+    const recorded = { ...trace, initialState: expected, steps: [{ inputs: [], expectedState: expected }] };
+    assert.deepEqual(replayTrace(rules, recorded, "r2"), {
+      ok: false,
+      code: "divergence",
+      tick: 1,
+      inputs: [],
+      ...revisions,
+      ...difference,
+    });
+    const initial = replayTrace({ ...rules, initial: () => actual }, recorded, "r2");
+    assert.deepEqual(initial, {
+      ok: false,
+      code: "initial",
+      tick: 0,
+      inputs: null,
+      ...revisions,
+      ...difference,
+    });
+  }
+});
+
+test("the fast comparison agrees with the ordered search on random JSON values", () => {
+  const random = createRandom(7);
+  const keys = ["a", "b", "2", "10", "__proto__", "odd key"];
+  function value(depth: number): unknown {
+    const kind = random.integer(depth > 0 ? 6 : 4);
+    if (kind === 0) return null;
+    if (kind === 1) return random.integer(2);
+    if (kind === 2) return random.pick(["", "0", "\ud800"]);
+    if (kind === 3) return random.pick([true, false]);
+    const items = Array.from({ length: random.integer(3) }, () => value(depth - 1));
+    if (kind === 4) return items;
+    return Object.fromEntries(items.map(item => [random.pick(keys), item]));
+  }
+  let equal = 0;
+  for (let run = 0; run < 20_000; run++) {
+    const [left, right] = [value(2), value(2)];
+    const same = firstDifference(left, right) === undefined;
+    assert.equal(sameJson(left, right), same, JSON.stringify([left, right]));
+    equal += Number(same);
+  }
+  assert(equal > 100 && equal < 19_900);
 });
