@@ -5,7 +5,7 @@ import { buildProject, listenLocal, privateHost, startWatchHost } from "../dev.t
 import type { Project } from "../project.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
-import type { Command, CommandResult } from "./cli.ts";
+import { type Command, type CommandResult, exitSoon } from "./cli.ts";
 import {
   describeReplay,
   gameFailure,
@@ -345,10 +345,17 @@ async function serve(
               },
             });
     }
-    const stop = () => {
+    const stop = async () => {
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
-      void host.close();
+      try {
+        await host.close();
+      } catch (error) {
+        console.error("The host did not stop cleanly. Check this error and any saved progress.", error);
+        process.exitCode = 1;
+      }
+      // Wait for the host first, because its final saves can outlast the grace period.
+      exitSoon();
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);

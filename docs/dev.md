@@ -97,7 +97,7 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |
 
-The host reads these files after each successful build. It reads `assets.json` and the declared files then too. Stop it with Ctrl+C or SIGTERM. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. There is no persistent match state.
+The host reads these files after each successful build. It reads `assets.json` and the declared files then too. Stop it with Ctrl+C or SIGTERM. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. If project code left a timer or socket open, the process ends about two seconds after the host closes. If the host cannot close cleanly, for example because a final save fails, stderr shows the error and the exit code is 1. There is no persistent match state.
 
 ## Reload after an edit
 

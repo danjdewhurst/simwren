@@ -74,6 +74,18 @@ function dispatch(
   return command.run({ argument, options });
 }
 
+/**
+ * Let short work finish, then end the process even if the project left a timer or socket open.
+ * The timer does not delay a normal exit.
+ */
+export function exitSoon() {
+  setTimeout(async () => {
+    for (const stream of [process.stdout, process.stderr])
+      await new Promise<void>(resolve => stream.write("", () => resolve()));
+    process.exit();
+  }, 2000).unref();
+}
+
 /** Only the process adapter writes streams or sets an exit status. */
 export async function runCli(
   argv: readonly string[],
@@ -102,12 +114,6 @@ export async function runCli(
     );
     process.exitCode = result.code === "usage" ? 2 : 1;
   }
-  // A ready host outlives its result. Otherwise let short work finish, then end the process even if
-  // the project left a timer or socket open. The timer does not delay a normal exit.
-  if (result.ok && result.ready) return;
-  setTimeout(async () => {
-    for (const stream of [process.stdout, process.stderr])
-      await new Promise<void>(resolve => stream.write("", () => resolve()));
-    process.exit();
-  }, 2000).unref();
+  // A ready host outlives its result. It ends the process itself after a stop signal.
+  if (!(result.ok && result.ready)) exitSoon();
 }
