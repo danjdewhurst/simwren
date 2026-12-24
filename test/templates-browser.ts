@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdtempSync, rmSync } from "
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import type { Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
 import { checkModules } from "./template-modules.ts";
 
@@ -16,6 +17,12 @@ const routes = {
   shooter: "fafafdddfdf",
   survival: "fscfscfscfsf",
 };
+function pressTogether(page: Page, keys: string) {
+  return page.evaluate(keys => {
+    for (const key of keys) document.dispatchEvent(new KeyboardEvent("keydown", { key }));
+  }, keys);
+}
+
 const browser = await launchChrome();
 const root = mkdtempSync(join(tmpdir(), "simwren-export-"));
 try {
@@ -66,6 +73,19 @@ try {
         await live.getByText(/Tonics 0/).waitFor({ timeout: 5000 });
         await live.keyboard.press("r");
         await live.getByText(/Tonics 1/).waitFor({ timeout: 5000 });
+        // The host never reads these moves. After the reconnect, only the new press counts.
+        const [socket] = sockets.clients;
+        assert(socket);
+        socket.pause();
+        await pressTogether(live, "ddd");
+        const admitted = once(sockets, "connection");
+        socket.terminate();
+        await admitted;
+        await live.getByRole("button", { name: "Room options" }).waitFor({ timeout: 5000 });
+        await live.locator("dialog[open]").waitFor({ state: "hidden", timeout: 5000 });
+        await live.keyboard.press("a");
+        await live.getByText(/Foe [0-4] HP/).waitFor({ timeout: 900 });
+        assert.match(await live.locator("output").innerText(), /Tonics 1/);
       } finally {
         await live.close();
         await rooms.stop();
@@ -103,6 +123,17 @@ try {
             .waitFor({ timeout: 5000 });
         }
         assert.match(await live.locator("output").innerText(), /Defeat/);
+        await live.keyboard.press("r");
+        await live.getByText(/16 moves left/).waitFor({ timeout: 5000 });
+        // One task holds four presses, so they always share a tick of the host.
+        for (let at = 0; at < route.length; at += 4) {
+          await pressTogether(live, route.slice(at, at + 4));
+          await live
+            .locator("output")
+            .filter({ hasText: `${16 - Math.min(at + 4, route.length)} moves left` })
+            .waitFor({ timeout: 5000 });
+        }
+        assert.match(await live.locator("output").innerText(), /Victory!/);
       } finally {
         await live.close();
         await other.close();
@@ -171,6 +202,28 @@ try {
     await page.locator("#reset").tap();
     await page.clock.runFor(150);
     assert.equal(await status.innerText(), first);
+    // The platformer ignores a press in the air, so only the other routes work without a wait.
+    if (genre !== "platformer") {
+      const won = async (keys: string) => {
+        for (const key of keys) {
+          await page.keyboard.press(key);
+          await page.clock.runFor(80);
+        }
+        await page.clock.runFor(450);
+        return (await status.innerText()).includes("Victory!");
+      };
+      assert(await won(route), `${genre} lost a quick press`);
+      // Restart drops the presses that still wait.
+      await page.keyboard.press("r");
+      await page.clock.runFor(150);
+      for (const key of route.slice(0, 4)) await page.keyboard.press(key);
+      await page.keyboard.press("r");
+      await page.clock.runFor(450);
+      assert.equal(await status.innerText(), first);
+      assert(await won(route), `${genre} lost a press after a restart`);
+      await page.keyboard.press("r");
+      await page.clock.runFor(150);
+    }
     await page.locator("nav button").last().tap();
     await page.clock.runFor(350);
     assert.notEqual(await status.innerText(), first);
