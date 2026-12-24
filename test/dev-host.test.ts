@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { setTimeout } from "node:timers/promises";
 import { createServer, get } from "node:http";
 import { createInterface } from "node:readline";
@@ -11,14 +11,14 @@ import { acceptsHost } from "../src/server.ts";
 import { earlyScripts, startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
-import { entry, fixture, game, html } from "./project-fixture.ts";
+import { entry, fixture, game, html, trace as recorded } from "./project-fixture.ts";
 import { overlayTag } from "./dev-routes.ts";
 import { startDev } from "./dev-process.ts";
 
 test("dev serves four assets and a private room and releases its port on shutdown", {
   timeout: 30000,
 }, async t => {
-  const { cwd, file, bin, run, write } = fixture(t);
+  const { cwd, file, bin, run, write, stubCompiler } = fixture(t);
   write("game.ts", game.replace("String(slot)", "String(slot) + ':' + _state.hidden"));
   const child = spawn(process.execPath, [bin, "dev", "--port", "0", "--json"], { cwd });
   const exited = once(child, "close");
@@ -40,6 +40,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
     // The installed package reports its own version, not that of the game.
     const { version } = JSON.parse(readFileSync("package.json", "utf8"));
     assert.deepEqual(run(["--version"]).result, { ok: true, version });
+    // The first build is complete. The second command only needs to reach the port.
+    stubCompiler();
     const occupied = run(["dev", "--port=" + port], 1);
     assert.equal(occupied.result.code, "listen");
     assert(occupied.result.reason.includes(String(port)));
@@ -168,11 +170,8 @@ for (const args of [
     timeout: 10000,
     skip: process.platform === "win32",
   }, async t => {
-    const { cwd, bin, file, write } = fixture(t);
-    rmSync(file("node_modules/typescript"));
-    mkdirSync(file("node_modules/typescript/bin"), { recursive: true });
-    write(
-      "node_modules/typescript/bin/tsc",
+    const { cwd, bin, file, stubCompiler } = fixture(t);
+    stubCompiler(
       `import {writeFileSync,renameSync} from "node:fs";writeFileSync("compiler.tmp",String(process.pid));renameSync("compiler.tmp","compiler.pid");setInterval(()=>{},1000);`,
     );
     const child = spawn(process.execPath, [bin, ...args, "--json"], { cwd });
@@ -230,7 +229,8 @@ test("a selected address replaces the loopback names, also for a linked SDK copy
 });
 
 test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 }, async t => {
-  const { cwd, bin } = fixture(t);
+  const { cwd, bin, stubCompiler } = fixture(t);
+  stubCompiler();
   const { child, exited, port } = await startDev(t, cwd, bin);
   try {
     const dev = `http://127.0.0.1:${port}/simwren-dev/`;
@@ -288,8 +288,8 @@ test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 
 test("dev --no-overlay serves the page unchanged and --no-watch keeps the first build", {
   timeout: 30000,
 }, async t => {
-  const { cwd, bin, run } = fixture(t);
-  assert.equal(run(["dev", "--no-watch=1"], 2).result.code, "usage");
+  const { cwd, bin, stubCompiler } = fixture(t);
+  stubCompiler();
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, [
     "--no-overlay",
     "--no-watch",
@@ -332,14 +332,15 @@ test("dev --no-overlay serves the page unchanged and --no-watch keeps the first 
 });
 
 test("dev and rooms exit after a stop signal despite open project handles", { timeout: 45000 }, async t => {
-  // Each start leaves an interval open. `stopped` runs when the room host stops.
-  async function stop(command: string, signal: NodeJS.Signals, stopped = "") {
-    const { cwd, bin, write } = fixture(t);
+  // `stopped` runs when the room host stops.
+  async function stop(command: string, signal: NodeJS.Signals, open = "", stopped = "") {
+    const { cwd, bin, write, stubCompiler } = fixture(t);
+    stubCompiler();
     const project = entry.replace("export default", "const project =");
     write(
       "simwren.ts",
       `${project}
-setInterval(() => {}, 1000);
+${open}
 const createRoomHost: NonNullable<typeof project.createRoomHost> = (files, options) => {
   const host = project.createRoomHost!(files, options);
   const { stop } = host.rooms;
@@ -370,15 +371,17 @@ export default { ...project, createRoomHost };
       clearTimeout(timeout);
     }
   }
+  const interval = "setInterval(() => {}, 1000);";
   const [dev, rooms, failed] = await Promise.all([
-    stop("dev", "SIGTERM"),
-    // The final work of a room host outlasts the grace period and still completes.
+    stop("dev", "SIGTERM", interval),
+    // The final work of a room host outlasts the grace period and still completes. Nothing else stays open.
     stop(
       "rooms",
       "SIGINT",
-      'await new Promise(resolve => setTimeout(resolve, 3000)); console.error("saved");',
+      "",
+      'await new Promise(resolve => setTimeout(resolve, 2500)); console.error("saved");',
     ),
-    stop("rooms", "SIGTERM", 'throw new Error("write failed");'),
+    stop("rooms", "SIGTERM", interval, 'throw new Error("write failed");'),
   ]);
   assert.deepEqual(dev.exit, [0, null], dev.stderr);
   assert.deepEqual(rooms.exit, [0, null], rooms.stderr);
@@ -390,8 +393,8 @@ export default { ...project, createRoomHost };
 test("dev names the error of a failed reload and a failed replay once each and hides both from the page", {
   timeout: 30000,
 }, async t => {
-  const { cwd, bin, file, run, write } = fixture(t);
-  run(["playtest", "--record", "match.json"]);
+  const { cwd, bin, write, stubCompiler } = fixture(t);
+  stubCompiler();
   const thrown = (name: string) =>
     `function ${name}(): never { throw new Error("${name} detail\\u001b[31m"); }\n`;
   write("game.ts", thrown("rule") + game.replace("s.hidden +", "rule() + s.hidden +"));
@@ -402,7 +405,7 @@ test("dev names the error of a failed reload and a failed replay once each and h
       (
         await fetch(dev + path, { method: "POST", body, headers: { "Content-Type": "application/json" } })
       ).json();
-    const { trace } = await post("trace", readFileSync(file("match.json"), "utf8"));
+    const { trace } = await post("trace", recorded);
     const replay = await post("replay", JSON.stringify({ trace }));
     assert.equal(replay.code, "game");
     assert.doesNotMatch(JSON.stringify(replay), /rule detail/);

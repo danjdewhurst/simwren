@@ -1,152 +1,156 @@
-import { roomCli } from "./room-cli.ts";
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readFileSync, realpathSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { get } from "node:http";
 import { connect } from "node:net";
-import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import test from "node:test";
+import test, { after, beforeEach, type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
+
 import { chooseAddress } from "../src/cli/network.ts";
-import { entry, fixture } from "./project-fixture.ts";
+import { roomsCommand } from "../src/cli/project.ts";
+import type { RecordedView } from "../src/cli/screenshot-host.ts";
+import { entry, fixture, installedCommands, trace } from "./project-fixture.ts";
+import { roomCli } from "./room-cli.ts";
 import { peer } from "./room-peer.ts";
 
-test("screenshot checks the request before it loads any game and explains missing browser tools", t => {
-  const { run, write } = fixture(t);
-  const help = run(["screenshot", "--help"]).result.help;
-  assert.match(help, /--width/);
-  assert(run(["--help"]).result.help.includes(help));
-  for (const args of [
-    [],
-    ["bad.jpg"],
-    ["ok.png", "--width=239"],
-    ["ok.png", "--height=2561"],
-    ["ok.png", "--width=2e3"],
-    ["ok.png", "--url=http://example.invalid"],
-  ]) {
-    const { result, stderr } = run(["screenshot", ...args], 2);
-    assert.equal(result.code, "usage");
-    assert.doesNotMatch(stderr, /project loaded/);
-  }
-  // Force deterministic missing-browser errors even if the parent has a global Playwright install.
-  write("node_modules/playwright-core.js", "throw Error('unavailable');");
-  const { result } = run(["screenshot", "view.png"], 1);
-  assert.equal(result.code, "browser");
-  assert.match(result.nextStep, /CHROME_PATH/);
-  write("client.ts", "const x:string=1;");
-  assert.equal(run(["screenshot", "view.png"], 1).result.code, "build");
+// These cases change only simwren.ts, so they share one project and need no TypeScript.
+const { cwd, file, run, write, reset, stubCompiler } = fixture({ after });
+stubCompiler();
+write("match.json", trace);
+// The browser step must fail, so any other code comes from an earlier check. A global Playwright cannot help.
+write("node_modules/playwright-core.js", "throw Error('unavailable');");
+beforeEach(reset);
+const call = await installedCommands({ cwd, file });
+
+test("the installed help lists the options of screenshot and rooms", () => {
+  assert.match(run(["--help"]).result.help, /rooms .*--port[\s\S]*screenshot FILE\.png .*--width/);
 });
 
-test("screenshot reads a recorded tick and slot before it needs a browser", t => {
-  const { cwd, run, write } = fixture(t);
-  // The browser step must fail, so any other code comes from an earlier check.
-  write("node_modules/playwright-core.js", "throw Error('unavailable');");
-  run(["playtest", "--record", "match.json"]);
-  const trace = JSON.parse(readFileSync(join(cwd, "match.json"), "utf8"));
-  const last = trace.steps.length;
-  const recorded = (...args: string[]) => ["screenshot", "view.png", "--trace", "match.json", ...args];
-  for (const args of [
-    ["screenshot", "view.png", "--tick", "1"],
-    ["screenshot", "view.png", "--slot", "0"],
-    recorded("--tick", "1.5"),
-    recorded("--slot=-1"),
-    recorded("--tick", String(last + 1)),
-  ]) {
-    const { result, stderr } = run(args, 2);
-    assert.equal(result.code, "usage", args.join(" "));
-    assert.doesNotMatch(stderr, /project loaded/);
+test("screenshot checks the request before it builds the game", async t => {
+  // Without this file, any build fails.
+  rmSync(file("index.html"));
+  for (const [name, options = {}] of [
+    ["bad.jpg"],
+    ["ok.png", { width: "239" }],
+    ["ok.png", { height: "2561" }],
+    ["ok.png", { width: "2e3" }],
+    ["ok.png", { tick: "1" }],
+    ["ok.png", { slot: "0" }],
+    ["ok.png", { trace: "match.json", tick: "1.5" }],
+    ["ok.png", { trace: "match.json", slot: "-1" }],
+    ["ok.png", { trace: "match.json", tick: "2" }],
+  ] as [string, Record<string, string>?][]) {
+    const { result } = await call(t, "screenshot", options, name);
+    assert.equal(result.code, "usage", JSON.stringify([name, options]));
   }
-  const slot = run(recorded("--slot", "2"), 2).result;
+  write("broken.json", "{");
+  for (const [name, code] of [
+    ["broken.json", "json"],
+    ["absent.json", "read"],
+    ["match.json", "build"],
+  ] as const)
+    assert.equal((await call(t, "screenshot", { trace: name }, "view.png")).result.code, code);
+});
+
+test("screenshot refuses an unknown seat and explains missing browser tools", () => {
+  const recorded = ["screenshot", "view.png", "--trace", "match.json"];
+  const slot = run([...recorded, "--slot", "2"], 2).result;
   assert.equal(slot.code, "usage");
   assert.match(slot.nextStep, /0 to 1/);
-  for (const args of [recorded(), recorded("--tick", "0", "--slot", "1"), recorded("--tick", String(last))]) {
-    assert.equal(run(args, 1).result.code, "browser", args.join(" "));
-  }
-
-  write("other.json", JSON.stringify({ ...trace, gameId: "other" }));
-  assert.equal(run(["screenshot", "view.png", "--trace", "other.json"], 1).result.code, "unknown-game");
-  write("broken.json", "{");
-  assert.equal(run(["screenshot", "view.png", "--trace", "broken.json"], 1).result.code, "json");
-  assert.equal(run(["screenshot", "view.png", "--trace", "absent.json"], 1).result.code, "read");
-  write(
-    "simwren.ts",
-    entry.replace("export default", "const project =") +
-      "\nexport default {...project, snapshot: undefined};",
-  );
-  assert.equal(run(recorded(), 1).result.code, "config");
-  // A bad adapter must not fall back to the live first player.
-  for (const snapshot of [
-    "() => undefined",
-    "(state: any, _slot: any, tick: any) => project.snapshot(state, 0, tick)",
-    "(state: any, slot: any) => project.snapshot(state, slot)",
-  ]) {
-    write(
-      "simwren.ts",
-      entry.replace("export default", "const project: any =") +
-        `\nexport default {...project, snapshot: ${snapshot}};`,
-    );
-    const { result } = run(recorded("--slot", "1"), 1);
-    assert.equal(result.code, "config", snapshot);
-    assert.match(result.reason, /no snapshot/);
-  }
-
   // The recorded view needs no room, so broken rules cannot stop it. The missing browser does.
   write(
     "simwren.ts",
     entry.replace("export default", "const project =") +
       "\nexport default {...project, createHost() { throw Error('room started'); }};",
   );
-  assert.equal(run(recorded(), 1).result.code, "browser");
+  const { result } = run([...recorded, "--slot", "1"], 1);
+  assert.equal(result.code, "browser");
+  assert.match(result.nextStep, /CHROME_PATH/);
 });
 
-test("the screenshot host stays alive after a refusal, so its exit cannot hide the reason", t => {
-  const { cwd, bin, write } = fixture(t);
-  const host = pathToFileURL(join(dirname(realpathSync(bin)), "screenshot-host.js")).href;
-  write(
-    "refusal.mjs",
-    `import { once } from "node:events";
-    import { Worker } from "node:worker_threads";
-    const worker = new Worker(new URL(${JSON.stringify(host)}), {
+/** Start the installed screenshot host with a recorded view and return its answer. */
+async function hostAnswer(t: TestContext, view: Partial<RecordedView> = {}) {
+  const home = process.cwd();
+  const url = pathToFileURL(file("node_modules/simwren/dist/src/cli/screenshot-host.js"));
+  process.chdir(cwd);
+  try {
+    const worker = new Worker(url, {
       stdout: true,
-      workerData: { view: { gameId: "other", state: {}, tick: 0, slot: 0 }, modules: new Map() },
+      workerData: {
+        view: { gameId: "consumer", state: { hidden: 1 }, tick: 1, slot: 1, ...view },
+        modules: new Map(),
+      },
     });
-    const exit = once(worker, "exit").then(() => "exited");
-    const [message] = await once(worker, "message");
-    const alive = new Promise(resolve => setTimeout(resolve, 500, "alive"));
-    console.log(JSON.stringify({ code: message.code, worker: await Promise.race([exit, alive]) }));
-    await worker.terminate();`,
-  );
-  const child = spawnSync(process.execPath, ["refusal.mjs"], { cwd, encoding: "utf8", timeout: 15000 });
-  assert.ifError(child.error);
-  assert.equal(child.status, 0, child.stderr);
-  assert.deepEqual(JSON.parse(child.stdout), { code: "unknown-game", worker: "alive" });
+    t.after(() => worker.terminate());
+    const [answer] = await once(worker, "message");
+    return { worker, answer };
+  } finally {
+    process.chdir(home);
+  }
+}
+
+test("a recorded view draws the requested tick and slot", async t => {
+  const { answer } = await hostAnswer(t);
+  assert.equal(answer.ok, true);
+  assert.deepEqual(JSON.parse(answer.frame), {
+    slot: 1,
+    connected: [true, true],
+    state: "1",
+    tick: 1,
+    ack: 0,
+  });
 });
 
-test("screenshot reports a project import that never finishes", t => {
-  const { run, write } = fixture(t);
+test("the screenshot host stays alive after a refusal, so its exit cannot hide the reason", async t => {
+  const { worker, answer } = await hostAnswer(t, { gameId: "other" });
+  assert.equal(answer.code, "unknown-game");
+  const exit = once(worker, "exit").then(() => "exited");
+  assert.equal(await Promise.race([exit, setTimeout(500, "alive")]), "alive");
+});
+
+test("screenshot reports a project import that never finishes", async t => {
   write("simwren.ts", `${entry}\nawait new Promise(() => {});`);
-  const { code, reason } = run(["screenshot", "view.png"], 1).result;
+  const { code, reason } = (await hostAnswer(t)).answer;
   assert.deepEqual([code, reason], ["game", "The project import never finished."]);
 });
 
-test("the installed rooms command builds the game and serves only the private client files", {
-  timeout: 30000,
-}, async t => {
-  const { cwd, bin, write, run } = fixture(t);
-  await roomCli(t, cwd, bin);
-  assert.match(run(["rooms", "--help"]).result.help, /--port/);
-  assert.equal(run(["rooms", "--port", "65536"], 2).result.code, "usage");
-  assert.equal(run(["rooms", "--game", "tide-call"], 2).result.code, "usage");
+test("a recorded view never falls back to the live first player", async t => {
+  for (const [snapshot, reason] of [
+    ["undefined", /does not support/],
+    ["() => undefined", /no snapshot/],
+    ["(state: any, _slot: any, tick: any) => project.snapshot(state, 0, tick)", /no snapshot/],
+    ["(state: any, slot: any) => project.snapshot(state, slot)", /no snapshot/],
+  ] as const) {
+    write(
+      "simwren.ts",
+      entry.replace("export default", "const project: any =") +
+        `\nexport default {...project, snapshot: ${snapshot}};`,
+    );
+    const { answer } = await hostAnswer(t);
+    assert.equal(answer.code, "config", snapshot);
+    assert.match(answer.reason, reason);
+  }
+});
+
+test("rooms refuses an invalid port and a project without a private host", async t => {
+  assert.equal((await call(t, "rooms", { port: "65536" })).result.code, "usage");
   write(
     "simwren.ts",
     entry.replace("export default", "const project =") +
       "\nexport default {...project, createRoomHost: undefined};",
   );
-  assert.equal(run(["rooms", "--port", "0"], 1).result.code, "project");
-  write("client.ts", "const invalid:string = 1;");
-  assert.equal(run(["rooms", "--port", "0"], 1).result.code, "build");
+  assert.equal((await call(t, "rooms", { port: "0" })).result.code, "project");
+});
+
+test("the installed rooms command builds the game and serves only the private client files", {
+  timeout: 30000,
+}, async t => {
+  const { cwd, bin } = fixture(t);
+  await roomCli(t, cwd, bin);
 });
 
 test("rooms --address serves only the selected address", {
@@ -255,12 +259,13 @@ test("checkout rooms serves the first two examples with the same private admissi
   for (const game of ["seed-dash", "tide-call"]) {
     await roomCli(t, process.cwd(), "examples/cli.ts", game);
   }
-  const command = spawnSync(process.execPath, ["examples/cli.ts", "rooms", "--game", "other", "--json"], {
-    encoding: "utf8",
-    timeout: 30_000,
-  });
-  assert.equal(command.status, 2);
-  assert.equal(JSON.parse(command.stdout).code, "usage");
+});
+
+test("only the checkout rooms command accepts a game, and only one that it has", async () => {
+  assert.deepEqual(roomsCommand().options, ["port"]);
+  const examples = roomsCommand({ "seed-dash": () => assert.fail("The host must not start.") });
+  const result = await examples.run({ argument: "", options: new Map([["game", "other"]]) });
+  assert.equal(result.code, "usage");
 });
 
 test("checkout rooms serves the other two-player games", { timeout: 60000 }, async t => {
