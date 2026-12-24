@@ -403,6 +403,8 @@
     "dist/src/testing/replay.d.ts",
     "dist/src/testing/runner.js",
     "dist/src/testing/runner.d.ts",
+    "dist/src/testing/timeline.js",
+    "dist/src/testing/timeline.d.ts",
     "dist/src/testing/trace.js",
     "dist/src/testing/trace.d.ts",
     "dist/src/level.js",

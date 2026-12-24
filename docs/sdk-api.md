@@ -9,7 +9,7 @@
 | `simwren` | Define a `Game` or `PrivateGame`, check commands, project player views and call `simulate`. |
 | `simwren/level` | Route groups to the nearest reachable goal with `distanceFields` from `simwren/level`. Validate tilemaps, create entities with stable IDs and change levels inside game rules. Track the displayed scene in the browser. |
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
-| `simwren/testing` | Run bots, record and validate a versioned trace, replay it and inspect a tick. Keep this data private. |
+| `simwren/testing` | Run bots, record and validate a versioned trace, replay it, inspect a tick and find when a value changed with `traceTimeline`. Keep this data private. |
 | `simwren/balance` | Compare [seeded two-player batches](balance.md) in Node workers and replay sample matches. |
 | `simwren/rpg` | Define [character progression](rpg.md), abilities and skill trees for host rules. |
 | `simwren/matchmaking` | Browse [public lobbies](matchmaking.md) and match whole parties by region and skill. |

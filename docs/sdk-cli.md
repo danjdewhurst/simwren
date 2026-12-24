@@ -40,6 +40,7 @@ Record a reference match before you edit the rules. After the edit, replay the s
 npm run --silent simwren -- playtest --record match.json --json
 npm run --silent simwren -- replay match.json --json
 npm run --silent simwren -- inspect match.json --tick 12 --json
+npm run --silent simwren -- inspect match.json --path '$.birds[0].score' --json
 ```
 
 Seed Dash is the default game. `playtest` and `playtest --game seed-dash` run the bots for up to 500 ticks. The summary matches `npm run --silent playtest` above. `repeatable` checks tick 0 and every step. A mismatch exits with code 1. The npm script reports the first mismatch on stderr. The CLI returns `repeatability` with the tick and reason in JSON mode.
@@ -69,6 +70,8 @@ Keep traces and command output private. Tide Call traces include both hands, pen
 - The command still exits 1 with the original `code`, `tick` and `reason`. For an eligible capture, JSON adds `traceRecorded: true` on success or `traceRecorded: false` and a nested `traceError` with code `write` if the save fails.
 - `replay` selects the rules by `gameId` (`seed-dash`, `tide-call`, `burrow` or `lantern-yard`) and checks the initial state and every step. For Tide Call, it reconstructs the deal from `initialState.seed`. Success returns `ticks`, `recordedRulesRevision` and the current `rulesRevision`. A revision change alone is allowed. The first state mismatch returns both revisions, `code` (`initial` or `divergence`), `tick`, `inputs`, a state-relative `path` such as `$.birds[0].score`, `expected` and `actual`. An absent field has value `null` and `missing` names the absent side. A rejected frame returns `code: "input"`, the revisions, `tick`, `inputs` and the zero-based `slot` (`null` for an incorrect frame width).
 - `inspect` reads `tick`, `inputs` and `expectedState` from the trace without loading the game. Use a decimal integer from 0 through the number of steps. Tick 0 has the initial state and `inputs: null`. Tick `n` from 1 has the frame and resulting state at `steps[n - 1]`. Inputs follow slot order. A `null` slot means no new command. Trace ticks continue across round resets.
+- `inspect FILE --tick N --changes` replaces the full state with `changes`, the fields that differ from tick `N - 1`. Each entry has a `path`, `before` and `after`. An absent side is `null` and `missing` names it. Tick 0 has no changes. The list stops at 200 entries and `changesTruncated: true` marks a longer one.
+- `inspect FILE --path PATH` finds when one value changed. Use a path in the format of replay, such as `'$.birds[0].score'`, `'$["odd key"]'` or `'$'` for the whole state, and quote it for the shell. `points` holds the value at the first tick, then each `tick` where it changed, with the `inputs` of that tick and the new `value`. `missing: true` marks a state without the field. Add `--from N` or `--to N` for an inclusive range. The list stops at 200 points. If `truncated: true` appears, continue with `--from` and the last tick returned. A path that no state in the range has exits 2.
 
 For a standalone project, [`fuzz`](sdk-projects.md#fuzz-the-rules) looks for rule defects that the bots do not reach.
 

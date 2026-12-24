@@ -47,6 +47,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/src/testing/regression.js",
       "dist/src/testing/replay.js",
       "dist/src/testing/runner.js",
+      "dist/src/testing/timeline.js",
       "dist/src/testing/trace.js",
     ],
   );

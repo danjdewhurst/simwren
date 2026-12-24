@@ -8,6 +8,7 @@ import { hollow, meadow } from "../examples/burrow/levels.ts";
 import { runBurrowMatch } from "../examples/burrow/match.ts";
 import { acceptsCommand, simulate } from "../src/game.ts";
 import { enterLevel, parseLevels } from "../src/level.ts";
+import { traceTimeline } from "../src/testing/index.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { command } from "./cli-process.ts";
 
@@ -203,12 +204,9 @@ test("the same trace crosses the level boundary twice with identical states and 
   assert(first.summary.ok, JSON.stringify(first.summary));
   assert(first.summary.transitions >= 2);
   assert.deepEqual(second.trace, first.trace);
-  const crossings = first.trace.steps.flatMap((step, index) => {
-    const previous = index
-      ? (first.trace.steps[index - 1]?.expectedState as Burrow)
-      : first.trace.initialState;
-    return (step.expectedState as Burrow).world.level !== (previous as Burrow).world.level ? [index] : [];
-  });
+  const crossings = traceTimeline(first.trace, "$.world.level")
+    .points.slice(1)
+    .map(point => point.tick - 1);
   assert(crossings.length >= 2, `crossings ${crossings}`);
 
   let state = game.initial();

@@ -593,6 +593,57 @@ test("inspection requires a decimal integer within the trace", () => {
   assert.match(command(["inspect", fixture, "--tick", "52"], 2).nextStep, /0 to 51/);
 });
 
+test("inspection lists the changes of one tick and the timeline of one value", () => {
+  const { steps, initialState } = baseline;
+  assert.deepEqual(command(["inspect", fixture, "--tick", "0", "--changes"]), {
+    ok: true,
+    tick: 0,
+    inputs: null,
+    changes: [],
+  });
+  const changed = command(["inspect", fixture, "--changes", "--tick", "5"]);
+  assert.deepEqual(Object.keys(changed), ["ok", "tick", "inputs", "changes"]);
+  assert.deepEqual(changed.inputs, steps[4].inputs);
+  assert.deepEqual(
+    changed.changes.find((change: { path: string }) => change.path === "$.birds[0].score"),
+    { path: "$.birds[0].score", before: 0, after: 1 },
+  );
+
+  const scores = [initialState, ...steps.map((step: { expectedState: unknown }) => step.expectedState)].map(
+    state => state.birds[0].score,
+  );
+  const timeline = command(["inspect", fixture, "--path", "$.birds[0].score"]);
+  assert.deepEqual([timeline.from, timeline.to, timeline.truncated], [0, 51, undefined]);
+  assert.deepEqual(
+    timeline.points.map((point: { tick: number; value: number }) => [point.tick, point.value]),
+    scores.flatMap((score, tick) => (tick && score === scores[tick - 1] ? [] : [[tick, score]])),
+  );
+  assert.deepEqual(timeline.points[1].inputs, steps[4].inputs);
+  const range = command(["inspect", fixture, "--path", "$.birds[0].score", "--from", "6", "--to", "13"]);
+  assert.deepEqual(
+    range.points.map((point: { tick: number }) => point.tick),
+    [6],
+  );
+});
+
+test("inspection rejects options that do not fit together", () => {
+  const path = ["--path", "$.tick"];
+  for (const args of [
+    [...path, "--tick", "1"],
+    [...path, "--changes"],
+    ["--changes"],
+    ["--tick", "1", "--from", "0"],
+    ["--from", "0"],
+    ["--path", "tick"],
+    ["--path", "$.absent"],
+    [...path, "--from", "x"],
+    [...path, "--from", "2", "--to", "1"],
+    [...path, "--to", "52"],
+  ]) {
+    assert.equal(command(["inspect", fixture, ...args], 2).code, "usage", args.join(" "));
+  }
+});
+
 test("a partial write never publishes a file or prevents a retry", t => {
   const file = temporaryTrace(t);
   const fault = `

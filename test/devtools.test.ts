@@ -32,9 +32,10 @@ import {
   stepSummary,
   warmupMs,
 } from "../src/devtools/model.ts";
-import { changedPaths, createDevTools } from "../src/devtools/server.ts";
+import { createDevTools } from "../src/devtools/server.ts";
 import { acceptsHost, requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
+import { changedFields } from "../src/testing/timeline.ts";
 import { fieldPath, type TraceValidationError, validateTrace } from "../src/testing/trace.ts";
 import { maxTraceBytes } from "../src/trace-file.ts";
 
@@ -62,25 +63,6 @@ test("a compiler error names the first located file, line and column", () => {
   assert.deepEqual(compilerError("game.ts(1,1): warning TS0000: not an error"), {});
 });
 
-test("changed paths use the replay path format and stop at the limit", () => {
-  assert.deepEqual(changedPaths({ a: 1 }, { a: 1 }), []);
-  assert.deepEqual(
-    changedPaths(
-      { tick: 1, birds: [{ x: 1 }, { x: 2 }], "odd key": 0, gone: true },
-      { tick: 2, birds: [{ x: 1 }, { x: 3 }, { x: 4 }], "odd key": 1, added: null },
-    ),
-    // Object keys in lexical order, as replay compares them.
-    ["$.added", "$.birds[1].x", "$.birds[2]", "$.gone", '$["odd key"]', "$.tick"],
-  );
-  assert.deepEqual(changedPaths([1, 2], [1]), ["$[1]"]);
-  assert.deepEqual(changedPaths({ a: [] }, { a: {} }), ["$.a"]);
-  assert.deepEqual(changedPaths(null, 0), ["$"]);
-  const before = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`k${i}`, i]));
-  const after = Object.fromEntries(Array.from({ length: 300 }, (_, i) => [`k${i}`, i + 1]));
-  assert.equal(changedPaths(before, after).length, 200);
-  assert.equal(changedPaths(before, after, 3).length, 3);
-});
-
 test("replay, trace validation, changed paths and the debugger share one path format", () => {
   assert.equal(fieldPath("$", "birds", false), "$.birds");
   assert.equal(fieldPath("$.birds", "0", true), "$.birds[0]");
@@ -88,7 +70,7 @@ test("replay, trace validation, changed paths and the debugger share one path fo
   assert.equal(fieldPath("$", "a]b", false), '$["a]b"]');
   const expected = { "odd key": [1] };
   const actual = { "odd key": [2] };
-  assert.deepEqual(changedPaths(expected, actual), ['$["odd key"][0]']);
+  assert.deepEqual(changedFields(expected, actual), [{ path: '$["odd key"][0]', before: 1, after: 2 }]);
   const lines = stateLines(expected, new Map([['$["odd key"][0]', "changed"]]));
   assert.equal(lines.find(line => line.mark)?.path, '$["odd key"][0]');
   const rules = { slots: 1, tickMs: 100, initial: () => expected, step: () => actual, accepts: () => true };

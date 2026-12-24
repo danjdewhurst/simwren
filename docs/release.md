@@ -308,7 +308,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/server` | stable | AssetDeclaration, AssetListError, ChatPolicy, RoomCapture, RoomEvent, RoomInfo, RoomOptions, RoomRecovery, SaveError, SaveOptions, SaveStore, WorldConflict, WorldRules, assetFiles, attachRoom, attachRooms, createHost, createLocalSaveStore, createPersistentRoomHost, createPostgresSaveStore, createRoomHost, createSqliteSaveStore, openWorld, roomClientFiles, upgradeSave |
 | `simwren/spatial3d` | experimental | spatialMix |
 | `simwren/spectators` | experimental | SpectatorOptions, attachSpectators |
-| `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, validateTrace |
+| `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, traceTimeline, validateTrace |
 | `simwren/ui` | experimental | Box, Camera, Clip, Control, Layered, MatchDisplay, PlayerBinding, PlayerPreferences, Sheet, bindControls, bindReplay, canvas2d, createReplay, follow, frameAt, isometric, playerPreferences, preferenceProblem, scoreboard, subtitle |
 | `simwren/vehicles` | experimental | VehicleConfig, VehicleInput, VehicleState, VehicleWorld, createVehicle |
 | `simwren/voice` | experimental | createVoice |
