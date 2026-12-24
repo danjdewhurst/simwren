@@ -167,6 +167,11 @@
       "import": "./dist/src/random.js",
       "default": "./dist/src/random.js"
     },
+    "./input": {
+      "types": "./dist/src/input.d.ts",
+      "import": "./dist/src/input.js",
+      "default": "./dist/src/input.js"
+    },
     "./physics": {
       "types": "./dist/src/physics.d.ts",
       "import": "./dist/src/physics.js",
@@ -452,6 +457,8 @@
     "dist/src/devtools/model.d.ts",
     "dist/src/construction.js",
     "dist/src/construction.d.ts",
+    "dist/src/input.js",
+    "dist/src/input.d.ts",
     "dist/src/physics.js",
     "dist/src/physics.d.ts",
     "dist/src/random.js",

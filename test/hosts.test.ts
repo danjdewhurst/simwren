@@ -46,6 +46,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         ["/", "text/html", "examples/seed-dash/index.html"],
         ["/client.js", "text/javascript", "dist/examples/seed-dash/client.js"],
         ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
+        ["/src/input.js", "text/javascript", "dist/src/input.js"],
         ["/src/predict.js", "text/javascript", "dist/src/predict.js"],
         ["/game.js", "text/javascript", "dist/examples/seed-dash/game.js"],
         ["/motion.js", "text/javascript", "dist/examples/seed-dash/motion.js"],

@@ -203,6 +203,9 @@ async function checkProject() {
   const predictor = await fetch(base + "/simwren-predict.js");
   assert.equal(predictor.status, 200);
   assert.equal(await predictor.text(), await readFile("dist/src/predict.js", "utf8"));
+  const shapes = await fetch(base + "/simwren-input.js");
+  assert.equal(shapes.status, 200);
+  assert.equal(await shapes.text(), await readFile("dist/src/input.js", "utf8"));
   if (process.env.CHROME_PATH) {
     const browser = await launchChrome();
     try {

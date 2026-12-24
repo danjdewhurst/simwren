@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [RPG progression](rpg.md) · [Physics](physics.md)
 
-[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Repeatable randomness](#repeatable-randomness) · [Levels and scenes](#levels-and-scenes)
+[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Repeatable randomness](#repeatable-randomness) · [Command shapes](#command-shapes) · [Levels and scenes](#levels-and-scenes)
 
 ## Inventory
 
@@ -139,6 +139,43 @@ const next = game.step(game.initial(), ["draw"]);
 A seed or position is an unsigned 32-bit integer. Invalid seeds, limits and empty `pick` lists throw `RangeError` before a draw. The same seed always gives the same sequence. A change to that sequence is a breaking change.
 
 If you forget to store `state`, the next step repeats the same draws. Keep the seed and position out of every player view in a private game. A player who knows either can predict each draw, and a player who sees enough results can work out the position. Do not use this module for credentials, invitations or prizes. A 32-bit position cannot reach every order of a list with more than 12 items.
+
+## Command shapes
+
+Declare an object command once with `command`. The shape supplies `accepts`, `normalizeInput` and the TypeScript type. The optional module has no Node or browser imports.
+
+<!-- guide: sdk -->
+```ts
+import type { Game } from "simwren";
+import { type CommandOf, command, flag, integer, oneOf } from "simwren/input";
+
+const move = command({ x: integer(0, 12), run: flag(), tool: oneOf("axe", "rope") });
+type Move = CommandOf<typeof move>;
+
+const game: Game<{ x: number }, Move> = {
+  ...move,
+  slots: 1,
+  tickMs: 100,
+  initial: () => ({ x: 0 }),
+  step: (state, [input]) => (input ? { x: input.x } : state),
+};
+const valid = game.accepts({ x: 3, run: true, tool: "axe" }); // true
+const outside = game.accepts({ x: 13, run: true, tool: "axe" }); // false
+```
+
+| Function | Result |
+| --- | --- |
+| `integer(min, max)` | A whole number in an inclusive range. Both bounds must be safe integers. |
+| `flag()` | A boolean |
+| `oneOf(...values)` | One of the listed strings, finite numbers or booleans |
+| `command(fields)` | `accepts` and `normalizeInput` for 1 to 32 fields |
+| `CommandOf<typeof shape>` | The command type |
+
+`accepts` requires exactly the declared fields as own enumerable properties. It rejects arrays, missing or extra fields, inherited fields and accessors. It never throws and never runs a getter. `normalizeInput` takes an accepted command. It returns a new object in the declared field order and changes -0 to 0, because JSON cannot store -0. Invalid bounds, an empty `oneOf` list and a wrong field count throw `RangeError` when you declare the shape. A field from another source throws `TypeError`.
+
+Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command that is not a flat object.
+
+**In the browser.** `dev`, `rooms` and the Docker image serve this module as `/simwren-input.js`. To import it in `client.ts`, add `"simwren/input": "/simwren-input.js"` to the import map. A custom host that serves `game.js` must also serve each module that the rules import.
 
 ## Levels and scenes
 

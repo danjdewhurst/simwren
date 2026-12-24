@@ -1,15 +1,16 @@
-import {
-  type Character,
-  type CharacterInput,
-  createCharacter,
-  type Surface,
-  stepCharacter,
-} from "../../src/character.ts";
+import { type Character, createCharacter, type Surface, stepCharacter } from "../../src/character.ts";
 import type { Game } from "../../src/game.ts";
+import { type CommandOf, command, flag, integer } from "../../src/input.ts";
 
-/** World-space direction in integer hundredths. */
-// Zero is idle. Retries of the same jump share a positive press ID.
-export type Move = Omit<CharacterInput, "jump"> & { jump: number };
+const moveShape = command({
+  // World-space direction in integer hundredths.
+  x: integer(-100, 100),
+  z: integer(-100, 100),
+  // Zero is idle. Retries of the same jump share a positive press ID.
+  jump: integer(0, Number.MAX_SAFE_INTEGER),
+  sprint: flag(),
+});
+export type Move = CommandOf<typeof moveShape>;
 export type Player = Character & { lastJump: number; yaw: number; motion: "idle" | "walk" | "run" | "jump" };
 export type State = { players: Player[]; collected: boolean[]; won: boolean; resetIn: number };
 
@@ -80,6 +81,7 @@ export function move(player: Player, input: Move | null, slot: number): Player {
 }
 
 export const game: Game<State, Move> = {
+  ...moveShape,
   tickMs: 40,
   slots: 2,
   initial: () => ({
@@ -88,21 +90,6 @@ export const game: Game<State, Move> = {
     won: false,
     resetIn: 0,
   }),
-  accepts(value): value is Move {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { x, z, jump, sprint } = value as Move;
-    return (
-      Number.isInteger(x) &&
-      Math.abs(x) <= 100 &&
-      Number.isInteger(z) &&
-      Math.abs(z) <= 100 &&
-      Number.isSafeInteger(jump) &&
-      jump >= 0 &&
-      typeof sprint === "boolean" &&
-      Object.keys(value).length === 4
-    );
-  },
-  normalizeInput: ({ x, z, jump, sprint }) => ({ x: x + 0, z: z + 0, jump: jump + 0, sprint }),
   step(state, inputs) {
     if (state.won) return state.resetIn === 1 ? this.initial() : { ...state, resetIn: state.resetIn - 1 };
     const players = state.players.map((player, i) => move(player, inputs[i] ?? null, i));

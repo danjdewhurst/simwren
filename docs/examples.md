@@ -43,6 +43,7 @@ In a fresh folder run `npm init -y`, `npm pkg set type=module` and the install c
 | [Move a crate under gravity](physics.md) | Package | Append `console.log(game.step(game.initial(), [{ push: 1 }]))`. |
 | [Collect and restore items](sdk-rules.md#inventory) | Package | Print `restored`. |
 | [Draw a random card](sdk-rules.md#repeatable-randomness) | Package | Print `next.drawn`. |
+| [Check a command shape](sdk-rules.md#command-shapes) | Package | Print `valid` and `outside`. |
 | [Find a rule defect](sdk-projects.md#fuzz-the-rules) | Package | Run `./node_modules/.bin/simwren fuzz --json` in Last Light. |
 | [Filter objects per player](sdk-api.md#player-interest) | Package | Call `view` with your items, players and slot. |
 | [Unlock a skill](rpg.md) or [queue a party](matchmaking.md) | Package | Run either block to print the result. |

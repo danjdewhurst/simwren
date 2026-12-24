@@ -25,6 +25,7 @@ for (const name of [
   "construction",
   "physics",
   "random",
+  "input",
   "predict",
   "character",
   "inventory",

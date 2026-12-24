@@ -64,6 +64,7 @@ For multiplayer operations, see [rooms](rooms.md), [chat](chat.md), [matchmaking
 ### [Combat](sdk-rules.md#combat)
 ### [Environment](sdk-rules.md#environment)
 ### [Repeatable randomness](sdk-rules.md#repeatable-randomness)
+### [Command shapes](sdk-rules.md#command-shapes)
 ### [Levels and scenes](sdk-rules.md#levels-and-scenes)
 
 ## Controls and Canvas

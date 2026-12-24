@@ -1,4 +1,5 @@
 import type { Game } from "../../src/game.ts";
+import { command, integer } from "../../src/input.ts";
 
 export const columns = 13,
   rows = 9,
@@ -31,7 +32,10 @@ function nextSeed(seed: Point, birds: Bird[]): Point {
   return seed;
 }
 
+const target = command({ x: integer(0, columns - 1), y: integer(0, rows - 1) });
+
 export const game: Game<Field, Point> = {
+  ...target,
   slots: 2,
   tickMs: 125,
   initial: () => ({
@@ -41,21 +45,6 @@ export const game: Game<Field, Point> = {
     seed: { x: 6, y: 4 },
     winner: null,
   }),
-  accepts(value): value is Point {
-    if (!value || typeof value !== "object") return false;
-    const { x, y } = value as Point;
-    return (
-      Number.isInteger(x) &&
-      x >= 0 &&
-      x < columns &&
-      Number.isInteger(y) &&
-      y >= 0 &&
-      y < rows &&
-      Object.keys(value).length === 2
-    );
-  },
-  // Signed zero names the same tile. Store the form that survives JSON serialization.
-  normalizeInput: ({ x, y }) => ({ x: x === 0 ? 0 : x, y: y === 0 ? 0 : y }),
   step(state, inputs) {
     if (state.winner !== null) {
       return state.resetIn === 1

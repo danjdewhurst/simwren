@@ -10,7 +10,9 @@ import { launchChrome } from "./chrome.ts";
 
 const fixture = resolve("test/fixtures/seed-dash.json");
 // Seed Dash as a standalone project, with an extra point at tick 12 that disappears at tick 13.
-const seedDash = readFileSync("examples/seed-dash/game.ts", "utf8").replace("../../src/game.ts", "simwren");
+const seedDash = readFileSync("examples/seed-dash/game.ts", "utf8")
+  .replace("../../src/game.ts", "simwren")
+  .replace("../../src/input.ts", "simwren/input");
 const regression = `${seedDash}
 const step = game.step;
 game.step = (state, inputs) => {
