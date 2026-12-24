@@ -2,14 +2,14 @@ import { createPredictor } from "../src/predict.ts";
 import { motion } from "../examples/seed-dash/motion.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
+import { EventEmitter, once } from "node:events";
 import { createServer } from "node:http";
 import { test, type TestContext } from "node:test";
 import { Worker } from "node:worker_threads";
 import { WebSocket } from "ws";
 import { game, type Field } from "../examples/seed-dash/game.ts";
 import type { Snapshot } from "../src/game.ts";
-import { attachRoom, heartbeat, retainMatch } from "../src/server.ts";
+import { attachRoom, heartbeat, limitMessages, retainMatch } from "../src/server.ts";
 
 type View = Snapshot<Field>;
 function until(socket: WebSocket, match: (view: View) => boolean) {
@@ -271,4 +271,72 @@ test("the liveness timer never holds the process and stops with the server", asy
   server.close();
   await once(server, "close");
   assert(stopped());
+});
+
+test("a message flood costs only its own connection the seat", { timeout: 10000 }, async t => {
+  const { connect } = await shortChecks(t, 15000, { ...game, tickMs: 10 });
+  const live = connect();
+  await until(live, () => true);
+  const flooder = connect();
+  await until(flooder, view => view.slot === 1);
+  // Messages that queue while the server stalls stay within the budget.
+  for (let i = 0; i < 9000; i++) flooder.send("0");
+  await until(flooder, view => view.ack === 9000);
+  const closed = once(flooder, "close");
+  for (let i = 0; i < 30000; i++) flooder.send("0");
+  assert.equal((await closed)[0], 1006);
+  const after = await until(live, view => !view.connected[1]);
+  await until(live, view => view.state.tick > after.state.tick + 3);
+  assert.equal(live.readyState, WebSocket.OPEN);
+  const next = connect();
+  assert.equal((await until(next, () => true)).slot, 1);
+});
+
+test("the message budget follows the batch limit, refills and counts control frames", t => {
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  function connection(rules: Parameters<typeof limitMessages>[1]) {
+    const socket = new EventEmitter() as WebSocket;
+    let dropped = false;
+    socket.terminate = () => {
+      dropped = true;
+    };
+    limitMessages(socket, rules);
+    return (count: number, event = "message") => {
+      for (let i = 0; i < count; i++) socket.emit(event);
+      return dropped;
+    };
+  }
+  const slow = connection({ tickMs: 100, batch: { limit: 8 } });
+  assert.equal(slow(16000), false);
+  // One second returns 2000 messages.
+  now += 1000;
+  assert.equal(slow(2000), false);
+  assert.equal(slow(1), true);
+  // Idle time never saves more than eight seconds.
+  const idle = connection({ tickMs: 100 });
+  now += 60000;
+  assert.equal(idle(16000), false);
+  assert.equal(idle(1), true);
+  // 64 commands and a receipt every 16 ms need 4063 a second, and the budget is four times that.
+  const fast = connection({ tickMs: 16, batch: { limit: 64 } });
+  assert.equal(fast(130000), false);
+  assert.equal(fast(1), true);
+  // A seat at its full rate keeps its connection when 25 seconds of messages arrive at once.
+  for (const [tickMs, limit] of [
+    [1, 1],
+    [5, 1],
+    [16, 8],
+    [16, 64],
+    [20, 1],
+    [100, 256],
+  ] as const) {
+    const stalled = connection({ tickMs, batch: { limit } });
+    assert.equal(stalled(Math.ceil((25_000 / tickMs) * (limit + 1))), false, `${tickMs} ms, ${limit}`);
+  }
+  for (const event of ["ping", "pong"]) {
+    const send = connection({ tickMs: 20 });
+    assert.equal(send(16000, event), false);
+    assert.equal(send(1, event), true);
+  }
 });

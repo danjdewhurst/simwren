@@ -319,6 +319,8 @@ Each `snapshot` carries `roomId`, `slot`, `connected`, `state`, `phase`, `epoch`
 
 After 15 seconds without an update, the browser sends `{"type":"ping"}`. The host answers with `{"type":"pong"}`. If no reply or snapshot arrives within ten more seconds, the client reports a disconnect even if the socket still appears open. This check also covers a paused or waiting room.
 
+The host drops a connection that floods it, because the reads would delay every match in the process. Each connection has a budget of 2,000 messages a second, or four times a full batch and one receipt per step if that is higher. WebSocket ping and pong frames count too. A connection saves up to eight seconds of unused budget. That covers a seat that sends at its full rate for the 25 seconds of silence after which the client gives up, so a host stall does not cost a player the seat. The drop has no close code. The client reports `disconnected`, and the seat stays reserved for the usual reconnect time. The host answers at most ten `ping` messages in each window of one second. `attachRoom` has the same budget and frees the seat at once. The limit covers one connection. Limit the number and rate of connections at the [proxy](deploy.md#private-proxy-configuration).
+
 Send `{ type: "input", epoch, sequence, input }` during play. Use the current epoch and a strictly increasing positive safe integer sequence per connection. The client SDK supplies both. The server rejects duplicate and out-of-order inputs. Game-specific turn or round checks still belong in `legal`. Send `{ type: "leave" }` to end the match.
 
 | Close code | Client reason | Meaning |

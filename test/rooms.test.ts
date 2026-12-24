@@ -1088,3 +1088,42 @@ test(
     assert(!JSON.stringify(await c.until(f => f.tick > first.tick)).includes("old private event"));
   },
 );
+
+test("a flood drops its own connection and leaves other rooms in play", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 2 });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const other = await pair(url);
+  // A burst below the budget keeps its seat.
+  for (let i = 0; i < 9000; i++) a.send(1);
+  await a.until(f => f.ack === 9000);
+  let pongs = 0;
+  a.socket.on("message", bytes => {
+    if (JSON.parse(bytes.toString()).type === "pong") pongs++;
+  });
+  for (let i = 0; i < 30000; i++) a.socket.send('{"type":"ping"}');
+  assert.equal(await a.closed, 1006);
+  assert(pongs <= 50, `${pongs} pongs`);
+  await b.until(f => f.phase === "paused");
+  const { tick } = other.a.frame;
+  await other.a.until(f => f.tick > tick + 5);
+  // The drop is a normal disconnect, so the player can return.
+  const back = peer<number[]>(url, { type: "resume", token: a.seat.token });
+  assert.equal((await back.until(f => f.phase === "playing")).slot, 0);
+});
+
+test("a connection that floods before admission is dropped", bounded, async t => {
+  const host = createRoomHost(counter, {});
+  const url = await serve(t, host);
+  // The first message fails admission. The host then waits for a close reply and would read on.
+  const socket = new WebSocket(url);
+  await once(socket, "open");
+  const [remote] = host.sockets.clients;
+  assert(remote);
+  const terminated = t.mock.method(remote, "terminate");
+  const closed = once(remote, "close");
+  for (let i = 0; i < 30000; i++) socket.send("0");
+  await closed;
+  assert(terminated.mock.callCount() > 0);
+  assert.deepEqual(host.rooms.list(), []);
+});

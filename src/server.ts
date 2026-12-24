@@ -1,7 +1,7 @@
 import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import { type Game, playerView, type PrivateGame } from "./game.ts";
+import { type Game, playerView, type PrivateGame, type Rules } from "./game.ts";
 import { decode, roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
@@ -104,6 +104,31 @@ export function admitSocket(server: Server, socket: WebSocket, request: Incoming
 }
 
 /**
+ * @internal Drop a connection that floods the host, because its reads would hold back every tick timer in the process.
+ * Call this before admission. One seat can send a full batch and a snapshot receipt in each step. The budget is four
+ * times that, with a floor of 2000 messages a second. An idle connection saves up eight seconds of it, so a seat can
+ * send at its full rate for the 25 seconds of host silence that the client allows, and all of it can arrive at once.
+ */
+export function limitMessages(
+  socket: WebSocket,
+  { tickMs, batch }: Pick<Rules<unknown, never>, "tickMs"> & { readonly batch?: { limit: number } },
+) {
+  const perMs = Math.max(2, (4 * ((batch?.limit ?? 1) + 1)) / Math.max(1, tickMs));
+  const burst = perMs * 8000;
+  let left = burst;
+  let last = performance.now();
+  function count() {
+    const now = performance.now();
+    left = Math.min(burst, left + (now - last) * perMs) - 1;
+    last = now;
+    // A closing socket still reads, so close() would not stop the flood.
+    if (left < 0) socket.terminate();
+  }
+  // Control frames cost a read too, but never raise a message event.
+  for (const event of ["message", "ping", "pong"]) socket.on(event, count);
+}
+
+/**
  * One room per server. Each nonempty roster starts a fresh capture until the next join or leave.
  * Hooks run synchronously and must leave the game's inputs and states unchanged.
  * A runtime game failure stops this room until the host is replaced.
@@ -198,6 +223,7 @@ export function attachRoom<State, Input, View = State>(
 
   const pendingPong = new WeakSet<WebSocket>();
   sockets.on("connection", (socket, request) => {
+    limitMessages(socket, game);
     if (!admitSocket(server, socket, request)) return;
     socket.on("pong", () => pendingPong.delete(socket));
     if (failed) return socket.close(1011, "Game failed");
