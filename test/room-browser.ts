@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { Browser, Page, WebSocketRoute } from "playwright-core";
-import type { createRoomHost } from "../src/server/host.ts";
+import type { Game } from "../src/game.ts";
+import { roomClientFiles } from "../src/server/client-files.ts";
+import { createRoomHost } from "../src/server/host.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
 const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
@@ -1294,4 +1296,244 @@ export async function waitingRoom(browser: Browser, host: Host) {
     sockets.close();
     server.close();
   }
+}
+
+/** Follow the players of a room with more than two seats, first with fixed seats and then with an open roster. */
+export async function lobbyCount(browser: Browser) {
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width"><title>Four</title>
+    <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+    <script type="module">
+      import { connect } from "simwren/client";
+      connect(({ state }) => { document.body.dataset.tick = state; }, () => {});
+    </script><body></body></html>`;
+  const game = (slots: number): Game<number, 0> => ({
+    slots,
+    tickMs: 50,
+    initial: () => 0,
+    accepts: (value): value is 0 => value === 0,
+    step: tick => tick + 1,
+  });
+  const files = {
+    "/": ["text/html", new TextEncoder().encode(page)] as [string, Uint8Array],
+    ...roomClientFiles(),
+  };
+  const errors: string[] = [];
+  const status = (page: Page) => lobby(page).locator("p");
+  const says = (page: Page, text: string) =>
+    status(page)
+      .filter({ hasText: new RegExp(`^\\s*${text}$`) })
+      .waitFor();
+  const button = (page: Page, name: string) => lobby(page).getByRole("button", { name, exact: true });
+  const focused = (page: Page) =>
+    page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.textContent);
+  /** Record each change of the text that a screen reader announces. */
+  const listen = (page: Page) =>
+    lobby(page)
+      .locator("#roster")
+      .evaluate(node => {
+        const heard: (string | null)[] = [];
+        new MutationObserver(changes => {
+          for (const _ of changes) heard.push(node.textContent);
+        }).observe(node, { childList: true, characterData: true, subtree: true });
+        Object.assign(window, { heard });
+      });
+  const heard = (page: Page) => page.evaluate(() => (window as unknown as { heard: string[] }).heard);
+  async function fits(page: Page) {
+    const size = page.viewportSize();
+    assert(size);
+    for (const [width, height] of [
+      [320, 568],
+      [390, 844],
+      [844, 390],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const spare = await lobby(page).evaluate(node => [
+        node.clientHeight - node.scrollHeight,
+        node.clientWidth - node.scrollWidth,
+      ]);
+      assert(
+        spare.every(value => value >= 0),
+        `The dialog overflows at ${width}x${height}: ${spare}.`,
+      );
+    }
+    await page.setViewportSize(size);
+  }
+  async function room(
+    host: Pick<Host, "server" | "sockets" | "rooms">,
+    check: (open: () => Promise<Page>) => Promise<void>,
+  ) {
+    const { server, sockets, rooms } = host;
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const pages: Page[] = [];
+    try {
+      await check(async () => {
+        const viewport = pages.length % 2 ? { width: 390, height: 844 } : { width: 1280, height: 720 };
+        const page = await browser.newPage({ viewport });
+        pages.push(page);
+        page.setDefaultTimeout(8000);
+        page.on("pageerror", error => errors.push(error.message));
+        // The copy must work without a clipboard permission.
+        await page.addInitScript(() => {
+          Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+          delete (Navigator.prototype as Partial<Navigator>).share;
+          delete (navigator as Partial<Navigator>).share;
+          const writeText = async () => {};
+          Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+        });
+        await page.goto(url);
+        return page;
+      });
+    } finally {
+      await Promise.allSettled(pages.map(page => page.close()));
+      await rooms.stop();
+      for (const socket of sockets.clients) socket.terminate();
+      sockets.close();
+      server.close();
+    }
+  }
+  async function create(page: Page) {
+    await button(page, "Create room").click();
+    return page.getByRole("textbox", { name: "Invite code" }).inputValue();
+  }
+  async function join(page: Page, code: string) {
+    await page.locator("#invite").fill(code);
+    await button(page, "Join room").click();
+  }
+
+  await room(createRoomHost(game(4), files), async open => {
+    const a = await open();
+    const b = await open();
+    const c = await open();
+    const d = await open();
+    const code = await create(a);
+    await says(
+      a,
+      "1 of 4 players is here. You are player 1. Send friends the link, or the code if they have the game open.",
+    );
+    await fits(a);
+    await listen(a);
+    await button(a, "Copy link").press("Enter");
+    await says(a, "1 of 4 players is here. You are player 1. Invite link copied.");
+    await join(b, code);
+    await says(b, "2 of 4 players are here. You are player 2. Play starts when everyone joins.");
+    await fits(b);
+    // A join keeps the copy result, the focus and the time.
+    await says(a, "2 of 4 players are here. You are player 1. Invite link copied.");
+    assert.equal(await focused(a), "Copy link");
+    await lobby(a).getByRole("timer").waitFor();
+    // A question stays open while another player joins. The answer then shows the new count.
+    await button(b, "Leave room").click();
+    await join(c, code);
+    await says(a, "3 of 4 players are here. You are player 1. Invite link copied.");
+    await says(b, "You give up your seat.");
+    await button(b, "Cancel").click();
+    await says(b, "3 of 4 players are here. You are player 2. Play starts when everyone joins.");
+    // A drop before the start lowers the count. A reload brings the player back to the same seat.
+    await c.context().setOffline(true);
+    await lobby(c).getByText("Offline").waitFor();
+    await says(a, "2 of 4 players are here. You are player 1. Invite link copied.");
+    await c.context().setOffline(false);
+    await says(c, "3 of 4 players are here. You are player 3. Play starts when everyone joins.");
+    await c.reload();
+    await says(c, "3 of 4 players are here. You are player 3. Play starts when everyone joins.");
+    await says(a, "3 of 4 players are here. You are player 1. Invite link copied.");
+    assert.equal(await focused(a), "Copy link");
+    // The clock runs, but the live text changes only with the players.
+    const time = await lobby(a).getByRole("timer").textContent();
+    assert(time);
+    await lobby(a).getByRole("timer").filter({ hasNotText: time }).waitFor();
+    const texts = await heard(a);
+    assert(texts.length >= 4);
+    for (const [i, text] of texts.entries()) assert.notEqual(text, texts[i - 1]);
+    await join(d, code);
+    const players = [a, b, c, d];
+    for (const page of players) await roomButton(page).waitFor();
+    await roomButton(a).click();
+    await says(a, "4 of 4 players are here. You are player 1.");
+    await button(a, "Back to game").click();
+
+    // Name one player, then two. The pause keeps the focus on the button.
+    await c.context().setOffline(true);
+    for (const page of [a, b, d])
+      await says(page, "Player 3 lost connection. Play resumes when they return.");
+    await fits(b);
+    await button(a, "Close room").focus();
+    await b.context().setOffline(true);
+    for (const page of [a, d])
+      await says(page, "Players 2 and 3 lost connection. Play resumes when they return.");
+    assert.equal(await focused(a), "Close room");
+    await c.context().setOffline(false);
+    for (const page of [a, c, d])
+      await says(page, "Player 2 lost connection. Play resumes when they return.");
+    await b.context().setOffline(false);
+    for (const page of players) await roomButton(page).waitFor();
+  });
+
+  // An open roster plays on. The open menu follows the players on each change and keeps its buttons.
+  await room(createRoomHost(game(8), files, { roster: state => state }), async open => {
+    const a = await open();
+    await button(a, "Create room").click();
+    await roomButton(a).click();
+    await says(a, "1 of 8 players is here. You are player 1.");
+    const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+    await fits(a);
+    await listen(a);
+    await button(a, "Copy link").press("Enter");
+    await says(a, "1 of 8 players is here. Invite link copied.");
+    const b = await open();
+    await join(b, code);
+    await roomButton(b).waitFor();
+    await says(a, "2 of 8 players are here. Invite link copied.");
+    const tick = await a.evaluate(() => Number(document.body.dataset.tick));
+    await a.waitForFunction(tick => Number(document.body.dataset.tick) > tick + 5, tick);
+    assert.equal(await focused(a), "Copy link");
+    await b.context().setOffline(true);
+    await says(a, "1 of 8 players is here. Invite link copied.");
+    await b.context().setOffline(false);
+    await roomButton(b).waitFor();
+    await says(a, "2 of 8 players are here. Invite link copied.");
+    assert.deepEqual(await heard(a), [
+      "2 of 8 players are here.",
+      "1 of 8 players is here.",
+      "2 of 8 players are here.",
+    ]);
+    await button(a, "Back to game").click();
+    await roomButton(a).waitFor();
+    assert.equal(await lobby(a).isVisible(), false);
+  });
+
+  // Two seats need no number. Many absent players need a short text.
+  await room(createRoomHost(game(2), files), async open => {
+    const a = await open();
+    const b = await open();
+    const code = await create(a);
+    await says(a, "Send friends the link, or the code if they have the game open.");
+    await join(b, code);
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    await b.context().setOffline(true);
+    await says(a, "The other player lost connection. Play resumes when they return.");
+    await b.context().setOffline(false);
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    await roomButton(b).click();
+    await says(b, "You are player 2.");
+  });
+  await room(createRoomHost(game(9), files), async open => {
+    const [a, ...others] = await Promise.all(Array.from({ length: 9 }, open));
+    assert(a);
+    const code = await create(a);
+    for (const page of others) await join(page, code);
+    for (const page of [a, ...others]) await roomButton(page).waitFor();
+    for (const page of others.slice(0, 7)) await page.context().setOffline(true);
+    await lobby(a)
+      .getByText(/^Players (\d, ){5}\d and \d lost connection\.$/)
+      .waitFor();
+    await fits(a);
+    await others[7]?.context().setOffline(true);
+    await says(a, "8 of 9 players lost connection. Play resumes when they return.");
+    await fits(a);
+  });
+  assert.deepEqual(errors, []);
 }

@@ -104,11 +104,11 @@ function mount() {
         <circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2c0-5 14-5 14 0v2M16 5a3 3 0 0 1 0 6m2 3q4 1 4 5"/>
       </svg><span>Room</span>
     </button>
-    <dialog aria-labelledby="title" aria-describedby="detail">
+    <dialog aria-labelledby="title" aria-describedby="roster detail">
       <img alt="Simwren">
       <section>
         <h2 id="title" tabindex="-1"></h2>
-        <p id="detail" role="status"></p>
+        <p><span id="roster" role="status"></span> <span id="detail" role="status"></span></p>
         <small id="expiry" role="timer" hidden></small>
         <div id="actions"></div>
         <form hidden>
@@ -128,6 +128,7 @@ function mount() {
   element<HTMLImageElement>("img").src = new URL("./simwren.svg", import.meta.url).href;
   const dialog = element<HTMLDialogElement>("dialog");
   const title = element("#title");
+  const roster = element("#roster");
   const detail = element("#detail");
   const actions = element("#actions");
   const options = element<HTMLButtonElement>("#options");
@@ -155,6 +156,16 @@ function mount() {
       if (seconds) ticker = setTimeout(update, 1000);
     }
     update();
+  }
+  let people: (() => string) | undefined;
+  /** Update the players and the time in an open view. Buttons, focus and the copy result stay. */
+  function refresh(deadline?: number) {
+    if (!people) return;
+    const text = people();
+    // Screen readers can repeat a text that is set again, so write only a change.
+    if (roster.textContent !== text) roster.textContent = text;
+    if (deadline === undefined) stopClock();
+    else countdown(deadline);
   }
   let tab: { title: string; label: string } | undefined;
   /** The page's own title, without a label from this lobby. */
@@ -203,14 +214,18 @@ function mount() {
   });
   function dismiss() {
     visible = false;
+    people = undefined;
     stopClock();
     dialog.close();
     actions.replaceChildren();
     options.hidden = false;
   }
-  function show(heading: string, text: string) {
+  /** `players` gives the text about the other players. Only a view with this text follows later changes. */
+  function show(heading: string, text: string, players?: () => string) {
     stopClock();
+    people = players;
     title.textContent = heading;
+    roster.textContent = players?.() ?? "";
     detail.textContent = text;
     actions.replaceChildren();
     form.hidden = true;
@@ -309,7 +324,7 @@ function mount() {
     invite,
     join: element("#join"),
     detail,
-    countdown,
+    refresh,
     gameName,
     labelTab,
     dispose() {
@@ -356,6 +371,7 @@ export function connect<View, Input>(
   let tick = 0;
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
+  let connected: readonly boolean[] = [];
   // This survives a reconnect, so a match that starts during an outage still counts as news.
   let notice: "waiting" | "started" | undefined;
   let first = true;
@@ -432,21 +448,38 @@ export function connect<View, Input>(
     phase = undefined;
     ui.show("Leaving", "Giving up your seat…");
   }
+  const player = () => `You are player ${(seat?.slot ?? 0) + 1}.`;
+  /** With two seats, the other texts already say who is here. */
+  function count() {
+    const here = connected.filter(Boolean).length;
+    return connected.length > 2
+      ? `${here} of ${connected.length} players ${here === 1 ? "is" : "are"} here.`
+      : "";
+  }
+  function dropped() {
+    if (connected.length <= 2) return "The other player lost connection.";
+    const absent = connected.flatMap((here, slot) => (here ? [] : [slot + 1]));
+    // Name everyone in a room with up to eight seats. A longer list does not fit a phone.
+    if (absent.length > 7) return `${absent.length} of ${connected.length} players lost connection.`;
+    const last = absent.pop();
+    return `${absent.length ? `Players ${absent.join(", ")} and` : "Player"} ${last} lost connection.`;
+  }
   function status() {
     if (phase === "playing") return ui.dismiss();
     if (!phase) return;
     if (phase === "paused") {
-      ui.show("Match paused", "A player lost connection. Play resumes when they return.");
+      ui.show("Match paused", "Play resumes when they return.", dropped);
     } else {
       ui.show(
         "Waiting for players",
         seat?.invite
           ? "Send friends the link, or the code if they have the game open."
           : "Play starts when everyone joins.",
+        () => count() && `${count()} ${player()}`,
       );
       if (seat?.invite) ui.share(seat.invite);
     }
-    if (deadline !== undefined) ui.countdown(deadline);
+    ui.refresh(deadline);
     ui.button(givesUpSeat() ? "Leave room" : "Close room", confirmEnd);
   }
   function confirmEnd() {
@@ -466,7 +499,7 @@ export function connect<View, Input>(
     if (phase) status();
   };
   ui.options.onclick = () => {
-    ui.show("Private room", "You are player " + ((seat?.slot ?? 0) + 1) + ".");
+    ui.show("Private room", player(), count);
     if (seat?.invite) ui.share(seat.invite);
     ui.button("Back to game", status, "primary");
     ui.button("End match", confirmEnd);
@@ -551,15 +584,19 @@ export function connect<View, Input>(
         }
         // The host still has to handle the request, so an update of the waiting room changes nothing here.
         const pending = leaving === client && frame.phase === "waiting";
+        connected = frame.connected;
         if (!pending) leaving = undefined;
-        if (!pending && (phase !== "playing" || frame.phase !== phase)) {
+        if (!pending) {
+          const same = frame.phase === phase;
           phase = frame.phase;
           deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
-          status();
+          // The same phase can have new players. Keep the view, so a join does not undo a copy or move the focus.
+          if (same) ui.refresh(deadline);
+          else status();
           if (phase === "waiting") {
             notice = "waiting";
             ui.labelTab("Waiting");
-          } else if (notice && (phase === "playing" || frame.tick > 0)) {
+          } else if (notice && (phase === "playing" ? !same : frame.tick > 0)) {
             // A slow draw can skip the playing frames. In a verification room, a pause at tick 0 can come before the start.
             if (document.hidden) {
               notice = "started";
