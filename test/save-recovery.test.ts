@@ -73,11 +73,11 @@ test("a player restores the same profile and progress in a new host process", bo
 
 test("SIGTERM with a save write still queued keeps the newest progress and exits 0", bounded, async t => {
   const path = directory();
-  const host = await hostProcess(t, path, 300);
+  const host = await hostProcess(t, path, 200);
   const { a } = await pair(host.url);
   const key = a.seat.profile;
   assert(key);
-  // Each write takes 300 ms, so later changes wait in the queue.
+  // Each write takes 200 ms, so later changes wait in the queue.
   await score(a, 4);
   assert(!host.saved.some(s => s.points === 4));
   await host.stop();

@@ -295,6 +295,7 @@ test("bind errors reach the HTTP host and shutdown releases paused viewers", { t
 });
 
 test("a paused spectator without pong releases the final slot", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const server = createServer();
   const url = (await listen(server)) + "/watch";
   const feed = attachSpectators(server, {
@@ -314,11 +315,22 @@ test("a paused spectator without pong releases the final slot", { timeout: 5000 
   const closed = once(lost, "close");
   await once(lost, "message");
   lost.send(JSON.stringify({ type: "seek", tick: 0 }));
+  const pinged = once(lost, "ping");
+  t.mock.timers.tick(150);
+  await pinged;
+  assert.equal(lost.readyState, WebSocket.OPEN);
+  t.mock.timers.tick(150);
   await closed;
   const replacement = client(url);
   assert.equal((await replacement.read()).tick, 0);
-  await once(replacement.socket, "ping");
-  await once(replacement.socket, "ping");
+  for (let i = 0; i < 2; i++) {
+    const pinged = once(replacement.socket, "ping");
+    t.mock.timers.tick(150);
+    await pinged;
+    // The host reads the pong before it answers this ping.
+    replacement.socket.ping();
+    await once(replacement.socket, "pong");
+  }
   replacement.send({ type: "seek", tick: 0 });
   assert.equal((await replacement.read()).type, "replay");
   replacement.socket.terminate();

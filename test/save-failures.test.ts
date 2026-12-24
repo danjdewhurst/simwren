@@ -177,7 +177,7 @@ test("a final write that fails after its time limit drops the unsaved progress",
   a.socket.send(JSON.stringify({ type: "leave" }));
   await b.closed;
   // Let the final wait time out while the write still runs, then fail that write.
-  await new Promise(resolve => setTimeout(resolve, 400));
+  await new Promise(resolve => setTimeout(resolve, 250));
   fail();
   await new Promise(resolve => setTimeout(resolve, 50));
   // The host dropped the text, so the next load neither writes it nor restores it.

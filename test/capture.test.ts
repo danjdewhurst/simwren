@@ -25,6 +25,7 @@ import { listenHost } from "../src/server/listen.ts";
 import { decode } from "../src/server/match.ts";
 import { peer } from "./room-peer.ts";
 import { attachRoom } from "../src/server.ts";
+import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace, validateTrace } from "../src/testing/trace.ts";
 import { command } from "./cli-process.ts";
 
@@ -513,7 +514,7 @@ test("a private room reference selects its exact replay and tick across a reconn
   timeout: 10_000,
 }, async t => {
   const directory = mkdtempSync(join(tmpdir(), "simwren capture "));
-  const host = createRoomHost(game, {}, { capture: createCapture(directory) });
+  const host = createRoomHost({ ...game, tickMs: 20 }, {}, { capture: createCapture(directory) });
   const { port, close } = await listenHost(host, 0, "127.0.0.1");
   t.after(async () => {
     await close();
@@ -551,9 +552,11 @@ test("a private room reference selects its exact replay and tick across a reconn
   const contents = readFileSync(file, "utf8");
   for (const secret of [first.roomId, invite, a.seat.token, b.seat.token, back.seat.token])
     assert(!contents.includes(secret));
-  assert(command(["replay", file]).ok);
+  const trace: unknown = JSON.parse(contents);
+  validateTrace(trace);
+  assert(replayTrace(game, trace, rulesRevision).ok);
   for (const frame of [first, after]) {
-    assert.deepEqual(command(["inspect", file, "--tick", String(frame.tick)]).expectedState, frame.state);
+    assert.deepEqual(trace.steps[frame.tick - 1]?.expectedState, frame.state);
   }
   assert.equal(captures(directory).length, 2);
 });

@@ -15,7 +15,7 @@ import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
 import { type Command, createTideCall, type Deal, type View } from "../examples/tide-call/game.ts";
 import { rulesRevision } from "../examples/tide-call/revision.ts";
-import { peer } from "./room-peer.ts";
+import { closePeers, peer } from "./room-peer.ts";
 import { directory, poll } from "./save-fixtures.ts";
 
 const counter: Game<number[], number> = {
@@ -35,7 +35,7 @@ async function serve(t: TestContext, host: ReturnType<typeof createRoomHost>) {
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
-    await stopped;
+    await Promise.all([stopped, closePeers()]);
     assert.equal(rooms.list().length, 0);
   });
   server.listen(0, "127.0.0.1");
@@ -238,21 +238,28 @@ test("a rematch keeps the room, its seats and each request across lost connectio
 });
 
 test("admission expires and a lost seat never falls back to a new player", bounded, async t => {
-  const host = createRoomHost(counter, {}, { inviteMs: 300, reconnectMs: 200, maxRooms: 1 });
-  const url = await serve(t, host);
+  const limits = { inviteMs: 300, reconnectMs: 200, maxRooms: 1 };
+  const { url, rooms, advance } = await waitingHost(t, limits);
   const waiting = peer<number[]>(url, { type: "create" });
   await waiting.until(f => f.phase === "waiting");
   waiting.send(1);
+  await waiting.flush();
+  advance(299);
+  assert.equal(rooms.list().length, 1);
+  advance(1);
   assert.equal(await waiting.closed, 4003);
   assert.equal(waiting.frame.tick, 0);
-  assert.deepEqual(host.rooms.list(), []);
+  assert.deepEqual(rooms.list(), []);
   assert.equal(await peer(url, { type: "resume", token: waiting.seat.token }).closed, 4003);
   const { a, b } = await pair(url);
   a.socket.close();
   await b.until(f => f.phase === "paused");
+  advance(199);
+  assert.equal(rooms.list().length, 1);
+  advance(1);
   assert.equal(await b.closed, 4003);
   assert.equal(await peer(url, { type: "resume", token: a.seat.token }).closed, 4003);
-  assert.deepEqual(host.rooms.list(), []);
+  assert.deepEqual(rooms.list(), []);
 });
 
 test("private admission enforces host, origin, frame shape and bounds", bounded, async t => {
@@ -280,6 +287,7 @@ test(
   "queued moves clear on disconnect and only the first normalized legal command survives",
   bounded,
   async t => {
+    t.mock.timers.enable({ apis: ["setInterval"] });
     const received = new EventTarget();
     const host = createRoomHost(
       {
@@ -303,11 +311,15 @@ test(
     const paused = await a.until(f => f.phase === "paused");
     assert.equal(paused.tick, 0);
     const resumed = peer<number[]>(url, { type: "resume", token: b.seat.token });
+    await resumed.until(f => f.phase === "playing");
+    t.mock.timers.tick(250);
     const frame = await resumed.until(f => f.tick === 1);
     assert.deepEqual(frame.state, [0, 0]);
     resumed.send(-3);
     resumed.send(-2);
     resumed.send(1);
+    await resumed.flush();
+    t.mock.timers.tick(500);
     const outcome = await a.until(f => f.tick >= 3);
     assert.deepEqual(outcome.state, [0, 2]);
   },
@@ -340,7 +352,7 @@ test("a fully disconnected match can resume in reverse order with the same seats
 });
 
 test("a dead connection pauses only its match and heartbeat cleanup frees its place", bounded, async t => {
-  const host = createRoomHost(counter, {}, { heartbeatMs: 120, reconnectMs: 300 });
+  const host = createRoomHost(counter, {}, { heartbeatMs: 120, reconnectMs: 60 });
   const url = await serve(t, host);
   const { a } = await pair(url);
   const live = peer(url, { type: "create" });
@@ -358,6 +370,7 @@ test("a dead connection pauses only its match and heartbeat cleanup frees its pl
 });
 
 test("a valid seat token replaces a silent connection long before the heartbeat", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
   const url = await serve(t, host);
   const a = peer<number[]>(url, { type: "create" });
@@ -369,18 +382,15 @@ test("a valid seat token replaces a silent connection long before the heartbeat"
   let pings = 0;
   silent.socket.on("ping", () => pings++);
   const { token } = silent.seat;
-  const started = performance.now();
-  // Repeated attempts share one check and never extend it.
-  for (const at of [0, 300, 900, 1500]) {
-    await new Promise(resolve => setTimeout(resolve, started + at - performance.now()));
+  // Repeated attempts share one check and never extend it. The last one is 1 ms before its end.
+  for (const ms of [0, 300, 600, 600, 499]) {
+    t.mock.timers.tick(ms);
     assert.equal(await peer(url, { type: "resume", token }).closed, 4009);
   }
   assert.equal(pings, 1);
   assert.equal(a.frame.phase, "playing");
+  t.mock.timers.tick(1);
   assert.equal(await silent.closed, 1006);
-  const elapsed = performance.now() - started;
-  // A deadline that the last attempt extended would end after 3500 ms.
-  assert(elapsed > 1900 && elapsed < 3000, `The host took ${elapsed} ms.`);
   const paused = await a.until(f => f.phase === "paused");
   assert.deepEqual(paused.connected, [true, false]);
   const back = peer<number[]>(url, { type: "resume", token });
@@ -444,6 +454,7 @@ test("a returning player replaces a half-closed connection while the match is pa
 });
 
 test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const host = createRoomHost(counter, {}, { heartbeatMs: 700 });
   const url = await serve(t, host);
   const { a, b } = await pair(url);
@@ -451,21 +462,24 @@ test("a live player keeps the seat through repeated attempts and heartbeats", bo
   let pings = 0;
   b.socket.on("ping", () => pings++);
   // Attempts land at many points of the heartbeat cycle, for longer than one check lasts.
-  const end = performance.now() + 3000;
   let attempts = 0;
-  while (performance.now() < end) {
+  for (let ms = 0; ms < 3000; ms += 90) {
     assert.equal(await peer(url, { type: "resume", token: b.seat.token }).closed, 4009);
     attempts++;
-    await new Promise(resolve => setTimeout(resolve, 90));
+    t.mock.timers.tick(90);
+    await b.flush();
   }
   // At least one check outside the heartbeats, and never more than one for each attempt.
   assert(pings > 5 && pings <= attempts + 5, `${pings} pings for ${attempts} attempts.`);
   b.send(2);
+  await b.flush();
+  t.mock.timers.tick(counter.tickMs);
   await a.until(f => f.state[1] === 2);
   assert.equal(a.frame.epoch, epoch);
 });
 
 test("a slow pong just before a heartbeat does not cost a live player the seat", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const host = createRoomHost(counter, {}, { heartbeatMs: 1500 });
   const url = await serve(t, host);
   const a = peer<number[]>(url, { type: "create" });
@@ -476,33 +490,56 @@ test("a slow pong just before a heartbeat does not cost a live player the seat",
   await b.until(f => f.phase === "playing");
   const { epoch } = b.frame;
   b.socket.on("ping", () => setTimeout(() => b.socket.pong(), 600));
-  await once(b.socket, "ping", { signal: t.signal });
+  let pings = 0;
+  b.socket.on("ping", () => pings++);
+  // Deliver each ping and each pong before the clock moves again.
+  async function advance(ms: number) {
+    for (let at = 0; at < ms; at += 300) {
+      t.mock.timers.tick(300);
+      await b.flush();
+      await b.flush();
+    }
+  }
+  await advance(1500);
+  assert.equal(pings, 1);
   // The check starts 300 ms before the next heartbeat. Its pong arrives 300 ms after that heartbeat.
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await advance(1200);
   assert.equal(await peer(url, { type: "resume", token: b.seat.token }).closed, 4009);
-  await new Promise(resolve => setTimeout(resolve, 2400));
+  await b.flush();
+  assert.equal(pings, 2);
+  await advance(2400);
+  assert.equal(pings, 4);
   b.send(2);
+  await b.flush();
+  t.mock.timers.tick(counter.tickMs);
   await a.until(f => f.state[1] === 2);
   assert.equal(a.frame.epoch, epoch);
 });
 
-test("a stalled host reads a late pong before it drops the player", { timeout: 15000 }, async t => {
+test("a stalled host reads a late pong before it drops the player", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
   const url = await serve(t, host);
   const a = peer<number[]>(url, { type: "create" });
   await a.until(f => f.phase === "waiting");
   const [own] = host.sockets.clients;
   // The guest runs on its own thread, so it answers while the host stalls.
+  const answers = new Int32Array(new SharedArrayBuffer(4));
   const guest = new Worker(
     `const { WebSocket } = require("ws");
     const { parentPort, workerData } = require("node:worker_threads");
     const socket = new WebSocket(workerData.url);
+    // The socket has written its pong before this event.
+    socket.on("ping", () => {
+      Atomics.add(workerData.answers, 0, 1);
+      Atomics.notify(workerData.answers, 0);
+    });
     socket.on("open", () => socket.send(JSON.stringify({ type: "join", invite: workerData.invite })));
     socket.once("message", data => {
       socket.send('{"type":"ready"}');
       parentPort.postMessage(JSON.parse(data).token);
     });`,
-    { eval: true, workerData: { url, invite: a.seat.invite } },
+    { eval: true, workerData: { url, invite: a.seat.invite, answers } },
   );
   t.after(() => guest.terminate());
   const [token] = await once(guest, "message", { signal: t.signal });
@@ -513,7 +550,10 @@ test("a stalled host reads a late pong before it drops the player", { timeout: 1
   t.mock.method(socket, "ping", () => {
     ping();
     // Stall after the socket reads of this turn, so the deadline passes before the pong is read.
-    setImmediate(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2300));
+    setImmediate(() => {
+      Atomics.wait(answers, 0, 0, 5000);
+      t.mock.timers.tick(2000);
+    });
   });
   const answered = once(socket, "pong", { signal: t.signal });
   const lost = once(socket, "close").then(() => assert.fail("The host dropped a responsive player."));
@@ -526,6 +566,8 @@ test("a stalled host reads a late pong before it drops the player", { timeout: 1
 });
 
 test("a wrong, retired or unconfirmed token never checks a connection", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const pings = t.mock.method(WebSocket.prototype, "ping");
   const host = createRoomHost(counter, {}, { heartbeatMs: 60_000 });
   const url = await serve(t, host);
   const { a, b, invite } = await pair(url);
@@ -534,8 +576,6 @@ test("a wrong, retired or unconfirmed token never checks a connection", bounded,
   await a.until(f => f.phase === "paused");
   const back = peer<number[]>(url, { type: "resume", token: retired }, { autoPong: false });
   await back.until(f => f.phase === "playing");
-  let pings = 0;
-  for (const player of [a, back]) player.socket.on("ping", () => pings++);
   for (const token of [retired, "a".repeat(43), "", invite])
     assert.equal(await peer(url, { type: "resume", token }).closed, 4003);
   assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
@@ -543,10 +583,12 @@ test("a wrong, retired or unconfirmed token never checks a connection", bounded,
   a.socket.terminate();
   await back.until(f => f.phase === "paused");
   const pending = await unconfirmed(url, a.seat.token);
-  pending.socket.on("ping", () => pings++);
   assert.equal(await peer(url, { type: "resume", token: a.seat.token }).closed, 4009);
-  await new Promise(resolve => setTimeout(resolve, 2300));
-  assert.equal(pings, 0);
+  // This is longer than a check lasts, and shorter than that limit.
+  t.mock.timers.tick(2300);
+  assert.equal(pings.mock.callCount(), 0);
+  await back.flush();
+  assert.equal(host.sockets.clients.size, 2);
   assert.equal(pending.socket.readyState, WebSocket.OPEN);
   assert.equal(back.socket.readyState, WebSocket.OPEN);
   pending.socket.terminate();
@@ -756,16 +798,17 @@ test(
 );
 
 test("a pending resume cannot extend the original seat expiry", bounded, async t => {
-  const host = createRoomHost(counter, {}, { reconnectMs: 300 });
-  const url = await serve(t, host);
+  const { url, rooms, advance } = await waitingHost(t, { reconnectMs: 300 });
   const { a, b } = await pair(url);
   a.socket.terminate();
   await b.until(f => f.phase === "paused");
+  advance(200);
   const pending = await unconfirmed(url, a.seat.token);
+  advance(100);
   assert.equal((await pending.closed)[0], 4003);
   assert.equal(await b.closed, 4003);
   assert.equal(await peer(url, { type: "resume", token: pending.token }).closed, 4003);
-  assert.deepEqual(host.rooms.list(), []);
+  assert.deepEqual(rooms.list(), []);
 });
 
 test("an unconfirmed arrival cannot retire an invite, start play or hold a room", bounded, async t => {
@@ -832,14 +875,15 @@ test("denied sockets cannot occupy the admission budget", bounded, async t => {
 });
 
 test("the invite deadline starts before creator confirmation", bounded, async t => {
-  const host = createRoomHost(counter, {}, { maxRooms: 1, inviteMs: 150 });
-  const url = await serve(t, host);
+  const { url, rooms, advance } = await waitingHost(t, { maxRooms: 1, inviteMs: 150 });
   const socket = new WebSocket(url);
   await once(socket, "open");
   const closed = once(socket, "close");
   socket.send(JSON.stringify({ type: "create" }));
+  await once(socket, "message");
+  advance(150);
   assert.equal((await closed)[0], 4003);
-  assert.deepEqual(host.rooms.list(), []);
+  assert.deepEqual(rooms.list(), []);
 });
 
 test("a silent peer cannot hold a provisional seat past confirmation timeout", bounded, async t => {
@@ -965,6 +1009,7 @@ test(
 );
 
 test("batch overflow consumes sequence numbers and disconnect discards the batch", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   let resolve = () => {};
   const promise = new Promise<void>(done => {
     resolve = done;
@@ -985,13 +1030,16 @@ test("batch overflow consumes sequence numbers and disconnect discards the batch
   a.send(0);
   a.send(0);
   a.send(1);
+  await a.flush();
+  t.mock.timers.tick(250);
   const result = await a.until(f => f.ack === 3);
   assert.equal(result.state[0], 0);
   a.send(1);
   await promise;
   b.socket.terminate();
   const paused = await a.until(f => f.phase === "paused");
-  peer(a.socket.url, { type: "resume", token: b.seat.token });
+  await peer(a.socket.url, { type: "resume", token: b.seat.token }).until(f => f.phase === "playing");
+  t.mock.timers.tick(250);
   assert.equal((await a.until(f => f.tick > paused.tick)).state[0], 0);
 });
 
@@ -1122,6 +1170,7 @@ test(
     const host = createRoomHost(
       {
         ...counter,
+        tickMs: 5,
         view: (s, slot) => ({
           entities: [],
           critical: slot === 1 && s[1] === 2 ? ["old private event"] : [],
@@ -1240,17 +1289,7 @@ async function waitingHost(
   );
   const url = await serve(t, host);
   type Client = ReturnType<typeof peer<number[]>>;
-  const clients: Client[] = [];
-  // A socket that closes in a later test would clear one of that test's mocked timers.
-  t.after(async () => {
-    for (const { socket } of clients) socket.terminate();
-    await Promise.all(clients.map(client => client.closed));
-  });
-  function connect(request: Parameters<typeof peer>[1]) {
-    const client = peer<number[]>(url, request);
-    clients.push(client);
-    return client;
-  }
+  const connect = (request: Parameters<typeof peer>[1]) => peer<number[]>(url, request);
   return {
     url,
     connect,

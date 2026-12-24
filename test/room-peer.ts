@@ -2,6 +2,14 @@ import { once } from "node:events";
 import { WebSocket } from "ws";
 import type { Admission, RoomSnapshot, Seat } from "../src/room.ts";
 
+const open = new Map<WebSocket, Promise<number>>();
+
+/** End every client and wait. A late close would clear one of the next test's mocked timers. */
+export async function closePeers() {
+  for (const socket of open.keys()) socket.terminate();
+  await Promise.all(open.values());
+}
+
 /** A real protocol client for integration tests. Do not log frames or session credentials. */
 export function peer<View>(url: string, request: Admission, options?: WebSocket.ClientOptions) {
   const socket = new WebSocket(url, options);
@@ -11,10 +19,12 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
   const changes = new EventTarget();
   const closed = new Promise<number>(resolve => {
     socket.once("close", code => {
+      open.delete(socket);
       resolve(code);
       changes.dispatchEvent(new Event("change"));
     });
   });
+  open.set(socket, closed);
   socket.on("error", () => socket.terminate());
   socket.once("open", () => socket.send(JSON.stringify(request)));
   socket.on("message", bytes => {
@@ -34,10 +44,16 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
     }
     return latest;
   }
+  /** The host has processed all earlier messages from this client when it answers. */
+  async function flush() {
+    socket.ping();
+    await once(socket, "pong");
+  }
   return {
     socket,
     closed,
     until,
+    flush,
     get seat() {
       if (!seat) throw new Error("Wait for admission first.");
       return seat;

@@ -194,7 +194,8 @@ test("the local store accepts new profiles after old saves are removed", async t
   await assert.rejects(write(others[0] as string), { code: "limit" });
   rmSync(join(path, "tally", first + ".json"));
   // The store counts the files at most once a second.
-  await new Promise(resolve => setTimeout(resolve, 1050));
+  const later = performance.now() + 1000;
+  t.mock.method(performance, "now", () => later);
   // Parallel new profiles share one free place.
   const results = await Promise.allSettled(others.map(write));
   assert.equal(results.filter(result => result.status === "fulfilled").length, 1);

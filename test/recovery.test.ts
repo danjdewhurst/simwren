@@ -11,7 +11,7 @@ import type { RoomOptions } from "../src/server/rooms.ts";
 import { WebSocket } from "ws";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
-import { peer } from "./room-peer.ts";
+import { closePeers, peer } from "./room-peer.ts";
 import { game, recovery } from "./recovery-host.ts";
 import { bounded, directory } from "./save-fixtures.ts";
 
@@ -20,7 +20,7 @@ async function serve(t: TestContext, path: string, options: RoomOptions<number, 
   const listener = await listenHost(host, 0, "127.0.0.1");
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= listener.close());
-  t.after(stop);
+  t.after(() => Promise.all([stop(), closePeers()]));
   return { rooms: host.rooms, url: "ws://127.0.0.1:" + listener.port + "/play", stop };
 }
 
@@ -70,6 +70,7 @@ test("a killed host restores the published state and rotates both seat keys", bo
 });
 
 test("a returning player replaces a silent connection on a recovered host", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const path = directory();
   const host = await serve(t, path, { heartbeatMs: 60_000 });
   const { a, b } = await pair(host.url);
@@ -82,6 +83,7 @@ test("a returning player replaces a silent connection on a recovered host", boun
   const silent = resume(b.seat.token, false);
   await live.until(f => f.phase === "playing");
   assert.equal(await resume(silent.seat.token).closed, 4009);
+  t.mock.timers.tick(2000);
   await live.until(f => f.phase === "paused");
   const back = resume(silent.seat.token);
   await live.until(f => f.phase === "playing");
