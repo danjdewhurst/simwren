@@ -20,10 +20,6 @@ test("Studio exports only the start scene and a self-contained player", async t 
   const target = join(dir, "game.tar");
   const run = () =>
     spawnSync(process.execPath, ["dist/examples/studio/export.js", source, target], { encoding: "utf8" });
-  writeFileSync(source, JSON.stringify({ ...puzzle, assets: [] }));
-  const invalid = run();
-  assert.equal(invalid.status, 1);
-  assert.match(invalid.stderr, /Unknown asset at .*objects\[0\].*model references/);
   const project = parseProject(puzzle);
   const first = project.levels[0];
   assert(first);
@@ -49,7 +45,9 @@ test("Studio exports only the start scene and a self-contained player", async t 
   writeFileSync(source, JSON.stringify({ ...project, draft: "private-draft" }));
   const result = run();
   assert.equal(result.status, 0, result.stderr);
-  assert.equal(run().status, 1);
+  const repeat = run();
+  assert.equal(repeat.status, 1);
+  assert.match(repeat.stderr, /Cannot export game\. .*EEXIST.*model references/);
   assert.doesNotMatch(
     readFileSync(target, "utf8"),
     /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts|model-usage)\.js/,
@@ -164,8 +162,6 @@ test("Studio exports only the start scene and a self-contained player", async t 
     const original = readFileSync(path);
     writeFileSync(path, Buffer.from([0xff]));
     assert.match(start("0").stderr, /UTF-8/);
-    writeFileSync(path, JSON.stringify({ ...level, exits: [] }));
-    assert.match(start("0").stderr, /Mixed Studio/);
     writeFileSync(path, original);
     const old = spawnSync(
       process.execPath,

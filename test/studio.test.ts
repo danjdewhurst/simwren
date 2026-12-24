@@ -8,6 +8,8 @@ import { createInterface } from "node:readline";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { createGame, type Move, type State } from "../examples/studio/game.ts";
+import { readExport } from "../examples/studio/read.ts";
+import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { simulate, type Snapshot } from "../src/game.ts";
@@ -63,16 +65,18 @@ const entry = "dist/examples/studio/serve.js";
 test("studio refuses invalid or oversized exports before it listens", t => {
   const path = fixture(t);
   for (const [content, pattern] of [
-    ["{}", /version/],
-    ['{"projectVersion":2}', /version/i],
     ["{unknown_test_value}", /Invalid UTF-8 or JSON/],
     [" ".repeat(4 * 1024 * 1024 + 1), /4 MiB/],
   ] as const) {
     writeFileSync(path, content);
-    const child = spawnSync(process.execPath, [entry, path], { encoding: "utf8", timeout: 5000 });
-    assert.equal(child.status, 1);
-    assert.match(child.stderr, pattern);
+    assert.throws(() => readExport(path), pattern);
   }
+  for (const input of [{}, { projectVersion: 2 }]) assert.throws(() => createStudioHost(input), /version/i);
+  writeFileSync(path, "{}");
+  const child = spawnSync(process.execPath, [entry, path], { encoding: "utf8", timeout: 5000 });
+  assert.equal(child.status, 1);
+  assert.equal(child.stdout, "");
+  assert.match(child.stderr, /version/);
 });
 
 async function startStudio(t: TestContext, input: unknown) {
@@ -93,6 +97,24 @@ async function startStudio(t: TestContext, input: unknown) {
   return `127.0.0.1:${match[1]}`;
 }
 
+/** A host in this process whose ticks run only when the test asks. */
+async function hostStudio(t: TestContext, input: unknown) {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const { server, sockets } = createStudioHost(input);
+  t.after(async () => {
+    const closed = once(server, "close");
+    for (const peer of sockets.clients) peer.terminate();
+    sockets.close();
+    server.close();
+    await closed;
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  return `127.0.0.1:${address.port}`;
+}
+
 test("studio serves the validated project and hosts its second level when selected", {
   timeout: 10000,
 }, async t => {
@@ -107,7 +129,7 @@ test("studio serves the validated project and hosts its second level when select
       { id: "one", ...start },
     ],
   };
-  const host = await startStudio(t, { ...project, ignored: "omit me" });
+  const host = await hostStudio(t, { ...project, ignored: "omit me" });
   assert.deepEqual(await (await fetch(`http://${host}/project.json`)).json(), project);
   assert.deepEqual(await (await fetch(`http://${host}/level.json`)).json(), { version, assets, ...start });
   for (const path of [
@@ -158,14 +180,16 @@ test("Studio owns custom outcomes and clears them for a new roster", { timeout: 
   const handler = level.rules?.handlers[0];
   assert(handler);
   handler.actions = [{ add: "count", amount: 1 }, { outcome: "loss" }];
-  const host = await startStudio(t, level);
+  const host = await hostStudio(t, level);
   function join() {
     const socket = new WebSocket(`ws://${host}/play`);
     t.after(() => socket.terminate());
     return socket;
   }
   async function read(socket: WebSocket): Promise<Snapshot<State>> {
-    const [data] = await once(socket, "message", { signal: t.signal });
+    const message = once(socket, "message", { signal: t.signal });
+    t.mock.timers.tick(50);
+    const [data] = await message;
     return JSON.parse(data.toString());
   }
   const first = join();

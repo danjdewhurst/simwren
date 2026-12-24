@@ -1,6 +1,5 @@
 import { archive } from "../examples/studio/archive.ts";
-import { runtime } from "../examples/studio/runtime.ts";
-import { withGame } from "./studio-export.ts";
+import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -136,10 +135,16 @@ test("standalone export checks the size of the project a reader will reconstruct
   const dir = mkdtempSync(join(tmpdir(), "short-level-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, "game.tar");
-  writeFileSync(file, new Uint8Array(await archive(runtime(), workspace.project).arrayBuffer()));
-  await withGame(file, async url => {
-    const response = await fetch(url + "/level.json");
-    assert.equal((await response.json()).objects.length, 2);
-  });
+  writeFileSync(file, new Uint8Array(await archive(new ArrayBuffer(0), workspace.project).arrayBuffer()));
+  execFileSync("tar", ["-xf", file, "-C", dir]);
+  // The exported host reads level.json from its working directory when it loads.
+  const root = process.cwd();
+  t.after(() => process.chdir(root));
+  process.chdir(dir);
+  const { game } = await import("../examples/studio/exported.ts");
+  assert.equal(game().initial().world.objects.length, 2);
+  writeFileSync("level.json", JSON.stringify({ ...sample, exits: [] }));
+  const again = new URL("../examples/studio/exported.ts?mixed", import.meta.url).href;
+  await assert.rejects(import(again), /Mixed Studio/);
   assert.deepEqual(exportStandalone(openWorkspace(parseProject(sample))), sample);
 });
