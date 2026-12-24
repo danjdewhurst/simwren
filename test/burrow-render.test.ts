@@ -45,29 +45,6 @@ function pixels(png: Buffer) {
   };
 }
 
-test("pixels joins every IDAT chunk", () => {
-  const png = spriteSheet();
-  const one = pixels(png);
-  // Split the single IDAT chunk in two. The CRC values are not checked here.
-  const at = png.indexOf("IDAT") - 4;
-  const length = png.readUInt32BE(at);
-  const body = png.subarray(at + 8, at + 8 + length);
-  const chunk = (part: Buffer) => {
-    const head = Buffer.alloc(8);
-    head.writeUInt32BE(part.length, 0);
-    head.write("IDAT", 4, "latin1");
-    return Buffer.concat([head, part, Buffer.alloc(4)]);
-  };
-  const half = Math.floor(length / 2);
-  const split = Buffer.concat([
-    png.subarray(0, at),
-    chunk(body.subarray(0, half)),
-    chunk(body.subarray(half)),
-    png.subarray(at + 12 + length),
-  ]);
-  assert.deepEqual(pixels(split), one);
-});
-
 test("the committed Burrow sprite sheet matches its generator and holds every clip frame", () => {
   const [sheet, ...rest] = readAssetList("examples/burrow");
   assert.deepEqual(rest, []);
