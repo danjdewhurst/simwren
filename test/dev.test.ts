@@ -1,9 +1,10 @@
 import { roomCli } from "./room-cli.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { readFileSync, realpathSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { entry, fixture } from "./project-fixture.ts";
 
@@ -93,6 +94,36 @@ test("screenshot reads a recorded tick and slot before it needs a browser", t =>
       "\nexport default {...project, createHost() { throw Error('room started'); }};",
   );
   assert.equal(run(recorded(), 1).result.code, "browser");
+});
+
+test("the screenshot host stays alive after a refusal, so its exit cannot hide the reason", t => {
+  const { cwd, bin, write } = fixture(t);
+  const host = pathToFileURL(join(dirname(realpathSync(bin)), "screenshot-host.js")).href;
+  write(
+    "refusal.mjs",
+    `import { once } from "node:events";
+    import { Worker } from "node:worker_threads";
+    const worker = new Worker(new URL(${JSON.stringify(host)}), {
+      stdout: true,
+      workerData: { gameId: "other", state: {}, tick: 0, slot: 0 },
+    });
+    const exit = once(worker, "exit").then(() => "exited");
+    const [message] = await once(worker, "message");
+    const alive = new Promise(resolve => setTimeout(resolve, 500, "alive"));
+    console.log(JSON.stringify({ code: message.code, worker: await Promise.race([exit, alive]) }));
+    await worker.terminate();`,
+  );
+  const child = spawnSync(process.execPath, ["refusal.mjs"], { cwd, encoding: "utf8", timeout: 15000 });
+  assert.ifError(child.error);
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), { code: "unknown-game", worker: "alive" });
+});
+
+test("screenshot reports a project import that never finishes", t => {
+  const { run, write } = fixture(t);
+  write("simwren.ts", `${entry}\nawait new Promise(() => {});`);
+  const { code, reason } = run(["screenshot", "view.png"], 1).result;
+  assert.deepEqual([code, reason], ["game", "The project import never finished."]);
 });
 
 test("the installed rooms command builds the game and serves only the private client files", {
