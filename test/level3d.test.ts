@@ -92,6 +92,31 @@ test("invalid formats, dimensions, markers and collider conflicts fail on import
   assert.throws(() => compileLevel(edit), /spawns/);
 });
 
+test("OBJ faces with a vertex on a straight edge import from every start vertex", () => {
+  const outline = "v 0 0 0\nv 1 0 0\nv 2 0 0\nv 2 2 0\nv 0 2 0\n";
+  const area = (vertices: number[]) => {
+    let total = 0;
+    for (let i = 0; i < vertices.length; i += 9) {
+      const at = (corner: number, axis: number) => vertices[i + corner * 3 + axis] ?? Number.NaN;
+      const side = (corner: number, axis: number) => at(corner, axis) - at(0, axis);
+      total += (side(1, 0) * side(2, 1) - side(1, 1) * side(2, 0)) / 2;
+    }
+    return total;
+  };
+  for (let turn = 0; turn < 5; turn++) {
+    const face = [0, 1, 2, 3, 4].map(i => ((i + turn) % 5) + 1).join(" ");
+    const model = importOBJ(`${outline}f ${face}`, "wall", crate.color);
+    // The unit square keeps its full area and winding.
+    assert.equal(area(model.vertices), 1, `f ${face}`);
+    assert.equal(parseLevel({ ...level, objects: [], assets: [model] }).assets.length, 1);
+  }
+  // Another good face does not hide an empty one. The error names its line.
+  assert.throws(
+    () => importOBJ(`${outline}f 2 3 4 5 1\nf 1 2 3`, "wall", crate.color),
+    /Expected a face with area at OBJ line 7/,
+  );
+});
+
 test("rounded scales keep colliders that touch each other or the terrain edge", () => {
   const parse = (width: number, scale: number, others: object[], z = 6) =>
     parseLevel({
@@ -127,6 +152,7 @@ test("custom asset data and OBJ imports reject malformed or excessive geometry",
     "f 0 2 3",
     "f 1 2 5",
     "f 1 2 2",
+    "f 1 1 2 2",
     "f 1 2 3a",
 
     "f 1 2 3\n".repeat(2049),
