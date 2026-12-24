@@ -13,6 +13,7 @@ import type { ClientImports } from "../devtools/imports.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
+import { type ThrownMatch, watchPlaytest } from "../testing/runner.ts";
 import type { Trace } from "../testing/trace.ts";
 import { type Command, type CommandResult, escapeControls, exitSoon } from "./cli.ts";
 import {
@@ -24,6 +25,7 @@ import {
   printDetail,
   projectFailure,
   readTrace,
+  thrownFailure,
   writeTrace,
 } from "./commands.ts";
 
@@ -143,10 +145,10 @@ function hostFailure(error: unknown) {
 
 export function projectCommands() {
   const matches = matchCommands({
-    async playtest(value) {
+    async playtest(value, onThrow) {
       const loaded = await loadSeeded(value);
       if (!loaded.ok) return loaded;
-      const match = loaded.project.playtest();
+      const match = watchPlaytest(loaded.project, onThrow);
       const { seed } = loaded;
       return seed === undefined ? match : { ...match, summary: { ...match.summary, seed } };
     },
@@ -367,9 +369,12 @@ const check: Command = {
   async run() {
     const build = await prepareProject();
     if (!build.ok) return build;
+    let thrown: ThrownMatch | undefined;
     try {
       readAssetList();
-      const { result, summary } = build.project.playtest();
+      const { result, summary } = watchPlaytest(build.project, match => {
+        thrown = match;
+      });
       if (!result.ok) return matchFailure(result);
       if (!summary.repeatable) {
         return {
@@ -381,7 +386,7 @@ const check: Command = {
       }
       return { ...summary, ok: true };
     } catch (error) {
-      return assetFailure(error) ?? projectFailure(error);
+      return assetFailure(error) ?? thrownFailure(error, thrown, true);
     }
   },
 };

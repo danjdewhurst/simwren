@@ -5,6 +5,7 @@ import { matchCommands } from "../src/cli/commands.ts";
 import { createCommand } from "../src/cli/create.ts";
 import { roomsCommand } from "../src/cli/project.ts";
 import { replayTrace } from "../src/testing/replay.ts";
+import { watchPlaytest } from "../src/testing/runner.ts";
 
 const seedFormat = "1–64 ASCII letters, digits, underscores or hyphens";
 // Keep even the revision modules lazy so inspection needs neither game directory.
@@ -62,8 +63,8 @@ const commands = matchCommands(
   },
   {
     gameId: "lantern-yard",
-    async playtest() {
-      return (await import("./lantern-yard/match.ts")).playtest();
+    async playtest(_seed, onThrow) {
+      return watchPlaytest(await import("./lantern-yard/match.ts"), onThrow);
     },
     async replay(trace) {
       const { game } = await import("./lantern-yard/game.ts");

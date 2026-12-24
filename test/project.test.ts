@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Game, PrivateGame } from "../src/game.ts";
 import { defineProject } from "../src/project.ts";
+import { watchPlaytest } from "../src/testing/runner.ts";
 import { TraceValidationError } from "../src/testing/trace.ts";
 
 const game: Game<number, number> = {
@@ -506,4 +507,62 @@ test("a snapshot shows one recorded state as one connected player sees it", () =
   assert.equal(steps, 0);
   // A public game sends its whole state.
   assert.equal(defineProject(game, settings).snapshot(5, 0).state, 5);
+});
+
+test("a playtest that throws still throws the same value and first reports its tick and completed steps", () => {
+  const error = Object.freeze(new Error("private detail"));
+  for (const thrown of [error, "text", undefined]) {
+    const project = defineProject(
+      {
+        ...game,
+        step(state, inputs) {
+          if (state === 1) throw thrown;
+          return game.step(state, inputs);
+        },
+      },
+      settings,
+    );
+    const seen: unknown[] = [];
+    const caught = (play: () => unknown) => {
+      try {
+        play();
+      } catch (value) {
+        return { value };
+      }
+      return assert.fail("The playtest must throw.");
+    };
+    assert.deepEqual(
+      caught(() => project.playtest()),
+      { value: thrown },
+    );
+    const { value } = caught(() =>
+      watchPlaytest(project, ({ tick, trace }) => seen.push(tick, trace().steps.length)),
+    );
+    assert.equal(value, thrown);
+    assert.deepEqual(seen, [2, 1]);
+  }
+});
+
+test("a refused command that has no JSON text still gives a result", () => {
+  const cycle: Record<string, unknown> = {};
+  cycle.self = cycle;
+  const unreadable = {
+    get x() {
+      throw new Error("private detail");
+    },
+  };
+  for (const [command, text] of [
+    [cycle, "a value without JSON text"],
+    [unreadable, "a value without JSON text"],
+    [1n, '"<1>"'],
+    [undefined, '"<undefined>"'],
+    [() => 1, '"<function>"'],
+    [-0, '"<-0>"'],
+    [{ a: [Infinity] }, '{"a":["<Infinity>"]}'],
+  ] as const) {
+    const { result } = defineProject(game, { ...settings, bots: [() => command as never] }).playtest();
+    assert(!result.ok && result.code === "input");
+    assert.deepEqual([result.slot, result.command], [0, text]);
+    assert.equal(result.reason, `Check the invalid command from bot in slot 0: ${text}`);
+  }
 });

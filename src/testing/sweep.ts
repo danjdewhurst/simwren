@@ -18,9 +18,12 @@ interface SweepFailure {
   seed: number;
   /** A playtest failure code, `repeatability` or `exception`. */
   code: string;
-  /** Null for `repeatability` and `exception`, which have no known tick. */
+  /** Null for `repeatability`, and for an `exception` before or after the match. */
   tick: number | null;
   reason: string;
+  /** Only `input` names the slot and the first 200 characters of the refused command. */
+  slot?: number;
+  command?: string;
 }
 
 export interface SweepReport {
@@ -42,7 +45,9 @@ export interface SweepReport {
 }
 
 interface Match {
-  result: { ok: true } | { ok: false; code: string; tick: number; reason: string };
+  result:
+    | { ok: true }
+    | { ok: false; code: string; tick: number; reason: string; slot?: number; command?: string };
   summary: { ok: boolean; ticks: number; report?: Record<string, unknown> };
 }
 
@@ -90,7 +95,7 @@ function summarize() {
 /** @internal Play one match for each seed and keep only the totals. */
 export function sweepSeeds(
   gameId: string,
-  play: (seed: number) => Match,
+  play: (seed: number, onThrow: (match: { tick: number | null }) => void) => Match,
   options: SweepOptions = {},
 ): SweepReport {
   const { runs = 100 } = options;
@@ -107,13 +112,19 @@ export function sweepSeeds(
   /** Return the failure of one match. Its trace and state go out of scope here. */
   function run(current: number): SweepFailure | undefined {
     let match: Match;
+    let thrownAt: number | null = null;
     try {
-      match = play(current);
+      match = play(current, ({ tick }) => {
+        thrownAt = tick;
+      });
     } catch (error) {
-      return { seed: current, code: "exception", tick: null, reason: message(error) };
+      return { seed: current, code: "exception", tick: thrownAt, reason: message(error) };
     }
     const { result, summary } = match;
-    if (!result.ok) return { seed: current, code: result.code, tick: result.tick, reason: result.reason };
+    if (!result.ok) {
+      const { code, tick, reason, slot, command } = result;
+      return { seed: current, code, tick, reason, ...(code === "input" ? { slot, command } : {}) };
+    }
     if (!summary.ok)
       return {
         seed: current,

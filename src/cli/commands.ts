@@ -1,6 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { errorDetail } from "../devtools/reload.ts";
 import { inspectTick, type replayTrace } from "../testing/replay.ts";
+import type { ThrownMatch } from "../testing/runner.ts";
 import { changedFields, traceTimeline } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
@@ -20,6 +21,9 @@ interface FailedMatch {
   /** Only a mutation names the changed value and field. */
   target?: string;
   path?: string;
+  /** Only a refused command names its slot and short text. */
+  slot?: number;
+  command?: string;
 }
 
 type Playtest = Match | ReturnType<typeof failure>;
@@ -30,7 +34,8 @@ interface MatchOperations {
   gameId?: string;
   /** Only games that accept --seed supply its format and default. */
   seedHelp?: string;
-  playtest(seed?: string): Promise<Playtest>;
+  /** Pass onThrow to a project, so an error from its match keeps the tick and the trace. */
+  playtest(seed?: string, onThrow?: (match: ThrownMatch) => void): Promise<Playtest>;
   /** Only a local project receives a seed. The other games read it from the trace. */
   replay(trace: Trace, seed?: string): Promise<Replay>;
 }
@@ -50,6 +55,7 @@ export function matchFailure(result: FailedMatch) {
     ),
     tick: result.tick,
     ...(mutation ? { target: result.target, path: result.path } : {}),
+    ...(result.code === "input" ? { slot: result.slot, command: result.command } : {}),
   };
 }
 
@@ -159,6 +165,59 @@ export function projectFailure(error: unknown) {
   return gameFailure(error, true);
 }
 
+/** Describe an error that a playtest threw. The tick is known only if it came from the match. */
+export function thrownFailure(error: unknown, match: ThrownMatch | undefined, local: boolean) {
+  const failed = local ? projectFailure(error) : gameFailure(error, false);
+  if (!match || match.tick === null) return failed;
+  const { tick } = match;
+  const invalid = error instanceof TraceValidationError;
+  return {
+    ...failed,
+    reason: invalid
+      ? `${failed.reason}. The match stopped at tick ${tick}.`
+      : `${failed.reason} The rules, a bot or a check threw at tick ${tick}.`,
+    ...(local
+      ? {
+          nextStep: invalid
+            ? "Use plain JSON data for states and commands."
+            : "Check the rules, bots and checks. Stderr shows the error.",
+        }
+      : {}),
+    tick,
+  };
+}
+
+/** Save the completed steps of a failed match. Without a match there is nothing to save. */
+function recordFailure(
+  file: string,
+  failed: ReturnType<typeof failure> & { tick?: number },
+  trace: Trace | undefined,
+  seed: string | undefined,
+) {
+  if (!trace) return { ...failed, traceRecorded: false };
+  const error = writeTrace(file, trace, "--record-failure");
+  if (error) {
+    return {
+      ...failed,
+      traceRecorded: false,
+      traceError: error,
+      nextStep: `${error.reason} ${error.nextStep}`,
+    };
+  }
+  // The trace of a refused, thrown or mutated tick ends one step earlier.
+  const last = Math.min(failed.tick ?? Infinity, trace.steps.length);
+  const inspect = `Inspect the private trace with inspect FILE --tick ${last}.`;
+  const compare = `Compare the private trace with replay FILE${seed === undefined ? "" : ` --seed ${seed}`}.`;
+  return {
+    ...failed,
+    traceRecorded: true,
+    nextStep:
+      failed.code === "budget" || failed.code === "assertion"
+        ? inspect
+        : `${failed.nextStep} ${failed.code === "repeatability" ? compare : inspect}`,
+  };
+}
+
 /** Explain a replay result as `simwren replay --json` reports it. The dev debugger shows the same JSON. */
 export function describeReplay(result: Replay): CommandResult {
   if ("nextStep" in result) return result;
@@ -200,39 +259,30 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         if (seed !== undefined && !local && !game.seedHelp) {
           return failure("usage", `${id} does not accept --seed.`, "Omit --seed or choose a seeded game.");
         }
+        const destination = options.get("record-failure");
+        const fail = (failed: Parameters<typeof recordFailure>[1], trace?: Trace) =>
+          destination ? recordFailure(destination, failed, trace, local ? seed : undefined) : failed;
         let match: Playtest;
+        let thrown: ThrownMatch | undefined;
         try {
-          match = await game.playtest(seed);
+          match = await game.playtest(seed, value => {
+            thrown = value;
+          });
         } catch (error) {
-          return local ? projectFailure(error) : gameFailure(error, false);
+          return fail(thrownFailure(error, thrown, local), destination ? thrown?.trace() : undefined);
         }
-        if ("code" in match) return match;
+        if ("code" in match) return match.code === "usage" ? match : fail(match);
         const { result, summary, trace } = match;
-        if (!result.ok) {
-          const failed = matchFailure(result);
-          const destination = options.get("record-failure");
-          if (!destination || (result.code !== "budget" && result.code !== "assertion")) return failed;
-
-          const error = writeTrace(destination, trace, "--record-failure");
-          if (error) {
-            return {
-              ...failed,
-              traceRecorded: false,
-              traceError: error,
-              nextStep: `${error.reason} ${error.nextStep}`,
-            };
-          }
-          return {
-            ...failed,
-            traceRecorded: true,
-            nextStep: `Inspect the private trace with inspect FILE --tick ${result.tick}.`,
-          };
-        }
+        // A match with an invalid setup never started.
+        if (!result.ok) return fail(matchFailure(result), result.code === "config" ? undefined : trace);
         if (!summary.ok) {
-          return failure(
-            "repeatability",
-            "The game state changed on replay.",
-            "Check the rules for nondeterminism.",
+          return fail(
+            failure(
+              "repeatability",
+              "The game state changed on replay.",
+              "Check the rules for nondeterminism.",
+            ),
+            trace,
           );
         }
         const file = options.get("record");

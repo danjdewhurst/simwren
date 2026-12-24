@@ -1,6 +1,6 @@
 import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
 import { firstDifference } from "./replay.ts";
-import { TraceValidationError, validateJson } from "./trace.ts";
+import { type Trace, TraceValidationError, validateJson } from "./trace.ts";
 
 export interface BotMatch<State, Input, View> {
   /** One bot per slot. Tick 1 chooses the first frame. Null means no new command. */
@@ -26,11 +26,42 @@ interface Mutation {
 
 export type RunResult<State> = { state: State; ticks: number } & (
   | { ok: true }
-  | { ok: false; code: "config" | "input" | "assertion" | "budget"; tick: number; reason: string }
+  | { ok: false; code: "config" | "assertion" | "budget"; tick: number; reason: string }
+  | {
+      ok: false;
+      code: "input";
+      tick: number;
+      reason: string;
+      slot: number;
+      /** The first 200 characters of the refused command as JSON text. */
+      command: string;
+    }
 );
 
 /** Project playtests also detect edits to existing data. */
 export type ProjectResult<State> = RunResult<State> | ({ state: State; ticks: number } & Mutation);
+
+/** @internal A playtest that threw. */
+export interface ThrownMatch {
+  /** Tick of the callback that threw, or null if the match had already ended. */
+  tick: number | null;
+  /** Copy the completed steps. */
+  trace(): Trace;
+}
+
+/** @internal */
+export interface PlaytestWatch {
+  /** Runs before the playtest throws an error from the match. */
+  onThrow?(match: ThrownMatch): void;
+}
+
+/** @internal Run a playtest that can report where it threw. The public type of `playtest` has no such option. */
+export function watchPlaytest<Result>(
+  project: { playtest(options?: PlaytestWatch): Result },
+  onThrow?: (match: ThrownMatch) => void,
+) {
+  return project.playtest({ onThrow });
+}
 
 /** ticks counts completed steps. A rejected frame fails at the next tick without advancing the game. */
 export function runBots<State, Input>(
@@ -69,15 +100,39 @@ export function findMutation(
   return { ok: false, code: "mutation", tick, reason: `${source} changed ${label} at ${path}`, target, path };
 }
 
+const maxCommandText = 200;
+const lossyTypes = new Set(["bigint", "symbol", "undefined"]);
+
+/** Show a refused command in one short line. It can be any value, so mark what JSON would hide or refuse. */
+function commandText(command: unknown) {
+  let text: string;
+  try {
+    text = JSON.stringify(command, (_, value: unknown) => {
+      if (typeof value === "function") return "<function>";
+      if (Object.is(value, -0)) return "<-0>";
+      const hidden = typeof value === "number" ? !Number.isFinite(value) : lossyTypes.has(typeof value);
+      return hidden ? `<${String(value)}>` : value;
+    });
+  } catch {
+    return "a value without JSON text";
+  }
+  // Do not leave half of a character at the cut.
+  return text.length > maxCommandText
+    ? `${text.slice(0, maxCommandText).replace(/[\uD800-\uDBFF]$/, "")}...`
+    : text;
+}
+
 /**
  * @internal Share the exact initial state with a project recorder.
  * With detectMutations, compare the state and inputs around each callback. This needs JSON states.
+ * onTick receives the tick of the callbacks that run next, so a caller can place an error that one throws.
  */
 export function runFromState<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   match: BotMatch<State, Input, State | View>,
   initialState: State,
   detectMutations = false,
+  onTick?: (tick: number) => void,
 ): ProjectResult<State> {
   const { maxTicks } = match;
   let state = initialState;
@@ -105,6 +160,7 @@ export function runFromState<State, Input, View>(
   }
 
   for (;;) {
+    onTick?.(ticks);
     const before = detectMutations ? JSON.stringify(state) : undefined;
     const changed = (tick: number, source: string) =>
       before === undefined ? undefined : findMutation("state", before, state, tick, source);
@@ -129,6 +185,7 @@ export function runFromState<State, Input, View>(
     }
 
     const tick = ticks + 1;
+    onTick?.(tick);
     const inputs: (Input | null)[] = [];
     const texts: string[] = [];
     const invalid: unknown[] = [];
@@ -164,13 +221,16 @@ export function runFromState<State, Input, View>(
         (text === undefined ? undefined : findMutation("inputs", text, input, tick, source, `$[${slot}]`));
       if (mutation) return { ...mutation, state, ticks };
       if (!accepted) {
+        const command = commandText(input);
         return {
           ok: false,
           state,
           ticks,
           tick,
           code: "input",
-          reason: `Check the invalid command from bot in slot ${slot}`,
+          reason: `Check the invalid command from bot in slot ${slot}: ${command}`,
+          slot,
+          command,
         };
       }
     }

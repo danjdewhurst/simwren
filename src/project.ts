@@ -4,7 +4,13 @@ import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace, retestFrames } from "./testing/replay.ts";
 import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
-import { type BotMatch, type ProjectResult, runFromState } from "./testing/runner.ts";
+import {
+  type BotMatch,
+  type ProjectResult,
+  runFromState,
+  type PlaytestWatch,
+  watchPlaytest,
+} from "./testing/runner.ts";
 import { type SweepOptions, type SweepReport, sweepSeeds } from "./testing/sweep.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
 
@@ -51,6 +57,7 @@ export interface Project<State = unknown, Input = unknown> {
   readonly rulesRevision: string;
   /** One bot per slot, for `simwren dev --bots`. Each needs the view of its own game. Older projects lack it. */
   readonly bots?: readonly ((view: never, tick: number) => Input | null)[];
+  /** An error from the rules, a bot or another callback reaches the caller. */
   playtest(): {
     result: ProjectResult<State>;
     trace: Trace<State, Input>;
@@ -179,7 +186,7 @@ function createProject<State, Input, View>(
     gameId,
     rulesRevision,
     bots: settings.bots,
-    playtest() {
+    playtest(options?: PlaytestWatch) {
       const initial = game.initial();
       const recorder = createTraceRecorder<State, Input>(gameId, rulesRevision, initial);
       const match = {
@@ -189,20 +196,29 @@ function createProject<State, Input, View>(
         check,
         onStep: recorder.record,
       };
-      const result = runFromState(game, match, initial, true);
-      const trace = recorder.snapshot();
-      // A mutation can also break a shared initial state, so a replay proves nothing.
-      const mutated = !result.ok && result.code === "mutation";
-      const repeatable = !mutated && replayTrace(game, trace, rulesRevision).ok;
-      const summary = {
-        ok: result.ok && repeatable,
-        gameId,
-        ticks: result.ticks,
-        repeatable,
-        ...(result.ok && settings.report ? { report: settings.report(result.state) } : {}),
-      };
-      validateJson(summary, "$.summary");
-      return { result, trace, summary };
+      let tick: number | null = 0;
+      try {
+        const result = runFromState(game, match, initial, true, next => {
+          tick = next;
+        });
+        tick = null;
+        const trace = recorder.snapshot();
+        // A mutation can also break a shared initial state, so a replay proves nothing.
+        const mutated = !result.ok && result.code === "mutation";
+        const repeatable = !mutated && replayTrace(game, trace, rulesRevision).ok;
+        const summary = {
+          ok: result.ok && repeatable,
+          gameId,
+          ticks: result.ticks,
+          repeatable,
+          ...(result.ok && settings.report ? { report: settings.report(result.state) } : {}),
+        };
+        validateJson(summary, "$.summary");
+        return { result, trace, summary };
+      } catch (error) {
+        options?.onThrow?.({ tick, trace: recorder.snapshot });
+        throw error;
+      }
     },
     retest: trace => retest(trace, check, assertionsPassed),
     retestCompletion: trace => retest(trace, check, incomplete, done),
@@ -239,7 +255,8 @@ function createProject<State, Input, View>(
     createRoomHost: (files, options) => createRoomHost(game, files, options),
     ...(start && {
       seeded,
-      sweep: (options?: SweepOptions) => sweepSeeds(gameId, seed => seeded(seed).playtest(), options),
+      sweep: (options?: SweepOptions) =>
+        sweepSeeds(gameId, (seed, onThrow) => watchPlaytest(seeded(seed), onThrow), options),
     }),
   });
 }

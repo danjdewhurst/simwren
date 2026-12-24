@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import test from "node:test";
 
 import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
@@ -36,18 +35,23 @@ test("check and playtest reject rules that edit the existing state in place", t 
   const edited = game.replace(/step: \(s(.*?)\) => \(/, "step: (s$1) => (s.hidden++, ");
   assert.notEqual(edited, game);
   write("game.ts", edited);
-  for (const args of [["check"], ["playtest", "--record-failure", file("failure.json")]]) {
-    assert.deepEqual(run(args, 1).result, {
-      ok: false,
-      code: "mutation",
-      reason: "Tick 1: step changed the existing state at $.hidden.",
-      nextStep: "Copy the data before you change it.",
-      tick: 1,
-      target: "state",
-      path: "$.hidden",
-    });
-  }
-  assert(!existsSync(file("failure.json")));
+  const failure = {
+    ok: false,
+    code: "mutation",
+    reason: "Tick 1: step changed the existing state at $.hidden.",
+    nextStep: "Copy the data before you change it.",
+    tick: 1,
+    target: "state",
+    path: "$.hidden",
+  };
+  assert.deepEqual(run(["check"], 1).result, failure);
+  assert.deepEqual(run(["playtest", "--record-failure", file("failure.json")], 1).result, {
+    ...failure,
+    nextStep: `${failure.nextStep} Inspect the private trace with inspect FILE --tick 0.`,
+    traceRecorded: true,
+  });
+  // The trace keeps the state from before the edit.
+  assert.deepEqual(run(["inspect", "failure.json", "--tick", "0"]).result.expectedState, { hidden: 0 });
 });
 
 test("commands report an import that never settles and exit despite open project handles", t => {
@@ -199,20 +203,27 @@ const failedGame = {
 test("a rule, bot or view that throws names its message and first project line on stderr only", t => {
   const { run, write } = fixture(t);
   run(["playtest", "--record", "match.json"]);
-  function fails(commands: string[][], file: string) {
+  const thrown = {
+    ...failedGame,
+    reason: `${failedGame.reason} The rules, a bot or a check threw at tick 1.`,
+    nextStep: "Check the rules, bots and checks. Stderr shows the error.",
+    tick: 1,
+  };
+  function fails(commands: string[][], file: string, expected = failedGame) {
     for (const args of commands) {
       const failed = run(args, 1);
-      assert.deepEqual(failed.result, failedGame, args.join(" "));
+      assert.deepEqual(failed.result, expected, args.join(" "));
       assertDetail(failed, file);
     }
   }
   write("game.ts", broken + game.replace("s.hidden +", "broken() + s.hidden +"));
-  fails([["check"], ["playtest"], ...replayed], "game.ts");
+  fails([["check"], ["playtest"]], "game.ts", thrown);
+  fails(replayed, "game.ts");
   write("game.ts", broken + game.replace("String(slot)", "broken()"));
   fails([["screenshot", "view.png", "--trace", "match.json"]], "game.ts");
   write("game.ts", game);
   write("simwren.ts", broken + entry.replace("Number(view) + 1", "broken()"));
-  fails([["check"], ["playtest"]], "simwren.ts");
+  fails([["check"], ["playtest"]], "simwren.ts", thrown);
 });
 
 test("every command that loads the project names an error at its top level", t => {
