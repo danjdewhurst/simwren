@@ -518,3 +518,255 @@ export async function savedProfiles(a: Page, b: Page, host: Host, storage: { fai
   );
   assert.equal(host.rooms.list().length, 1);
 }
+
+/** Share, open and paste invite links. Check that a link never joins by itself or replaces a seat. */
+export async function inviteLinks(browser: Browser, host: Host) {
+  const { server, sockets, rooms } = host;
+  const requests: string[] = [];
+  server.on("request", request => requests.push(request.url + " " + request.headers.referer));
+  server.on("upgrade", request => requests.push(String(request.url)));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const codes: string[] = [];
+  const errors: string[] = [];
+  const pages: Page[] = [];
+  /** Each page has its own browser context, so it has its own storage. */
+  async function open(address: string, setup?: () => void) {
+    const page = await browser.newPage({ viewport: { width: 360, height: 640 }, hasTouch: true });
+    pages.push(page);
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", error => errors.push(error.message));
+    if (setup) await page.addInitScript(setup);
+    await page.goto(address);
+    await lobby(page).waitFor();
+    return page;
+  }
+  const field = (page: Page) => page.locator("#invite");
+  const detail = (page: Page, text: string) =>
+    lobby(page).getByRole("status").filter({ hasText: text }).waitFor();
+  const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+  const recorded = (page: Page) => page.evaluate(() => document.body.dataset.sent);
+  const hash = (page: Page) => new URL(page.url()).hash;
+  async function create(page: Page) {
+    await press(page, "Create room");
+    const value = await page.getByRole("textbox", { name: "Invite code" }).inputValue();
+    const code = value.replaceAll(" ", "");
+    assert.match(code, /^[A-HJ-NP-Z2-9]{12}$/);
+    codes.push(code);
+    return { code, value };
+  }
+  async function fits(page: Page) {
+    for (const [width, height] of [
+      [360, 640],
+      [844, 390],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      const spare = await lobby(page).evaluate(node => [
+        node.clientHeight - node.scrollHeight,
+        node.clientWidth - node.scrollWidth,
+      ]);
+      assert(
+        spare.every(value => value >= 0),
+        `The dialog overflows at ${width}x${height}.`,
+      );
+      for (const button of await lobby(page).getByRole("button").all()) {
+        const box = await button.boundingBox();
+        assert(box && box.width >= 44 && box.height >= 44);
+        assert(box.x >= 0 && box.y >= 0 && box.x + box.width <= width && box.y + box.height <= height);
+      }
+    }
+  }
+  const leave = () => {
+    for (const { roomId } of rooms.list()) rooms.close(roomId);
+  };
+  const noShare = () => {
+    Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+    delete (Navigator.prototype as Partial<Navigator>).share;
+    delete (navigator as Partial<Navigator>).share;
+  };
+  const copies = () => {
+    const writeText = async (text: string) => {
+      document.body.dataset.sent = text;
+    };
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  };
+  const denies = () => {
+    const writeText = () => Promise.reject(new DOMException("Denied", "NotAllowedError"));
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  };
+  try {
+    // The link keeps the query and leaves out the sender's own fragment.
+    const a = await open(url + "?mode=duel#motion=off", noShare);
+    await a.evaluate(copies);
+    const { code, value } = await create(a);
+    await fits(a);
+    await press(a, "Copy link");
+    await detail(a, "Invite link copied.");
+    const link = await recorded(a);
+    assert.equal(link, `${url}?mode=duel#invite=${code}`);
+    await press(a, "Copy code");
+    await detail(a, "Invite code copied.");
+    assert.equal(await recorded(a), code);
+
+    // Without the clipboard, the player gets the selected text.
+    const selected = () =>
+      a.evaluate(() => {
+        const field = [...document.querySelectorAll("*")]
+          .map(node => node.shadowRoot?.activeElement)
+          .find(node => node instanceof HTMLInputElement);
+        return field?.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0);
+      });
+    for (const missing of [false, true]) {
+      if (missing)
+        await a.evaluate(() => {
+          Object.defineProperty(navigator, "clipboard", { value: undefined, configurable: true });
+        });
+      else await a.evaluate(denies);
+      await press(a, "Copy link");
+      await detail(a, "Select and copy the link.");
+      assert.equal(await a.getByRole("textbox", { name: "Invite link" }).inputValue(), link);
+      assert.equal(await selected(), link);
+      await press(a, "Copy code");
+      await detail(a, "Select and copy the code.");
+      assert.equal(await selected(), value);
+    }
+
+    // The guest sees the code. The page waits for one press on Join, and other values stay.
+    const b = await open(`${link?.replace("#", "#eager&")}&motion=off&note=a%20b`);
+    assert.equal(hash(b), "#eager&motion=off&note=a%20b");
+    assert.equal(new URL(b.url()).search, "?mode=duel");
+    assert.equal(await field(b).inputValue(), value);
+    await detail(b, "Your invite code is ready.");
+    await fits(b);
+    await b.waitForTimeout(300);
+    assert.deepEqual(rooms.list()[0]?.connected, [true, false]);
+    assert.equal(sockets.clients.size, 1);
+    // Tab reaches Create room, the field and Join room in that order.
+    for (let tab = 0; tab < 3; tab++) await b.keyboard.press("Tab");
+    await b.keyboard.press("Enter");
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    assert.equal(hash(b), "#eager&motion=off&note=a%20b");
+
+    // A saved seat wins over a link, both in the open page and after a load.
+    const other = "ABCDEFGHJKLM";
+    const room = rooms.list()[0]?.roomId;
+    codes.push(other);
+    await b.evaluate(code => {
+      location.hash = "motion=off&invite=" + code;
+    }, other);
+    await b.waitForFunction(() => location.hash === "#motion=off");
+    await b.goto("about:blank");
+    await b.goto(`${url}?mode=duel#invite=${other}`);
+    for (const page of [a, b]) await roomButton(page).waitFor();
+    assert.equal(b.url(), url + "?mode=duel");
+    assert.equal(rooms.list()[0]?.roomId, room);
+    leave();
+    await detail(b, "A player ended the match.");
+    assert.equal(await field(b).inputValue(), "");
+
+    // A refused seat gives way to the link.
+    await b.evaluate(() => sessionStorage.setItem("simwren.seat:/", "a".repeat(43)));
+    await b.goto("about:blank");
+    await b.goto(`${url}#invite=${other}`);
+    await field(b).waitFor();
+    assert.equal(await field(b).inputValue(), "ABCD EFGH JKLM");
+    assert.equal(b.url(), url);
+
+    // A malformed fragment changes nothing.
+    for (const fragment of [
+      "#invite=",
+      "#invite=ABCD",
+      "#invite=%E0%A4%A&x",
+      "#xinvite=" + other,
+      "#" + other,
+      "#motion=off&?invite=" + other,
+    ]) {
+      const page = await open(url + fragment);
+      assert.equal(hash(page), fragment);
+      assert.equal(await field(page).inputValue(), "");
+      await detail(page, "Create a private room");
+      await page.close();
+    }
+
+    // A link also works in the address bar of an open lobby and in the field.
+    const c = await open(url);
+    const next = await create(a);
+    await c.evaluate(code => {
+      location.hash = "invite=" + code.toLowerCase();
+    }, next.code);
+    await detail(c, "Your invite code is ready.");
+    assert.equal(await field(c).inputValue(), next.value);
+    assert.equal(c.url(), url);
+    // The browser can keep the page and show it again. The unused code must survive that.
+    const restored = c.waitForEvent("load");
+    await c.evaluate(() => {
+      location.hash = "motion=off";
+      for (const type of ["pagehide", "pageshow"])
+        dispatchEvent(new PageTransitionEvent(type, { persisted: true }));
+    });
+    await restored;
+    await detail(c, "Your invite code is ready.");
+    assert.equal(await field(c).inputValue(), next.value);
+    assert.equal(c.url(), url + "#motion=off");
+    // The field owns the code, so an edit wins when the lobby shows again after a refusal.
+    await field(c).fill("ABCDEFGHJKLM");
+    await press(c, "Join room");
+    await field(c).waitFor();
+    assert.equal(await field(c).inputValue(), "ABCDEFGHJKLM");
+    await field(c).fill(url + "#invite=short");
+    await press(c, "Join room");
+    await detail(c, "Enter all 12 characters");
+    await field(c).fill(`${url}?mode=duel&${"x".repeat(60)}#motion=off&invite=${next.code}`);
+    assert.equal(await field(c).inputValue(), next.value);
+    await press(c, "Join room");
+    for (const page of [a, c]) await roomButton(page).waitFor();
+    leave();
+
+    // The share sheet gets the link. A closed sheet does nothing. A refusal copies the link.
+    const d = await open(url, () => {
+      const share = async (data: ShareData) => {
+        const name = document.body.dataset.refuse;
+        if (name) throw new DOMException("Test", name);
+        document.body.dataset.sent = data.url;
+      };
+      Object.defineProperty(navigator, "share", { value: share, configurable: true });
+    });
+    await d.evaluate(copies);
+    const shared = `${url}#invite=${(await create(d)).code}`;
+    await fits(d);
+    await press(d, "Share link");
+    await d.waitForFunction(link => document.body.dataset.sent === link, shared);
+    for (const name of ["AbortError", "NotAllowedError"]) {
+      await d.evaluate(name => {
+        document.body.dataset.sent = "";
+        document.body.dataset.refuse = name;
+      }, name);
+      await press(d, "Share link");
+      if (name === "AbortError") {
+        await d.waitForTimeout(100);
+        await detail(d, "Send friends the link");
+        assert.equal(await recorded(d), "");
+      } else {
+        await detail(d, "Invite link copied.");
+        assert.equal(await recorded(d), shared);
+      }
+    }
+    await d.evaluate(denies);
+    await press(d, "Share link");
+    await detail(d, "Select and copy the link.");
+    await press(d, "Copy code");
+    await detail(d, "Select and copy the code.");
+
+    assert(requests.length > 0);
+    for (const code of codes) assert(!requests.some(text => text.toUpperCase().includes(code)));
+    assert(!requests.some(text => text.includes("invite=")));
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    await rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
+}
