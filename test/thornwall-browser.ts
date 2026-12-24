@@ -3,13 +3,62 @@ import { once } from "node:events";
 import { bots } from "../examples/thornwall/bot.ts";
 import { columns, game, rows, type State } from "../examples/thornwall/game.ts";
 import { createThornwallHost } from "../examples/thornwall/serve.ts";
+import { checkBoardFit, tapCorner } from "./board-fit.ts";
 import { launchChrome } from "./chrome.ts";
 
 // Set SIMWREN_SHOTS to a directory to save screenshots. A short tick makes six waves finish quickly.
 const shots = process.env.SIMWREN_SHOTS;
 const browser = await launchChrome();
 const { server, sockets } = createThornwallHost({ ...game, tickMs: 25 });
+const parts = { board: "canvas", columns, tile: 31, text: ["#who", "dl div", "#status"], buttons: 1 };
+
+/** Check each phase on a phone on its side. The normal tick leaves time to measure a phase. */
+async function checkPhone() {
+  const { server, sockets } = createThornwallHost();
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const url = `http://127.0.0.1:${address.port}`;
+    const phone = { viewport: { width: 844, height: 390 }, hasTouch: true };
+    const page = await browser.newPage(phone);
+    let cells: number[] = [];
+    page.on("websocket", socket =>
+      socket.on("framereceived", ({ payload }) => {
+        cells = JSON.parse(String(payload)).state.thorns.map((thorn: { cell: number }) => thorn.cell);
+      }),
+    );
+    await page.goto(url);
+    await page.getByText(/Open a second tab/).waitFor();
+    await checkBoardFit(page, { ...parts, text: [...parts.text, "#solo"] }, "Thornwall alone");
+    const partner = await browser.newPage(phone);
+    await partner.goto(url);
+    await page.getByText(/Open a second tab/).waitFor({ state: "hidden" });
+    await checkBoardFit(page, parts, "Thornwall with two players");
+    // The two corner tiles are free, so each tap must cost ten coins.
+    await tapCorner(page, "canvas", "top right");
+    await page.locator("#mine").filter({ hasText: /^30$/ }).waitFor();
+    await tapCorner(page, "canvas", "bottom left");
+    await page.locator("#mine").filter({ hasText: /^20$/ }).waitFor();
+    assert.deepEqual(cells, [columns - 1, columns * (rows - 1)]);
+    await tapCorner(page, "canvas", "top right");
+    await page.getByText("You dug up a thorn for 6 coins.").waitFor();
+    // The message can show before the server's reply, so wait for the refund.
+    await page.locator("#mine").filter({ hasText: /^26$/ }).waitFor();
+    assert.deepEqual(cells, [columns * (rows - 1)]);
+    await page.getByRole("button", { name: "Send the wave now" }).tap();
+    await page.getByText("Beetles are in the garden. You can still plant thorns.").waitFor();
+    await checkBoardFit(page, parts, "Thornwall during a wave");
+    await page.close();
+    await partner.close();
+  } finally {
+    for (const socket of sockets.clients) socket.terminate();
+    server.close();
+  }
+}
 try {
+  await checkPhone();
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -151,6 +200,8 @@ try {
   }
   assert.equal(current().outcome, "won");
   for (const page of pages) await page.getByText(/You win!/).waitFor();
+  await checkBoardFit(second, parts, "Thornwall after the round");
+  await second.setViewportSize({ width: 844, height: 390 });
   await second.getByRole("button", { name: "Play again" }).tap();
   await first.getByText("Plant thorns before the beetles arrive.").waitFor();
   assert.equal(current().thorns.length, 0);
