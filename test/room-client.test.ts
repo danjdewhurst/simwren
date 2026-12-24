@@ -323,14 +323,16 @@ for (const kind of ["throws", "rejects"])
       timeout: 5000,
     }, async t => {
       const { server, seat, frame } = await fakeHost(t);
-      const reported = stubReportError(t, reporter === "reportError");
+      // An error handler that closes the room must not change the close code or reason.
+      const reported = stubReportError(t, reporter === "reportError", () => room.close());
+      let room: { close(): void };
       const logged: unknown[][] = [];
       t.mock.method(console, "error", (...args: unknown[]) => logged.push(args));
       const failure = new TypeError("score is undefined");
       const reasons: string[] = [];
       const connection = once(server, "connection", { signal: t.signal });
       const ended = new Promise<RoomClose>(resolve => {
-        connectRoom<number, number>(
+        room = connectRoom<number, number>(
           { type: "create" },
           {
             seat() {},

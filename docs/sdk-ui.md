@@ -32,7 +32,7 @@ const unbind = bindControls([{ button: boost, key: "b", run: () => room.send({ b
 
 `room.send(command)` returns `number | false`: the command's sequence on this connection, from 1, or `false` when the socket is closed. A truthy check still works. Each snapshot also carries `tick` and `ack`, the steps in the current match and the latest command sequence that the room handled. [Prediction](prediction.md#acknowledgements-on-the-wire) uses them.
 
-If the draw callback throws or its promise rejects, the SDK passes the original error to `reportError()`, or to `console.error()` in a browser without it. It then closes the connection. Check the browser console for the message, file and line. For a malformed snapshot, the console never shows the contents.
+If the draw callback throws or its promise rejects, the SDK closes the connection. It then passes the original error to `reportError()`, or to `console.error()` in a browser without it. Check the browser console for the message, file and line. For a malformed snapshot, the console never shows the contents.
 
 **Scores.** Create `scoreboard(root, status, names?)` once with two separate elements. Call its return value with a snapshot and a `MatchDisplay`. Supply one numeric score per slot in absolute order. Names default to Player 1, Player 2 and so on. The helper creates a `.player[data-slot]` row with a name span and a score in `strong`. It marks the local name with “(you)” and writes all labels as text. It reuses the rows until the slot count changes.
 
