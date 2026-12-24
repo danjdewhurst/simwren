@@ -2,6 +2,7 @@ import { WebSocket } from "ws";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createServer, get } from "node:http";
+import type { Socket } from "node:net";
 import test from "node:test";
 import { client, listen, play } from "../examples/spectators/demo.ts";
 import { attachSpectators } from "../src/spectators.ts";
@@ -157,6 +158,113 @@ test("bound camera payloads, aggregate highlights and repeated requests", { time
   for (let i = 0; i < 32; i++) viewer.send({ type: "seek", tick: -1 });
   assert.equal((await closed)[0], 1008);
   assert.throws(() => capture(data + "x"), /64 KiB/);
+});
+
+async function until(ready: () => unknown) {
+  for (const limit = Date.now() + 5000; !ready(); await new Promise(resolve => setImmediate(resolve)))
+    assert(Date.now() < limit, "timed out");
+}
+
+test("a live viewer on a slow link gets a large highlight and then the latest frame", {
+  timeout: 10000,
+}, async t => {
+  const server = createServer();
+  // Hold back the socket write of the clip, because loopback would take it at once.
+  let link: Socket | undefined;
+  const stalled: (() => void)[] = [];
+  server.on("connection", (socket: Socket) => {
+    link = socket;
+    const write = socket._write.bind(socket);
+    socket._writev = undefined;
+    socket._write = (chunk, encoding, done) => {
+      if (chunk.length < 100_000) return write(chunk, encoding, done);
+      stalled.push(() => write(chunk, encoding, done));
+    };
+  });
+  const url = (await listen(server)) + "/watch";
+  const capture = attachSpectators<string>(server, {
+    limit: 1,
+    cameras: 1,
+    history: 200,
+    admit: () => [0],
+    project: text => text,
+  });
+  const viewer = client(url, "guest");
+  t.after(() => {
+    viewer.socket.terminate();
+    capture.close();
+    server.close();
+  });
+  const view = "x".repeat(4096);
+  const match = capture(view);
+  for (let at = 1; at < 100; at++) match.record([], view);
+  assert.equal((await viewer.read()).tick, 99);
+
+  viewer.send({ type: "highlight", from: 0, to: 99 });
+  await until(() => stalled.length);
+  // The feed goes on while the clip is on its way. Another request in this time gets a short answer.
+  const queued = link?.writableLength ?? 0;
+  viewer.send({ type: "seek", tick: 5 });
+  await until(() => (link?.writableLength ?? 0) > queued);
+  for (let at = 100; at < 130; at++) match.record([], view);
+  stalled.shift()?.();
+  const clip = await viewer.read();
+  assert.equal(clip.type, "highlight");
+  assert.equal(clip.frames.length, 100);
+  assert.deepEqual(await viewer.read(), { type: "unavailable" });
+  // The viewer skips the frames that it missed and stays live.
+  const latest = await viewer.read();
+  assert.deepEqual([latest.type, latest.tick], ["live", 129]);
+  match.record([], view);
+  assert.equal((await viewer.read()).tick, 130);
+
+  // A small clip does not repeat a live frame. Its end does not end a large clip that starts right after it.
+  viewer.send({ type: "highlight", from: 129, to: 130 });
+  viewer.send({ type: "highlight", from: 0, to: 99 });
+  assert.equal((await viewer.read()).frames.length, 2);
+  await until(() => stalled.length);
+  for (let at = 131; at < 140; at++) match.record([], view);
+  stalled.shift()?.();
+  assert.equal((await viewer.read()).frames.length, 100);
+  assert.equal((await viewer.read()).tick, 139);
+});
+
+test("a viewer that keeps asking behind a stuck highlight is closed", { timeout: 10000 }, async t => {
+  const server = createServer();
+  server.on("connection", (socket: Socket) => {
+    const write = socket._write.bind(socket);
+    socket._writev = undefined;
+    // The write of the clip never ends.
+    socket._write = (chunk, encoding, done) => {
+      if (chunk.length < 100_000) write(chunk, encoding, done);
+    };
+  });
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const url = (await listen(server)) + "/watch";
+  const capture = attachSpectators<string>(server, {
+    limit: 1,
+    cameras: 1,
+    history: 200,
+    admit: () => [0],
+    project: text => text,
+  });
+  const viewer = client(url, "guest");
+  t.after(() => {
+    viewer.socket.terminate();
+    capture.close();
+    server.close();
+  });
+  const match = capture("x".repeat(4096));
+  for (let at = 1; at < 100; at++) match.record([], "x".repeat(4096));
+  await viewer.read();
+  // Each clock read opens a new request window, so only the queued answers can close the socket.
+  t.mock.method(performance, "now", () => (now += 1000));
+  const closed = once(viewer.socket, "close");
+  viewer.send({ type: "highlight", from: 0, to: 99 });
+  // Each answer takes 24 bytes and its frame header. The allowance behind a clip is 64 KiB.
+  for (let i = 0; i < 4000; i++) viewer.send({ type: "seek", tick: 5 });
+  assert.equal((await closed)[0], 1006);
 });
 
 test("bind errors reach the HTTP host and shutdown releases paused viewers", { timeout: 5000 }, async t => {
