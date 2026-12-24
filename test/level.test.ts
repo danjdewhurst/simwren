@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { type Game, simulate } from "../src/game.ts";
 import {
   addEntity,
   enterLevel,
@@ -11,7 +12,10 @@ import {
   solid,
   spawnedId,
   tileAt,
+  type World,
 } from "../src/level.ts";
+import { replayTrace } from "../src/testing/replay.ts";
+import { createTraceRecorder } from "../src/testing/trace.ts";
 
 function source() {
   return {
@@ -305,6 +309,48 @@ test("carried and added entities keep extra JSON fields and reject holes and -0"
   const added = addEntity(world, { kind: "spark", x: -0, y: 1, data: { v: 1 } });
   assert.deepEqual(added.entities.at(-1), { id: "spark#0", kind: "spark", x: 0, y: 1, data: { v: 1 } });
   assert(Object.is(added.entities.at(-1)?.x, 0));
+});
+
+test("an undefined field is absent from the new world, so a trace records and replays it", () => {
+  const levels = parseLevels([source()]);
+  const hero = { id: "h", kind: "hero", x: 1, y: 1, hp: 5, item: undefined };
+  const spark = { kind: "spark", x: 2, y: 1, facing: undefined, data: undefined };
+  const build = () => addEntity(enterLevel(levels, "yard", 0, { carry: [hero] }), spark);
+  const world = build();
+  // deepEqual here is strict: a key with the value undefined fails.
+  assert.deepEqual(world.entities[0], { id: "h", kind: "hero", x: 1, y: 1, hp: 5 });
+  assert.deepEqual(world.entities.at(-1), { id: "spark#0", kind: "spark", x: 2, y: 1 });
+  // Other fields keep their order.
+  const mixed = { a: undefined, kind: "spark", b: 1, x: 2, c: undefined, y: 1, d: 2 };
+  assert.deepEqual(Object.keys(addEntity(world, mixed).entities.at(-1) ?? {}), [
+    "kind",
+    "b",
+    "x",
+    "y",
+    "d",
+    "id",
+  ]);
+  // The inputs keep their fields.
+  assert("item" in hero && "facing" in spark && "data" in spark);
+  // Undefined inside nested data still fails.
+  const nested = { ...spark, data: { at: undefined } } as unknown as typeof spark;
+  assert.throws(() => addEntity(world, nested), { code: "format", path: "$.entity.data" });
+
+  const game: Game<World, number> = {
+    slots: 1,
+    tickMs: 100,
+    initial: () => enterLevel(levels, "yard", 0),
+    accepts: (value): value is number => typeof value === "number",
+    step: build,
+  };
+  const recorder = createTraceRecorder<World>("yard", "r1", game.initial());
+  recorder.record([null], simulate(game, [[null]]));
+  assert.deepEqual(replayTrace(game, recorder.snapshot(), "r1"), {
+    ok: true,
+    ticks: 1,
+    recordedRulesRevision: "r1",
+    rulesRevision: "r1",
+  });
 });
 
 test("a failed leave handler runs again when the scene changes", () => {
