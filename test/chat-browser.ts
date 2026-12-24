@@ -43,6 +43,53 @@ try {
         if (this.buffer?.getChannelData(0).some(value => value !== 0)) document.body.dataset.heard = "yes";
         start.apply(this, args);
       };
+      // Count the microphone processors that the audio thread still calls. Their own code stays unchanged.
+      const probe = `const called = new Set();
+        const register = registerProcessor;
+        globalThis.registerProcessor = (name, Base) => register(name, class extends Base {
+          process(...args) {
+            called.add(this);
+            return super.process(...args);
+          }
+        });
+        register("probe", class extends AudioWorkletProcessor {
+          constructor() {
+            super();
+            this.port.onmessage = () => {
+              this.port.postMessage(called.size);
+              called.clear();
+            };
+          }
+          process() {
+            return true;
+          }
+        });`;
+      const { AudioContext } = window;
+      window.AudioContext = class extends AudioContext {
+        constructor(options?: AudioContextOptions) {
+          super(options);
+          const worklet = this.audioWorklet;
+          const add = worklet.addModule.bind(worklet);
+          worklet.addModule = async url => {
+            await add(URL.createObjectURL(new Blob([probe], { type: "text/javascript" })));
+            await add(url);
+            const node = new AudioWorkletNode(this, "probe");
+            node.connect(this.destination);
+            const count = () =>
+              new Promise<number>(resolve => {
+                node.port.onmessage = event => resolve(event.data);
+                node.port.postMessage(null);
+              });
+            Object.assign(window, {
+              async capturing() {
+                await count();
+                await new Promise(resolve => setTimeout(resolve, 200));
+                return count();
+              },
+            });
+          };
+        }
+      };
     }, allow);
     await page.goto(url);
     await page.waitForFunction(() => document.querySelector("#status")?.textContent !== "Connecting…");
@@ -79,10 +126,12 @@ try {
   await b.locator("#network").filter({ hasText: "Delay" }).waitFor();
   assert.equal(await a.getByText("blocked").count(), 0);
   await a.locator("#block").uncheck();
+  const capturing = () => a.evaluate(() => (Reflect.get(window, "capturing") as () => Promise<number>)());
   await a.locator("#talk").hover();
   await a.mouse.down();
   await a.getByText("Mic live").waitFor();
   await b.locator("body[data-heard=yes]").waitFor();
+  assert.equal(await capturing(), 1);
   await a.mouse.up();
   const ended = () => a.waitForFunction(() => Reflect.get(window, "track").readyState === "ended");
   await ended();
@@ -106,6 +155,8 @@ try {
   await ended();
   await a.keyboard.up("Meta");
   await a.keyboard.up("Space");
+  // Each press adds a processor to the audio thread. A release must also end it.
+  assert.equal(await capturing(), 0, "A finished press must leave no microphone processor");
   await a.keyboard.down("Space");
   await a.getByText("Mic live").waitFor();
   for (const socket of sockets.clients) socket.terminate();
