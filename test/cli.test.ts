@@ -366,8 +366,12 @@ test("fuzz reports a repeatable short failure and saves it for retest", t => {
   assert.equal(result.traceRecorded, true);
   assert.match(result.nextStep, /--seed 1 --runs 1 /);
   assert.equal("trace" in result, false);
-  const repeated = run(["retest", path], 1).result;
-  assert.deepEqual([repeated.code, repeated.tick], ["assertion", 1]);
+  assert.match(result.nextStep, /retest FILE --invariant/);
+  for (const mode of [[], ["--invariant"]]) {
+    const repeated = run(["retest", path, ...mode], 1).result;
+    assert.deepEqual([repeated.code, repeated.tick], ["assertion", 1]);
+  }
+  assert.doesNotMatch(run(["fuzz"], 1).result.nextStep, /retest/);
   const conflict = run(["fuzz", "--record-failure", path], 1).result;
   assert.deepEqual(
     [conflict.code, conflict.traceRecorded, conflict.traceError.code],
@@ -420,6 +424,36 @@ test("retest --require-done checks for completion within a stalled trace", t => 
   assert.equal(run(args, 1).result.code, "assertion");
   write("game.ts", projectGame.replace("v === 1", "v === 2"));
   assert.equal(run(args, 1).result.code, "input");
+});
+
+test("retest --invariant ignores the route check and needs an invariant", t => {
+  const { run, write, file } = projectFixture(t);
+  const path = file("route.json");
+  run(["playtest", "--record", path]);
+  const settings = (text: string) => write("simwren.ts", entry.replace("maxTicks:", `${text}, maxTicks:`));
+  const route = 'check: () => "Off the route"';
+  settings(`invariant: () => undefined, ${route}`);
+  assert.equal(run(["retest", path], 1).result.reason, "Off the route");
+  assert.equal(run(["retest", path, "--require-done"], 1).result.reason, "Off the route");
+  for (const args of [["--invariant"], ["--invariant", "--require-done"]])
+    assert.deepEqual(run(["retest", path, ...args]).result, { ok: true, ticks: 1 });
+
+  settings(route);
+  for (const args of [["--invariant"], ["--invariant", "--require-done"]]) {
+    const { result } = run(["retest", path, ...args], 1);
+    assert.equal(result.code, "config");
+    assert.equal(result.reason, "The project has no invariant callback.");
+    assert.match(result.nextStep, /Add an invariant callback .* without --invariant/);
+  }
+  assert.equal(run(["retest", path, "--invariant=yes"], 2).result.code, "usage");
+  assert.match(run(["retest", "--help"]).result.help, /\[--invariant\]/);
+
+  // A restored trace is unusable with or without an invariant.
+  write("route.json", JSON.stringify({ ...JSON.parse(readFileSync(path, "utf8")), restored: true }));
+  assert.equal(
+    run(["retest", path, "--invariant"], 1).result.nextStep,
+    "Use a fresh playtest or fuzz trace.",
+  );
 });
 
 test("older project adapters can still retest assertions without completion support", t => {
