@@ -179,16 +179,18 @@ export function createTraceRecorder<State, Input = unknown>(
     steps: [] as TraceStep<State, Input>[],
   };
   validateTrace(start);
-  const trace = structuredClone(start);
+  const header = structuredClone(start);
+  // JSON text takes much less memory than a tree of objects. Validation makes the round trip exact.
+  const steps: string[] = [];
 
   return {
     record(inputs: readonly (Input | null)[], expectedState: State) {
       const step = { inputs, expectedState };
-      validateStep(step, trace.steps.length);
-      trace.steps.push(structuredClone(step));
+      validateStep(step, steps.length);
+      steps.push(JSON.stringify(step));
     },
     snapshot(): Trace<State, Input> {
-      return structuredClone(trace);
+      return { ...structuredClone(header), steps: steps.map(step => JSON.parse(step)) };
     },
   };
 }

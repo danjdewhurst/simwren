@@ -179,3 +179,36 @@ test("each invalid value keeps its exact path and reason", () => {
   const shared = { a: 1 };
   validateJson({ first: shared, again: [shared, shared], toJSON: "text", none: Object.create(null) }, "$");
 });
+
+test("a snapshot keeps the exact JSON text and shares nothing with the source or another snapshot", () => {
+  const initial = { z: 1, a: [0.1, 1e21, 5e-324], 10: "ten", 2: "two" };
+  const state = JSON.parse(
+    '{"z":[1,{"y":"\\ud800 \\u2028 é 🎮"}],"a":null,"__proto__":{"hp":3},"10":0,"2":0}',
+  );
+  const inputs = [{ move: [1, 2] }, null];
+  const recorder = createTraceRecorder<unknown, unknown>("counter", "r1", initial, { restored: true });
+  const text = JSON.stringify({
+    version: 1,
+    gameId: "counter",
+    rulesRevision: "r1",
+    restored: true,
+    initialState: initial,
+    steps: [{ inputs, expectedState: state }],
+  });
+  recorder.record(inputs, state);
+  state.z[1].y = "edited";
+  inputs.fill(null);
+  initial.a.push(4);
+
+  const first = recorder.snapshot();
+  const second = recorder.snapshot();
+  assert.equal(JSON.stringify(first), text);
+  assert.deepEqual(first, JSON.parse(text));
+  const step = first.steps[0] as { expectedState: typeof state };
+  assert.equal(Object.getPrototypeOf(step.expectedState), Object.prototype);
+  step.expectedState.z.push("edited");
+  (first.initialState as typeof initial).a.push(5);
+  (first.steps as unknown[]).pop();
+  assert.equal(JSON.stringify(second), text);
+  assert.equal(JSON.stringify(recorder.snapshot()), text);
+});
