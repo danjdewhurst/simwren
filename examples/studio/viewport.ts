@@ -1,7 +1,10 @@
 import * as T from "three";
 import { type Environment, environmentAt } from "../../src/environment.ts";
+import type { Snapshot } from "../../src/game.ts";
 import type { Asset, Cell, Level, Placement } from "../../src/level3d.ts";
+import { createPredictor } from "../../src/predict.ts";
 import { applyAppearance } from "./appearance.ts";
+import { blend, type Gait, newStart, samePicture, walk } from "./display.ts";
 import type { State } from "./game.ts";
 import { createModel } from "./gltf.ts";
 import type { Segment } from "./navigation.ts";
@@ -182,13 +185,43 @@ function explorer(color: number) {
   part(model, pole, color, 0, 1.2, 0, 0.79, 0.15, 0.79);
   part(model, pole, color, 0, 1.32, 0, 0.58, 0.19, 0.58);
   part(model, box, 0x945739, 0, 0.55, -0.26, 0.46, 0.43, 0.22);
+  const boots: T.Group[] = [];
   for (const side of [-1, 1]) {
-    part(model, box, 0x393043, side * 0.16, 0.14, 0.04, 0.21, 0.28, 0.31);
+    // Each boot swings about its top edge, under the body.
+    const boot = new T.Group();
+    boot.position.set(side * 0.16, 0.28, 0.04);
+    part(boot, box, 0x393043, 0, -0.14, 0, 0.21, 0.28, 0.31);
+    model.add(boot);
+    boots.push(boot);
     part(model, box, 0xffcc95, side * 0.33, 0.49, 0, 0.14, 0.33, 0.2);
     part(model, box, 0x301c23, side * 0.135, 0.93, 0.26, 0.064, 0.098, 0.025);
   }
-  return model;
+  let gait: Gait | undefined;
+  function pose(yaw: number, swing: number) {
+    model.rotation.y = yaw;
+    boots.forEach((boot, i) => {
+      boot.rotation.x = i ? swing : -swing;
+    });
+  }
+  return {
+    model,
+    /** Look at the camera until the first step. */
+    face(angle: number, reset = false) {
+      if (reset) gait = undefined;
+      if (!gait) pose(angle, 0);
+    },
+    /** Follow one drawn step. Return true while the explorer walks or turns. */
+    step(dx: number, dz: number, seconds: number, still: boolean) {
+      if (!gait && !dx && !dz) return false;
+      const yaw = model.rotation.y;
+      gait = walk(gait ?? { yaw, heading: yaw, phase: 0, pace: 0 }, dx, dz, seconds, still);
+      pose(gait.yaw, Math.sin(gait.phase) * gait.pace * 0.7);
+      return gait.pace > 0 || gait.yaw !== gait.heading;
+    },
+  };
 }
+
+type Explorer = ReturnType<typeof explorer>;
 
 function flag(color: number) {
   const model = new T.Group();
@@ -379,21 +412,48 @@ export function createViewport(canvas: HTMLCanvasElement) {
     speed.disabled = reach.disabled = value;
   }
   toggle.onclick = () => fall(!fallen);
+  // Smoothing only. The game rules decide where everything moves. They step every 50 ms.
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const display = createPredictor<State, never>({ tickMs: 50, blend });
+  let drawn: State | undefined;
   let animation = 0;
   let previous = 0;
+  // The only frame loop. It ends when the picture shows the latest snapshot and no effect needs another frame.
   function animate(now: number) {
-    const delta = Math.min(0.1, (now - previous) / 1000);
+    animation = 0;
+    const delta = Math.max(0, Math.min(0.1, (now - previous) / 1000));
     previous = now;
+    const state = still.matches ? display.latest?.state : display.view(now);
+    const moves = !!state && advance(state, delta);
     particles?.update(delta);
     for (const model of models) model.update(delta, speed.valueAsNumber, reach.checked, fallen);
     render();
-    animation = requestAnimationFrame(animate);
+    if (moves || particles || models.length) wake();
+  }
+  function wake() {
+    animation ||= requestAnimationFrame(animate);
+  }
+  function advance(state: State, delta: number) {
+    const last = drawn;
+    drawn = state;
+    if (!last || !samePicture(last, state)) pose(state);
+    let moves = false;
+    const step = (body: Explorer, from?: Cell, to?: Cell) => {
+      if (from && to && body.step(to.x - from.x, to.z - from.z, delta, still.matches)) moves = true;
+    };
+    players.forEach((player, i) => {
+      step(player, last?.players[i], state.players[i]);
+    });
+    step(npc, last?.npc, state.npc);
+    const latest = display.latest?.state;
+    return moves || (!!latest && !samePicture(state, latest));
   }
   const colors = [0x276aff, 0xff5436];
   const players = colors.map(explorer);
   const flags = colors.map(flag);
   const npc = explorer(0x8e37d6);
-  scene.add(map, npc, peers, selection, hover, ...players, ...flags);
+  const bodies = [npc, ...players];
+  scene.add(map, peers, selection, hover, ...bodies.map(body => body.model), ...flags);
   let surface: ReturnType<typeof terrain>;
   let gems: T.Group[] = [];
   let angle = home,
@@ -431,8 +491,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     camera.lookAt(10, 0.45, 8);
     camera.updateProjectionMatrix();
     for (const flag of flags) flag.rotation.y = angle;
-    npc.rotation.y = angle;
-    for (const player of players) player.rotation.y = angle;
+    for (const body of bodies) body.face(angle);
     render();
   }
   function place(group: T.Group, cell?: Cell) {
@@ -448,21 +507,28 @@ export function createViewport(canvas: HTMLCanvasElement) {
       sun,
       renderer,
       level.appearance,
-      matchMedia("(prefers-reduced-motion: reduce)").matches,
+      still.matches,
       level.heights,
       sky,
       prior,
     );
     if (particles !== prior) prior?.dispose();
-    if (!models.length && !particles) {
-      cancelAnimationFrame(animation);
-      animation = 0;
-    } else if (!animation) {
-      previous = performance.now();
-      animation = requestAnimationFrame(animate);
-    }
+    if (models.length || particles) wake();
   }
-  function play(state?: State) {
+  /** Forget the way to the last picture. The next one starts with every explorer at rest. */
+  function restart() {
+    display.reset();
+    drawn = undefined;
+    for (const body of bodies) body.face(angle, true);
+  }
+  /** Leave the match and draw the level for the editor. */
+  function edit() {
+    restart();
+    pose();
+    // A pending frame draws this pose too.
+    if (!animation) render();
+  }
+  function pose(state?: State) {
     const current = state?.environment;
     if (
       current &&
@@ -479,9 +545,9 @@ export function createViewport(canvas: HTMLCanvasElement) {
     place(selection, editing ? selected : undefined);
     peers.visible = editing;
     if (state?.npc) {
-      npc.visible = true;
-      npc.position.set(state.npc.x, state.npc.y, state.npc.z);
-    } else place(npc, level.npc);
+      npc.model.visible = true;
+      npc.model.position.set(state.npc.x, state.npc.y, state.npc.z);
+    } else place(npc.model, level.npc);
     level.objects.forEach((object, i) => {
       instances[i]?.update(state?.objects[i], level.heights[object.z]?.[object.x] ?? 0);
     });
@@ -501,15 +567,14 @@ export function createViewport(canvas: HTMLCanvasElement) {
     flags.forEach((flag, i) => {
       flag.visible = editing && !!level.spawns[i];
     });
-    players.forEach((player, i) => {
+    players.forEach(({ model }, i) => {
       const point = state?.players[i];
-      player.visible = !!point;
-      if (point) player.position.set(point.x, point.y, point.z);
+      model.visible = !!point;
+      if (point) model.position.set(point.x, point.y, point.z);
     });
     gems.forEach((gem, i) => {
       gem.visible = !state?.collected[i];
     });
-    if (!particles) render();
   }
   function dispose(node: T.Object3D) {
     if (node instanceof T.Sprite) {
@@ -644,7 +709,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
       place(flag, level.spawns[i]);
       flag.userData.cell = level.spawns[i];
     });
-    play();
+    edit();
   }
   const ray = new T.Raycaster();
   function pick(event: MouseEvent): Cell | undefined {
@@ -677,7 +742,6 @@ export function createViewport(canvas: HTMLCanvasElement) {
     },
     show,
     stopEffects,
-    hasParticles: () => !!particles,
     warn(cells: Cell[]) {
       warnings.traverse(dispose);
       warnings.clear();
@@ -696,7 +760,13 @@ export function createViewport(canvas: HTMLCanvasElement) {
       place(hover, cell);
       render();
     },
-    play,
+    edit,
+    /** Draw this snapshot and the way to it. Call show() first when the level changes. */
+    receive(snapshot: Snapshot<State>) {
+      if (display.latest && newStart(display.latest, snapshot)) restart();
+      display.receive(snapshot, performance.now());
+      if (!drawn || !samePicture(drawn, snapshot.state)) wake();
+    },
     grid(visible: boolean) {
       visibleGrid = visible;
       surface.grid.visible = visible && editing;

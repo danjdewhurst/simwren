@@ -1,5 +1,6 @@
 import { timeline } from "./timeline.ts";
 import { connect } from "../../src/client/connection.ts";
+import type { Snapshot } from "../../src/game.ts";
 import type { Level } from "../../src/level3d.ts";
 import { controls, networkInput, score } from "./controls.ts";
 import type { Project } from "../../src/project3d.ts";
@@ -46,7 +47,9 @@ if (status && canvas && title) {
         resetInput();
     });
     let current: string | undefined;
-    function show(state: State) {
+    /** Update the text at once. The viewport moves the picture to this snapshot. */
+    function show(snapshot: Snapshot<State>) {
+      const { state } = snapshot;
       if (!source) throw new Error("Missing level");
       const id = state.checkpoint?.level;
       if (!level || current !== id) {
@@ -59,16 +62,15 @@ if (status && canvas && title) {
         if (title) title.textContent = document.title = level.name;
         if (title) title.hidden = !!state.checkpoint;
         view.show(level, undefined, scene?.exits);
-        if (view.hasParticles()) view.play(state);
         checkpoint(!!level.quest || !!state.checkpoint || !!state.environment);
       }
       drawUI(id ?? "level-1", level.panels, state);
+      view.receive(snapshot);
       return level;
     }
-    let pending: State | undefined;
+    let pending: Snapshot<State> | undefined;
     let loading = false;
     let closed = false;
-    let frame = 0;
     let generation = 0;
     let epoch: unknown;
     let sendInput = networkInput(command);
@@ -84,11 +86,14 @@ if (status && canvas && title) {
         }
         closed = false;
         if (loading || !level || current !== state.checkpoint?.level) {
-          pending = state;
-          if (loading) return;
+          pending = snapshot;
+          if (loading) {
+            // The level already shows while its models load, so keep it moving.
+            if (level && current === state.checkpoint?.level) show(snapshot);
+            return;
+          }
           loading = true;
           const started = generation;
-          cancelAnimationFrame(frame);
           try {
             if (!source) {
               const data = await loadLevel();
@@ -99,29 +104,17 @@ if (status && canvas && title) {
               show(pending);
               await view.ready();
               if (closed || generation !== started) return;
-            } while (current !== pending.checkpoint?.level);
+            } while (current !== pending.state.checkpoint?.level);
           } finally {
             if (generation === started) loading = false;
           }
-          status.textContent = score(show(pending), pending, slot);
-          view.play(pending);
+          // The viewport already has this snapshot.
+          if (level) status.textContent = score(level, pending.state, pending.slot);
           pending = undefined;
           return;
         }
         if (active()) sendInput(room.send, !!state.joined[slot], ack);
-        if (view.hasParticles()) {
-          status.textContent = score(show(state), state, slot);
-          view.play(state);
-          return;
-        }
-        if (!pending)
-          frame = requestAnimationFrame(() => {
-            if (!level || !pending || closed) return;
-            status.textContent = score(show(pending), pending, slot);
-            view.play(pending);
-            pending = undefined;
-          });
-        pending = state;
+        status.textContent = score(show(snapshot), state, slot);
       },
       reason => {
         profile?.end();
@@ -134,7 +127,6 @@ if (status && canvas && title) {
         epoch = undefined;
         pending = undefined;
         loading = false;
-        cancelAnimationFrame(frame);
         status.textContent = reason === "full" ? "Room full" : "Disconnected";
         if ("leave" in room) {
           menu.close();

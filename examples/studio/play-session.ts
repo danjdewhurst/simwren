@@ -1,5 +1,6 @@
 import { timeline } from "./timeline.ts";
 import { connect } from "../../src/client/connection.ts";
+import type { Snapshot } from "../../src/game.ts";
 import { controls, networkInput, score } from "./controls.ts";
 import { playerGame, type PlayerCommand as Command } from "./player-game.ts";
 import type { PlayerState as State } from "./panels.ts";
@@ -60,31 +61,16 @@ export function bindPlaytest(
       close();
       resetInput();
       canvasStyle.visibility = "";
-      viewport.play();
+      viewport.edit();
       document.body.classList.remove("playing");
       el("pad").hidden = el("playbar").hidden = true;
       refresh();
       notice("Back in the editor");
     };
     stop = exit;
-    let queued: State | undefined;
-    function render(state: State, slot?: number) {
-      // The particle loop already owns the next draw. Stage its pose before that callback.
-      if (viewport.hasParticles()) {
-        queued = undefined;
-        drawFrame(state, slot);
-        return;
-      }
-      // Keep input and acknowledgements at room cadence, but draw only the latest pose.
-      if (!queued)
-        requestAnimationFrame(() => {
-          if (stop !== exit || !queued) return;
-          drawFrame(queued, slot);
-          queued = undefined;
-        });
-      queued = state;
-    }
-    function drawFrame(state: State, slot?: number) {
+    /** Update the text at once. The viewport moves the picture to this snapshot. */
+    function render(snapshot: Snapshot<State>, slot?: number) {
+      const { state } = snapshot;
       if (state.checkpoint && current !== state.checkpoint.level) showMap(state.checkpoint.level);
       checkpoint(!!map.quest || !!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
@@ -102,27 +88,28 @@ export function bindPlaytest(
           d.checked +
           " · Scores " +
           d.relationships.join(" / ");
-      viewport.play(state);
+      viewport.receive(snapshot);
     }
     if (network) {
-      let pending: State | undefined;
+      let pending: Snapshot<State> | undefined;
       let ready = false;
       const sendInput = networkInput(command);
       const room = connect<State, Command>(
-        ({ state, slot, ack, tick }) => {
+        snapshot => {
+          const { state, slot, ack, tick } = snapshot;
           profile?.snapshot(tick, state);
           if (stop !== exit) return;
           // Fetch after the first snapshot so a restarted host supplies its current map.
           if (!ready) {
             const loading = !!pending;
-            pending = state;
+            pending = snapshot;
             if (loading) return;
             return readHosted()
               .then(next => {
                 if (stop !== exit || !pending) return;
                 project = next;
-                showMap(pending.checkpoint?.level ?? next.start);
-                drawFrame(pending, slot);
+                showMap(pending.state.checkpoint?.level ?? next.start);
+                render(pending, slot);
                 pending = undefined;
                 canvasStyle.visibility = "";
                 ready = true;
@@ -134,7 +121,7 @@ export function bindPlaytest(
                 }
               });
           }
-          render(state, slot);
+          render(snapshot, slot);
           sendInput(room.send, !!state.joined[slot], ack);
         },
         reason => {
@@ -149,13 +136,16 @@ export function bindPlaytest(
     } else {
       const game = playerGame(project, true, i => live?.fired(i), profile?.physics);
       let state = game.initial();
+      let tick = 0;
       const draw = () => {
         live?.draw(state.world);
-        render({ ...game.view(state, 0), players: state.world.players.slice(0, 1) });
+        const players = state.world.players.slice(0, 1);
+        render({ slot: 0, connected: [true], tick, state: { ...game.view(state, 0), players } });
       };
       draw();
       const timer = setInterval(() => {
         const input = command();
+        tick++;
         state = profile
           ? profile.step(() => game.step(state, [input, null]))
           : game.step(state, [input, null]);
