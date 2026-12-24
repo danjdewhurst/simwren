@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
+import { fakeGamepad } from "./input-browser.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type State, type Move, type View } from "../examples/lantern-yard/game.ts";
 import { createYardHost } from "../examples/lantern-yard/serve.ts";
@@ -138,13 +139,13 @@ try {
       ["keyup", "KeyA"],
       ["keydown", "KeyD"],
     ] as const)
-      window.dispatchEvent(new KeyboardEvent(type, { code }));
+      document.dispatchEvent(new KeyboardEvent(type, { code, bubbles: true }));
   });
   await shared("first movement", s => (s.players[0]?.x ?? coral.x) > coral.x);
   assert.equal(sent[0]?.x, 1);
 
   await shared("keyboard move", state => (state.players[0]?.x ?? coral.x) > coral.x + 0.5);
-  await desktop.evaluate(() => window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" })));
+  await desktop.evaluate(() => document.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyD" })));
   await desktop.keyboard.press("Space");
   await shared("keyboard jump", state => (state.players[0]?.y ?? 0) > coral.y + 0.5);
   await desktop.keyboard.down("w");
@@ -161,6 +162,16 @@ try {
   idleFrames = 0;
   await shared("Command clears the held direction", () => idleFrames >= 8);
   await desktop.keyboard.up("a");
+
+  // A simulated stick turns to the nearest of the eight directions that the rules accept.
+  await fakeGamepad(desktop);
+  sent.length = 0;
+  await desktop.evaluate(() => window.simwrenPad?.tilt(-0.3, 0.05));
+  await shared("stick west", s => s.players[0]?.dx === -1 && s.players[0].dz === 0);
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0.4, 0.5));
+  await shared("stick south-east", s => (s.players[0]?.dx ?? 0) > 0.7 && (s.players[0]?.dz ?? 0) > 0.7);
+  assert(sent.every(move => [-1, 0, 1].includes(move.x) && [-1, 0, 1].includes(move.z)));
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
 
   const touch = await phone.context().newCDPSession(phone);
   const left = await phone.locator("[data-key=left]").boundingBox();

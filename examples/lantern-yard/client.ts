@@ -1,7 +1,7 @@
 import { tickMs } from "./timing.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { connect } from "../../src/client/connection.ts";
-import { bindControls, bindReplay } from "../../src/client/ui.ts";
+import { bindControls, bindMovement, bindReplay } from "../../src/client/ui.ts";
 import type { Move, View } from "./game.ts";
 import { createScene } from "./scene.ts";
 
@@ -12,15 +12,8 @@ function required<T>(node: T | null) {
 const status = required(document.querySelector("#status"));
 const canvas = required(document.querySelector("canvas"));
 const camera = required(document.querySelector<HTMLButtonElement>("#camera"));
-const controls = new Map<string, string>([
-  ["KeyW", "up"],
-  ["KeyS", "down"],
-  ["KeyA", "left"],
-  ["KeyD", "right"],
-  ["ArrowUp", "up"],
-  ["ArrowDown", "down"],
-  ["ArrowLeft", "left"],
-  ["ArrowRight", "right"],
+const button = (key: string) => required(document.querySelector<HTMLButtonElement>(`[data-key="${key}"]`));
+const actions = new Map<string, string>([
   ["Space", "jump"],
   ["KeyF", "throw"],
 ]);
@@ -30,21 +23,15 @@ function start() {
     camera.textContent = yard.toggle() ? "Side view" : "Overhead";
     camera.blur();
   };
+  const movement = bindMovement({
+    up: button("up"),
+    down: button("down"),
+    left: button("left"),
+    right: button("right"),
+  });
   const keyboard = new Map<string, string>();
   const buttons = new Set<string>();
   const pressed = new Set<string>();
-  function press(action: string) {
-    // Keep the last tap on each axis until the next server update.
-    if (action === "left" || action === "right") {
-      pressed.delete("left");
-      pressed.delete("right");
-    }
-    if (action === "up" || action === "down") {
-      pressed.delete("up");
-      pressed.delete("down");
-    }
-    pressed.add(action);
-  }
   function clearKeys() {
     keyboard.clear();
     pressed.clear();
@@ -55,18 +42,16 @@ function start() {
   const pending = new Map<string, { id: number; seq: number }>();
   function send(ack: number) {
     for (const [key, value] of pending) if (value.seq <= ack) pending.delete(key);
-    const held = new Set([...keyboard.values(), ...buttons]);
-    const active = new Set([...pressed, ...held]);
-    function axis(positive: string, negative: string) {
-      const source = held.has(positive) || held.has(negative) ? held : active;
-      return Number(source.has(positive)) - Number(source.has(negative));
-    }
+    const { x, y } = movement.read();
+    const active = new Set([...keyboard.values(), ...buttons, ...pressed]);
     pressed.clear();
-    if (!active.size) return;
+    if (!x && !y && !active.size) return;
+    // The rules accept eight directions, so turn a stick push to the nearest one.
+    const length = Math.hypot(x, y) || 1;
     const id = ++sequence;
     const sent = room.send({
-      x: axis("right", "left"),
-      z: axis("down", "up"),
+      x: Math.round(x / length),
+      z: Math.round(y / length),
       jump: active.has("jump") ? id : (pending.get("jump")?.id ?? 0),
       throw: active.has("throw") ? id : (pending.get("throw")?.id ?? 0),
     });
@@ -75,13 +60,14 @@ function start() {
   const panel = required(document.getElementById("replay"));
   let latest: Snapshot<View> | undefined;
   let reviewing = false;
-  let unbind = bindMovement();
+  let unbind = bindActions();
   const replay = bindReplay<View>(panel, tickMs, frame => {
     const changed = reviewing !== !!frame;
     reviewing = !!frame;
     if (changed) {
       if (reviewing) unbind();
-      else unbind = bindMovement();
+      else unbind = bindActions();
+      movement.clear();
       clearKeys();
       buttons.clear();
       pending.clear();
@@ -115,13 +101,14 @@ function start() {
       latest = undefined;
       replay.reset();
       clearKeys();
+      movement.clear();
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },
   );
   window.addEventListener("keydown", e => {
     if (e.key === "Meta") clearKeys();
-    const action = controls.get(e.code);
+    const action = actions.get(e.code);
     if (
       replay.active ||
       e.target instanceof HTMLInputElement ||
@@ -138,7 +125,7 @@ function start() {
     e.preventDefault();
     if (e.repeat) return;
     keyboard.set(e.code, action);
-    press(action);
+    pressed.add(action);
   });
   window.addEventListener("keyup", e => {
     if (e.key === "Meta") clearKeys();
@@ -146,20 +133,17 @@ function start() {
   });
   window.addEventListener("blur", clearKeys);
   document.addEventListener("visibilitychange", clearKeys);
-  function bindMovement() {
+  function bindActions() {
     return bindControls(
-      Array.from(document.querySelectorAll<HTMLButtonElement>("[data-key]"), button => {
-        const action = required(button.dataset.key ?? null);
-        return {
-          button,
-          hold(down: boolean) {
-            if (down && !reviewing) {
-              buttons.add(action);
-              press(action);
-            } else buttons.delete(action);
-          },
-        };
-      }),
+      ["jump", "throw"].map(action => ({
+        button: button(action),
+        hold(down: boolean) {
+          if (down && !reviewing) {
+            buttons.add(action);
+            pressed.add(action);
+          } else buttons.delete(action);
+        },
+      })),
     );
   }
 }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
+import { fakeGamepad } from "./input-browser.ts";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
 import type { Snapshot } from "../src/game.ts";
@@ -136,6 +137,13 @@ try {
   );
   await desktop.keyboard.up("Shift");
   await desktop.keyboard.up("w");
+  await movement(0, "idle");
+
+  // A simulated stick walks and stops too.
+  await fakeGamepad(desktop);
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0.3, -0.6));
+  await movement(0, "walk");
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
   await movement(0, "idle");
 
   const touch = await phone.context().newCDPSession(phone);

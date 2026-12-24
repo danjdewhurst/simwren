@@ -18,6 +18,7 @@ export {
   subtitle,
 } from "./ui/preferences.ts";
 export { isometric } from "./ui/isometric.ts";
+export { bindMovement } from "./ui/movement.ts";
 export { bindTiles, type Tile } from "./ui/tiles.ts";
 export { createReplay } from "./ui/replay.ts";
 export { bindReplay } from "./ui/playback.ts";

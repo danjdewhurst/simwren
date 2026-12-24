@@ -3,6 +3,7 @@ import { simulate, playerView, projectInterest } from "simwren";
 import {
   isometric,
   bindControls,
+  bindMovement,
   bindTiles,
   canvas2d,
   follow,
@@ -383,6 +384,15 @@ assert.throws(
   () => bindTiles({} as HTMLCanvasElement, { columns: 0, rows: 9, select: tile => chosen.push(tile) }),
   RangeError,
 );
+
+assert.throws(() => {
+  const button = {} as HTMLButtonElement;
+  const movement = bindMovement({ up: button, down: button, left: button, right: button, deadZone: 1 });
+  const { x, y }: { x: number; y: number } = movement.read();
+  assert(x <= 1 && y <= 1);
+  movement.clear();
+  movement.unbind();
+}, RangeError);
 
 const board = isometric({ x: 32, y: 16 }, 8);
 assert.deepEqual(board.tile(board.project({ x: 0.5, y: 0.5 })), { x: 1, y: 1 });

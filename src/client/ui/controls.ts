@@ -86,6 +86,19 @@ function modalAllows(view: View, button: HTMLButtonElement, focus: Element | nul
   return !open.length || (open.length === 1 && closestComposed(button, modal) === open[0]);
 }
 
+/** Read the connected gamepads. */
+export function gamepads(view: View): Gamepad[] {
+  try {
+    return [...(view.navigator.getGamepads?.() ?? [])].filter(pad => pad?.connected) as Gamepad[];
+  } catch {
+    // A permissions policy can block gamepad access. Keyboard and pointer input still work.
+    return [];
+  }
+}
+
+/** Gamepad input counts only while the player looks at the page. */
+export const attentive = (doc: Document) => doc.visibilityState === "visible" && doc.hasFocus();
+
 interface PadClient {
   buttons: ReadonlyMap<number, HTMLButtonElement>;
   signal: AbortSignal;
@@ -114,16 +127,10 @@ function padPoller(view: View) {
   let frame = 0;
   let polling = false;
   function poll(fire: boolean) {
-    let devices: readonly (Gamepad | null)[] = [];
-    try {
-      devices = view.navigator.getGamepads?.() ?? [];
-    } catch {
-      // A permissions policy can block gamepad access. Keyboard and pointer input still work.
-    }
-    const active = fire && doc.visibilityState === "visible" && doc.hasFocus();
+    const devices = gamepads(view);
+    const active = fire && attentive(doc);
     const seen = new Set<string>();
     for (const pad of devices) {
-      if (!pad?.connected) continue;
       pad.buttons.forEach((state, index) => {
         if (!state?.pressed) return;
         const source = `pad:${pad.index}:${index}`;
@@ -142,7 +149,7 @@ function padPoller(view: View) {
     }
     for (const source of [...down]) if (!seen.has(source)) lift(source);
     for (const client of [...clients]) if (!client.signal.aborted) client.sweep();
-    return devices.some(pad => pad?.connected);
+    return devices.length > 0;
   }
   function lift(source: string) {
     down.delete(source);
@@ -207,6 +214,23 @@ function padPoller(view: View) {
 
 /** Share native button activation across mouse, touch, keyboard, gamepad and assistive input. */
 export function bindControls(actions: readonly Control[], shortcutOptions?: { foldCase?: boolean }) {
+  return bindInput(actions, shortcutOptions).unbind;
+}
+
+/** The input rules behind bindControls and bindMovement. This is internal to the UI module. */
+export function bindInput(
+  actions: readonly Control[],
+  shortcutOptions?: {
+    foldCase?: boolean;
+    /**
+     * Physical keys by KeyboardEvent.code. Several can hold one button. Shift does not block them.
+     * They work while CSS hides the button, because touch buttons are often hidden on a desktop.
+     */
+    codes?: ReadonlyMap<string, HTMLButtonElement>;
+    /** Runs after focus loss, a hidden page or pagehide ends every hold. */
+    reset?: () => void;
+  },
+) {
   const shortcuts = new Map<string, HTMLButtonElement>();
   const padButtons = new Map<number, HTMLButtonElement>();
   const buttons = new Set<HTMLButtonElement>();
@@ -267,8 +291,10 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
       : button.getClientRects().length > 0 && view.getComputedStyle(button).visibility === "visible";
   const reachable = (button: HTMLButtonElement | undefined): button is HTMLButtonElement =>
     !!button?.isConnected && button.ownerDocument === doc && enabled(button);
+  const allowed = (button: HTMLButtonElement, focus: Element | null) =>
+    !!view && reachable(button) && modalAllows(view, button, focus);
   const available = (button: HTMLButtonElement, focus: Element | null) =>
-    !!view && reachable(button) && modalAllows(view, button, focus) && visible(view, button);
+    !!view && allowed(button, focus) && visible(view, button);
 
   // Each control is held while any source holds it. A source is a key, pointer or gamepad button.
   const holds = new Map<HTMLButtonElement, (held: boolean) => void>();
@@ -396,15 +422,10 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
       sweep();
       // macOS sends no keyup for a key that is down while Command is pressed or released.
       if (event.key === "Meta") releaseAll("key:");
-      if (
-        event.defaultPrevented ||
-        event.isComposing ||
-        event.altKey ||
-        event.ctrlKey ||
-        event.metaKey ||
-        (event.shiftKey && event.key.length !== 1)
-      )
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
         return;
+      const physical = shortcutOptions?.codes?.get(event.code);
+      if (event.shiftKey && event.key.length !== 1 && !physical) return;
       const target = event.composedPath()[0];
       if (
         isElement(target) &&
@@ -412,10 +433,13 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
           target.closest("input, textarea, select"))
       )
         return;
-      const button = shortcuts.get(
-        shortcutOptions?.foldCase && event.key.length === 1 ? event.key.toLowerCase() : event.key,
-      );
-      if (!button || !available(button, isElement(target) ? target : deepFocus(doc))) return;
+      const focus = isElement(target) ? target : deepFocus(doc);
+      const button =
+        physical ??
+        shortcuts.get(
+          shortcutOptions?.foldCase && event.key.length === 1 ? event.key.toLowerCase() : event.key,
+        );
+      if (!button || !(physical ? allowed : available)(button, focus)) return;
       event.preventDefault();
       if (event.repeat) return;
       // Shift can change the key between press and release, so track the physical key.
@@ -435,8 +459,18 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
     capture,
   );
 
-  if (!doc || !view) return () => controller.abort();
-  const reset = () => releaseAll();
+  const binding = {
+    signal,
+    /** True if a key or gamepad can use the button now, even while CSS hides it. */
+    allowed: (button: HTMLButtonElement) => !!doc && allowed(button, deepFocus(doc)),
+    release: () => releaseAll(),
+    unbind: () => controller.abort(),
+  };
+  if (!doc || !view) return binding;
+  const reset = () => {
+    releaseAll();
+    shortcutOptions?.reset?.();
+  };
   view.addEventListener("blur", reset, options);
   view.addEventListener("pagehide", reset, options);
   doc.addEventListener(
@@ -456,5 +490,5 @@ export function bindControls(actions: readonly Control[], shortcutOptions?: { fo
       release,
     });
   }
-  return () => controller.abort();
+  return binding;
 }
