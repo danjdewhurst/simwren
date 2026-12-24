@@ -137,6 +137,21 @@ const maxSlope = 0.75;
 /** Rounded sizes can pass an exact contact by a few ulps. Match the slack of the world colliders. */
 const epsilon = 1e-9;
 
+/** True if the triangle that starts at a vertex offset has no area. */
+function empty(vertices: number[], offset: number) {
+  const [ax, ay, az, bx, by, bz, cx, cy, cz] = vertices.slice(offset, offset + 9) as Triangle;
+  const x = bx - ax,
+    y = by - ay,
+    z = bz - az;
+  return (
+    Math.hypot(
+      y * (cz - az) - z * (cy - ay),
+      z * (cx - ax) - x * (cz - az),
+      x * (cy - ay) - y * (cx - ax),
+    ) === 0
+  );
+}
+
 function record(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== "object" || Array.isArray(value))
     throw new TypeError(`Expected an object at ${path}`);
@@ -183,18 +198,7 @@ function asset(value: unknown, path: string): Asset {
       : bounded(n, `${path}.vertices[${i}]`, -0.5, 0.5),
   );
   for (let i = 0; i < vertices.length; i += 9) {
-    const [ax, ay, az, bx, by, bz, cx, cy, cz] = vertices.slice(i, i + 9) as Triangle;
-    const x = bx - ax,
-      y = by - ay,
-      z = bz - az;
-    if (
-      Math.hypot(
-        y * (cz - az) - z * (cy - ay),
-        z * (cx - ax) - x * (cz - az),
-        x * (cy - ay) - y * (cx - ax),
-      ) === 0
-    )
-      throw new RangeError(`Empty triangle at ${path}.vertices[${i}]`);
+    if (empty(vertices, i)) throw new RangeError(`Empty triangle at ${path}.vertices[${i}]`);
   }
   return {
     id,
@@ -496,6 +500,7 @@ export function importOBJ(text: string, id: string, color: string): Asset {
     throw new RangeError("Expected OBJ text up to 524288 characters");
   const points: number[][] = [];
   const coords: number[] = [];
+  const faces: { path: string; end: number }[] = [];
   for (const [i, line] of text.split(/\r?\n/).entries()) {
     const [op, ...args] = line.replace(/#.*/, "").trim().split(/\s+/);
     const path = `OBJ line ${i + 1}`;
@@ -520,6 +525,7 @@ export function importOBJ(text: string, id: string, color: string): Asset {
         if (first && previous) coords.push(...first, ...previous, ...point);
         previous = point;
       }
+      faces.push({ path, end: coords.length });
     }
   }
   if (!coords.length) throw new RangeError("Expected an OBJ face");
@@ -534,9 +540,18 @@ export function importOBJ(text: string, id: string, color: string): Asset {
   const [width, height, depth] = axes.map(({ size }, axis) =>
     Math.max(axis === 1 ? 0.5 : 0.1, Math.min(8, size / scale)),
   );
-  const vertices = coords.map((v, i) => {
+  const scaled = coords.map((v, i) => {
     const { min, size } = axes[(i % 3) as 0 | 1 | 2];
     return size ? (v - min) / size - (i % 3 === 1 ? 0 : 0.5) : 0;
   });
+  // A vertex on a straight edge gives the fan an empty triangle. The others still cover the face.
+  const vertices: number[] = [];
+  let offset = 0;
+  for (const { path, end } of faces) {
+    const kept = vertices.length;
+    for (; offset < end; offset += 9)
+      if (!empty(scaled, offset)) vertices.push(...scaled.slice(offset, offset + 9));
+    if (vertices.length === kept) throw new RangeError(`Expected a face with area at ${path}`);
+  }
   return asset({ id, color, width, height, depth, vertices }, "OBJ");
 }
