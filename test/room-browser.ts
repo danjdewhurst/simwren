@@ -65,6 +65,108 @@ export async function invite(a: Page, b: Page) {
   assert.equal(await a.locator("input[readonly]:visible").count(), 0);
 }
 
+/** Start another match in the same room by keyboard and touch. Leave both players at its final score. */
+async function rematch(a: Page, b: Page, host: Host) {
+  const id = host.rooms.list()[0]?.roomId;
+  const again = (page: Page) => page.getByRole("button", { name: "Play again" });
+  const cards = (page: Page) => page.locator("#hand button");
+  const prompt = (page: Page, text: string) => page.locator("#prompt").filter({ hasText: text }).waitFor();
+  const phone = b.viewportSize();
+  assert(phone);
+  for (const [width, height] of [
+    [360, 640],
+    [844, 390],
+  ] as const) {
+    await b.setViewportSize({ width, height });
+    const [first, second] = await Promise.all([again(b).boundingBox(), b.locator("#retry").boundingBox()]);
+    assert(first && second);
+    for (const box of [first, second]) {
+      assert(box.height >= 44 && box.width >= 44 && box.x >= 0 && box.x + box.width <= width);
+      assert(box.y >= 0 && box.y + box.height <= height);
+    }
+    assert(first.x + first.width <= second.x, "Separate the rematch from End match");
+    assert(await b.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await b.setViewportSize(phone);
+
+  // The button ignores a press just after the final reveal.
+  await a.waitForTimeout(500);
+  // The last card had the keyboard focus. Two presses still count as one request.
+  assert(await again(a).evaluate(node => node === document.activeElement));
+  await a.keyboard.press("Enter");
+  await a.keyboard.press("Enter");
+  await prompt(a, "Waiting for your rival");
+  await prompt(b, "Your rival wants a rematch");
+  assert.equal(await again(a).getAttribute("aria-disabled"), "true");
+  assert(await again(a).evaluate(node => node === document.activeElement));
+  assert.equal(await cards(a).count(), 0);
+
+  // The request survives a reload and an outage. Neither one starts the match.
+  await a.reload();
+  await prompt(a, "Waiting for your rival");
+  assert.equal(await again(a).getAttribute("aria-disabled"), "true");
+  await b.context().setOffline(true);
+  try {
+    await lobby(b).getByText("Offline").waitFor();
+    await lobby(a).getByText("Match paused").waitFor();
+  } finally {
+    await b.context().setOffline(false);
+  }
+  for (const page of [a, b]) await roomButton(page).waitFor();
+  await prompt(b, "Your rival wants a rematch");
+  assert.equal(await cards(b).count(), 0);
+
+  await again(a).focus();
+  // The new cards appear under the button, so a quick second tap must not lock one.
+  const spot = await again(b).boundingBox();
+  assert(spot);
+  const [x, y] = [spot.x + spot.width / 2, spot.y + spot.height / 2];
+  await b.touchscreen.tap(x, y);
+  await cards(b).first().waitFor();
+  await b.touchscreen.tap(x, y);
+  await cards(a).first().waitFor();
+  assert.equal(host.rooms.list()[0]?.roomId, id);
+  assert(
+    await cards(a)
+      .first()
+      .evaluate(node => node === document.activeElement),
+  );
+  for (const page of [a, b]) {
+    await prompt(page, "Choose a card");
+    assert.equal(await cards(page).count(), 5);
+    assert.equal(await page.locator("#you").textContent(), "0");
+    assert.equal(await page.locator("#round").textContent(), "1");
+    assert.equal(await page.locator("#next > *:visible").count(), 0);
+  }
+  await b.waitForTimeout(600);
+  assert.equal(await b.locator("#hand .chosen").count(), 0);
+  // A second quick press on the last card lands on the rematch button. It must not ask for a match.
+  await a.evaluate(() => {
+    const button = document.querySelector<HTMLButtonElement>("#again");
+    if (!button) throw new Error("Missing #again.");
+    new MutationObserver((_, observer) => {
+      if (button.hidden) return;
+      observer.disconnect();
+      button.click();
+      document.body.dataset.early = "pressed";
+    }).observe(button, { attributes: true });
+  });
+  for (let round = 1; round <= 5; round++) {
+    await cards(a).first().press("Enter");
+    await cards(b).last().tap();
+    for (const page of [a, b])
+      await page
+        .locator("#result")
+        .filter({ hasText: "Round " + round })
+        .waitFor();
+  }
+  await again(b).waitFor();
+  await a.waitForFunction(() => document.body.dataset.early === "pressed");
+  await a.waitForTimeout(600);
+  assert.equal(await again(a).getAttribute("aria-disabled"), "false");
+  await prompt(b, "Final score");
+}
+
 export async function recoverTideCall(a: Page, b: Page, host: Host) {
   const id = host.rooms.list()[0]?.roomId;
   assert(id);
@@ -126,6 +228,7 @@ export async function recoverTideCall(a: Page, b: Page, host: Host) {
         .filter({ hasText: "Round " + round })
         .waitFor();
   }
+  await rematch(a, b, host);
   await b.locator("#retry").filter({ hasText: "End match" }).tap();
   await b.getByRole("button", { name: "Keep playing" }).tap();
   await roomButton(a).click();

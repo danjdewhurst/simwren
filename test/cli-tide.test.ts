@@ -20,8 +20,8 @@ test("Tide Call reports its seed and reproduces the same private trace across pr
   assert.deepEqual(command(["replay", file]), {
     ok: true,
     ticks: 5,
-    recordedRulesRevision: "1",
-    rulesRevision: "1",
+    recordedRulesRevision: "2",
+    rulesRevision: "2",
   });
   assert.deepEqual(command(["inspect", file, "--tick", "5"]), { ok: true, tick: 5, ...trace.steps[4] });
   assert.deepEqual(command(tideCall), command([...tideCall, "--seed", "harbour"]));
@@ -104,6 +104,6 @@ test("Tide Call replay detects a rule change at the first affected round", t => 
   assert.equal(failure.expected, 0);
   assert.equal(failure.actual, 1);
   assert.equal(failure.recordedRulesRevision, "old");
-  assert.equal(failure.rulesRevision, "1");
+  assert.equal(failure.rulesRevision, "2");
   assert.deepEqual(failure.inputs, trace.steps[1].inputs);
 });

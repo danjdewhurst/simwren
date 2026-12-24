@@ -8,7 +8,8 @@ import { createRoomHost } from "../src/server/host.ts";
 import { requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
-import { createTideCall, type View, type Choice, type Deal } from "../examples/tide-call/game.ts";
+import { type Command, createTideCall, type Deal, type View } from "../examples/tide-call/game.ts";
+import { rulesRevision } from "../examples/tide-call/revision.ts";
 import { peer } from "./room-peer.ts";
 import { poll } from "./save-fixtures.ts";
 
@@ -115,13 +116,13 @@ test("two independent games retain seats, reject stale commands and close separa
 
 test("private cards, a committed action and a single replay survive reconnection", bounded, async t => {
   const game = createTideCall("deck");
-  const traces = new Map<string, Trace<Deal, Choice>>();
+  const traces = new Map<string, Trace<Deal, Command>>();
   const host = createRoomHost(
     game,
     {},
     {
       capture(initial, roomId) {
-        const recorder = createTraceRecorder<Deal, Choice>("tide-call", "1", initial);
+        const recorder = createTraceRecorder<Deal, Command>("tide-call", rulesRevision, initial);
         return { record: recorder.record, finish: () => traces.set(roomId, recorder.snapshot()) };
       },
     },
@@ -153,10 +154,82 @@ test("private cards, a committed action and a single replay survive reconnection
   assert(trace);
   assert.equal(traces.size, 1);
   assert(trace.steps.length >= reveal.tick);
-  assert.equal(replayTrace(game, trace, "1").ok, true);
+  assert.equal(replayTrace(game, trace, rulesRevision).ok, true);
   for (const secret of [a.seat.token, next.seat.token, b.seat.token, a.seat.invite]) {
     assert(secret && !JSON.stringify(trace).includes(secret));
   }
+});
+
+test("a rematch keeps the room, its seats and each request across lost connections", bounded, async t => {
+  const game = createTideCall("again");
+  const traces: Trace<Deal, Command>[] = [];
+  const host = createRoomHost(
+    { ...game, tickMs: 20 },
+    {},
+    {
+      capture(initial) {
+        const recorder = createTraceRecorder<Deal, Command>("tide-call", rulesRevision, initial);
+        return { record: recorder.record, finish: () => traces.push(recorder.snapshot()) };
+      },
+    },
+  );
+  const url = await serve(t, host);
+  let { a, b } = await pair<View>(url);
+  const { roomId } = a.frame;
+  async function play() {
+    for (let round = 1; round <= 5; round++) {
+      for (const player of [a, b]) player.send(player.frame.state.actions[0]);
+      await Promise.all([a, b].map(p => p.until(f => f.state.last?.round === round)));
+    }
+  }
+  async function resume(token: string) {
+    const back = peer<View>(url, { type: "resume", token });
+    await back.until(f => f.phase === "playing");
+    return back;
+  }
+  await play();
+  const { dealId, scores } = a.frame.state;
+  const ask = { dealId, rematch: true };
+  a.send(ask);
+  await Promise.all([a, b].map(p => p.until(f => f.state.rematch[0])));
+  // The player who asked leaves the page and returns. The request stays and nothing starts.
+  a.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  // A request during the pause never reaches the rules.
+  b.send(ask);
+  a = await resume(a.seat.token);
+  await b.until(f => f.phase === "playing");
+  const { tick } = a.frame;
+  await a.until(f => f.tick >= tick + 3);
+  assert.deepEqual(a.frame.state.rematch, [true, false]);
+  assert.equal(a.frame.state.dealId, dealId);
+  assert.deepEqual(a.frame.state.scores, scores);
+  // The player who did not ask can also return and then agree.
+  b.socket.terminate();
+  await a.until(f => f.phase === "paused");
+  b = await resume(b.seat.token);
+  await a.until(f => f.phase === "playing");
+  assert.deepEqual(b.frame.state.rematch, [true, false]);
+  b.send(ask);
+  await Promise.all([a, b].map(p => p.until(f => f.state.dealId !== dealId)));
+  assert.equal(a.frame.roomId, roomId);
+  assert.deepEqual([a.frame.slot, b.frame.slot], [0, 1]);
+  assert.equal(a.frame.state.dealId, b.frame.state.dealId);
+  assert.deepEqual(a.frame.state.scores, [0, 0]);
+  assert.equal(new Set([...a.frame.state.hand, ...b.frame.state.hand]).size, 10);
+  for (const player of [a, b]) {
+    assert(!("hands" in player.frame.state) && !("seed" in player.frame.state));
+  }
+  await play();
+  // A player can still end the room while the other one waits.
+  a.send({ dealId: a.frame.state.dealId, rematch: true });
+  await b.until(f => f.state.rematch[0]);
+  b.socket.send(JSON.stringify({ type: "leave" }));
+  assert.deepEqual(await Promise.all([a.closed, b.closed]), [4004, 4004]);
+  assert.deepEqual(host.rooms.list(), []);
+  const [trace] = traces;
+  assert(trace && traces.length === 1);
+  assert.equal(replayTrace(game, JSON.parse(JSON.stringify(trace)), rulesRevision).ok, true);
 });
 
 test("admission expires and a lost seat never falls back to a new player", bounded, async t => {
