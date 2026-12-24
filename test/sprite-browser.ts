@@ -484,3 +484,139 @@ export async function burrowSprites(browser: Browser) {
     }
   }
 }
+
+/** Walk in Burrow Run with held, quick and assistive presses, and use a door during a step. */
+export async function burrowWalk(browser: Browser) {
+  const { server, sockets } = createBurrowHost();
+  // Coral starts on the door.
+  const onDoor = (): Burrow => {
+    const start = game.initial();
+    const door = start.world.entities.find(entity => entity.kind === "door");
+    assert(door);
+    const entities = start.world.entities.map(entity =>
+      entity.id === "player-0" ? { ...entity, x: door.x, y: door.y } : entity,
+    );
+    return { ...start, world: { ...start.world, entities } };
+  };
+  const doorway = createBurrowHost({ ...game, initial: onDoor });
+  const pages: Page[] = [];
+  async function start(url: string) {
+    const opened = await open(browser, url);
+    pages.push(opened.page);
+    let state: Burrow | undefined;
+    opened.socket.on("framereceived", ({ payload }) => {
+      state = JSON.parse(String(payload)).state;
+    });
+    await opened.page.getByText(/Solo practice/).waitFor();
+    const place = () => state?.world.entities.find(entity => entity.id === "player-0");
+    async function until(ready: () => boolean, reason: string) {
+      for (const limit = Date.now() + 15_000; !ready(); ) {
+        assert(Date.now() < limit, reason);
+        await opened.socket.waitForEvent("framereceived");
+      }
+    }
+    await until(() => state !== undefined, "no snapshot");
+    return {
+      ...opened,
+      level: () => state?.world.level,
+      until,
+      reach: (ready: (x: number) => boolean) =>
+        until(() => ready(place()?.x ?? -1), "the wren stopped early"),
+      /** Wait for the steps on their way, then check that the wren stands still. */
+      async rest() {
+        for (let i = 0; i < 4; i++) await opened.socket.waitForEvent("framereceived");
+        const x = place()?.x;
+        for (let i = 0; i < 4; i++) await opened.socket.waitForEvent("framereceived");
+        assert.equal(place()?.x, x, "the wren still walks");
+        return x;
+      },
+    };
+  }
+  try {
+    const { page, errors, reach, rest } = await start(await listen(server));
+    await page.keyboard.down("ArrowRight");
+    await reach(x => x >= 5);
+    await page.keyboard.up("ArrowRight");
+    const far = (await rest()) ?? 0;
+
+    // Two presses in one tick give two tiles.
+    await page.evaluate(() => {
+      for (const type of ["keydown", "keyup", "keydown", "keyup"])
+        document.body.dispatchEvent(
+          new KeyboardEvent(type, { key: "a", code: "KeyA", bubbles: true, cancelable: true }),
+        );
+    });
+    assert.equal(await rest(), far - 2);
+    // A click without a pointer comes from assistive technology. It takes one step, as a tap does.
+    const right = page.getByRole("button", { name: "Right" });
+    await right.evaluate((button: HTMLButtonElement) => button.click());
+    assert.equal(await rest(), far - 1);
+    await right.click();
+    assert.equal(await rest(), far);
+    // A press that ends outside the button has no click, so the next assistive click still counts.
+    const left = page.getByRole("button", { name: "Left" });
+    await left.hover();
+    await page.mouse.down();
+    await page.mouse.move(0, 0);
+    await page.mouse.up();
+    const after = (await rest()) ?? 0;
+    assert(after < far);
+    await right.evaluate((button: HTMLButtonElement) => button.click());
+    assert.equal(await rest(), after + 1);
+    await left.evaluate((button: HTMLButtonElement) => button.click());
+    assert.equal(await rest(), after);
+
+    // A second key for the same direction does not stop the walk.
+    await page.evaluate(() => {
+      const key = (type: string, key: string, code: string) =>
+        document.body.dispatchEvent(new KeyboardEvent(type, { key, code, bubbles: true, cancelable: true }));
+      key("keydown", "ArrowLeft", "ArrowLeft");
+      key("keydown", "a", "KeyA");
+      key("keyup", "a", "KeyA");
+    });
+    await reach(x => x === 1);
+    await page.evaluate(() =>
+      document.body.dispatchEvent(
+        new KeyboardEvent("keyup", { key: "ArrowLeft", code: "ArrowLeft", bubbles: true }),
+      ),
+    );
+    await rest();
+
+    // Focus loss drops the presses that wait.
+    await page.evaluate(() => {
+      for (const type of ["keydown", "keyup", "keydown", "keyup", "keydown", "keyup"])
+        document.body.dispatchEvent(
+          new KeyboardEvent(type, { key: "d", code: "KeyD", bubbles: true, cancelable: true }),
+        );
+      window.dispatchEvent(new Event("blur"));
+    });
+    assert.equal(await rest(), 2);
+
+    await page.keyboard.down("d");
+    await reach(x => x >= 5);
+    await page.keyboard.up("d");
+    const turn = (await rest()) ?? 0;
+    await left.hover();
+    await page.mouse.down();
+    await reach(x => x <= turn - 3);
+    await page.mouse.up();
+    await rest();
+    assert.deepEqual(errors, []);
+
+    const door = await start(await listen(doorway.server));
+    assert.equal(door.level(), "meadow");
+    await door.page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#door")?.disabled);
+    // The tile below the door is a wall, so the wren stays on the door while it pushes.
+    await door.page.keyboard.down("ArrowDown");
+    await door.page.keyboard.press("e");
+    await door.until(() => door.level() === "hollow", "the door did not open");
+    assert.deepEqual(door.errors, []);
+  } finally {
+    for (const page of pages) await page.close();
+    for (const host of [{ server, sockets }, doorway]) {
+      for (const socket of host.sockets.clients) socket.terminate();
+      host.sockets.close();
+      if (host.server.listening) host.server.close();
+    }
+  }
+}

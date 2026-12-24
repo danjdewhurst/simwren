@@ -2,9 +2,10 @@ import { type Assets, openAssets } from "../../src/client/assets.ts";
 import { connect } from "../../src/client/connection.ts";
 import { bindControls, type Camera, canvas2d, type Sheet } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { sceneTracker } from "../../src/level.ts";
-import { type Burrow, type Direction, doorAt, type Move, player } from "./game.ts";
+import { sceneTracker, solid } from "../../src/level.ts";
+import { type Burrow, type Direction, directions, doorAt, levels, type Move, player } from "./game.ts";
 import { cameraTarget, describe, drawBurrow, focus, nextCamera, result, titles } from "./render.ts";
+import { walkInput } from "./walk.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Burrow Run requires ${name}`);
@@ -44,10 +45,37 @@ const scenes = sceneTracker({
 });
 
 let latest: Snapshot<Burrow> | undefined;
+const walk = walkInput();
+// The last press or door command. The room keeps one command per tick, so the next one waits for its answer.
+let sent = 0;
+function step() {
+  if (!latest || !running || latest.state.winner !== null) return false;
+  if ((latest.ack ?? 0) < sent) return true;
+  const move = walk.pressed();
+  if (move) sent = room.send({ move }) || 0;
+  return move !== undefined;
+}
+/** Send one step per snapshot while a direction stays down. */
+function keepWalking() {
+  if (!latest) return;
+  const { state, slot } = latest;
+  const { x, y } = player(state, slot);
+  const level = levels.get(state.world.level);
+  const move = walk.repeat(performance.now(), direction => {
+    const [dx, dy] = directions[direction];
+    return level !== undefined && !solid(level, x + dx, y + dy);
+  });
+  if (move) room.send({ move });
+}
+
 function show(snapshot: Snapshot<Burrow>) {
   const { slot, connected, state } = snapshot;
+  // Presses for one level mean nothing in the next one. A partner can use a door at any time.
+  if (latest && latest.state.world.level !== state.world.level) walk.drop();
   latest = snapshot;
   scenes.show(state.world.level);
+  if (state.winner !== null) walk.clear();
+  else if (!step()) keepWalking();
   // The visible text equivalent of the canvas: scores, the partner and the seeds left.
   const lines = describe(snapshot);
   while (scores.children.length < lines.length) scores.append(document.createElement("li"));
@@ -71,6 +99,7 @@ let running = true;
 let failed = false;
 const room = connect<Burrow, Move>(show, reason => {
   running = false;
+  walk.clear();
   scenes.end();
   message =
     reason === "full" ? "Room full. Two players are already here." : "Disconnected. Reload to rejoin.";
@@ -150,20 +179,59 @@ function frame(now: number) {
 }
 requestAnimationFrame(frame);
 
-const keys: Record<Direction, string> = {
-  up: "ArrowUp",
-  down: "ArrowDown",
-  left: "ArrowLeft",
-  right: "ArrowRight",
-};
+const keys: Record<Direction, string> = { up: "KeyW", down: "KeyS", left: "KeyA", right: "KeyD" };
+function direction(move: Direction) {
+  const name = move[0]?.toUpperCase() + move.slice(1);
+  const button = required(
+    document.querySelector<HTMLButtonElement>(`[data-move="${move}"]`),
+    `the ${move} button`,
+  );
+  // A hold already takes the first step, so the click that follows it must not take another one. The click of a
+  // pointer comes after its release. The click of a shortcut comes in the same task.
+  let pointed = false;
+  let pointerClick = false;
+  let shortcut = false;
+  button.addEventListener("pointerdown", () => {
+    pointed = true;
+  });
+  button.addEventListener("click", event => {
+    pointerClick = pointed && event.detail > 0;
+    pointed = false;
+  });
+  return {
+    button,
+    key: `Arrow${name}`,
+    codes: [keys[move]],
+    hold(down: boolean) {
+      if (!down) return walk.release(move);
+      walk.press(move, performance.now());
+      step();
+      shortcut = true;
+      queueMicrotask(() => {
+        shortcut = false;
+      });
+    },
+    // Enter, Space, assistive technology and a second key for a held direction take one step.
+    run() {
+      if (pointerClick || shortcut) return;
+      walk.tap(move);
+      step();
+    },
+  };
+}
+// The controls end each hold here. Drop the presses that wait too.
+addEventListener("blur", walk.clear);
+addEventListener("pagehide", walk.clear);
+document.addEventListener("visibilitychange", walk.clear);
 bindControls([
-  ...(Object.keys(keys) as Direction[]).map(move => ({
-    button: required(
-      document.querySelector<HTMLButtonElement>(`[data-move="${move}"]`),
-      `the ${move} button`,
-    ),
-    key: keys[move],
-    run: () => room.send({ move }),
-  })),
-  { button: door, key: "e", run: () => room.send({ door: true }) },
+  ...(Object.keys(directions) as Direction[]).map(direction),
+  {
+    button: door,
+    key: "e",
+    run() {
+      // The door wins over steps that still wait.
+      walk.clear();
+      sent = room.send({ door: true }) || 0;
+    },
+  },
 ]);

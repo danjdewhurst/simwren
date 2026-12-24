@@ -30,7 +30,7 @@ import {
   type Device,
   fakeGamepad,
 } from "./input-browser.ts";
-import { burrowSprites } from "./sprite-browser.ts";
+import { burrowSprites, burrowWalk } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
@@ -771,6 +771,7 @@ try {
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
   await burrowSprites(browser);
+  await burrowWalk(browser);
   console.log("Burrow Run sprites, layers, camera, text scores and fallbacks passed.");
   await privateExamples(browser);
   await smoke(browser, createTideCallHost(), tideCall);
