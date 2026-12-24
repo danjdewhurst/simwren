@@ -16,3 +16,14 @@ export function roomClientFiles(path = "/simwren-client.js"): Record<string, [st
     ],
   };
 }
+
+/** The game modules that client.ts imports: each path relative to dist, with the bytes that the check read. */
+export type ClientModules = ReadonlyMap<string, Uint8Array>;
+
+/** Give each module the URL that the browser resolves from its path. Spread the result before the fixed routes. */
+export function moduleRoutes(modules: ClientModules) {
+  const routes: Record<string, [mime: string, body: Uint8Array]> = {};
+  for (const [file, body] of modules)
+    routes[new URL(`./${file}`, "http://localhost/").pathname] = ["text/javascript", body];
+  return routes;
+}

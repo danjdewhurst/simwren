@@ -4,11 +4,12 @@ import { pathToFileURL } from "node:url";
 import {
   buildProject,
   errorDetail,
-  importWarnings,
   listenLocal,
   privateHost,
+  readClientImports,
   startWatchHost,
 } from "../dev.ts";
+import type { ClientImports } from "../devtools/imports.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
@@ -330,15 +331,21 @@ export async function compileProject() {
     if (diagnostics) printDetail(diagnostics);
     return failure;
   }
-  await warnImports();
-  return build;
+  const client = await readClientImports(build.emitted);
+  reportClient(client);
+  return { ...build, client: client.modules };
 }
 
 /** A custom host can serve more files, so an import that the default page cannot load is only a warning. */
-async function warnImports() {
-  // This check must never stop a build that works.
-  for (const warning of await importWarnings().catch(() => []))
-    console.error(escapeControls(`Warning: ${warning}`));
+function reportClient({ modules, warnings }: ClientImports) {
+  for (const warning of warnings) console.error(escapeControls(`Warning: ${warning}`));
+  // An accidental import can publish private rules, so name each file on every build.
+  if (modules.size)
+    console.error(
+      escapeControls(
+        `The page loads these game modules, so every player can read them: ${[...modules.keys()].sort().join(", ")}.`,
+      ),
+    );
 }
 
 export async function importProject() {
@@ -447,11 +454,12 @@ async function serve(
       }
       host =
         mode === "private"
-          ? await listenLocal(privateHost(build.project), port)
+          ? await listenLocal(privateHost(build.project, compiled.client), port)
           : await startWatchHost(build.project, port, {
               load: loadProject,
               inputs: compiled.inputs,
               emitted: compiled.emitted,
+              client: compiled.client,
               bots: options.has("bots"),
               watch: !options.has("no-watch"),
               overlay: !options.has("no-overlay"),
@@ -466,7 +474,7 @@ async function serve(
               report(event) {
                 if (event.ok) {
                   console.error(`Reloaded build ${event.generation}.`);
-                  return void warnImports();
+                  return reportClient(event.client);
                 }
                 if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
                 console.error(escapeControls(`${event.reason} ${event.nextStep}`));

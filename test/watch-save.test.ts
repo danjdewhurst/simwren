@@ -47,5 +47,7 @@ test("an edit during import discards the stale room before publication", { timeo
   await until(status => status.generation === 2);
   assert.equal((await settle()).generation, 2);
   assert.deepEqual(loaded, ["1", "2", "3"]);
-  assert.deepEqual(reports, [{ ok: true, generation: 2 }]);
+  // This project has no client modules.
+  const client = { modules: new Map(), warnings: [] };
+  assert.deepEqual(reports, [{ ok: true, generation: 2, client }]);
 });

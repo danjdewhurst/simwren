@@ -7,7 +7,7 @@ import { resolve } from "node:path";
 import type { Browser } from "playwright-core";
 import type { Command, CommandResult } from "./cli.ts";
 import { readTrace } from "./commands.ts";
-import type { RecordedView } from "./screenshot-host.ts";
+import type { CaptureInput, RecordedView } from "./screenshot-host.ts";
 import { publishPrivateFile } from "../trace-file.ts";
 
 function dimension(input: string | undefined, fallback: number) {
@@ -82,7 +82,7 @@ export const screenshot: Command = {
     // must fail this command without taking down its JSON output.
     const worker = new Worker(new URL("./screenshot-host.js", import.meta.url), {
       stdout: true,
-      workerData: view ?? null,
+      workerData: { view, modules: build.client } satisfies CaptureInput,
     });
     worker.stdout.pipe(process.stderr, { end: false });
     const stopped = new Promise<never>((_, reject) => {

@@ -149,6 +149,15 @@ async function checkProject() {
       (await readFile(rules, "utf8")) +
       'if (!(physicsUnit > 0)) throw new Error("Missing physics module.");\n',
   );
+  // The client imports one nested module, so the page needs its URL. The rules stay on the server.
+  await writeFile(join(project, "rules/shared.ts"), "export const shared = 1;\n");
+  const client = join(project, "client.ts");
+  await writeFile(
+    client,
+    'import { shared } from "./rules/shared.ts";\n' +
+      (await readFile(client, "utf8")) +
+      'if (shared !== 1) throw new Error("Missing shared module.");\n',
+  );
   await writeFile(join(project, "assets/undeclared.png"), "do not copy");
   await unlink(join(project, "assets/chime.wav"));
   await assert.rejects(
@@ -177,7 +186,14 @@ async function checkProject() {
       "simwren.js",
     ].map(name => "/app/dist/live/" + name),
   );
+  assert.equal(
+    await docker("exec", hosted.container, "find", "/app/dist/browser", "-type", "f"),
+    "/app/dist/browser/rules/shared.js",
+  );
   const base = "http://127.0.0.1:" + hosted.port;
+  const shared = await fetch(base + "/rules/shared.js");
+  assert.equal(shared.status, 200);
+  assert.equal(await shared.text(), await readFile(join(project, "dist/rules/shared.js"), "utf8"));
   for (const [name, file] of [
     ["wren", "wren.png"],
     ["lamps", "lamps.png"],
@@ -200,7 +216,10 @@ async function checkProject() {
     "/assets/undeclared",
     "/assets/wren.png",
     "/assets.json",
+    "/game.js",
+    "/simwren.js",
     "/rules/unit.js",
+    "/rules/shared.ts",
   ]) {
     assert.equal((await fetch(base + path)).status, 404, path);
   }

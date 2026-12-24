@@ -3,8 +3,8 @@ import { assetFailure, compileProject } from "../src/cli/project.ts";
 import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
 import { settings } from "./config.ts";
-import { deploy, manage, imageId, type Deployment } from "./docker.ts";
-import { type ProjectModules, projectModules } from "./stage.ts";
+import { deploy, manage, imageId, type Deployment, type GameModules } from "./docker.ts";
+import { projectModules } from "./stage.ts";
 
 export function deployCommand(kind: "examples" | "project"): Command {
   const project = kind === "project";
@@ -34,13 +34,13 @@ export function deployCommand(kind: "examples" | "project"): Command {
           nextStep: error instanceof Error ? error.message : "Run deploy --help.",
         };
       }
-      let modules: ProjectModules | undefined;
+      let modules: GameModules | undefined;
       if (project && !config.image) {
         const build = await compileProject();
         if (!build.ok) return build;
         const staged = await projectModules(build.emitted);
         if (!staged.ok) return staged;
-        modules = staged.modules;
+        modules = { server: staged.modules, client: build.client };
         try {
           readAssetList();
         } catch (error) {

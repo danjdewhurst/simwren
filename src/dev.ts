@@ -5,11 +5,11 @@ import { fileURLToPath } from "node:url";
 import type { Duplex } from "node:stream";
 import { listenHost } from "./server/listen.ts";
 import { assetFiles } from "./server/assets.ts";
-import { roomClientFiles } from "./server/client-files.ts";
+import { type ClientModules, moduleRoutes, roomClientFiles } from "./server/client-files.ts";
 import { serveAssets } from "./server/host.ts";
 import { acceptsHost, fillSeats, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
-import { clientImportWarnings } from "./devtools/imports.ts";
+import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
 import { startReload, type WatchOptions } from "./devtools/reload.ts";
 
@@ -27,33 +27,46 @@ function scriptFiles(): Record<string, [string, string]> {
     "/simwren-audio.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/audio"))],
     "/simwren-predict.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/predict"))],
     "/simwren-input.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/input"))],
+    "/simwren-physics.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/physics"))],
   };
 }
 
-function browserFiles(): Parameters<Project["createHost"]>[0] {
-  return { "/": ["text/html", "index.html"], ...scriptFiles(), ...assetFiles() };
+const noModules: ClientModules = new Map();
+
+function browserFiles(modules: ClientModules): Parameters<Project["createHost"]>[0] {
+  return {
+    ...moduleRoutes(modules),
+    "/": ["text/html", "index.html"],
+    ...scriptFiles(),
+    ...assetFiles(),
+  };
 }
 
-function singleRoomFiles(): Parameters<Project["createHost"]>[0] {
+function singleRoomFiles(modules: ClientModules): Parameters<Project["createHost"]>[0] {
   return {
-    ...browserFiles(),
+    ...browserFiles(modules),
     "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
   };
 }
 
-/** Describe each import in the built client that the default page cannot load. */
-export function importWarnings() {
-  return clientImportWarnings(Object.keys({ ...scriptFiles(), ...roomClientFiles() }));
+/** Find the game modules that the built client imports, and each import that the default page cannot load. */
+export async function readClientImports(emitted: readonly string[]): Promise<ClientImports> {
+  try {
+    return await clientImports(emitted, Object.keys({ ...scriptFiles(), ...roomClientFiles() }));
+  } catch {
+    // This check must never stop a build that works.
+    return { modules: noModules, warnings: [unchecked] };
+  }
 }
 
 /** Start one local room after a successful build. The caller owns shutdown. */
-export async function startDevHost(project: Project, port = 0) {
-  return listenLocal(project.createHost(singleRoomFiles()), port);
+export async function startDevHost(project: Project, port = 0, modules = noModules) {
+  return listenLocal(project.createHost(singleRoomFiles(modules)), port);
 }
 
 /** Serve the built client on loopback without a room, so no rules run. Return the port. */
-export async function startFileHost() {
-  const server = serveAssets(singleRoomFiles());
+export async function startFileHost(modules = noModules) {
+  const server = serveAssets(singleRoomFiles(modules));
   requireLocalHost(server);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -62,9 +75,9 @@ export async function startFileHost() {
   return bound.port;
 }
 
-export function privateHost(project: Project) {
+export function privateHost(project: Project, modules = noModules) {
   if (!project.createRoomHost) throw new Error("Project has no private host.");
-  return project.createRoomHost({ ...browserFiles(), ...roomClientFiles() });
+  return project.createRoomHost({ ...browserFiles(modules), ...roomClientFiles() });
 }
 
 export function listenLocal(host: Parameters<typeof listenHost>[0], port: number) {
@@ -112,11 +125,11 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     if (!host.server.emit("upgrade", req, socket, head)) socket.destroy();
   });
 
-  function room(next: Project, stamp: number) {
+  function room(next: Project, stamp: number, client: ClientModules) {
     const html = readFileSync("index.html", "utf8");
     const tag = `<script type="module" src="${devPrefix}devtools/overlay.js" data-simwren-boot="${boot}" data-simwren-generation="${stamp}"></script>`;
     const created = next.createHost({
-      ...singleRoomFiles(),
+      ...singleRoomFiles(client),
       "/": ["text/html", new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag))],
     });
     try {
@@ -147,7 +160,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
 
   let host: ReturnType<typeof room>;
   try {
-    host = room(project, 1);
+    host = room(project, 1, options.client ?? noModules);
   } catch (error) {
     devtools.close();
     throw error;
@@ -156,8 +169,9 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     options,
     devtools,
     () => project,
-    (next, generation) => {
-      const created = room(next, generation);
+    readClientImports,
+    (next, generation, client) => {
+      const created = room(next, generation, client);
       const old = host;
       project = next;
       host = created;

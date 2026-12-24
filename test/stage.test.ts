@@ -18,7 +18,7 @@ import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { projectModules, runtimeFiles } from "../deploy/stage.ts";
-import { entry, fixture, game } from "./project-fixture.ts";
+import { client, entry, fixture, game } from "./project-fixture.ts";
 
 test("deploy staging covers every public SDK module and its imports", async () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -221,11 +221,12 @@ function splitGame(t: TestContext) {
   );
   write("rules/deck.ts", 'export { cards } from "../cards.ts";\nexport const size = 3;');
   write("cards.ts", 'import { size } from "./rules/deck.ts";\nexport const cards = () => size;');
+  write("client.ts", `import { cards } from "./rules/deck.ts";\n${client}\nvoid cards;`);
   write("notes.ts", 'export const secret = "do not copy";');
   return project;
 }
 
-test("deploy stages every module of a split game, and the image entry serves none of them", {
+test("deploy stages every module of a split game, and the image entry serves only those of the client", {
   timeout: 60_000,
 }, async t => {
   const { cwd, file } = splitGame(t);
@@ -241,7 +242,7 @@ test("deploy stages every module of a split game, and the image entry serves non
        import { projectModules, stageProject } from "${sdk}deploy/stage.js";
        const build = await compileProject();
        const { modules } = await projectModules(build.emitted);
-       await stageProject("scratch", modules);`,
+       await stageProject("scratch", modules, build.client);`,
     ],
     { cwd, encoding: "utf8", timeout: 30_000 },
   );
@@ -306,8 +307,18 @@ test("deploy stages every module of a split game, and the image entry serves non
   };
   assert.equal(await status(""), 200);
   assert.equal(await status("client.js"), 200);
+  // The page needs these two. The rules, the bot and simwren.js stay on the server.
+  const browser = ["cards.js", "rules/deck.js"];
+  assert.deepEqual(
+    readdirSync(join(app, "dist/browser"), { recursive: true, encoding: "utf8" })
+      .map(name => name.replaceAll("\\", "/"))
+      .sort(),
+    [...browser, "rules"].sort(),
+  );
+  assert.equal(await status("simwren-physics.js"), 200);
   for (const name of rules) {
-    assert.equal(await status(name), 404, name);
+    assert.equal(await status(name), browser.includes(name) ? 200 : 404, name);
+    assert.equal(await status(`dist/browser/${name}`), 404, name);
     assert.equal(await status(`dist/live/${name}`), 404, name);
   }
   const closed = once(child, "close");

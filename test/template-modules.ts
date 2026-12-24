@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { pathToFileURL } from "node:url";
 import type { Browser, Page } from "playwright-core";
+import { chromePath } from "./chrome.ts";
 import { recordTones, tones } from "./tone-browser.ts";
 
 const bin = resolve("dist/src/cli/bin.js");
@@ -65,6 +66,88 @@ export function play(`,
   ]);
 }
 
+/** Step the game's own rules in the client before each command. The rules load a nested module that uses physics. */
+function addPrediction(cwd: string) {
+  mkdirSync(join(cwd, "rules"));
+  writeFileSync(
+    join(cwd, "rules/fall.ts"),
+    `import { stepBodies } from "simwren/physics";
+export const fall = () => stepBodies([{ x: 0, y: 0, width: 1, height: 1, vx: 0, vy: 0 }], { gravity: 2 }).bodies[0]?.y;
+`,
+  );
+  // Two files with the same code are two modules, each with its own count.
+  for (const name of ["one", "two"])
+    writeFileSync(join(cwd, `rules/${name}.ts`), "let calls = 0;\nexport const count = () => ++calls;\n");
+  edit(join(cwd, "game.ts"), [["import type", 'export { fall } from "./rules/fall.ts";\nimport type']]);
+  edit(join(cwd, "client.ts"), [
+    [
+      "import { connect }",
+      `import { fall, game } from "./game.ts";
+import { count as one } from "./rules/one.ts";
+import { count as two } from "./rules/two.ts";
+import { connect }`,
+    ],
+    [
+      "sent = room.send(move) || 0;",
+      "predicted = game.step(latest, [move]);\n    sent = room.send(move) || 0;",
+    ],
+    [
+      "const { state, ack = sent } = snapshot;",
+      `const { state, ack = sent } = snapshot;
+      latest = state;
+      if (predicted && ack >= sent) {
+        document.body.dataset.rules = JSON.stringify([fall(), predicted, state, one(), two(), 'from "./game.js"']);
+        predicted = undefined;
+      }`,
+    ],
+    [
+      "export function play(",
+      "let latest = game.initial();\nlet predicted: State | undefined;\nexport function play(",
+    ],
+  ]);
+}
+
+async function checkPrediction(page: Page, url: string, key: string) {
+  const errors: string[] = [];
+  page.on("pageerror", error => errors.push(error.message));
+  await page.goto(url);
+  try {
+    await page.waitForFunction(() => document.querySelector("nav button:enabled"), undefined, {
+      timeout: 5000,
+    });
+  } catch (cause) {
+    throw new Error(`${url} did not start. ${errors.join("\n")}`, { cause });
+  }
+  await page.keyboard.press(key);
+  await page.waitForFunction(() => document.body.dataset.rules, undefined, { timeout: 5000 });
+  const [fall, predicted, state, ...rest] = JSON.parse(
+    (await page.evaluate(() => document.body.dataset.rules)) ?? "[]",
+  );
+  assert.equal(fall, 2);
+  assert.deepEqual(predicted, state);
+  // The export changes import statements and no other text.
+  assert.deepEqual(rest, [1, 1, 'from "./game.js"']);
+  assert.deepEqual(errors, []);
+}
+
+/** Draw a new match and a recorded one. Both pages load the rules. */
+function checkScreenshots(cwd: string) {
+  symlinkSync(resolve("node_modules/playwright-core"), join(cwd, "node_modules/playwright-core"), "junction");
+  const run = (...args: string[]) => {
+    const { status, stderr } = spawnSync(process.execPath, [bin, ...args, "--json"], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, CHROME_PATH: chromePath() },
+      timeout: 60000,
+    });
+    assert.equal(status, 0, stderr);
+    assert.doesNotMatch(stderr, /Warning/);
+  };
+  run("playtest", "--record", "rules.json");
+  run("screenshot", "rules-live.png");
+  run("screenshot", "rules-trace.png", "--trace", "rules.json");
+}
+
 async function checkPage(page: Page, url: string, key: string) {
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -94,9 +177,21 @@ async function checkPage(page: Page, url: string, key: string) {
   assert.deepEqual(errors, []);
 }
 
-/** Import SDK modules in an installed solo game. Check the page from `simwren dev` and the exported file. */
+/** Import the game rules, then SDK modules, in the client of an installed solo game. */
 export async function checkModules(browser: Browser, cwd: string, key: string) {
+  const sources = ["game.ts", "client.ts"].map(
+    name => [name, readFileSync(join(cwd, name), "utf8")] as const,
+  );
+  addPrediction(cwd);
+  await checkBoth(browser, cwd, key, checkPrediction);
+  checkScreenshots(cwd);
+  for (const [name, source] of sources) writeFileSync(join(cwd, name), source);
   addModules(cwd);
+  await checkBoth(browser, cwd, key, checkPage);
+}
+
+/** Check the page from `simwren dev` and the exported file. */
+async function checkBoth(browser: Browser, cwd: string, key: string, check: typeof checkPage) {
   execFileSync("npm", ["run", "export"], { cwd });
   const file = cwd + "-modules.html";
   copyFileSync(join(cwd, "dist/play.html"), file);
@@ -114,7 +209,7 @@ export async function checkModules(browser: Browser, cwd: string, key: string) {
       urls.map(async url => {
         const context = await browser.newContext({ offline: url.startsWith("file:") });
         try {
-          await checkPage(await context.newPage(), url, key);
+          await check(await context.newPage(), url, key);
         } finally {
           await context.close();
         }
@@ -122,7 +217,7 @@ export async function checkModules(browser: Browser, cwd: string, key: string) {
     );
     // Report the live page and the file together. They can fail for different reasons.
     const failures = results.flatMap(result => (result.status === "rejected" ? [result.reason] : []));
-    if (failures.length) throw new AggregateError(failures, "SDK modules failed in a solo game.");
+    if (failures.length) throw new AggregateError(failures, "The client modules failed in a solo game.");
   } finally {
     child.kill();
     await exited;

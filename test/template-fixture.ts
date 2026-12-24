@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { linkSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { npm } from "./guide-npm.ts";
@@ -50,6 +50,7 @@ export const sound = [tone, () => [import("simwren/input"), import("simwren/rand
   assert.equal(imports.odd, "data:text/javascript,/*</script>*/");
   delete imports.odd;
   assert.deepEqual(Object.keys(imports).sort(), [
+    "play:/game.js",
     "simwren/audio",
     "simwren/client",
     "simwren/input",
@@ -57,18 +58,41 @@ export const sound = [tone, () => [import("simwren/input"), import("simwren/rand
   ]);
   for (const url of Object.values(imports)) assert.match(String(url), /^data:text\/javascript;base64,/);
 
+  // The file holds the game's own modules under fixed names, with one copy of a shared or cyclic module.
+  mkdirSync(join(cwd, "rules"));
+  writeFileSync(join(cwd, "rules/art.ts"), 'export { extra } from "../extra.ts";\nexport const art = 1;\n');
+  writeFileSync(
+    join(cwd, "extra.ts"),
+    'import { art } from "./rules/art.ts";\nexport { physicsUnit } from "simwren/physics";\nexport const extra = () => art;\n',
+  );
+  add("game.ts", 'export { art } from "./rules/art.ts";');
+  add("client.ts", 'import { game } from "./game.ts";\nexport { art } from "./rules/art.ts";\nvoid game;');
+  const split = run();
+  assert.equal(split.status, 0, split.stderr);
+  const names = JSON.parse(
+    readFileSync(target, "utf8").match(/<script type="importmap">(.*?)<\/script>/)?.[1] ?? "{}",
+  ).imports;
+  assert.deepEqual(Object.keys(names).sort(), [
+    "play:/extra.js",
+    "play:/game.js",
+    "play:/rules/art.js",
+    "simwren/client",
+    "simwren/physics",
+  ]);
+  writeFileSync(target, saved);
+
   writeFileSync(join(cwd, "art.ts"), "export const art = 1;\n");
+  writeFileSync(join(cwd, "save.ts"), 'export { platform } from "node:os";\n');
   const refused = [
-    ["client.ts", 'export { art } from "./art.ts";', "./art.js"],
+    ["client.ts", 'export { default as project } from "./simwren.ts";', "./simwren.js"],
     ["client.ts", 'export const later = () => import("./art.ts");', "./art.js"],
     ["client.ts", 'export const both = () => [import("simwren/input"), import("./art.ts")];', "./art.js"],
     ["client.ts", '// @ts-ignore\nimport "simwren/missing";', "simwren/missing"],
     ["client.ts", '// @ts-ignore\nimport "simwren/package.json";', "simwren/package.json"],
     ["client.ts", "export const load = (name: string) => import(name);", "import("],
     ["client.ts", 'export * as assets from "simwren/assets";', "simwren/assets"],
-    ["client.ts", 'import { type State as Copy } from "./game.ts";\nexport type { Copy };', "./game.js"],
     ["game.ts", 'export { platform } from "node:os";', "node:os"],
-    ["game.ts", 'export * as physics from "simwren/physics";', "simwren/physics"],
+    ["game.ts", 'export * as layout from "simwren/layout";', "simwren/layout"],
     ["game.ts", 'export * as client from "simwren/client";', "simwren/client"],
   ] as const;
   for (const [name, code, specifier] of refused) {
@@ -80,6 +104,9 @@ export const sound = [tone, () => [import("simwren/input"), import("simwren/rand
     assert(line?.includes(`"${specifier}`) && line.includes(`in ${name}.`), `${code}\n${stderr}`);
     assert.equal(readFileSync(target, "utf8"), saved, code);
   }
+  for (const [file, source] of Object.entries(sources)) writeFileSync(join(cwd, file), source);
+  add("client.ts", 'export { platform } from "./save.ts";');
+  assert.match(run().stderr, /Error: Cannot export the import "node:os" in save\.ts\./);
   assert.deepEqual(
     readdirSync(join(cwd, "dist")).filter(name => name.startsWith(".export-")),
     [],

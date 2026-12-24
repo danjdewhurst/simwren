@@ -2,8 +2,9 @@ import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } 
 import { createRequire, isBuiltin } from "node:module";
 import { dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { listImports } from "../src/devtools/imports.ts";
+import { listImports, readModule } from "../src/devtools/imports.ts";
 import { AssetListError, assetLimits, assetListFile, noFollow, readAssetList } from "../src/server/assets.ts";
+import type { ClientModules } from "../src/server/client-files.ts";
 
 /** The server modules of a game: each path relative to dist, with the bytes that the import check read. */
 export type ProjectModules = ReadonlyMap<string, Uint8Array>;
@@ -12,9 +13,9 @@ const sdkRoot = () => fileURLToPath(new URL("../../../", import.meta.resolve("si
 
 /**
  * Assemble a closed Docker context. No project directory, .env, npm config or traces.
- * `modules` comes from projectModules.
+ * `modules` comes from projectModules. `client` holds the game modules that the browser can load.
  */
-export async function stageProject(temp: string, modules: ProjectModules) {
+export async function stageProject(temp: string, modules: ProjectModules, client: ClientModules = new Map()) {
   const context = join(temp, "context");
   const app = join(context, "app");
   const sdk = sdkRoot();
@@ -46,10 +47,17 @@ export async function stageProject(temp: string, modules: ProjectModules) {
   // The SDK package at the image root resolves the game's bare simwren imports.
   await copy("index.html", join(app, "dist/live/index.html"));
   await copy("dist/client.js", join(app, "dist/live/client.js"));
-  for (const [file, bytes] of modules) {
-    const target = join(app, "dist/live", file);
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(target, bytes);
+  // The image host serves every file in dist/browser and no other game module.
+  await mkdir(join(app, "dist/browser"), { recursive: true });
+  for (const [directory, files] of [
+    ["dist/live", modules],
+    ["dist/browser", client],
+  ] as const) {
+    for (const [file, bytes] of files) {
+      const target = join(app, directory, file);
+      await mkdir(dirname(target), { recursive: true });
+      await writeFile(target, bytes);
+    }
   }
   // Copy only the declared asset files. The image host serves them from the same relative paths.
   const assets = readAssetList();
@@ -143,18 +151,6 @@ export async function runtimeFiles(sdk: string) {
       );
   }
   return files.sort();
-}
-
-/** Read a file in dist without following a link. Return undefined for a link at any level or anything but a file. */
-async function readModule(file: string) {
-  const path = join(await realpath("."), "dist", file);
-  if ((await realpath(path).catch(() => "")) !== path) return undefined;
-  const handle = await open(path, noFollow).catch(() => undefined);
-  try {
-    return (await handle?.stat())?.isFile() ? await handle?.readFile() : undefined;
-  } finally {
-    await handle?.close();
-  }
 }
 
 /**

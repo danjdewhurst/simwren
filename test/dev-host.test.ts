@@ -58,6 +58,8 @@ test("dev serves four assets and a private room and releases its port on shutdow
     const predict = readFileSync(file("node_modules/simwren/dist/src/predict.js"), "utf8");
     const input = readFileSync(file("node_modules/simwren/dist/src/input.js"), "utf8");
     assert.doesNotMatch(input, /node:|^import /m);
+    const physics = readFileSync(file("node_modules/simwren/dist/src/physics.js"), "utf8");
+    assert.doesNotMatch(physics, /node:|^import /m);
     assert.doesNotMatch(predict, /node:|^import /m);
     assert.doesNotMatch(ui, /node:|^import /m);
     assert.doesNotMatch(connection, /node:|^import /m);
@@ -74,6 +76,7 @@ test("dev serves four assets and a private room and releases its port on shutdow
       ["/simwren-level.js", "text/javascript", level],
       ["/simwren-predict.js", "text/javascript", predict],
       ["/simwren-input.js", "text/javascript", input],
+      ["/simwren-physics.js", "text/javascript", physics],
     ] as const) {
       const response = await fetch("http://" + host + path, options);
       assert.equal(response.status, 200);

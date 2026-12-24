@@ -209,7 +209,7 @@ Invalid data throws `LevelError` with a `code` (`format`, `version`, `tile`, `bo
 
 A live room has no recovery from an exception in `step`. Check every possible transition when the game loads, as Burrow Run does in `checkDoors`, so a broken level link fails before the first match.
 
-**In the browser.** Generated projects map `simwren/level` to `/simwren-level.js`, and the Docker image includes it. There is no bundler, so `client.ts` cannot import `game.ts` at runtime. Keep the tile data that the client draws in `client.ts`, or serve it from a custom host.
+**In the browser.** Generated projects map `simwren/level` to `/simwren-level.js`, and the Docker image includes it. Put the tile data that the client draws in its own module and import it in `game.ts` and `client.ts`. Each player can read such a [shared module](dev.md#game-modules-in-the-browser), so keep hidden data in another one.
 
 **What survives a transition.** The game decides. Pass the entities that survive in `carry` and set their positions. Keep scores, collected IDs and other progress in your own state fields beside the world. Every other entity comes again from the target level's spawns. Keep the serial so runtime IDs never repeat. In the browser, keep animation, music and other display state outside game state and reset it in the scene tracker's `leave` handler.
 
