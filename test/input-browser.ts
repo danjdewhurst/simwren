@@ -589,11 +589,17 @@ export async function checkLobbyHold(a: Page, b: Page) {
     document.body.append(button);
     const log: boolean[] = [];
     const unbind = bindControls([{ button, key: "h", hold: held => log.push(held) }]);
+    // A game can also listen for keys itself, as Lantern Yard does.
+    const keys: string[] = [];
+    const listen = (event: KeyboardEvent) => keys.push(event.type);
+    for (const type of ["keydown", "keyup"] as const) window.addEventListener(type, listen);
     Object.assign(window, {
       simwrenHold: {
         log,
+        keys,
         remove() {
           unbind();
+          for (const type of ["keydown", "keyup"] as const) window.removeEventListener(type, listen);
           button.remove();
         },
       },
@@ -612,9 +618,13 @@ export async function checkLobbyHold(a: Page, b: Page) {
   await a.getByRole("button", { name: "Back to game" }).waitFor();
   await a.keyboard.up("h");
   assert.deepEqual(await held(), { log: [false], held: false }, "Room options");
+  const keys = () =>
+    a.evaluate(() => (window as unknown as { simwrenHold: { keys: string[] } }).simwrenHold.keys.splice(0));
+  assert.deepEqual(await keys(), ["keydown", "keyup"], "Game listener in Room options");
   // The dialog still keeps new presses away from the game.
   await a.keyboard.press("h");
   assert.deepEqual(await held(), { log: [], held: false }, "Press in Room options");
+  assert(!(await keys()).includes("keydown"));
   await a.getByRole("button", { name: "Back to game" }).click();
   // The other player leaves, so the dialog opens on its own.
   await a.keyboard.down("h");

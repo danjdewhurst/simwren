@@ -97,8 +97,8 @@ function mount() {
   const options = element<HTMLButtonElement>("#options");
   const form = element<HTMLFormElement>("form");
   const invite = element<HTMLInputElement>("#invite");
-  for (const type of ["keydown", "keyup", "keypress"])
-    ui.addEventListener(type, event => event.stopPropagation());
+  // Keep presses away from the game. Let releases through, so a key held before the dialog opened cannot stick.
+  for (const type of ["keydown", "keypress"]) ui.addEventListener(type, event => event.stopPropagation());
   const expiry = element("#expiry");
   let ticker: ReturnType<typeof setTimeout> | undefined;
   function stopClock() {
