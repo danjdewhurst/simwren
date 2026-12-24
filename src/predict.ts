@@ -90,6 +90,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let pending: Pending<Input>[] = [];
   let chain: View[] = [];
   let shown = 0;
+  // The latest tick that interpolation showed. A late snapshot lowers the estimates, so hold here until they catch up.
+  let played = -Infinity;
 
   // The earliest arrivals have the least network delay. A line under them maps server ticks to local time.
   // Its slope follows a host clock that runs slow or fast, as a late interval timer does.
@@ -168,7 +170,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       return Math.min(tick + maxAhead, Math.max(tick, serverTick(now) + lead() - delayMs / tickMs));
     if (blend) {
       const oldest = history[0]?.tick ?? tick;
-      return Math.min(tick, Math.max(oldest, serverTick(now) - delay()));
+      return Math.min(tick, Math.max(oldest, played, serverTick(now) - delay()));
     }
     return tick;
   }
@@ -186,6 +188,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       const from = predicted(whole) as View;
       return part > 0 ? blend(from, predicted(whole + 1) as View, part) : from;
     }
+    played = at;
     // Blend the nearest snapshots at or below and above the shown tick. A missed tick leaves a wider gap.
     let below: (typeof history)[number] | undefined;
     let above: (typeof history)[number] | undefined;
@@ -213,6 +216,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     pending = [];
     chain = [];
     shown = 0;
+    played = -Infinity;
   }
 
   function sameRoster(a: readonly boolean[], b: readonly boolean[]) {
