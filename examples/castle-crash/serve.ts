@@ -2,12 +2,12 @@ import { fileURLToPath } from "node:url";
 import { requireLocalHost } from "../../src/server.ts";
 import { createHost } from "../../src/server/host.ts";
 import { runHost } from "../host.ts";
-import { initial, game, type State, type Move, type View } from "./game.ts";
+import { initial, game, type State, type Move, type Packet } from "./game.ts";
 
 const three = import.meta.resolve("three");
-export function createCastleHost(capture?: Parameters<typeof createHost<State, Move, View>>[2]) {
+export function createCastleHost(capture?: Parameters<typeof createHost<State, Move, Packet>>[2]) {
   let match = 0;
-  const host = createHost<State, Move, View>(
+  const host = createHost<State, Move, Packet>(
     { ...game, initial: () => initial(++match) },
     {
       "/": ["text/html", "examples/castle-crash/index.html"],

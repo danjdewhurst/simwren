@@ -1,35 +1,24 @@
 import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import type { PrivateGame } from "../../src/game.ts";
-import { gravity, type Move, trajectory, velocity } from "./shared.ts";
+import {
+  type Body,
+  gravity,
+  type Move,
+  type Packet,
+  pack,
+  type Shape,
+  stones,
+  trajectory,
+  type View,
+  velocity,
+} from "./shared.ts";
 
 await RAPIER.init();
 const { World, ColliderDesc, RigidBodyDesc } = RAPIER;
 const tickMs = 40;
 
-export type { Move };
-export type Body = {
-  x: number;
-  y: number;
-  z: number;
-  qx: number;
-  qy: number;
-  qz: number;
-  qw: number;
-  w: number;
-  h: number;
-  d: number;
-  kind: "block" | "crown" | "ball" | "anchor";
-  side: number;
-};
-export type View = {
-  match: number;
-  round: number;
-  turn: number;
-  elapsed: number;
-  winner: number | null;
-  bodies: Body[];
-};
-type Piece = Pick<Body, "w" | "h" | "d" | "kind" | "side"> & { handle: number };
+export type { Body, Move, Packet, View };
+type Piece = Shape & { handle: number };
 export type State = { snapshot: string; pieces: Piece[]; view: View; bomb: boolean };
 
 function save(
@@ -62,37 +51,12 @@ export function initial(match = 0, round = 0): State {
     world.timestep = tickMs / 2000;
     const pieces: Piece[] = [];
     for (const side of [0, 1]) {
-      const sign = side === 0 ? -1 : 1;
-      const centre = 10 * sign;
-      world.createCollider(ColliderDesc.cuboid(4, 0.5, 3.5).setTranslation(centre, -0.5, 0));
-      function block(
-        x: number,
-        y: number,
-        z: number,
-        w: number,
-        h: number,
-        d: number,
-        kind: Body["kind"] = "block",
-      ) {
+      world.createCollider(ColliderDesc.cuboid(4, 0.5, 3.5).setTranslation(side === 0 ? -10 : 10, -0.5, 0));
+      for (const { x, y, z, w, h, d, kind } of stones.filter(stone => stone.side === side)) {
         const body = world.createRigidBody(RigidBodyDesc.dynamic().setTranslation(x, y, z).setSleeping(true));
         world.createCollider(ColliderDesc.cuboid(w / 2, h / 2, d / 2).setFriction(0.65), body);
         pieces.push({ handle: body.handle, w, h, d, side, kind });
       }
-      for (const z of [-2.25, 0, 2.25]) {
-        const x = z === 0 ? centre : centre - sign * 0.85;
-        const levels = z === 0 ? 5 : 3;
-        for (let i = 0; i < levels; i++) {
-          for (const offset of [-0.46, 0.46]) {
-            if (i % 2 === 0) block(x + offset, i + 0.5, z, 0.91, 1, 1.84);
-            else block(x, i + 0.5, z + offset, 1.84, 1, 0.91);
-          }
-        }
-        block(x, levels + 0.25, z, 2.1, 0.5, 2.1);
-        for (const dx of [-0.76, 0.76]) {
-          for (const dz of [-0.76, 0.76]) block(x + dx, levels + 0.8, z + dz, 0.56, 0.6, 0.56);
-        }
-      }
-      block(centre, 6, 0, 1, 1, 1, "crown");
     }
     return save(world, pieces, 0, 0, false, { match, round });
   } finally {
@@ -169,14 +133,26 @@ function legal(state: State, slot: number, move: Move) {
   );
 }
 
-export const game: PrivateGame<State, Move, View> = {
+// An idle step keeps its view object. A shot, its landing, a win and a rematch each make a new one.
+const sent = new WeakSet<View>();
+
+export const game: PrivateGame<State, Move, Packet> = {
   initial: () => initial(),
   requireFullRoom: true,
-  cadence: { every: 1, maxCatchUp: 1 },
+  // Send every tick of a shot, and each result at once. Five idle updates a second are enough between shots.
+  cadence: {
+    every: 5,
+    maxCatchUp: 1,
+    urgent({ view }) {
+      if (sent.has(view)) return false;
+      sent.add(view);
+      return true;
+    },
+  },
   tickMs,
   slots: 2,
   legal,
-  view: state => state.view,
+  view: state => pack(state.view),
   accepts(value): value is Move {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const { match, round, aim, power, weapon, turn } = value as Move;

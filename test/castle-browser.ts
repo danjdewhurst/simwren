@@ -19,10 +19,24 @@ try {
   // Delay the bot packet to expose the gap before the next player snapshot.
   await player.addInitScript(() => {
     let count = 0;
+    // Snapshots of the solo match that the player gets after both connections have seen it.
+    let extra = 0;
+    const ready = new Set<WebSocket>();
     window.WebSocket = class extends WebSocket {
       readonly isBot = ++count === 2;
+      constructor(url: string | URL) {
+        super(url);
+        this.addEventListener("message", event => {
+          if (!JSON.parse(event.data).connected.every(Boolean)) return;
+          if (!this.isBot && ready.size === 2) extra++;
+          ready.add(this);
+        });
+      }
       override send(data: Parameters<WebSocket["send"]>[0]) {
-        if (!this.isBot) return super.send(data);
+        if (!this.isBot) {
+          document.body.dataset.firstShotWait ??= String(extra);
+          return super.send(data);
+        }
         setTimeout(() => {
           document.body.dataset.replayBlocked = String(
             document.querySelector<HTMLButtonElement>("#replay")?.disabled,
@@ -39,6 +53,8 @@ try {
   await player.getByRole("button", { name: "Bomb", exact: true }).click();
   await player.locator("#fire").click();
   await player.getByText("Victory!").waitFor();
+  // The first shot leaves as soon as the bot joins, not with the next idle snapshot.
+  assert.equal(await player.locator("body").getAttribute("data-first-shot-wait"), "0");
   await player.locator("#replay").click();
   await player.getByText("Back to live").click();
   await player.getByText("Rematch").click();
