@@ -25,8 +25,9 @@ Choose a game with `--game NAME`. Omit `--game` for Seed Dash.
 | `seed-dash`, `tide-call` | [Seed Dash and Tide Call](sdk-demos.md) |
 | `thornwall`, `burrow`, `burrowbound` | Thornwall, Burrow Run and Burrowbound |
 | `castle-crash`, `echo-valley`, `wildwood`, `lantern-yard` | Castle Crash, Echo Valley, Wildwood and Lantern Yard. These need WebGL 2. |
+| `paint-quay` | [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/README.md), a party game for up to eight players on an [open roster](#open-co-op-roster) |
 
-A private room starts when both players are present and pauses when one leaves, so it has no solo practice and no bot. Use the game's own `npm run start:…` command for that. The [example list](examples.md#checkout-only-examples) links each game.
+A private room for two players starts when both players are present and pauses when one leaves, so it has no solo practice and no bot. Use the game's own `npm run start:…` command for that. The [example list](examples.md#checkout-only-examples) links each game.
 
 In a standalone game directory, use the installed CLI instead. It compiles and imports the trusted project just like `dev`.
 
@@ -388,7 +389,7 @@ The [Seed Dash tap](https://github.com/danjdewhurst/simwren/blob/main/examples/s
 
 ## Open co-op roster
 
-Pass a synchronous `roster(state, slot, change, tick)` function to `createRoomHost` to start with one confirmed player. Return fresh state before the next projection. The host calls it for `joined` (also replacements), `disconnected` and `resumed`. Reset all personal fields on join. Only the game can select safe spawns and absent-player rules. The [Burrowbound trial](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/roster.ts) keeps disconnected partners in place and spawns replacements beside their partner and keeps team gold. The [four-seat trial](https://github.com/danjdewhurst/simwren/blob/main/test/rooms.test.ts) resets a private score on replacement. Both need seat changes between steps because a null command can also mean idle.
+Pass a synchronous `roster(state, slot, change, tick)` function to `createRoomHost` to start with one confirmed player. Return fresh state before the next projection. The host calls it for `joined` (also replacements), `disconnected` and `resumed`. Reset all personal fields on join. Only the game can select safe spawns and absent-player rules. The [Burrowbound trial](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/roster.ts) keeps disconnected partners in place and spawns replacements beside their partner and keeps team gold. The [four-seat trial](https://github.com/danjdewhurst/simwren/blob/main/test/rooms.test.ts) resets a private score on replacement. Both need seat changes between steps because a null command can also mean idle. [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/game.ts) is a complete game with an open roster of eight seats. A new player gets a free place and an empty score, and a returning player keeps their paint.
 
 Upgrade the host and client together before you enable this option. The opt-in version 1 snapshot adds `rosterV1`, the remaining invite duration in whole milliseconds or zero after expiry. Older clients reject the extra field with code 4002. The creator can copy the invite in **Room options**. The original invite admits guests until inviteMs even after the room fills. Each disconnected seat stays reserved for reconnectMs. An empty room pauses until someone joins or resumes, then closes if all reservations expire first. Explicit leave still ends the match. Roster changes invalidate pending inputs and advance the epoch. Verification rooms retain full-roster rules.
 
