@@ -33,27 +33,29 @@ export const rewards: PrivateGame<number[], number, number> = {
   view: (scores, slot) => scores[slot] ?? 0,
 };
 
+export function rewardsHost(path: string, revision = "rewards-v1") {
+  return createRoomHost(
+    rewards,
+    {},
+    {
+      maxRooms: 1,
+      onEvent(event) {
+        if (revision === "pause-test" && event.type === "disconnected" && event.phase !== "playing")
+          writeFileSync(path + ".paused", "");
+      },
+      recovery: {
+        path,
+        gameId: revision.startsWith("drop-") ? "rewards-v1" : revision,
+        acceptsState: (s): s is number[] =>
+          Array.isArray(s) && s.length === 2 && s.every(n => Number.isSafeInteger(n) && n >= 0),
+      },
+    },
+  );
+}
+
 async function transferWorker(path: string) {
   const expected = process.argv[4] ? JSON.parse(process.argv[4]) : undefined;
-  const worker = await takeOver(path, expected, () =>
-    createRoomHost(
-      rewards,
-      {},
-      {
-        maxRooms: 1,
-        onEvent(event) {
-          if (process.argv[5] === "pause-test" && event.type === "disconnected" && event.phase !== "playing")
-            writeFileSync(path + ".paused", "");
-        },
-        recovery: {
-          path,
-          gameId: process.argv[5]?.startsWith("drop-") ? "rewards-v1" : (process.argv[5] ?? "rewards-v1"),
-          acceptsState: (s): s is number[] =>
-            Array.isArray(s) && s.length === 2 && s.every(n => Number.isSafeInteger(n) && n >= 0),
-        },
-      },
-    ),
-  );
+  const worker = await takeOver(path, expected, () => rewardsHost(path, process.argv[5]));
   let skip = process.argv[5] === "drop-drain";
   process.on("message", async (message: unknown) => {
     if (!message || typeof message !== "object" || !("id" in message) || !("command" in message)) return;
@@ -75,7 +77,8 @@ async function transferWorker(path: string) {
       process.send?.({ id, result: "refused" });
     }
   });
-  if (process.argv[5] !== "drop-ready") process.send?.(worker.port);
+  if (process.argv[5] === "drop-ready") writeFileSync(path + ".taken", "");
+  else process.send?.(worker.port);
 }
 if (
   process.send &&

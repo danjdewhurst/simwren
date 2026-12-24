@@ -2,13 +2,14 @@ import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { startCandidate } from "../examples/host/demo.ts";
-import { reconcile, type Ticket } from "../examples/host/handoff.ts";
-import { rewards } from "./recovery-host.ts";
-import { peer } from "./room-peer.ts";
+import { reconcile, takeOver, type Ticket } from "../examples/host/handoff.ts";
+import { rewards, rewardsHost } from "./recovery-host.ts";
+import { closePeers, peer } from "./room-peer.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
 
 async function setup(t: TestContext, revision?: string) {
   const path = directory();
+  t.after(closePeers);
   async function launch(ticket?: Ticket, revision?: string) {
     const host = await startCandidate(new URL("./recovery-host.ts", import.meta.url), path, ticket, revision);
     t.after(host.kill);
@@ -59,13 +60,16 @@ test("controlled transfer preserves private seats and acknowledged rewards", bou
 });
 
 test("interrupted drain, failed candidate, crash and rollback fence stale owners", bounded, async t => {
-  const { host, launch, a, b } = await setup(t);
+  const { host, launch, a, b, path } = await setup(t);
   const ticket = await host.command("drain");
   await assert.rejects(launch(ticket), /refused/);
   await host.kill();
   await assert.rejects(launch(ticket, "rewards-v2"), /refused/);
-  await assert.rejects(launch({ ...ticket, tick: -1 }), /refused/);
-  await assert.rejects(launch({ ...ticket, tick: Number.MAX_SAFE_INTEGER }), /refused/);
+  for (const tick of [-1, Number.MAX_SAFE_INTEGER])
+    await assert.rejects(
+      takeOver(path, { ...ticket, tick }, () => rewardsHost(path)).then(worker => worker.release()),
+      tick < 0 ? /Invalid transfer tick/ : /Missing or stale match/,
+    );
   const next = await launch(ticket);
   const rollback = await next.command("drain");
   const resumed = peer<number>(next.url, { type: "resume", token: a.seat.token });
@@ -120,19 +124,27 @@ test("a paused creator without a checkpoint cannot release the only match", boun
   await host.command("release");
 });
 
-test("readiness timeout waits for the exclusive owner to exit", { timeout: 20000 }, async t => {
+test("readiness timeout waits for the exclusive owner to exit", bounded, async t => {
   const { host, launch, path } = await setup(t);
   const ticket = await host.command("release");
-  await assert.rejects(launch(ticket, "drop-ready"), /timed out/);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rejected = assert.rejects(launch(ticket, "drop-ready"), /timed out/);
+  await poll(() => existsSync(path + ".taken"));
+  assert.throws(() => reconcile(path, ticket), /locked/);
+  t.mock.timers.tick(5000);
+  await rejected;
   const recovered = reconcile(path, ticket);
   assert.equal(recovered.generation, ticket.generation + 1);
   const next = await launch(recovered);
   await next.command("release");
 });
 
-test("a lost drain reply leaves the live owner available for retry", { timeout: 20000 }, async t => {
+test("a lost drain reply leaves the live owner available for retry", bounded, async t => {
   const { host, a } = await setup(t, "drop-drain");
-  await assert.rejects(host.command("drain"), /timed out/);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const rejected = assert.rejects(host.command("drain"), /timed out/);
+  t.mock.timers.tick(5000);
+  await rejected;
   const retry = await host.command("drain");
   assert.equal(retry.roomId, a.seat.roomId);
   await host.command("release");

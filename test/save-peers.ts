@@ -3,7 +3,7 @@ import { once } from "node:events";
 import type { TestContext } from "node:test";
 import type { createRoomHost } from "../src/server/host.ts";
 import type { Tally } from "./save-game.ts";
-import { peer } from "./room-peer.ts";
+import { closePeers, peer } from "./room-peer.ts";
 
 export async function serve(t: TestContext, host: ReturnType<typeof createRoomHost>) {
   const { server, sockets, rooms } = host;
@@ -13,7 +13,7 @@ export async function serve(t: TestContext, host: ReturnType<typeof createRoomHo
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
-    await stopped;
+    await Promise.all([stopped, closePeers()]);
     await saved;
   });
   server.listen(0, "127.0.0.1");

@@ -1,7 +1,6 @@
 import { createPredictor } from "../src/predict.ts";
 import { motion } from "../examples/seed-dash/motion.ts";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
 import { EventEmitter, once } from "node:events";
 import { createServer } from "node:http";
 import { test, type TestContext } from "node:test";
@@ -9,6 +8,7 @@ import { Worker } from "node:worker_threads";
 import { WebSocket } from "ws";
 import { game, type Field } from "../examples/seed-dash/game.ts";
 import type { Snapshot } from "../src/game.ts";
+import { checkRoomFailure } from "./room-failure.ts";
 import { attachRoom, heartbeat, limitMessages, retainMatch } from "../src/server.ts";
 
 type View = Snapshot<Field>;
@@ -23,6 +23,12 @@ function until(socket: WebSocket, match: (view: View) => boolean) {
     }
     socket.on("message", receive);
   });
+}
+
+// The server has processed all earlier messages on this socket when it answers.
+async function flush(socket: WebSocket) {
+  socket.ping();
+  await once(socket, "pong");
 }
 
 test("server owns slots, ignores invalid commands and resets on leave", { timeout: 5000 }, async t => {
@@ -60,9 +66,9 @@ test("server owns slots, ignores invalid commands and resets on leave", { timeou
 });
 
 for (const phase of ["validation", "step", "snapshot"]) {
-  test(`a thrown ${phase} callback stops only its own room`, () => {
-    execFileSync(process.execPath, ["test/room-failure.ts", phase], { timeout: 10000, stdio: "pipe" });
-  });
+  test(`a thrown ${phase} callback stops only its own room`, { timeout: 5000 }, t =>
+    checkRoomFailure(t, phase),
+  );
 }
 
 test("cadence acknowledges skipped steps and closes a congested peer", { timeout: 5000 }, async t => {
@@ -119,10 +125,13 @@ async function shortChecks<State, Input>(
   t.mock.property(heartbeat, "ms", ms);
   const server = createServer();
   const sockets = attachRoom(server, rules);
-  t.after(() => {
+  t.after(async () => {
+    // The room stops its timers when the server closes. Wait, so that the next test cannot mock them first.
+    const closed = server.listening && once(server, "close");
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
     server.close();
+    await closed;
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -135,6 +144,7 @@ async function shortChecks<State, Input>(
 test("a silent peer loses its seat at the second check and a waiting player joins", {
   timeout: 10000,
 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const { connect } = await shortChecks(t, 400, { ...game, tickMs: 10 });
   const live = connect();
   await until(live, () => true);
@@ -145,17 +155,27 @@ test("a silent peer loses its seat at the second check and a waiting player join
   await until(live, view => view.connected[1] === true);
   assert.equal((await once(connect(), "close"))[0], 4001);
 
+  t.mock.timers.tick(400);
+  await flush(live);
   const reset = until(live, view => !view.connected[1]);
-  assert.equal((await once(silent, "close"))[0], 1006);
+  const closed = once(silent, "close");
+  t.mock.timers.tick(400);
+  assert.equal((await closed)[0], 1006);
   assert.equal(pings, 1);
   assert.deepEqual((await reset).state, game.initial());
   const next = connect();
   const joined = await until(next, () => true);
   assert.deepEqual([joined.slot, joined.connected], [1, [true, true]]);
 
-  for (let i = 0; i < 3; i++) await Promise.all([once(live, "ping"), once(next, "ping")]);
-  const later = await until(next, () => true);
-  assert.deepEqual(later.connected, [true, true]);
+  for (let i = 0; i < 3; i++) {
+    const pinged = Promise.all([once(live, "ping"), once(next, "ping")]);
+    t.mock.timers.tick(400);
+    await pinged;
+    await Promise.all([flush(live), flush(next)]);
+  }
+  const later = until(next, () => true);
+  t.mock.timers.tick(10);
+  assert.deepEqual((await later).connected, [true, true]);
 });
 
 test("a peer that never finishes the close handshake frees its seat at once", { timeout: 5000 }, async t => {
@@ -236,26 +256,39 @@ test("a retained match keeps its state when a silent peer loses its seat", { tim
 });
 
 test("a stalled server reads a late pong before it drops the peer", { timeout: 10000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
   const { sockets, url } = await shortChecks(t, 100, { ...game, tickMs: 10 });
   // The client runs on its own thread, so it answers while the server stalls.
+  const answers = new Int32Array(new SharedArrayBuffer(4));
   const client = new Worker(
     `const { WebSocket } = require("ws");
     const { parentPort, workerData } = require("node:worker_threads");
-    new WebSocket(workerData).on("close", code => parentPort.postMessage(code));`,
-    { eval: true, workerData: url },
+    const socket = new WebSocket(workerData.url);
+    socket.on("close", code => parentPort.postMessage(code));
+    // The socket has written its pong before this event.
+    socket.on("ping", () => {
+      Atomics.add(workerData.answers, 0, 1);
+      Atomics.notify(workerData.answers, 0);
+    });`,
+    { eval: true, workerData: { url, answers } },
   );
   t.after(() => client.terminate());
   const [peer] = (await once(sockets, "connection")) as [WebSocket];
-  const ping = peer.ping.bind(peer);
   const lost = once(peer, "close").then(() => assert.fail("The server dropped a responsive peer."));
-  let checks = 0;
-  t.mock.method(peer, "ping", () => {
-    ping();
-    checks++;
-    // Stall after the socket reads of this turn, so the next check is due before the pong is read.
-    setImmediate(() => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 300));
-  });
-  while (checks < 3) await Promise.race([once(peer, "pong"), lost]);
+  const turn = () => new Promise(resolve => setImmediate(resolve));
+  for (let check = 0; check < 3; check++) {
+    // Start after the socket reads of this turn, so the server cannot read the pong before the stall ends.
+    await turn();
+    const answered = once(peer, "pong");
+    t.mock.timers.tick(100);
+    assert.notEqual(Atomics.wait(answers, 0, check, 5000), "timed-out");
+    // The next check is now due, and the pong is still unread.
+    t.mock.timers.tick(100);
+    await Promise.race([answered, lost]);
+    // The late check decides after this read.
+    await turn();
+  }
+  assert.equal(peer.readyState, WebSocket.OPEN);
 });
 
 test("the liveness timer never holds the process and stops with the server", async t => {
@@ -294,7 +327,9 @@ test("a message flood costs only its own connection the seat", { timeout: 10000 
 
 test("the message budget follows the batch limit, refills and counts control frames", t => {
   let now = 0;
-  t.mock.method(performance, "now", () => now);
+  // A method mock would record the stack of each of the many calls.
+  performance.now = () => now;
+  t.after(() => Reflect.deleteProperty(performance, "now"));
   function connection(rules: Parameters<typeof limitMessages>[1]) {
     const socket = new EventEmitter() as WebSocket;
     let dropped = false;

@@ -21,11 +21,15 @@ export function saveFiles(path: string) {
   return readdirSync(path).filter(name => name.endsWith(".json"));
 }
 
+const realTimeout = setTimeout;
+/** Wait in real time, even while a test mocks the timers. */
+export const delay = (ms: number) => new Promise<void>(resolve => realTimeout(resolve, ms));
+
 /** Wait for a host state that has no event. */
 export async function poll(check: () => boolean) {
   const deadline = performance.now() + 4000;
   while (!check()) {
     if (performance.now() > deadline) throw new Error("The host did not reach the expected state.");
-    await new Promise(resolve => setTimeout(resolve, 10));
+    await delay(10);
   }
 }

@@ -9,7 +9,7 @@ import { once } from "node:events";
 import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
 import { type Database, start } from "./persistent-child.ts";
-import { peer } from "./room-peer.ts";
+import { closePeers, peer } from "./room-peer.ts";
 import { bounded, directory } from "./save-fixtures.ts";
 import { type Tally, tally } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
@@ -27,7 +27,7 @@ async function serve(
   const host = await start(database, options, restored);
   let stop: Promise<void> | undefined;
   const close = () => (stop ??= host.close());
-  t.after(close);
+  t.after(() => Promise.all([close(), closePeers()]));
   return { rooms: host.rooms, url: url(host.port), close };
 }
 
@@ -250,7 +250,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
       },
       {
         partial: mode === "resume",
-        reconnectMs: mode === "expiry" ? 100 : 60000,
+        reconnectMs: mode === "expiry" ? 20 : 60000,
         ...(mode === "backlog" ? { cadence: { every: 1, maxCatchUp: 18 } } : {}),
         ...(mode === "split-last" ? { cadence: { every: 1 } } : {}),
         ...(mode === "split"
@@ -319,7 +319,7 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
         if (mode === "leave") a.socket.send(JSON.stringify({ type: "leave" }));
         a.socket.close();
         await a.closed;
-        if (mode === "expiry") await new Promise(resolve => setTimeout(resolve, 250));
+        if (mode === "expiry") await new Promise(resolve => setTimeout(resolve, 60));
         unblock();
         if (mode === "resume") {
           const paused = await b.until(f => f.phase === "paused");
@@ -551,6 +551,7 @@ test("a pending or failed deletion keeps a disconnected player's token retryable
 });
 
 test("a silent connection loses its seat only after the pending commit", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let finish = () => {};
   const gate = new Promise<void>(resolve => {
     finish = resolve;
@@ -583,6 +584,7 @@ test("a silent connection loses its seat only after the pending commit", bounded
     armed = true;
     await blocked;
     assert.equal(await resume().closed, 4009);
+    t.mock.timers.tick(2000);
     assert.equal(await silent.closed, 1006);
     // The commit still owns the roster, so the seat stays closed to every attempt.
     assert.equal(await resume().closed, 4009);
@@ -599,6 +601,7 @@ test("a silent connection loses its seat only after the pending commit", bounded
 });
 
 test("a profile key cannot take a silent seat from a pending commit", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   let finish = () => {};
   const gate = new Promise<void>(resolve => {
     finish = resolve;
@@ -633,6 +636,7 @@ test("a profile key cannot take a silent seat from a pending commit", bounded, a
     armed = true;
     await blocked;
     assert.deepEqual(await Promise.all([create(), create()]), [4009, 4009]);
+    t.mock.timers.tick(2000);
     assert.equal(await silent.closed, 1006);
     assert.equal(await create(), 4009);
     armed = false;
@@ -653,6 +657,7 @@ test("a profile key cannot take a silent seat from a pending commit", bounded, a
 });
 
 test("a profile key drops a silent connection in a restored match", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const database = { path: directory() };
   const first = await serve(t, database);
   const { a, b } = await play(first.url);
@@ -664,6 +669,7 @@ test("a profile key drops a silent connection in a restored match", bounded, asy
   await live.until(f => f.phase === "playing");
   const create = () => peer(host.url, { type: "create", profile: b.profile }).closed;
   assert.equal(await create(), 4009);
+  t.mock.timers.tick(2000);
   assert.equal(await silent.closed, 1006);
   await live.until(f => f.phase === "paused");
   assert.equal(await create(), 4009);

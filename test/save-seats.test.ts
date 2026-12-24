@@ -285,6 +285,7 @@ test("a seat that resumes during a profile read keeps its match", bounded, async
 });
 
 test("a profile read that finds a resumed seat checks its connection", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { started, finish, read } = heldRead();
   const store: SaveStore = { read, async write() {} };
   const host = createRoomHost(tally, {}, { heartbeatMs: 60_000, saves: tallySaves(store) });
@@ -301,6 +302,7 @@ test("a profile read that finds a resumed seat checks its connection", bounded, 
   await resumed.until(frame => frame.phase === "playing");
   finish();
   assert.equal(await replacement.closed, 4009);
+  t.mock.timers.tick(2000);
   assert.equal(await resumed.closed, 1006);
 });
 

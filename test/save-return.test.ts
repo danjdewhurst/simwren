@@ -4,14 +4,13 @@ import { WebSocket } from "ws";
 import { createRoomHost } from "../src/server/host.ts";
 import { createLocalSaveStore, createProfileKey } from "../src/server/saves.ts";
 import { peer } from "./room-peer.ts";
-import { bounded, directory, poll } from "./save-fixtures.ts";
+import { bounded, delay, directory, poll } from "./save-fixtures.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score, serve } from "./save-peers.ts";
 import { observed } from "./save-store.ts";
 
 /** A long heartbeat, so only a check from a returning player can end a silent connection. */
 const heartbeatMs = 60_000;
-const wait = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 /** The guest answers no ping, like a client whose network failed without a close. */
 async function silentGuest(url: string) {
@@ -30,23 +29,22 @@ async function silentGuest(url: string) {
 
 for (const maxRooms of [1, 2])
   test(`a saved profile replaces a silent connection with maxRooms ${maxRooms}`, bounded, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const saves = tallySaves(createLocalSaveStore(directory()));
     const host = createRoomHost(tally, {}, { heartbeatMs, maxRooms, saves });
     const url = await serve(t, host);
     const { host: other, silent, profile, token, pings } = await silentGuest(url);
     await score(silent, 2);
     const create = () => peer<Tally>(url, { type: "create", profile });
-    const started = performance.now();
-    // Repeated attempts share one check and never extend it.
-    for (const at of [0, 400, 900]) {
-      await wait(started + at - performance.now());
+    // Repeated attempts share one check and never extend it. The last one is 1 ms before its end.
+    for (const ms of [0, 400, 1599]) {
+      t.mock.timers.tick(ms);
       assert.equal(await create().closed, maxRooms === 1 ? 4010 : 4009);
     }
     assert.equal(pings(), 1);
     assert.equal(other.frame.phase, "playing");
+    t.mock.timers.tick(1);
     assert.equal(await silent.closed, 1006);
-    const elapsed = performance.now() - started;
-    assert(elapsed > 1900 && elapsed < 10_000, `The host took ${elapsed} ms.`);
     await other.until(frame => frame.phase === "paused");
     // Two returning tabs race. One gets the seat and the other gets none.
     const tabs = [create(), create()];
@@ -67,6 +65,7 @@ for (const maxRooms of [1, 2])
 
 for (const maxRooms of [1, 2])
   test(`a saved profile never ends a live connection with maxRooms ${maxRooms}`, bounded, async t => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const saves = tallySaves(createLocalSaveStore(directory()));
     const host = createRoomHost(tally, {}, { heartbeatMs, maxRooms, saves });
     const url = await serve(t, host);
@@ -76,15 +75,15 @@ for (const maxRooms of [1, 2])
     const { epoch } = a.frame;
     let pings = 0;
     a.socket.on("ping", () => pings++);
-    const end = performance.now() + 3000;
     let attempts = 0;
     // Attempts continue for longer than one check lasts.
     const refused = maxRooms === 1 ? 4010 : 4009;
     const create = () => peer(url, { type: "create", profile }).closed;
-    while (performance.now() < end) {
+    for (let ms = 0; ms < 3000; ms += 90) {
       assert.deepEqual(await Promise.all([create(), create()]), [refused, refused]);
       attempts += 2;
-      await wait(90);
+      t.mock.timers.tick(90);
+      await a.flush();
     }
     assert(pings > 5 && pings <= attempts, `${pings} pings for ${attempts} attempts.`);
     await score(a, 1);
@@ -95,14 +94,18 @@ for (const maxRooms of [1, 2])
   });
 
 test("only the owner's profile key checks a connection", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const store = { read: async () => undefined, async write() {} };
   const host = createRoomHost(tally, {}, { heartbeatMs, maxRooms: 1, saves: tallySaves(store) });
   const url = await serve(t, host);
-  const { silent, pings } = await silentGuest(url);
+  const { host: other, silent } = await silentGuest(url);
+  const pings = t.mock.method(WebSocket.prototype, "ping");
   for (const profile of [undefined, createProfileKey()])
     assert.equal(await peer(url, { type: "create", ...(profile ? { profile } : {}) }).closed, 4010);
-  await wait(2300);
-  assert.equal(pings(), 0);
+  t.mock.timers.tick(2300);
+  assert.equal(pings.mock.callCount(), 0);
+  await other.flush();
+  assert.equal(host.sockets.clients.size, 2);
   assert.equal(silent.socket.readyState, WebSocket.OPEN);
 });
 
@@ -136,6 +139,7 @@ test("a saved profile replaces a half-closed connection at once", bounded, async
 });
 
 test("a returning player waits for the silent seat's pending save", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const disk = observed(createLocalSaveStore(directory()));
   const host = createRoomHost(tally, {}, { heartbeatMs, saves: tallySaves(disk.store) });
   const url = await serve(t, host);
@@ -148,9 +152,10 @@ test("a returning player waits for the silent seat's pending save", bounded, asy
   disk.beforeWrite = () => gate;
   await score(silent, 3);
   assert.equal(await peer(url, { type: "create", profile }).closed, 4009);
+  t.mock.timers.tick(2000);
   assert.equal(await silent.closed, 1006);
   const back = peer<Tally>(url, { type: "create", profile });
-  await wait(100);
+  await delay(100);
   assert.throws(() => back.seat);
   finish();
   await back.until(frame => frame.phase === "waiting");
