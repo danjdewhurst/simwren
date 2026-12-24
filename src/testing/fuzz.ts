@@ -90,6 +90,7 @@ export function fuzzGame<State, Input, View>(
   // JSON text of the initial state. Each match gets a fresh copy, so rules that edit data shared by
   // initial cannot change the start of a later match.
   let opening: string | undefined;
+  let openingState: unknown;
 
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
@@ -151,12 +152,15 @@ export function fuzzGame<State, Input, View>(
       try {
         const start = game.initial();
         if (storable(start, "initial")) opening = JSON.stringify(start);
+        openingState = start;
       } catch (error) {
         fail("exception", "initial", `initial threw: ${message(error)}`);
       }
     }
     if (opening === undefined) return { failure, frames, states, played, finished };
     let state = JSON.parse(opening) as State;
+    // The object that the rules returned for this state. A later step must not write to it, as a reused buffer does.
+    let returned = openingState;
     for (;;) {
       const current = state;
       const before = JSON.stringify(current);
@@ -213,15 +217,20 @@ export function fuzzGame<State, Input, View>(
       if (failure) break;
       const text = JSON.stringify(inputs);
       frame = JSON.parse(text) as Frame;
+      const earlier = JSON.stringify(returned);
       const next = guard("step", current, before, () => game.step(current, inputs));
       if (!next) break;
       if (!unchanged(inputs, text, "step", "inputs")) break;
+      if (!unchanged(returned, earlier, "step", "earlier state")) break;
+      if (!storable(next.value, "step")) break;
+      // Rules can return data that they share between rounds or calls. A copy keeps a later edit out of it.
+      const result = JSON.stringify(next.value);
       // A second call must agree. Hidden counters, clocks and Math.random fail here.
       const repeated = JSON.parse(text) as (Input | null)[];
       const again = guard("step", current, before, () => game.step(current, repeated));
       if (!again || !unchanged(repeated, text, "step", "inputs")) break;
-      if (!storable(next.value, "step") || !storable(again.value, "step")) break;
-      const difference = firstDifference(next.value, again.value);
+      if (!storable(again.value, "step")) break;
+      const difference = firstDifference(JSON.parse(result), again.value);
       if (difference) {
         fail(
           "repeatability",
@@ -230,8 +239,8 @@ export function fuzzGame<State, Input, View>(
         );
         break;
       }
-      // Rules can return data that they share between rounds. A copy keeps a later edit out of it.
-      state = JSON.parse(JSON.stringify(next.value)) as State;
+      returned = next.value;
+      state = JSON.parse(result) as State;
       played.push(text);
     }
     return { failure, frames, states, played, finished };

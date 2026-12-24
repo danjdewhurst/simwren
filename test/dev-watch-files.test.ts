@@ -16,6 +16,38 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { type WatchDependencies, watchProject } from "../src/dev.ts";
 
+test("the watcher does not search every watched directory for each path", t => {
+  let compared = 0;
+  const startsWith = String.prototype.startsWith;
+  t.mock.method(String.prototype, "startsWith", function (this: string, ...args: [string, number?]) {
+    compared++;
+    return startsWith.apply(this, args);
+  });
+  const entry = (name: string) => ({ name, isDirectory: () => true, isSymbolicLink: () => false });
+  const count = 2000;
+  const watcher = watchProject(
+    { changed() {}, failed: assert.fail },
+    {
+      recursive: false,
+      isLink: () => false,
+      watch: () => Object.assign(new EventEmitter(), { close() {} }) as unknown as FSWatcher,
+      stat: path =>
+        ({ isDirectory: () => true, dev: 1, ino: path, birthtimeMs: 1 }) as unknown as ReturnType<
+          WatchDependencies["stat"]
+        >,
+      list: directory =>
+        directory === "."
+          ? [entry("many")]
+          : directory === "many"
+            ? Array.from({ length: count }, (_, i) => entry(`d${i}`))
+            : [],
+    },
+  );
+  t.after(() => watcher.close());
+  assert.equal(watcher.directories().length, count + 2);
+  assert(compared < count * 20, `${compared} comparisons`);
+});
+
 /** Watch a new project directory with the real file system. The watcher uses the working directory. */
 function project(t: TestContext) {
   const previous = process.cwd();

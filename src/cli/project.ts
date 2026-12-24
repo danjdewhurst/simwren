@@ -111,14 +111,14 @@ const retest: Command = {
         };
       const requireDone = options.has("require-done");
       const invariantOnly = options.has("invariant");
-      const result = project[requireDone ? "retestCompletion" : "retest"]?.(data.trace, { invariantOnly });
+      const result = invariantOnly
+        ? project.retestInvariant?.(data.trace, { requireDone })
+        : project[requireDone ? "retestCompletion" : "retest"]?.(data.trace);
       if (!result)
         return {
           ok: false,
           code: "config",
-          reason: requireDone
-            ? "This project does not support retest --require-done."
-            : "This project does not support retest.",
+          reason: `This project does not support retest${invariantOnly ? " --invariant" : requireDone ? " --require-done" : ""}.`,
           nextStep: "Update the project SDK.",
         };
       if (result.ok) return result;

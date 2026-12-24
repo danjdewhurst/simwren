@@ -202,6 +202,24 @@ test("the local store accepts new profiles after old saves are removed", async t
     if (result.status === "rejected") assert.equal((result.reason as SaveError).code, "limit");
 });
 
+test("a removed save that returns during a write still counts towards the limit", async t => {
+  const path = directory();
+  const [first, second] = Array.from({ length: 2 }, () => profileId(createProfileKey())) as [string, string];
+  const store = createLocalSaveStore(path, { maxProfiles: 1 });
+  t.after(() => store.close());
+  const write = (id: string, points: number) => store.write("tally", id, encodeSave("tally", id, { points }));
+  await write(first, 1);
+  // Remove the save after the store checks it and before the new version replaces it.
+  const folder = join(path, "tally");
+  const replaced = write(first, 2);
+  while (!readdirSync(folder).some(name => name.endsWith(".tmp"))) await new Promise(setImmediate);
+  rmSync(join(folder, first + ".json"));
+  const [kept, added] = await Promise.allSettled([replaced, write(second, 1)]);
+  assert.equal(kept.status, "fulfilled");
+  assert(added.status === "rejected" && added.reason.code === "limit");
+  assert.deepEqual(saveFiles(folder), [first + ".json"]);
+});
+
 test("the local store refuses new profiles above its limit and keeps existing ones", async t => {
   const path = directory();
   const ids = Array.from({ length: 3 }, () => profileId(createProfileKey()));

@@ -247,6 +247,19 @@ test("the look-ahead never passes a limit that is not a whole number of ticks", 
   );
 });
 
+test("a missed first snapshot does not look like a slow cadence", () => {
+  const display = createPredictor<number, number>({ tickMs: 100, predict: view => view + 1 });
+  const receive = (tick: number, ack: number) =>
+    display.receive({ slot: 0, connected: [true], state: 0, tick, ack }, tick * 100);
+  receive(10, 0);
+  display.input(1, 1, 1000);
+  display.input(2, 1, 1000);
+  receive(15, 2);
+  // Half a tick of default lead shows one whole tick ahead.
+  display.view(1500);
+  assert.equal(display.stats().aheadTicks, 0.5);
+});
+
 test("a command stays pending until the room acknowledges it, however long that takes", () => {
   const display = createPredictor<number, number>({
     tickMs: 100,
