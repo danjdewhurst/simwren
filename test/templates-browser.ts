@@ -187,10 +187,31 @@ try {
       await page.keyboard.press("d");
       await page.clock.runFor(150);
       assert.match(await status.innerText(), /HP 7 · Tonics 0/);
+      const tonic = page.getByRole("button", { name: /D$/ });
+      assert(await tonic.isDisabled());
       await page.keyboard.press("a");
       await page.keyboard.press("d");
       await page.clock.runFor(150);
       assert.match(await status.innerText(), /Foe 2 HP/);
+      await page.keyboard.press("r");
+      await page.clock.runFor(150);
+      assert(await tonic.isEnabled());
+    }
+    if (genre === "survival") {
+      const stoke = page.getByRole("button", { name: "Stoke" });
+      await stoke.focus();
+      await page.keyboard.press("Enter");
+      await page.clock.runFor(150);
+      assert.match(await status.innerText(), /Wood 0/);
+      assert(await stoke.isDisabled());
+      // The focus moves to the first action that works.
+      assert.equal(await page.evaluate(() => document.activeElement?.textContent), "Fish · F");
+      // The wood is on its way when the second key arrives.
+      await pressTogether(page, "cs");
+      await page.clock.runFor(150);
+      assert(await stoke.isEnabled());
+      await page.clock.runFor(150);
+      assert.match(await status.innerText(), /Hour 3\/12 .* Wood 1/);
       await page.keyboard.press("r");
       await page.clock.runFor(150);
     }

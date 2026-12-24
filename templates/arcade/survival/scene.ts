@@ -41,4 +41,5 @@ play(
       );
     return `Hour ${s.hour}/12 · Food ${s.food} · Heat ${s.heat} · Wood ${s.wood}`;
   },
+  (s, move) => move !== "stoke" || s.wood > 0,
 );

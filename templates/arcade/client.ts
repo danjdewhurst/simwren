@@ -35,7 +35,12 @@ export function sky(top: string, bottom: string) {
   for (let i = 1; i <= 51; i++) box((i * 73) % 480, (i * i * 13) % 135, i % 3 === 0 ? 2 : 1, 1, "#fffad4aa");
 }
 
-export function play(actions: [string, string, Move][], draw: (state: State) => string) {
+/** `ready` returns false for an action that `legal` in game.ts would refuse. */
+export function play(
+  actions: [string, string, Move][],
+  draw: (state: State) => string,
+  ready: (state: State, move: Move) => boolean = () => true,
+) {
   // The room keeps one move per tick. Hold up to three quick presses until it handles the last one.
   const waiting: Move[] = [];
   let sent = 0;
@@ -54,6 +59,14 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
     if (waiting.length < 3) waiting.push(move);
     if (!sent) next();
   }
+  // The exported file draws during connect, so create the buttons first.
+  const buttons = actions.map(([key, label, move]) => {
+    const button = document.createElement("button");
+    button.textContent = label + " · " + key.toUpperCase();
+    button.onclick = () => press(move);
+    controls.append(button);
+    return { key, button, move };
+  });
   const room = connect<State, Move>(
     snapshot => {
       const { state, ack = sent } = snapshot;
@@ -72,7 +85,12 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
           ? info
           : `${state.result === "won" ? "Victory!" : "Defeat."} ${info} · R to retry`;
       if (status.textContent !== message) status.textContent = message;
-      for (const button of controls.querySelectorAll("button")) button.disabled = state.result !== "play";
+      const focused = document.activeElement;
+      for (const { button, move } of buttons)
+        button.disabled = state.result !== "play" || !ready(state, move);
+      // A disabled button drops the keyboard focus. Move it to an action that still works.
+      if (state.result === "play" && buttons.some(({ button }) => button === focused && button.disabled))
+        buttons.find(({ button }) => !button.disabled)?.button.focus();
       // A closed match disables every button. A new room on the same page needs Restart again.
       reset.disabled = false;
     },
@@ -89,16 +107,12 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
     waiting.splice(0, waiting.length, "reset");
     next();
   };
-  const keys = new Map<string, HTMLButtonElement>([["r", reset]]);
-  for (const [key, label, move] of actions) {
-    const button = document.createElement("button");
-    button.textContent = label + " · " + key.toUpperCase();
-    button.onclick = () => press(move);
-    controls.append(button);
-    keys.set(key, button);
-  }
   document.addEventListener("keydown", event => {
     if (event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
-    keys.get(event.key.toLowerCase())?.click();
+    const key = event.key.toLowerCase();
+    if (key === "r") return reset.click();
+    const action = buttons.find(entry => entry.key === key);
+    // A move on its way can make the action ready, such as wood before the fire. The rules decide.
+    if (action && (sent || !action.button.disabled)) press(action.move);
   });
 }
