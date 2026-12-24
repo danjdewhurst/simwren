@@ -7,6 +7,13 @@ import {
   formatMs,
   frameMeter,
   frameWindow,
+  maxPageErrors,
+  oneLine,
+  type PageError,
+  type PageEvent,
+  pageError,
+  pageErrorLimits,
+  pageErrorText,
   pillText,
   reloadNeeded,
   type Simulation,
@@ -286,8 +293,12 @@ function render() {
   ]);
 }
 
-function showBuild(next: DevStatus) {
-  const texts = bannerTexts(next);
+const pageErrors: PageError[] = [];
+
+function showBanner() {
+  const texts = status ? bannerTexts(status) : [];
+  const failed = pageErrorText(pageErrors, status?.watching ?? true);
+  if (failed) texts.push(failed);
   banner.hidden = !texts.length;
   const key = JSON.stringify(texts);
   // Rebuild the alert only when a failure changes, so screen readers announce it once.
@@ -302,6 +313,60 @@ function showBuild(next: DevStatus) {
     ]),
   );
 }
+
+/** Read the line of an error from the file that this page runs. */
+async function sourceLine(url: string, line: number, column: number) {
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(1000) });
+    const text = response.ok ? (await response.text()).split("\n")[line - 1] : undefined;
+    if (!text) return "";
+    // A bundled line can be very long. Start near the error.
+    const { source: max } = pageErrorLimits;
+    const start = text.trim().length > max ? Math.max(0, column - max / 2) : 0;
+    return oneLine(text.slice(start), max);
+  } catch {
+    return "";
+  }
+}
+
+const seenErrors = new Set<string>();
+let reports = Promise.resolve();
+
+async function showAndSend({ url, ...error }: PageError & { url: string }) {
+  const source = error.line && (await sourceLine(url, error.line, error.column ?? 1));
+  const report: PageError = { ...error, ...(source ? { source } : {}) };
+  pageErrors.push(report);
+  showBanner();
+  try {
+    await fetch(`${prefix}client-error`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...page, ...report }),
+      keepalive: true,
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    // The host stopped, or the page policy blocks the request. The banner still shows the error.
+  }
+}
+
+function onPageError(event: Event) {
+  if (seenErrors.size >= maxPageErrors) return;
+  const error = pageError(event as PageEvent, location.origin);
+  if (!error) return;
+  const key = JSON.stringify(error);
+  if (seenErrors.has(key)) return;
+  seenErrors.add(key);
+  // One at a time, so the first error stays first.
+  reports = reports.then(() => showAndSend(error));
+}
+
+// A page policy can block the inline script. Then only later errors arrive.
+const early = (window as { simwrenDevErrors?: { events: Event[]; stop(): void } }).simwrenDevErrors;
+early?.stop();
+for (const event of early?.events ?? []) onPageError(event);
+addEventListener("error", onPageError, true);
+addEventListener("unhandledrejection", onPageError);
 
 let retry = 250;
 function connect() {
@@ -321,7 +386,7 @@ function connect() {
     // A newer build or another dev process replaced the room. Load its page and client code.
     if (reloadNeeded(page, next)) return location.reload();
     status = next;
-    showBuild(next);
+    showBanner();
     render();
   });
   socket.addEventListener("close", () => {

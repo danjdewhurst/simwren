@@ -6,7 +6,8 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import type { Browser } from "playwright-core";
 import type { Command, CommandResult } from "./cli.ts";
-import { readTrace } from "./commands.ts";
+import { oneLine, pageError, pageErrorLimits, type PageEvent, pagePlace } from "../devtools/model.ts";
+import { printDetail, readTrace } from "./commands.ts";
 import type { CaptureInput, RecordedView } from "./screenshot-host.ts";
 import { publishPrivateFile } from "../trace-file.ts";
 
@@ -136,7 +137,9 @@ export const screenshot: Command = {
       } finally {
         await browser.close();
       }
-    } catch {
+    } catch (error) {
+      // The text can hold private state, so the JSON result leaves it out.
+      if (error instanceof PageFailure) printDetail(error.message);
       return {
         ok: false,
         code: "screenshot",
@@ -151,6 +154,9 @@ export const screenshot: Command = {
   },
 };
 
+/** The page reported an error. The message names the cause for stderr. */
+class PageFailure extends Error {}
+
 async function capture(browser: Browser, port: number, width: number, height: number, frame?: string) {
   const origin = "http://127.0.0.1:" + port;
   const context = await browser.newContext({
@@ -162,11 +168,26 @@ async function capture(browser: Browser, port: number, width: number, height: nu
   const socketURL = "ws://127.0.0.1:" + port + "/play";
   page.setDefaultTimeout(10000);
   let failed = false;
-  page.on("pageerror", () => {
-    failed = true;
+  // The first page error ends the capture, because the first draw may never come.
+  let stop: (error: PageFailure) => void = () => {};
+  const stopped = new Promise<never>((_, reject) => {
+    stop = reject;
   });
+  // The page can also fail outside the race below.
+  stopped.catch(() => {});
+  const fail = (event: PageEvent) => {
+    const error = pageError(event, origin);
+    const text = error?.message ?? oneLine(String(event.reason ?? event.message), pageErrorLimits.message);
+    const place = error && pagePlace(error);
+    stop(new PageFailure(`Page error: ${text}${place ? `\n    at ${place}` : ""}`));
+  };
+  page.on("pageerror", error => fail({ reason: error }));
   page.on("console", message => {
-    if (message.type() === "error" && message.location().url !== origin + "/favicon.ico") failed = true;
+    const { url, lineNumber, columnNumber } = message.location();
+    if (message.type() !== "error" || url === origin + "/favicon.ico") return;
+    // Playwright counts from zero here. A failed request has no line.
+    const line = lineNumber || columnNumber ? lineNumber + 1 : 0;
+    fail({ message: message.text(), filename: url, lineno: line, colno: columnNumber + 1 });
   });
   await page.addInitScript(() => {
     window.addEventListener(
@@ -217,14 +238,18 @@ async function capture(browser: Browser, port: number, width: number, height: nu
     failed = true;
     return route.abort();
   });
-  const response = await page.goto(origin + "/");
-  if (!response?.ok()) throw new Error("Page failed");
-  await page.waitForFunction(() => document.documentElement.hasAttribute("data-simwren-drawn"));
-  await page.evaluate(async () => {
-    await document.fonts.ready;
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-  });
-  const image = await page.screenshot({ type: "png", animations: "disabled" });
-  if (failed || !snapshot || page.url() !== origin + "/") throw new Error("Render failed");
-  return image;
+  return Promise.race([draw(), stopped]);
+
+  async function draw() {
+    const response = await page.goto(origin + "/");
+    if (!response?.ok()) throw new Error("Page failed");
+    await page.waitForFunction(() => document.documentElement.hasAttribute("data-simwren-drawn"));
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    });
+    const image = await page.screenshot({ type: "png", animations: "disabled" });
+    if (failed || !snapshot || page.url() !== origin + "/") throw new Error("Render failed");
+    return image;
+  }
 }
