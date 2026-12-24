@@ -18,6 +18,7 @@ import {
   roomTabs,
   savedProfiles,
   silentReturn,
+  tabTitles,
 } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
@@ -776,6 +777,7 @@ async function privateExamples(browser: Browser) {
   });
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await silentReturn(browser, host);
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await inviteLinks(browser, host);
+  for (const host of [createTideCallRooms(), createSeedDashRooms()]) await tabTitles(browser, host);
   console.log(
     browser.browserType().name(),
     browser.version(),

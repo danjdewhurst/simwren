@@ -156,6 +156,22 @@ function mount() {
     }
     update();
   }
+  let tab: { title: string; label: string } | undefined;
+  /** The page's own title, without a label from this lobby. */
+  const pageTitle = () => (document.title === tab?.label ? tab.title : document.title);
+  const gameName = () => pageTitle().replace(/ · Simwren$/, "") || "Private room";
+  /** Label the browser tab, or restore its title. A title that the game sets after a label stays. */
+  function labelTab(text?: string) {
+    if (!text) {
+      if (tab) document.title = pageTitle();
+      tab = undefined;
+    } else if (!tab || document.title === tab.label) {
+      const title = pageTitle();
+      document.title = `${text} · ${gameName()}`;
+      // The browser can change the spaces, so read the label back.
+      tab = { title, label: document.title };
+    }
+  }
   let visible = false;
   let escaped: Element | null | undefined;
   function noteEscape(event: KeyboardEvent) {
@@ -265,7 +281,7 @@ function mount() {
     }
     async function send() {
       try {
-        await navigator.share({ title: document.title, url: link });
+        await navigator.share({ title: pageTitle(), url: link });
       } catch (error) {
         // An AbortError means that the player closed the share sheet.
         if (field.isConnected && (error as Error).name !== "AbortError") await copy("link");
@@ -294,7 +310,10 @@ function mount() {
     join: element("#join"),
     detail,
     countdown,
+    gameName,
+    labelTab,
     dispose() {
+      labelTab();
       visible = false;
       window.removeEventListener("keydown", noteEscape, true);
       stopClock();
@@ -337,6 +356,8 @@ export function connect<View, Input>(
   let tick = 0;
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
+  // This survives a reconnect, so a match that starts during an outage still counts as news.
+  let notice: "waiting" | "started" | undefined;
   let first = true;
   let stopped = false;
   // A resumed connection can arrive before the previous renderer has settled.
@@ -359,9 +380,14 @@ export function connect<View, Input>(
       // Without storage, the host issues a new profile for each room.
     }
   }
+  function clearNotice() {
+    notice = undefined;
+    ui.labelTab();
+  }
   function home(text?: string, reason: "full" | "disconnected" = "disconnected") {
     clearTimeout(retry);
     remember();
+    clearNotice();
     // Returning manually after a drop must also clear the game's private controls.
     if (seat) rendered = rendered.then(() => closed(reason));
     seat = undefined;
@@ -371,7 +397,7 @@ export function connect<View, Input>(
     if (linked) ui.invite.value = spaced(linked);
     linked = undefined;
     ui.show(
-      document.title.replace(/ · Simwren$/, "") || "Private room",
+      ui.gameName(),
       text ??
         (ready
           ? "Your invite code is ready. Choose Join room to play."
@@ -506,6 +532,16 @@ export function connect<View, Input>(
           phase = frame.phase;
           deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
           status();
+          if (phase === "waiting") {
+            notice = "waiting";
+            ui.labelTab("Waiting");
+          } else if (notice && (phase === "playing" || frame.tick > 0)) {
+            // A slow draw can skip the playing frames. A pause at tick 0 can come before the start.
+            if (document.hidden) {
+              notice = "started";
+              ui.labelTab("Your match started");
+            } else clearNotice();
+          }
         }
         const paint = rendered.then(() => {
           if (current === client && !stopped) return draw(frame);
@@ -551,6 +587,13 @@ export function connect<View, Input>(
     "online",
     () => {
       if (!stopped && token && !current) start({ type: "resume", token });
+    },
+    options,
+  );
+  document.addEventListener(
+    "visibilitychange",
+    () => {
+      if (!document.hidden && notice === "started") clearNotice();
     },
     options,
   );
