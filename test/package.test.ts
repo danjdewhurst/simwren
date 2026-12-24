@@ -372,7 +372,11 @@ function verifyStaging(directory: string) {
       [
         "--input-type=module",
         "-e",
-        'import {stageProject} from "./node_modules/simwren/dist/deploy/stage.js"; await stageProject("scratch");',
+        [
+          'import {projectModules, stageProject} from "./node_modules/simwren/dist/deploy/stage.js";',
+          'const built = await projectModules(["dist/game.js", "dist/simwren.js", "dist/private.js"]);',
+          'await stageProject("scratch", built.modules);',
+        ].join("\n"),
       ],
       { cwd: directory, encoding: "utf8", timeout: 5000 },
     );

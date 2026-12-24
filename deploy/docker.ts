@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { AssetListError } from "../src/server/assets.ts";
-import { stageProject } from "./stage.ts";
+import { type ProjectModules, stageProject } from "./stage.ts";
 import type { Settings } from "./config.ts";
 
 const execute = promisify(execFile);
@@ -81,9 +81,9 @@ async function localEngine(signal: AbortSignal) {
 }
 type Docker = Awaited<ReturnType<typeof localEngine>>;
 
-async function build(docker: Docker, temp: string, signal: AbortSignal, project: boolean) {
-  const context = project ? await stageProject(temp) : ".";
-  if (!project) {
+async function build(docker: Docker, temp: string, signal: AbortSignal, modules?: ProjectModules) {
+  const context = modules ? await stageProject(temp, modules) : ".";
+  if (!modules) {
     await execute(process.execPath, ["build.mjs"], {
       timeout: 90_000,
       signal,
@@ -94,7 +94,7 @@ async function build(docker: Docker, temp: string, signal: AbortSignal, project:
     [
       "build",
       "--network=none",
-      ...(project ? ["--target", "project"] : ["-f", "docker/Dockerfile", "--target", "examples"]),
+      ...(modules ? ["--target", "project"] : ["-f", "docker/Dockerfile", "--target", "examples"]),
       "--iidfile",
       idFile,
       context,
@@ -151,8 +151,11 @@ async function findCandidate(docker: Docker, name: string, image: string) {
   throw new Error("Cannot verify candidate ownership.");
 }
 
-/** Start a new candidate. No code path stops or replaces an existing deployment. */
-export async function deploy(options: Deployment, signal: AbortSignal) {
+/**
+ * Start a new candidate. No code path stops or replaces an existing deployment.
+ * A project build needs the checked `modules` of the game. A saved image and the examples do not.
+ */
+export async function deploy(options: Deployment, signal: AbortSignal, modules?: ProjectModules) {
   const name = "simwren-" + randomUUID();
   const temp = await mkdtemp(join(tmpdir(), "simwren-deploy-"));
   const cidFile = join(temp, "container");
@@ -169,7 +172,7 @@ export async function deploy(options: Deployment, signal: AbortSignal) {
     nextStep = "Run npm ci and npm run build in a trusted checkout. Check the Dockerfile and base image.";
     const project = options.game === "project";
     if (project) nextStep = "Check the SDK installation, Docker access and generated game files.";
-    const image = options.image ?? (await build(docker, temp, signal, project));
+    const image = options.image ?? (await build(docker, temp, signal, modules));
     stage = "image";
     nextStep = "Choose a verified local Simwren image ID or omit --image to build from source.";
     if (!imageId.test(image)) throw new Error();

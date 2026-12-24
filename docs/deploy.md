@@ -57,9 +57,16 @@ npm run --silent check
 ./node_modules/.bin/simwren deploy --port 0 --max-rooms 4 --json
 ```
 
-This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and four required game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js` and `dist/simwren.js`. If the project has an [`assets.json`](sdk-media.md#game-assets), the stage also copies that list and each declared file, and no other project file. Only the page, client, declared assets and public SDK assets reach the browser. The stage rejects symbolic links in place of those files. It checks each asset path again and reads the file without a link in the final segment. A hard link is not detected. Keep private data out of every image input and out of game logs.
+This runs the same strict compiler and output checks as `rooms`. The CLI builds a temporary context outside the game directory. It copies the SDK runtime and notices, `ws`, and the game files. The project supplies `index.html`, `dist/client.js`, `dist/game.js`, `dist/simwren.js` and every module that the last two reach through relative imports. You can split rules into files such as `bot.ts` or `rules/cards.ts`. If the project has an [`assets.json`](sdk-media.md#game-assets), the stage also copies that list and each declared file, and no other project file. Only the page, client, declared assets and public SDK assets reach the browser. The host has no URL for a server module, so keep the client in the single file `client.ts`. The stage rejects symbolic links in place of those files. It checks each asset path again and reads the file without a link in the final segment. A hard link is not detected. Keep private data out of every image input and out of game logs.
 
-The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules. Use Node built-ins and the SDK. The image has no bundler, extra project modules, arbitrary dependencies, undeclared data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
+Before the image build, `deploy` checks the import statements of the server modules. It accepts Node built-ins, `ws`, public SDK entries and game modules that this build emitted as `.js` or `.mjs` files inside `dist`. It refuses other packages, JSON modules, symbolic links and files outside `dist`. The failure has code `build` and names the file and the import. Reach each module by an import statement. The check ignores `import()` and files that the code opens at run time, such as a worker script, so those modules are missing from the image unless an import statement also reaches them.
+
+<!-- guide: output -->
+```json
+{"ok":false,"code":"build","reason":"dist/cards.js imports three. The image has only this game, the SDK, ws and Node built-ins.","nextStep":"Remove the import, or move the code that you need into a TypeScript file of the game."}
+```
+
+The generated layouts work as supplied. For custom games, keep client code and CSS in the page and client module. Keep server code in the game and project modules and the modules they import. Use Node built-ins and the SDK. The image has no bundler, unreached project modules, arbitrary dependencies, undeclared data files or secrets. The game runs as trusted code with the container's privileges. Its own logs can reveal private state.
 
 Export the result of `defineProject` from `simwren.ts`. If you override its host factory, forward both arguments to preserve the origin policy, limits and event log.
 
@@ -223,7 +230,7 @@ Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid
 | --- | --- |
 | `usage` | Game name, port, room limit, HTTPS origin and full image ID |
 | `docker` | Local Unix socket, Docker access and default builder |
-| `build` | Project compiler diagnostics or missing files. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
+| `build` | Project compiler diagnostics, missing files or an import that the image cannot contain. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
 | `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file, or a declared file that changed between the check and the stage copy. See [game assets](sdk-media.md#game-assets) |
 | `image` | Local image ID and private host label |
 | `start` | Port conflict, container limits and available resources |
