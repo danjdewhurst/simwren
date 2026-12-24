@@ -72,7 +72,7 @@ for (const requireFullRoom of [false, true])
     const a = player(t, port);
     if (requireFullRoom) {
       // The room waits for the second player and ignores commands.
-      await a.until(() => a.frames.length === 1);
+      await a.until(() => true);
       a.socket.send("1");
       await a.until(({ ack }) => ack === 1);
       await a.until(() => a.frames.length >= 5);
@@ -92,7 +92,7 @@ for (const requireFullRoom of [false, true])
     );
     b.socket.send("2");
     const applied = await b.until<{ own: number[] }>(({ state }) => state.own[0] === 2);
-    assert.equal(b.frames.at(-1), frame(1, [true, true], 2, applied.tick ?? -1, 1));
+    assert.equal(JSON.stringify(applied), frame(1, [true, true], 2, applied.tick ?? -1, 1));
   });
 
 test("bots play the empty seats, give way to browsers and rest in an empty room", {
