@@ -3,9 +3,9 @@ import { connect } from "../../src/client/connection.ts";
 import { bindControls, type Camera, canvas2d, type Sheet } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { sceneTracker, solid } from "../../src/level.ts";
+import { walkControl, walkInput } from "../walk.ts";
 import { type Burrow, type Direction, directions, doorAt, levels, type Move, player } from "./game.ts";
 import { cameraTarget, describe, drawBurrow, focus, nextCamera, result, titles } from "./render.ts";
-import { walkInput } from "./walk.ts";
 
 function required<T>(value: T | null, name: string): T {
   if (value === null) throw new Error(`Burrow Run requires ${name}`);
@@ -186,38 +186,7 @@ function direction(move: Direction) {
     document.querySelector<HTMLButtonElement>(`[data-move="${move}"]`),
     `the ${move} button`,
   );
-  // A hold already takes the first step, so the click that follows it must not take another one. The click of a
-  // pointer comes after its release. The click of a shortcut comes in the same task.
-  let pointed = false;
-  let pointerClick = false;
-  let shortcut = false;
-  button.addEventListener("pointerdown", () => {
-    pointed = true;
-  });
-  button.addEventListener("click", event => {
-    pointerClick = pointed && event.detail > 0;
-    pointed = false;
-  });
-  return {
-    button,
-    key: `Arrow${name}`,
-    codes: [keys[move]],
-    hold(down: boolean) {
-      if (!down) return walk.release(move);
-      walk.press(move, performance.now());
-      step();
-      shortcut = true;
-      queueMicrotask(() => {
-        shortcut = false;
-      });
-    },
-    // Enter, Space, assistive technology and a second key for a held direction take one step.
-    run() {
-      if (pointerClick || shortcut) return;
-      walk.tap(move);
-      step();
-    },
-  };
+  return { ...walkControl(button, move, walk, step), key: `Arrow${name}`, codes: [keys[move]] };
 }
 // The controls end each hold here. Drop the presses that wait too.
 addEventListener("blur", walk.clear);

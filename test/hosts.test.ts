@@ -12,6 +12,7 @@ import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { createTideCallHost } from "../examples/tide-call/serve.ts";
 import { createBurrowHost } from "../examples/burrow/serve.ts";
+import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import type { Snapshot } from "../src/game.ts";
 import type { createHost } from "../src/server/host.ts";
 
@@ -34,6 +35,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
   const seedDash = await start(t, createSeedDashHost());
   const tideCall = await start(t, createTideCallHost());
   const burrow = await start(t, createBurrowHost());
+  const burrowbound = await start(t, createBurrowboundHost());
   const connection = [
     "/src/client/connection.js",
     "text/javascript",
@@ -73,11 +75,24 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         ["/game.js", "text/javascript", "dist/examples/burrow/game.js"],
         ["/levels.js", "text/javascript", "dist/examples/burrow/levels.js"],
         ["/render.js", "text/javascript", "dist/examples/burrow/render.js"],
-        ["/walk.js", "text/javascript", "dist/examples/burrow/walk.js"],
+        ["/walk.js", "text/javascript", "dist/examples/walk.js"],
         ["/src/level.js", "text/javascript", "dist/src/level.js"],
         ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
         ["/src/client/assets.js", "text/javascript", "dist/src/client/assets.js"],
         ["/assets/sprites", "image/png", "examples/burrow/assets/sprites.png"],
+        connection,
+      ],
+    ],
+    [
+      burrowbound,
+      [
+        ["/", "text/html", "examples/burrowbound/index.html"],
+        ["/client.js", "text/javascript", "dist/examples/burrowbound/client.js"],
+        ["/game.js", "text/javascript", "dist/examples/burrowbound/game.js"],
+        ["/art.js", "text/javascript", "dist/examples/burrowbound/art.js"],
+        ["/walk.js", "text/javascript", "dist/examples/walk.js"],
+        ["/src/client/audio.js", "text/javascript", "dist/src/client/audio.js"],
+        ["/src/client/ui.js", "text/javascript", "dist/src/client/ui.js"],
         connection,
       ],
     ],

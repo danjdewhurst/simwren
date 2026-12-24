@@ -3,12 +3,14 @@ import { once, EventEmitter } from "node:events";
 import { launchChrome } from "./chrome.ts";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import { moves } from "../examples/burrowbound/bot.ts";
+import { burrowboundWalk } from "./burrowbound-walk.ts";
 import type { State } from "../examples/burrowbound/game.ts";
 import { checkTone, recordTones, tones } from "./tone-browser.ts";
 
 const browser = await launchChrome();
 const { server, sockets } = createBurrowboundHost();
 try {
+  await burrowboundWalk(browser);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const address = server.address();
@@ -47,12 +49,11 @@ try {
   const [chime] = await tones(hare);
   assert.deepEqual(chime, { from: 523, to: 523, seconds: 1.3, volume: 0.085, at: chime?.at });
   await checkTone(fox, "/src/client/audio.js");
-  // Keep a direction pressed through two ticks. A single press must move one tile.
-  await fox.keyboard.down("ArrowRight");
+  // A quick press must move one tile.
+  await fox.keyboard.press("ArrowRight");
   await waitUntil(() => frames[0]?.ack === 1);
   const tick = frames[0]?.tick ?? 0;
   await waitUntil(() => (frames[0]?.tick ?? 0) >= tick + 2);
-  await fox.keyboard.up("ArrowRight");
   assert.equal(frames[0]?.state.players[0]?.x, 3);
   const keys = {
     restart: "Space",
