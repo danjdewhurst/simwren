@@ -336,7 +336,9 @@ export async function compileProject() {
 
 /** A custom host can serve more files, so an import that the default page cannot load is only a warning. */
 async function warnImports() {
-  for (const warning of await importWarnings()) console.error(escapeControls(`Warning: ${warning}`));
+  // This check must never stop a build that works.
+  for (const warning of await importWarnings().catch(() => []))
+    console.error(escapeControls(`Warning: ${warning}`));
 }
 
 export async function importProject() {

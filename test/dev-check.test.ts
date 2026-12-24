@@ -96,35 +96,42 @@ console.log('import "./text.ts"', text, bindControls, physics);`,
   ];
   assert.deepEqual(warnings(), expected);
 
-  // The page can load a mapped name, a prefix, a served path and a URL.
+  // The page can load a mapped name, a prefix, a served script, an asset and another site.
+  const { compilerOptions } = config;
   write(
     "tsconfig.json",
     JSON.stringify({
       ...config,
-      compilerOptions: { ...config.compilerOptions, noUncheckedSideEffectImports: false },
+      compilerOptions: { ...compilerOptions, noUncheckedSideEffectImports: false },
     }),
   );
-  write(
-    "index.html",
-    html.replace('"imports":{', '"imports":{"simwren/ui":"/simwren-ui.js","kit/":"/kit/",'),
-  );
-  write(
-    "client.ts",
-    `import "simwren/ui";\nimport "kit/a.js";\nimport "./simwren-level.js";\nimport "https://example.test/a.js";\n${client}`,
-  );
+  const names = '"simwren/ui":"/simwren-ui.js","kit/":"/kit/","/art.js":"/simwren-ui.js"';
+  write("index.html", html.replace('"imports":{', `"imports":{${names},`));
+  const load = (...list: string[]) =>
+    write("client.ts", list.map(name => `import "${name}";\n`).join("") + client);
+  load("simwren/ui", "kit/a.js", "./art.ts", "./simwren-level.js", "/assets/a.js");
+  assert.deepEqual(warnings(), []);
+  // The last name is not a valid URL.
+  load("https://example.test/a.js", "//example.test/a.js", "//[");
   assert.deepEqual(warnings(), []);
 
-  // A commented map does not count. A map that the check cannot judge hides only the bare names.
-  write("client.ts", `import "simwren/ui";\nimport "./art.ts";\n${client}`);
+  // A commented map does not count.
+  load("simwren/ui", "./art.ts");
   write("index.html", `<!-- ${html} -->`);
   assert.deepEqual(warnings(), [
     warning("simwren/ui", add("ui", "/simwren-ui.js")),
     warning("./art.js", move),
     warning("simwren/client", add("client", "/simwren-client.js")),
   ]);
-  for (const map of ['{"imports":', '{"scopes":{"/":{}}}']) {
-    write("index.html", `<script type="importmap">${map}</script>`);
-    assert.deepEqual(warnings(), [warning("./art.js", move)]);
+  // The check cannot judge these maps.
+  const map = (text: string) => `<script type="importmap">${text}</script >`;
+  for (const page of [
+    map('{"imports":'),
+    map('{"scopes":{"/":{"./art.js":"/simwren-ui.js"}}}'),
+    map("{}") + map("{}"),
+  ]) {
+    write("index.html", page);
+    assert.deepEqual(warnings(), []);
   }
 });
 
