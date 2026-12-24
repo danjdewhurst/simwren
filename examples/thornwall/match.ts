@@ -9,5 +9,7 @@ export const project = defineProject(game, {
   maxTicks: 3000,
   done: state => state.outcome !== null,
   invariant,
+  // The bots already build. List what they never send.
+  commands: ({ thorns }) => ["ready", "restart", ...thorns.map(({ cell }) => ({ sell: cell }))],
   report: ({ outcome, wave, lives, thorns }) => ({ outcome, wave, lives, thorns: thorns.length }),
 });

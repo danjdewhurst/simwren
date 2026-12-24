@@ -15,6 +15,11 @@ type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep">
    * Retest a fuzz trace with `retestInvariant` for the same reason.
    */
   invariant?: (state: State, tick: number) => string | undefined;
+  /**
+   * List commands that a player could send from this view, so fuzz also tries actions that no bot uses.
+   * The list can include commands that `legal` refuses. Fuzz reads the first 1000 items.
+   */
+  commands?: (view: View, slot: number) => readonly Input[];
   /** Optional JSON data for developer output. Do not include private hands or credentials. */
   report?: (state: State) => Record<string, unknown>;
 };
@@ -75,14 +80,15 @@ export interface Project<State = unknown, Input = unknown> {
 type DefinedProject<State, Input> = Project<State, Input> &
   Required<Pick<Project<State, Input>, "retest" | "retestCompletion" | "retestInvariant" | "fuzz">>;
 
+// NoInfer covers the whole settings type. Around each parameter it would widen the strings in a `commands` list.
 /** Define one trusted game for the local CLI. Game initialization must be repeatable. */
 export function defineProject<State, Input>(
   game: Game<State, Input>,
-  settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<State>>,
+  settings: NoInfer<Settings<State, Input, State>>,
 ): DefinedProject<State, Input>;
 export function defineProject<State, Input, View>(
   game: PrivateGame<State, Input, View>,
-  settings: Settings<NoInfer<State>, NoInfer<Input>, NoInfer<View>>,
+  settings: NoInfer<Settings<State, Input, View>>,
 ): DefinedProject<State, Input>;
 export function defineProject<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
@@ -157,6 +163,7 @@ export function defineProject<State, Input, View>(
           maxTicks: settings.maxTicks,
           done: settings.done.bind(settings),
           check: invariant,
+          commands: settings.commands?.bind(settings),
         },
         { gameId, rulesRevision },
         options,

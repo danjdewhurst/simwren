@@ -25,6 +25,9 @@ export function testTemplates(losses: Record<string, string[]>) {
       assert.equal(check.repeatable, true);
       assert.equal(check.report.result, "won");
       assert.deepEqual(JSON.parse(execFileSync(bin, ["playtest", "--json"], options)), check);
+      // The project lists every move, so fuzz reaches those that the solution leaves out.
+      const { commands } = JSON.parse(execFileSync(bin, ["fuzz", "--json"], options));
+      for (const move of [...loss, "reset"]) assert(commands[move].accepted > 0, `${genre}: ${move}`);
       const target = join(cwd, "dist/play.html");
       const original = join(cwd, "previous.html");
       writeFileSync(original, "previous");

@@ -256,8 +256,12 @@ test("the templates and example games survive altered commands", async () => {
       bots: [(_, tick) => template.solution[tick - 1] ?? null],
       maxTicks: 40,
       done: () => false,
+      commands: () => template.moves,
     }).fuzz(quiet);
     assert(result.ok, `${genre}: ${JSON.stringify(result)}`);
+    // The solutions never send every move, but the list does.
+    for (const move of template.moves)
+      assert((result.commands?.[move]?.accepted ?? 0) > 0, `${genre} never accepted ${move}`);
   }
   const cards = defineProject(createTideCall("fuzz"), {
     gameId: "tide-call",
@@ -655,4 +659,170 @@ test("the search for a shorter match stops at its limit", () => {
   assert.equal(result.tick, limit);
   // One found match and at most 400 shorter ones. The bots also read a view on each tick of the first.
   assert(views <= 402 * (limit + 1), String(views));
+});
+
+type Shop = "work" | { buy: number } | { refund: number };
+interface Till {
+  coins: number;
+  goods: number;
+}
+/** The only bot works. A refund without goods is a defect that no bot command resembles. */
+const shop: Game<Till, Shop> = {
+  slots: 1,
+  tickMs: 100,
+  initial: () => ({ coins: 0, goods: 0 }),
+  accepts: (value): value is Shop =>
+    value === "work" ||
+    (typeof value === "object" &&
+      value !== null &&
+      (("buy" in value && value.buy === 1) || ("refund" in value && value.refund === 1))),
+  step(state, [move]) {
+    if (!move) return state;
+    if (move === "work") return { ...state, coins: state.coins + 1 };
+    return "buy" in move
+      ? { coins: state.coins - 1, goods: state.goods + 1 }
+      : { coins: state.coins + 1, goods: state.goods - 1 };
+  },
+  legal: (state, _slot, move) => typeof move === "string" || !("buy" in move) || state.coins > 0,
+};
+const till = {
+  gameId: "shop",
+  rulesRevision: "1",
+  bots: [() => "work" as const],
+  maxTicks: 20,
+  done: () => false,
+  invariant: ({ goods }: Till) => (goods < 0 ? "Goods fell below zero" : undefined),
+};
+
+test("listed commands find a defect in an action that no bot uses", () => {
+  const silent = defineProject(shop, till).fuzz();
+  assert(silent.ok);
+  assert.deepEqual(Object.keys(silent), ["ok", "gameId", "seed", "runs", "ticks", "finished"]);
+  const project = defineProject(shop, { ...till, commands: () => ["work", { buy: 1 }, { refund: 1 }] });
+  const result = project.fuzz();
+  assert(!result.ok);
+  assert.deepEqual(
+    [result.code, result.reason, result.tick, result.inputs],
+    ["assertion", "Goods fell below zero", 1, [{ refund: 1 }]],
+  );
+  assert.deepEqual(project.fuzz(), result);
+});
+
+test("a success counts each command by label", () => {
+  const sent = new Map<string, number>();
+  const legal = shop.legal as NonNullable<typeof shop.legal>;
+  const rules: typeof shop = {
+    ...shop,
+    legal(state, slot, move) {
+      if (typeof move === "object" && "refund" in move) return false;
+      const ok = legal(state, slot, move);
+      const key = JSON.stringify([typeof move === "string" ? move : Object.keys(move).join(), ok]);
+      sent.set(key, (sent.get(key) ?? 0) + 1);
+      return ok;
+    },
+  };
+  const slots = new Set<number>();
+  const project = defineProject(rules, {
+    ...till,
+    commands(view, slot) {
+      slots.add(slot);
+      // The view is a copy, so an edit here is harmless.
+      view.coins = -99;
+      return ["work", { buy: 1 }, { refund: 1 }];
+    },
+  });
+  const result = project.fuzz();
+  assert(result.ok && result.commands, JSON.stringify(result));
+  assert.deepEqual([...slots], [0]);
+  const { work, buy, refund } = result.commands;
+  assert.deepEqual(work, { accepted: sent.get('["work",true]'), refused: 0 });
+  assert.deepEqual(buy, { accepted: sent.get('["buy",true]'), refused: sent.get('["buy",false]') });
+  assert(refund && refund.accepted === 0 && refund.refused > 0);
+  assert.equal(result.commandsTruncated, undefined);
+  assert.deepEqual(project.fuzz(), result);
+});
+
+/** Send one fixed command from the bot, so its label must appear. */
+function labels(command: unknown, commands: (view: Till) => readonly unknown[] = () => []) {
+  const result = defineProject(shop as Game<Till, unknown>, {
+    ...till,
+    bots: [() => command],
+    commands,
+  }).fuzz({ runs: 20 });
+  assert(result.ok && result.commands, JSON.stringify(result));
+  return result;
+}
+
+test("labels use the text, sorted keys or JSON type of a command", () => {
+  for (const [command, label] of [
+    ["x".repeat(70), "x".repeat(64)],
+    [{ take: 1, match: "a", step: 2 }, "match,step,take"],
+    [{}, ""],
+    [[1], "array"],
+    [7, "number"],
+    [true, "boolean"],
+    ["__proto__", "__proto__"],
+  ] as const) {
+    const { commands = {} } = labels(command);
+    assert(Object.hasOwn(commands, label), label);
+    assert((commands[label]?.refused ?? 0) > 0, label);
+    assert.equal(commands[label]?.accepted, 0);
+  }
+});
+
+test("a list is read to 1000 items and a report keeps 50 labels", () => {
+  const names = (length: number) => Array.from({ length }, (_, index) => `move ${index}`);
+  const many = labels("work", () => names(60));
+  assert.equal(Object.keys(many.commands ?? {}).length, 50);
+  assert.equal(many.commandsTruncated, true);
+  // Item 1001 cannot be stored, so reading it would fail.
+  const long = labels("work", () => [...Array<string>(1000).fill("rest"), NaN]);
+  assert((long.commands?.rest?.refused ?? 0) > 0);
+  assert.equal(long.commandsTruncated, undefined);
+  // Null means no command and an empty list leaves the pool in use.
+  assert.equal(labels("work", () => [null]).commands?.null, undefined);
+  assert((labels("work").commands?.work?.accepted ?? 0) > 0);
+});
+
+test("a faulty command list is reported and keeps the match that led to it", () => {
+  const cases: [(view: Till) => unknown, string, RegExp][] = [
+    [() => ["work", { buy: NaN }], "state", /command list is not JSON at \$\[1\]\.buy/],
+    [() => [undefined], "state", /command list is not JSON at \$\[0\]/],
+    [() => "work", "state", /did not return an array/],
+    [
+      view => {
+        if (view.coins > 2) throw new Error("No stock");
+        return ["work"];
+      },
+      "exception",
+      /^commands threw: No stock$/,
+    ],
+  ];
+  for (const [commands, code, reason] of cases) {
+    const result = defineProject(shop, { ...till, commands: commands as () => Shop[] }).fuzz();
+    assert(!result.ok);
+    assert.deepEqual([result.code, result.source], [code, "commands"]);
+    assert.match(result.reason, reason);
+    // A shorter match cannot repeat this defect, so the trace holds the original one.
+    assert.equal(result.tick, result.foundAt);
+    assert.equal(result.trace?.steps.length, result.tick - 1);
+  }
+});
+
+test("a private game lists commands from the view of each player", () => {
+  const seen: unknown[] = [];
+  const cards = defineProject(createTideCall("fuzz"), {
+    gameId: "tide-call",
+    rulesRevision: "1",
+    bots: [() => null, () => null],
+    maxTicks: 10,
+    done: () => false,
+    commands(view) {
+      seen.push(view);
+      return view.actions;
+    },
+  }).fuzz({ runs: 20 });
+  assert(cards.ok && cards.commands, JSON.stringify(cards));
+  assert(seen.length > 0 && seen.every(view => !Object.hasOwn(view as object, "hands")));
+  assert(Object.values(cards.commands).some(({ accepted }) => accepted > 0));
 });

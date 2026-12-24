@@ -1,5 +1,5 @@
 import type { Game } from "simwren";
-const moves = ["strike", "guard", "potion", "reset"] as const;
+export const moves = ["strike", "guard", "potion", "reset"] as const;
 export type Move = (typeof moves)[number];
 
 const attack = (turn: number) => (turn % 3 === 1 ? 6 : 2);
