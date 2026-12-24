@@ -6,7 +6,7 @@ import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
 import type { Trace } from "../testing/trace.ts";
-import { type Command, type CommandResult, exitSoon } from "./cli.ts";
+import { type Command, type CommandResult, escapeControls, exitSoon } from "./cli.ts";
 import {
   describeReplay,
   gameFailure,
@@ -320,7 +320,7 @@ export async function compileProject() {
   const build = await buildProject();
   if (!build.ok) {
     const { diagnostics, inputs: _inputs, ...failure } = build;
-    if (diagnostics) console.error(diagnostics);
+    if (diagnostics) printDetail(diagnostics);
     return failure;
   }
   return build;
@@ -451,7 +451,7 @@ async function serve(
               report(event) {
                 if (event.ok) return console.error(`Reloaded build ${event.generation}.`);
                 if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
-                console.error(`${event.reason} ${event.nextStep}`);
+                console.error(escapeControls(`${event.reason} ${event.nextStep}`));
               },
             });
     }
