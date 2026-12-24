@@ -2,6 +2,7 @@ import { tickMs } from "./timing.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { connect } from "../../src/client/connection.ts";
 import { bindControls, bindMovement, bindReplay } from "../../src/client/ui.ts";
+import { pressCounter } from "../press-counter.ts";
 import type { Move, View } from "./game.ts";
 import { createScene } from "./scene.ts";
 
@@ -34,7 +35,7 @@ function start() {
   const clearTaps = () => pressed.clear();
   // Keep tap IDs in later movement packets until the server handles the first packet.
   // A held button requests a fresh action each tick. The rules enforce the cooldown.
-  let sequence = 0;
+  const presses = pressCounter();
   const pending = new Map<string, { id: number; seq: number }>();
   function send(ack: number) {
     for (const [key, value] of pending) if (value.seq <= ack) pending.delete(key);
@@ -45,7 +46,7 @@ function start() {
     // The rules accept eight directions, so turn a stick push to the nearest one.
     const angle = (Math.round((Math.atan2(y, x) * 4) / Math.PI) * Math.PI) / 4;
     const moving = x || y ? 1 : 0;
-    const id = ++sequence;
+    const id = presses.next();
     const sent = room.send({
       x: Math.round(Math.cos(angle) * moving),
       z: Math.round(Math.sin(angle) * moving),
@@ -74,11 +75,19 @@ function start() {
     if (shown) yard.update(shown.state, shown.slot, changed || reviewing);
   });
   let previousRoster = "";
+  let epoch: unknown;
   const room = connect<View, Move>(
     snapshot => {
       const { state, slot, connected, ack } = snapshot;
       latest = snapshot;
       replay.receive(snapshot);
+      const current = "epoch" in snapshot && snapshot.epoch;
+      if (epoch !== current) {
+        // After a private room pauses, the old connection never answers. A reloaded page also needs the last press ID.
+        pending.clear();
+        presses.resume(state.press);
+      }
+      epoch = current;
       if (!state.tick) pending.clear();
       if (!replay.active) send(ack ?? 0);
       const roster = slot + ":" + connected.join();
@@ -95,7 +104,13 @@ function start() {
     },
     reason => {
       latest = undefined;
+      // The same page can join another private room.
+      epoch = undefined;
+      previousRoster = "";
       replay.reset();
+      // A new binding also ends a hold, so it cannot act in the next room.
+      unbind();
+      unbind = bindActions();
       clearTaps();
       movement.clear();
       status.textContent =

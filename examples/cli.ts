@@ -78,6 +78,13 @@ const commands = matchCommands(
 const rooms = roomsCommand({
   "seed-dash": async () => (await import("./seed-dash/serve.ts")).createSeedDashRooms(),
   "tide-call": async () => (await import("./tide-call/serve.ts")).createTideCallRooms(),
+  thornwall: async () => (await import("./thornwall/serve.ts")).createThornwallRooms(),
+  burrow: async () => (await import("./burrow/serve.ts")).createBurrowRooms(),
+  burrowbound: async () => (await import("./burrowbound/serve.ts")).createBurrowboundRooms(),
+  "castle-crash": async () => (await import("./castle-crash/serve.ts")).createCastleRooms(),
+  "echo-valley": async () => (await import("./echo-valley/serve.ts")).createValleyRooms(),
+  wildwood: async () => (await import("./wildwood/serve.ts")).createWildwoodRooms(),
+  "lantern-yard": async () => (await import("./lantern-yard/serve.ts")).createYardRooms(),
 });
 
 await runCli(process.argv.slice(2), [

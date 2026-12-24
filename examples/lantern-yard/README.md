@@ -8,6 +8,8 @@ Walk around a shared 3D pier, jump onto crates, push them across the tiles and t
 
 From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm run start:yard`. Open the root page on port 3181 in a WebGL 2 browser. Play solo or open a second tab. Each join or departure resets the yard. The second courier stays on the pier in solo play.
 
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game lantern-yard`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
+
 | Control | Effect |
 | --- | --- |
 | WASD, arrows or direction buttons | Walk and push. Hold two directions to move diagonally. |
@@ -33,8 +35,8 @@ The bots run for 60 ticks. The CLI checks each state, including contacts, veloci
 ## Design and limits
 
 - [Rules](game.ts) run only on the server. Each 40 ms tick restores a fresh Rapier world, applies both validated commands and saves the resulting world. This preserves solver state without a mutable singleton. Null input stops horizontal motion. Rapier handles gravity, collisions and rebounds.
-- [Three.js](scene.ts) draws the couriers, crates, lanterns and water. A player view contains transforms, facing directions and a tick number. The browser smooths motion between authoritative updates. It never sends positions or runs a second physics simulation.
+- [Three.js](scene.ts) draws the couriers, crates, lanterns and water. A player view contains transforms, facing directions, a tick number and the last press ID of its own seat. A reloaded page continues after that ID. The browser smooths motion between authoritative updates. It never sends positions or runs a second physics simulation.
 - [The host](serve.ts) serves an explicit file list and the Three.js MIT notice. The checkout pins Three.js and deterministic Rapier (Apache-2.0) as development dependencies. They add no runtime dependencies to the npm SDK. The example needs the checkout, not just the published package.
-- Replay uses the pinned solver and a fresh initial world. Treat solver upgrades as replay compatibility changes. The sandbox has one room, no saves, no prediction and no invite or deployment integration.
+- Replay uses the pinned solver and a fresh initial world. Treat solver upgrades as replay compatibility changes. The sandbox has no saves, no prediction and no deployment integration.
 
 Select **Replay** to watch up to 30 seconds of your view. Drag the timeline to pause or choose **½×** for slow motion. **Live** returns to the current yard. Your partner can still move while you watch. See [instant replay](../../docs/sdk-ui.md#instant-replay).

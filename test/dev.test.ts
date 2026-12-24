@@ -144,7 +144,7 @@ test("the installed rooms command builds the game and serves only the private cl
   assert.equal(run(["rooms", "--port", "0"], 1).result.code, "build");
 });
 
-test("checkout rooms serves both examples with the same private admission and shutdown", {
+test("checkout rooms serves the first two examples with the same private admission and shutdown", {
   timeout: 60_000,
 }, async t => {
   for (const game of ["seed-dash", "tide-call"]) {
@@ -156,4 +156,17 @@ test("checkout rooms serves both examples with the same private admission and sh
   });
   assert.equal(command.status, 2);
   assert.equal(JSON.parse(command.stdout).code, "usage");
+});
+
+test("checkout rooms serves the other two-player games", { timeout: 60000 }, async t => {
+  for (const game of [
+    "thornwall",
+    "burrow",
+    "burrowbound",
+    "castle-crash",
+    "echo-valley",
+    "wildwood",
+    "lantern-yard",
+  ])
+    await roomCli(t, process.cwd(), "examples/cli.ts", game);
 });

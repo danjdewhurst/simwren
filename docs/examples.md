@@ -69,6 +69,8 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | [Wildwood](sdk-demos.md#try-wildwood) | Collect five gems with a follow camera | 1–2, WebGL 2 | `npm run start:wildwood` |
 | [Echo Valley](sdk-demos.md#try-echo-valley) | Rescue two birds with directional sound cues | 1–2, WebGL 2 | `npm run start:valley` |
 
+To play any of these games, Lantern Yard or Castle Crash with a friend by invite link, use [private rooms](rooms.md#play-locally).
+
 ### Interactive demonstrations
 
 | Demo | Purpose | Players or tabs | Launch |

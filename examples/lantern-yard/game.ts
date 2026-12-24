@@ -8,10 +8,12 @@ await RAPIER.init();
 export type Move = { x: number; z: number; jump: number; throw: number };
 export type Pose = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
 export type Player = Pose & { dx: number; dz: number };
-export type View = { tick: number; players: Player[]; crates: Pose[]; balls: Pose[] };
+type Yard = { tick: number; players: Player[]; crates: Pose[]; balls: Pose[] };
+/** `press` is the highest action number that the room handled for the player's own slot. */
+export type View = Yard & { press: number };
 type Pilot = { handle: number; dx: number; dz: number; ready: number; jump: number; toss: number };
 type Bodies = { pilots: Pilot[]; cubes: number[]; shots: number[] };
-export type State = Bodies & { snapshot: string; view: View };
+export type State = Bodies & { snapshot: string; view: Yard };
 
 const { World, ColliderDesc, RigidBodyDesc, Ray } = RAPIER;
 
@@ -100,7 +102,10 @@ export const game: PrivateGame<State, Move, View> = {
   tickMs,
   slots: 2,
   initial,
-  view: state => state.view,
+  view({ view, pilots }, slot) {
+    const pilot = pilots[slot];
+    return { ...view, press: Math.max(pilot?.jump ?? 0, pilot?.toss ?? 0) };
+  },
   accepts(value): value is Move {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
     const { x, z, jump, throw: toss } = value as Move;

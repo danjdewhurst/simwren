@@ -8,6 +8,8 @@ Collect five gems along a forest trail. Follow the ramp, cross the bridge and ju
 
 From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm run start:wildwood`. Open the root page on port 3182 in a WebGL 2 browser. Open a second tab for another player. Each join or departure starts a new round.
 
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game wildwood`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
+
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
 | Walk relative to the camera | WASD or arrow keys | Direction buttons |
@@ -23,11 +25,11 @@ Keep the initial camera angle and hold W to follow the gems. On the fourth stair
 ## How the example works
 
 - [The client](client.ts) converts camera-relative movement to a world direction in integer hundredths. It sends only that direction and a sprint flag and a jump press ID.
-- [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. The server remembers the last jump ID across missed commands and respawns. A new press has a new ID. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
+- [The rules](game.ts) validate each command and run `simwren/character` on the server every 40 ms. A missing command stops horizontal motion. The server remembers the last jump ID across missed commands and respawns. A new press has a new ID. On each new connection the [press counter](../press-counter.ts) continues after that ID, so a reload in a private room loses no jump. Terrain and tree trunks block the foxes. The foxes can pass through one another. Each gem counts once, even if both players reach it together.
 - [The scene](scene.ts) uses `simwren/model3d` to load one fox per player and blend idle, walk, run and jump clips. [`simwren/camera3d`](../../docs/sdk-3d.md#local-camera-direction) directs each view. Its `simwren/follow3d` control pulls the local camera closer when scenery blocks the view. Camera angles and animation clocks stay out of the game state.
 - [The host](serve.ts) serves the model, Three.js modules and licence from an explicit list. The checkout pins Three.js and its TypeScript declarations to 0.187.0. See the [SDK reference](../../docs/sdk-3d.md#optional-3d-modules) for standalone imports, movement limits and camera settings.
 
-Wildwood uses one local room. The npm package contains the SDK modules. Use a checkout for the game, model and browser check.
+The ordinary command uses one local room. The npm package contains the SDK modules. Use a checkout for the game, model and browser check.
 
 ## Rebuild the fox
 

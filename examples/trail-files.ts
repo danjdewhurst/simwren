@@ -4,6 +4,7 @@ export function trailFiles(name: string, extra: string[], sdk: string[]) {
   const files: Record<string, [string, string]> = {
     "/": ["text/html", "examples/" + name + "/index.html"],
     "/trail-controls.js": ["text/javascript", "dist/examples/trail-controls.js"],
+    "/press-counter.js": ["text/javascript", "dist/examples/press-counter.js"],
     "/fox.glb": ["model/gltf-binary", "examples/wildwood/fox.glb"],
     "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
   };

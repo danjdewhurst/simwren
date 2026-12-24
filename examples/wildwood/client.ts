@@ -20,7 +20,7 @@ async function start() {
   const view = required(document.querySelector<HTMLButtonElement>("#view"));
   let mode: "Follow" | "Fixed" | "Orbit" = "Follow";
   const { follow } = director;
-  const { read, clear } = trailControls(
+  const { read, clear, resume } = trailControls(
     canvas,
     {
       get yaw() {
@@ -85,6 +85,7 @@ async function start() {
   }
   requestAnimationFrame(frame);
   let jumpSeq = 0;
+  let epoch: unknown;
   const room = connect<State, Move>(
     next => {
       const now = performance.now();
@@ -103,6 +104,13 @@ async function start() {
             ? "Collect the gems together"
             : "Find all five gems · Solo";
       if (status.textContent !== message) status.textContent = message;
+      const current = "epoch" in next && next.epoch;
+      if (epoch !== current) {
+        // After a private room pauses, the old connection never answers. A reloaded page also needs the last jump ID.
+        jumpSeq = 0;
+        resume(state.players[next.slot]?.lastJump ?? 0);
+      }
+      epoch = current;
       if (!tick || jumpSeq <= (ack ?? 0)) jumpSeq = 0;
       if (director.playing) return;
       const action = read(jumpSeq);
@@ -113,6 +121,7 @@ async function start() {
       if (sent && press) jumpSeq = sent;
     },
     reason => {
+      epoch = undefined;
       display.reset();
       finish();
       tour.disabled = view.disabled = true;

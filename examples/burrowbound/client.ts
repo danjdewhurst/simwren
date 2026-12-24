@@ -75,6 +75,7 @@ function hint(s: State) {
 // The last press. The room keeps one command per tick, so the next one waits for its answer.
 let sent = 0;
 let acked = 0;
+let epoch: unknown;
 /** Send the oldest press, or return false if none waits or is on its way. */
 function step() {
   if (acked < sent) return true;
@@ -93,8 +94,18 @@ function keepWalking(s: State, slot: number) {
   if (!s.enemies.some(enemy => enemy.x === x && enemy.y === y)) room.send(direction);
 }
 
+/** Turn the game controls off after a disconnect, or on again if this page joins another private room. */
+function lock(off: boolean) {
+  for (const button of [restart, ...actions.values()]) {
+    button.disabled = off;
+    if (off) button.setAttribute("aria-describedby", goal.id);
+    else button.removeAttribute("aria-describedby");
+  }
+}
+
 const room = connect<State, Input>(
-  ({ state: s, slot, connected, ack = 0 }) => {
+  snapshot => {
+    const { state: s, slot, connected, ack = 0 } = snapshot;
     const ready = connected.every(Boolean);
     music(s);
     paint(ctx, s, slot, Math.floor(s.tick / 3) % 2);
@@ -118,14 +129,19 @@ const room = connect<State, Input>(
       walk.clear();
     last = s;
     acked = ack;
+    // After a private room pauses, the old connection never answers.
+    const current = "epoch" in snapshot && snapshot.epoch;
+    if (epoch !== current) {
+      sent = 0;
+      lock(false);
+    }
+    epoch = current;
     if (!step()) keepWalking(s, slot);
   },
   reason => {
+    epoch = undefined;
     walk.clear();
-    for (const button of [restart, ...actions.values()]) {
-      button.disabled = true;
-      button.setAttribute("aria-describedby", goal.id);
-    }
+    lock(true);
     goal.textContent = reason === "full" ? "Both seats are taken." : "Connection lost. Reload to rejoin.";
   },
 );

@@ -8,6 +8,8 @@ Guide a fox through two valleys and rescue a yellow bird in each one. Play alone
 
 From a fresh checkout, use Node.js 24 or 26, run `npm ci`, then run `npm run start:valley`. Open the root page on port 3183 in a WebGL 2 browser. Open a second tab for another player. A join or departure restarts the game in Pine Hollow.
 
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game echo-valley`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
+
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
 | Walk relative to the camera | WASD or arrow keys | Direction buttons |

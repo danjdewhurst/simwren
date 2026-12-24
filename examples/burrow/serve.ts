@@ -1,6 +1,8 @@
 import type { Game } from "../../src/game.ts";
 import { assetFiles } from "../../src/server/assets.ts";
-import { createHost } from "../../src/server/host.ts";
+import { roomClientFiles } from "../../src/server/client-files.ts";
+import { createHost, createRoomHost } from "../../src/server/host.ts";
+import type { RoomOptions } from "../../src/server/rooms.ts";
 import { runHost } from "../host.ts";
 import { type Burrow, game, type Move } from "./game.ts";
 
@@ -16,11 +18,20 @@ const files: Parameters<typeof createHost>[1] = {
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
   "/src/client/assets.js": ["text/javascript", "dist/src/client/assets.js"],
 };
+// The sprite sheet that examples/burrow/assets.json declares, at /assets/sprites.
+const sprites = () => assetFiles("examples/burrow");
 
 /** Host Burrow Run. Tests can pass rules with another start state. */
 export function createBurrowHost(rules: Game<Burrow, Move> = game) {
-  // The sprite sheet that examples/burrow/assets.json declares, at /assets/sprites.
-  return createHost(rules, { ...files, ...assetFiles("examples/burrow") });
+  return createHost(rules, { ...files, ...sprites() });
+}
+
+export function createBurrowRooms(options: RoomOptions<Burrow, Move> = {}) {
+  return createRoomHost(
+    game,
+    { ...files, ...sprites(), ...roomClientFiles("/src/client/connection.js") },
+    options,
+  );
 }
 
 runHost(import.meta, () => createBurrowHost(), "Burrow Run", 3179);

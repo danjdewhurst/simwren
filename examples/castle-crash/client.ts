@@ -102,7 +102,8 @@ const room = connect<Packet, Move>(
     fire.disabled = true;
   },
 );
-function show({ state: packet, slot, connected }: Snapshot<Packet>) {
+function show(snapshot: Snapshot<Packet>) {
+  const { state: packet, slot, connected } = snapshot;
   const state = unpack(packet);
   playerSlot = slot;
   alone = !connected[1 - slot];
@@ -127,6 +128,8 @@ function show({ state: packet, slot, connected }: Snapshot<Packet>) {
     if (slot === state.turn % 2 && pending) room.send({ ...pending, match: state.match });
     pending = undefined;
   }
+  // A private room pauses without both players, and a bot cannot take the reserved seat.
+  const paused = alone && "phase" in snapshot;
   const won = state.winner !== null;
   const mine = state.turn % 2 === slot;
   status.textContent = won
@@ -142,8 +145,8 @@ function show({ state: packet, slot, connected }: Snapshot<Packet>) {
         : solo
           ? "Bot’s turn"
           : "Rival’s turn";
-  fire.disabled = waiting || (!alone && !won && (!mine || !!state.elapsed));
-  fire.textContent = won ? "Rematch" : alone && !mine ? "Add bot" : "Fire!";
+  fire.disabled = waiting || paused || (!alone && !won && (!mine || !!state.elapsed));
+  fire.textContent = won ? "Rematch" : alone && !paused && !mine ? "Add bot" : "Fire!";
   replay.disabled = botShotPending || !!state.elapsed || !record.length;
 }
 

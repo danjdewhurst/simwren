@@ -119,7 +119,7 @@ Run `npm run start:burrow` and open the root page on port 3179 in two tabs. Move
 
 ## Private room checks
 
-Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, replacement of a silent connection, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and both checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
+Run `node --test test/rooms.test.ts test/room-client.test.ts` for independent matches, private views, one- and four-seat configurations, interrupted credential replacement, latency across roster changes, heartbeat loss, replacement of a silent connection, expiry, limits, capture replay and failure isolation. The [CLI checks](../test/dev.test.ts) exercise the installed SDK and the checkout examples. They verify the asset allowlist and graceful shutdown. These tests use local sockets and short deadlines.
 
 For real expiry intervals, run `npm run test:rooms` separately. One cycle uses about five minutes. To repeat, pass a count from 1 to 24, for example `npm run test:rooms -- 3`. One Tide Call choice stays locked across cycles. Each cycle plays another five-round match, abandons a third match and lets a fourth invitation expire. The [session test](../test/room-session.ts) asserts that only the original pair remains after each cycle and no rooms remain at the end. It uses actual timeouts and stays outside CI.
 
@@ -180,6 +180,8 @@ To run the private example checks in other engines, also set `FIREFOX_PATH` or `
 ```sh
 CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/pw_run.sh npm run test:browser
 ```
+
+The suite then plays the other seven two-player examples [by invite](../test/example-rooms-browser.ts) in Chromium with software WebGL. For each game a desktop and a touch client play, start a second room in the same pages, lose one connection, resume, reload one page and play on. The room must accept the first input each time. The room button must cover no control at 390×844 and 844×390. After a build, run `node test/example-rooms-browser.ts Wildwood` for one game.
 
 The test uses separate contexts within each engine. See the [archived browser results](archive/local.md#browser-checks).
 

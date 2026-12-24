@@ -51,6 +51,8 @@ function show(snapshot: Snapshot<State>) {
   const news = ({ state, connected }: Snapshot<State>) => `${state.outcome} ${resting(state)} ${connected}`;
   if (latest && news(latest) !== news(snapshot)) notice = "";
   latest = snapshot;
+  // The same page can join another private room after it leaves one.
+  connected = true;
   display.receive(snapshot, performance.now());
   const { state, slot } = snapshot;
   setText("#who", slot === 0 ? "You plant orange discs" : "You plant blue squares");
@@ -73,6 +75,7 @@ function show(snapshot: Snapshot<State>) {
 
 const room = connect<State, Move>(show, reason => {
   connected = false;
+  notice = "";
   ready.disabled = restart.disabled = solo.hidden = true;
   setText(
     "#status",
