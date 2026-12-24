@@ -832,14 +832,19 @@ export async function inviteLinks(browser: Browser, host: Host) {
         const name = document.body.dataset.refuse;
         if (name) throw new DOMException("Test", name);
         document.body.dataset.sent = data.url;
+        document.body.dataset.title = data.title;
       };
       Object.defineProperty(navigator, "share", { value: share, configurable: true });
     });
     await d.evaluate(copies);
+    const title = await d.title();
     const shared = `${url}#invite=${(await create(d)).code}`;
     await fits(d);
     await press(d, "Share link");
     await d.waitForFunction(link => document.body.dataset.sent === link, shared);
+    // The tab label is for this player only.
+    assert.equal(await d.evaluate(() => document.body.dataset.title), title);
+    assert.notEqual(await d.title(), title);
     for (const name of ["AbortError", "NotAllowedError"]) {
       await d.evaluate(name => {
         document.body.dataset.sent = "";
@@ -864,6 +869,272 @@ export async function inviteLinks(browser: Browser, host: Host) {
     assert(requests.length > 0);
     for (const code of codes) assert(!requests.some(text => text.toUpperCase().includes(code)));
     assert(!requests.some(text => text.includes("invite=")));
+    assert.deepEqual(errors, []);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    await rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  }
+}
+
+/** Hold the first waiting draw of a hidden tab, skip any playing frames and return the title after a pause. */
+async function skippedStart(page: Page, tick: number) {
+  await page.route("**/held", route =>
+    route.fulfill({ contentType: "text/html", body: "<title>Held</title><body></body>" }),
+  );
+  await page.goto(new URL("/held", page.url()).href);
+  return page.evaluate(async tick => {
+    let socket: { onmessage?: (event: { data: string }) => void } = {};
+    class HeldSocket {
+      static OPEN = 1;
+      readyState = 1;
+      onmessage?: (event: { data: string }) => void;
+      constructor() {
+        socket = this;
+      }
+      send() {}
+      close() {}
+    }
+    Object.assign(window, { WebSocket: HeldSocket });
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    sessionStorage.setItem("simwren.seat:/held", "a".repeat(43));
+    const receive = (message: object) => socket.onmessage?.({ data: JSON.stringify(message) });
+    const frame = (phase: string, epoch: number, tick: number, connected: boolean[]) =>
+      receive({ type: "snapshot", roomId: "test", slot: 0, state: {}, phase, epoch, tick, connected });
+    const entry = "/src/client/connection.js";
+    const { connect }: typeof import("../src/client/lobby.ts") = await import(entry);
+    let release = () => {};
+    const held = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    const drawn: string[] = [];
+    let last = () => {};
+    const paused = new Promise<void>(resolve => {
+      last = resolve;
+    });
+    const room = connect<object, object>(
+      async snapshot => {
+        drawn.push((snapshot as unknown as { phase: string }).phase);
+        if (drawn.length === 1) await held;
+        else last();
+      },
+      () => {},
+    );
+    receive({ type: "seat", roomId: "test", slot: 0, token: "a".repeat(43), reconnectMs: 60000 });
+    frame("waiting", 1, 0, [true, false, false]);
+    // Without a start, one of two guests joins and drops.
+    if (tick) frame("playing", 2, tick, [true, true, true]);
+    else frame("waiting", 2, 0, [true, true, false]);
+    frame("paused", 3, tick, [true, false, !!tick]);
+    release();
+    await paused;
+    const title = document.title;
+    room.close();
+    return { drawn, title, after: document.title };
+  }, tick);
+}
+
+/** Check the browser tab title while a player waits. The page visibility is simulated. */
+export async function tabTitles(browser: Browser, host: Host) {
+  const { server, sockets, rooms } = host;
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const errors: string[] = [];
+  const pages: Page[] = [];
+  async function open() {
+    const page = await browser.newPage({ hasTouch: true });
+    pages.push(page);
+    page.setDefaultTimeout(8000);
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(url);
+    await page.locator("#invite").waitFor();
+    return page;
+  }
+  const press = (page: Page, name: string) => page.getByRole("button", { name, exact: true }).click();
+  const show = (page: Page, visible: boolean) =>
+    page.evaluate(visible => {
+      Object.defineProperty(document, "hidden", { value: !visible, configurable: true });
+      Object.defineProperty(document, "visibilityState", {
+        value: visible ? "visible" : "hidden",
+        configurable: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, visible);
+  const rename = (page: Page, title: string) =>
+    page.evaluate(title => {
+      document.title = title;
+    }, title);
+  const status = (page: Page, text: string) => lobby(page).getByText(text).waitFor();
+  const playing = (page: Page) => roomButton(page).waitFor();
+  try {
+    const a = await open();
+    const b = await open();
+    const title = await a.title();
+    const name = title.replace(" · Simwren", "");
+    const waiting = "Waiting · " + name;
+    const started = "Your match started · " + name;
+    async function create() {
+      await press(a, "Create room");
+      const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+      assert.equal(await a.title(), waiting);
+      return code;
+    }
+    async function join(code: string) {
+      await b.locator("#invite").fill(code);
+      await press(b, "Join room");
+    }
+    const close = () => {
+      for (const { roomId } of rooms.list()) rooms.close(roomId);
+    };
+    async function closed(page: Page) {
+      await status(page, "A player ended the match.");
+      assert.equal(await page.title(), title);
+      await lobby(page).getByRole("heading", { name, exact: true }).waitFor();
+    }
+
+    // The label stays while the player looks at the waiting tab and goes away again.
+    let code = await create();
+    for (const visible of [false, true, false]) {
+      await show(a, visible);
+      assert.equal(await a.title(), waiting);
+    }
+    // A match that starts during an outage of the hidden tab is still news.
+    await a.context().setOffline(true);
+    try {
+      await status(a, "Offline");
+      assert.equal(await a.title(), waiting);
+      await join(code);
+      await status(b, "Match paused");
+    } finally {
+      await a.context().setOffline(false);
+    }
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), started);
+    // The guest did not wait, so the guest's title never changes.
+    assert.equal(await b.title(), title);
+    // A later outage of either player keeps the news.
+    // Refuse the retries until the check ends, so a slow computer cannot miss the outage.
+    const accepts = sockets.shouldHandle;
+    sockets.shouldHandle = () => false;
+    try {
+      for (const socket of sockets.clients) socket.terminate();
+      await status(a, "Reconnecting");
+      assert.equal(await a.title(), started);
+    } finally {
+      sockets.shouldHandle = accepts;
+    }
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), started);
+    await b.context().setOffline(true);
+    try {
+      await status(a, "Match paused");
+      assert.equal(await a.title(), started);
+      // The player returns to a paused match.
+      await show(a, true);
+      assert.equal(await a.title(), title);
+      await show(a, false);
+    } finally {
+      await b.context().setOffline(false);
+    }
+    // The player already saw the match, so the guest's return is not news.
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), title);
+    close();
+    for (const page of [a, b]) await closed(page);
+
+    // The guest ends the match before the player returns.
+    await show(a, true);
+    code = await create();
+    await show(a, false);
+    await join(code);
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), started);
+    await endMatch(b, a);
+    for (const page of [a, b]) await closed(page);
+    await show(a, true);
+    assert.equal(await a.title(), title);
+
+    // The match starts in a visible tab. A later change of tab adds no label.
+    await join(await create());
+    await playing(a);
+    assert.equal(await a.title(), title);
+    await show(a, false);
+    assert.equal(await a.title(), title);
+    await show(a, true);
+    close();
+    for (const page of [a, b]) await closed(page);
+
+    // The player closes the waiting room, and then the room closes by itself.
+    await create();
+    await press(a, "Close room");
+    await press(a, "End for everyone");
+    await closed(a);
+    await create();
+    await show(a, false);
+    close();
+    await closed(a);
+    await show(a, true);
+
+    // The player gives up a seat while offline.
+    await create();
+    await a.context().setOffline(true);
+    try {
+      await status(a, "Offline");
+      await press(a, "Return to lobby");
+      assert.equal(await a.title(), title);
+    } finally {
+      await a.context().setOffline(false);
+    }
+    close();
+
+    // A title from the game stays, both before and after the start.
+    code = await create();
+    await rename(a, "Level 2");
+    await show(a, false);
+    await join(code);
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), "Level 2");
+    await show(a, true);
+    assert.equal(await a.title(), "Level 2");
+    close();
+    for (const page of [a, b]) await status(page, "A player ended the match.");
+    assert.equal(await a.title(), "Level 2");
+    await rename(a, title);
+    code = await create();
+    await show(a, false);
+    await join(code);
+    for (const page of [a, b]) await playing(page);
+    assert.equal(await a.title(), started);
+    await rename(a, "Level 3");
+    await show(a, true);
+    assert.equal(await a.title(), "Level 3");
+    close();
+    for (const page of [a, b]) await status(page, "A player ended the match.");
+
+    // The next wait labels the new title. A page without a title gets one label and no leftover.
+    await rename(a, "");
+    await press(a, "Create room");
+    await a.getByRole("textbox", { name: "Invite code" }).waitFor();
+    assert.equal(await a.title(), "Waiting · Private room");
+    await a.evaluate(() => {
+      dispatchEvent(new PageTransitionEvent("pagehide"));
+    });
+    assert.equal(await a.title(), "");
+    assert.equal(await lobby(a).count(), 0);
+
+    // A slow draw hides the start. The pause after it still counts, but a pause before a start does not.
+    for (const [tick, label] of [
+      [5, "Your match started · Held"],
+      [0, "Waiting · Held"],
+    ] as const)
+      assert.deepEqual(await skippedStart(b, tick), {
+        drawn: ["waiting", "paused"],
+        title: label,
+        after: "Held",
+      });
     assert.deepEqual(errors, []);
   } finally {
     await Promise.allSettled(pages.map(page => page.close()));

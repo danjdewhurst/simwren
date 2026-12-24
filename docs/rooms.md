@@ -44,6 +44,10 @@ The link is the page address with `#invite=CODE`. It keeps the query string of t
 
 The lobby reads a valid code when the client module loads, removes it from the address and keeps the other fragment values. Your game can still read its own options there. The page never joins by itself, so a link preview cannot use the invite. A saved seat wins over a link. The lobby drops the code when that seat resumes, and offers it if the host refuses the seat. An invalid code changes nothing. Only private hosts read the link.
 
+### Browser tab title
+
+While a player waits for others, the lobby changes the tab title to **Waiting · NAME**. If the match starts while that tab is hidden, the title becomes **Your match started · NAME**. The lobby restores your title when the player returns to a started match, the match starts in a visible tab, the room closes or the player leaves. A lost connection keeps the label. If your game sets `document.title` after the lobby adds a label, your title stays and the lobby adds no more labels for that wait. A mobile browser can suspend a hidden tab, so the title can change late there. The lobby asks for no notification permission.
+
 For a problem report, open **Room options** and **Match reference**. **Copy reference** copies only the room ID and tick at menu open. The host can use them to [find a saved Seed Dash turn](capture.md#find-a-reported-turn) if capture is enabled.
 
 To play two matches at once, repeat steps 1–2 in two new tabs with a new code. Use a fresh tab for each seat. A duplicate tab can inherit a copy of the original tab's session storage. If the host reports that the seat is occupied, choose **Return to lobby** in the new tab. The first player keeps the seat.
