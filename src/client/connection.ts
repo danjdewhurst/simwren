@@ -31,7 +31,14 @@ export function connect<View, Input>(
       revision = frame.chatRevision;
       const notify = first;
       first = false;
-      await draw(frame as Snapshot<View>);
+      try {
+        await draw(frame as Snapshot<View>);
+      } catch (error) {
+        // Report the game's own error. Never log a malformed frame, which can hold private state.
+        if (typeof reportError === "function") reportError(error);
+        else console.error(error);
+        throw error;
+      }
       if (notify && socket.readyState === WebSocket.OPEN)
         globalThis.dispatchEvent?.(new Event("simwren:draw"));
     } catch {
