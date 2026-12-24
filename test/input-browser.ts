@@ -280,6 +280,26 @@ export async function checkInput(page: Page) {
   await step("long touch release", ["up"], () => finger("mouseReleased", "up"));
   await emulate(false);
   await touch.detach();
+  // The document cannot see a button inside a closed shadow root, but its menu must stop too.
+  await step("long touch in a closed shadow root", ["shadow down", "stopped", "shadow up"], () =>
+    page.evaluate(async () => {
+      const entry = "simwren/ui";
+      const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
+      const host = document.body.appendChild(document.createElement("div"));
+      const button = host.attachShadow({ mode: "closed" }).appendChild(document.createElement("button"));
+      button.textContent = "Shadow";
+      const log = window.simwrenInput?.log;
+      const unbind = bindControls([{ button, hold: on => log?.push(on ? "shadow down" : "shadow up") }]);
+      const init = { pointerId: 9, pointerType: "touch", bubbles: true, cancelable: true, composed: true };
+      button.dispatchEvent(new PointerEvent("pointerdown", { ...init, buttons: 1 }));
+      const menu = new PointerEvent("contextmenu", init);
+      button.dispatchEvent(menu);
+      log?.push(menu.defaultPrevented ? "stopped" : "open");
+      button.dispatchEvent(new PointerEvent("pointerup", init));
+      unbind();
+      host.remove();
+    }),
+  );
   // A right-click still ends a mouse hold and still opens its menu.
   await step("mouse right-click", ["down", "up", "mouse menu open"], async () => {
     const { x, y } = await center(hold);
