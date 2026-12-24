@@ -293,6 +293,8 @@ export async function devTools(browser: Browser, screenshots?: string) {
       await debug
         .getByText(`Stale: build ${generation + 1} replaced the rules after this replay. Replay again.`)
         .waitFor();
+      // The last build also reloads the game tabs. Close them first, or a reload can meet a stopped server.
+      for (const page of pages) await page.close();
     } finally {
       child.kill("SIGTERM");
       await exited;
