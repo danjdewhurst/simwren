@@ -82,7 +82,7 @@ The check covers only the code that the bots reach. It does not detect changes t
 {"ok":true,"ready":true,"port":49152}
 ```
 
-Open the root page on that port in two tabs. The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these exact paths and the [developer routes](#developer-routes).
+Open the root page on that port in two tabs, or in one tab with [`--bots`](#play-against-the-projects-bots). The server owns the slots and the game state. The shared player connection uses the WebSocket endpoint `/play`. HTTP serves only these exact paths and the [developer routes](#developer-routes).
 
 | Request | Source |
 | --- | --- |
@@ -98,6 +98,24 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/assets/NAME` | Each file that `assets.json` declares |
 
 The host reads these files after each successful build. It reads `assets.json` and the declared files then too. Stop it with Ctrl+C or SIGTERM. The host closes the room, releases the port and exits 0. It gives connections one second to close before it forces a disconnect. If project code left a timer or socket open, the process ends about two seconds after the host closes. If the host cannot close cleanly, for example because a final save fails, stderr shows the error and the exit code is 1. There is no persistent match state.
+
+### Play against the project's bots
+
+Add `--bots` to try a game for several players in one tab. It is off by default.
+
+<!-- guide: manual -->
+```sh
+./node_modules/.bin/simwren dev --bots
+```
+
+The first browser takes slot 0. The bots in `simwren.ts` play every seat without a browser, and the game sees those seats as connected. Another browser takes the lowest free seat from its bot. If a browser leaves, the bot returns. Each join or departure resets the match as usual. Without a browser, the room stays idle and calls no bot. The host adds the bots again after each reload.
+
+- Each bot gets a copy of its own player view and the number of the next tick, as in `playtest`. The room checks its commands like those of a browser and ignores a rejected command.
+- Use bots that choose from the view. A bot that follows a list of ticks goes off course when a person plays differently.
+- If your `createHost` serves a different game from the one in `defineProject`, the bots get the views of the served game.
+- If a bot throws, the room stops with `Room failed during tick`. The CLI keeps running. Fix the bot and save to start a new room.
+- `dev --bots` exits 1 with code `project` if the project has no bots or if their number differs from the slots. After a reload, the same error keeps the previous room.
+- A game with one seat has no seat for a bot.
 
 ## Reload after an edit
 
@@ -129,7 +147,7 @@ The page shows a small button in the lower-right corner, for example `Sim 0.04 m
 
 | Measure | Where it comes from |
 | --- | --- |
-| **Simulation · server** | The host times each call that advances the room, including input checks and `game.step`, and the snapshot publish after it. It keeps the last 240 steps. The panel shows the slowest step with its room tick. `status` lists the slowest five. **Tick interval** is the mean time between neighbouring ticks. A pause while the room waits for players does not count. Compare it with `tickMs`. |
+| **Simulation · server** | The host times each call that advances the room, including input checks and `game.step`, and the snapshot publish after it. The time of `--bots` does not count. It keeps the last 240 steps. The panel shows the slowest step with its room tick. `status` lists the slowest five. **Tick interval** is the mean time between neighbouring ticks. A pause while the room waits for players does not count. Compare it with `tickMs`. |
 | **Browser frames · last 240** | The page measures the time between animation frames while it is visible. It ignores the first second after load or **Reset frame times**. All frame numbers use the last 240 frames. A frame over 50 ms counts as slow. In Chromium, the overlay also names the script and function in the longest frame. |
 
 A slow step makes every player late. A slow frame affects only the tab that shows it. Each reload clears the step times. Background tabs pause frame timing.
@@ -165,7 +183,7 @@ With `--json`, a startup or check failure writes one object with `ok: false`, `c
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |
-| 1 | `project` | Use a project with a `createRoomHost` method for private rooms. |
+| 1 | `project` | Use a project with a `createRoomHost` method for private rooms. For `dev --bots`, provide [one bot per slot](#play-against-the-projects-bots). |
 | 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](sdk-media.md#game-assets). |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |
 

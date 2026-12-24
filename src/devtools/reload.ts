@@ -46,6 +46,8 @@ export interface WatchOptions {
   emitted?: readonly string[];
   /** Add the overlay to the page. Default true. */
   overlay?: boolean;
+  /** Let the project's bots play the seats without a browser. Default false. */
+  bots?: boolean;
   /** Rebuild after saved edits. Default true. */
   watch?: boolean;
   /** Give up on an import that does not settle. Default 10 seconds. */

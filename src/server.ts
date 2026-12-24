@@ -1,7 +1,7 @@
 import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
-import type { Game, PrivateGame } from "./game.ts";
+import { type Game, playerView, type PrivateGame } from "./game.ts";
 import { roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
@@ -13,6 +13,8 @@ export function retainMatch(server: Server) {
   persistent.add(server);
 }
 const stepObserver = Symbol.for("simwren.dev.stepObserver");
+const roomSlots = Symbol.for("simwren.dev.roomSlots");
+const seatBots = Symbol.for("simwren.dev.seatBots");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
 export function requireLocalHost(server: Server, listener: Server = server) {
@@ -30,6 +32,43 @@ export interface StepObserver {
 /** @internal */
 export function observeSteps(server: Server, observer: StepObserver) {
   Object.defineProperty(server, stepObserver, { value: observer });
+}
+
+type SeatBot = (view: unknown, tick: number) => unknown;
+
+/** @internal The project's bots cannot fill the seats of the room. */
+export class SeatBotsError extends Error {
+  readonly code = "project";
+  readonly nextStep: string;
+  constructor(reason: string, nextStep: string) {
+    super(reason);
+    this.nextStep = nextStep;
+  }
+}
+
+/**
+ * @internal Only the dev host fills seats. A bot plays each seat without a socket while a player is connected.
+ * Pass one bot per slot. Deployed hosts never set bots.
+ */
+export function fillSeats(server: Server, bots: readonly SeatBot[] | undefined) {
+  if (!bots)
+    throw new SeatBotsError(
+      "The project does not expose its bots.",
+      "Use defineProject from the current SDK and keep its bots in the default export, or run dev without --bots.",
+    );
+  const slots = (server as Server & { [roomSlots]?: number })[roomSlots];
+  if (slots === undefined)
+    throw new SeatBotsError(
+      "The room of this project does not support bots.",
+      "Use createHost or attachRoom from the current SDK, or run dev without --bots.",
+    );
+  const filled = Array.from(bots);
+  if (filled.length !== slots || filled.some(bot => typeof bot !== "function"))
+    throw new SeatBotsError(
+      `The room needs one bot function for each of its ${slots} slots.`,
+      "Correct bots in simwren.ts or run dev without --bots.",
+    );
+  Object.defineProperty(server, seatBots, { value: filled });
 }
 
 export function acceptsHost(server: Server, host: string | undefined) {
@@ -81,10 +120,12 @@ export function attachRoom<State, Input, View = State>(
   const handled = Array<number>(game.slots).fill(0);
   const applied = handled.slice();
   let match = createMatch(game);
+  Object.assign(server, { [roomSlots]: game.slots });
 
+  const bots = () => (server as Server & { [seatBots]?: readonly SeatBot[] })[seatBots];
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
   function waiting() {
-    return game.requireFullRoom && !players.every(isOpen);
+    return game.requireFullRoom && !players.every(player => isOpen(player) || (!player && bots()));
   }
 
   function publish(advanced = false) {
@@ -93,7 +134,8 @@ export function attachRoom<State, Input, View = State>(
         applied[i] = ack;
       });
     if (advanced && !cadence.due(match.tick, match.state)) return;
-    const connected = game.requireFullRoom ? players.map(isOpen) : players.map(Boolean);
+    const filled = !!bots();
+    const connected = players.map(player => (player ? !game.requireFullRoom || isOpen(player) : filled));
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN) return;
       if (player.bufferedAmount > 65536) {
@@ -190,6 +232,12 @@ export function attachRoom<State, Input, View = State>(
       if (game.cadence && ++idleTicks % game.cadence.every !== 0) return;
       return publish();
     }
+    // Bots choose before the step timer starts. Copies keep them away from the state of the room.
+    bots()?.forEach((bot, slot) => {
+      if (players[slot]) return;
+      const view = structuredClone(playerView(game, match.state, slot));
+      match.queue(slot, structuredClone(bot(view, match.tick + 1)));
+    });
     if (!observer) {
       match.advance();
       return publish(true);
