@@ -51,23 +51,36 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   }, heartbeatMs);
   heartbeat.unref();
   let stopped = false;
-  const viewers = new Map<WebSocket, { allowed: Set<number>; camera: number; live: boolean }>();
+  interface Viewer {
+    allowed: Set<number>;
+    camera: number;
+    live: boolean;
+    /** The highlight on its way and the bytes that it queued. */
+    clip?: { bytes: number } | undefined;
+    /** The highlight held back a live frame. */
+    behind: boolean;
+  }
+  const viewers = new Map<WebSocket, Viewer>();
   const frames = new Map<number, string[]>();
   let tick = -1;
   let generation = 0;
 
-  function send(socket: WebSocket, message: unknown) {
+  function send(socket: WebSocket, message: unknown, done?: (error?: Error) => void) {
     if (socket.readyState !== WebSocket.OPEN) return;
-    if (socket.bufferedAmount > 65536) return socket.terminate();
-    socket.send(JSON.stringify(message));
+    // A highlight does not make its viewer slow. Everything behind it still does.
+    if (socket.bufferedAmount > 65536 + (viewers.get(socket)?.clip?.bytes ?? 0)) return socket.terminate();
+    socket.send(JSON.stringify(message), done);
   }
   function frame(at: number, camera: number) {
     const data = frames.get(at)?.[camera];
     if (data === undefined || at > tick - delayTicks) return;
     return { tick: at, camera, view: JSON.parse(data) };
   }
-  function publish(socket: WebSocket, camera: number) {
-    const latest = frame(tick - delayTicks, camera);
+  function publish(socket: WebSocket, viewer: Viewer) {
+    // Hold live frames back during a highlight, or its size would count as a slow viewer.
+    viewer.behind = viewer.clip !== undefined;
+    if (viewer.behind) return;
+    const latest = frame(tick - delayTicks, viewer.camera);
     send(socket, latest ? { type: "live", ...latest } : { type: "waiting" });
   }
 
@@ -85,10 +98,10 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
     const camera = allowed.values().next().value;
     if (camera === undefined || [...allowed].some(id => !Number.isSafeInteger(id) || id < 0 || id >= cameras))
       return deny();
-    const viewer = { allowed, camera, live: true };
+    const viewer: Viewer = { allowed, camera, live: true, behind: false };
     viewers.set(socket, viewer);
     socket.once("close", () => viewers.delete(socket));
-    publish(socket, camera);
+    publish(socket, viewer);
     let windowStart = performance.now();
     let requests = 0;
     socket.on("message", (data, binary) => {
@@ -115,7 +128,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
       ) {
         viewer.camera = command.camera;
         viewer.live = true;
-        return publish(socket, viewer.camera);
+        return publish(socket, viewer);
       }
       const unavailable = () => send(socket, { type: "unavailable" });
       if (
@@ -125,7 +138,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
         Number.isSafeInteger(command.tick)
       ) {
         const item = frame(command.tick, viewer.camera);
-        if (!item) return unavailable();
+        if (!item || viewer.clip) return unavailable();
         viewer.live = false;
         return send(socket, { type: "replay", ...item });
       }
@@ -138,7 +151,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
         Number.isSafeInteger(command.to)
       ) {
         const { from, to } = command;
-        if (from > to || !frames.has(from) || to > tick - delayTicks) return unavailable();
+        if (viewer.clip || from > to || !frames.has(from) || to > tick - delayTicks) return unavailable();
         const clip = [];
         // Bound the work per request before parsing a whole history into objects.
         let budget = 1024 * 1024;
@@ -149,7 +162,17 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
           if (budget < 0) return unavailable();
           clip.push(frame(at, viewer.camera));
         }
-        return send(socket, { type: "highlight", version: 1, frames: clip });
+        // A viewer that never reads owes a pong, so the heartbeat removes it.
+        const transfer = { bytes: 0 };
+        send(socket, { type: "highlight", version: 1, frames: clip }, error => {
+          // A small clip can end after a later one starts.
+          if (viewer.clip !== transfer) return;
+          viewer.clip = undefined;
+          if (!error && viewer.behind && viewer.live && viewers.has(socket)) publish(socket, viewer);
+        });
+        transfer.bytes = socket.bufferedAmount;
+        if (transfer.bytes) viewer.clip = transfer;
+        return;
       }
       deny();
     });
@@ -176,7 +199,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
         });
         frames.set(++tick, views);
         frames.delete(tick - history);
-        for (const [socket, viewer] of viewers) if (viewer.live) publish(socket, viewer.camera);
+        for (const [socket, viewer] of viewers) if (viewer.live) publish(socket, viewer);
       } catch {
         finished = true;
         reset();
