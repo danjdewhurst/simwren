@@ -278,7 +278,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | --- | --- | --- |
 | `simwren` | stable | Game, PlayerInterest, PrivateGame, Rules, Snapshot, acceptsCommand, playerView, projectInterest, simulate |
 | `simwren/assets` | experimental | AssetError, AssetErrorCode, AssetType, Assets, Frame, SpriteSheet, openAssets |
-| `simwren/audio` | experimental | AudioChannel, AudioOptions, AudioProblem, AudioStatus, GameAudio, createAudio |
+| `simwren/audio` | experimental | AudioChannel, AudioOptions, AudioProblem, AudioStatus, GameAudio, createAudio, tone |
 | `simwren/balance` | experimental | Assignment, BalanceConfig, BalanceMatch, runBalance |
 | `simwren/camera3d` | experimental | CameraKey, CameraPose, CameraRig, createCameraDirector |
 | `simwren/character` | experimental | Character, CharacterInput, Surface, createCharacter, stepCharacter |

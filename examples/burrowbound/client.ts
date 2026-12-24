@@ -1,3 +1,4 @@
+import { tone } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
 import { paint } from "./art.ts";
 import { game, limit, tether, type Input, type State } from "./game.ts";
@@ -16,16 +17,7 @@ element("help").onclick = () => {
 guide.onclose = () => canvas.focus();
 let audio: AudioContext | undefined;
 function chime(note: number) {
-  if (audio?.state !== "running") return;
-  const t = audio.currentTime;
-  const bell = audio.createOscillator(),
-    gain = audio.createGain();
-  bell.frequency.value = note;
-  gain.gain.setValueAtTime(0.085, t);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
-  bell.connect(gain).connect(audio.destination);
-  bell.start();
-  bell.stop(t + 1.4);
+  if (audio) tone(audio.destination, { from: note, seconds: 1.3, volume: 0.085 });
 }
 const sound = element("sound");
 sound.onclick = async () => {

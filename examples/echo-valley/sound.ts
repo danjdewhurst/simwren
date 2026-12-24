@@ -1,3 +1,4 @@
+import { tone } from "../../src/client/audio.ts";
 import { spatialMix } from "../../src/client/spatial3d.ts";
 
 type Point = { x: number; y: number; z: number };
@@ -45,19 +46,6 @@ function forest(context: AudioContext) {
   wind.start();
 }
 
-function note(output: GainNode, start: number, duration: number, from: number, to: number, peak: number) {
-  const tone = output.context.createOscillator();
-  tone.frequency.setValueAtTime(from, start);
-  tone.frequency.exponentialRampToValueAtTime(to, start + duration);
-  const envelope = output.context.createGain();
-  envelope.gain.setValueAtTime(0, start);
-  envelope.gain.linearRampToValueAtTime(peak, start + 0.012);
-  envelope.gain.exponentialRampToValueAtTime(0.0001, start + duration);
-  tone.connect(envelope).connect(output);
-  tone.start(start);
-  tone.stop(start + duration);
-}
-
 function scene(context: AudioContext) {
   forest(context);
   const call = channel(context);
@@ -67,8 +55,8 @@ function scene(context: AudioContext) {
     const now = context.currentTime;
     call.place(listener, yaw, animal);
     if (now >= nextCall) {
-      note(call.input, now, 0.22, 900, 1550, 0.18);
-      note(call.input, now + 0.19, 0.3, 1350, 850, 0.15);
+      tone(call.input, { from: 900, to: 1550, seconds: 0.22, volume: 0.18, at: now });
+      tone(call.input, { from: 1350, to: 850, seconds: 0.3, volume: 0.15, at: now + 0.19 });
       nextCall = now + 2.2;
     }
     steps.forEach((step, index) => {
@@ -76,7 +64,7 @@ function scene(context: AudioContext) {
       if (!player) return;
       step.place(listener, yaw, player);
       if (now < step.next || (player.motion !== "walk" && player.motion !== "run")) return;
-      note(step.input, now, 0.14, index === 0 ? 195 : 245, 65, 0.13);
+      tone(step.input, { from: index === 0 ? 195 : 245, to: 65, seconds: 0.14, volume: 0.13, at: now });
       step.next = now + (player.motion === "run" ? 0.25 : 0.42);
     });
   };

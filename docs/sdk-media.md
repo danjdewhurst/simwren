@@ -135,3 +135,36 @@ Each clip loads at its first use, so the first effect can play late. To load a c
 Close the player on `pagehide` only when `event.persisted` is false, as for assets. A page in the back-forward cache can return with its sound intact.
 
 Sound must not surprise or exclude players. Start with sound off, or ask the player first, and start music only after the player turns sound on. Give a mute button and separate music and effect volumes. Keep the button names fixed and show the state with `aria-pressed`. Save the choice and the volumes, for example in `localStorage` inside `try`/`catch`, and use them at the next visit. Show the same information as text where a sound gives information, as the game state already does in the starter.
+
+### Tones without files
+
+`tone(output, options)` from `simwren/audio` plays one short sine tone, so a game can have sound effects without audio files. `output` is a Web Audio node of your own context, such as `context.destination` or a gain node.
+
+<!-- guide: fragment -->
+```ts
+import { tone } from "simwren/audio";
+
+let context: AudioContext | undefined;
+button.addEventListener("click", async () => {
+  context ??= new AudioContext();
+  await context.resume();
+});
+// In the snapshot handler:
+if (context && state.score > previous.score) {
+  tone(context.destination, { from: 660, to: 990, seconds: 0.15 });
+}
+```
+
+| Option | Rule |
+| --- | --- |
+| `from` | Required. Start frequency from 20 to 20000 Hz. |
+| `to` | End frequency from 20 to 20000 Hz. The pitch glides to it. Default `from`. |
+| `seconds` | Length from 0.02 to 10. Default 0.2. |
+| `volume` | Peak gain above 0 and at most 1. Default 0.1. |
+| `at` | Start time on the clock of the context, in seconds. Finite and 0 or more. Default `context.currentTime`. Add an offset to play a sequence. A past time cuts off the start of the tone. |
+
+The tone rises for 12 ms, or half its length if that is shorter, then fades out. It disconnects its nodes when it ends. An invalid value throws `RangeError` before the function creates a node, also while audio is locked.
+
+`tone()` does nothing while `context.state` is not `running`, so late effects do not play after unlock. An `OfflineAudioContext` is `suspended` until rendering starts, so `tone()` adds nothing to it before `startRendering()`.
+
+You own the context, mute and volume. The volumes, `mute()` and `stopEffects()` of `createAudio()` do not apply to tones. For a common volume or mute, connect the tones to a gain node of your own. To use one context for clips and tones, pass it to `createAudio()` as `context`.
