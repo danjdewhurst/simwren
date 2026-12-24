@@ -45,6 +45,8 @@ export function play(actions: [string, string, Move][], draw: (state: State) => 
           : `${state.result === "won" ? "Victory!" : "Defeat."} ${info} · R to retry`;
       if (status.textContent !== message) status.textContent = message;
       for (const button of controls.querySelectorAll("button")) button.disabled = state.result !== "play";
+      // A closed match disables every button. A new room on the same page needs Restart again.
+      reset.disabled = false;
     },
     reason => {
       status.textContent =

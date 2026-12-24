@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { once } from "node:events";
-import { createHost } from "../src/server/host.ts";
+import { createHost, createRoomHost } from "../src/server/host.ts";
+import { roomClientFiles } from "../src/server/client-files.ts";
 import { readFileSync, writeFileSync, copyFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -36,6 +37,41 @@ try {
     execFileSync("npm", ["run", "export"], { cwd });
     const file = join(root, genre + ".html");
     copyFileSync(join(cwd, "dist/play.html"), file);
+    if (genre === "rpg") {
+      execFileSync("npm", ["run", "build"], { cwd });
+      const { game } = await import(pathToFileURL(join(cwd, "dist/game.js")).href);
+      const { server, sockets, rooms } = createRoomHost(game, {
+        ...roomClientFiles(),
+        "/": ["text/html", join(cwd, "index.html")],
+        "/client.js": ["text/javascript", join(cwd, "dist/client.js")],
+      });
+      const live = await browser.newPage();
+      try {
+        server.listen(0, "127.0.0.1");
+        await once(server, "listening");
+        const address = server.address();
+        assert(address && typeof address === "object");
+        await live.goto("http://127.0.0.1:" + address.port);
+        const press = (name: string) => live.getByRole("button", { name }).click();
+        await press("Create room");
+        await live.getByText(/HP 9/).waitFor({ timeout: 5000 });
+        await press("Room options");
+        await press("End match");
+        await press("End for everyone");
+        // The second room runs on the same page, after the closed match disabled every button.
+        await press("Create room");
+        await live.locator("#reset:enabled").waitFor({ timeout: 5000 });
+        await live.keyboard.press("d");
+        await live.getByText(/Tonics 0/).waitFor({ timeout: 5000 });
+        await live.keyboard.press("r");
+        await live.getByText(/Tonics 1/).waitFor({ timeout: 5000 });
+      } finally {
+        await live.close();
+        await rooms.stop();
+        sockets.close();
+        server.close();
+      }
+    }
     if (genre === "shooter") {
       const rules = join(cwd, "game.ts");
       writeFileSync(rules, readFileSync(rules, "utf8").replace("budget: 14", "budget: 16"));
