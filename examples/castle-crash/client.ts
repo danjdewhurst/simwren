@@ -1,6 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
-import type { Body, Move, View } from "./game.ts";
+import type { Snapshot } from "../../src/game.ts";
 import { createScene } from "./scene.ts";
+import { type Body, type Move, type Packet, unpack, type View } from "./shared.ts";
 
 function get<T extends HTMLElement = HTMLElement>(selector: string) {
   const node = document.querySelector<T>(selector);
@@ -82,55 +83,16 @@ replay.onclick = () => {
   }, 75);
 };
 let alone = true;
-let bot: ReturnType<typeof connect<View, Move>> | undefined;
+let bot: ReturnType<typeof connect<Packet, Move>> | undefined;
 let botMatch: number | undefined;
 let pending: Move | undefined;
 let playerSlot = -1;
 let botShotPending = false;
-const room = connect<View, Move>(
-  ({ state, slot, connected }) => {
-    playerSlot = slot;
-    alone = !connected[1 - slot];
-    const reset = state.match !== view?.match || state.round !== view?.round;
-    const previous = view?.bodies.at(-1);
-    if (reset || state.turn !== view?.turn) {
-      botShotPending = false;
-      record = [];
-      blast = undefined;
-      stopReplay();
-    } else if (state.elapsed && previous?.kind === "ball" && state.bodies.length < view.bodies.length) {
-      blast = { ...previous, tick: state.elapsed };
-    }
-    if (state.elapsed || (!reset && view?.elapsed && !state.elapsed)) record.push(state);
-    if (state.elapsed !== view?.elapsed || state.turn !== view?.turn || state.winner !== view?.winner) draw();
-    view = state;
-    teams.forEach((el, i) => {
-      el.textContent =
-        i === slot ? "You" : botMatch === state.match ? "Bot" : connected[i] ? "Rival" : "Open";
-    });
-    if (waiting && !alone && state.match === botMatch) {
-      waiting = false;
-      if (slot === state.turn % 2 && pending) room.send({ ...pending, match: state.match });
-      pending = undefined;
-    }
-    const won = state.winner !== null;
-    const mine = state.turn % 2 === slot;
-    status.textContent = won
-      ? state.winner === 2
-        ? "Draw"
-        : state.winner === slot
-          ? "Victory!"
-          : "Defeat"
-      : state.elapsed
-        ? "Shot " + state.turn + " in flight"
-        : mine
-          ? "Your turn · Sink the crown"
-          : solo
-            ? "Bot’s turn"
-            : "Rival’s turn";
-    fire.disabled = waiting || (!alone && !won && (!mine || !!state.elapsed));
-    fire.textContent = won ? "Rematch" : alone && !mine ? "Add bot" : "Fire!";
-    replay.disabled = botShotPending || !!state.elapsed || !record.length;
+let latest: Snapshot<Packet> | undefined;
+const room = connect<Packet, Move>(
+  snapshot => {
+    latest = snapshot;
+    show(snapshot);
   },
   reason => {
     bot?.close();
@@ -138,12 +100,56 @@ const room = connect<View, Move>(
     fire.disabled = true;
   },
 );
+function show({ state: packet, slot, connected }: Snapshot<Packet>) {
+  const state = unpack(packet);
+  playerSlot = slot;
+  alone = !connected[1 - slot];
+  const reset = state.match !== view?.match || state.round !== view?.round;
+  const previous = view?.bodies.at(-1);
+  if (reset || state.turn !== view?.turn) {
+    botShotPending = false;
+    record = [];
+    blast = undefined;
+    stopReplay();
+  } else if (state.elapsed && previous?.kind === "ball" && state.bodies.length < view.bodies.length) {
+    blast = { ...previous, tick: state.elapsed };
+  }
+  if (state.elapsed || (!reset && view?.elapsed && !state.elapsed)) record.push(state);
+  if (state.elapsed !== view?.elapsed || state.turn !== view?.turn || state.winner !== view?.winner) draw();
+  view = state;
+  teams.forEach((el, i) => {
+    el.textContent = i === slot ? "You" : botMatch === state.match ? "Bot" : connected[i] ? "Rival" : "Open";
+  });
+  if (waiting && !alone && state.match === botMatch) {
+    waiting = false;
+    if (slot === state.turn % 2 && pending) room.send({ ...pending, match: state.match });
+    pending = undefined;
+  }
+  const won = state.winner !== null;
+  const mine = state.turn % 2 === slot;
+  status.textContent = won
+    ? state.winner === 2
+      ? "Draw"
+      : state.winner === slot
+        ? "Victory!"
+        : "Defeat"
+    : state.elapsed
+      ? "Shot " + state.turn + " in flight"
+      : mine
+        ? "Your turn · Sink the crown"
+        : solo
+          ? "Bot’s turn"
+          : "Rival’s turn";
+  fire.disabled = waiting || (!alone && !won && (!mine || !!state.elapsed));
+  fire.textContent = won ? "Rematch" : alone && !mine ? "Add bot" : "Fire!";
+  replay.disabled = botShotPending || !!state.elapsed || !record.length;
+}
 
 // A local opponent uses the same public socket and validation as a human.
 function joinBot() {
   let replyAt: number | undefined;
   let last = -1;
-  bot = connect<View, Move>(
+  bot = connect<Packet, Move>(
     ({ state, slot, connected }) => {
       if (
         (pending && state.match !== pending.match + 1) ||
@@ -154,7 +160,11 @@ function joinBot() {
         bot?.close();
         return;
       }
-      botMatch = state.match;
+      if (botMatch === undefined) {
+        botMatch = state.match;
+        // The player's snapshot can arrive first. Do not hold the first shot until the next idle one.
+        if (latest?.state.match === botMatch) show(latest);
+      }
       if (state.elapsed || state.winner !== null || state.turn % 2 !== slot) {
         replyAt = undefined;
         last = -1;
