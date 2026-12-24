@@ -11,14 +11,20 @@ const read = (path: string) => readFileSync(root + path, "utf8");
 // The script URLs that a host source names, such as "/simwren-predict.js".
 const scripts = (path: string) => [...read(path).matchAll(/"(\/[\w-]+\.js)"/g)].map(match => match[1]);
 
-test("each starter import map URL is a package export that dev and deploy serve", () => {
+const pages = [
+  "templates/starter/index.html",
+  "templates/starter/responsive/index.html",
+  "templates/arcade/index.html",
+];
+
+test("each template import map URL is a package export that dev and deploy serve", () => {
   const { exports } = JSON.parse(read("package.json"));
   const client = Object.keys(roomClientFiles());
   const hosts = {
     "src/dev.ts": [...scripts("src/dev.ts"), ...client],
     "deploy/project.ts": [...scripts("deploy/project.ts"), ...client],
   };
-  for (const page of ["templates/starter/index.html", "templates/starter/responsive/index.html"]) {
+  for (const page of pages) {
     const map = read(page).match(/<script type="importmap">(.*?)<\/script>/)?.[1];
     assert(map, page);
     const imports: Record<string, string> = JSON.parse(map).imports;
