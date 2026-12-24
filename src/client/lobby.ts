@@ -242,7 +242,8 @@ const messages: Record<RoomClose, string> = {
   unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
   expired: "The room or your reserved seat has expired.",
   ended: "A player ended the match.",
-  occupied: "Your seat or profile is open in another tab.",
+  occupied:
+    "Your seat or profile is still in use, perhaps in another tab. If you lost the connection, try again in a few seconds.",
   busy: "The host is full. Try again in a moment.",
   storage: "The host could not load your saved progress. Try again in a moment.",
   draining: "New rooms are on hold. Use an existing invite or try again later.",

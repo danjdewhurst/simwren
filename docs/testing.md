@@ -135,6 +135,7 @@ Run `node --test test/save-*.test.ts` for all save suites or pass one file, such
 | [Recovery](../test/save-recovery.test.ts) | Restore identities across host restarts, flush queued writes on SIGTERM, protect rejected files and replay restored rooms. |
 | [Failures](../test/save-failures.test.ts) | Observe failed writes before retry, preserve the previous save, check host-wide load limits after disconnects and timeouts, and isolate faulty game callbacks. |
 | [Seats](../test/save-seats.test.ts) | Check ownership across joins, disconnects, pending writes, failed loads and verification rooms. |
+| [Return](../test/save-return.test.ts) | Replace a silent or half-closed connection by profile key. Keep a responsive connection and one seat per profile. |
 
 The [directory fixture](../test/save-fixtures.ts) removes temporary files after host shutdown. [Socket helpers](../test/save-peers.ts) use ephemeral ports. The [child host fixture](../test/save-process.ts) waits for process and stream closure. The [store observer](../test/save-store.ts) distinguishes attempted writes from completed writes.
 

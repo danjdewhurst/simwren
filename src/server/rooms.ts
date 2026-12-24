@@ -78,7 +78,7 @@ type Request =
   | { type: "join"; invite: string; profile?: string }
   | { type: "resume"; token: string };
 
-/** A connected player must answer within this time when another connection presents the seat's token. */
+/** A connected player must answer within this time when another connection presents the seat's token or profile key. */
 const replyMs = 2000;
 
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
@@ -193,8 +193,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
 
   // Keep this apart from pendingPong, or a heartbeat soon after the ping would drop a live player.
   const checking = new WeakSet<WebSocket>();
-  function checkLive(socket: WebSocket) {
-    if (socket.readyState !== WebSocket.OPEN || checking.has(socket)) return;
+  function checkLive(socket: WebSocket | null) {
+    if (socket?.readyState !== WebSocket.OPEN || checking.has(socket)) return;
     checking.add(socket);
     let unread: NodeJS.Immediate | undefined;
     const timeout = setTimeout(() => {
@@ -612,8 +612,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (presented && !tokens.has(presented)) return socket.close(4003, "Seat unavailable");
       if (!player) return socket.close(4001, "Room unavailable");
       if (player.socket || player.confirming) {
-        // Only the seat's own token can question its connection. The next attempt gets a lost seat.
-        if (presented && player.socket) checkLive(player.socket);
+        // Only the seat's own token, or its profile key in load(), can question its connection. The next attempt gets a lost seat.
+        if (presented) checkLive(player.socket);
         return socket.close(4009, "Seat in use");
       }
       if (busy && presented) {
@@ -648,6 +648,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
           profile: claim,
           roomId,
           live: () => !!atomic || (player.profile === claim && (open(player) || !!player.confirming)),
+          check: () => checkLive(player.socket),
           end: transfer =>
             close(4004, "Match ended", () => {
               progress.release(claim);
@@ -907,7 +908,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
         player.deadline = now + Math.min(reconnectMs, seat.expires - wall);
         if (atomic && progress && seat.profile) {
           const profile = { id: seat.profile, writable: true, version: seat.version };
-          if (progress.claimSeat({ profile, roomId, live: () => true, end: () => close() }))
+          const check = () => checkLive(player.socket);
+          if (progress.claimSeat({ profile, roomId, live: () => true, check, end: () => close() }))
             throw new Error("Duplicate persistent profile.");
           player.profile = profile;
         }

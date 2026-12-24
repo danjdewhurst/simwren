@@ -39,6 +39,8 @@ interface Writer<Progress> {
     profile: SeatProfile<Progress>;
     roomId: string;
     live(): boolean;
+    /** Drop the seat's connection if it fails to answer. */
+    check(): void;
     end(transfer: () => void): void;
   };
   loading?: { expired: boolean };
@@ -284,7 +286,9 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
 
   function replacementRoom(key: string) {
     const owner = writers.get(profileId(key))?.owner;
-    return owner && !owner.live() ? owner.roomId : undefined;
+    if (!owner?.live()) return owner?.roomId;
+    // A full host answers before load() can question the connection.
+    owner.check();
   }
 
   function claimSeat(seat: NonNullable<Writer<Progress>["owner"]>): Failure | undefined {
@@ -338,7 +342,14 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       const owner = profile.owner;
       return owner && (owner.live() || admission.targetRoom() === owner.roomId);
     }
-    if (occupied()) return admission.reject("busy");
+    function refused() {
+      if (!occupied()) return false;
+      // The connection can be lost without a close. The next attempt can then replace the seat.
+      profile.owner?.check();
+      admission.reject("busy");
+      return true;
+    }
+    if (refused()) return;
     if (loads >= maxLoads) {
       forget(profile);
       return admission.reject("unavailable");
@@ -367,7 +378,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       seat => {
         try {
           if (!seat || !admission.waiting()) return;
-          if (occupied()) return admission.reject("busy");
+          if (refused()) return;
           // A resume can change progress and disconnect again while the read is pending.
           // Keep the old seat and its retry queue until the destination is ready.
           if (stale(seat, profile)) return admission.reject("unavailable");

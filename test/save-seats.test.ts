@@ -284,6 +284,26 @@ test("a seat that resumes during a profile read keeps its match", bounded, async
   await b.until(frame => frame.state.points[0] === 1);
 });
 
+test("a profile read that finds a resumed seat checks its connection", bounded, async t => {
+  const { started, finish, read } = heldRead();
+  const store: SaveStore = { read, async write() {} };
+  const host = createRoomHost(tally, {}, { heartbeatMs: 60_000, saves: tallySaves(store) });
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile, token } = a.seat;
+  assert(profile);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  const replacement = peer(url, { type: "create", profile });
+  await started;
+  // The resumed connection answers no ping, like one that failed without a close.
+  const resumed = peer<Tally>(url, { type: "resume", token }, { autoPong: false });
+  await resumed.until(frame => frame.phase === "playing");
+  finish();
+  assert.equal(await replacement.closed, 4009);
+  assert.equal(await resumed.closed, 1006);
+});
+
 test("a host opens and closes one save store from a lazy option", async () => {
   let opened = 0;
   let closed = 0;

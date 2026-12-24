@@ -321,7 +321,9 @@ export async function roomTabs(a: Page, b: Page, host: Host) {
   const copy = await next;
   try {
     copy.setDefaultTimeout(8000);
-    await lobby(copy).getByText("Your seat or profile is open in another tab.").waitFor();
+    await lobby(copy)
+      .getByText(/still in use, perhaps in another tab/)
+      .waitFor();
     assert.deepEqual(await hand(copy), []);
     await copy.getByRole("button", { name: "Return to lobby" }).click();
     await copy.getByRole("button", { name: "Create room" }).waitFor();
@@ -473,7 +475,9 @@ export async function savedProfiles(a: Page, b: Page, host: Host, storage: { fai
   try {
     copy.setDefaultTimeout(5000);
     await copy.getByRole("button", { name: "Create room" }).click();
-    await lobby(copy).getByText("Your seat or profile is open in another tab.").waitFor();
+    await lobby(copy)
+      .getByText(/still in use, perhaps in another tab/)
+      .waitFor();
     await copy.getByRole("button", { name: "Create room" }).waitFor();
     assert.equal(await copy.getByRole("button", { name: "Retry now" }).count(), 0);
     assert(await copy.evaluate(() => !sessionStorage.getItem("simwren.seat:/")));
