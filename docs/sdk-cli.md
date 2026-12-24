@@ -73,7 +73,7 @@ Keep traces and command output private. Tide Call traces include both hands, pen
 - `inspect FILE --tick N --changes` replaces the full state with `changes`, the fields that differ from tick `N - 1`. Each entry has a `path`, `before` and `after`. An absent side is `null` and `missing` names it. Tick 0 has no changes. The list stops at 200 entries and `changesTruncated: true` marks a longer one.
 - `inspect FILE --path PATH` finds when one value changed. Use a path in the format of replay, such as `'$.birds[0].score'`, `'$["odd key"]'` or `'$'` for the whole state, and quote it for the shell. `points` holds the value at the first tick, then each `tick` where it changed, with the `inputs` of that tick and the new `value`. `missing: true` marks a state without the field. Add `--from N` or `--to N` for an inclusive range. The list stops at 200 points. If `truncated: true` appears, continue with `--from` and the last tick returned. A path that no state in the range has exits 2.
 
-For a standalone project, [`fuzz`](sdk-projects.md#fuzz-the-rules) looks for rule defects that the bots do not reach.
+For a standalone project, [`fuzz`](sdk-projects.md#fuzz-the-rules) looks for rule defects that the bots do not reach. [`sweep`](sdk-projects.md#sweep-many-seeds) plays the bots on many seeds.
 
 Trace files can contain up to 16 MiB, including the final newline. Both trace readers require a regular UTF-8 JSON file. Use the file directly instead of a symbolic link.
 

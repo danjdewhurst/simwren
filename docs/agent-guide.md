@@ -38,7 +38,7 @@ npm run --silent dev -- --port 0 --json
 
 Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. To find when a value changed, use `inspect FILE --path '$.lights'` with a [path from the state](sdk-cli.md#local-cli) instead of one tick at a time. Open the root page on the reported port in two separate browser contexts. Try a wrong move. Finish a match. Check agreement on the result and reset after a disconnect. Stop the server with Ctrl+C.
 
-Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules).
+Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules). If the start of a match is random, add `start(seed)` and [sweep many seeds](sdk-projects.md#sweep-many-seeds).
 
 See [reload after an edit](dev.md#reload-after-an-edit) for build status and [capture a player's view](dev.md#capture-a-players-view) for screenshots, including any tick of a recorded match. Keep private traces and screenshots out of commits.
 

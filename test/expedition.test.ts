@@ -1,22 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { bots, moves } from "../examples/burrowbound/bot.ts";
-import { game, initial, type State } from "../examples/burrowbound/game.ts";
-import { defineProject } from "../src/project.ts";
+import { moves } from "../examples/burrowbound/bot.ts";
+import type { State } from "../examples/burrowbound/game.ts";
+import { project as burrowbound } from "../examples/burrowbound/match.ts";
 import { inspectTick, traceTimeline } from "../src/testing/index.ts";
 
 for (const seed of [0, 1, 42, 0xffffffff]) {
   test(`Burrowbound bots escape all five floors and replay every step for seed ${seed}`, () => {
-    const project = defineProject(
-      { ...game, initial: () => initial(seed) },
-      {
-        gameId: "burrowbound",
-        rulesRevision: "1",
-        bots,
-        maxTicks: 150,
-        done: state => state.outcome !== null,
-      },
-    );
+    const project = burrowbound.seeded?.(seed);
+    assert(project);
     const { result, trace } = project.playtest();
     if (!result.ok) assert.fail(`Tick ${result.tick}: ${result.reason}`);
     assert.equal(result.state.outcome, "won");
@@ -31,3 +23,9 @@ for (const seed of [0, 1, 42, 0xffffffff]) {
     assert.equal(replay.ticks, result.ticks);
   });
 }
+
+test("Burrowbound bots escape on 30 consecutive seeds", () => {
+  const result = burrowbound.sweep?.({ runs: 30 });
+  assert(result?.ok, JSON.stringify(result?.failures));
+  assert.deepEqual(result.report.outcome, { won: 30 });
+});

@@ -404,6 +404,8 @@
     "dist/src/testing/replay.d.ts",
     "dist/src/testing/runner.js",
     "dist/src/testing/runner.d.ts",
+    "dist/src/testing/sweep.js",
+    "dist/src/testing/sweep.d.ts",
     "dist/src/testing/timeline.js",
     "dist/src/testing/timeline.d.ts",
     "dist/src/testing/trace.js",

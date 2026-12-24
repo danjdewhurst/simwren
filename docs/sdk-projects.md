@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [Local development](dev.md)
 
-[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project) · [Fuzz the rules](#fuzz-the-rules)
+[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project) · [Sweep many seeds](#sweep-many-seeds) · [Fuzz the rules](#fuzz-the-rules)
 
 ## Create a standalone game
 
@@ -92,7 +92,7 @@ Use the locally installed executable from the game directory. These commands tak
 ./node_modules/.bin/simwren inspect match.json --tick 1 --json
 ```
 
-Use only trusted projects. Playtest, replay, retest and fuzz import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
+Use only trusted projects. Playtest, replay, retest, sweep and fuzz import `simwren.ts` with your user permissions. Node strips types, so use erasable syntax and explicit `.ts` imports. Help and inspection do not load the project. The CLI never selects a module path from trace contents. The entry point sends console output from project code to stderr. Reserve stdout for the CLI. Keep reports, logs and traces private.
 
 Create a private directory outside the repository with `trace_dir=$(mktemp -d)`. To diagnose a stalled match or failed assertion, run `./node_modules/.bin/simwren playtest --record-failure "$trace_dir/failure.json" --json` with a fresh path. The command still exits 1 on failure. If `traceRecorded` is true, use `./node_modules/.bin/simwren inspect "$trace_dir/failure.json" --tick N --json` with the reported tick. Keep the trace and CLI output private. See [failure capture and replay](sdk-cli.md#local-cli) for file limits and error fields.
 
@@ -109,6 +109,35 @@ Add `--invariant` to run the `invariant` but not the `check`. Use it for a trace
 The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). Use a trace from the same game. Default retest requires a project `check` or `invariant` callback. With `--invariant`, retest requires an `invariant` and fails with `config` without one. Retest rejects restored saves because their initial state comes from the trace.
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. A callback that changes the existing state or a command fails with code `mutation`, a `target` and a `path`. See [check without a browser](dev.md#check-without-a-browser). `runBots` from `simwren/testing` skips this comparison. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
+
+## Sweep many seeds
+
+A project plays one fixed start. If your game deals cards or places tiles at random, add `start(seed)` to the project settings. Return the initial state for an unsigned 32-bit seed. The same seed must always give the same state.
+
+<!-- guide: fragment -->
+```ts
+export default defineProject(game, {
+  // ...the settings above
+  start: seed => ({ ...game.initial(), random: seed }),
+});
+```
+
+`simwren sweep [--runs N] [--seed N] [--json]` then plays the project's bots on consecutive seeds. The defaults are 100 runs from seed 1. Use 1–10000 runs. Each match uses the normal playtest with its `invariant`, `check`, tick budget and replay.
+
+| Field | Content |
+| --- | --- |
+| `seed`, `runs`, `passed` | The first seed, the number of matches and the number that passed. |
+| `ticks` | `min`, `mean` and `max` length of the passed matches, or `null` if none passed. |
+| `report` | A summary of each field of the project's `report` over the passed matches. A field that is always a number gives `min`, `mean` and `max`. Other fields give a count for each value, such as `{ "won": 98, "lost": 2 }`. The sweep omits a field with an object, a list, a text longer than 64 characters or more than 20 different values. It reads the first 50 fields. |
+| `failures` | The first 20 failures with `seed`, `code`, `tick` and `reason`. The code `exception` means that the project threw. `repeatability` means that the replay differed. Both have the tick `null`. |
+
+Any failure exits 1 with the `code` of the first one. `nextStep` names the command that repeats it, such as `playtest --seed 7 --record-failure FILE`. That command saves a trace only for `assertion` and `budget`. The sweep itself keeps no traces, so its memory does not grow with the number of runs.
+
+`playtest`, `replay` and `retest` accept the same `--seed N`. A trace does not store the seed, so note it and repeat it for `replay` and `retest`. Without it, `replay` fails at tick 0 with code `initial`. `retest` checks another match and adds a `note`, or a hint in `nextStep` if it fails. A project without `start` rejects `sweep` and `--seed` with code `config`.
+
+In the SDK, `project.sweep({ seed, runs })` returns the report. `project.seeded(seed)` returns the same project with that start for all its calls, including `fuzz`. Its `createHost` and `createRoomHost` start every round and room from that seed, so use them to look at one deal and not for public play. Both methods are absent without `start`. All other commands and calls still use the game's `initial`.
+
+Keep bots pure. One process plays all seeds, so a bot with module state can carry it from one match to the next. A sweep measures one set of bots. To compare two strategies in both seats, use [balance](balance.md). See [Thornwall](https://github.com/danjdewhurst/simwren/blob/main/examples/thornwall/match.ts) and [Burrowbound](https://github.com/danjdewhurst/simwren/blob/main/examples/burrowbound/match.ts).
 
 ## Fuzz the rules
 
@@ -135,6 +164,6 @@ The list can include commands that `legal` refuses. Fuzz reads the first 1000 it
 
 A failure exits 1 with `reason`, the failing `tick` and `inputs` of the short match, the `run` and the tick where fuzz first found it (`foundAt`). Add `--record-failure FILE` to save the short match as a private trace. For `assertion`, use `retest FILE --invariant` before and after the fix. The flag skips the `check`, as `fuzz` does. A failure in `view`, `done` or `invariant` also keeps the failing state in the trace. For a failure in `accepts`, `legal`, `normalizeInput`, `step` or `commands` the trace stops before the failing tick, so read `inputs` in the report. Fuzz does not shorten a match that failed in `commands`. Without a valid initial state there is no trace, so the CLI reports `traceRecorded: false` and the SDK returns `trace: null`. The output and trace can contain hidden state.
 
-The defaults are `--runs 100 --seed 1`. The same rules, bots, seed and runs give the same report. Fuzz calls `initial` once and starts every match from a fresh copy of that state. After a fix, repeat the seed with at least the same number of runs. Try other seeds for more coverage. Success returns `runs`, total `ticks` and the number of `finished` matches. Each run ends when `done` returns true or at `maxTicks`. An unfinished match, a bot that throws and a refused command are not defects.
+The defaults are `--runs 100 --seed 1`. The same rules, bots, seed and runs give the same report. Fuzz calls `initial` once and starts every match from a fresh copy of that state. Its seed changes the disturbance and never the deal. After a fix, repeat the seed with at least the same number of runs. Try other seeds for more coverage. Success returns `runs`, total `ticks` and the number of `finished` matches. Each run ends when `done` returns true or at `maxTicks`. An unfinished match, a bot that throws and a refused command are not defects.
 
 `project.fuzz({ runs, seed })` returns the same report with the `trace`. A pass does not prove that the rules are correct. It does not test disconnects, saves, command batches or a rule that never returns.
