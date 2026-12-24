@@ -500,7 +500,13 @@ async function serve(
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
-    return { ok: true, ready: true, port: host.port, ...(mode === "dev" ? {} : { rooms: "private" }) };
+    return {
+      ok: true,
+      ready: true,
+      port: host.port,
+      ...(mode === "dev" ? {} : { rooms: "private" }),
+      url: `http://127.0.0.1:${host.port}/`,
+    };
   } catch (error) {
     const failed = hostFailure(error);
     if (failed) return failed;

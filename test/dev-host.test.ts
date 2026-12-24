@@ -32,10 +32,14 @@ test("dev serves four assets and a private room and releases its port on shutdow
   try {
     const lines = createInterface({ input: child.stdout });
     const [line] = await Promise.race([once(lines, "line", options), exited.then(() => assert.fail(stderr))]);
-    const { port, ...ready } = JSON.parse(line);
+    const { port, url, ...ready } = JSON.parse(line);
+    assert.equal(url, `http://127.0.0.1:${port}/`);
     assert.deepEqual(ready, { ok: true, ready: true });
     assert(Number.isInteger(port) && port > 0);
     const host = "127.0.0.1:" + port;
+    // The installed package reports its own version, not that of the game.
+    const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+    assert.deepEqual(run(["--version"]).result, { ok: true, version });
     const occupied = run(["dev", "--port=" + port], 1);
     assert.equal(occupied.result.code, "listen");
     assert(occupied.result.reason.includes(String(port)));

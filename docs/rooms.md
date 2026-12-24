@@ -25,14 +25,14 @@ Use `--game seed-dash` for the other example. Omit `--game` for Seed Dash. In a 
 ./node_modules/.bin/simwren rooms --port 0 --json
 ```
 
-Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal port up to 65535 or use 0 for an available port. A successful start prints one readiness line with the actual port.
+Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal port up to 65535 or use 0 for an available port. A successful start prints one readiness line with the actual port and the local address.
 
 <!-- guide: output -->
 ```json
-{"ok":true,"ready":true,"port":49152,"rooms":"private"}
+{"ok":true,"ready":true,"port":49152,"rooms":"private","url":"http://127.0.0.1:49152/"}
 ```
 
-1. Open the root page on that port in two separate tabs. In the first tab, choose **Create room**. Only the creator sees the invite code.
+1. Open the `url` in two separate tabs on the same computer. In the first tab, choose **Create room**. Only the creator sees the invite code.
 2. Choose **Copy link** and open the link in the other tab. The code is ready in the form. Choose **Join room**. You can also use **Copy code** and enter the code, or paste the link into the form. The form accepts lower case, spaces and hyphens. The last new player retires the invite.
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.

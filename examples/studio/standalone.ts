@@ -22,6 +22,7 @@ requireLocalHost(host.server);
 try {
   const bound = await listenHost(host, Number(port), "127.0.0.1");
   console.log("Game ready on port", bound.port);
+  console.error(`Open http://127.0.0.1:${bound.port}/ on this computer.`);
 } catch (cause) {
   throw new Error("Cannot bind port " + port + ". Set PORT to an available local port.", { cause });
 }

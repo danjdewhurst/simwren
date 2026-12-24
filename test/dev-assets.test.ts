@@ -29,7 +29,8 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
         once(lines, "line", { signal: t.signal }),
         exited.then(() => assert.fail(stderr)),
       ]);
-      const { port, ...ready } = JSON.parse(line);
+      const { port, url, ...ready } = JSON.parse(line);
+      assert.equal(url, `http://127.0.0.1:${port}/`);
       assert.deepEqual(
         ready,
         { ok: true, ready: true, ...(command === "rooms" ? { rooms: "private" } : {}) },

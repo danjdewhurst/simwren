@@ -13,6 +13,9 @@ export function runHost(
   const { server } = create();
   server.listen(Number(process.env.PORT ?? defaultPort), "127.0.0.1", () => {
     const address = server.address();
-    if (address && typeof address === "object") console.log(title + " ready on port", address.port);
+    if (!address || typeof address !== "object") return;
+    console.log(title + " ready on port", address.port);
+    // Scripts read the port from stdout, so the address for people goes to stderr.
+    console.error(`Open http://127.0.0.1:${address.port}/ on this computer.`);
   });
 }

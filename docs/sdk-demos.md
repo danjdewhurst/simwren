@@ -15,7 +15,7 @@ npm run check
 npm start
 ```
 
-The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. With a keyboard, focus the board, move the cursor with the arrow keys and press Enter or Space. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field. Your wren moves at once because the client [predicts](prediction.md) its path. Add `#motion=off` to the address to show only the room's snapshots. Run `npm run --silent latency` to compare both displays under a simulated network delay.
+The example listens on the loopback interface on port 3177. Set `PORT` to change the port. Each example host prints its local address on stderr. Open the root page in one tab for practice or two tabs for a match. Tap a tile to send your wren there. With a keyboard, focus the board, move the cursor with the arrow keys and press Enter or Space. Reach five seeds with a clear lead to win. A tie extends the round. Each join or departure resets the field. Your wren moves at once because the client [predicts](prediction.md) its path. Add `#motion=off` to the address to show only the room's snapshots. Run `npm run --silent latency` to compare both displays under a simulated network delay.
 
 ## Try Tide Call
 
