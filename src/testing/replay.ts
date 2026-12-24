@@ -42,6 +42,29 @@ function isContainer(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object";
 }
 
+/**
+ * @internal Compare two values that validateJson accepts, without paths or sorted keys.
+ * It agrees with firstDifference on those values. Use firstDifference alone for other values.
+ */
+export function sameJson(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (!isContainer(left) || !isContainer(right)) return false;
+  if (Array.isArray(left) || Array.isArray(right)) {
+    if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length) return false;
+    for (let index = 0; index < left.length; index++) {
+      if (!sameJson(left[index], right[index])) return false;
+    }
+    return true;
+  }
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!Object.prototype.propertyIsEnumerable.call(right, key)) return false;
+    if (!sameJson(left[key], right[key])) return false;
+  }
+  return true;
+}
+
 /** @internal Visit array indices numerically and object keys lexically, regardless of insertion order. */
 export function firstDifference(expected: unknown, actual: unknown, path = "$"): Difference | undefined {
   if (expected === actual) return;
@@ -113,7 +136,9 @@ export function replayFrames<State, Input>(
         ? (structuredClone(trace.initialState) as State)
         : game.initial();
   validateResult(state, 0);
-  const initial = firstDifference(trace.initialState, state);
+  const initial = sameJson(trace.initialState, state)
+    ? undefined
+    : firstDifference(trace.initialState, state);
   if (initial) return { ok: false, code: "initial", tick: 0, inputs: null, ...revisions, ...initial };
 
   for (let index = 0; index < trace.steps.length; index++) {
@@ -125,7 +150,7 @@ export function replayFrames<State, Input>(
     const result = advance(game, state, inputs, tick);
     if (!result.ok) return { ...result, ...revisions, inputs };
     state = result.state;
-    const difference = firstDifference(expectedState, state);
+    const difference = sameJson(expectedState, state) ? undefined : firstDifference(expectedState, state);
     if (difference) return { ok: false, code: "divergence", ...revisions, tick, inputs, ...difference };
   }
   return { ok: true, ticks: trace.steps.length, ...revisions };

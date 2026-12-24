@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createTraceRecorder, TraceValidationError, validateTrace } from "../src/testing/trace.ts";
+import {
+  createTraceRecorder,
+  TraceValidationError,
+  validateJson,
+  validateTrace,
+} from "../src/testing/trace.ts";
 
 const empty = {
   version: 1,
@@ -119,4 +124,58 @@ test("state and frame nesting stops at 128 containers", () => {
   validateTrace(recorder.snapshot());
   assert.throws(() => recorder.record([nested], 0), { name: "TraceValidationError", reason: /128/ });
   assert.throws(() => validateTrace({ ...empty, initialState: [nested] }), TraceValidationError);
+});
+
+test("each invalid value keeps its exact path and reason", () => {
+  const number = "expected a JSON value with finite numbers";
+  const zero = "use 0 because JSON loses the sign of -0";
+  const dense = "use a dense array without extra fields";
+  const accessor = "use a data property instead of an accessor";
+  const hook = "remove the custom JSON hook";
+  const cycle: Record<string, unknown> = { ok: 1 };
+  cycle.next = [{ back: cycle }];
+  let deep: unknown = 0;
+  for (let i = 0; i < 129; i++) deep = { in: deep };
+  const list = (value: unknown[], extra: object) => Object.assign(value, extra);
+  const getter = (value: object, key: string) =>
+    Object.defineProperty(value, key, { enumerable: true, get: () => assert.fail("read an accessor") });
+  class Items extends Array {}
+  const cases: [unknown, string, string][] = [
+    [undefined, "$.root", number],
+    [NaN, "$.root", number],
+    [-0, "$.root", zero],
+    [{ a: [1, { b: -0 }] }, "$.root.a[1].b", zero],
+    [{ a: 1n }, "$.root.a", number],
+    [{ a: Symbol("x") }, "$.root.a", number],
+    [[() => 1], "$.root[0]", number],
+    [{ when: [new Date(0)] }, "$.root.when[0]", number],
+    [{ "odd key": { "": [[Infinity]] } }, '$.root["odd key"][""][0][0]', number],
+    [{ 'q"\n': { $ok_1: undefined } }, '$.root["q\\"\\n"].$ok_1', number],
+    [{ 7: { "\ud800": NaN } }, '$.root["7"]["\\ud800"]', number],
+    [JSON.parse('{"__proto__":{"a":1}}', (key, v) => (key === "a" ? -0 : v)), "$.root.__proto__.a", zero],
+    [{ z: NaN, a: undefined }, "$.root.z", number],
+    [{ list: new Items() }, "$.root.list", "use a plain array"],
+    [{ list: list(Array(3), { 0: 1, 2: 3 }) }, "$.root.list", dense],
+    [list([1], { extra: 2 }), "$.root", dense],
+    [list(Array(3), { 0: 1, 2: 3, extra: 2 }), "$.root", dense],
+    [list(Array(3), { 0: NaN, 2: 3, extra: 2 }), "$.root[0]", number],
+    [{ a: getter({}, "b") }, "$.root.a.b", accessor],
+    [[getter([], "0")], "$.root[0][0]", accessor],
+    [[{ toJSON: () => 1 }], "$.root[0].toJSON", hook],
+    [[Object.defineProperty([], "toJSON", { value: () => 1 })], "$.root[0].toJSON", hook],
+    [{ a: getter({}, "toJSON") }, "$.root.a.toJSON", hook],
+    [{ toJSON: -0 }, "$.root.toJSON", zero],
+    [cycle, "$.root.next[0].back", "remove the circular reference"],
+    [deep, `$.root${".in".repeat(128)}`, "limit nesting to 128 containers"],
+  ];
+  for (const [value, path, reason] of cases) {
+    assert.throws(() => validateJson(value, "$.root"), {
+      name: "TraceValidationError",
+      message: `Invalid trace at ${path}: ${reason}`,
+      path,
+      reason,
+    });
+  }
+  const shared = { a: 1 };
+  validateJson({ first: shared, again: [shared, shared], toJSON: "text", none: Object.create(null) }, "$");
 });

@@ -1,4 +1,4 @@
-import { firstDifference } from "./replay.ts";
+import { sameJson } from "./replay.ts";
 import { fieldPath, type Trace, validateTrace } from "./trace.ts";
 
 type Key = { readonly key: string; readonly array: boolean };
@@ -134,7 +134,7 @@ export function traceTimeline(
     const { inputs, state } = frameAt(trace, tick);
     const current = readPath(state, keys);
     if (tick > from) {
-      const same = previous && current ? !firstDifference(previous, current) : previous === current;
+      const same = previous && current ? sameJson(previous, current) : previous === current;
       if (same) continue;
       if (points.length === limit) return { path, from, to, points, truncated: true };
     }

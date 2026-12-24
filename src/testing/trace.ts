@@ -49,41 +49,56 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
-/** @internal Check a trace value or a state returned by the selected rules. */
-export function validateJson(value: unknown, path: string, ancestors = new Set<object>()): void {
+/** Keys run from the invalid field up to the root. */
+interface Invalid {
+  reason: string;
+  keys: { key: string; array: boolean }[];
+}
+
+/** Collect keys only on the way out of a failure, because most values are valid. */
+function findInvalid(value: unknown, ancestors: Set<object>): Invalid | undefined {
   if (value === null || typeof value === "string" || typeof value === "boolean") return;
-  if (Object.is(value, -0)) throw new TraceValidationError(path, "use 0 because JSON loses the sign of -0");
+  if (Object.is(value, -0)) return { reason: "use 0 because JSON loses the sign of -0", keys: [] };
   if (Number.isFinite(value)) return;
-  if (!Array.isArray(value) && !isObject(value)) {
-    throw new TraceValidationError(path, "expected a JSON value with finite numbers");
-  }
-  if (Array.isArray(value) && Object.getPrototypeOf(value) !== Array.prototype) {
-    throw new TraceValidationError(path, "use a plain array");
+  const array = Array.isArray(value);
+  if (!array && !isObject(value)) return { reason: "expected a JSON value with finite numbers", keys: [] };
+  if (array && Object.getPrototypeOf(value) !== Array.prototype) {
+    return { reason: "use a plain array", keys: [] };
   }
   const hook = Object.getOwnPropertyDescriptor(value, "toJSON");
   if (hook && (!("value" in hook) || typeof hook.value === "function")) {
-    throw new TraceValidationError(path + ".toJSON", "remove the custom JSON hook");
+    return { reason: "remove the custom JSON hook", keys: [{ key: "toJSON", array: false }] };
   }
-  if (ancestors.size >= 128) throw new TraceValidationError(path, "limit nesting to 128 containers");
-  if (ancestors.has(value)) throw new TraceValidationError(path, "remove the circular reference");
+  if (ancestors.size >= 128) return { reason: "limit nesting to 128 containers", keys: [] };
+  if (ancestors.has(value)) return { reason: "remove the circular reference", keys: [] };
   ancestors.add(value);
   const keys = Object.keys(value);
-  const array = Array.isArray(value);
   if (array && keys.length !== value.length) {
-    throw new TraceValidationError(path, "use a dense array without extra fields");
+    return { reason: "use a dense array without extra fields", keys: [] };
   }
   for (const [index, key] of keys.entries()) {
     if (array && key !== String(index)) {
-      throw new TraceValidationError(path, "use a dense array without extra fields");
+      return { reason: "use a dense array without extra fields", keys: [] };
     }
-    const child = fieldPath(path, key, array);
     const property = Object.getOwnPropertyDescriptor(value, key);
     if (!property || !("value" in property)) {
-      throw new TraceValidationError(child, "use a data property instead of an accessor");
+      return { reason: "use a data property instead of an accessor", keys: [{ key, array }] };
     }
-    validateJson(property.value, child, ancestors);
+    const invalid = findInvalid(property.value, ancestors);
+    if (invalid) {
+      invalid.keys.push({ key, array });
+      return invalid;
+    }
   }
   ancestors.delete(value);
+}
+
+/** @internal Check a trace value or a state returned by the selected rules. */
+export function validateJson(value: unknown, path: string): void {
+  const invalid = findInvalid(value, new Set());
+  if (!invalid) return;
+  const field = invalid.keys.reduceRight((parent, { key, array }) => fieldPath(parent, key, array), path);
+  throw new TraceValidationError(field, invalid.reason);
 }
 
 function dataField(object: object, key: string | number, path: string): unknown {
