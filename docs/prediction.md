@@ -2,7 +2,7 @@
 
 The optional `simwren/predict` entry point makes real-time movement respond at once under network delay. It runs in the browser beside the connection. It never changes what the room decides. The room still validates every command, owns slots and scores, and records the same trace.
 
-- **Interpolation** shows a tick slightly in the past and blends the two snapshots around it. It waits for the usual gap between snapshots plus their usual lateness. The gap is one tick, or `every` ticks with a [snapshot cadence](rooms.md#snapshot-cadence). Movement looks smooth, but each command still waits a full round trip.
+- **Interpolation** shows a tick slightly in the past and blends the two snapshots around it. It waits for the usual gap between snapshots plus their usual lateness. The gap is one tick, or `every` ticks with a [snapshot cadence](rooms.md#snapshot-cadence). After a late snapshot the display can hold for a few frames, but it never shows an earlier tick of the same match. Movement looks smooth, but each command still waits a full round trip.
 - **Prediction** applies this player's commands to a local copy of the view at once, and runs a little ahead of the room. Each snapshot replaces the local base. The predictor then applies again the commands that the room has not handled yet. A rejected or changed command disappears from the display when the room acknowledges it.
 
 Turn-based games need neither feature. A game that does not import the module keeps its previous behaviour.
@@ -106,7 +106,7 @@ Position error compares each frame with the room's state at the tick on display.
 | `lan` | smooth | 133 / 139 ms | 54 / 53 ms | 131 / 131 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.13 / 0.13 tile | Missed |
 | `lan` | predict | 15 / 16 ms | 54 / 53 ms | -6 / -8 ms | 0.05 / 0.05 tile | 0.36 / 0.39 tile | 0.15 / 0.15 tile | 0.13 / 0.13 tile | Met |
 | `mobile` | off | 294 / 324 ms | 246 / 223 ms | 144 / 144 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
-| `mobile` | smooth | 342 / 329 ms | 246 / 223 ms | 234 / 233 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.14 / 0.14 tile | Missed |
+| `mobile` | smooth | 342 / 329 ms | 246 / 223 ms | 233 / 233 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.14 / 0.14 tile | Missed |
 | `mobile` | predict | 15 / 16 ms | 246 / 223 ms | -78 / -82 ms | 0.14 / 0.11 tile | 1.02 / 0.95 tile | 0.71 / 0.74 tile | 0.15 / 0.16 tile | Met |
 | `skewed` | off | 315 / 320 ms | 225 / 257 ms | 145 / 145 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
 | `skewed` | smooth | 343 / 343 ms | 225 / 257 ms | 237 / 237 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.13 / 0.14 tile | Missed |

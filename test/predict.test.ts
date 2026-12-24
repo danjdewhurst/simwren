@@ -8,6 +8,7 @@ import { connect } from "../src/client/connection.ts";
 import { connectRoom, type RoomSnapshot } from "../src/client/rooms.ts";
 import type { PrivateGame, Snapshot } from "../src/game.ts";
 import { createPredictor } from "../src/predict.ts";
+import { createRandom } from "../src/random.ts";
 import { createHost, createRoomHost } from "../src/server/host.ts";
 import { createMatch } from "../src/server/match.ts";
 
@@ -199,6 +200,86 @@ test("interpolation shows a past tick between two snapshots and holds the latest
   const plain = createPredictor<View, Move>({ tickMs: 100 });
   plain.receive({ slot: 0, connected: [true], state: { position: 2 }, tick: 1 }, 100);
   assert.deepEqual(plain.view(5000), { position: 2 });
+});
+
+/** Feed one snapshot per tick through a seeded ordered link. Return the tick shown at each 60 Hz frame. */
+function shownTicks(
+  options: { tickMs: number; spike?: boolean },
+  seed: number,
+  link = { oneWayMs: 80, jitterMs: 40 },
+) {
+  const random = createRandom(seed).next;
+  const { tickMs } = options;
+  const display = createPredictor<number, number>({ tickMs, blend: (from, to, t) => from + (to - from) * t });
+  const queue: { at: number; tick: number }[] = [];
+  const shown: { now: number; tick: number }[] = [];
+  let sent = 0;
+  let last = 0;
+  for (let frame = 0; frame < 1800; frame++) {
+    const now = (frame * 1000) / 60;
+    while ((sent + 1) * tickMs <= now) {
+      const at = ++sent * tickMs;
+      const jitter = (random() * 2 - 1) * link.jitterMs + (random() < 0.01 ? 200 : 0);
+      const spike = options.spike && at >= 10_000 && at < 12_000 ? 400 : 0;
+      last = Math.max(last, at + link.oneWayMs + jitter + spike);
+      queue.push({ at: last, tick: sent });
+    }
+    for (let next = queue[0]; next && next.at <= now; next = queue[0]) {
+      queue.shift();
+      display.receive({ slot: 0, connected: [true], state: next.tick, tick: next.tick }, next.at);
+    }
+    const tick = display.view(now);
+    if (tick !== undefined) shown.push({ now, tick });
+  }
+  return shown;
+}
+
+test("interpolation never shows an earlier tick on a jittery link", () => {
+  for (const tickMs of [40, 50, 125])
+    for (let seed = 1; seed <= 5; seed++) {
+      const shown = shownTicks({ tickMs }, seed);
+      assert(shown.length > 1700);
+      for (const [index, { now, tick }] of shown.entries()) {
+        const previous = shown[index - 1]?.tick ?? 0;
+        assert(tick >= previous, `${tickMs} ms, seed ${seed}, ${now} ms: ${previous} to ${tick}`);
+      }
+    }
+});
+
+test("interpolation returns to its usual delay after a delay spike", () => {
+  for (const tickMs of [40, 125])
+    for (let seed = 1; seed <= 5; seed++) {
+      const calm = shownTicks({ tickMs }, seed);
+      const spiked = shownTicks({ tickMs, spike: true }, seed);
+      const at = (run: typeof calm, time: number) => run.find(({ now }) => now >= time)?.tick ?? Number.NaN;
+      // The spike shows, so the check below has something to recover from.
+      assert(at(spiked, 10_450) < at(calm, 10_450) - 1, `${tickMs} ms, seed ${seed}`);
+      // The lateness window holds 32 snapshots. The arrivals of the spike leave it within five seconds.
+      const settled = calm.filter(({ now }) => now >= 17_500);
+      const later = spiked.filter(({ now }) => now >= 17_500);
+      assert.deepEqual(later, settled, `${tickMs} ms, seed ${seed}`);
+    }
+});
+
+test("a new match or a reset interpolates from its own first ticks", () => {
+  const display = createPredictor<number, number>({
+    tickMs: 100,
+    blend: (from, to, t) => from + (to - from) * t,
+  });
+  const receive = (tick: number, at: number, epoch = 1) =>
+    display.receive({ slot: 0, connected: [true], state: tick, tick, epoch } as Snapshot<number>, at);
+  const play = (first: number, start: number, epoch?: number) => {
+    for (let tick = 0; tick < 5; tick++) receive(first + tick, start + tick * 100, epoch);
+    // Half a tick past the last snapshot, one tick behind the room. A floor from an earlier match shows a later tick.
+    assert.equal(display.view(start + 450), first + 3.5);
+  };
+  play(500, 0);
+  // An older time keeps the tick on display.
+  assert.equal(display.view(400), 503.5);
+  play(1, 1000);
+  play(3, 2000, 2);
+  display.reset();
+  play(2, 3000, 2);
 });
 
 test("prediction keeps the game's input policy and stops at the look-ahead limit", () => {
