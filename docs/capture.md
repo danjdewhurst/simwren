@@ -36,7 +36,7 @@ The file name identifies the match. The trace format stays the same. The ordinar
 
 The [version 1 recorder](https://github.com/danjdewhurst/simwren/blob/main/src/testing/trace.ts) stores the [rules revision](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/revision.ts) and the initial state at tick 0. For tick `n` from 1, `steps[n - 1]` contains the exact input frame and the result of that step. Use this index across round resets, even when the field's own tick returns to zero. Each slot contributes its last valid command by default, its first valid command with `inputPolicy: "first"`, or `null` if none was valid. A roster change clears pending commands. The trace excludes raw packets and network timing.
 
-If capture fails, the host reports the failure on stderr and play continues. The host discards a trace if a step cannot be recorded. Seed Dash converts signed zero coordinates to zero before both simulation and capture. For file errors, check directory permissions, free space and hard link support. A new roster starts a fresh attempt.
+If capture fails, the host reports the failure on stderr and play continues. The host discards a trace if a step cannot be recorded. A trace cannot store -0. The host decodes -0 in a client command as 0, but a rule must not return it. For file errors, check directory permissions, free space and hard link support. A new roster starts a fresh attempt.
 
 ## Use a temporary directory
 

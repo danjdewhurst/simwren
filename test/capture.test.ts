@@ -22,9 +22,10 @@ import { gameId, rulesRevision } from "../examples/seed-dash/revision.ts";
 import type { Snapshot } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { decode } from "../src/server/match.ts";
 import { peer } from "./room-peer.ts";
 import { attachRoom } from "../src/server.ts";
-import { validateTrace } from "../src/testing/trace.ts";
+import { createTraceRecorder, type Trace, validateTrace } from "../src/testing/trace.ts";
 import { command } from "./cli-process.ts";
 
 async function snapshot(socket: WebSocket): Promise<Snapshot<Field>> {
@@ -240,6 +241,77 @@ test("Seed Dash normalizes signed zero before simulation and capture", {
   assert.equal(saved?.length, 3);
   assert.deepEqual(step.mock.calls[0]?.arguments[1], [{ x: 0, y: 4 }, null]);
   assert.deepEqual(saved?.[1], { inputs: [{ x: 0, y: 4 }, null], expectedState: moved?.state });
+});
+
+// These rules have no normalizer. A modified client can send the text -0, which JSON.parse keeps.
+const signed = '{"at":-0,"path":[-0.0,1,{"x":-1e-999}]}';
+const unsigned = { at: 0, path: [0, 1, { x: 0 }] };
+type Path = typeof unsigned;
+const paths = {
+  slots: 1,
+  tickMs: 10,
+  initial: () => ({ last: null as Path | null }),
+  accepts: (value: unknown): value is Path => typeof value === "object" && value !== null && "at" in value,
+  step: (state: { last: Path | null }, [input]: readonly (Path | null)[]) => ({ last: input ?? state.last }),
+};
+
+test("decode removes only the sign of zero", () => {
+  assert(Object.is(decode("-0"), 0));
+  assert.deepEqual(decode('[-1,-0,null,"-0",true]'), [-1, 0, null, "-0", true]);
+  const value = decode('{"__proto__":{"a":-0}}');
+  assert.deepEqual(Object.entries(value as object), [["__proto__", { a: 0 }]]);
+  // The longest private frame can hold this depth.
+  decode("[".repeat(1023) + "-0" + "]".repeat(1023));
+  assert.throws(() => decode("-"), SyntaxError);
+});
+
+test("a single room and a private room decode -0 as 0, so the trace survives", { timeout: 5000 }, async t => {
+  const error = t.mock.method(console, "error", () => {});
+  const traces: Trace[] = [];
+  const capture = (initialState: { last: Path | null }) => {
+    const recorder = createTraceRecorder<{ last: Path | null }, Path>("paths", "1", initialState);
+    return { record: recorder.record, finish: () => void traces.push(recorder.snapshot()) };
+  };
+  const single = createServer();
+  const sockets = attachRoom(single, paths, capture);
+  const rooms = createRoomHost(paths, {}, { capture });
+  t.after(async () => {
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    single.close();
+  });
+  single.listen(0, "127.0.0.1");
+  await once(single, "listening");
+  const address = single.address();
+  assert(address && typeof address === "object");
+  const { port, close } = await listenHost(rooms, 0, "127.0.0.1");
+  t.after(close);
+
+  const a = new WebSocket(`ws://127.0.0.1:${address.port}/play`);
+  await once(a, "message");
+  a.send(signed);
+  for (;;) {
+    const [raw] = await once(a, "message");
+    if (JSON.parse(raw.toString()).state.last) break;
+  }
+  const [held] = sockets.clients;
+  assert(held);
+  a.close();
+  await once(held, "close");
+
+  const b = peer<{ last: Path | null }>(`ws://127.0.0.1:${port}/play`, { type: "create" });
+  await b.until(frame => frame.phase === "playing");
+  b.socket.send(`{"type":"input","epoch":${b.frame.epoch},"sequence":1,"input":${signed}}`);
+  const { roomId } = await b.until(frame => frame.state.last !== null);
+  assert(rooms.rooms.close(roomId));
+
+  assert.equal(error.mock.callCount(), 0);
+  assert.equal(traces.length, 2);
+  for (const trace of traces) {
+    const moved = trace.steps.find(step => step.inputs[0]);
+    assert.deepEqual(moved?.inputs, [unsigned]);
+    assert.deepEqual(moved?.expectedState, { last: unsigned });
+  }
 });
 
 test("a record error discards only the affected trace", { timeout: 5000 }, async t => {
