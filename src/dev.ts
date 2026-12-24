@@ -17,9 +17,9 @@ export { buildProject, compilerError, configChain } from "./devtools/build.ts";
 export { errorDetail, localPaths, maxStaleBuilds, type WatchOptions } from "./devtools/reload.ts";
 export { isBuildInput, watchProject, type WatchDependencies, type WatchHandlers } from "./devtools/watch.ts";
 
-function browserFiles(): Parameters<Project["createHost"]>[0] {
+/** The scripts that a page can import. A private host adds its own two. */
+function scriptFiles(): Record<string, [string, string]> {
   return {
-    "/": ["text/html", "index.html"],
     "/client.js": ["text/javascript", "dist/client.js"],
     "/simwren-ui.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/ui"))],
     "/simwren-level.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/level"))],
@@ -27,8 +27,11 @@ function browserFiles(): Parameters<Project["createHost"]>[0] {
     "/simwren-audio.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/audio"))],
     "/simwren-predict.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/predict"))],
     "/simwren-input.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/input"))],
-    ...assetFiles(),
   };
+}
+
+function browserFiles(): Parameters<Project["createHost"]>[0] {
+  return { "/": ["text/html", "index.html"], ...scriptFiles(), ...assetFiles() };
 }
 
 function singleRoomFiles(): Parameters<Project["createHost"]>[0] {
@@ -39,15 +42,8 @@ function singleRoomFiles(): Parameters<Project["createHost"]>[0] {
 }
 
 /** Describe each import in the built client that the default page cannot load. */
-export async function importWarnings() {
-  let served: string[];
-  try {
-    served = Object.keys(singleRoomFiles());
-  } catch {
-    // The command reports an invalid asset list itself.
-    return [];
-  }
-  return clientImportWarnings(served);
+export function importWarnings() {
+  return clientImportWarnings(Object.keys({ ...scriptFiles(), ...roomClientFiles() }));
 }
 
 /** Start one local room after a successful build. The caller owns shutdown. */
