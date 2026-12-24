@@ -8,15 +8,15 @@ import { WebSocket } from "ws";
 import type { PrivateGame, Snapshot } from "../src/game.ts";
 import type { Project } from "../src/project.ts";
 import { createHost } from "../src/server/host.ts";
-import { fillSeats, SeatBotsError } from "../src/server.ts";
+import { fillSeats, heartbeat, SeatBotsError } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { fixture } from "./project-fixture.ts";
 
 type Host = ReturnType<typeof createHost>;
 
 /** Keep every frame, so a test can compare the bytes and their order. */
-function player(t: TestContext, port: number) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}/play`);
+function player(t: TestContext, port: number, autoPong = true) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}/play`, { autoPong });
   t.after(() => socket.terminate());
   const frames: string[] = [];
   const closed = once(socket, "close");
@@ -156,6 +156,33 @@ test("bots play the empty seats, give way to browsers and rest in an empty room"
   const rested = calls.length;
   await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(calls.length, rested);
+});
+
+test("a bot takes the seat of a silent browser", { timeout: 10000 }, async t => {
+  t.mock.property(heartbeat, "ms", 100);
+  const host = createHost(totals, {});
+  const played: number[] = [];
+  fillSeats(
+    host.server,
+    [0, 1, 2].map(slot => () => {
+      played.push(slot);
+      return null;
+    }),
+  );
+  const port = await listen(t, host);
+  const live = player(t, port);
+  await live.until(() => true);
+  const silent = player(t, port, false);
+  assert.equal((await silent.until(() => true)).slot, 1);
+  // Check when the server drops the seat. The browser can see the close after the next bot turn.
+  const held = [...host.sockets.clients][1];
+  assert(held);
+  played.length = 0;
+  await once(held, "close");
+  assert(!played.includes(1));
+  assert.equal((await silent.closed)[0], 1006);
+  const { connected } = await live.until(() => played.includes(1));
+  assert.deepEqual(connected, [true, true, true]);
 });
 
 test("a bot that throws stops only its room", { timeout: 10000 }, async t => {

@@ -12,6 +12,8 @@ const persistent = new WeakSet<Server>();
 export function retainMatch(server: Server) {
   persistent.add(server);
 }
+/** @internal The time between liveness checks. Tests shorten it before they attach a room. */
+export const heartbeat = { ms: 15000 };
 const stepObserver = Symbol.for("simwren.dev.stepObserver");
 const roomSlots = Symbol.for("simwren.dev.roomSlots");
 const seatBots = Symbol.for("simwren.dev.seatBots");
@@ -194,8 +196,10 @@ export function attachRoom<State, Input, View = State>(
     }
   }
 
+  const pendingPong = new WeakSet<WebSocket>();
   sockets.on("connection", (socket, request) => {
     if (!admitSocket(server, socket, request)) return;
+    socket.on("pong", () => pendingPong.delete(socket));
     if (failed) return socket.close(1011, "Game failed");
     const slot = players.indexOf(null);
     if (slot === -1) return socket.close(4001, "Room full");
@@ -255,6 +259,25 @@ export function attachRoom<State, Input, View = State>(
 
   const stopTimer = cadence.start(() => run("tick", tick));
 
-  server.once("close", () => stopTimer());
+  // This timer outlives a game failure, so silent peers cannot hold their sockets open.
+  const liveness = setInterval(() => {
+    for (const socket of sockets.clients) {
+      if (pendingPong.has(socket)) {
+        // After a stall, a pong can still be unread. Read the sockets once before the decision.
+        setImmediate(() => {
+          if (pendingPong.has(socket)) socket.terminate();
+        });
+      } else if (socket.readyState === WebSocket.OPEN) {
+        pendingPong.add(socket);
+        socket.ping();
+      }
+    }
+  }, heartbeat.ms);
+  liveness.unref();
+
+  server.once("close", () => {
+    stopTimer();
+    clearInterval(liveness);
+  });
   return sockets;
 }
