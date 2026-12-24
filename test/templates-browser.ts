@@ -9,7 +9,8 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
-import { checkModules } from "./template-modules.ts";
+import { checkFit, checkFitToWin } from "./template-fit.ts";
+import { checkBoth, checkModules } from "./template-modules.ts";
 
 const routes = {
   platformer: "dwdwdwdd",
@@ -45,6 +46,8 @@ try {
     execFileSync("npm", ["run", "export"], { cwd });
     const file = join(root, genre + ".html");
     copyFileSync(join(cwd, "dist/play.html"), file);
+    await checkBoth(browser, cwd, route, checkFitToWin);
+    console.log(genre + " fits a landscape phone on the live page and in the exported file.");
     if (genre === "rpg") {
       execFileSync("npm", ["run", "build"], { cwd });
       const { game } = await import(pathToFileURL(join(cwd, "dist/game.js")).href);
@@ -63,6 +66,7 @@ try {
         const press = (name: string) => live.getByRole("button", { name }).click();
         await press("Create room");
         await live.getByText(/HP 9/).waitFor({ timeout: 5000 });
+        await checkFit(live, "rpg in a private room");
         await press("Room options");
         await press("End match");
         await press("End for everyone");
