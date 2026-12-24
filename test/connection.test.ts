@@ -93,7 +93,7 @@ test("the browser connection closes on invalid envelopes without logging the pri
     assert.equal(room.send(1), false);
     assert.deepEqual(received, [frame]);
   }
-  assert.equal(diagnostics.length, 11);
+  assert.equal(diagnostics.length, 10);
   for (const args of diagnostics) {
     assert.deepEqual(args, [generic]);
   }
@@ -108,13 +108,15 @@ for (const kind of ["throws", "rejects"])
       timeout: 5000,
     }, async t => {
       const server = await listen(t);
-      const reported = stubReportError(t, reporter === "reportError");
+      // An error handler that closes the connection must not change the close code.
+      const reported = stubReportError(t, reporter === "reportError", () => room.close());
       const logged: unknown[][] = [];
       t.mock.method(console, "error", (...args: unknown[]) => logged.push(args));
       const failure = new TypeError("score is undefined");
       const peer = once(server, "connection", { signal: t.signal });
+      let room: { close(): void };
       const closed = new Promise<string>(resolve => {
-        connect(() => {
+        room = connect(() => {
           if (kind === "throws") throw failure;
           return Promise.reject(failure);
         }, resolve);
@@ -129,5 +131,5 @@ for (const kind of ["throws", "rejects"])
       const errors = reporter === "reportError" ? reported : logged.shift();
       assert.equal(errors?.length, 1);
       assert.equal(errors[0], failure);
-      assert.deepEqual(logged, [[generic]]);
+      assert.deepEqual(logged, []);
     });

@@ -182,10 +182,10 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         renderedEpoch = frame.epoch;
       }
     } catch (error) {
-      // Only the draw callback can throw here. Report the game's own error before the close.
+      // Only the draw callback can throw here. Close first, because an error handler can throw or close the room.
+      invalid();
       if (typeof reportError === "function") reportError(error);
       else console.error(error);
-      invalid();
     } finally {
       drawing = false;
       if (ended) events.closed(ended);

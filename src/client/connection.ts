@@ -34,14 +34,16 @@ export function connect<View, Input>(
       try {
         await draw(frame as Snapshot<View>);
       } catch (error) {
-        // Report the game's own error. Never log a malformed frame, which can hold private state.
+        // Close first, because an error handler can throw or close the connection itself.
+        socket.close(4002, "Invalid snapshot");
         if (typeof reportError === "function") reportError(error);
         else console.error(error);
-        throw error;
+        return;
       }
       if (notify && socket.readyState === WebSocket.OPEN)
         globalThis.dispatchEvent?.(new Event("simwren:draw"));
     } catch {
+      // Never log a malformed frame, which can hold private state.
       console.error("Could not render the room snapshot. Check the host and client versions.");
       socket.close(4002, "Invalid snapshot");
     }
