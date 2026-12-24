@@ -1,5 +1,7 @@
 # Compare two-player rules
 
+Balance compares two strategies in both seats. To measure one set of bots on many seeds, for a game with any number of players, use [`simwren sweep`](sdk-projects.md#sweep-many-seeds).
+
 From a checkout with Node 24+ and `npm ci`, save a report with one or both runs.
 
 <!-- guide: checkout -->

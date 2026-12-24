@@ -63,8 +63,8 @@ const maxListed = 1000;
 const maxLabels = 50;
 const oddValues = [0, 1, -1, 0.5, 2 ** 31, 2 ** 53, 1e308, "", "__proto__", true, null, [], {}] as const;
 
-/** Rules can throw any value, even one that has no text. */
-function message(error: unknown) {
+/** @internal Rules can throw any value, even one that has no text. */
+export function message(error: unknown) {
   try {
     return String(error instanceof Error ? error.message : error);
   } catch {

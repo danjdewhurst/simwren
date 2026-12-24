@@ -20,6 +20,6 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:thornwall`. Open t
 
 [The client](client.ts) uses `createPredictor` with [`blend`](art.ts) to smooth the walk between snapshots. Reduced motion turns the smoothing off. On a narrow phone each tile is about 24 pixels wide.
 
-[The project](match.ts) sets an `invariant` for [`fuzz`](../../docs/sdk-projects.md#fuzz-the-rules). An early version let the egg count fall below zero when several beetles arrived together. The bots always won, so the playtest passed. Fuzz found the defect after it let players go idle. The bots only build, so `commands` also lists **ready**, **restart** and a sale of each thorn.
+[The project](match.ts) sets an `invariant` for [`fuzz`](../../docs/sdk-projects.md#fuzz-the-rules). An early version let the egg count fall below zero when several beetles arrived together. The bots always won, so the playtest passed. Fuzz found the defect after it let players go idle. The bots only build, so `commands` also lists **ready**, **restart** and a sale of each thorn. `start` gives each seed its own gates and beetles, so a [sweep](../../docs/sdk-projects.md#sweep-many-seeds) can check many rounds.
 
 Run `node --test test/thornwall.test.ts` for the rules, bots and fuzz. Run `npm run test:thornwall` with Playwright Chromium or `CHROME_PATH` for a full round in two browser tabs with mouse, touch and keyboard.

@@ -17,6 +17,6 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:burrowbound`. Open
 
 ## How it works
 
-[The rules](game.ts) use Simwren's public Game contract. The host starts with seed 1. Each floor varies the side paths, secret chamber, treasure and threats around two traversable lanes. [The bots](bot.ts) take those lanes. [The client](client.ts) renders each authoritative snapshot with [pixel sprites](art.ts) and plays synthesized tones. No external art, audio files or new packages are required.
+[The rules](game.ts) use Simwren's public Game contract. The host starts with seed 1. Each floor varies the side paths, secret chamber, treasure and threats around two traversable lanes. [The bots](bot.ts) take those lanes. [The project](match.ts) sets `start`, so a [sweep](../../docs/sdk-projects.md#sweep-many-seeds) can check many dungeons. [The client](client.ts) renders each authoritative snapshot with [pixel sprites](art.ts) and plays synthesized tones. No external art, audio files or new packages are required.
 
-Run `node --test test/burrowbound.test.ts test/expedition.test.ts` for the rules and four full expeditions with per-tick replay. For the two-client check, run `npm run build` and `node test/burrowbound-browser.ts` with Playwright Chromium installed or set `CHROME_PATH` to a Chrome executable. This checks keyboard and touch play through escape and restart.
+Run `node --test test/burrowbound.test.ts test/expedition.test.ts` for the rules and full expeditions on many seeds with per-tick replay. For the two-client check, run `npm run build` and `node test/burrowbound-browser.ts` with Playwright Chromium installed or set `CHROME_PATH` to a Chrome executable. This checks keyboard and touch play through escape and restart.

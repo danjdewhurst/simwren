@@ -80,28 +80,81 @@ export function assetFailure(error: unknown) {
   return { ok: false as const, code, reason, nextStep, ...(path ? { path } : {}) };
 }
 
+const seedRange = [0, 0xffffffff] as const;
+
+/** Read a decimal option, or return the default if it is absent. */
+function wholeNumber<Default>(
+  name: string,
+  value: string | undefined,
+  [low, high]: readonly [number, number],
+  fallback: Default,
+) {
+  if (value === undefined) return { ok: true as const, value: fallback };
+  const number = Number(value);
+  if (/^\d+$/.test(value) && number >= low && number <= high) return { ok: true as const, value: number };
+  return {
+    ok: false as const,
+    code: "usage",
+    reason: `Invalid --${name}.`,
+    nextStep: `Choose a whole number from ${low} to ${high}.`,
+  };
+}
+
+const unseeded = {
+  ok: false as const,
+  code: "config",
+  reason: "This project has no seeded matches.",
+  nextStep: "Add a start(seed) callback to the project settings.",
+};
+
+/** Load the project and start its matches from --seed, if given. */
+async function loadSeeded(value: string | undefined) {
+  const seed = wholeNumber("seed", value, seedRange, undefined);
+  if (!seed.ok) return seed;
+  const project = await loadProject();
+  if (seed.value === undefined) return { ok: true as const, project };
+  if (!project.seeded) return unseeded;
+  return { ok: true as const, project: project.seeded(seed.value), seed: seed.value };
+}
+
+/** A trace holds no seed. Say how to supply it if the match started from another state. */
+function seedHint(command: string, seed?: string) {
+  return seed === undefined
+    ? `If the match had a seed, run ${command} FILE --seed N with that seed.`
+    : `Check that --seed ${seed} is the seed of the recorded match.`;
+}
+
 export function projectCommands() {
   const matches = matchCommands({
-    async playtest() {
-      return (await loadProject()).playtest();
+    async playtest(value) {
+      const loaded = await loadSeeded(value);
+      if (!loaded.ok) return loaded;
+      const match = loaded.project.playtest();
+      const { seed } = loaded;
+      return seed === undefined ? match : { ...match, summary: { ...match.summary, seed } };
     },
-    async replay(trace) {
-      return replayProject(await loadProject(), trace);
+    async replay(trace, value) {
+      const loaded = await loadSeeded(value);
+      return loaded.ok ? replayProject(loaded.project, trace, value) : loaded;
     },
   });
-  return [...matches, retest, fuzz, dev, roomsCommand(), check];
+  return [...matches, retest, sweep, fuzz, dev, roomsCommand(), check];
 }
 
 const retest: Command = {
   name: "retest",
-  help: "retest FILE [--invariant] [--require-done] [--json]\n    Check assertions from tick zero. --invariant skips the project check, for a trace from fuzz. --require-done also requires completion within the recorded inputs.",
+  help: "retest FILE [--seed N] [--invariant] [--require-done] [--json]\n    Check assertions from tick zero. Repeat the --seed of the recorded match. --invariant skips the project check, for a trace from fuzz. --require-done also requires completion within the recorded inputs.",
   argument: "a trace file",
+  options: ["seed"],
   flags: ["invariant", "require-done"],
   async run({ argument, options }) {
     const data = readTrace(argument);
     if (!data.ok) return data;
     try {
-      const project = await loadProject();
+      const value = options.get("seed");
+      const loaded = await loadSeeded(value);
+      if (!loaded.ok) return loaded;
+      const { project } = loaded;
       if (project.gameId !== data.trace.gameId)
         return {
           ok: false,
@@ -121,11 +174,18 @@ const retest: Command = {
           reason: `This project does not support retest${invariantOnly ? " --invariant" : requireDone ? " --require-done" : ""}.`,
           nextStep: "Update the project SDK.",
         };
-      if (result.ok) return result;
+      // New rules can change the start on purpose, so another start alone does not fail the retest.
+      const moved =
+        project.seeded &&
+        (result.ok || result.code !== "config") &&
+        !project.replay({ ...data.trace, steps: [] }).ok &&
+        `The recorded match started from another state. ${seedHint("retest", value)}`;
+      if (result.ok) return moved ? { ...result, note: moved } : result;
       return {
         ...result,
         nextStep:
-          result.code === "config"
+          (moved ? `${moved} ` : "") +
+          (result.code === "config"
             ? invariantOnly
               ? data.trace.restored
                 ? "Use a fresh playtest or fuzz trace."
@@ -133,7 +193,42 @@ const retest: Command = {
               : requireDone
                 ? "Use a fresh playtest trace."
                 : "Use a fresh playtest trace and define a project check callback."
-            : `Inspect the original trace with inspect FILE --tick ${result.tick}.`,
+            : `Inspect the original trace with inspect FILE --tick ${result.tick}.`),
+      };
+    } catch (error) {
+      return gameFailure(error, true);
+    }
+  },
+};
+
+const sweep: Command = {
+  name: "sweep",
+  help: "sweep [--runs N] [--seed N] [--json]\n    Play the bots on consecutive seeds and summarize the results. Defaults to 100 runs from seed 1. Needs a start(seed) setting.",
+  options: ["runs", "seed"],
+  async run({ options }) {
+    const runs = wholeNumber("runs", options.get("runs"), [1, 10_000], 100);
+    if (!runs.ok) return runs;
+    const seed = wholeNumber("seed", options.get("seed"), seedRange, 1);
+    if (!seed.ok) return seed;
+    if (seed.value + runs.value - 1 > seedRange[1])
+      return {
+        ok: false,
+        code: "usage",
+        reason: `The last seed exceeds ${seedRange[1]}.`,
+        nextStep: "Choose a lower --seed or fewer --runs.",
+      };
+    try {
+      const report = (await loadProject()).sweep?.({ runs: runs.value, seed: seed.value });
+      if (!report) return unseeded;
+      const [first] = report.failures;
+      if (!first) return { ...report, ok: true };
+      const place = first.tick === null ? "" : `, tick ${first.tick}`;
+      return {
+        ...report,
+        ok: false,
+        code: first.code,
+        reason: `${report.runs - report.passed} of ${report.runs} matches failed. Seed ${first.seed}${place}: ${first.reason}.`,
+        nextStep: `Run playtest --seed ${first.seed} --record-failure FILE.`,
       };
     } catch (error) {
       return gameFailure(error, true);
@@ -146,26 +241,13 @@ const fuzz: Command = {
   help: "fuzz [--runs N] [--seed N] [--record-failure FILE] [--json]\n    Play disturbed bot matches with missed, repeated and altered commands. Shorten the first failure. Defaults to 100 runs with seed 1.",
   options: ["runs", "seed", "record-failure"],
   async run({ options }) {
-    const numbers = { runs: 100, seed: 1 };
-    for (const [name, low, high] of [
-      ["runs", 1, 100_000],
-      ["seed", 0, 0xffffffff],
-    ] as const) {
-      const value = options.get(name);
-      if (value === undefined) continue;
-      const number = Number(value);
-      if (!/^\d+$/.test(value) || number < low || number > high)
-        return {
-          ok: false,
-          code: "usage",
-          reason: `Invalid --${name}.`,
-          nextStep: `Choose a whole number from ${low} to ${high}.`,
-        };
-      numbers[name] = number;
-    }
+    const runs = wholeNumber("runs", options.get("runs"), [1, 100_000], 100);
+    if (!runs.ok) return runs;
+    const seed = wholeNumber("seed", options.get("seed"), seedRange, 1);
+    if (!seed.ok) return seed;
     try {
       const project = await loadProject();
-      const result = project.fuzz?.(numbers);
+      const result = project.fuzz?.({ runs: runs.value, seed: seed.value });
       if (!result)
         return {
           ok: false,
@@ -206,7 +288,7 @@ const fuzz: Command = {
   },
 };
 
-function replayProject(project: Project, trace: Trace) {
+function replayProject(project: Project, trace: Trace, seed?: string) {
   if (trace.gameId !== project.gameId) {
     return {
       ok: false as const,
@@ -215,7 +297,13 @@ function replayProject(project: Project, trace: Trace) {
       nextStep: "Run replay in the original game directory.",
     };
   }
-  return project.replay(trace);
+  const result = project.replay(trace);
+  if (!project.seeded || result.ok || result.code !== "initial") return result;
+  return {
+    ...result,
+    reason: `Replay differs at tick 0, ${result.path}.`,
+    nextStep: `${seedHint("replay", seed)} Otherwise, run inspect on the same trace with --tick 0.`,
+  };
 }
 
 /** Build first so compiler failures cannot run even the project's top-level code. */

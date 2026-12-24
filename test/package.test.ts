@@ -321,7 +321,9 @@ function verifyCommands(directory: string) {
     'import out, { log } from "node:console"; console.log("diagnostic"); out.info("default"); log("named");\n' +
       readFileSync(entry, "utf8"),
   );
-  assert.doesNotMatch(run(["replay", "--help"]).help, /seed/);
+  const { help } = run(["replay", "--help"]);
+  assert.match(help, /--seed N/);
+  assert.doesNotMatch(help, /recorded gameId/);
   assert.match(run(["--help"]).help, /Usage: simwren /);
   const file = "match.json";
   const expected = { ok: true, gameId: "consumer", ticks: 1, repeatable: true, report: { complete: true } };

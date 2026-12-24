@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { blend } from "../examples/thornwall/art.ts";
-import { bots } from "../examples/thornwall/bot.ts";
 import {
   type Beetle,
   columns,
@@ -42,10 +41,14 @@ test("both bots hold the nest for six waves and every tick replays", () => {
 });
 
 test("two players win with each seed and an empty garden loses", () => {
+  const swept = project.sweep?.({ seed: 1, runs: 5 });
+  assert(swept?.ok, JSON.stringify(swept?.failures));
+  assert.deepEqual(swept.report.outcome, { won: 5 });
   for (const seed of [0, 7, 42, 0xffffffff]) {
     const rules = { ...game, initial: () => initial(seed) };
     const match = { maxTicks: 3000, done: (state: State) => state.outcome !== null };
-    assert.equal(runBots(rules, { ...match, bots }).state.outcome, "won", String(seed));
+    const played = project.seeded?.(seed).playtest();
+    assert.equal(played?.result.state.outcome, "won", String(seed));
     const idle = runBots(rules, { ...match, bots: [() => null, () => null] });
     assert.equal(idle.state.outcome, "lost", String(seed));
   }

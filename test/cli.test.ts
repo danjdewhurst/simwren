@@ -396,6 +396,67 @@ test("fuzz reports a repeatable short failure and saves it for retest", t => {
   assert.equal(run(["fuzz"], 1).result.reason, "This project does not support fuzz.");
 });
 
+test("sweep names the seed that fails, and --seed repeats it in playtest, replay and retest", t => {
+  const { run, write, file } = projectFixture(t);
+  for (const args of [["sweep"], ["playtest", "--seed", "3"]]) {
+    const { result } = run(args, 1);
+    assert.equal(result.code, "config");
+    assert.match(result.nextStep, /start\(seed\)/);
+  }
+  run(["playtest", "--record", file("plain.json")]);
+  for (const command of ["replay", "retest"])
+    assert.equal(run([command, "plain.json", "--seed=3"], 1).result.code, "config");
+
+  // Each seed needs one or two ticks. The rule for seed 3 fails at tick 1.
+  const seeded = (check: string) =>
+    entry
+      .replace("state.hidden === 1,", "state.hidden % 10 === 2,")
+      .replace(
+        "maxTicks:",
+        `start: seed => ({ hidden: seed * 10 + (seed % 2) }), check: ${check}, maxTicks:`,
+      );
+  const failing = seeded('state => state.hidden === 32 ? "seed three" : undefined');
+  const passing = seeded("() => undefined");
+  write("simwren.ts", failing);
+  const failed = run(["sweep", "--runs", "4"], 1).result;
+  assert.deepEqual(
+    [failed.code, failed.seed, failed.runs, failed.passed, failed.ticks],
+    ["assertion", 1, 4, 3, { min: 1, mean: 5 / 3, max: 2 }],
+  );
+  assert.equal(failed.reason, "1 of 4 matches failed. Seed 3, tick 1: seed three.");
+  assert.equal(failed.nextStep, "Run playtest --seed 3 --record-failure FILE.");
+  assert.deepEqual(failed.failures, [{ seed: 3, code: "assertion", tick: 1, reason: "seed three" }]);
+
+  // Follow the suggested command.
+  const path = file("seeded.json");
+  const recorded = run(["playtest", "--seed", "3", "--record-failure", path], 1).result;
+  assert.deepEqual([recorded.code, recorded.tick, recorded.traceRecorded], ["assertion", 1, true]);
+  assert.equal(run(["replay", path, "--seed", "3"]).result.ticks, 1);
+  assert.equal(run(["retest", path, "--seed", "3"], 1).result.reason, "seed three");
+
+  const lost = run(["replay", path], 1).result;
+  assert.deepEqual([lost.code, lost.tick, lost.path], ["initial", 0, "$.hidden"]);
+  assert.match(lost.nextStep, /run replay FILE --seed N with that seed/);
+  assert.match(run(["replay", path, "--seed", "4"], 1).result.nextStep, /Check that --seed 4 is the seed/);
+  // The wrong start passes the assertion, so the result must say that it covers another match.
+  assert.match(run(["retest", path]).result.note, /run retest FILE --seed N with that seed/);
+  const wrong = run(["retest", path, "--require-done"], 1).result;
+  assert.equal(wrong.code, "incomplete");
+  assert.match(wrong.nextStep, /another state\. .*--seed N .*Inspect the original trace/);
+
+  write("simwren.ts", passing);
+  assert.deepEqual(run(["retest", path, "--seed", "3"]).result, { ok: true, ticks: 1 });
+  assert.equal(run(["playtest", "--seed", "3"]).result.seed, 3);
+  assert.equal("seed" in run(["playtest"]).result, false);
+  const passed = run(["sweep", "--runs=2", "--seed=4294967294"]).result;
+  assert.deepEqual([passed.passed, passed.report], [2, { complete: { false: 2 } }]);
+
+  for (const option of ["--runs=0", "--runs=10001", "--runs=x", "--seed=-1", "--seed=4294967295"])
+    assert.equal(run(["sweep", option], 2).result.code, "usage", option);
+  for (const args of [["playtest"], ["replay", path], ["retest", path]])
+    assert.equal(run([...args, "--seed=1.5"], 2).result.code, "usage");
+});
+
 test("retest --require-done checks for completion within a stalled trace", t => {
   const { run, write, file } = projectFixture(t);
   const path = file("stall.json");

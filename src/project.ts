@@ -1,9 +1,11 @@
 import { type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
+import { createRandom } from "./random.ts";
 import type { RoomOptions } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { replayTrace, retestFrames } from "./testing/replay.ts";
 import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
 import { type BotMatch, type ProjectResult, runFromState } from "./testing/runner.ts";
+import { type SweepOptions, type SweepReport, sweepSeeds } from "./testing/sweep.ts";
 import { createTraceRecorder, type Trace, validateJson, validateTrace } from "./testing/trace.ts";
 
 type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep"> & {
@@ -22,6 +24,11 @@ type Settings<State, Input, View> = Omit<BotMatch<State, Input, View>, "onStep">
   commands?: (view: View, slot: number) => readonly Input[];
   /** Optional JSON data for developer output. Do not include private hands or credentials. */
   report?: (state: State) => Record<string, unknown>;
+  /**
+   * Return the start of the match for an unsigned 32-bit seed. The same seed must give the same state.
+   * Adds `seeded` and `sweep` to the project. All other calls still start from the game's `initial`.
+   */
+  start?: (seed: number) => State;
 };
 
 function assertionsPassed(ticks: number) {
@@ -73,6 +80,13 @@ export interface Project<State = unknown, Input = unknown> {
    * It runs no rules step. A slot that the game does not have throws RangeError. Older projects lack it.
    */
   snapshot?(state: unknown, slot: number, tick?: number): Snapshot<unknown>;
+  /**
+   * The same project with every match started from `start(seed)`, including each round and room of its hosts.
+   * Present only with a `start` setting. A trace does not store the seed, so replay and retest it with the same seed.
+   */
+  seeded?(seed: number): Project<State, Input>;
+  /** Play the bots on consecutive seeds and summarize the results. Present only with a `start` setting. */
+  sweep?(options?: SweepOptions): SweepReport;
   createHost(files: Parameters<typeof createHost>[1]): ReturnType<typeof createHost>;
   /** Older projects can continue to use dev without supporting private rooms. */
   createRoomHost?(
@@ -101,7 +115,15 @@ export function defineProject<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   settings: Settings<State, Input, State | View>,
 ): DefinedProject<State, Input> {
-  const { gameId, rulesRevision } = settings;
+  return createProject(game, settings, settings);
+}
+
+/** A seeded copy passes the captured identity, so a later edit to the settings cannot change it. */
+function createProject<State, Input, View>(
+  game: Game<State, Input> | PrivateGame<State, Input, View>,
+  settings: Settings<State, Input, State | View>,
+  { gameId, rulesRevision }: { gameId: string; rulesRevision: string },
+): DefinedProject<State, Input> {
   if (
     typeof gameId !== "string" ||
     !gameId.trim() ||
@@ -127,6 +149,14 @@ export function defineProject<State, Input, View>(
     return retestFrames(game, trace, assertion, onEnd, done);
   }
   const done = settings.done.bind(settings);
+  const start = settings.start?.bind(settings);
+  function seeded(seed: number) {
+    // Reject an invalid seed now. The generator also turns -0 into 0, which JSON can store.
+    const { state } = createRandom(seed);
+    // Inherit the rules, because a class instance would lose its methods in a spread copy.
+    const rules: typeof game = Object.create(game, { initial: { value: () => start?.(state) } });
+    return createProject(rules, settings, { gameId, rulesRevision });
+  }
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
@@ -188,5 +218,9 @@ export function defineProject<State, Input, View>(
     },
     createHost: files => createHost(game, files),
     createRoomHost: (files, options) => createRoomHost(game, files, options),
+    ...(start && {
+      seeded,
+      sweep: (options?: SweepOptions) => sweepSeeds(gameId, seed => seeded(seed).playtest(), options),
+    }),
   });
 }
