@@ -364,6 +364,30 @@ test("rules that edit data shared by a later round cannot change the recorded st
   assert.deepEqual(shared.fuzz(), first);
 });
 
+test("a step that breaks data shared by initial still gives a report", () => {
+  const project = () => {
+    const shared: Record<string, unknown> = {};
+    const initial = () => ({ coins: [5, 5], tick: 0, shared });
+    return defineProject<ReturnType<typeof initial>, Give>(
+      {
+        ...game,
+        initial,
+        step(state) {
+          if (state.tick === 1) shared.self = shared;
+          return { ...initial(), shared: state.tick === 1 ? {} : shared, tick: state.tick + 1 };
+        },
+      },
+      { ...settings, invariant: undefined, done: () => false },
+    );
+  };
+  const result = project().fuzz();
+  assert(!result.ok && result.trace);
+  assert.deepEqual([result.code, result.source, result.tick], ["mutation", "step", 2]);
+  // The recorded states come from before the edit.
+  for (const { expectedState } of result.trace.steps)
+    assert.deepEqual((expectedState as unknown as { shared: unknown }).shared, {});
+});
+
 test("a step that reuses its result object cannot hide a defect", () => {
   // Both calls return the same object, so the second call overwrites the first result.
   const counter = { coins: [5, 5], tick: 0 };

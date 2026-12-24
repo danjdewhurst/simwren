@@ -118,9 +118,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
     return Math.max(latest.tick, (now - offset) / interval);
   }
   // The usual ticks between snapshots: 1, or more with a snapshot cadence. The median ignores a missed snapshot.
-  // One or two gaps cannot tell a cadence from missed snapshots, so assume 1 until the third.
   function spacing() {
-    if (arrivals.length < 3) return 1;
     return sorted(arrivals.map(entry => entry.gap))[(arrivals.length - 1) >> 1] ?? 1;
   }
   // A command that reaches the room during tick T - 1 applies at tick T. When the snapshot at tick S handles it
@@ -271,8 +269,10 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       }
       sequence = Math.max(sequence, ack);
       // After a missed snapshot, the handling tick is too uncertain. Learn only across the usual gap or less.
+      // One or two gaps cannot tell a cadence from missed snapshots, so learn across one tick only until the third.
+      const usual = arrivals.length < 3 ? 1 : spacing();
       const after =
-        previous !== undefined && previous < tick && tick - previous <= spacing() ? previous : undefined;
+        previous !== undefined && previous < tick && tick - previous <= usual ? previous : undefined;
       pending = pending.filter(entry => {
         if (entry.sequence > ack) return true;
         push(responses, now - entry.sentAt);
