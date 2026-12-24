@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { fixture } from "./project-fixture.ts";
 import { assertNoDevRoutes, overlayTag } from "./dev-routes.ts";
+import { skipCompile } from "./watch-fixture.ts";
 
 test("dev and rooms serve declared assets by name and report an invalid asset list", {
   timeout: 30000,
@@ -95,6 +96,7 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
   // Each command that serves, checks or captures the game reports the field at fault before it starts a host.
   // Screenshot needs no browser for this: Playwright fails to load if the command reaches it.
   write("node_modules/playwright-core.js", "throw Error('unavailable');");
+  skipCompile({ file, write });
   const commands = [["check"], ["rooms", "--port", "0"], ["dev", "--port", "0"], ["screenshot", "view.png"]];
   const list = JSON.parse(readFileSync(file("assets.json"), "utf8"));
   write("assets.json", JSON.stringify({ ...list, assets: [...list.assets, list.assets[0]] }));
