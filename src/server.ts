@@ -210,12 +210,10 @@ export function attachRoom<State, Input, View = State>(
 
     socket.on("message", (data, binary) =>
       run("message", () => {
-        if (binary && chat) {
-          if (players[slot] === socket && isOpen(socket))
-            chat.receive(match.state, slot, data.toString(), chatRevision);
-          return;
-        }
-        if (players[slot] === socket) handled[slot] = (handled[slot] ?? 0) + 1;
+        // A closing connection can still deliver messages after another player takes the seat.
+        if (players[slot] !== socket || !isOpen(socket)) return;
+        if (binary && chat) return chat.receive(match.state, slot, data.toString(), chatRevision);
+        handled[slot] = (handled[slot] ?? 0) + 1;
         if (binary || waiting()) return;
         let input: unknown;
         try {

@@ -159,12 +159,14 @@ test("a silent peer loses its seat at the second check and a waiting player join
 });
 
 test("a peer that never finishes the close handshake frees its seat at once", { timeout: 5000 }, async t => {
-  const { connect } = await shortChecks(t, 60_000, { ...game, tickMs: 10 });
+  const { connect, sockets } = await shortChecks(t, 60_000, { ...game, tickMs: 10 });
   const live = connect();
   await until(live, () => true);
   const half = connect();
   assert.equal((await until(half, () => true)).slot, 1);
   await until(live, view => view.connected[1] === true);
+  const old = [...sockets.clients][1];
+  assert(old);
   // A paused socket sends its close frame but never reads the reply or the end of the connection.
   const reset = until(live, view => !view.connected[1]);
   half.pause();
@@ -173,9 +175,40 @@ test("a peer that never finishes the close handshake frees its seat at once", { 
   const next = connect();
   assert.equal((await until(next, () => true)).slot, 1);
   // The late close of the old connection does not free the new player's seat.
+  assert.equal(old.readyState, WebSocket.CLOSING);
+  const ended = once(old, "close");
   half.terminate();
-  await new Promise(resolve => setTimeout(resolve, 100));
-  assert.deepEqual((await until(next, () => true)).connected, [true, true]);
+  await ended;
+  const { tick = 0 } = await until(next, () => true);
+  assert.deepEqual((await until(next, view => (view.tick ?? 0) > tick + 1)).connected, [true, true]);
+});
+
+test("a player whom the server disconnects cannot command the next player's bird", {
+  timeout: 5000,
+}, async t => {
+  const { connect, sockets } = await shortChecks(t, 60_000, { ...game, tickMs: 10 });
+  const live = connect();
+  await until(live, () => true);
+  const old = connect();
+  await until(old, () => true);
+  const [, server] = sockets.clients;
+  assert(server);
+  // The old browser does not read the close frame, so it can still send.
+  const freed = until(live, view => !view.connected[1]);
+  old.pause();
+  server.close(1000);
+  await freed;
+  const next = connect();
+  const { slot, state } = await until(next, () => true);
+  assert.equal(slot, 1);
+  const received = once(server, "message");
+  old.send(JSON.stringify(state.seed));
+  await received;
+  const { tick = 0 } = await until(next, () => true);
+  const later = await until(next, view => (view.tick ?? 0) > tick + 2);
+  assert.deepEqual(later.state.birds[1], state.birds[1]);
+  assert.equal(later.ack, 0);
+  old.terminate();
 });
 
 test("a retained match keeps its state when a silent peer loses its seat", { timeout: 5000 }, async t => {
