@@ -208,7 +208,7 @@ If the import of `simwren.ts` waits on a promise that nothing can settle, the co
 | --- | --- | --- |
 | 2 | `usage` | Check the arguments with `--help`. |
 | 1 | `build` | Check the project files, compiler diagnostics, dependencies and output paths. |
-| 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. |
+| 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. A `tick` names where a playtest threw. |
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
 | 1 | `repeatability` | Check for changes in the initial state or rule results on replay. |

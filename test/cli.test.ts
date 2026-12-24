@@ -337,11 +337,171 @@ test("project assertion traces include tick zero or the last completed step", t 
     assert.equal(repeated.tick, tick);
     assert(!readFileSync(path, "utf8").includes("stop"));
   }
+});
 
-  write("simwren.ts", entry.replace("Number(view) + 1", "Number(view) + 2"));
-  const rejected = run(["playtest", "--record-failure", "invalid.json"], 1);
-  assert.equal(rejected.result.code, "input");
-  assert(!existsSync(file("invalid.json")));
+/** Play two legal ticks before the fault. */
+const longer = entry
+  .replace("state.hidden === 1,", "state.hidden === 4,")
+  .replace("maxTicks: 2", "maxTicks: 9");
+
+test("a refused bot command names its tick, slot and short text, and its trace ends one tick earlier", t => {
+  const { run, write, file } = projectFixture(t);
+  const refused = (command: string) =>
+    write(
+      "simwren.ts",
+      longer.replace("() => null", `(_, tick) => (tick === 3 ? ${command} : null) as never`),
+    );
+  refused('{ sell: "x", price: NaN }');
+  const command = '{"sell":"x","price":"<NaN>"}';
+  const path = file("refused.json");
+  const facts = { code: "input", tick: 3, slot: 1, command };
+  const reason = `Tick 3: Check the invalid command from bot in slot 1: ${command}.`;
+  const nextStep = "Check the bots and game rules.";
+  assert.deepEqual(run(["check"], 1).result, { ok: false, ...facts, reason, nextStep });
+  assert.deepEqual(run(["playtest"], 1).result, { ok: false, ...facts, reason, nextStep });
+  assert.deepEqual(run(["playtest", "--record-failure", path], 1).result, {
+    ok: false,
+    ...facts,
+    reason,
+    nextStep: `${nextStep} Inspect the private trace with inspect FILE --tick 2.`,
+    traceRecorded: true,
+  });
+  assert.deepEqual(run(["inspect", path, "--tick", "2"]).result.expectedState, { hidden: 2 });
+  assert.equal(run(["replay", path]).result.ticks, 2);
+
+  // The text stays short, whatever the bot sends.
+  refused('"\\u{1f600}".repeat(5000)');
+  const long = run(["check"], 1).result;
+  assert(long.command.length <= 203 && long.command.endsWith("..."));
+  assert(long.command.isWellFormed());
+  assert(long.reason.length < 300);
+});
+
+test("rules, bots and checks that throw name the tick, and the trace keeps the completed steps", t => {
+  const { run, write, file } = projectFixture(t);
+  const rules = projectGame.replace("s.hidden +", "(s.hidden === 2 ? fail() : s.hidden) +");
+  const fail = 'function fail(): never { throw new Error("private detail"); }\n';
+  // A thrown value need not be an object.
+  const text = 'function fail(): never { throw "private detail"; }\n';
+  const bot = longer.replace("() => null", "(_, tick) => (tick === 3 ? fail() : null)");
+  const check = longer.replace(
+    "maxTicks:",
+    "check: (_, tick) => (tick === 3 ? fail() : undefined), maxTicks:",
+  );
+  for (const [name, gameText, projectText, steps] of [
+    ["step", fail + rules, longer, 2],
+    ["text", text + rules, longer, 2],
+    ["bot", projectGame, fail + bot, 2],
+    ["check", projectGame, fail + check, 3],
+  ] as const) {
+    write("game.ts", gameText);
+    write("simwren.ts", projectText);
+    const path = file(`${name}.json`);
+    const expected = {
+      ok: false,
+      code: "game",
+      reason: "Cannot load or run the game. The rules, a bot or a check threw at tick 3.",
+      nextStep: "Check the rules, bots and checks. Stderr shows the error.",
+      tick: 3,
+    };
+    assert.deepEqual(run(["check"], 1).result, expected, name);
+    const { result, stderr } = run(["playtest", "--record-failure", path], 1);
+    assert.deepEqual(result, {
+      ...expected,
+      nextStep: `${expected.nextStep} Inspect the private trace with inspect FILE --tick ${steps}.`,
+      traceRecorded: true,
+    });
+    assert.equal(stderr.split("private detail").length, 2, stderr);
+    assert.equal(run(["inspect", path, "--tick", String(steps)]).result.tick, steps);
+    assert.equal(run(["inspect", path, "--tick", String(steps + 1)], 2).result.code, "usage");
+  }
+
+  // A failed save keeps the original failure.
+  const again = run(["playtest", "--record-failure", file("check.json")], 1).result;
+  assert.deepEqual(
+    [again.code, again.tick, again.traceRecorded, again.traceError.code],
+    ["game", 3, false, "write"],
+  );
+
+  // A state that a trace cannot store ends the trace one step earlier.
+  write("game.ts", projectGame.replace("s.hidden +", "(s.hidden === 2 ? NaN : s.hidden) +"));
+  write("simwren.ts", longer);
+  const invalid = run(["playtest", "--record-failure", file("nan.json")], 1).result;
+  assert.deepEqual([invalid.code, invalid.tick, invalid.traceRecorded], ["game", 3, true]);
+  assert.match(
+    invalid.reason,
+    /^Invalid trace at \$\.steps\[2\]\.expectedState\.hidden: .*numbers\. The match stopped at tick 3\.$/,
+  );
+  assert.equal(run(["replay", file("nan.json")]).result.ticks, 2);
+});
+
+test("the failure flag reports a match that never started, a callback after the match and a replay mismatch", t => {
+  const { run, write, file } = projectFixture(t);
+  const record = (name: string) => run(["playtest", "--record-failure", file(name)], 1).result;
+  write("game.ts", projectGame.replace("({ hidden: 0 })", '{ throw new Error("no deal"); }'));
+  const start = record("start.json");
+  assert.deepEqual([start.code, start.traceRecorded, "tick" in start], ["game", false, false]);
+  assert.equal(start.reason, "Cannot load or run the game.");
+  write("game.ts", projectGame);
+  write("simwren.ts", entry.replace("maxTicks: 2", "maxTicks: -1"));
+  const config = record("config.json");
+  assert.deepEqual([config.code, config.traceRecorded], ["config", false]);
+  assert(!existsSync(file("start.json")) && !existsSync(file("config.json")));
+
+  // The match itself passed, so no tick is at fault.
+  write(
+    "simwren.ts",
+    entry
+      .replace("state.hidden === 1 })", "state.missing.field })")
+      .replace("report: state", "report: (state: any)"),
+  );
+  const report = record("report.json");
+  assert.deepEqual([report.code, report.traceRecorded, "tick" in report], ["game", true, false]);
+  assert.equal(run(["inspect", file("report.json"), "--tick", "1"]).result.tick, 1);
+
+  write("simwren.ts", entry);
+  write(
+    "game.ts",
+    `let count = 0;\n${projectGame.replace("s.hidden +", "0 * count++ + (count > 1 ? 5 : 0) + s.hidden +")}`,
+  );
+  const mismatch = record("mismatch.json");
+  assert.deepEqual([mismatch.code, mismatch.traceRecorded], ["repeatability", true]);
+  assert.match(mismatch.nextStep, /replay FILE/);
+  assert.equal(run(["inspect", file("mismatch.json"), "--tick", "1"]).result.tick, 1);
+});
+
+test("a checkout example that throws also names the tick and saves its trace", t => {
+  const file = temporaryTrace(t);
+  const preload = `
+    import { game } from "${new URL("../examples/lantern-yard/game.ts", import.meta.url)}";
+    const { step } = game;
+    let calls = 0;
+    game.step = (...args) => {
+      if (++calls === 3) throw new Error("private detail");
+      return step.apply(game, args);
+    };
+  `;
+  const failed = command(["playtest", "--game", "lantern-yard", "--record-failure", file], 1, preload);
+  assert.deepEqual([failed.code, failed.tick, failed.traceRecorded], ["game", 3, true]);
+  assert.doesNotMatch(JSON.stringify(failed), /private detail|Stderr/);
+  assert.equal(command(["replay", file]).ticks, 2);
+});
+
+test("sweep gives the tick, slot and command of a failed seed", t => {
+  const { run, write } = projectFixture(t);
+  const seeded = longer.replace("maxTicks:", "start: () => ({ hidden: 0 }), maxTicks:");
+  write("simwren.ts", seeded.replace("() => null", "(_, tick) => (tick === 3 ? 7 : null)"));
+  const refused = run(["sweep", "--runs", "1"], 1).result;
+  const reason = "Check the invalid command from bot in slot 1: 7";
+  assert.deepEqual(refused.failures, [{ seed: 1, code: "input", tick: 3, reason, slot: 1, command: "7" }]);
+  assert.equal(refused.reason, `1 of 1 matches failed. Seed 1, tick 3: ${reason}.`);
+
+  write(
+    "simwren.ts",
+    seeded.replace("() => null", '(_, tick) => { if (tick === 3) throw new Error("lost"); return null; }'),
+  );
+  const thrown = run(["sweep", "--runs", "1"], 1).result;
+  assert.deepEqual(thrown.failures, [{ seed: 1, code: "exception", tick: 3, reason: "lost" }]);
 });
 
 test("fuzz reports a repeatable short failure and saves it for retest", t => {
@@ -593,7 +753,7 @@ test("retest rejects missing checks, incompatible traces and invalid commands", 
   assert.equal(input.slot, 1);
 });
 
-test("failure capture skips success and replay mismatches", t => {
+test("failure capture skips success and saves replay mismatches", t => {
   const file = temporaryTrace(t);
   const args = ["playtest", "--record-failure", file];
   assert.deepEqual(command(args), command(["playtest"]));
@@ -606,8 +766,8 @@ test("failure capture skips success and replay mismatches", t => {
   `;
   const mismatch = command(args, 1, unstable);
   assert.equal(mismatch.code, "repeatability");
-  assert(!("traceRecorded" in mismatch));
-  assert(!existsSync(file));
+  assert.equal(mismatch.traceRecorded, true);
+  assert.equal(command(["inspect", file, "--tick", "0"]).tick, 0);
   command(["playtest", "--record-failure"], 2);
 });
 
