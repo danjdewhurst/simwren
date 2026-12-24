@@ -190,10 +190,11 @@ class FakeDocument extends EventTarget {
     target.dispatchEvent(event);
     return event.defaultPrevented;
   }
+  /** Dispatch a pointer event and report whether the helper prevented its default action. */
   pointer(type: string, init: Record<string, unknown>, target: EventTarget = this) {
-    target.dispatchEvent(
-      Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 0, ...init }),
-    );
+    const event = Object.assign(new Event(type, { cancelable: true }), { button: 0, buttons: 0, ...init });
+    target.dispatchEvent(event);
+    return event.defaultPrevented;
   }
 }
 
@@ -396,6 +397,58 @@ test("pointer holds end on cancel, lost capture, a context menu and an event wit
   assert.equal(node.dataset.held, "");
   unbind();
   assert.deepEqual(take(), ["p down", "p up"]);
+});
+
+test("a long touch keeps its hold and stops the context menu on the held button", () => {
+  const { view, doc, button, take } = fakePage();
+  const control = button("t");
+  const other = button("m");
+  const node = control.button as unknown as FakeButton;
+  const mouse = other.button as unknown as FakeButton;
+  const unbind = bindControls([control, other]);
+  const menu = (pointerType: string | undefined, path: object[]) =>
+    doc.pointer("contextmenu", { pointerType, button: -1, composedPath: () => [...path, doc] });
+  const icon = {};
+  const ends: [string, () => void][] = [
+    ["pointerup", () => doc.pointer("pointerup", { pointerId: 1 })],
+    ["pointercancel", () => doc.pointer("pointercancel", { pointerId: 1 })],
+    ["lostpointercapture", () => doc.pointer("lostpointercapture", { pointerId: 1 })],
+    ["no buttons", () => doc.pointer("pointermove", { pointerId: 1 })],
+    ["blur", () => view.dispatchEvent(new Event("blur"))],
+    ["pagehide", () => view.dispatchEvent(new Event("pagehide"))],
+    [
+      "hidden page",
+      () => {
+        doc.visibilityState = "hidden";
+        doc.dispatchEvent(new Event("visibilitychange"));
+        doc.visibilityState = "visible";
+      },
+    ],
+    ["mouse right-click", () => assert.equal(menu("mouse", [node]), false)],
+  ];
+  for (const pointerType of ["touch", "pen"]) {
+    for (const [label, end] of ends) {
+      doc.pointer("pointerdown", { pointerId: 1, pointerType, buttons: 1 }, node);
+      assert.equal(menu(pointerType, [icon, node]), true, "A menu on the held button must not open");
+      // Some browsers send a MouseEvent, which has no pointer type.
+      assert.equal(menu(undefined, [node]), true);
+      assert.equal(menu("touch", []), false, "A second finger elsewhere can open its menu");
+      assert.equal(menu("touch", [mouse]), false, "A button without a hold keeps its menu");
+      assert.deepEqual(take(), ["t down"], label);
+      assert.equal(node.dataset.held, "");
+      end();
+      assert.deepEqual(take(), ["t up"], label);
+      assert.equal(menu("touch", [node]), false, "The menu works again after the hold");
+    }
+  }
+  // A menu ends a mouse hold but leaves the touch hold of another button.
+  doc.pointer("pointerdown", { pointerId: 1, pointerType: "touch", buttons: 1 }, node);
+  doc.pointer("pointerdown", { pointerId: 2, pointerType: "mouse", buttons: 1 }, mouse);
+  menu("touch", []);
+  assert.deepEqual(take(), ["t down", "m down", "m up"]);
+  unbind();
+  assert.deepEqual(take(), ["t up"]);
+  assert.equal(menu("touch", [node]), false);
 });
 
 test("a hold-only control holds with Enter or Space, and an assistive click toggles it", () => {

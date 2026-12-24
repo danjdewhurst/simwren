@@ -256,7 +256,39 @@ export async function checkInput(page: Page) {
   await step("touch cancel", ["up"], () =>
     touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] }),
   );
+  // DevTools touch emulation turns the mouse into a finger. Its long press sends a trusted contextmenu.
+  await page.evaluate(() => {
+    addEventListener("contextmenu", event => {
+      if (!event.isTrusted) return;
+      const type = (event as PointerEvent).pointerType;
+      window.simwrenInput?.log.push(`${type} menu ${event.defaultPrevented ? "stopped" : "open"}`);
+    });
+  });
+  const emulate = (enabled: boolean) =>
+    touch.send("Emulation.setEmitTouchEventsForMouse", { enabled, configuration: "mobile" });
+  // Chromium does not answer these mouse commands, so wait for the page to log the result.
+  const finger = async (type: "mousePressed" | "mouseReleased", result: string) => {
+    const point = { ...(await center(hold)), button: "left", clickCount: 1 } as const;
+    touch.send("Input.dispatchMouseEvent", { type, ...point }).catch(() => {});
+    await page.waitForFunction(
+      text => window.simwrenInput?.log.some(entry => entry.startsWith(text)),
+      result,
+    );
+  };
+  await emulate(true);
+  await step("long touch", ["down", "touch menu stopped"], () => finger("mousePressed", "touch menu"));
+  await step("long touch release", ["up"], () => finger("mouseReleased", "up"));
+  await emulate(false);
   await touch.detach();
+  // A right-click still ends a mouse hold and still opens its menu.
+  await step("mouse right-click", ["down", "up", "mouse menu open"], async () => {
+    const { x, y } = await center(hold);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.down({ button: "right" });
+    await page.mouse.up({ button: "right" });
+    await page.mouse.up();
+  });
   // A control disabled during a pointer hold still ends the hold and runs nothing.
   await step("pointer before disable", ["down"], async () => {
     const { x, y } = await center(hold);

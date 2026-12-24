@@ -376,7 +376,9 @@ export function bindInput(
     button.addEventListener(
       "pointerdown",
       event => {
-        if (event.button === 0 && enabled(button)) press("pointer:" + event.pointerId, button);
+        if (event.button !== 0 || !enabled(button)) return;
+        const finger = event.pointerType === "touch" || event.pointerType === "pen";
+        press((finger ? "touch:" : "pointer:") + event.pointerId, button);
       },
       options,
     );
@@ -406,7 +408,11 @@ export function bindInput(
     );
     button.addEventListener("blur", () => releaseAll("key:focus:"), options);
   });
-  const releasePointer = (event: Event) => release("pointer:" + (event as PointerEvent).pointerId);
+  const releasePointer = (event: Event) => {
+    const { pointerId } = event as PointerEvent;
+    release("pointer:" + pointerId);
+    release("touch:" + pointerId);
+  };
   const capture = { ...options, capture: true };
   for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
     doc?.addEventListener(type, releasePointer, capture);
@@ -421,8 +427,20 @@ export function bindInput(
       capture,
     );
   }
-  // A context menu takes the pointer. A long touch can open one without a pointerup.
-  doc?.addEventListener("contextmenu", () => releaseAll("pointer:"), capture);
+  // A context menu takes the mouse. A long touch also asks for one while the finger is still down.
+  // Stop that menu on the held button, because an open menu cancels the touch.
+  doc?.addEventListener(
+    "contextmenu",
+    event => {
+      if ((event as PointerEvent).pointerType === "mouse") releaseAll("touch:");
+      const path = event.composedPath();
+      for (const [source, button] of held) {
+        if (source.startsWith("touch:") && path.includes(button)) event.preventDefault();
+      }
+      releaseAll("pointer:");
+    },
+    capture,
+  );
   doc?.addEventListener("pointerdown", sweep, capture);
   doc?.addEventListener(
     "keydown",
