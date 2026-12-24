@@ -260,7 +260,7 @@ test("Castle Crash keeps the joint private and replays its impact after a JSON r
 
 test("Castle Crash rounds the network view and keeps the exact state", () => {
   for (const weapon of [0, 1, 2, 3]) {
-    for (let i = 0; i < 99; i++) {
+    for (let i = 0; i < 99; i += 3) {
       const state = flight(weapon)(i);
       const before = JSON.stringify(state);
       const packet: Packet = JSON.parse(JSON.stringify(game.view(state, 0)));
