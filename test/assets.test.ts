@@ -20,7 +20,7 @@ import { gunzipSync } from "node:zlib";
 import { writeMedia } from "../examples/assets/media.ts";
 import { AssetError as BrowserAssetError, openAssets } from "../src/client/assets.ts";
 import { AssetListError, assetFiles, readAssetList } from "../src/server/assets.ts";
-import { createHost } from "../src/server/host.ts";
+import { createHost, createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 
 const example = JSON.parse(readFileSync("examples/assets/assets.json", "utf8"));
@@ -417,17 +417,64 @@ test("the host serves each declared file at its name and rejects other paths", a
     "/assets/hero",
     "/assets/WREN",
     "/assets/wren/",
-    "/assets/wren?v=1",
     "/assets/wren.png",
     "/assets/assets/wren.png",
     "/assets/../assets.json",
     "/assets/%2e%2e/assets.json",
     "/assets.json",
     "/assets/",
-    "/simwren-assets.json?x",
   ]) {
     assert.equal((await fetch(base + path)).status, 404, path);
   }
+});
+
+test("a shared link with a query string serves the same page", async t => {
+  const game = {
+    slots: 1,
+    tickMs: 1000,
+    initial: () => 0,
+    accepts: (_value: unknown): _value is number => false,
+    step: (state: number) => state,
+  };
+  const seen: (string | undefined)[] = [];
+  const host = createRoomHost(
+    game,
+    {
+      "/": ["text/html", Buffer.from("page")],
+      "/client.js": ["text/javascript", Buffer.from("script")],
+      "/client.js?v=2": ["text/javascript", Buffer.from("second script")],
+      "/private.js": ["text/javascript", Buffer.from("private script")],
+    },
+    {
+      allowRequest: request => {
+        seen.push(request.url);
+        return !request.url?.includes("denied") && request.url !== "/private.js";
+      },
+    },
+  );
+  const { port, close } = await listenHost(host, 0, "127.0.0.1");
+  t.after(close);
+  const get = (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+  for (const [path, body] of [
+    ["/", "page"],
+    ["/?", "page"],
+    ["/?fbclid=abc", "page"],
+    ["/?utm_source=x&next=/a?b", "page"],
+    ["/client.js?v=1", "script"],
+    ["/client.js?v=2", "second script"],
+  ] as const) {
+    const response = await get(path);
+    assert.equal(response.status, 200, path);
+    assert.equal(await response.text(), body, path);
+  }
+  for (const path of ["/missing?fbclid=abc", "/client.js/?v=1", "/%3Ffbclid=abc"])
+    assert.equal((await get(path)).status, 404, path);
+  // A query does not avoid a policy that denies the path.
+  for (const path of ["/private.js", "/private.js?x"]) assert.equal((await get(path)).status, 403, path);
+  assert.deepEqual(seen.slice(-2), ["/private.js?x", "/private.js"]);
+  // The policy receives the original URL, before the lookup.
+  assert.equal((await get("/?denied")).status, 403);
+  assert.equal(seen.at(-1), "/?denied");
 });
 
 // Browser stubs record what the loader decodes, adds and releases.

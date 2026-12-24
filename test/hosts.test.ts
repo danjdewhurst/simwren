@@ -111,7 +111,6 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       "/serve.js",
       "/package.json",
       "/.simwren/traces/match.json",
-      "/client.js?x",
       ...extra,
     ]) {
       const response = await fetch("http://" + host + path, { signal: t.signal });
