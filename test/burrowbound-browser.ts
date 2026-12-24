@@ -4,6 +4,7 @@ import { launchChrome } from "./chrome.ts";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import { moves } from "../examples/burrowbound/bot.ts";
 import type { State } from "../examples/burrowbound/game.ts";
+import { checkTone, recordTones, tones } from "./tone-browser.ts";
 
 const browser = await launchChrome();
 const { server, sockets } = createBurrowboundHost();
@@ -33,6 +34,7 @@ try {
     const signal = AbortSignal.timeout(4000);
     while (!ready()) await once(received, "snapshot", { signal });
   }
+  await hare.addInitScript(recordTones);
   await fox.goto(url);
   await fox.getByText(/second tab/).waitFor();
 
@@ -42,6 +44,9 @@ try {
   await fox.getByText("Back to game").click();
   await hare.getByText("Sound off").tap();
   await hare.getByText("Sound on").waitFor();
+  const [chime] = await tones(hare);
+  assert.deepEqual(chime, { from: 523, to: 523, seconds: 1.3, volume: 0.085, at: chime?.at });
+  await checkTone(fox, "/src/client/audio.js");
   // Keep a direction pressed through two ticks. A single press must move one tile.
   await fox.keyboard.down("ArrowRight");
   await waitUntil(() => frames[0]?.ack === 1);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Assets } from "../src/client/assets.ts";
-import { type AudioProblem, createAudio } from "../src/client/audio.ts";
+import { type AudioProblem, createAudio, tone } from "../src/client/audio.ts";
 
 // A minimal Web Audio stand-in. It records each node, its links and the sources that sound now.
 class Node {
@@ -770,4 +770,125 @@ test("a context that another script closes releases the playing and fading track
   theme?.end();
   await audio.close();
   assert.equal(context.gains.filter(gain => gain.links.size > 0).length, 0);
+});
+
+/** A context that records the schedule of each tone. Any other call fails. */
+function toneContext(state: string, currentTime = 5) {
+  const events: unknown[][] = [];
+  const nodes: (Node & { end?: () => void })[] = [];
+  const param = (name: string) => ({
+    setValueAtTime: (value: number, time: number) => events.push([name, "set", value, time]),
+    linearRampToValueAtTime: (value: number, time: number) => events.push([name, "linear", value, time]),
+    exponentialRampToValueAtTime: (value: number, time: number) =>
+      events.push([name, "exponential", value, time]),
+  });
+  const context = {
+    state,
+    currentTime,
+    createOscillator() {
+      const ended: (() => void)[] = [];
+      const node = Object.assign(new Node("oscillator"), {
+        type: "sine",
+        frequency: param("frequency"),
+        start: (time: number) => events.push(["start", time]),
+        stop: (time: number) => events.push(["stop", time]),
+        addEventListener(type: string, listener: () => void) {
+          assert.equal(type, "ended");
+          ended.push(listener);
+        },
+        end() {
+          for (const listener of ended) listener();
+        },
+      });
+      nodes.push(node);
+      return node;
+    },
+    createGain() {
+      const node = Object.assign(new Node("gain"), { gain: param("gain") });
+      nodes.push(node);
+      return node;
+    },
+  };
+  const output = Object.assign(new Node("output"), { context });
+  return { output: output as unknown as AudioNode, link: output as Node, events, nodes };
+}
+
+test("a tone schedules one sine with an envelope and releases its nodes", () => {
+  const { output, link, events, nodes } = toneContext("running");
+  tone(output, { from: 900, to: 1550, seconds: 0.25, volume: 0.5, at: 8 });
+  assert.deepEqual(events, [
+    ["frequency", "set", 900, 8],
+    ["frequency", "exponential", 1550, 8.25],
+    ["gain", "set", 0, 8],
+    ["gain", "linear", 0.5, 8.012],
+    ["gain", "exponential", 0.0001, 8.25],
+    ["start", 8],
+    ["stop", 8.25],
+  ]);
+  const [oscillator, envelope] = nodes;
+  assert(oscillator && envelope);
+  assert.equal(nodes.length, 2);
+  assert.equal((oscillator as unknown as OscillatorNode).type, "sine");
+  assert.deepEqual([...oscillator.links], [envelope]);
+  assert.deepEqual([...envelope.links], [link]);
+  oscillator.end?.();
+  assert.equal(oscillator.links.size + envelope.links.size, 0);
+});
+
+test("a tone defaults to a steady 0.2 second note now and shortens its attack to fit", () => {
+  const { output, events } = toneContext("running");
+  tone(output, { from: 440 });
+  assert.deepEqual(events, [
+    ["frequency", "set", 440, 5],
+    ["frequency", "exponential", 440, 5.2],
+    ["gain", "set", 0, 5],
+    ["gain", "linear", 0.1, 5.012],
+    ["gain", "exponential", 0.0001, 5.2],
+    ["start", 5],
+    ["stop", 5.2],
+  ]);
+  events.length = 0;
+  tone(output, { from: 440, seconds: 0.02, at: 0 });
+  assert.deepEqual(events[3], ["gain", "linear", 0.1, 0.01]);
+});
+
+test("a tone does nothing while the context is not running", () => {
+  for (const state of ["suspended", "interrupted", "closed"]) {
+    const { output, nodes } = toneContext(state);
+    tone(output, { from: 440 });
+    assert.equal(nodes.length, 0, state);
+  }
+});
+
+test("a tone accepts its bounds and rejects other values before it creates a node", () => {
+  const accepted = [
+    { from: 20, to: 20000, seconds: 0.02, volume: 1, at: 0 },
+    { from: 20000, to: 20, seconds: 10, volume: 0.0001 },
+  ];
+  for (const options of accepted) {
+    const { output, nodes } = toneContext("running");
+    tone(output, options);
+    assert.equal(nodes.length, 2);
+  }
+  const rejected: Record<string, unknown[]> = {
+    from: [undefined, null, "440", Number.NaN, 0, 19.9, 20001, Infinity],
+    to: [null, "440", Number.NaN, -1, 19.9, 20001, Infinity],
+    seconds: [null, "1", Number.NaN, 0, 0.019, 10.1, Infinity],
+    volume: [null, "1", Number.NaN, 0, -0.1, 1.01, Infinity],
+    at: [null, "1", Number.NaN, -0.1, Infinity],
+  };
+  // A locked context does not hide a mistake.
+  for (const state of ["running", "suspended"]) {
+    for (const [name, values] of Object.entries(rejected)) {
+      for (const value of values) {
+        const { output, nodes } = toneContext(state);
+        assert.throws(
+          () => tone(output, { from: 440, [name]: value }),
+          (error: unknown) => error instanceof RangeError && error.message.includes(`the tone's ${name}.`),
+          `${name}: ${String(value)}`,
+        );
+        assert.equal(nodes.length, 0);
+      }
+    }
+  }
 });

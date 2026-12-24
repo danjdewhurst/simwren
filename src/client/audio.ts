@@ -422,3 +422,65 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
   };
   return Object.freeze(audio);
 }
+
+// Linear attack in seconds. It prevents a click at the start of a tone.
+const attack = 0.012;
+// An exponential ramp cannot reach 0. This gain is inaudible.
+const silence = 0.0001;
+
+function between(name: string, value: unknown, min: number, max: number, unit: string) {
+  if (typeof value !== "number" || !(value >= min && value <= max)) {
+    throw new RangeError(`Use a number from ${min} to ${max} ${unit} for the tone's ${name}.`);
+  }
+}
+
+/**
+ * Play one short sine tone without an audio file. It rises for 12 ms, or half its length if that is shorter,
+ * then fades out. Its nodes disconnect when it ends. While the context is not running it does nothing, so
+ * a late effect never plays after unlock. The caller owns the context, mute and volume. The volumes and
+ * mute of `createAudio()` do not apply. Invalid values throw `RangeError`, also while audio is locked.
+ */
+export function tone(
+  output: AudioNode,
+  options: {
+    /** Start frequency from 20 to 20000 Hz. */
+    from: number;
+    /** End frequency from 20 to 20000 Hz. The pitch glides to it. Default `from`. */
+    to?: number;
+    /** Length from 0.02 to 10 seconds. Default 0.2. */
+    seconds?: number;
+    /** Peak gain above 0 and at most 1. Default 0.1. */
+    volume?: number;
+    /** Start time on the clock of the context, in seconds. Default now. A past time cuts off the start. */
+    at?: number;
+  },
+): void {
+  const { context } = output;
+  const { from, to = from, seconds = 0.2, volume = 0.1, at = context.currentTime } = options;
+  between("from", from, 20, 20000, "Hz");
+  between("to", to, 20, 20000, "Hz");
+  between("seconds", seconds, 0.02, 10, "seconds");
+  if (typeof volume !== "number" || !(volume > 0 && volume <= 1)) {
+    throw new RangeError("Use a number above 0 and at most 1 for the tone's volume.");
+  }
+  if (!Number.isFinite(at) || at < 0) {
+    throw new RangeError("Use a finite time of 0 or more for the tone's at.");
+  }
+  if (context.state !== "running") return;
+  const end = at + seconds;
+  const oscillator = context.createOscillator();
+  const envelope = context.createGain();
+  oscillator.frequency.setValueAtTime(from, at);
+  oscillator.frequency.exponentialRampToValueAtTime(to, end);
+  envelope.gain.setValueAtTime(0, at);
+  envelope.gain.linearRampToValueAtTime(volume, at + Math.min(attack, seconds / 2));
+  envelope.gain.exponentialRampToValueAtTime(silence, end);
+  oscillator.connect(envelope);
+  envelope.connect(output);
+  oscillator.addEventListener("ended", () => {
+    oscillator.disconnect();
+    envelope.disconnect();
+  });
+  oscillator.start(at);
+  oscillator.stop(end);
+}

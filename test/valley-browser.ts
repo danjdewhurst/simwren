@@ -5,6 +5,7 @@ import { launchChrome } from "./chrome.ts";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
 import type { Snapshot } from "../src/game.ts";
+import { recordTones, tones } from "./tone-browser.ts";
 
 async function scene(page: Page) {
   // Sample the canvas inside a frame before WebGL clears the drawing buffer.
@@ -46,6 +47,7 @@ try {
     });
   }
 
+  await desktop.addInitScript(recordTones);
   const first = desktop.waitForEvent("websocket");
   const model = new EventEmitter();
   const ready = once(model, "ready");
@@ -109,6 +111,12 @@ try {
   await desktop.waitForFunction(
     () => window.channels.length === 3 && (window.channels[0]?.pan.value ?? 0) < 0,
   );
+  const calls = (await tones(desktop)).slice(0, 2);
+  const start = calls[0]?.at ?? 0;
+  assert.deepEqual(calls, [
+    { from: 900, to: 1550, seconds: 0.22, volume: 0.18, at: start },
+    { from: 1350, to: 850, seconds: 0.3, volume: 0.15, at: start + 0.19 },
+  ]);
   await desktop.mouse.move(550, 400);
   await desktop.mouse.down();
   await desktop.mouse.move(290, 400);
@@ -122,6 +130,10 @@ try {
   await movement(0, "walk");
   await desktop.keyboard.down("Shift");
   await movement(0, "run");
+  // Software WebGL draws few frames, so keep running until one of them plays a footstep.
+  await desktop.waitForFunction(() =>
+    window.tones.some(step => step.from === 195 && step.to === 65 && step.seconds === 0.14),
+  );
   await desktop.keyboard.up("Shift");
   await desktop.keyboard.up("w");
   await movement(0, "idle");

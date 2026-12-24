@@ -92,7 +92,7 @@ Open the root page on that port in two tabs. The server owns the slots and the g
 | `/simwren-ui.js` | The optional [browser UI](sdk-ui.md#browser-ui) module from `simwren/ui` |
 | `/simwren-level.js` | The optional [level](sdk-rules.md#levels-and-scenes) module from `simwren/level` |
 | `/simwren-assets.js` | The optional [asset loader](sdk-media.md#game-assets) from `simwren/assets` |
-| `/simwren-audio.js` | The optional [audio player](sdk-media.md#music-and-sound-effects) from `simwren/audio` |
+| `/simwren-audio.js` | The optional [audio player and tones](sdk-media.md#music-and-sound-effects) from `simwren/audio` |
 | `/simwren-predict.js` | The optional [prediction and smoothing](prediction.md) module from `simwren/predict` |
 | `/simwren-assets.json` | The asset list derived from `assets.json`, or an empty list |
 | `/assets/NAME` | Each file that `assets.json` declares |

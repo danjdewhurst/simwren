@@ -8,6 +8,7 @@ export function createBurrowboundHost() {
     "/client.js": ["text/javascript", "dist/examples/burrowbound/client.js"],
     "/game.js": ["text/javascript", "dist/examples/burrowbound/game.js"],
     "/art.js": ["text/javascript", "dist/examples/burrowbound/art.js"],
+    "/src/client/audio.js": ["text/javascript", "dist/src/client/audio.js"],
     "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   });
 }
