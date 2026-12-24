@@ -47,6 +47,7 @@ export function createMatch<State, Input, View>(
   let tick = checkpoint?.tick ?? 0;
   let capture: RoomCapture<State, Input> | undefined;
   let started = false;
+  let finished = false;
   let restored = !!checkpoint;
   function begin() {
     if (started) return;
@@ -55,6 +56,17 @@ export function createMatch<State, Input, View>(
       capture = startCapture?.(state, { restored });
     } catch {
       console.error("Could not start room capture. Check the initial state and capture settings.");
+    }
+    // The factory can end the match before it returns the capture.
+    if (finished) save();
+  }
+  function save() {
+    const ended = capture;
+    capture = undefined;
+    try {
+      ended?.finish();
+    } catch {
+      console.error("Could not save room capture. Check directory permissions, file limits and free space.");
     }
   }
   if (!deferCapture) begin();
@@ -96,9 +108,13 @@ export function createMatch<State, Input, View>(
       restored = true;
       clearPending();
     },
-    /** Prepare without changing the visible tick until persistent storage commits. */
+    /**
+     * Prepare without changing the visible tick until persistent storage commits.
+     * Return undefined when the match ended, for example inside the capture factory.
+     */
     prepare() {
       begin();
+      if (finished) return;
       const inputs =
         queues && batch
           ? queues.map(({ inputs }, slot) => {
@@ -132,18 +148,12 @@ export function createMatch<State, Input, View>(
       };
     },
     advance(observe?: (before: State, after: State, inputs: readonly (Input | null)[]) => void) {
-      this.prepare().commit(observe);
+      this.prepare()?.commit(observe);
     },
     finish() {
       begin();
-      try {
-        capture?.finish();
-      } catch {
-        console.error(
-          "Could not save room capture. Check directory permissions, file limits and free space.",
-        );
-      }
-      capture = undefined;
+      finished = true;
+      save();
     },
   };
 }
