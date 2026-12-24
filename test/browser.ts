@@ -25,7 +25,7 @@ import {
 } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
-import { seatMemory } from "./seats-browser.ts";
+import { seatFailures, seatMemory, seatsPage } from "./seats-browser.ts";
 import {
   activate,
   checkCodes,
@@ -807,6 +807,9 @@ try {
   console.log("Live reload, diagnostics and the replay debugger passed.");
   await seatMemory(browser);
   console.log("Two tabs kept their seats in ten reloads.");
+  await seatsPage(browser);
+  await seatFailures(browser);
+  console.log("The seats page showed and played every seat.");
   await smoke(browser, createConstructionHost(), beamYard);
   await smoke(browser, createConstructionHost(), beamYardKeys);
   console.log("Beam Yard passed.");

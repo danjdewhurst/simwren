@@ -454,34 +454,37 @@ async function serve(
           nextStep: "Use defineProject from the current SDK or provide createRoomHost in simwren.ts.",
         };
       }
-      host =
-        mode === "private"
-          ? await listenLocal(privateHost(build.project, compiled.client), port)
-          : await startWatchHost(build.project, port, {
-              load: loadProject,
-              inputs: compiled.inputs,
-              emitted: compiled.emitted,
-              client: compiled.client,
-              bots: options.has("bots"),
-              watch: !options.has("no-watch"),
-              overlay: !options.has("no-overlay"),
-              async replay(project, trace) {
-                try {
-                  return describeReplay(await replayProject(project, trace));
-                } catch (error) {
-                  return projectFailure(error);
-                }
-              },
-              describe: error => hostFailure(error) ?? gameFailure(error, true),
-              report(event) {
-                if (event.ok) {
-                  console.error(`Reloaded build ${event.generation}.`);
-                  return reportClient(event.client);
-                }
-                if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
-                console.error(escapeControls(`${event.reason} ${event.nextStep}`));
-              },
-            });
+      if (mode === "private") host = await listenLocal(privateHost(build.project, compiled.client), port);
+      else {
+        const watch = await startWatchHost(build.project, port, {
+          load: loadProject,
+          inputs: compiled.inputs,
+          emitted: compiled.emitted,
+          client: compiled.client,
+          bots: options.has("bots"),
+          watch: !options.has("no-watch"),
+          overlay: !options.has("no-overlay"),
+          async replay(project, trace) {
+            try {
+              return describeReplay(await replayProject(project, trace));
+            } catch (error) {
+              return projectFailure(error);
+            }
+          },
+          describe: error => hostFailure(error) ?? gameFailure(error, true),
+          report(event) {
+            if (event.ok) {
+              console.error(`Reloaded build ${event.generation}.`);
+              return reportClient(event.client);
+            }
+            if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
+            console.error(escapeControls(`${event.reason} ${event.nextStep}`));
+          },
+        });
+        host = watch;
+        if (!options.has("no-overlay") && (watch.status().slots ?? 0) > 1)
+          console.error(`Every seat on one page: http://127.0.0.1:${host.port}/simwren-dev/seats`);
+      }
     }
     const stop = async () => {
       process.off("SIGINT", stop);

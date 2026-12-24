@@ -14,6 +14,7 @@ import {
   fillSeats,
   observeSteps,
   requireLocalHost,
+  slotsOf,
 } from "./server.ts";
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
@@ -132,7 +133,10 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let project = initial;
   /** The latest match of each room. A new roster replaces it and a new room starts without one. */
   const recorders = new WeakMap<Server, MatchRecorder>();
+  let slots: number | undefined;
   const devtools = createDevTools({
+    slots: () => slots,
+    seats: options.overlay !== false,
     replay: trace => options.replay(project, trace),
     liveMatch: () => ({
       gameId: project.gameId,
@@ -244,6 +248,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let host: ReturnType<typeof room>;
   try {
     host = room(project, 1, options.client ?? noModules);
+    slots = slotsOf(host.server);
   } catch (error) {
     devtools.close();
     throw error;
@@ -258,6 +263,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       const old = host;
       project = next;
       host = created;
+      slots = slotsOf(created.server);
       seats?.reserve();
       retire(old, 1012, "Reloading");
     },

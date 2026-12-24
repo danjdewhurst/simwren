@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { WebSocket } from "ws";
 import type { SeatChooser } from "../server.ts";
+import { seatName, seatPrefix } from "./model.ts";
 
 /** Pages reload within this time after a new room starts. Until then, their seats wait for them. */
 export const reserveMs = 3000;
@@ -10,16 +11,25 @@ const maxKeys = 64;
 /**
  * Give the tab a random key and add it to the room connection. This classic script runs before the game.
  * The key is in `sessionStorage` only while the page unloads, so a duplicated tab does not copy it.
+ * A frame of the seats page uses its name as the key. It tells that page about a draw, a full room and focus.
+ * The frame stays invisible until this script runs, because without a key it can get the view of another player.
  */
-export const tabSeat = `<script>{const item="simwren-dev-tab";let key;
+export const tabSeat = `<script>{const item="simwren-dev-tab",frame=name.startsWith("${seatPrefix}")&&frameElement;
+let key=frame&&name;
 const take=()=>{try{key=sessionStorage.getItem(item)||key;sessionStorage.removeItem(item)}catch{}};
-take();key||="t"+Math.random().toString(36).slice(2);
+const tell=state=>parent.postMessage({simwrenSeat:state},location.origin);
+if(frame){frame.style.opacity=1;addEventListener("pagehide",()=>{frame.style.opacity=0});
+addEventListener("simwren:draw",()=>tell("drawn"));
+for(const type of["focus","blur"])addEventListener(type,()=>tell("focus"))
+}else{take();key||="t"+Math.random().toString(36).slice(2);
 addEventListener("pageshow",event=>{if(event.persisted)take()});
-addEventListener("pagehide",()=>{try{sessionStorage.setItem(item,key)}catch{}});
-WebSocket=new Proxy(WebSocket,{construct(target,args,self){
+addEventListener("pagehide",()=>{try{sessionStorage.setItem(item,key)}catch{}})}
+WebSocket=new Proxy(WebSocket,{construct(target,args,self){let room=false;
 try{const url=new URL(args[0],document.baseURI);
-if(url.host===location.host&&url.pathname==="/play"){url.search+=(url.search?"&":"?")+"simwren-tab="+key;args=[url,...args.slice(1)]}}catch{}
-return Reflect.construct(target,args,self)}})}</script>`;
+if(url.host===location.host&&url.pathname==="/play"){url.search+=(url.search?"&":"?")+"simwren-tab="+key;args=[url,...args.slice(1)];room=true}}catch{}
+const socket=Reflect.construct(target,args,self);
+if(frame&&room)socket.addEventListener("close",event=>{if(event.code===4001)tell("full")});
+return socket}})}</script>`;
 
 /** Remember the seat of each browser tab, so a new room gives it back. The rules and bots never get the keys. */
 export function seatMemory(now: () => number = () => performance.now()) {
@@ -37,10 +47,13 @@ export function seatMemory(now: () => number = () => performance.now()) {
 
   const choose: SeatChooser = (free, socket, request) => {
     const key = keys.get(request);
-    const open = free.filter(slot => owner(slot) === undefined);
-    if (key === undefined) return open[0];
-    const before = last.get(key);
-    const slot = free.find(slot => owner(slot) === key) ?? (open.includes(before ?? -1) ? before : open[0]);
+    const allowed = free.filter(slot => [undefined, key].includes(owner(slot)));
+    if (key === undefined) return allowed[0];
+    const before = last.get(key) ?? -1;
+    // A frame of the seats page has the label of one player, so it never gets another seat.
+    const slot = key.startsWith(seatPrefix)
+      ? allowed.find(slot => seatName(slot) === key)
+      : (allowed.find(slot => owner(slot) === key) ?? (allowed.includes(before) ? before : allowed[0]));
     if (slot === undefined) return undefined;
     reserved.delete(slot);
     last.delete(key);

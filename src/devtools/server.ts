@@ -55,6 +55,7 @@ export const browserModules = [
   "devtools/overlay.js",
   "devtools/debugger.js",
   "devtools/model.js",
+  "devtools/seats.js",
   "testing/trace.js",
 ];
 
@@ -136,20 +137,22 @@ function clientError(value: Record<string, unknown>): PageError | undefined {
   };
 }
 
-const page = `<!doctype html>
+const page = (title: string, script: string) => `<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Simwren replay debugger</title>
+<title>Simwren ${title}</title>
 <link rel="icon" href="data:,">
-<script type="module" src="${devPrefix}devtools/debugger.js"></script>
+<script type="module" src="${devPrefix}devtools/${script}"></script>
 </head>
 <body>
-<noscript>Enable JavaScript to use the replay debugger.</noscript>
+<noscript>Enable JavaScript to use the ${title}.</noscript>
 </body>
 </html>
 `;
+const pagePolicy =
+  "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const securityHeaders = {
   "X-Content-Type-Options": "nosniff",
@@ -169,14 +172,14 @@ export function sameOrigin(req: IncomingMessage) {
 }
 
 /**
- * Accept a top-level page load of the debugger from any site, such as a link in another app.
+ * Accept a top-level load of a developer page from any site, such as a link in another app.
  * The page loads its script and data with same-origin requests, which `sameOrigin` checks.
  */
-export function debuggerNavigation(req: IncomingMessage) {
+export function pageNavigation(req: IncomingMessage) {
   const { headers } = req;
   return (
     req.method === "GET" &&
-    req.url?.split("?")[0] === `${devPrefix}debugger` &&
+    [`${devPrefix}debugger`, `${devPrefix}seats`].includes(req.url?.split("?")[0] ?? "") &&
     headers["sec-fetch-mode"] === "navigate" &&
     headers["sec-fetch-dest"] === "document"
   );
@@ -197,6 +200,10 @@ export function createDevTools(options: {
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
   watching?: boolean;
+  /** The number of seats in the current room, if its host reports it. */
+  slots?(): number | undefined;
+  /** False when the game page has no inline scripts, so the seats page cannot work. */
+  seats?: boolean;
 }) {
   const boot = randomUUID();
   let generation = 1;
@@ -216,6 +223,10 @@ export function createDevTools(options: {
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 
   const simulation = () => stepSummary(steps, total);
+  const slots = () => {
+    const count = options.slots?.();
+    return count === undefined ? {} : { slots: count };
+  };
   const status = (): DevStatus => ({
     ok: true,
     boot,
@@ -229,6 +240,7 @@ export function createDevTools(options: {
     room,
     ...(client ? { client } : {}),
     simulation: simulation(),
+    ...slots(),
   });
 
   function send(type: string, data: object) {
@@ -400,13 +412,15 @@ export function createDevTools(options: {
   async function route(req: IncomingMessage, res: ServerResponse, url: URL) {
     const path = url.pathname.slice(devPrefix.length);
     const method = req.method ?? "GET";
-    if (method === "GET" && browserModules.includes(path)) {
+    const absent = options.seats === false && (path === "seats" || path === "devtools/seats.js");
+    if (method === "GET" && !absent && browserModules.includes(path)) {
       return file(res, "text/javascript", readFileSync(join(options.modules, path)));
     }
     if (method === "GET" && path === "debugger") {
-      const policy =
-        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
-      return file(res, "text/html", page, policy);
+      return file(res, "text/html", page("replay debugger", "debugger.js"), pagePolicy);
+    }
+    if (method === "GET" && !absent && path === "seats") {
+      return file(res, "text/html", page("seats page", "seats.js"), `${pagePolicy}; frame-src 'self'`);
     }
     if (method === "GET" && path === "status") return json(res, 200, status());
     if (method === "GET" && path === "events") {
@@ -505,7 +519,7 @@ export function createDevTools(options: {
     handle(req: IncomingMessage, res: ServerResponse) {
       // Check the raw prefix first. A path like "//" is not a valid relative URL.
       if (!req.url?.startsWith(devPrefix)) return false;
-      if (!sameOrigin(req) && !debuggerNavigation(req)) {
+      if (!sameOrigin(req) && !pageNavigation(req)) {
         json(res, 403, failure("request", "Rejected a cross-origin request.", "Open the dev page itself."));
         return true;
       }

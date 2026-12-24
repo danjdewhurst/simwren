@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { cpSync, readFileSync } from "node:fs";
+import { type AddressInfo, connect, createServer } from "node:net";
+import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
@@ -48,7 +51,11 @@ async function withStarter(
   } finally {
     for (const cleanup of cleanups) await cleanup();
   }
-  assert.deepEqual(errors, []);
+  // One check breaks the page on purpose.
+  assert.deepEqual(
+    errors.filter(error => !error.includes("test lamp")),
+    [],
+  );
 }
 
 const status = (page: Page, text: string) => page.locator("#status").filter({ hasText: text }).waitFor();
@@ -107,11 +114,353 @@ export async function seatMemory(browser: Browser) {
   });
 }
 
+/**
+ * Pass connections to the dev host, but deliver each room message and each close late, like a busy host.
+ * The dev host checks its own port, so the proxy writes that port into the headers. Both have five digits.
+ */
+async function lateHost(target: number, ms: number) {
+  const proxy = createServer(client => {
+    const server = connect(target, "127.0.0.1");
+    let late = false;
+    const pass = (action: () => void) => (late ? void setTimeout(action, ms) : action());
+    client.on("data", data => {
+      const text = data.toString("latin1");
+      const sent = late ? data : Buffer.from(text.replaceAll(`:${port}`, `:${target}`), "latin1");
+      pass(() => server.write(sent));
+      if (text.startsWith("GET /play")) late = true;
+    });
+    client.on("close", () => pass(() => server.destroy()));
+    client.on("error", () => {});
+    server.on("error", () => client.destroy());
+    server.on("close", () => client.destroy());
+    server.pipe(client);
+  });
+  proxy.listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  const { port } = proxy.address() as AddressInfo;
+  return { proxy, port };
+}
+
+/** The seats page never shows the wrong player, waits for a busy host and shows the errors of its frames. */
+export async function seatFailures(browser: Browser) {
+  const frame = (page: Page, slot: number) => page.frameLocator(`iframe[name="simwren-seat-${slot}"]`);
+  const shows = (page: Page, slot: number, text: string) =>
+    frame(page, slot).locator("#status").filter({ hasText: text }).waitFor();
+  const checks: Record<string, Parameters<typeof withStarter>[2]> = {
+    async busy({ context, url }) {
+      const { proxy, port } = await lateHost(Number(new URL(url).port), 700);
+      try {
+        const page = await context.newPage();
+        await page.goto(`http://127.0.0.1:${port}/simwren-dev/seats`);
+        await Promise.all([shows(page, 0, "Your turn"), shows(page, 1, "Rival")]);
+        await frame(page, 0).locator("#one").click();
+        await frame(page, 1).locator("#count").filter({ hasText: "10 lights" }).waitFor();
+        await page.getByRole("button", { name: "Restart match" }).click();
+        await frame(page, 1).locator("#count").filter({ hasText: "11 lights" }).waitFor();
+        await Promise.all([shows(page, 0, "Your turn"), shows(page, 1, "Rival")]);
+        assert.equal(await page.getByText("Room full").count(), 0);
+        await page.close();
+      } finally {
+        proxy.close();
+      }
+    },
+    async policy({ context, url, write, read, until }) {
+      const html = read("index.html");
+      // This policy allows the import map and the client, but not the scripts of the dev host.
+      const strict = html
+        .replace(
+          "<head>",
+          `<head><meta http-equiv="Content-Security-Policy" content="script-src 'self' 'nonce-map'">`,
+        )
+        .replace('type="importmap"', 'type="importmap" nonce="map"');
+      write("index.html", strict);
+      await until(({ generation }) => generation === 2);
+      const tab = await context.newPage();
+      await tab.goto(url);
+      await status(tab, "Player 1");
+      const page = await context.newPage();
+      const wrong: string[] = [];
+      await page.exposeFunction("wrongSeat", (text: string) => void wrong.push(text));
+      await page.addInitScript(() => {
+        if (parent !== window) return;
+        setInterval(() => {
+          for (const [index, node] of [...document.querySelectorAll("iframe")].entries()) {
+            const text = node.contentDocument?.querySelector("#status")?.textContent ?? "";
+            if (getComputedStyle(node).opacity === "0" || !/^Player \d/.test(text)) continue;
+            if (!text.startsWith(`Player ${index + 1}`))
+              (window as unknown as { wrongSeat(text: string): void }).wrongSeat(text);
+          }
+        }, 10);
+      });
+      await page.goto(`${url}simwren-dev/seats`);
+      const note = page.locator("figure .note").filter({ hasText: "Content Security Policy" });
+      await note.nth(1).waitFor();
+      assert.deepEqual(
+        await page.locator("iframe").evaluateAll(nodes => nodes.map(node => getComputedStyle(node).opacity)),
+        ["0", "0"],
+      );
+      assert.deepEqual(wrong, []);
+      // The refused frame leaves the room, so the other tab keeps its match.
+      await status(tab, "Open a second tab");
+      await tab.close();
+      write("index.html", html);
+      await Promise.all([shows(page, 0, "Player 1"), shows(page, 1, "Player 2")]);
+      assert.equal(await note.count(), 0);
+      assert.deepEqual(wrong, []);
+    },
+    async errors({ context, url, write, read, until }) {
+      write(
+        "client.ts",
+        `${read("client.ts")}
+if (parent === window) throw new Error("test lamp: tab");
+addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
+`,
+      );
+      await until(({ generation }) => generation === 2);
+      const tab = await context.newPage();
+      await tab.goto(url);
+      await tab.locator("[data-simwren-dev] .banner").filter({ hasText: "test lamp: tab" }).waitFor();
+      await tab.close();
+      const page = await context.newPage();
+      await page.goto(`${url}simwren-dev/seats`);
+      await Promise.all([shows(page, 0, "Player 1"), shows(page, 1, "Player 2")]);
+      const banner = page.locator("[data-simwren-dev] .banner");
+      assert.equal(await banner.isHidden(), true);
+      for (const slot of [0, 1]) {
+        await frame(page, slot).locator("h1").click();
+        await page.keyboard.press("x");
+        await banner.filter({ hasText: "test lamp: frame" }).waitFor();
+      }
+      // The same error in two frames counts once, and the next build clears it.
+      assert.doesNotMatch(await banner.innerText(), /more error/);
+      write("index.html", `${read("index.html")}<!-- edited -->`);
+      await banner.waitFor({ state: "hidden" });
+    },
+  };
+  const only = process.env.SIMWREN_SEAT_CHECK;
+  for (const [name, check] of Object.entries(checks))
+    if (!only || only === name) await withStarter(browser, [], check);
+}
+
+/** Each player sees only their own hand. The client sends the first card. */
+const privateGame = {
+  "game.ts": `import type { PrivateGame } from "simwren";
+export interface State { hands: string[]; played: string[] }
+export interface View { hand: string; played: string[] }
+export const game: PrivateGame<State, "play", View> = {
+  slots: 2,
+  tickMs: 50,
+  requireFullRoom: true,
+  initial: () => ({ hands: ["heron", "otter"], played: [] }),
+  accepts: (value): value is "play" => value === "play",
+  legal: (state, slot) => !state.played.includes(state.hands[slot] ?? ""),
+  view: ({ hands, played }, slot) => ({ hand: hands[slot] ?? "", played }),
+  step: ({ hands, played }, inputs) => ({
+    hands,
+    played: [...played, ...hands.filter((_, slot) => inputs[slot])],
+  }),
+};
+`,
+  "simwren.ts": `import { defineProject } from "simwren/project";
+import { game } from "./game.ts";
+export default defineProject(game, {
+  gameId: "hands",
+  rulesRevision: "1",
+  bots: [() => "play", () => "play"],
+  maxTicks: 3,
+  done: state => state.played.length === 2,
+});
+`,
+  "client.ts": `import { connect } from "simwren/client";
+import type { View } from "./game.ts";
+const status = document.querySelector("#status")!;
+const room = connect<View, "play">(({ slot, state }) => {
+  status.textContent = "Player " + (slot + 1) + " · " + state.hand + " · played " + state.played.join(",");
+}, () => {});
+document.querySelector("#one")!.addEventListener("click", () => room.send("play"));
+`,
+  "index.html": `<script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+<script type="module" src="/client.js"></script><p id="status"></p><button id="one">Play</button>`,
+};
+
+/** One page shows and plays every seat. */
+export async function seatsPage(browser: Browser, screenshots?: string) {
+  const frame = (page: Page, slot: number) => page.frameLocator(`iframe[name="simwren-seat-${slot}"]`);
+  const shows = (page: Page, slot: number, text: string) =>
+    frame(page, slot).locator("#status").filter({ hasText: text }).waitFor();
+  const focused = (page: Page, slot: number) =>
+    page.locator(`figure.focused iframe[name="simwren-seat-${slot}"]`).waitFor();
+  const shoot = async (page: Page, name: string) => {
+    if (screenshots) await page.screenshot({ path: join(screenshots, name) });
+  };
+
+  await withStarter(browser, [], async ({ context, url, write, read, until }) => {
+    const page = await context.newPage();
+    await page.goto(`${url}simwren-dev/seats`);
+    const turns = () =>
+      Promise.all([shows(page, 0, "Player 1 · Your turn"), shows(page, 1, "Player 2 · Rival")]);
+    await turns();
+    assert.equal(await page.locator("iframe").count(), 2);
+    // One overlay for the whole page.
+    await page.locator("[data-simwren-dev] .pill:not(.offline)").waitFor();
+    assert.equal(await frame(page, 0).locator("[data-simwren-dev]").count(), 0);
+    await shoot(page, "seats-desktop.png");
+
+    // A click plays in one frame and a key plays in the other.
+    await frame(page, 0).locator("#one").click();
+    await focused(page, 0);
+    await shows(page, 1, "Your turn");
+    // Tab goes from the last control of the first frame into the second frame.
+    while (await page.evaluate(() => document.activeElement?.getAttribute("name") === "simwren-seat-0"))
+      await page.keyboard.press("Tab");
+    await focused(page, 1);
+    await page.keyboard.press("1");
+    await shows(page, 0, "Your turn");
+    await frame(page, 0).locator("#count").filter({ hasText: "9 lights" }).waitFor();
+    await frame(page, 1).locator("#count").filter({ hasText: "9 lights" }).waitFor();
+    assert.equal(await page.locator("figure.focused").count(), 1);
+
+    // The layout changes without a reload, and each whole frame fits in the window.
+    const check = async (width: number, height: number, size: string, columns: string) => {
+      await page.setViewportSize({ width, height });
+      await page.getByLabel("Frame size").selectOption(size);
+      await page.getByLabel("Columns").selectOption(columns);
+      await page.waitForFunction(
+        ([wide, count]) => {
+          const boxes = [...document.querySelectorAll("iframe")].map(node => node.getBoundingClientRect());
+          const [a, b] = boxes;
+          return (
+            a &&
+            b &&
+            (a.top === b.top) === (count === "2") &&
+            a.width / a.height > 1 === wide &&
+            boxes.every(box => box.width <= innerWidth && box.height <= innerHeight) &&
+            document.documentElement.scrollWidth <= innerWidth
+          );
+        },
+        [size === "desktop", columns] as const,
+      );
+    };
+    await check(844, 390, "desktop", "2");
+    await check(390, 844, "desktop", "2");
+    await check(390, 844, "phone", "1");
+    await check(1280, 720, "phone", "2");
+    await check(1280, 720, "desktop", "2");
+    await frame(page, 1).locator("#count").filter({ hasText: "9 lights" }).waitFor();
+
+    await page.getByRole("button", { name: "Restart match" }).click();
+    await frame(page, 1).locator("#count").filter({ hasText: "11 lights" }).waitFor();
+    await turns();
+
+    // An edit reloads the frames. Each keeps its player.
+    const client = read("client.ts");
+    write("client.ts", `${client}\nthrow new Error("test lamp");\n`);
+    const banner = page.locator("[data-simwren-dev] .banner");
+    await banner.filter({ hasText: "test lamp" }).waitFor();
+    assert.match(await banner.innerText(), /Page error\s+dist\/client\.js:\d+:\d+/);
+    write("client.ts", client);
+    await banner.waitFor({ state: "hidden" });
+    await turns();
+
+    // Another tab gets no seat of the page. It takes the first seat when the page is gone.
+    const tab = await context.newPage();
+    await tab.goto(url);
+    await status(tab, "Room full");
+    const second = await context.newPage();
+    await second.goto(`${url}simwren-dev/seats`);
+    const full = second.getByText("Room full: close the other tab, then restart the match.");
+    await full.nth(1).waitFor();
+    await page.close();
+    // The host can see the closed page a little later.
+    for (const deadline = Date.now() + 20000; ; ) {
+      await tab.reload();
+      const text = await tab.locator("#status:not(:text('Joining'))").innerText();
+      if (text.startsWith("Player 1")) break;
+      assert(Date.now() < deadline, text);
+    }
+    await second.getByRole("button", { name: "Restart match" }).click();
+    await shows(second, 1, "Player 2 · Rival");
+    await full.waitFor();
+    await tab.locator("[data-simwren-dev] .pill").click();
+    assert.equal(
+      await tab.getByRole("link", { name: "Show every seat" }).getAttribute("href"),
+      "/simwren-dev/seats",
+    );
+    await tab.close();
+    const note = second.locator("figure .note").first();
+    // The host can see the closed tab a little later.
+    for (const deadline = Date.now() + 20000; await note.innerText(); await second.waitForTimeout(100)) {
+      assert(Date.now() < deadline, await note.innerText());
+      if ((await note.innerText()).startsWith("Room full"))
+        await second.getByRole("button", { name: "Restart match" }).click();
+    }
+    await shows(second, 0, "Player 1 · Your turn");
+    assert.equal(await full.count(), 0);
+
+    // An edit changes the number of slots. The page adds and removes frames.
+    const project = read("simwren.ts");
+    for (const slots of [3, 1, 9]) {
+      const edited = project.replace("{ ...game, initial", `{ ...game, slots: ${slots}, initial`);
+      assert.notEqual(edited, project);
+      write("simwren.ts", edited);
+      await until(({ slots: count, building }) => count === slots && !building);
+      const count = Math.min(slots, 8);
+      await second.waitForFunction(n => document.querySelectorAll("iframe").length === n, count);
+      for (let slot = 0; slot < count; slot++) await shows(second, slot, `Player ${slot + 1}`);
+    }
+    await second.getByText("This page shows the first 8 of 9 seats.").waitFor();
+    await second.close();
+
+    const phone = await context.newPage();
+    write("simwren.ts", project);
+    await until(({ slots, building }) => slots === 2 && !building);
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await phone.goto(`${url}simwren-dev/seats`);
+    await Promise.all([shows(phone, 0, "Your turn"), shows(phone, 1, "Rival")]);
+    assert.equal(await phone.getByLabel("Frame size").inputValue(), "phone");
+    await shoot(phone, "seats-phone.png");
+  });
+
+  // Each frame has only the view of its player. The frames take both seats from the bots.
+  await withStarter(browser, ["--bots"], async ({ context, url, write, until }) => {
+    for (const [name, text] of Object.entries(privateGame)) write(name, text);
+    await until(({ generation, building, build }) => generation > 1 && !building && build.ok);
+    const page = await context.newPage();
+    const frames: string[][] = [[], []];
+    page.on("websocket", socket =>
+      socket.on("framereceived", ({ payload }) => {
+        const slot = /simwren-tab=simwren-seat-(\d)$/.exec(socket.url())?.[1];
+        if (slot) frames[Number(slot)]?.push(String(payload));
+      }),
+    );
+    await page.goto(`${url}simwren-dev/seats`);
+    await Promise.all([shows(page, 0, "Player 1 · heron"), shows(page, 1, "Player 2 · otter")]);
+    await frame(page, 1).locator("#one").click();
+    await shows(page, 0, "played otter");
+    for (const [slot, hand] of ["heron", "otter"].entries()) {
+      assert(frames[slot]?.length);
+      for (const text of frames[slot] ?? []) assert.equal(JSON.parse(text).state.hand, hand);
+    }
+  });
+}
+
 if (import.meta.main) {
   const browser = await launchChrome();
   try {
-    await seatMemory(browser);
-    console.log("Two tabs kept their seats in ten reloads.");
+    // Name one check to run it alone.
+    const only = process.argv[2];
+    if (!only || only === "memory") {
+      await seatMemory(browser);
+      console.log("Two tabs kept their seats in ten reloads.");
+    }
+    if (!only || only === "failures") {
+      await seatFailures(browser);
+      console.log("The seats page handled a busy host, a page policy and page errors.");
+    }
+    if (!only || only === "page") {
+      await seatsPage(browser, process.env.SIMWREN_SCREENSHOTS);
+      console.log("The seats page showed and played every seat.");
+    }
   } finally {
     await browser.close();
   }
