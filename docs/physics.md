@@ -1,6 +1,6 @@
 # Movement and collisions
 
-The optional `simwren/physics` entry point moves axis-aligned boxes in fixed ticks. Call it inside `game.step`. The same state and inputs give the same positions and velocities in a live room, a bot match, a replay and a future client prediction. The module uses no clock, browser API, randomness or I/O.
+The optional `simwren/physics` entry point moves axis-aligned boxes in fixed ticks. Call it inside `game.step`. The same state and inputs give the same positions and velocities in a live room, a bot match, a replay and a future client prediction. The module uses no clock, browser API, randomness or I/O. New projects map it to `/simwren-physics.js`, so a client that imports the rules can use it too. For an older project, add `"simwren/physics": "/simwren-physics.js"` to the import map.
 
 <!-- guide: sdk -->
 ```ts

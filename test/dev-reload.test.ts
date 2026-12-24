@@ -185,8 +185,8 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.equal(fixed.tick, 12);
 
     // A reload also names an import that the page cannot load.
-    write("client.ts", `${client}\nexport { game } from "./game.ts";\n`);
-    await waitForStderr(/Reloaded build 4\.\nWarning: The page cannot load "\.\/game\.js"/);
+    write("client.ts", `${client}\nexport { createRandom } from "simwren/random";\n`);
+    await waitForStderr(/Reloaded build 4\.\nWarning: The page cannot load "simwren\/random"/);
 
     const stopped = clients
       .filter(peer => peer.readyState === WebSocket.OPEN)

@@ -2,10 +2,12 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { assetListFile } from "../server/assets.ts";
+import type { ClientModules } from "../server/client-files.ts";
 import type { Project } from "../project.ts";
 import type { Trace } from "../testing/trace.ts";
 import type { BuildStatus, createDevTools } from "./server.ts";
 import { compile, compilerError } from "./build.ts";
+import type { ClientImports } from "./imports.ts";
 import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
 
 /** Replace the project root in a message with ".", so pages and logs show relative paths. */
@@ -66,11 +68,15 @@ export interface WatchOptions {
   /** Describe an error from project import or host creation. */
   describe(error: unknown): Failure;
   /** Report each reload and failure. `diagnostics` holds compiler or import details for stderr. */
-  report(event: { ok: true; generation: number } | (Failure & { diagnostics?: string })): void;
+  report(
+    event: { ok: true; generation: number; client: ClientImports } | (Failure & { diagnostics?: string }),
+  ): void;
   /** The files that the first build read. Later builds replace them. */
   inputs?: readonly string[];
   /** The files that the first build wrote. Changes to them never rebuild. */
   emitted?: readonly string[];
+  /** The game modules that the first build of the client imports. Later builds replace them. */
+  client?: ClientModules;
   /** Add the overlay to the page. Default true. */
   overlay?: boolean;
   /** Let the project's bots play the seats without a browser. Default false. */
@@ -145,7 +151,8 @@ export function startReload(
   options: WatchOptions,
   devtools: ReturnType<typeof createDevTools>,
   current: () => Project,
-  replace: (next: Project, generation: number) => void,
+  readClient: (emitted: readonly string[]) => Promise<ClientImports>,
+  replace: (next: Project, generation: number, client: ClientModules) => void,
 ) {
   const controller = new AbortController();
   let compiler: ReturnType<typeof compile> | undefined;
@@ -262,9 +269,12 @@ export function startReload(
       before.set(file, sign);
     }
     let next: Project;
+    let client: ClientImports;
     try {
       await options.compiled?.();
       if (closed || stale()) return;
+      // Read the client imports while the project loads. This never rejects.
+      const reading = readClient(build.emitted);
       // Node caches failed imports too, so every attempt needs a new key.
       let timeout: NodeJS.Timeout | undefined;
       try {
@@ -279,6 +289,7 @@ export function startReload(
         cancelLoad = undefined;
         clearTimeout(timeout);
       }
+      client = await reading;
       if (closed || stale()) return;
       if (next === current()) {
         return fail({
@@ -289,7 +300,7 @@ export function startReload(
             "Keep project sources in the game directory, or restart dev after edits outside it. The last successful build keeps running.",
         });
       }
-      replace(next, generation + 1);
+      replace(next, generation + 1, client.modules);
     } catch (error) {
       if (closed) return;
       if (error instanceof LoadTimeout) {
@@ -307,7 +318,7 @@ export function startReload(
     failing = false;
     discarded = 0;
     devtools.reloaded(generation);
-    options.report({ ok: true, generation });
+    options.report({ ok: true, generation, client });
   }
 
   async function drain() {

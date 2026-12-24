@@ -105,7 +105,7 @@ test("the screenshot host stays alive after a refusal, so its exit cannot hide t
     import { Worker } from "node:worker_threads";
     const worker = new Worker(new URL(${JSON.stringify(host)}), {
       stdout: true,
-      workerData: { gameId: "other", state: {}, tick: 0, slot: 0 },
+      workerData: { view: { gameId: "other", state: {}, tick: 0, slot: 0 }, modules: new Map() },
     });
     const exit = once(worker, "exit").then(() => "exited");
     const [message] = await once(worker, "message");

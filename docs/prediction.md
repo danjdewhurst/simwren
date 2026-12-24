@@ -62,7 +62,20 @@ The predictor clears all predictions when a snapshot shows a new epoch, slot or 
 
 ### In a generated project
 
-Generated projects map `simwren/predict` to `/simwren-predict.js`. The `dev` and `rooms` commands and the Docker image serve it. There is no bundler, so `client.ts` cannot import `game.ts` at runtime. Write the `predict` function for the view in `client.ts`, or serve a shared rules module from a custom host. Seed Dash serves its rules as `/game.js` and its motion helpers as `/motion.js`.
+Generated projects map `simwren/predict` to `/simwren-predict.js`. The `dev` and `rooms` commands and the Docker image serve it. `client.ts` can also import the rules, so the server and the prediction use one copy:
+
+<!-- guide: fragment -->
+```ts
+import { createPredictor } from "simwren/predict";
+import { game, type Move, type State } from "./game.ts";
+
+const display = createPredictor<State, Move>({
+  tickMs: game.tickMs,
+  predict: (state, _slot, move) => game.step(state, [move]),
+});
+```
+
+This call suits a game with one seat and a public state. For a private view or several seats, put the movement rule in its own module, such as `rules/motion.ts`, and import it in `game.ts` and `client.ts`. Then the rest of the rules stay on the server. Read [game modules in the browser](dev.md#game-modules-in-the-browser) before you import rules with hidden information.
 
 ## Acknowledgements on the wire
 

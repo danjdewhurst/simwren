@@ -144,7 +144,7 @@ try {
     const key = { platformer: "d", survival: "f" }[genre];
     if (key) {
       await checkModules(browser, cwd, key);
-      console.log(genre + " SDK modules passed on the live page and in the exported file.");
+      console.log(genre + " game and SDK modules passed on the live page and in the exported file.");
     }
     rmSync(cwd, { recursive: true });
     const page = await browser.newPage({

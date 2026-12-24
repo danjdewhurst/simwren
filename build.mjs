@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs
 import { dirname, join, relative } from "node:path";
 import { build } from "esbuild";
 
-// Hosts cache assets at startup. Never expose TypeScript's intermediate UI entry,
+// Hosts cache assets at startup. Never expose TypeScript's intermediate browser entries,
 // even when the Docker build and npm pack compile the checkout at the same time.
 let compiler;
 let cancelled = false;
@@ -27,8 +27,10 @@ try {
   compiler = undefined;
   if (cancelled || code !== 0) throw new Error("Checkout compilation stopped.");
   await build({
-    entryPoints: ["src/client/ui.ts"],
-    outfile: join(stage, "src/client/ui.js"),
+    // The browser loads each of these as one file, so its imports cannot meet a game file of the same name.
+    entryPoints: ["src/client/ui.ts", "src/physics.ts"],
+    outbase: "src",
+    outdir: join(stage, "src"),
     bundle: true,
     format: "esm",
     target: "es2023",

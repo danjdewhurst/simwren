@@ -71,7 +71,6 @@ test("a build warns about each import that the default page cannot load", t => {
     [...run(args).stderr.matchAll(/^Warning: (.*)$/gm)].map(([, text]) => text);
   const warning = (name: string, fix: string) =>
     `The page cannot load "${name}", which client.ts imports. ${fix}`;
-  const move = "Move the code into client.ts. For types, use import type.";
   const add = (name: string, path: string) =>
     `Add "simwren/${name}": "${path}" to the import map in index.html.`;
   const none = "The default page has no file for this module. Remove the import. For types, use import type.";
@@ -85,14 +84,15 @@ test("a build warns about each import that the default page cannot load", t => {
 import { art } from "./art.ts";
 import { bindControls } from "simwren/ui";
 import * as physics from "simwren/physics";
+import * as random from "simwren/random";
 ${client}
 const text: Art = art;
-console.log('import "./text.ts"', text, bindControls, physics);`,
+console.log('import "./text.ts"', text, bindControls, physics, random);`,
   );
   const expected = [
-    warning("./art.js", move),
     warning("simwren/ui", add("ui", "/simwren-ui.js")),
-    warning("simwren/physics", none),
+    warning("simwren/physics", add("physics", "/simwren-physics.js")),
+    warning("simwren/random", none),
   ];
   assert.deepEqual(warnings(), expected);
 
@@ -120,7 +120,6 @@ console.log('import "./text.ts"', text, bindControls, physics);`,
   write("index.html", `<!-- ${html} -->`);
   assert.deepEqual(warnings(), [
     warning("simwren/ui", add("ui", "/simwren-ui.js")),
-    warning("./art.js", move),
     warning("simwren/client", add("client", "/simwren-client.js")),
   ]);
   // The check cannot judge these maps.

@@ -1,5 +1,9 @@
 import { execFile } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { open, readFile, realpath } from "node:fs/promises";
+import { isBuiltin } from "node:module";
+import { join, posix, resolve } from "node:path";
+import { noFollow } from "../server/assets.ts";
+import type { ClientModules } from "../server/client-files.ts";
 
 // V8 parses each module and lists its static imports. Nothing links or runs the module.
 const importLister = `
@@ -71,41 +75,141 @@ function mappedNames(html: string) {
   }
 }
 
-/**
- * Name each static import of dist/client.js that the default page cannot load, with the change that fixes it.
- * `served` lists the script paths of the default hosts. The check trusts the target of a mapped name. It says
- * nothing about a file or an import map that it cannot read.
- */
-export async function clientImportWarnings(served: readonly string[]) {
-  const [code, html] = await Promise.all(
-    ["dist/client.js", "index.html"].map(file => readFile(file, "utf8").catch(() => undefined)),
-  );
-  const mapped = html === undefined ? undefined : mappedNames(html);
-  if (code === undefined || !mapped) return [];
-  const list = (await listImports([code]))?.[0];
-  if (!list || "error" in list) return [];
-  const warnings: string[] = [];
-  for (const name of new Set(list.imports)) {
-    const target = resolveName(name, "/client.js");
-    if (
-      !target ||
-      mapped.some(key => key && (key === target || (key.endsWith("/") && target.startsWith(key))))
-    )
-      continue;
-    let fix: string;
-    if (target === name && !URL.canParse(name)) {
-      const path = `/${name.replace("/", "-")}.js`;
-      fix =
-        name.startsWith("simwren/") && served.includes(path)
-          ? `Add "${name}": "${path}" to the import map in index.html.`
-          : "The default page has no file for this module. Remove the import. For types, use import type.";
-    } else {
-      const path = target.startsWith(`${origin}/`) ? target.slice(origin.length) : undefined;
-      // Another site or a declared asset can serve the module.
-      if (!path || path.startsWith("/assets/") || served.includes(path)) continue;
-      fix = "Move the code into client.ts. For types, use import type.";
-    }
-    warnings.push(`The page cannot load "${name}", which client.ts imports. ${fix}`);
+/** Read a file in dist without following a link. Return undefined for a link at any level or anything but a file. */
+export async function readModule(file: string) {
+  const path = join(await realpath("."), "dist", file);
+  if ((await realpath(path).catch(() => "")) !== path) return undefined;
+  const handle = await open(path, noFollow).catch(() => undefined);
+  try {
+    return (await handle?.stat())?.isFile() ? await handle?.readFile() : undefined;
+  } finally {
+    await handle?.close();
   }
-  return warnings;
+}
+
+export interface ClientImports {
+  modules: ClientModules;
+  /** Each static import that the default page cannot load, with the change that fixes it. */
+  warnings: string[];
+}
+
+/** The public SDK entries that load Node built-ins or ws. A test compares this list with the package. */
+export const serverEntries = ["balance", "project", "server", "spectators"].map(name => `simwren/${name}`);
+const serverOnly = (name: string) => isBuiltin(name) || name === "ws" || serverEntries.includes(name);
+
+/** The warning for a check that cannot run. */
+export const unchecked = "Cannot check the imports of client.ts, so the page can miss game modules.";
+
+/** The TypeScript source of a compiled module, for messages. */
+const sourceOf = (file: string) => file.replace(/js$/, "ts");
+
+/**
+ * Follow the static relative imports of dist/client.js and read each game module that the page needs. `emitted`
+ * lists the files that this compile wrote, and `served` lists the script paths of the default hosts, which win.
+ * The walk refuses simwren.ts, a module with a server import, a link and any path outside dist. It ignores import().
+ *
+ * The check trusts the target of a mapped name. Without a readable import map it warns only about game modules.
+ */
+export async function clientImports(
+  emitted: readonly string[],
+  served: readonly string[],
+): Promise<ClientImports> {
+  const [client, html] = await Promise.all(
+    ["dist/client.js", "index.html"].map(file => readFile(file).catch(() => undefined)),
+  );
+  const modules = new Map<string, Uint8Array>();
+  if (!client) return { modules, warnings: [] };
+  const mapped = html && mappedNames(html.toString("utf8"));
+  const compiled = new Set(emitted.map(file => resolve(file)));
+  const warnings = new Set<string>();
+  const seen = new Set(["client.js"]);
+
+  /** Explain why the page cannot have the module at this path in dist. Return undefined for a module to read. */
+  function refusal(name: string, file: string, path: string) {
+    if (/[%?#\\\t\r\n]/.test(name) || !/\.m?js$/.test(name))
+      return "The host serves only plain paths to the .ts and .mts modules of the game.";
+    if (file.startsWith("../")) return "Move the module into the game directory. For types, use import type.";
+    if (file === "simwren.js")
+      return "The host never serves simwren.ts. Move the shared code into another module. For types, use import type.";
+    if (!compiled.has(resolve("dist", file)))
+      return `This build did not emit dist/${file}. Write the module in TypeScript and include it in tsconfig.json.`;
+    if (served.includes(path) || path.startsWith("/simwren-dev/"))
+      return `The host uses ${path} for its own file. Rename the module.`;
+    return undefined;
+  }
+
+  // Each round reads the files that the previous round found, with the warning to give if one is unsuitable.
+  let found = [{ file: "client.js", bytes: client, warn: (_fix: string) => {} }];
+  while (found.length) {
+    const lists = await listImports(found.map(({ bytes }) => bytes.toString("utf8")));
+    if (!lists) {
+      warnings.add(unchecked);
+      break;
+    }
+    const next: typeof found = [];
+    for (const [index, { file: from, bytes, warn }] of found.entries()) {
+      const list = lists[index];
+      if (!list || "error" in list) {
+        warn('Node.js cannot parse the module. Set "target" to "ES2023" in tsconfig.json.');
+        continue;
+      }
+      const names = new Set(list.imports);
+      if (from !== "client.js") {
+        const server = list.imports.find(serverOnly);
+        if (server) {
+          warn(
+            `The module imports "${server}", which only the server has, so the host does not serve it. Move the shared code into a module without that import. For types, use import type.`,
+          );
+          continue;
+        }
+        modules.set(from, bytes);
+      }
+      for (const name of names) {
+        const target = resolveName(name, new URL(`./${from}`, `${origin}/`).pathname);
+        if (
+          !target ||
+          mapped?.some(key => key && (key === target || (key.endsWith("/") && target.startsWith(key))))
+        )
+          continue;
+        const relative = /^\.\.?\//.test(name);
+        const report = (fix: string) => {
+          // Without a readable import map, only the refusal of a game module is certain.
+          if (mapped || relative)
+            warnings.add(`The page cannot load "${name}", which ${sourceOf(from)} imports. ${fix}`);
+        };
+        if (target === name && !URL.canParse(name)) {
+          const path = `/${name.replace("/", "-")}.js`;
+          report(
+            name.startsWith("simwren/") && served.includes(path)
+              ? `Add "${name}": "${path}" to the import map in index.html.`
+              : from === "client.js"
+                ? "The default page has no file for this module. Remove the import. For types, use import type."
+                : "The default page has no file for this module. Move the code that the page needs into a module without this import.",
+          );
+          continue;
+        }
+        const path = target.startsWith(`${origin}/`) ? target.slice(origin.length) : undefined;
+        // Another site can serve the module.
+        if (!path) continue;
+        const file = relative ? posix.join(posix.dirname(from), name) : "";
+        if (seen.has(file)) continue;
+        // The host or a declared asset can serve a path that this build did not write.
+        if (!compiled.has(resolve("dist", file)) && (path.startsWith("/assets/") || served.includes(path)))
+          continue;
+        const fix = relative
+          ? refusal(name, file, path)
+          : "Import a game module by a relative path, such as ./game.ts. For types, use import type.";
+        if (fix) {
+          report(fix);
+          continue;
+        }
+        seen.add(file);
+        const body = await readModule(file);
+        if (body) next.push({ file, bytes: body, warn: report });
+        else report(`dist/${file} is not a regular file inside dist. Replace a symbolic link with the file.`);
+      }
+    }
+    found = next;
+  }
+  return { modules, warnings: [...warnings] };
 }

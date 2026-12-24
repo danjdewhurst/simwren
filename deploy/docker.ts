@@ -7,12 +7,19 @@ import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
 import { AssetListError } from "../src/server/assets.ts";
+import type { ClientModules } from "../src/server/client-files.ts";
 import { type ProjectModules, stageProject } from "./stage.ts";
 import type { Settings } from "./config.ts";
 
 const execute = promisify(execFile);
 export const imageId = /^sha256:[a-f0-9]{64}$/;
 export const containerId = /^[a-f0-9]{64}$/;
+
+/** The checked modules of a game: those that the server runs and those that the browser can load. */
+export interface GameModules {
+  server: ProjectModules;
+  client: ClientModules;
+}
 
 export interface Deployment extends Settings {
   port: number;
@@ -81,8 +88,8 @@ async function localEngine(signal: AbortSignal) {
 }
 type Docker = Awaited<ReturnType<typeof localEngine>>;
 
-async function build(docker: Docker, temp: string, signal: AbortSignal, modules?: ProjectModules) {
-  const context = modules ? await stageProject(temp, modules) : ".";
+async function build(docker: Docker, temp: string, signal: AbortSignal, modules?: GameModules) {
+  const context = modules ? await stageProject(temp, modules.server, modules.client) : ".";
   if (!modules) {
     await execute(process.execPath, ["build.mjs"], {
       timeout: 90_000,
@@ -155,7 +162,7 @@ async function findCandidate(docker: Docker, name: string, image: string) {
  * Start a new candidate. No code path stops or replaces an existing deployment.
  * A project build needs the checked `modules` of the game. A saved image and the examples do not.
  */
-export async function deploy(options: Deployment, signal: AbortSignal, modules?: ProjectModules) {
+export async function deploy(options: Deployment, signal: AbortSignal, modules?: GameModules) {
   const name = "simwren-" + randomUUID();
   const temp = await mkdtemp(join(tmpdir(), "simwren-deploy-"));
   const cidFile = join(temp, "container");

@@ -1,6 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import { errorDetail, startDevHost, startFileHost } from "../dev.ts";
 import type { Project } from "../project.ts";
+import type { ClientModules } from "../server/client-files.ts";
 import { printDetail, projectFailure } from "./commands.ts";
 import { assetFailure, importProject } from "./project.ts";
 
@@ -10,6 +11,12 @@ export interface RecordedView {
   state: unknown;
   tick: number;
   slot: number;
+}
+
+/** The parent built the project, so the worker gets the client modules of that build. */
+export interface CaptureInput {
+  view?: RecordedView;
+  modules: ClientModules;
 }
 
 /** Return the one frame that the page receives. Send no other part of the trace. */
@@ -51,14 +58,16 @@ const build = await importProject();
 // The command can see the exit of a worker before its last message. Stay alive until it stops this worker, so a
 // refusal keeps its code. Start after the import, because a stalled import shows only when the worker runs dry.
 parentPort?.on("message", () => {});
-const view: RecordedView | null = workerData;
+const { view, modules }: CaptureInput = workerData;
 const recorded = build.ok && view ? recordedFrame(build.project, view) : undefined;
 if (!build.ok) parentPort?.postMessage(build);
 else if (recorded && !recorded.ok) parentPort?.postMessage(recorded);
 else {
   try {
     // A recorded view needs the client files but no room.
-    const port = recorded ? await startFileHost() : (await startDevHost(build.project)).port;
+    const port = recorded
+      ? await startFileHost(modules)
+      : (await startDevHost(build.project, 0, modules)).port;
     parentPort?.postMessage({ ok: true, port, frame: recorded?.frame });
   } catch (error) {
     // An asset file can change after the parent checked the list.
