@@ -1,3 +1,4 @@
+import { stubReportError } from "./report-error.ts";
 import { peer } from "./room-peer.ts";
 import assert from "node:assert/strict";
 import { once } from "node:events";
@@ -137,6 +138,7 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
   };
   const diagnostics: unknown[][] = [];
   t.mock.method(console, "error", (...args: unknown[]) => diagnostics.push(args));
+  const reported = stubReportError(t);
   for (const bad of [
     null,
     { ...frame, slot: 0 },
@@ -186,6 +188,7 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
     assert.equal(draws, 1);
   }
   assert.deepEqual(diagnostics, []);
+  assert.deepEqual(reported, []);
 });
 
 function gate() {
@@ -313,6 +316,48 @@ test("a slow draw cannot overwrite a pause or finish after the close callback", 
   await done.promise;
   assert.deepEqual(seen, ["playing", "disconnected", "paused", "closed"]);
 });
+
+for (const kind of ["throws", "rejects"])
+  for (const reporter of ["reportError", "console.error"])
+    test(`a room draw callback that ${kind} sends its error to ${reporter} once and closes`, {
+      timeout: 5000,
+    }, async t => {
+      const { server, seat, frame } = await fakeHost(t);
+      const reported = stubReportError(t, reporter === "reportError");
+      const logged: unknown[][] = [];
+      t.mock.method(console, "error", (...args: unknown[]) => logged.push(args));
+      const failure = new TypeError("score is undefined");
+      const reasons: string[] = [];
+      const connection = once(server, "connection", { signal: t.signal });
+      const ended = new Promise<RoomClose>(resolve => {
+        connectRoom<number, number>(
+          { type: "create" },
+          {
+            seat() {},
+            draw() {
+              if (kind === "throws") throw failure;
+              return Promise.reject(failure);
+            },
+            transportClosed: reason => reasons.push(reason),
+            closed: resolve,
+          },
+        );
+      });
+      const [socket] = await connection;
+      const done = once(socket, "close", { signal: t.signal });
+      socket.send(JSON.stringify(seat));
+      socket.send(JSON.stringify(frame));
+      socket.send(JSON.stringify({ ...frame, tick: 1 }));
+      const [code, text] = await done;
+      assert.equal(code, 4002);
+      assert.equal(text.toString(), "Invalid room snapshot");
+      assert.equal(await ended, "invalid");
+      assert.deepEqual(reasons, ["invalid"]);
+      const errors = reporter === "reportError" ? reported : logged.shift();
+      assert.equal(errors?.length, 1);
+      assert.equal(errors[0], failure);
+      assert.deepEqual(logged, []);
+    });
 
 test("a fast pause and resume cannot send old controls in a new epoch", { timeout: 5000 }, async t => {
   const { server, seat, frame } = await fakeHost(t);

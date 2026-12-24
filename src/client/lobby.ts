@@ -247,7 +247,7 @@ const messages: Record<RoomClose, string> = {
   storage: "The host could not load your saved progress. Try again in a moment.",
   draining: "New rooms are on hold. Use an existing invite or try again later.",
   verification: "The playtest has ended. Check the verification report.",
-  invalid: "The host could not run this match. Check the game and SDK versions.",
+  invalid: "This match could not run. Check the browser console, then the game and SDK versions.",
   disconnected: "Could not reach the host. Try again.",
 };
 

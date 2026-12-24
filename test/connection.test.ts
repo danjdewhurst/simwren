@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { WebSocketServer } from "ws";
 import { connect } from "../src/client/connection.ts";
 import type { Snapshot } from "../src/game.ts";
+import { stubReportError } from "./report-error.ts";
 
-test("the browser connection closes on invalid envelopes without logging the private payload", {
-  timeout: 5000,
-}, async t => {
+const generic = "Could not render the room snapshot. Check the host and client versions.";
+
+async function listen(t: TestContext) {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0, path: "/play" });
   t.after(() => {
     for (const socket of server.clients) socket.terminate();
@@ -21,6 +22,15 @@ test("the browser connection closes on invalid envelopes without logging the pri
     configurable: true,
     value: new URL("http://127.0.0.1:" + address.port + "/"),
   });
+  return server;
+}
+
+test("the browser connection closes on invalid envelopes without logging the private payload", {
+  timeout: 5000,
+}, async t => {
+  const server = await listen(t);
+  const reported = stubReportError(t);
+  const failure = new Error("Invalid view");
   const diagnostics: unknown[][] = [];
   t.mock.method(console, "error", (...args: unknown[]) => diagnostics.push(args));
   const frame = { slot: 0, connected: [true, false], state: null };
@@ -68,7 +78,7 @@ test("the browser connection closes on invalid envelopes without logging the pri
     const disconnected = once(closed, "disconnected", { signal: t.signal });
     const room = connect<unknown, number>(
       data => {
-        if (data.state !== null) throw new Error("Invalid view");
+        if (data.state !== null) throw failure;
         received.push(data);
       },
       reason => closed.dispatchEvent(new Event(reason)),
@@ -85,6 +95,39 @@ test("the browser connection closes on invalid envelopes without logging the pri
   }
   assert.equal(diagnostics.length, 11);
   for (const args of diagnostics) {
-    assert.deepEqual(args, ["Could not render the room snapshot. Check the host and client versions."]);
+    assert.deepEqual(args, [generic]);
   }
+  // Only the frame that reached draw has an error to report.
+  assert.equal(reported.length, 1);
+  assert.equal(reported[0], failure);
 });
+
+for (const kind of ["throws", "rejects"])
+  for (const reporter of ["reportError", "console.error"])
+    test(`a draw callback that ${kind} sends its error to ${reporter} once and closes`, {
+      timeout: 5000,
+    }, async t => {
+      const server = await listen(t);
+      const reported = stubReportError(t, reporter === "reportError");
+      const logged: unknown[][] = [];
+      t.mock.method(console, "error", (...args: unknown[]) => logged.push(args));
+      const failure = new TypeError("score is undefined");
+      const peer = once(server, "connection", { signal: t.signal });
+      const closed = new Promise<string>(resolve => {
+        connect(() => {
+          if (kind === "throws") throw failure;
+          return Promise.reject(failure);
+        }, resolve);
+      });
+      const [socket] = await peer;
+      const done = once(socket, "close", { signal: t.signal });
+      socket.send(JSON.stringify({ slot: 0, connected: [true], state: null }));
+      const [code, text] = await done;
+      assert.equal(code, 4002);
+      assert.equal(text.toString(), "Invalid snapshot");
+      assert.equal(await closed, "disconnected");
+      const errors = reporter === "reportError" ? reported : logged.shift();
+      assert.equal(errors?.length, 1);
+      assert.equal(errors[0], failure);
+      assert.deepEqual(logged, [[generic]]);
+    });

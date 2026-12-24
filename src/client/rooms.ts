@@ -181,7 +181,10 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         if (drawn) await drawn;
         renderedEpoch = frame.epoch;
       }
-    } catch {
+    } catch (error) {
+      // Only the draw callback can throw here. Report the game's own error before the close.
+      if (typeof reportError === "function") reportError(error);
+      else console.error(error);
       invalid();
     } finally {
       drawing = false;
