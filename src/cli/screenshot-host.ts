@@ -1,5 +1,5 @@
 import { parentPort, workerData } from "node:worker_threads";
-import { startDevHost } from "../dev.ts";
+import { startDevHost, startFileHost } from "../dev.ts";
 import type { Project } from "../project.ts";
 import { gameFailure } from "./commands.ts";
 import { assetFailure, importProject } from "./project.ts";
@@ -29,7 +29,16 @@ function recordedFrame(project: Project, { gameId, state, tick, slot }: Recorded
       nextStep: "Update the project SDK.",
     };
   try {
-    return { ok: true as const, frame: JSON.stringify(project.snapshot(state, slot, tick)) };
+    const snapshot = project.snapshot(state, slot, tick);
+    // A custom adapter can return anything. Another player's view must not pass as the requested one.
+    if (snapshot?.slot !== slot || snapshot.tick !== tick || snapshot.state === undefined)
+      return {
+        ok: false as const,
+        code: "config",
+        reason: "The project returned no snapshot for this tick and slot.",
+        nextStep: "Return the snapshot of the requested player from snapshot() in simwren.ts.",
+      };
+    return { ok: true as const, frame: JSON.stringify(snapshot) };
   } catch (error) {
     if (error instanceof RangeError && /^Choose a slot /.test(error.message))
       return { ok: false as const, code: "usage", reason: "Invalid --slot.", nextStep: error.message };
@@ -37,7 +46,7 @@ function recordedFrame(project: Project, { gameId, state, tick, slot }: Recorded
   }
 }
 
-// One worker owns the room, including any project timers, until capture finishes.
+// One worker owns the host, including any project timers, until capture finishes.
 const build = await importProject();
 const view: RecordedView | null = workerData;
 const recorded = build.ok && view ? recordedFrame(build.project, view) : undefined;
@@ -45,8 +54,9 @@ if (!build.ok) parentPort?.postMessage(build);
 else if (recorded && !recorded.ok) parentPort?.postMessage(recorded);
 else {
   try {
-    const host = await startDevHost(build.project);
-    parentPort?.postMessage({ ok: true, port: host.port, frame: recorded?.frame });
+    // A recorded view needs the client files but no room.
+    const port = recorded ? await startFileHost() : (await startDevHost(build.project)).port;
+    parentPort?.postMessage({ ok: true, port, frame: recorded?.frame });
   } catch (error) {
     // An asset file can change after the parent checked the list.
     const failure = assetFailure(error);

@@ -6,6 +6,7 @@ import type { Duplex } from "node:stream";
 import { listenHost } from "./server/listen.ts";
 import { assetFiles } from "./server/assets.ts";
 import { roomClientFiles } from "./server/client-files.ts";
+import { serveAssets } from "./server/host.ts";
 import { acceptsHost, observeSteps, requireLocalHost } from "./server.ts";
 import type { Project } from "./project.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
@@ -28,15 +29,27 @@ function browserFiles(): Parameters<Project["createHost"]>[0] {
   };
 }
 
+function singleRoomFiles(): Parameters<Project["createHost"]>[0] {
+  return {
+    ...browserFiles(),
+    "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
+  };
+}
+
 /** Start one local room after a successful build. The caller owns shutdown. */
 export async function startDevHost(project: Project, port = 0) {
-  return listenLocal(
-    project.createHost({
-      ...browserFiles(),
-      "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
-    }),
-    port,
-  );
+  return listenLocal(project.createHost(singleRoomFiles()), port);
+}
+
+/** Serve the built client on loopback without a room, so no rules run. Return the port. */
+export async function startFileHost() {
+  const server = serveAssets(singleRoomFiles());
+  requireLocalHost(server);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const bound = server.address();
+  if (!bound || typeof bound === "string") throw new Error("No TCP address.");
+  return bound.port;
 }
 
 export function privateHost(project: Project) {
@@ -93,9 +106,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     const html = readFileSync("index.html", "utf8");
     const tag = `<script type="module" src="${devPrefix}devtools/overlay.js" data-simwren-boot="${boot}" data-simwren-generation="${stamp}"></script>`;
     const created = next.createHost({
-      ...browserFiles(),
+      ...singleRoomFiles(),
       "/": ["text/html", new TextEncoder().encode(options.overlay === false ? html : devPage(html, tag))],
-      "/simwren-client.js": ["text/javascript", fileURLToPath(import.meta.resolve("simwren/client"))],
     });
     requireLocalHost(created.server, front);
     observeSteps(created.server, {

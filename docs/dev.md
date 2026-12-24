@@ -198,8 +198,8 @@ Add `--trace FILE` to draw a state from a recorded match instead of a new one. U
 ./node_modules/.bin/simwren screenshot result.png --trace match.json --slot 1 --json
 ```
 
-`--tick N` selects a tick from 0 to the last step (default the last). `--slot N` selects the player (default 0). The result adds `tick` and `slot`. The page receives one snapshot with every seat connected and only that player's view. No rules run, so a trace from older rules still draws if the current client can read its state. To compare a drawing change, capture the same tick before and after the edit.
+`--tick N` selects a tick from 0 to the last step (default the last). `--slot N` selects the player (default 0). The result adds `tick` and `slot`. The page receives one snapshot with every seat connected and only that player's view. No room starts and no rules step runs, so a trace from older rules still draws if the current client can read its state. To compare a drawing change, capture the same tick before and after the edit.
 
-Effects that a client starts from the difference between two snapshots do not appear. The image can show a private hand. A trace for another game returns `unknown-game`. A file error returns the same codes as [`inspect`](sdk-cli.md#local-cli). A project that builds its own adapter without `snapshot` returns `config`.
+Effects that a client starts from the difference between two snapshots do not appear. The image can show a private hand. A trace for another game returns `unknown-game`. A file error returns the same codes as [`inspect`](sdk-cli.md#local-cli). A project that builds its own adapter returns `config` if `snapshot` is absent or returns another tick or player.
 
 The starter ignores `first.png` and the `.screenshots/` directory. Choose a private location for other names.
