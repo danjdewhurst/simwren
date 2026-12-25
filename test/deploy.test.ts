@@ -130,6 +130,11 @@ test("the alpha host enforces a configured proxy origin for both assets and the 
   assert.equal(await status("/client.js", { ...headers, Origin: origin }), 200);
   assert.equal(await status("/client.js", { ...headers, Origin: "http://" + host }), 403);
   assert.equal(await status("/", { "X-Forwarded-Host": host }), 403);
+  // A platform probe can use any Host. No other path opens with it.
+  assert.equal(await status("/healthz", { Host: "10.0.0.1:8080" }), 200);
+  assert.equal(await status("/healthz?probe", { Host: "10.0.0.1:8080" }), 403);
+  assert.equal(await status("/", { Host: "10.0.0.1:8080" }), 403);
+  assert.equal((await fetch(base + "/healthz", { method: "POST" })).status, 403);
   assert.equal(await status("/deploy/health.json", headers), 404);
   for (const options of [
     {},

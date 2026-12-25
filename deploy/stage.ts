@@ -1,6 +1,19 @@
-import { copyFile, lstat, mkdir, open, readdir, readFile, realpath, writeFile } from "node:fs/promises";
+import {
+  copyFile,
+  lstat,
+  mkdir,
+  mkdtemp,
+  open,
+  readdir,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  rmdir,
+  writeFile,
+} from "node:fs/promises";
 import { createRequire, isBuiltin } from "node:module";
-import { dirname, join, posix, resolve, sep } from "node:path";
+import { basename, dirname, join, posix, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { listImports, readModule } from "../src/devtools/imports.ts";
 import { AssetListError, assetLimits, assetListFile, noFollow, readAssetList } from "../src/server/assets.ts";
@@ -66,6 +79,61 @@ export async function stageProject(temp: string, modules: ProjectModules, client
   if (assets.length) await copyAsset(assetListFile, join(app, "dist/live", assetListFile));
   for (const { file } of assets) await copyAsset(file, join(app, "dist/live", file));
   return context;
+}
+
+/**
+ * Check an output path before the compile: its parent exists, nothing has the path, not even a broken symbolic link,
+ * and it is not dist or inside it, because the compiler writes there. outputProject still claims the path itself.
+ */
+export async function canOutput(directory: string) {
+  const parent = await realpath(dirname(directory)).catch(() => undefined);
+  if (!parent) return false;
+  const target = join(parent, basename(directory));
+  const dist = join(await realpath("."), "dist");
+  // Some file systems ignore case.
+  if ((target + sep).toLowerCase().startsWith((dist + sep).toLowerCase())) return false;
+  return lstat(target).then(
+    () => false,
+    error => error.code === "ENOENT",
+  );
+}
+
+/** Write the Docker context, a start script and a README to a new folder. A failure leaves no part of it. */
+export async function outputProject(
+  directory: string,
+  modules: ProjectModules,
+  client: ClientModules,
+  signal: AbortSignal,
+) {
+  // A folder in the same parent makes each move a rename.
+  const temp = await mkdtemp(join(dirname(directory), ".simwren-output-"));
+  try {
+    const context = await stageProject(temp, modules, client);
+    for (const file of ["README.md", "start.mjs"])
+      await copyFile(join(sdkRoot(), "templates/host", file), join(context, "app", file));
+    // Player saves can be in this folder at a later docker build.
+    await writeFile(join(context, ".dockerignore"), "app/data/*\n");
+    const entries = await readdir(context);
+    signal.throwIfAborted();
+    // A rename to the path could replace an empty folder of another process. This fails if anything has the path.
+    await mkdir(directory);
+    const moved: string[] = [];
+    try {
+      for (const entry of entries) {
+        signal.throwIfAborted();
+        await rename(join(context, entry), join(directory, entry));
+        moved.push(entry);
+      }
+      signal.throwIfAborted();
+    } catch (error) {
+      for (const entry of moved) await rm(join(directory, entry), { recursive: true, force: true });
+      // Files of another process keep the folder.
+      await rmdir(directory).catch(() => {});
+      throw error;
+    }
+  } finally {
+    await rm(temp, { recursive: true, force: true });
+  }
 }
 
 /** The SDK module graph has a file or reference that the deploy stage cannot copy safely. */

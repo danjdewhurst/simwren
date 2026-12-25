@@ -3,22 +3,28 @@ import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
+  realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { get } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join, posix } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 import { projectModules, runtimeFiles } from "../deploy/stage.ts";
-import { client, entry, fixture, game } from "./project-fixture.ts";
+import { peer } from "./room-peer.ts";
+import { client, config, entry, fixture, game } from "./project-fixture.ts";
 
 test("deploy staging covers every public SDK module and its imports", async () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -226,6 +232,34 @@ function splitGame(t: TestContext) {
   return project;
 }
 
+/** The host settings of the test only, so a variable of the caller cannot open another address. */
+function hostEnv(settings: Record<string, string>) {
+  const env = { ...process.env };
+  for (const name of Object.keys(env)) if (name === "PORT" || name.startsWith("SIMWREN_")) delete env[name];
+  return { ...env, PORT: "0", ...settings };
+}
+
+/** Start a staged host on 127.0.0.1 and wait for its ready line. */
+async function startHost(t: TestContext, args: string[], cwd: string, settings: Record<string, string>) {
+  const child = spawn(process.execPath, args, {
+    cwd,
+    env: hostEnv(settings),
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  t.after(() => child.kill("SIGKILL"));
+  let errors = "";
+  child.stderr.setEncoding("utf8").on("data", (text: string) => (errors += text));
+  for await (const line of createInterface({ input: child.stdout })) {
+    if (!line.includes('"ready"')) continue;
+    // Keep reading, so that later events cannot fill the pipe.
+    child.stdout.resume();
+    const ready = JSON.parse(line);
+    assert(ready.port > 0, line);
+    return { child, ready, port: ready.port as number };
+  }
+  assert.fail(errors);
+}
+
 test("deploy stages every module of a split game, and the image entry serves only those of the client", {
   timeout: 60_000,
 }, async t => {
@@ -271,35 +305,11 @@ test("deploy stages every module of a split game, and the image entry serves onl
   assert.equal(load.status, 0, load.stderr);
   assert.match(load.stdout, /^consumer$/m);
 
-  // The control channel of the image needs a Linux abstract socket.
-  if (process.platform !== "linux") return;
-  // Start the real image entry point. Give it a free loopback port and its own control address.
-  const preload = join(outside, "listen.mjs");
-  writeFileSync(
-    preload,
-    `import { Server } from "node:net";
-     const listen = Server.prototype.listen;
-     Server.prototype.listen = function (target, ...rest) {
-       if (typeof target === "string") return listen.call(this, target + "-" + process.pid, ...rest);
-       if (target !== 8080) return listen.call(this, target, ...rest);
-       this.once("listening", () => console.log(JSON.stringify({ bound: this.address().port })));
-       return listen.call(this, 0, "127.0.0.1");
-     };`,
-  );
-  const child = spawn(process.execPath, ["--import", pathToFileURL(preload).href, "dist/deploy/project.js"], {
-    cwd: app,
-    env: { ...process.env, SIMWREN_GAME: "project", SIMWREN_MAX_ROOMS: "1", SIMWREN_ORIGIN: undefined },
-    stdio: ["ignore", "pipe", "pipe"],
+  // Start the real image entry point on a free loopback port.
+  const { child, port } = await startHost(t, ["dist/deploy/project.js"], app, {
+    SIMWREN_GAME: "project",
+    SIMWREN_MAX_ROOMS: "1",
   });
-  t.after(() => child.kill("SIGKILL"));
-  let errors = "";
-  child.stderr.setEncoding("utf8").on("data", (text: string) => (errors += text));
-  let port = 0;
-  for await (const line of createInterface({ input: child.stdout })) {
-    if (line.startsWith('{"bound"')) port = JSON.parse(line).bound;
-    if (line.includes('"ready"')) break;
-  }
-  assert(port, errors);
   const status = async (path: string) => {
     const response = await fetch(`http://127.0.0.1:${port}/${path}`);
     await response.arrayBuffer();
@@ -321,9 +331,223 @@ test("deploy stages every module of a split game, and the image entry serves onl
     assert.equal(await status(`dist/browser/${name}`), 404, name);
     assert.equal(await status(`dist/live/${name}`), 404, name);
   }
+  // Windows ends the process at once and has no orderly stop.
+  if (process.platform === "win32") return;
   const closed = once(child, "close");
   child.kill("SIGTERM");
   assert.deepEqual(await closed, [0, null]);
+});
+
+test("deploy --output writes a folder that hosts private matches with plain Node", {
+  timeout: 90_000,
+}, async t => {
+  const { cwd, bin, file, write } = splitGame(t);
+  cpSync("LICENSE", file("node_modules/simwren/LICENSE"));
+  function output(...args: string[]) {
+    // The empty PATH proves that this needs no Docker.
+    const child = spawnSync(process.execPath, [bin, "deploy", ...args, "--json"], {
+      cwd,
+      env: { ...process.env, DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    return { status: child.status, ...JSON.parse(child.stdout) };
+  }
+  for (const other of [
+    "--port=0",
+    "--max-rooms=2",
+    "--origin=https://game.invalid",
+    "--data=saves",
+    `--image=sha256:${"a".repeat(64)}`,
+  ]) {
+    const { status, code, nextStep } = output("--output", "refused", other);
+    assert.deepEqual([status, code], [2, "usage"], other);
+    assert.match(nextStep, /Use --output without other deployment options/);
+  }
+
+  // The compiler writes to dist, so a clean project must stay clean after this refusal.
+  assert(!existsSync(file("dist")));
+  for (const name of ["dist", "dist/", "./DIST", "dist/game"]) {
+    const { status, code } = output("--output", name);
+    assert.deepEqual([status, code], [1, "output"], name);
+    assert(!existsSync(file("dist")) && !existsSync(file("DIST")), name);
+  }
+
+  // Keep each existing path as it is, also an empty folder and a broken link.
+  mkdirSync(file("full"));
+  write("full/keep.txt", "mine");
+  mkdirSync(file("empty"));
+  write("text", "mine");
+  symlinkSync(file("absent"), file("link"), "junction");
+  for (const name of ["full", "empty", "text", "link", "absent/child"]) {
+    const { status, code } = output("--output", name);
+    assert.deepEqual([status, code], [1, "output"], name);
+  }
+  assert.deepEqual(readdirSync(file("full")), ["keep.txt"]);
+  assert.equal(readFileSync(file("full/keep.txt"), "utf8"), "mine");
+  assert.deepEqual(readdirSync(file("empty")), []);
+  assert.equal(readFileSync(file("text"), "utf8"), "mine");
+  assert.equal(readlinkSync(file("link")).replace(/[\\/]$/, ""), file("absent"));
+  assert(!existsSync(file("refused")) && !existsSync(file("absent")));
+
+  // The compile can also create another path. The command then refuses it and keeps the files.
+  write(
+    "tsconfig.json",
+    JSON.stringify({
+      ...config,
+      compilerOptions: { ...config.compilerOptions, declaration: true, declarationDir: "types" },
+    }),
+  );
+  assert.equal(output("--output", "types").code, "output");
+  assert(existsSync(file("types/game.d.ts")) && !existsSync(file("types/app")));
+  write("tsconfig.json", JSON.stringify(config));
+
+  // A strict umask must reach the folder but not break it.
+  const umask = process.umask(0o077);
+  const result = output("--output", "my game");
+  process.umask(umask);
+  assert.equal(result.status, 0, result.reason);
+  assert.equal(result.directory, join(realpathSync(cwd), "my game"));
+  assert(result.nextStep.includes("start.mjs"));
+  assert(!readdirSync(cwd).some(name => name.startsWith(".simwren-output-")));
+  assert.deepEqual(readdirSync(result.directory).sort(), [".dockerignore", "Dockerfile", "app"]);
+  if (process.platform !== "win32")
+    assert.equal(statSync(join(result.directory, "app/data")).mode & 0o777, 0o700);
+  if (process.platform !== "win32") {
+    const modes = () =>
+      ["", "Dockerfile", "app", "app/start.mjs", "app/dist/live/game.js", "app/data"].map(name =>
+        (statSync(join(result.directory, name)).mode & 0o777).toString(8),
+      );
+    // Copied files keep the mode of their source. Folders and written files follow the umask.
+    const [root, , app, , rules] = modes();
+    assert.deepEqual([root, app, rules], ["700", "700", "600"]);
+    // docs/deploy.md gives these two commands, so a service user in the group can read the game but not change it.
+    for (const args of [
+      ["-R", "u=rwX,g=rX,o=", result.directory],
+      ["-R", "u=rwX,go=", join(result.directory, "app/data")],
+    ])
+      assert.equal(spawnSync("chmod", args).status, 0);
+    assert.deepEqual(modes(), ["750", "640", "750", "640", "640", "700"]);
+  }
+
+  // Move the folder away from the project and its packages. Then start it from another directory.
+  const outside = mkdtempSync(join(tmpdir(), "simwren output "));
+  t.after(() => rmSync(outside, { recursive: true, force: true }));
+  cpSync(result.directory, join(outside, "game"), { recursive: true });
+  const start = join(outside, "game/app/start.mjs");
+  const { child, port, ready } = await startHost(t, [start], outside, {
+    SIMWREN_MAX_ROOMS: "1",
+    SIMWREN_CONTROL: "1",
+  });
+  assert.deepEqual(ready, { type: "ready", game: "project", maxRooms: 1, host: "127.0.0.1", port });
+  const status = async (path: string, host: string) => {
+    const request = get({ host: "127.0.0.1", port, path, headers: { Host: host } });
+    const [response] = await once(request, "response");
+    response.resume();
+    return response.statusCode;
+  };
+  assert.equal(await status("/", `127.0.0.1:${port}`), 200);
+  assert.equal(await status("/", "blocked.invalid"), 403);
+  assert.equal(await status("/healthz", "blocked.invalid"), 200);
+  assert.equal(await status("/start.mjs", `127.0.0.1:${port}`), 404);
+
+  const url = `ws://127.0.0.1:${port}/play`;
+  const origin = { origin: `http://127.0.0.1:${port}` };
+  const first = peer<string>(url, { type: "create" }, origin);
+  t.after(() => first.socket.terminate());
+  await first.until(() => true, 10_000);
+  const second = peer<string>(url, { type: "join", invite: first.seat.invite ?? "" }, origin);
+  t.after(() => second.socket.terminate());
+  const views = await Promise.all(
+    [first, second].map(player => player.until(frame => frame.phase === "playing", 10_000)),
+  );
+  assert.deepEqual(
+    views.map(frame => frame.state),
+    ["0", "1"],
+  );
+
+  // Two hosts can run on one machine. An inherited SIMWREN_CONTROL must not start the control socket, which has one
+  // address for the whole machine and would stop the second host. Bad settings and a used port stop the start with their own message.
+  const other = await startHost(t, [start], outside, { SIMWREN_CONTROL: "1" });
+  assert.notEqual(other.port, port);
+  for (const [env, message] of [
+    [{ PORT: "http" }, /^Invalid PORT\./],
+    [{ PORT: "65536" }, /^Invalid PORT\./],
+    [{ PORT: "" }, /^Invalid PORT\./],
+    [{ SIMWREN_HOST: "game.invalid" }, /^Invalid SIMWREN_HOST\./],
+    [{ SIMWREN_MAX_ROOMS: "0" }, /^Choose a room limit/],
+    [{ SIMWREN_ORIGIN: "http://game.invalid" }, /^Use an HTTPS origin/],
+    [{ PORT: String(port) }, /^The host cannot listen\. Set PORT to a free port/],
+  ] as const) {
+    const failed = spawnSync(process.execPath, [start], {
+      cwd: outside,
+      env: hostEnv(env),
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(failed.status, 1, failed.stderr);
+    assert.match(failed.stderr, message);
+    assert.doesNotMatch(failed.stdout, /"ready"/);
+  }
+  if (process.platform === "win32") return;
+  const closed = once(child, "close");
+  child.kill("SIGTERM");
+  assert.deepEqual(await closed, [0, null]);
+  assert.equal(await first.closed, 1001);
+});
+
+test("deploy --output keeps a path that appears late and removes its own folder after a cancel", {
+  timeout: 60_000,
+}, async t => {
+  const { cwd, file } = splitGame(t);
+  cpSync("LICENSE", file("node_modules/simwren/LICENSE"));
+  const sdk = pathToFileURL(file("node_modules/simwren/dist/")).href;
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
+       import { resolve } from "node:path";
+       import { compileProject } from "${sdk}src/cli/project.js";
+       import { outputProject, projectModules } from "${sdk}deploy/stage.js";
+       const build = await compileProject();
+       const { modules } = await projectModules(build.emitted);
+       // The command reads the signal before each step, so a step here runs between two file operations.
+       async function run(name, at, step) {
+         const controller = new AbortController();
+         const { signal } = controller;
+         let count = 0;
+         signal.throwIfAborted = () => {
+           if (++count === at) step(controller);
+           AbortSignal.prototype.throwIfAborted.call(signal);
+         };
+         const error = await outputProject(resolve(name), modules, build.client, signal).then(() => "", e => e.code ?? e.name);
+         return [error, existsSync(name) ? readdirSync(name).sort() : null];
+       }
+       const abort = controller => controller.abort();
+       console.log(JSON.stringify([
+         await run("late", 1, () => mkdirSync("late")),
+         await run("before", 1, abort),
+         await run("first", 2, abort),
+         await run("last", 5, abort),
+         await run("foreign", 3, controller => { writeFileSync("foreign/keep.txt", "mine"); abort(controller); }),
+         await run("done", 0, abort),
+         readdirSync(".").filter(name => name.startsWith(".simwren-output-")),
+       ]));`,
+    ],
+    { cwd, encoding: "utf8", timeout: 45_000 },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(JSON.parse(child.stdout), [
+    ["EEXIST", []],
+    [20, null],
+    [20, null],
+    [20, null],
+    [20, ["keep.txt"]],
+    ["", [".dockerignore", "Dockerfile", "app"]],
+    [],
+  ]);
 });
 
 test("deploy names an import that the image cannot contain before it needs Docker", {

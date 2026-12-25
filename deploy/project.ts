@@ -17,7 +17,8 @@ function clientModules(root = "dist/browser") {
   );
 }
 
-if (import.meta.main) {
+/** Start the staged game from the application root. The start script of an output folder also calls this. */
+export async function startProject() {
   // runImage creates a probe host and then the live host. Both share one read of the asset bytes.
   let assets: ReturnType<typeof assetFiles> | undefined;
   const sharedAssets = () => {
@@ -49,3 +50,5 @@ if (import.meta.main) {
     );
   });
 }
+
+if (import.meta.main) await startProject();
