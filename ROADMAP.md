@@ -1,5 +1,7 @@
 # Simwren roadmap
 
+Simwren targets web browsers on desktop and mobile. Players join through a link without installing an app.
+
 Simwren helps an agent build a browser game from a brief, test it with bots, diagnose a defect from a replay and host a private match. The next priority is to make that workflow easier to follow and verify.
 
 ## What authors can use
@@ -8,7 +10,7 @@ Simwren helps an agent build a browser game from a brief, test it with bots, dia
 | --- | --- |
 | **npm 0.1.0** | Create Last Light, run bots, replay and inspect matches, and host private rooms with reconnects. This first public release has 13 package entry points. |
 | **Simwren 0.2.0** | The release retains those paths and expands the [SDK inventory](docs/release.md#sdk-inventory) to 36 entry points. It adds solo templates, inventory, RPG rules and [public lobbies and matchmaking](docs/matchmaking.md) on a host you operate. The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
-| **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [platform builds](docs/platform.md), example games and benchmark drivers. |
+| **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [browser exports](examples/studio/PLAY.md), example games and benchmark drivers. |
 
 See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) lists changes by version. See the [release guide](docs/release.md#release-notes) for how commits become release notes.
 
@@ -33,7 +35,6 @@ Three projects used the exact npm candidate outside the engine checkout. Each pa
 | Goal | Evidence still needed |
 | --- | --- |
 | Faster game creation | The [paired studies](#measure-the-benefit) have yet to show a 50% reduction in median time at the required pass rate. Further author studies remain on hold. The standalone trials did not compare author time against plain TypeScript. |
-| Desktop and mobile packages [#149](https://github.com/danjdewhurst/simwren/issues/149) | The Linux launcher ran and the Android package passed build checks. Install and play the same game on a physical Android device. Verify native pause, resume and USB recovery. Record startup time and package size. |
 | Private deployment [#215](https://github.com/danjdewhurst/simwren/issues/215) | Use a separate host behind a production TLS proxy. Join from a desktop and phone, recover a seat after a disconnect and finish a round. Rehearse a failed update and rollback, then verify a fresh match. |
 
 ## Milestone history

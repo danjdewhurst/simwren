@@ -1,4 +1,51 @@
-# Work on Simwren
+# Simwren
+
+Simwren is an open-source TypeScript game engine designed to make building, testing and sharing browser games with AI agents as easy as possible.
+
+Our ambition is to take someone from an idea to a playable game they can share with friends in a single conversation.
+
+## What makes Simwren special?
+
+### 1. Agent-first
+
+AI agents are first-class users of Simwren. They should be able to create, run, test, debug and deploy a game independently. Make every core capability accessible programmatically, with clear documentation, predictable outputs and actionable errors.
+
+### 2. Just share a link
+
+Games run in a web browser. Whether you're on a phone, tablet or desktop, joining a game should be as simple as opening a link. Players should never need to install an app. Native packaging and app stores are outside the project's scope.
+
+### 3. Games that agents can playtest
+
+An agent should be able to verify that a game works without asking a human to play it. Deterministic simulation, bots, reproducible matches and replay debugging are fundamental to the engine.
+
+### 4. Multiplayer from the beginning
+
+Building a multiplayer game should be almost as straightforward as building a single-player game. Simwren should handle networking, synchronisation, rooms and reconnection so authors can concentrate on gameplay.
+
+### 5. Performance matters
+
+Games should load quickly and run smoothly, including on modest hardware and mobile connections. Keep runtime overhead, bundle sizes, memory consumption and network traffic under control. Measure performance before making assumptions.
+
+### 6. Open and independent
+
+Authors own their games. They should be able to inspect, modify, export and self-host them without depending on a proprietary service, subscription or Simwren infrastructure.
+
+### 7. Simplicity over feature count
+
+A good engine makes the author's job easier. Every abstraction, dependency and public API must justify its existence. Prove features through real games before generalising them into the engine.
+
+## How we make decisions
+
+Before adding a feature, consider these questions.
+
+- Does this make it easier for an agent to build a good game?
+- Does this improve the experience for someone playing that game?
+- Can we demonstrate the benefit with a real example?
+- Is there a simpler way to achieve the same result?
+
+We are happy to remove features, simplify APIs and reconsider earlier decisions when doing so improves the engine.
+
+## Work on Simwren
 
 - Use Node.js 24+ and npm. Run `npm ci` on a fresh checkout.
 - Follow the [engineering standards and definition of done](CONTRIBUTING.md) and [test strategy](docs/testing.md).

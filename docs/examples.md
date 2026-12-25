@@ -95,7 +95,6 @@ To play any of these games, Lantern Yard or Castle Crash with a friend by invite
 | Tutorial | Prerequisites and players | Launch |
 | --- | --- | --- |
 | [Assets](https://github.com/danjdewhurst/simwren/blob/main/examples/assets/README.md) or [audio](https://github.com/danjdewhurst/simwren/blob/main/examples/audio/README.md) | Add sprites or music to Last Light, 2 players | Run the first block in the chosen guide to generate media, install and start with `npm run dev`. |
-| [Studio desktop](https://github.com/danjdewhurst/simwren/blob/main/docs/platform.md) | Package a game on Linux with GNU tar, no players | Generate the sample JSON in the first block, then run `npm run package:studio -- two-switch.json desktop linux`. |
 | [Tally](release.md#upgrade-a-player-save) | Upgrade and recover a player save, no live players | Run both shell blocks in order in one shell. |
 | [Shared world](rooms.md#persist-a-shared-world) | Persist a garden for two scripted visitors, no live players | `node examples/shared-world/run.ts .simwren/garden ana bo` |
 
