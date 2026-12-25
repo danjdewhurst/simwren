@@ -358,6 +358,14 @@ try {
   hold = hurry = false;
   await until(() => current().round === 2 && current().rest === 0, "The heir did not get a new round");
   await heir.locator("#scores .you").getByText("You").waitFor();
+
+  // A bot paints from the next free seat until the first painter removes it.
+  await options(desk).click();
+  await desk.getByRole("button", { name: "Players" }).click();
+  await desk.getByRole("button", { name: "Add a bot" }).click();
+  await until(() => score(2) > 2, "The bot did not paint");
+  await desk.getByRole("button", { name: "Remove \u2068Bot\u2069" }).click();
+  await until(() => current().players[2]?.active === false, "The bot did not leave");
   assert.deepEqual(errors, []);
   console.log("Paint the Quay browser check passed");
 } finally {

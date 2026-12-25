@@ -1,4 +1,5 @@
 import type { Snapshot } from "../game.ts";
+import type { Practice, PracticeBots } from "../room.ts";
 
 /** Receive this slot's snapshots and send commands to the room on the current origin. */
 export function connect<View, Input>(
@@ -20,6 +21,12 @@ export function connect<View, Input>(
   let revision: number | undefined;
   let first = true;
   let sequence = 0;
+  let vacant = false;
+  const seats = new Set<{ close(): void }>();
+  function stopBots() {
+    for (const bot of seats) bot.close();
+    seats.clear();
+  }
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (chat && event.data instanceof ArrayBuffer) return chat(event.data);
@@ -29,6 +36,7 @@ export function connect<View, Input>(
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
       // The paired host owns the game-specific view type.
       revision = frame.chatRevision;
+      vacant = !frame.connected.every(Boolean);
       const notify = first;
       first = false;
       try {
@@ -48,7 +56,10 @@ export function connect<View, Input>(
       socket.close(4002, "Invalid snapshot");
     }
   };
-  socket.onclose = event => closed(event.code === 4001 ? "full" : "disconnected");
+  socket.onclose = event => {
+    stopBots();
+    closed(event.code === 4001 ? "full" : "disconnected");
+  };
   return {
     /** Return the command's sequence on this connection, from 1, or false if the socket is closed. */
     send(command: Input): number | false {
@@ -72,6 +83,33 @@ export function connect<View, Input>(
      * never calls the handler.
      */
     onCritical(_handler: (tick: number, events: readonly unknown[]) => void) {},
+    /**
+     * Let bots play from this page. Each one takes a real seat through its own connection, so call `start()`
+     * only when the player asks for it. A bot answers at most once for each tick with a command, or null.
+     */
+    practice(bots: PracticeBots<View, Input>): Practice {
+      return {
+        start() {
+          if (!vacant || socket.readyState !== WebSocket.OPEN) return false;
+          let last: number | undefined;
+          const bot = connect<View, Input>(
+            ({ slot, state, tick }) => {
+              if (!seats.has(bot) || (tick !== undefined && tick === last)) return;
+              last = tick;
+              const input = bots[slot]?.(state, tick ?? 0) ?? null;
+              if (input !== null) bot.send(input);
+            },
+            () => seats.delete(bot),
+          );
+          seats.add(bot);
+          return true;
+        },
+        stop: stopBots,
+        get active() {
+          return seats.size;
+        },
+      };
+    },
     close: () => socket.close(),
   };
 }

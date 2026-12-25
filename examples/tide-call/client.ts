@@ -1,5 +1,6 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
+import { bots } from "./bot.ts";
 import type { Command, View } from "./game.ts";
 
 function element(id: string) {
@@ -12,6 +13,7 @@ const hand = element("hand");
 const next = element("next");
 const again = element("again");
 const retry = element("retry");
+const solo = element("solo");
 const prompt = element("prompt");
 const announcement = element("announcement");
 const instructions = document.querySelector("dialog");
@@ -67,11 +69,17 @@ const room = connect<View, Command>(draw, reason => {
   for (const id of ["rival-name", "their-name"]) nameRival(id, undefined);
   prompt.textContent = reason === "full" ? "Room full · Two players are here" : "Disconnected";
   announcement.textContent = prompt.textContent;
-  again.hidden = true;
+  again.hidden = solo.hidden = true;
   retry.textContent = "Rejoin";
   retry.onclick = null;
   retry.hidden = false;
 });
+
+const practice = room.practice(bots);
+solo.onclick = () => {
+  // The bot still connects after the first press.
+  if (!practice.active) practice.start();
+};
 
 function lock(card: number, pending: boolean) {
   for (const button of hand.querySelectorAll("button")) {
@@ -126,6 +134,11 @@ function draw(snapshot: Snapshot<View>) {
 
   const together = connected.every(Boolean);
   const flood = tide === "flood";
+  const joined = together && document.activeElement === solo;
+  // The cards take the focus of this button too, so a second quick press must not play one.
+  if (joined) opens = performance.now() + 500;
+  // The lobby of a private room has its own button.
+  solo.hidden = together || "epoch" in snapshot;
   element("you").textContent = String(scores[slot]);
   element("rival").textContent = String(scores[rival]);
   element("round").textContent = String(round);
@@ -160,7 +173,7 @@ function draw(snapshot: Snapshot<View>) {
   }
 
   const active = document.activeElement;
-  const restoreFocus = hand.contains(active) || (winner === null && next.contains(active));
+  const restoreFocus = joined || hand.contains(active) || (winner === null && next.contains(active));
   hand.replaceChildren();
   // A resumed player can have a full hand but no legal actions until the reveal.
   for (const [index, card] of state.hand.entries()) {
@@ -186,7 +199,7 @@ function draw(snapshot: Snapshot<View>) {
   }
   if (restoreFocus && winner === null) hand.querySelector("button")?.focus();
   prompt.textContent = !together
-    ? "Open a second tab for a fresh deal"
+    ? "Open a second tab or play with a bot"
     : winner === null
       ? "Choose a card"
       : `Final score · ${scores[slot]} – ${scores[rival]}`;

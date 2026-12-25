@@ -51,3 +51,16 @@ export type RoomCommand<Input> =
   | { type: "remove"; slot: number; epoch: number }
   | { type: "ready" }
   | { type: "ping" };
+
+/** One bot per slot, as in `defineProject`. Each gets only the view of its own slot. */
+export type PracticeBots<View, Input> = readonly ((view: View, tick: number) => Input | null)[];
+
+/** The same object on a single-room host and in the lobby of a private host. */
+export interface Practice {
+  /** Give one free seat to a bot. False if the room is full or cannot take a bot now. */
+  start(): boolean;
+  /** Close every bot of this page. */
+  stop(): void;
+  /** The bots that play or still connect. */
+  readonly active: number;
+}

@@ -21,7 +21,6 @@ const render = createScene(get<HTMLCanvasElement>("canvas"));
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let top = false,
   weapon = 0,
-  solo = false,
   waiting = false;
 let view: View | undefined,
   record: View[] = [];
@@ -85,10 +84,9 @@ replay.onclick = () => {
   }, 75);
 };
 let alone = true;
-let bot: ReturnType<typeof connect<Packet, Move>> | undefined;
 let botMatch: number | undefined;
+let leftMatch: number | undefined;
 let pending: Move | undefined;
-let playerSlot = -1;
 let botShotPending = false;
 let latest: Snapshot<Packet> | undefined;
 const room = connect<Packet, Move>(
@@ -97,7 +95,7 @@ const room = connect<Packet, Move>(
     show(snapshot);
   },
   reason => {
-    bot?.close();
+    botMatch = pending = undefined;
     status.textContent = reason === "full" ? "Room full" : "Disconnected · Reload to join";
     fire.disabled = true;
   },
@@ -105,7 +103,11 @@ const room = connect<Packet, Move>(
 function show(snapshot: Snapshot<Packet>) {
   const { state: packet, slot, connected } = snapshot;
   const state = unpack(packet);
-  playerSlot = slot;
+  // The bot's seat stays taken until the match changes. Do not show it as a rival.
+  if (!practice.active && state.match !== leftMatch) {
+    botMatch = pending = undefined;
+    waiting = false;
+  }
   alone = !connected[1 - slot];
   const reset = state.match !== view?.match || state.round !== view?.round;
   const previous = view?.bodies.at(-1);
@@ -128,7 +130,7 @@ function show(snapshot: Snapshot<Packet>) {
     if (slot === state.turn % 2 && pending) room.send({ ...pending, match: state.match });
     pending = undefined;
   }
-  // A private room pauses without both players, and a bot cannot take the reserved seat.
+  // A private room pauses without both players, and its lobby offers the bot.
   const paused = alone && "phase" in snapshot;
   const won = state.winner !== null;
   const mine = state.turn % 2 === slot;
@@ -143,7 +145,7 @@ function show(snapshot: Snapshot<Packet>) {
       ? last
         ? "Last shot in flight"
         : "Shot " + (state.turn - (state.round % 2)) + " in flight"
-      : (mine ? "Your turn" : solo ? "Bot’s turn" : "Rival’s turn") +
+      : (mine ? "Your turn" : practice.active ? "Bot’s turn" : "Rival’s turn") +
         (last ? " · Last shot" : mine ? " · Sink the crown" : "");
   fire.disabled = waiting || paused || (!alone && !won && (!mine || !!state.elapsed));
   fire.textContent = won ? "Rematch" : alone && !paused && !mine ? "Add bot" : "Fire!";
@@ -151,64 +153,45 @@ function show(snapshot: Snapshot<Packet>) {
 }
 
 // A local opponent uses the same public socket and validation as a human.
-function joinBot() {
-  let replyAt: number | undefined;
-  let last = -1;
-  bot = connect<Packet, Move>(
-    ({ state, slot, connected }) => {
-      if (
-        (pending && state.match !== pending.match + 1) ||
-        slot === playerSlot ||
-        !connected[playerSlot] ||
-        (botMatch !== undefined && state.match !== botMatch)
-      ) {
-        bot?.close();
-        return;
-      }
-      if (botMatch === undefined) {
-        botMatch = state.match;
-        // The player's snapshot can arrive first. Do not hold the first shot until the next idle one.
-        if (latest?.state.match === botMatch) show(latest);
-      }
-      if (state.elapsed || state.winner !== null || state.turn % 2 !== slot) {
-        replyAt = undefined;
-        last = -1;
-        return;
-      }
-      if (
-        last === state.turn ||
-        view?.match !== state.match ||
-        view.round !== state.round ||
-        view.turn !== state.turn ||
-        view.elapsed
-      )
-        return;
-      replyAt ??= performance.now() + 1250;
-      if (replayFrame || performance.now() < replyAt) return;
-      last = state.turn;
-      const sent = bot?.send(botShot(unpack(state)));
-      if (sent) {
-        botShotPending = true;
-        replay.disabled = true;
-      }
-    },
-    () => {
-      botMatch = undefined;
-      pending = undefined;
-      solo = false;
-      waiting = false;
-    },
-  );
+let replyAt: number | undefined;
+function reply(state: View, slot: number): Move | null {
+  if (
+    (pending && state.match !== pending.match + 1) ||
+    (botMatch !== undefined && state.match !== botMatch)
+  ) {
+    leftMatch = state.match;
+    practice.stop();
+    return null;
+  }
+  if (botMatch === undefined) {
+    botMatch = state.match;
+    replyAt = undefined;
+    // The player's snapshot can arrive first. Do not hold the first shot until the next idle one.
+    if (latest?.state.match === botMatch) show(latest);
+  }
+  if (state.elapsed || state.winner !== null || state.turn % 2 !== slot) {
+    replyAt = undefined;
+    return null;
+  }
+  if (view?.match !== state.match || view.round !== state.round || view.turn !== state.turn || view.elapsed)
+    return null;
+  replyAt ??= performance.now() + 1250;
+  if (replayFrame || performance.now() < replyAt) return null;
+  // A lost connection can drop the command. Send it again if the shot does not start.
+  replyAt = performance.now() + 3000;
+  botShotPending = true;
+  replay.disabled = true;
+  return botShot(state);
 }
+const practice = room.practice([0, 1].map(slot => packet => reply(unpack(packet), slot)));
 fire.onclick = () => {
   if (!view) return;
   stopReplay();
-  if (alone && !solo) {
+  if (alone && !practice.active) {
     pending = command(view);
     waiting = true;
-    solo = true;
     fire.disabled = true;
-    joinBot();
+    practice.start();
   } else room.send(command(view));
 };
 window.onkeydown = e => {

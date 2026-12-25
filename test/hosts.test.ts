@@ -60,6 +60,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
       [
         ["/", "text/html", "examples/tide-call/index.html"],
         ["/client.js", "text/javascript", "dist/examples/tide-call/client.js"],
+        ["/bot.js", "text/javascript", "dist/examples/tide-call/bot.js"],
         ["/ui.css", "text/css", "examples/tide-call/ui.css"],
         ["/sea.webp", "image/webp", "examples/tide-call/sea.webp"],
         ["/coast.webp", "image/webp", "examples/tide-call/coast.webp"],

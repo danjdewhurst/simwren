@@ -15,6 +15,7 @@ const game = {
 const files: Parameters<typeof createHost>[1] = {
   "/": ["text/html", "examples/tide-call/index.html"],
   "/client.js": ["text/javascript", "dist/examples/tide-call/client.js"],
+  "/bot.js": ["text/javascript", "dist/examples/tide-call/bot.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/ui.css": ["text/css", "examples/tide-call/ui.css"],
   "/sea.webp": ["image/webp", "examples/tide-call/sea.webp"],

@@ -1,4 +1,5 @@
 import type { Snapshot } from "../game.ts";
+import type { Practice, PracticeBots } from "../room.ts";
 import { type Admission, connectRoom, partialDecoder, type RoomClose, type Seat } from "./rooms.ts";
 
 function inviteCode(text: string) {
@@ -62,6 +63,7 @@ function mount() {
       button { background: #303158; font-weight: 700; cursor: pointer; touch-action: manipulation; }
       button:hover { filter: brightness(1.15); }
       button:active { transform: translateY(1px); }
+      button:disabled { opacity: .5; cursor: default; }
       .primary { background: #ffcf76; color: #1f1b34; border-color: transparent; }
       .danger { color: #ffb8ad; background: transparent; border-color: #ae6a78; }
       button + button, input + button { margin-top: 12px; }
@@ -396,6 +398,22 @@ function mount() {
   };
 }
 
+/**
+ * A bot of this page. It is a normal guest with its own seat. Without a client and a retry it sleeps until
+ * the player has their own seat back.
+ */
+interface Bot<View, Input> {
+  /** Missing until the host offers a seat. */
+  token?: string;
+  slot?: number;
+  /** The last tick that the bot answered, on any connection. */
+  last?: number;
+  tries: number;
+  client?: ReturnType<typeof connectRoom<View, Input>>;
+  retry?: ReturnType<typeof setTimeout>;
+  decoder: ReturnType<typeof partialDecoder>;
+}
+
 const messages: Record<RoomClose, string> = {
   unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
   expired: "The room or your reserved seat has expired.",
@@ -420,6 +438,7 @@ export function connect<View, Input>(
   const key = "simwren.seat:" + location.pathname;
   // A durable profile key selects saved progress. It never resumes a seat.
   const profileKey = "simwren.profile:" + location.pathname;
+  const botKey = "simwren.bots:" + location.pathname;
   const nameKey = "simwren.name:" + location.pathname;
   let expiry: ReturnType<typeof setTimeout> | undefined;
   let token: string | undefined;
@@ -450,6 +469,11 @@ export function connect<View, Input>(
   let rendered = Promise.resolve();
   /** The game has not cleaned up the last seat yet, because a slow draw still runs. */
   let cleaning = false;
+  let practice: PracticeBots<View, Input> | undefined;
+  const bots = new Set<Bot<View, Input>>();
+  /** True if the host surely has no saves. Otherwise it would also save the progress of a bot. */
+  let saveless = false;
+  let botButton: HTMLButtonElement | undefined;
 
   function remember(value?: string) {
     token = value;
@@ -481,6 +505,114 @@ export function connect<View, Input>(
       // The field still holds the name for this visit.
     }
   };
+  /** Keep the tokens for a reload. Without this entry, a page does not know that the host has no saves. */
+  function rememberBots() {
+    try {
+      if (saveless) sessionStorage.setItem(botKey, JSON.stringify([...bots].flatMap(bot => bot.token ?? [])));
+      else sessionStorage.removeItem(botKey);
+    } catch {
+      // Without storage, a reload loses the bots.
+    }
+  }
+  function restoreBots() {
+    try {
+      const tokens: unknown = JSON.parse(sessionStorage.getItem(botKey) ?? "null");
+      if (!Array.isArray(tokens)) return;
+      saveless = true;
+      for (const token of tokens.slice(0, 63)) if (/^[A-Za-z0-9_-]{43}$/.test(token)) newBot(token);
+    } catch {
+      // The player can start new bots in the next room.
+    }
+  }
+  function newBot(token?: string) {
+    const bot: Bot<View, Input> = { token, tries: 0, decoder: partialDecoder(() => {}) };
+    bots.add(bot);
+    return bot;
+  }
+  function dropBot(bot: Bot<View, Input>) {
+    // Remove the bot first, because a close calls back at once.
+    if (!bots.delete(bot)) return;
+    clearTimeout(bot.retry);
+    // Free the seat at once where the room allows that. Otherwise the host reserves it for a while.
+    bot.client?.release();
+    bot.client?.close();
+    rememberBots();
+  }
+  function stopBots() {
+    for (const bot of bots) dropBot(bot);
+  }
+  /** The player has a seat, so the bots of the same room can return too. */
+  function wakeBots() {
+    if (practice) for (const bot of bots) if (!bot.client && !bot.retry) runBot(bot);
+  }
+  function runBot(bot: Bot<View, Input>, invite = "") {
+    const { token } = bot;
+    const request: Admission = token ? { type: "resume", token } : { type: "join", invite, name: "Bot" };
+    const client = connectRoom<View, Input>(request, {
+      partial: bot.decoder,
+      seat({ token, slot }) {
+        Object.assign(bot, { token, slot });
+        rememberBots();
+      },
+      draw({ phase, tick, slot, state }) {
+        bot.tries = 0;
+        if (phase !== "playing") return;
+        // The connection takes commands only after this draw.
+        queueMicrotask(() => {
+          if (bot.client !== client || !bots.has(bot) || tick === bot.last) return;
+          bot.last = tick;
+          try {
+            const input = practice?.[slot]?.(state, tick) ?? null;
+            if (input !== null) client.send(input);
+          } catch (error) {
+            dropBot(bot);
+            if (typeof reportError === "function") reportError(error);
+            else console.error(error);
+          }
+        });
+      },
+      closed(reason) {
+        if (!bots.has(bot)) return;
+        bot.client = undefined;
+        const lost = reason === "disconnected" || reason === "occupied" || reason === "busy";
+        if (!bot.token || !lost || bot.tries >= 16) {
+          dropBot(bot);
+          if (!bot.token && botButton?.isConnected) ui.detail.textContent = "The bot could not join.";
+          return;
+        }
+        // Without a seat for the player, the bot sleeps.
+        if (!phase) return;
+        const wait = Math.min(5000, 300 * 2 ** bot.tries++);
+        bot.retry = setTimeout(() => {
+          bot.retry = undefined;
+          if (phase) runBot(bot);
+        }, wait);
+      },
+    });
+    bot.client = client;
+  }
+  /** Only the player with the invite can add a bot. The frame shows a reserved seat only by its name. */
+  function canAdd() {
+    if (!practice || !phase || !seat?.invite || !saveless) return false;
+    const own = new Set([...bots].map(bot => bot.slot));
+    const free = connected.filter((here, slot) => !here && !names?.[slot] && !own.has(slot));
+    return free.length > [...bots].filter(bot => !bot.token).length;
+  }
+  function addBot() {
+    const invite = seat?.invite;
+    if (!invite || !canAdd()) return false;
+    runBot(newBot(), invite);
+    updateBotButton();
+    return true;
+  }
+  function offerBot(label: string) {
+    botButton = ui.button(label, addBot);
+    updateBotButton();
+    return botButton;
+  }
+  function updateBotButton() {
+    if (botButton) botButton.disabled = !canAdd();
+  }
   function clearNotice() {
     notice = undefined;
     ui.labelTab();
@@ -488,6 +620,9 @@ export function connect<View, Input>(
   function home(text?: string, reason: "full" | "disconnected" = "disconnected") {
     clearTimeout(retry);
     remember();
+    stopBots();
+    saveless = false;
+    rememberBots();
     clearNotice();
     // Returning manually after a drop must also clear the game's private controls.
     if (seat) {
@@ -536,6 +671,7 @@ export function connect<View, Input>(
   function giveUpSeat() {
     const client = current;
     if (!client?.release()) return;
+    if (openRoster) stopBots();
     leaving = client;
     // With fixed seats, keep the token. If the match starts first, this player is still in it.
     if (openRoster) {
@@ -579,6 +715,7 @@ export function connect<View, Input>(
   function status() {
     if (phase === "playing") return ui.dismiss();
     if (!phase) return;
+    let extra: HTMLElement | undefined;
     if (phase === "paused") {
       ui.show("Match paused", "Play resumes when they return.", dropped);
     } else {
@@ -592,11 +729,14 @@ export function connect<View, Input>(
           if (here) return `${here} ${player()}`;
           return nameOf(seat?.slot ?? 0) ? player() : "";
         },
+        updateBotButton,
       );
       if (seat?.invite) ui.share(seat.invite);
+      if (canAdd()) extra = offerBot("Play with a bot");
     }
     ui.refresh(deadline);
-    ui.button(givesUpSeat() ? "Leave room" : "Close room", confirmEnd);
+    const leave = ui.button(givesUpSeat() ? "Leave room" : "Close room", confirmEnd);
+    if (extra) ui.row(extra, leave);
   }
   function confirmEnd() {
     if (!phase) return;
@@ -607,7 +747,8 @@ export function connect<View, Input>(
   }
   function confirmLeave() {
     if (!phase) return;
-    const others = openRoster && connected.filter(Boolean).length > 1;
+    // The bots of this page leave too.
+    const others = openRoster && connected.filter(Boolean).length > 1 + bots.size;
     ui.show("Leave this room?", `You give up your seat.${others ? " The others keep playing." : ""}`);
     ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
     ui.button("Leave room", giveUpSeat, "danger");
@@ -626,16 +767,20 @@ export function connect<View, Input>(
       });
     ui.show("Players", text, count, () => {
       draw(others());
+      updateBotButton();
       if (seat?.invite === shown) return;
       shown = seat?.invite;
       if (shown) ui.detail.textContent = "The old invite no longer works. Room options shows the new one.";
     });
     const draw = ui.list(confirmRemove);
     draw(others());
+    if (practice) offerBot("Add a bot");
     ui.button("Back", openMenu, "primary");
   }
   function confirmRemove(slot: number) {
     if (!phase) return;
+    // The player's own bot just leaves, so the invite can stay.
+    for (const bot of bots) if (bot.slot === slot) return dropBot(bot);
     const here = connected[slot];
     const name = nameOf(slot);
     let seen = epoch;
@@ -752,7 +897,9 @@ export function connect<View, Input>(
       void rendered.then(next, next);
       return;
     }
-    let seated = request.type === "resume";
+    const resumed = request.type === "resume";
+    const fresh = request.type !== "resume" && !request.profile;
+    let seated = resumed;
     const client = connectRoom<View, Input>(request, {
       partial: decoder,
       seat(value) {
@@ -760,6 +907,9 @@ export function connect<View, Input>(
         const { profile: issued, ...rest } = value;
         seat = rest;
         remember(value.token);
+        // A resume does not show whether the host has saves, nor does a host that got a known profile.
+        if (!resumed) saveless = fresh && !issued;
+        rememberBots();
         if (issued) {
           try {
             localStorage.setItem(profileKey, issued);
@@ -800,6 +950,7 @@ export function connect<View, Input>(
           // The same phase can have new players. Keep the view, so a join does not undo a copy or move the focus.
           if (same) ui.refresh(deadline);
           else status();
+          wakeBots();
           if (phase === "waiting") {
             notice = "waiting";
             ui.labelTab("Waiting");
@@ -842,6 +993,13 @@ export function connect<View, Input>(
     ui.dispose();
     clearTimeout(retry);
     current?.close();
+    // Keep the saved tokens of the bots, because a reload needs them. No closed bot may retry.
+    const running = [...bots];
+    bots.clear();
+    for (const { client, retry } of running) {
+      clearTimeout(retry);
+      client?.close();
+    }
   }
   // An offline OS can leave the old socket looking open. Stop local input
   // immediately and ignore a late close from that socket after recovery.
@@ -850,6 +1008,7 @@ export function connect<View, Input>(
     () => {
       if (stopped || !token) return;
       current?.close();
+      for (const { client } of bots) client?.close();
     },
     options,
   );
@@ -904,13 +1063,25 @@ export function connect<View, Input>(
   } catch {
     // Some browsers block storage in private windows.
   }
-  if (token) start({ type: "resume", token });
-  else home();
+  if (token) {
+    restoreBots();
+    start({ type: "resume", token });
+  } else home();
   return {
     send: (input: Input) => current?.send(input) ?? false,
     close,
     onCritical(handler: (tick: number, events: readonly unknown[]) => void) {
       onCritical = handler;
+    },
+    practice(list: PracticeBots<View, Input>): Practice {
+      practice = list;
+      return {
+        start: addBot,
+        stop: stopBots,
+        get active() {
+          return bots.size;
+        },
+      };
     },
     sendChat(_packet: object, _roster: number | undefined) {},
     leave: confirmEnd,

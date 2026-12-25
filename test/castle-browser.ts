@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { once, EventEmitter } from "node:events";
-import { createCastleHost } from "../examples/castle-crash/serve.ts";
+import type { AddressInfo } from "node:net";
+import { createCastleHost, createCastleRooms } from "../examples/castle-crash/serve.ts";
 import { launchChrome } from "./chrome.ts";
 
 const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
@@ -194,6 +195,41 @@ try {
     count => (window as unknown as { views: Set<string> }).views.size > count,
     wide,
   );
+  await steady.close();
+  // In a private room the lobby adds the bot, and each new room starts a new match.
+  const rooms = createCastleRooms();
+  rooms.server.listen(0, "127.0.0.1");
+  await once(rooms.server, "listening");
+  try {
+    const host = await browser.newPage();
+    host.on("pageerror", e => {
+      errors.push(e.message);
+    });
+    await host.goto(`http://127.0.0.1:${(rooms.server.address() as AddressInfo).port}/`);
+    for (let match = 0; match < 2; match++) {
+      await host.getByRole("button", { name: "Create room" }).click();
+      await host.getByRole("button", { name: "Play with a bot" }).click();
+      await host.locator("#fire:enabled").waitFor();
+      assert.equal(await host.locator("#blue").textContent(), "Bot");
+      // The weakest shot falls into the sea, so the bot gets its turn and gives it back.
+      await host.locator("#power").fill("0");
+      await host.locator("#fire").click();
+      await host.getByText("Bot’s turn").waitFor();
+      await host.getByText("Shot 2 in flight").waitFor();
+      await host.getByText(/Your turn|Defeat/).waitFor({ timeout: 120_000 });
+      await host.getByRole("button", { name: "Room options" }).click();
+      await host.getByRole("button", { name: "End match" }).click();
+      await host.getByRole("button", { name: "End for everyone" }).click();
+    }
+    await host.getByRole("button", { name: "Create room" }).waitFor();
+    await host.close();
+  } finally {
+    await rooms.rooms.stop();
+    for (const socket of rooms.sockets.clients) socket.terminate();
+    rooms.sockets.close();
+    rooms.server.close();
+  }
+  assert.deepEqual(errors, []);
 } finally {
   await browser.close();
   sockets.close();

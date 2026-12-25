@@ -3,6 +3,7 @@ import { bindMovement, observeCanvas } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { createScene, paints, swatch } from "./art.ts";
+import { bots } from "./bot.ts";
 import { game, inResult, type Move, predict, roundTicks, slots, tally, type View } from "./game.ts";
 import { createSteer } from "./steer.ts";
 
@@ -176,6 +177,8 @@ const room = connect<View, Move>(
     setText(status, "You left the quay. Create a room or join your friends.");
   },
 );
+// The lobby offers the bots, so a painter can play a round alone.
+room.practice(bots);
 for (const { line } of lines) line.hidden = true;
 
 observeCanvas(canvas, ({ width, height, ratio }) => {
