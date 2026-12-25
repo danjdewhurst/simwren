@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { get } from "node:http";
 import { once } from "node:events";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
 import { startControl, control } from "../deploy/control.ts";
 import { settings } from "../deploy/config.ts";
@@ -17,7 +17,10 @@ import { game } from "../examples/seed-dash/game.ts";
 import { createAlphaHost } from "../deploy/serve.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { createLocalSaveStore } from "../src/server/saves.ts";
 import { peer } from "./room-peer.ts";
+import { tally, tallySaves } from "./save-game.ts";
+import { pair, score } from "./save-peers.ts";
 import { assertNoDevRoutes } from "./dev-routes.ts";
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve, sep } from "node:path";
@@ -275,6 +278,101 @@ const probeFiles: Parameters<typeof createRoomHost>[1] = {
   "/": ["text/html", "examples/seed-dash/index.html"],
   "/client.js": ["text/javascript", "dist/examples/seed-dash/client.js"],
 };
+
+// A read-only folder copies the effect of a container without a volume. Root can write to it anyway.
+const readOnlyFolder = process.platform !== "win32" && process.getuid?.() !== 0;
+
+async function saveFolder(t: TestContext) {
+  const root = await mkdtemp(join(tmpdir(), "simwren-deploy-saves-"));
+  t.after(async () => {
+    await chmod(root, 0o700);
+    await rm(root, { recursive: true, force: true });
+  });
+  return root;
+}
+
+test("startup rejects a host that cannot open its player saves", {
+  skip: !readOnlyFolder,
+  timeout: 30_000,
+}, async t => {
+  const root = await saveFolder(t);
+  const config = settings("seed-dash", "1");
+  const host = createRoomHost(tally, probeFiles, {
+    ...hostOptions(config, () => {}),
+    saves: tallySaves(createLocalSaveStore(join(root, "saves"))),
+  });
+  await chmod(root, 0o500);
+  await assert.rejects(probe(host, config), /save store cannot open/);
+  assert.equal(host.server.listening, false);
+  assert.deepEqual(host.rooms.list(), []);
+});
+
+test("startup leaves no save or lock, and the next host keeps player progress", {
+  timeout: 30_000,
+}, async t => {
+  const directory = join(await saveFolder(t), "saves");
+  const config = settings("seed-dash", "1");
+  const create = () =>
+    createRoomHost(tally, probeFiles, {
+      ...hostOptions(config, () => {}),
+      saves: tallySaves(createLocalSaveStore(directory)),
+    });
+  await probe(create(), config);
+  assert.deepEqual(await readdir(directory), []);
+  let profile: string | undefined;
+  for (const points of [0, 1]) {
+    // Each start of the container runs the check again.
+    await probe(create(), config);
+    const { port, close } = await listenHost(create(), 0, "127.0.0.1");
+    t.after(() => close().catch(() => {}));
+    const { a } = await pair(`ws://127.0.0.1:${port}/play`, profile);
+    assert.equal(a.frame.state.points[0], points);
+    profile ??= a.seat.profile;
+    await score(a, points + 1);
+    await close();
+  }
+});
+
+test("the image names the save store only when that store cannot open", {
+  skip: !readOnlyFolder,
+  timeout: 60_000,
+}, async t => {
+  const root = await saveFolder(t);
+  await mkdir(join(root, "data"), { mode: 0o500 });
+  const asset = join(root, "client.js");
+  await writeFile(asset, "", { mode: 0 });
+  const unreadable = { ...probeFiles, "/client.js": ["text/javascript", asset] };
+  // The local store opens at the first player. The SQLite store opens with the host, as the assets do.
+  const neutral = /The host cannot open or write a file\..*Check the game assets, and remove player saves if/;
+  for (const [store, files, message] of [
+    ["createLocalSaveStore", probeFiles, /The player save store cannot open\./],
+    ["createSqliteSaveStore", probeFiles, neutral],
+    ["createLocalSaveStore", unreadable, neutral],
+  ] as const) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `import { hostOptions, runImage } from "./deploy/runtime.ts";
+         import { createRoomHost, ${store} } from "./src/server/index.ts";
+         import { tally, tallySaves } from "./test/save-game.ts";
+         await runImage("project", (config, report) => createRoomHost(tally, ${JSON.stringify(files)}, {
+           ...hostOptions(config, report), saves: tallySaves(${store}(process.env.SAVE_PATH)),
+         }));`,
+      ],
+      {
+        env: { ...process.env, SIMWREN_GAME: "project", SAVE_PATH: join(root, "data/saves") },
+        encoding: "utf8",
+        timeout: 30_000,
+      },
+    );
+    assert.equal(child.status, 1, child.stderr);
+    assert.match(child.stderr, message, store);
+    if (message === neutral) assert.doesNotMatch(child.stderr, /save store/);
+    assert.doesNotMatch(child.stdout, /"ready"/);
+  }
+});
 
 test("startup accepts a host that sends partial snapshots", { timeout: 15000 }, async () => {
   const config = settings("seed-dash", "1");

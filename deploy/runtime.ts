@@ -1,5 +1,5 @@
 import { startControl } from "./control.ts";
-import { probe } from "./probe.ts";
+import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
@@ -19,6 +19,16 @@ export function hostOptions(config: Settings, report: (event: RoomEvent) => void
 export const health: Parameters<typeof createRoomHost>[1] = {
   "/healthz": ["application/json", "deploy/health.json"],
 };
+
+/** A host opens its assets and any SQLite store at creation, so a file error can come from either. */
+function startFailure(error: unknown) {
+  if (error instanceof SaveStoreError)
+    return "The player save store cannot open. The container has a read-only file system, so a store in a local file cannot work. Remove saves from the deployed game.";
+  const code = error instanceof Error && "code" in error ? error.code : undefined;
+  if (code === "EROFS" || code === "EACCES")
+    return "The host cannot open or write a file. The container file system is read-only. Check the game assets, and remove player saves if the game has them.";
+  return "Cannot start the private host. Check the game, player saves, room limit, origin, assets and port.";
+}
 
 export async function runImage(
   kind: "examples" | "project",
@@ -57,8 +67,8 @@ export async function runImage(
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
     log({ type: "ready", game: config.game, maxRooms: config.maxRooms, port: 8080 });
-  } catch {
-    console.error("Cannot start the private host. Check the game, room limit, origin, assets and port.");
+  } catch (error) {
+    console.error(startFailure(error));
     process.exitCode = 1;
   }
 }
