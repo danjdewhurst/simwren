@@ -101,7 +101,7 @@ Use the playtest’s `ticks` value in place of `1` to inspect the last turn. Con
 </p>
 
 - **Build a solo game.** Pick a [platformer, RPG, shooter or survival template](docs/sdk-projects.md#solo-game-templates). Each includes pixel art and a bot that can finish the game. Run `npm run export` to share one offline HTML file.
-- **Host a private match.** Stop the Last Light dev server and run `npm run rooms`. Try [invite codes and reconnects](docs/rooms.md) in two tabs. Use [private views](docs/agent-guide.md#change-the-game) for hidden hands, then [play on two devices](docs/deploy.md#verify-a-game-on-two-devices).
+- **Host a private match.** Stop the Last Light dev server and run `npm run rooms`. Try [invite codes and reconnects](docs/rooms.md) in two tabs. Use [private views](docs/agent-guide.md#change-the-game) for hidden hands, then [play on a phone](docs/rooms.md#play-on-a-phone) in the same network or [check a deployed game on two devices](docs/deploy.md#verify-a-game-on-two-devices).
 - **Create a 3D world.** Import models and connect switches to doors in [Simwren Studio](docs/sdk-demos.md#try-studio). Give your agent access through [MCP](docs/studio-mcp.md) to inspect the scene, preview edits and test a route.
 
 [![Simwren Studio with a 3D island, an asset library and an object inspector](https://raw.githubusercontent.com/danjdewhurst/simwren/main/docs/assets/export-after.png)](docs/sdk-demos.md#try-studio)

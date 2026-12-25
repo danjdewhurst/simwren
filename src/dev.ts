@@ -15,6 +15,7 @@ import {
   fillSeats,
   matchOf,
   observeSteps,
+  permitAddress,
   requireLocalHost,
   slotsOf,
 } from "./server.ts";
@@ -95,9 +96,11 @@ export function privateHost(project: Project, modules = noModules) {
   return project.createRoomHost({ ...browserFiles(modules), ...roomClientFiles() });
 }
 
-export function listenLocal(host: Parameters<typeof listenHost>[0], port: number) {
+/** Listen on loopback, or only on the given IPv4 address of this computer. */
+export function listenLocal(host: Parameters<typeof listenHost>[0], port: number, address?: string) {
   requireLocalHost(host.server);
-  return listenHost(host, port, "127.0.0.1");
+  if (address !== undefined) permitAddress(host.server, address);
+  return listenHost(host, port, address ?? "127.0.0.1");
 }
 
 /**

@@ -18,6 +18,7 @@ import { AssetListError, readAssetList } from "../server/assets.ts";
 import { type ThrownMatch, watchPlaytest } from "../testing/runner.ts";
 import type { Trace } from "../testing/trace.ts";
 import { type Command, type CommandResult, escapeControls, exitSoon } from "./cli.ts";
+import { chooseAddress, printQr } from "./network.ts";
 import {
   describeReplay,
   gameFailure,
@@ -391,13 +392,16 @@ const check: Command = {
 
 type Examples = Record<string, () => Promise<ReturnType<typeof privateHost>>>;
 
+const addressHelp =
+  "--address serves other devices on one IPv4 address of this computer. lan selects its only private address.";
+
 export function roomsCommand(examples?: Examples): Command {
   return {
     name: "rooms",
     help: examples
-      ? `rooms [--game ${Object.keys(examples).join("|")}] [--port N] [--json]\n    Serve local invite-only matches. Build first. Defaults to ${Object.keys(examples)[0]} on port 3177.`
-      : "rooms [--port N] [--json]\n    Build and serve local invite-only matches. Use 0 for a free port (default 3177).",
-    options: examples ? ["port", "game"] : ["port"],
+      ? `rooms [--game ${Object.keys(examples).join("|")}] [--port N] [--address IP|lan] [--json]\n    Serve local invite-only matches. Build first. Defaults to ${Object.keys(examples)[0]} on port 3177. ${addressHelp}`
+      : `rooms [--port N] [--address IP|lan] [--json]\n    Build and serve local invite-only matches. Use 0 for a free port (default 3177). ${addressHelp}`,
+    options: ["port", "address", ...(examples ? ["game"] : [])],
     run({ options }) {
       return serve(options, examples ?? "private");
     },
@@ -454,7 +458,14 @@ async function serve(
       nextStep: "Choose a decimal port from 0 to 65535.",
     };
   }
+  let address: string | undefined;
   try {
+    const selected = options.get("address");
+    if (selected !== undefined) {
+      const chosen = chooseAddress(selected);
+      if (!chosen.ok) return chosen;
+      address = chosen.address;
+    }
     let host: Awaited<ReturnType<typeof listenLocal>>;
     if (typeof mode === "object") {
       const names = Object.keys(mode);
@@ -467,7 +478,7 @@ async function serve(
           reason: "Unknown game.",
           nextStep: "Choose " + names.join(" or ") + ".",
         };
-      host = await listenLocal(await create(), port);
+      host = await listenLocal(await create(), port, address);
     } else {
       const compiled = await compileProject();
       if (!compiled.ok) return compiled;
@@ -481,7 +492,8 @@ async function serve(
           nextStep: "Use defineProject from the current SDK or provide createRoomHost in simwren.ts.",
         };
       }
-      if (mode === "private") host = await listenLocal(privateHost(build.project, compiled.client), port);
+      if (mode === "private")
+        host = await listenLocal(privateHost(build.project, compiled.client), port, address);
       else {
         const watch = await startWatchHost(build.project, port, {
           load: loadProject,
@@ -533,12 +545,20 @@ async function serve(
     };
     process.once("SIGINT", stop);
     process.once("SIGTERM", stop);
+    const url = `http://${address ?? "127.0.0.1"}:${host.port}/`;
+    if (address !== undefined) {
+      if (process.stderr.isTTY) printQr(url);
+      console.error(`Open ${url} on each device.`);
+      console.error(
+        "Warning: Anyone who can reach this address can open the game and create a room. The traffic is not encrypted.",
+      );
+    }
     return {
       ok: true,
       ready: true,
       port: host.port,
       ...(mode === "dev" ? lag : { rooms: "private" }),
-      url: `http://127.0.0.1:${host.port}/`,
+      url,
     };
   } catch (error) {
     const failed = hostFailure(error);
@@ -547,7 +567,7 @@ async function serve(
       return {
         ok: false,
         code: "listen",
-        reason: `Cannot listen on port ${port}.`,
+        reason: `Cannot listen on ${address === undefined ? "" : `${address}, `}port ${port}.`,
         nextStep: "Choose another port or use --port 0.",
       };
     }

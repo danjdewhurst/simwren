@@ -214,6 +214,21 @@ test("linked SDK copies share the local Host policy including HTTP default ports
   assert(acceptsHost(server, "localhost:8080"));
 });
 
+test("a selected address replaces the loopback names, also for a linked SDK copy", async t => {
+  const server = createServer();
+  const sdk = await import(new URL("../src/server.ts?linked", import.meta.url).href);
+  sdk.requireLocalHost(server);
+  sdk.permitAddress(server, "192.0.2.7");
+  let port = 80;
+  t.mock.method(server, "address", () => ({ port, address: "192.0.2.7", family: "IPv4" }));
+  for (const name of ["192.0.2.7", "192.0.2.7:80"]) assert(acceptsHost(server, name));
+  for (const name of [undefined, "127.0.0.1", "localhost:80", "192.0.2.8", "192.0.2.7.invalid"])
+    assert(!acceptsHost(server, name));
+  port = 3177;
+  assert(acceptsHost(server, "192.0.2.7:3177"));
+  assert(!acceptsHost(server, "192.0.2.7"));
+});
+
 test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 }, async t => {
   const { cwd, bin } = fixture(t);
   const { child, exited, port } = await startDev(t, cwd, bin);

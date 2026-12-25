@@ -31,7 +31,7 @@ The default bots produce this result. Slots start at zero.
 
 ## Local CLI
 
-After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary. `help` and `-h` print the same list. `version`, `--version` and `-v` print the SDK version, or `{"ok":true,"version":"…"}` with `--json`.
+After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary. To let a phone in the same network join `rooms`, see [Play on a phone](rooms.md#play-on-a-phone). `help` and `-h` print the same list. `version`, `--version` and `-v` print the SDK version, or `{"ok":true,"version":"…"}` with `--json`.
 
 Record a reference match before you edit the rules. After the edit, replay the same file and inspect the first tick that differs. This example uses tick 12. Each command runs in a fresh process. Use `help COMMAND` or `COMMAND --help` for its syntax.
 
