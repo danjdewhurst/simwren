@@ -394,7 +394,7 @@ createRoomHost: (files, options) => {
 },
 ```
 
-Here `saves` holds the other save options from the example above. Create the store inside the method. `deploy` starts one host for its startup check and then the live host. The first host closes its store when it stops, so a shared store no longer works for the live host. Keep `data` out of Git.
+Here `saves` holds the other save options from the example above. Create the store inside the method. `deploy` starts one host for its startup check and then the live host. The first host closes its store when it stops, so a shared store no longer works for the live host. In a new project, Git ignores `/data/` and `/.simwren/`. In an older project, add these lines to `.gitignore`. Keep static game data in another folder, such as `src/data`.
 
 ### Custom clients
 
