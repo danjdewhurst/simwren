@@ -65,6 +65,8 @@
     "test:thornwall": "npm run build && node test/thornwall-browser.ts",
     "start:paint-quay": "npm run build && node dist/examples/paint-quay/serve.js",
     "test:paint-quay": "npm run build && node test/paint-quay-browser.ts",
+    "start:foggy-pane": "npm run build && node dist/examples/foggy-pane/serve.js",
+    "test:foggy-pane": "npm run build && node test/foggy-pane-browser.ts",
     "start:castle": "npm run build && node dist/examples/castle-crash/serve.js",
     "test:yard": "npm run build && node test/yard-browser.ts",
     "test:replay": "npm run build && node test/replay-browser.ts",
