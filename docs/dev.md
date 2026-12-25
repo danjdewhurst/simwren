@@ -108,7 +108,7 @@ Open the `url` in two tabs on the same computer, or in one tab with [`--bots`](#
 
 | Request | Source |
 | --- | --- |
-| `/` | `index.html` with inline scripts for [page errors](#reload-after-an-edit) and the [seat of the tab](#keep-the-seat-of-a-tab), and the [developer overlay](#measure-simulation-and-frame-time) script before the last `</body>`, or at the end without one |
+| `/` | `index.html` with inline scripts for [page errors](#reload-after-an-edit) and the [seat of the tab](#keep-the-seat-of-a-tab), and the [developer overlay](#measure-simulation-frame-time-and-traffic) script before the last `</body>`, or at the end without one |
 | `/client.js` | `dist/client.js` |
 | `/simwren-client.js` | The installed SDK's `simwren/client` entry |
 | `/simwren-ui.js` | The optional [browser UI](sdk-ui.md#browser-ui) module from `simwren/ui` |
@@ -144,7 +144,7 @@ The first browser takes slot 0. The bots in `simwren.ts` play every seat without
 
 ### Show every seat on one page
 
-Open `/simwren-dev/seats` on the `dev` port. The page shows the game once for each seat, up to 8 seats, and you can play in each frame. Use it to compare the views of two players, for example to check that a private hand stays private. stderr shows the address when `dev` starts a game with more than one slot. The details of the [overlay](#measure-simulation-and-frame-time) have a link to it.
+Open `/simwren-dev/seats` on the `dev` port. The page shows the game once for each seat, up to 8 seats, and you can play in each frame. Use it to compare the views of two players, for example to check that a private hand stays private. stderr shows the address when `dev` starts a game with more than one slot. The details of the [overlay](#measure-simulation-frame-time-and-traffic) have a link to it.
 
 - Each frame is an ordinary player. The frame **Player 1** always has slot 0, also after a reload. An outline shows the frame that gets your keys.
 - **Columns** and **Frame size** change the layout without a reload. The game gets a window of 390 × 844 or 1280 × 720 CSS pixels, and the page scales each frame to fit. A phone frame does not simulate touch.
@@ -206,7 +206,7 @@ For example, a rule edit gives the first wren an extra point at tick 12 and remo
 
 Any host from `createHost` or `attachRoom` in the current SDK supports this. A persistent host, which keeps one match across roster changes, is not recorded. For such a host or another server, the page says that the host does not record matches. `rooms`, deployed hosts and hosts that you start yourself record nothing.
 
-## Measure simulation and frame time
+## Measure simulation, frame time and traffic
 
 The page shows a small button in the lower-right corner, for example `Sim 0.04 ms · Frame 16.7 ms`. Select it to show details. Escape closes the details. The **×** button hides the overlay for this tab until you show it again. The overlay uses its own shadow DOM, so game styles do not change it. During a build the button shows `Sim Building…`.
 
@@ -214,8 +214,11 @@ The page shows a small button in the lower-right corner, for example `Sim 0.04 m
 | --- | --- |
 | **Simulation · server** | The host times each call that advances the room, including input checks and `game.step`, and the snapshot publish after it. The time of `--bots` and of the [recording](#debug-the-current-match) does not count. It keeps the last 240 steps. The panel shows the slowest step with its room tick. `status` lists the slowest five. **Tick interval** is the mean time between neighbouring ticks. A pause while the room waits for players does not count. Compare it with `tickMs`. |
 | **Browser frames · last 240** | The page measures the time between animation frames while it is visible. It ignores the first second after load or **Reset frame times**. All frame numbers use the last 240 frames. A frame over 50 ms counts as slow. In Chromium, the overlay also names the script and function in the longest frame. |
+| **Network · server to player** | The host counts the bytes of each snapshot that it sends to a player. The panel shows the latest size and the mean rate over 5 seconds for each player. One KB is 1000 bytes. The number is the JSON text before compression, without the few bytes of each WebSocket frame, chat or commands. A bot gets no snapshot. |
 
 A slow step makes every player late. A slow frame affects only the tab that shows it. Each reload clears the step times. Background tabs pause frame timing.
+
+A player who gets more than 125 KB/s, which is 1 Mbit/s, needs a good connection for the whole match. The panel then shows a note with the player and the rate. Keep fixed data such as the level out of the state, [limit a large scene to what each player can see](sdk-api.md#player-interest) or use a [snapshot cadence](rooms.md#snapshot-cadence). Each join, departure and reload starts the rates again. A custom host and an SDK copy without this measure have no data, and the panel says so.
 
 ## Developer routes
 
@@ -223,8 +226,8 @@ Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed
 
 | Request | Response |
 | --- | --- |
-| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation, slots }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `slots` is the number of seats, or absent for a custom host that does not report it. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
-| `WebSocket /simwren-dev/events` | A JSON `status` message on connect and at the start and end of each build, and `simulation` messages at most once per second while the room runs. The host checks the Host and Origin headers. A plain `GET` returns 426. |
+| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation, slots }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `simulation.traffic` lists each player with a snapshot in the last 5 seconds: `slot`, `snapshotBytes`, the size of the latest one, and `bytesPerSecond`. It is absent for a host that does not report its snapshots. `slots` is the number of seats, or absent for a custom host that does not report it. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
+| `WebSocket /simwren-dev/events` | A JSON `status` message on connect and at the start and end of each build, and `simulation` messages at most once per second while the step times or the traffic change. The host checks the Host and Origin headers. A plain `GET` returns 426. |
 | `POST /simwren-dev/trace` | Opens the trace in the body. Returns `trace`, an id from the trace content, and `gameId`, `rulesRevision`, `ticks` and `restored` when set. An invalid trace returns 400 with `code: "trace"` and the JSON `path`. The limit is 16 MiB. A failed upload keeps the earlier traces. |
 | `POST /simwren-dev/live` | Opens a copy of the [current match](#debug-the-current-match). Send `{}` as the body. Returns the fields of `trace` without `restored`, plus `startTick`, the match tick of tick 0. `stopped` gives the reason when the recording ended early. `failed` holds the `reason` and `message` of a match that a callback stopped. Without a recording, the response is `ok: false` with `code: "recording"` and status 200. If the match could not start, the code is `room` and `reason` holds the error. |
 | `GET /simwren-dev/tick?trace=ID&n=N` | The same fields as `simwren inspect FILE --tick N --json`, plus `changes`: up to 200 state paths that differ from tick `N - 1`. `changesTruncated: true` marks a longer list. |

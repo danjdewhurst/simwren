@@ -18,6 +18,7 @@ const stepObserver = Symbol.for("simwren.dev.stepObserver");
 const roomSlots = Symbol.for("simwren.dev.roomSlots");
 const seatBots = Symbol.for("simwren.dev.seatBots");
 const reportsMatch = Symbol.for("simwren.dev.reportsMatch");
+const reportsTraffic = Symbol.for("simwren.dev.reportsTraffic");
 const seatChooser = Symbol.for("simwren.dev.seatChooser");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
@@ -33,12 +34,21 @@ export interface StepObserver {
   idle(): void;
   /** A game callback threw, so the room stopped. The error can hold private state. */
   failed(reason: string, error: unknown): void;
+  /** A player joined or left, also when the room is empty now. */
+  rosterChanged?(): void;
   /** A new roster replaces the match. If the next match cannot start, `failed` follows. */
   matchReset?(): void;
   /** A new roster started a match. Read the state now and keep no reference. Never throw. */
   matchStarted?(initialState: unknown, tickMs: number): void;
   /** One step ended and the players have its snapshot. Read the values now and never throw. */
   matchStepped?(inputs: readonly unknown[], state: unknown): void;
+  /** One snapshot goes to one player. `bytes` is the length of its JSON text in UTF-8. */
+  published?(slot: number, bytes: number): void;
+}
+
+/** @internal False for a custom host and an older SDK copy, which never call `published`. */
+export function canReportTraffic(server: Server) {
+  return reportsTraffic in server;
 }
 
 /** @internal False for a custom host, an older SDK copy and a match that outlives its roster. */
@@ -183,7 +193,7 @@ export function attachRoom<State, Input, View = State>(
   const handled = Array<number>(game.slots).fill(0);
   const applied = handled.slice();
   let match = createMatch(game);
-  Object.assign(server, { [roomSlots]: game.slots, [reportsMatch]: true });
+  Object.assign(server, { [roomSlots]: game.slots, [reportsMatch]: true, [reportsTraffic]: true });
 
   const bots = () => (server as Server & { [seatBots]?: readonly SeatBot[] })[seatBots];
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
@@ -211,13 +221,16 @@ export function attachRoom<State, Input, View = State>(
         tick: match.tick,
         ack: persistent.has(server) ? applied[slot] : handled[slot],
       };
-      player.send(JSON.stringify(frame));
+      const text = JSON.stringify(frame);
+      player.send(text);
+      watcher()?.published?.(slot, Buffer.byteLength(text));
     });
   }
 
   let idleTicks = 0;
   function reset(slot: number) {
     idleTicks = 0;
+    watcher()?.rosterChanged?.();
     // An empty room starts no recording, so the last match stays open to the debugger.
     const observer = players.some(Boolean) ? watcher() : undefined;
     observer?.matchReset?.();
