@@ -1,9 +1,9 @@
-import { shards } from "./ci-shard.ts";
+import { groups, shards } from "./ci-shard.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { checkOpeningMove, readFrame } from "./smoke-frame.ts";
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
@@ -116,6 +116,8 @@ test("the CI matrix runs every test file once per Node version", () => {
     "node docs/benchmark/reuse/analyze.mjs",
   ]);
   assert(jobs.every(files => files.length > 0));
+  // A renamed or deleted file must not leave a stale scheduling hint.
+  for (const name of groups.flat()) assert(existsSync(`test/${name}.test.ts`), name);
   assert.deepEqual(
     jobs.flat().sort(),
     [
@@ -157,7 +159,7 @@ test("only hosted non-lint shards use the reduced install", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   assert.match(
     yaml,
-    /if \[\[ "\$\{\{ runner\.environment \}\}" == github-hosted && "\$\{\{ matrix\.shard \}\}" != 8 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci /,
+    /if \[\[ "\$\{\{ runner\.environment \}\}" == github-hosted && "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci /,
   );
   const flags = yaml.match(/npm ci --prefer-offline --no-fund \$\{\{ (.+?) \}\}$/m)?.[1];
   assert(flags);
@@ -167,7 +169,7 @@ test("only hosted non-lint shards use the reduced install", () => {
     return new Evaluator(expression, context).evaluate().coerceString();
   }
   assert.equal(auditFlag(1), "--no-audit");
-  assert.equal(auditFlag(8), "");
+  assert.equal(auditFlag(5), "");
 });
 
 test("fresh workers omit only Biome and preserve the checkout manifests", {

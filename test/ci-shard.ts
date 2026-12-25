@@ -1,20 +1,17 @@
-import { availableParallelism } from "node:os";
-import { globSync } from "node:fs";
+import { availableParallelism, tmpdir } from "node:os";
+import { globSync, mkdtempSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 
 // Spread long integration tests across workers. Names are scheduling hints only.
 // Discover the suite on every run so new files never need a matrix edit.
-const groups = [
-  ["package", "dev-build", "guides-layout", "guides-reuse"],
-  ["cli", "create-media", "dev-host", "rooms"],
-  ["create", "watch-assets", "dev-check", "study", "studio-panels"],
-  ["dev-assets", "guides-starter", "watch", "deploy"],
-  ["watch-build", "guides-examples", "dev-watch", "host"],
-  ["guides-projects", "package-survival", "cli-tide", "watch-save", "verify"],
-  ["guides", "watch-inputs", "dev-reload", "lantern-yard"],
-  ["guides-checkout", "watch-errors", "dev", "save-failures"],
-  ["package-templates", "watch-import", "guides-create", "capture"],
+export const groups = [
+  ["rooms", "castle-crash", "create"],
+  ["watch-build", "dev", "stage", "handoff", "dev-build"],
+  ["dev-host", "guides-checkout", "guides", "client-modules", "dev-reload"],
+  ["package", "dev-check", "dev-bots", "cli", "package-templates"],
+  ["package-export", "paint-quay", "lantern-yard"],
 ];
 
 export function shards() {
@@ -30,10 +27,19 @@ export function shards() {
   return jobs;
 }
 
+// Without a number, run every shard's files in one go.
 if (process.argv[1] === import.meta.filename) {
-  const files = shards()[Number(process.argv[2]) - 1];
+  const [, , index] = process.argv;
+  const files = index === undefined ? shards().flat() : shards()[Number(index) - 1];
   if (!files?.length) throw Error("Expected a valid CI shard number");
   console.log(files.join("\n"));
+  // Tests start many Node processes. Let them share compiled code for this run only, because each
+  // run adds files under new temporary paths.
+  if (!process.env.NODE_COMPILE_CACHE) {
+    const cache = mkdtempSync(join(tmpdir(), "simwren-compile-"));
+    process.env.NODE_COMPILE_CACHE = cache;
+    process.on("exit", () => rmSync(cache, { recursive: true, force: true }));
+  }
   // Explicit file order starts the longest tests first. The CLI sorts paths.
   run({ files, concurrency: availableParallelism() })
     .on("test:summary", ({ success }) => {

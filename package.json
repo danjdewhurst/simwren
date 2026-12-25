@@ -45,7 +45,7 @@
     "test:browser": "npm run build && node test/browser.ts",
     "test:smoke": "npm run build && node test/browser-smoke.ts",
     "test:templates": "npm run build && node test/templates-browser.ts",
-    "test": "npm run build && node --test test/*.test.ts",
+    "test": "npm run build && node test/ci-shard.ts",
     "check": "npm run lint && npm run format:check && npm test && npm run --silent playtest",
     "check:fast": "npm run lint && npm run build && node test/fast.ts",
     "matchmaking": "node examples/matchmaking/run.ts",
