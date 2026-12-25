@@ -3,6 +3,7 @@ import test from "node:test";
 import { score } from "../examples/studio/controls.ts";
 import { createGame, projectGame, type State } from "../examples/studio/game.ts";
 import { hostedPlayerGame } from "../examples/studio/player-game.ts";
+import { editPrefab } from "../examples/studio/prefabs.ts";
 import { analyseRoutes } from "../examples/studio/routes.ts";
 import { transform } from "../examples/studio/transform.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
@@ -120,8 +121,9 @@ test("reject broken references, executable fields, invalid types and excessive w
     { variables: [{ name: "__proto__", initial: 0 }], handlers: [handler] },
     { variables: [{ name: "n", initial: 1.5 }], handlers: [handler] },
   ]) {
-    assert.throws(() => parseProject({ ...puzzle, rules }), /rules/);
-    assert.throws(() => parseLevel({ ...puzzle, rules }), /rules/);
+    const reason = /rules|Rule 1 needs the (switch at 5|trigger at 4), 4\./;
+    assert.throws(() => parseProject({ ...puzzle, rules }), reason);
+    assert.throws(() => parseLevel({ ...puzzle, rules }), reason);
   }
 });
 
@@ -174,6 +176,36 @@ function meadow(handlers: Rules["handlers"], more: Partial<Level> = {}): Level {
   };
 }
 const steps = (n: number, move = right) => Array.from({ length: n }, () => [move, null]);
+
+test("a missing switch, trigger or objective names the rule and the object", () => {
+  const missing =
+    /^RangeError: levels\[0\]: Rule 3 needs the switch at 4, 8\. Change its source in Rules first\.$/;
+  const objects = puzzle.objects.filter(p => p.z !== 8);
+  assert.throws(() => parseProject({ ...puzzle, objects }), missing);
+  // Another role in the same cell is not the source.
+  assert.throws(
+    () => parseProject({ ...puzzle, objects: [...objects, { asset: "crate", role: "trigger", x: 4, z: 8 }] }),
+    missing,
+  );
+  // Studio erases a linked prefab without its own check of the rules.
+  const cell = { x: 4, z: 8 };
+  const linked = editPrefab(openWorkspace(parseProject(puzzle)), cell, { action: "save", name: "Gate" });
+  assert.throws(() => editPrefab(linked, cell, { action: "erase" }), missing);
+  // An event with a wrong shape has no source to change.
+  for (const on of [
+    { ...cell, role: "door", active: true },
+    { ...cell, role: "switch", active: 1 },
+    { ...cell, role: "objective", active: false },
+  ])
+    assert.throws(
+      () =>
+        parseLevel({
+          ...puzzle,
+          rules: { variables: [], handlers: [{ on, conditions: [], actions: [{ outcome: "win" }] }] },
+        }),
+      /^TypeError: Invalid rules event$/,
+    );
+});
 
 test("gem, NPC and timer events survive files, and errors name the rule", () => {
   const level = meadow([

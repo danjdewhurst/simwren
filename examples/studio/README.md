@@ -281,7 +281,7 @@ Choose **Rules** for the active level. Each rule listens to one **Source**. A sw
 | Caught by the NPC | When the NPC comes within 0.75 m of a player. It fires again after all players get away. An obstacle or a corner of the map can keep a player out of reach. |
 | Timer | Once, after the number of seconds that you enter. The time starts when the first player joins the level. |
 
-For example, use **All gems** with **win**, and **Caught by the NPC** and **Timer** with **loss**. The score line shows the gems and the time to the next timer if a rule uses them. Studio refuses to erase a gem or the NPC while a rule needs it, and names the rule.
+For example, use **All gems** with **win**, and **Caught by the NPC** and **Timer** with **loss**. The score line shows the gems and the time to the next timer if a rule uses them. Studio refuses to erase a gem, the NPC or a source object while a rule needs it, and names the rule.
 
 All conditions must match. Actions run in order. Channel writes persist until another action changes them. **Set** accepts a matching integer or boolean. **Add** accepts integers only.
 
