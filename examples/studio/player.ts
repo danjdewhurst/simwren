@@ -6,7 +6,7 @@ import { controls, networkInput, score } from "./controls.ts";
 import type { Project } from "../../src/project3d.ts";
 import type { PlayerCommand as Command } from "./player-game.ts";
 import type { PlayerState as State } from "./panels.ts";
-import { playerUI } from "./player-ui.ts";
+import { playerUI, resultCard } from "./player-ui.ts";
 import { createViewport } from "./viewport.ts";
 
 const status = document.querySelector("#score");
@@ -40,6 +40,7 @@ if (status && canvas && title) {
     const ui = document.getElementById("playerUI");
     if (!ui) throw new Error("Missing player interface");
     const drawUI = playerUI(ui, select);
+    const showResult = resultCard(canvas, select);
     let level: Level | undefined;
     let source: Level | Project | undefined;
     window.addEventListener("focusin", event => {
@@ -65,6 +66,7 @@ if (status && canvas && title) {
         checkpoint(!!level.quest || !!state.checkpoint || !!state.environment);
       }
       drawUI(id ?? "level-1", level.panels, state);
+      showResult(state);
       view.receive(snapshot);
       return level;
     }
@@ -113,13 +115,16 @@ if (status && canvas && title) {
           pending = undefined;
           return;
         }
+        // A finished match can start again here, which drops a late Play again.
+        const map = show(snapshot);
         if (active()) sendInput(room.send, !!state.joined[slot], ack);
-        status.textContent = score(show(snapshot), state, slot);
+        status.textContent = score(map, state, slot);
       },
       reason => {
         profile?.end();
         closed = true;
         ui.replaceChildren();
+        showResult();
         view.stopEffects();
         level = undefined;
         source = undefined;

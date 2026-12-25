@@ -255,7 +255,7 @@ For a manual check, follow the [Studio guide](../examples/studio/README.md) and 
 
 ### Standalone Studio export
 
-After a build, run `node --test test/studio-export.test.ts`. The test uses system `tar` to extract the command output outside the checkout. It checks the selected level, model references, licence files, private routes, missing files and a simulated Node 22 runtime. The Chrome Studio test also downloads **Export game**, starts it in a fresh directory and moves right onto the same loss switch in Playtest and the exported client. Both must show **Level failed**.
+After a build, run `node --test test/studio-export.test.ts`. The test uses system `tar` to extract the command output outside the checkout. It checks the selected level, model references, licence files, private routes, missing files and a simulated Node 22 runtime. The Chrome Studio test also downloads **Export game**, starts it in a fresh directory and moves right onto the same loss switch in Playtest and the exported client. Both must show **Level failed** and start again with **Play again**.
 
 ### Studio scene appearance
 

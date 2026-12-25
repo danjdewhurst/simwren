@@ -1,7 +1,7 @@
 import { tickTimer, type Timing } from "./profile.ts";
 import type { PrivateGame } from "../../src/game.ts";
 import type { Project } from "../../src/project3d.ts";
-import { projectGame, type Command, type State } from "./game.ts";
+import { finished, projectGame, type Command, type State } from "./game.ts";
 import {
   type Choice,
   questPanel,
@@ -30,6 +30,9 @@ export function playerGame(
   const panels = new Map(project.levels.map(l => [l.id, structuredClone(l.panels)]));
   const quests = new Map(project.levels.filter(l => l.quest).map(l => [l.id, structuredClone(l.quest)]));
   const start = project.start;
+  const first = project.levels.find(l => l.id === start);
+  // Nobody can reset a running match of a plain level, only a finished one.
+  const plain = !first?.exits?.length && !first?.environment && !first?.quest;
   function story(state: Session, slot: number) {
     const id = scene(state.world);
     const quest = quests.get(id);
@@ -165,6 +168,7 @@ export function playerGame(
       return !!panels.get(value.scene)?.[value.panel]?.buttons[value.button];
     },
     legal(state, slot, input) {
+      if (input === "again" || (plain && typeof input === "string")) return finished(state.world);
       return game.accepts(input) || !!action(state, slot, input);
     },
     step(state, inputs) {
@@ -172,7 +176,10 @@ export function playerGame(
         state.world,
         inputs.map(i => (game.accepts(i) ? i : null)),
       );
-      if (scene(world) !== scene(state.world) || inputs.some(i => typeof i === "string" && game.accepts(i)))
+      if (
+        scene(world) !== scene(state.world) ||
+        inputs.some(i => i === "retry" || i === "restart" || (i === "again" && finished(state.world)))
+      )
         return {
           ...fresh(world, state.match, state.round + 1),
           ...(state.journal ? { journal: structuredClone(state.journal) } : {}),

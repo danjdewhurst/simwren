@@ -166,7 +166,11 @@ export function createGame(
   };
 }
 
-export type Command = Move | "retry" | "restart";
+// "again" starts a finished match again. A late one finds no result and does nothing.
+export type Command = Move | "retry" | "restart" | "again";
+const resets: unknown[] = ["retry", "restart", "again"] satisfies Command[];
+/** True for a final win or loss. A win that opens an exit is not final. */
+export const finished = (state: State) => state.won || !!state.custom?.lost;
 
 /** Resolve exits once per frame, in slot order, after movement, pickups and outcomes. */
 export function projectGame(
@@ -196,14 +200,18 @@ export function projectGame(
   const first = scene(start);
   if (!first.exits.length) {
     const game = first.game;
-    if (!game.initial().environment && !levels.find(l => l.id === start)?.quest) return game;
     return {
       ...game,
       accepts(value): value is Command {
-        return value === "retry" || value === "restart" || game.accepts(value);
+        return resets.includes(value) || game.accepts(value);
       },
       step(state, inputs) {
-        if (inputs.includes("restart") || inputs.includes("retry")) return game.initial();
+        if (
+          inputs.includes("restart") ||
+          inputs.includes("retry") ||
+          (inputs.includes("again") && finished(state))
+        )
+          return game.initial();
         return game.step(
           state,
           inputs.map(c => (typeof c === "string" ? null : c)),
@@ -223,7 +231,7 @@ export function projectGame(
     tickMs: first.game.tickMs,
     initial: () => enter(start, 0),
     accepts(value): value is Command {
-      return value === "retry" || value === "restart" || first.game.accepts(value);
+      return resets.includes(value) || first.game.accepts(value);
     },
     step(state, inputs) {
       const checkpoint = state.checkpoint;
@@ -231,6 +239,10 @@ export function projectGame(
       const { level, spawn, unlocked } = checkpoint;
       if (inputs.includes("restart")) return enter(start, 0);
       if (inputs.includes("retry")) return enter(level, spawn, state.joined);
+      if (inputs.includes("again")) {
+        if (state.won) return enter(start, 0);
+        if (state.custom?.lost) return enter(level, spawn, state.joined);
+      }
       const { game, exits } = scene(level);
       const next = game.step(
         state,

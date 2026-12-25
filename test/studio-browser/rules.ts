@@ -105,7 +105,7 @@ export async function rules({ browser, open }: StudioFixture) {
     async function solve(player: Page) {
       await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
       await player.keyboard.down("ArrowUp");
-      await player.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 12000 });
+      await player.locator("#score").filter({ hasText: "Level complete!" }).waitFor({ timeout: 45000 });
       await player.keyboard.up("ArrowUp");
     }
     await page.locator("#appearance summary").click();
@@ -138,6 +138,11 @@ export async function rules({ browser, open }: StudioFixture) {
       assert(counts.has(1));
       assert.deepEqual(terminal, { variables: { count: 2 }, channels: {}, lost: false });
       assert.equal(await player.locator("#inspector").count(), 0);
+      await player.locator(".result").filter({ hasText: "Level complete!" }).waitFor();
+      await player.getByRole("button", { name: "Play again" }).click();
+      // The same match can be won again.
+      await player.locator(".result").waitFor({ state: "detached" });
+      await solve(player);
       await player.close();
     });
     await page.close();

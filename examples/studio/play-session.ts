@@ -4,7 +4,7 @@ import type { Snapshot } from "../../src/game.ts";
 import { controls, networkInput, score } from "./controls.ts";
 import { playerGame, type PlayerCommand as Command } from "./player-game.ts";
 import type { PlayerState as State } from "./panels.ts";
-import { playerUI } from "./player-ui.ts";
+import { playerUI, resultCard } from "./player-ui.ts";
 import { projectLevel } from "../../src/project3d.ts";
 import type { Level } from "../../src/level3d.ts";
 import type { editorViewport } from "./editor.ts";
@@ -24,6 +24,7 @@ export function bindPlaytest(
   let stop: (() => void) | undefined;
   const canvasStyle = canvas.style;
   const { command, checkpoint, resetInput, select: choose } = controls(() => !!stop);
+  const showResult = resultCard(canvas, choose);
   function play(network: boolean) {
     if (stop) return;
     // A stick that the author already holds must return to its centre first.
@@ -57,6 +58,7 @@ export function bindPlaytest(
       profile?.close();
       el("inspector").hidden = true;
       el("playerUI").replaceChildren();
+      showResult();
       stop = undefined;
       close();
       resetInput();
@@ -75,6 +77,7 @@ export function bindPlaytest(
       checkpoint(!!map.quest || !!state.checkpoint || !!state.environment);
       el("score").textContent = score(map, state, slot);
       drawUI(current, map.panels, state);
+      showResult(state);
       const d = state.npc?.decision;
       if (d)
         el("score").textContent +=
