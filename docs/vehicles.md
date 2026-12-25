@@ -2,6 +2,8 @@
 
 Use `simwren/vehicles` in a headless host. Each controller steps one vehicle at 60 Hz. The module adds no runtime dependencies and requires no renderer.
 
+[Harbour Run](https://github.com/danjdewhurst/simwren/blob/main/examples/harbour/README.md) is a complete two-player boat race on this controller. It adds the parts that the controller leaves to the host: contacts with rocks, quays and other boats, prediction in the browser and a 3D view.
+
 <!-- guide: sdk -->
 ```ts
 import { createVehicle } from "simwren/vehicles";

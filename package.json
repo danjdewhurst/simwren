@@ -73,6 +73,8 @@
     "start:wildwood": "npm run build && node dist/examples/wildwood/serve.js",
     "test:wildwood": "npm run build && node test/wildwood-browser.ts",
     "latency:wildwood": "node examples/wildwood/latency.ts",
+    "start:harbour": "npm run build && node dist/examples/harbour/serve.js",
+    "test:harbour": "npm run build && node test/harbour-browser.ts",
     "start:valley": "npm run build && node dist/examples/echo-valley/serve.js",
     "test:valley": "npm run build && node test/valley-browser.ts",
     "start:studio": "npm run build && node dist/examples/studio/serve.js",
