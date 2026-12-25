@@ -136,6 +136,103 @@
         flex-wrap: wrap;
       }
     }
+    /* A phone on its side: the dungeon on the left, the hearts, the goal and the buttons on the right.
+       A lower screen, such as a zoomed page, keeps one column and scrolls. */
+    @media (orientation: landscape) and (min-width: 560px) and (min-height: 300px) and (max-height: 500px) {
+      /* The first row of the right column keeps this corner free for the room button of a private match. */
+      body {
+        --simwren-room-inset: max(8px, env(safe-area-inset-top))
+          max(8px, env(safe-area-inset-right)) auto auto;
+      }
+      main {
+        --dungeon: min(100vw - 224px, (100svh - 16px) * 17 / 11);
+        display: grid;
+        width: 100%;
+        padding: 8px;
+        grid-template: repeat(4, auto) 1fr / var(--dungeon) minmax(0, 15rem);
+        gap: 6px 12px;
+        justify-content: center;
+      }
+      /* The page keeps its heading for screen readers. */
+      header div {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip-path: inset(50%);
+      }
+      canvas {
+        grid-area: 1 / 1 / 6;
+      }
+      header,
+      footer {
+        grid-area: 1 / 2;
+        justify-self: start;
+      }
+      footer {
+        margin-left: 68px;
+      }
+      footer span {
+        display: none;
+      }
+      header button,
+      footer button {
+        width: 62px;
+        height: 44px;
+        padding: 0;
+        font-size: 14px;
+      }
+      section {
+        grid-area: 2 / 2;
+        flex-wrap: wrap;
+        gap: 2px 5px;
+        margin: 0;
+        font-size: 14px;
+      }
+      #fox,
+      #hare {
+        flex-basis: 100%;
+      }
+      #goal {
+        grid-area: 3 / 2;
+        margin: 0;
+        font-size: 14px;
+        text-align: left;
+      }
+      #restart {
+        grid-area: 4 / 2;
+        min-height: 44px;
+        font-size: 14px;
+      }
+      nav {
+        grid-area: 5 / 2;
+        display: grid;
+        grid-template: repeat(2, 48px) / repeat(3, 56px);
+        gap: 6px;
+        place-content: end center;
+        align-items: stretch;
+        margin: 0;
+      }
+      nav button {
+        padding: 0;
+        font-size: 18px;
+      }
+      [data-action="up"] {
+        grid-area: 1 / 2;
+      }
+      [data-action="act"] {
+        grid-area: 1 / 3;
+      }
+      [data-action="left"] {
+        grid-area: 2 / 1;
+      }
+      [data-action="down"] {
+        grid-area: 2 / 2;
+      }
+      [data-action="right"] {
+        grid-area: 2 / 3;
+      }
+    }
   </style>
   <main>
     <header>

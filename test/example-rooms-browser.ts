@@ -222,20 +222,27 @@ const games: Game[] = [
   },
 ];
 
-/** The room button must leave every control of the game free. */
-async function checkRoomButton(page: Page, name: string) {
+/** The room button must leave every control of the game free. `more` selects other parts that must stay free. */
+export async function checkRoomButton(
+  page: Page,
+  name: string,
+  sizes = [
+    { width: 390, height: 844 },
+    { width: 844, height: 390 },
+  ],
+  more = "",
+) {
   const before = page.viewportSize();
   assert(before);
-  for (const [width, height] of [
-    [390, 844],
-    [844, 390],
-  ] as const) {
+  for (const { width, height } of sizes) {
     await page.setViewportSize({ width, height });
     const room = await roomButton(page).boundingBox();
     assert(room && room.width >= 44 && room.height >= 44);
     assert(room.x >= 0 && room.y >= 0 && room.x + room.width <= width && room.y + room.height <= height);
     const covered = await page
-      .locator("button:visible, input:visible, select:visible, summary:visible, canvas[tabindex='0']:visible")
+      .locator(
+        `button:visible, input:visible, select:visible, summary:visible, canvas[tabindex='0']:visible${more}`,
+      )
       .evaluateAll(
         (nodes, box) =>
           nodes
@@ -244,7 +251,7 @@ async function checkRoomButton(page: Page, name: string) {
               const { left, right, top, bottom } = node.getBoundingClientRect();
               return left < box.x + box.width && right > box.x && top < box.y + box.height && bottom > box.y;
             })
-            .map(node => node.getAttribute("aria-label") ?? node.textContent),
+            .map(node => node.getAttribute("aria-label") ?? (node.textContent || node.tagName)),
         room,
       );
     assert.deepEqual(covered, [], `${name}: the room button covers a control at ${width}×${height}`);

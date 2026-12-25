@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import type { Page } from "playwright-core";
 
-const phones = [
+export const phones = [
   { width: 844, height: 390 },
   { width: 740, height: 360 },
   { width: 667, height: 375 },
@@ -47,7 +47,9 @@ function measure(page: Page, parts: Parts) {
       if (!box.width || box.left < 0 || box.top < 0 || box.right > innerWidth || box.bottom > innerHeight)
         faults.push(`${name} is outside the screen: ${JSON.stringify(box)}`);
       if (element.scrollWidth > element.clientWidth + 1) faults.push(`${name} is cut off`);
-      if (parseFloat(getComputedStyle(element).fontSize) < 14) faults.push(`${name} has small text`);
+      // A slider has no text.
+      if (!element.matches('[type="range"]') && parseFloat(getComputedStyle(element).fontSize) < 14)
+        faults.push(`${name} has small text`);
       for (const { name: other, box: next } of items.slice(i + 1))
         if (box.left < next.right && next.left < box.right && box.top < next.bottom && next.top < box.bottom)
           faults.push(`${name} overlaps ${other}`);
