@@ -4,11 +4,11 @@ Use the optional `simwren-studio-mcp` command with Node 24+ on a POSIX host. It 
 
 <!-- x-release-please-start-version -->
 
-Install Simwren 0.3.0 in your project or use the [local archive procedure](reference.md#use-the-sdk).
+Install Simwren 0.3.1 in your project or use the [local archive procedure](reference.md#use-the-sdk).
 
 <!-- guide: install -->
 ```sh
-npm install --save-exact simwren@0.3.0
+npm install --save-exact simwren@0.3.1
 ```
 <!-- x-release-please-end -->
 
