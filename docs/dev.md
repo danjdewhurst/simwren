@@ -197,6 +197,7 @@ Each tab keeps its seat when the host starts a new room, so two tabs do not swap
 
 - An inline script gives each tab a random key and adds it to the `/play` address as `simwren-tab`. The host removes it before the room gets the request, so the rules never see it. The page can read it in `socket.url`, and the browser console can show it when a connection fails. The key only selects a seat on this host. It is not a password.
 - A copy of a tab gets its own key and seat. Two connections with one key never share a seat.
+- A [practice bot](sdk-ui.md#browser-ui) connects from the page of its player, so it has the same key with `.extra` after it. The host removes both. The page returns to its own seat. The seat of the bot does not wait, and the bot does not come back after a reload.
 - If an edit removes the slot of a tab, the tab takes a free seat and stays there. Without a free seat it gets the message for a full room, and its old seat after a later edit adds the slot again.
 - A restart of `dev` forgets the seats. A client without the key, such as a script, gets the lowest seat that does not wait.
 - There is no seat memory with `--no-overlay`, with a page policy that blocks inline scripts, or with a custom host that does not use `createHost` or `attachRoom` from the current SDK.
@@ -219,6 +220,7 @@ A new match starts instead in these cases. stderr and the page show `Started a n
 - The last match stopped with an error, its state is not plain JSON, or the number of seats changed.
 - A tab does not come back in 5 seconds, or another tab or a script joins before all players are back.
 - The new rules wait for more players than the match had, because of `requireFullRoom`. The next player would start a new match in any case.
+- A practice bot played, because `room.practice()` stops with its page. Use [`--bots`](#play-against-the-projects-bots) to keep a match with bots.
 - A player has no tab key, for example a script. See [keep the seat of a tab](#keep-the-seat-of-a-tab).
 - The project uses a custom host or an SDK copy that cannot keep a match, or a persistent host.
 
