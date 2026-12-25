@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { build } from "esbuild";
 
@@ -37,6 +37,10 @@ try {
   });
 
   if (cancelled) throw new Error("Checkout build cancelled.");
+
+  // The compiler makes new files. A game that links to this checkout runs its commands from here.
+  const { bin } = JSON.parse(readFileSync("package.json", "utf8"));
+  for (const file of Object.values(bin)) chmodSync(join(stage, relative("dist", file)), 0o755);
 
   // Publish each complete file on the same filesystem. Other builds have their own stage.
   for (const file of readdirSync(stage, { recursive: true, withFileTypes: true })) {
