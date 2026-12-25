@@ -35,7 +35,7 @@ Three projects used the exact npm candidate outside the engine checkout. Each pa
 | Goal | Evidence still needed |
 | --- | --- |
 | Faster game creation | The [paired studies](#measure-the-benefit) have yet to show a 50% reduction in median time at the required pass rate. Further author studies remain on hold. The standalone trials did not compare author time against plain TypeScript. |
-| Private deployment [#215](https://github.com/danjdewhurst/simwren/issues/215) | Use a separate host behind a production TLS proxy. Join from a desktop and phone, recover a seat after a disconnect and finish a round. Rehearse a failed update and rollback, then verify a fresh match. |
+| Private publishing [#428](https://github.com/danjdewhurst/simwren/issues/428) | Prove revocable access and keep a live match connected while adding, updating and removing a second game. |
 
 ## Milestone history
 
@@ -145,9 +145,11 @@ Package the browser assets and server in a container. Provide `simwren deploy`, 
 
 **Local evidence** from the [container check](test/deploy.ts) and [host tests](test/deploy.test.ts)
 
-The [checkout deploy command](docs/deploy.md) builds one restricted image for both examples. The installed command packages a generated game into its own image. The Docker test plays Last Light to completion from a fresh project. An occupied port or a failure to initialize a new game leaves the first game playable. Operators can pause new rooms while existing guests and returning players join. A fresh host from the saved image accepts new matches and rejects old credentials. Real devices, a production proxy and a separate host remain unverified.
+The [checkout deploy command](docs/deploy.md) builds one restricted image for both examples. The installed command packages a generated game into its own image. The Docker test plays Last Light to completion from a fresh project. An occupied port or a failure to initialize a new game leaves the first game playable. Operators can pause new rooms while existing guests and returning players join. A fresh host from the saved image accepts new matches and rejects old credentials.
 
-The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) checks the deployed route and records joins, legal moves, points and seat recovery in one temporary room. The [Docker exercise](test/verify-deploy.ts) covers two browser contexts on one machine. Physical device acceptance remains open.
+The [guided verification command](docs/deploy.md#verify-a-game-on-two-devices) checks the deployed route and records joins, legal moves, points and seat recovery in one temporary room. The [Docker exercise](test/verify-deploy.ts) covers two browser contexts on one machine.
+
+In the [private deployment trial](docs/trials/private-deployment.md) for [#215](https://github.com/danjdewhurst/simwren/issues/215), a Mac and an iPhone played Tide Call through Caddy on a separate VM. The phone recovered its seat at the same tick. The player confirmed that the hand and score survived and a round finished. A failed candidate left the original match connected. A fresh match worked after restoring the verified image. The physical devices used a normal room. The guided check verified the route only.
 
 ## Engine roadmap
 

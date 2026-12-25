@@ -21,6 +21,7 @@
 !dist/examples/seed-dash/game.js
 !dist/examples/seed-dash/motion.js
 !dist/examples/seed-dash/serve.js
+!dist/examples/tide-call/bot.js
 !dist/examples/tide-call/client.js
 !dist/examples/tide-call/game.js
 !dist/examples/tide-call/serve.js
