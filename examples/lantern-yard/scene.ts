@@ -1,7 +1,24 @@
 import * as T from "three";
-import type { Pose, View } from "./game.ts";
+import { aim, gravity, hands } from "./aim.ts";
+import type { Snapshot } from "../../src/game.ts";
+import type { Player, Pose, View } from "./game.ts";
+import { safeTicks, tickMs } from "./timing.ts";
 
-export function createScene(canvas: HTMLCanvasElement) {
+/** A place on the screen in CSS pixels. `metres` is the distance to a target outside the picture. */
+export type Pointer = { x: number; y: number; angle: number; metres?: number };
+
+/**
+ * Draw the yard. `calm` turns off the effects of a hit. `point` gets the place of the pointer to the target after each
+ * picture, and `margins` gives the pixels at each edge that the interface covers.
+ */
+export function createScene(
+  canvas: HTMLCanvasElement,
+  options: {
+    calm: () => boolean;
+    point: (place: Pointer | undefined) => void;
+    margins: () => { top: number; right: number; bottom: number; left: number };
+  },
+) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
   renderer.setPixelRatio(Math.min(1.5, devicePixelRatio));
   renderer.shadowMap.enabled = true;
@@ -10,19 +27,52 @@ export function createScene(canvas: HTMLCanvasElement) {
   scene.background = new T.Color(0x24355a);
   const camera = new T.OrthographicCamera(-12, 12, 7, -7, 0.1, 100);
   let overhead = false;
+  // A narrow screen shows a part of the yard and follows the courier.
+  const middle = new T.Vector3();
+  let room = 0;
+  let focus = 0;
+  /** Half of the width of the picture in metres. */
+  let span = 0;
+  function frameCamera() {
+    camera.position.copy(middle).add(eye);
+    camera.position.x += focus;
+    camera.updateMatrixWorld();
+  }
+  const eye = new T.Vector3();
   function resize() {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    const size = Math.max(overhead ? 7.6 : 7.15, (11 * h) / w);
-    camera.left = (-size * w) / h;
-    camera.right = -camera.left;
-    camera.top = size;
-    camera.bottom = -size;
-    camera.position.set(0, overhead ? 30 : 19, overhead ? 0.01 : 24);
-    camera.lookAt(0, 0, overhead ? 0 : -0.75);
+    const tall = h > w;
+    // Look down more steeply on a tall screen, so the yard fills more of it.
+    const lift = overhead ? Math.PI / 2 - 0.001 : tall ? 0.95 : 0.66;
+    eye.set(0, 30 * Math.sin(lift), 30 * Math.cos(lift));
+    middle.set(0, 0, overhead ? 0 : tall ? -0.2 : -1);
+    let wide = tall ? 5.6 : Math.max(10.2, ((h < 480 ? 7 : 6.7) * w) / h);
+    // Keep the front edge of the yard out of the touch buttons. Move the yard up if it fits below the header.
+    const { top, right, bottom, left } = options.margins();
+    const pixels = w / 2 / wide;
+    const edge = (z: number) => h / 2 + (z - middle.z) * Math.sin(lift) * pixels;
+    const over = bottom ? Math.max(0, edge(6) + 8 - (h - bottom)) : 0;
+    const space = Math.max(0, edge(-6) - top);
+    let [x, y] = [0, 0];
+    if (tall || over <= space) y = -Math.min(over, space) / pixels;
+    else {
+      // Otherwise fit its whole width between the buttons at both sides.
+      const half = (w - left - right) / 2 - 8;
+      wide = Math.max(wide, (9.1 * w) / 2 / half);
+      x = ((right - left) / 2) * ((2 * wide) / w);
+    }
+    span = wide;
+    // Half of the hidden width of the yard, with its lanterns.
+    room = Math.max(0, 10.2 - wide);
+    const high = (wide * h) / w;
+    Object.assign(camera, { left: x - wide, right: x + wide, top: y + high, bottom: y - high });
+    camera.position.copy(eye);
+    camera.lookAt(0, 0, 0);
     camera.updateProjectionMatrix();
     renderer.setSize(w, h, false);
+    frameCamera();
   }
   new ResizeObserver(resize).observe(canvas);
   resize();
@@ -241,8 +291,90 @@ export function createScene(canvas: HTMLCanvasElement) {
   marker.rotation.z = Math.PI;
   marker.material.emissive.set(0xc98e1c);
   const crates = Array.from({ length: 6 }, crate);
+  const lanterns = [0, 1, 2].map(() => {
+    const group = new T.Group();
+    mesh(group, cylinder, dark, 0, 0.05, 0, 0.3, 0.1, 0.3);
+    const glass = mesh(group, round, glow, 0, 0.42, 0, 0.32, 0.36, 0.32);
+    glass.castShadow = false;
+    mesh(group, cylinder, gold, 0, 0.8, 0, 0.14, 0.1, 0.14);
+    const light = new T.Mesh(plane, halo);
+    light.position.y = 0.42;
+    group.add(light);
+    scene.add(group);
+    return group;
+  });
+  // A ball in flight has the colour of its thrower. A spent ball is grey.
+  const spent = new T.MeshStandardMaterial({ color: 0x8d8799, roughness: 0.9 });
+  const flying = [0xff5a2e, 0x19d3bd].map(
+    color => new T.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.75 }),
+  );
   const balls = Array.from({ length: 8 }, () => mesh(scene, round, 0xffdf56, 0, 0, 0, 0.32, 0.32, 0.32));
   for (const b of balls) b.visible = false;
+  // A courier in a bubble cannot be hit.
+  const bubbles = players.map(({ root }) => {
+    const material = new T.MeshBasicMaterial({
+      color: 0xfff6d8,
+      transparent: true,
+      opacity: 0.4,
+      depthWrite: false,
+    });
+    const bubble = new T.Mesh(round, material);
+    bubble.scale.setScalar(0.98);
+    bubble.position.y = 0.1;
+    bubble.visible = false;
+    root.add(bubble);
+    return bubble;
+  });
+  const dots = Array.from({ length: 9 }, () => {
+    const dot = new T.Mesh(round, new T.MeshBasicMaterial({ transparent: true, depthWrite: false }));
+    scene.add(dot);
+    return dot;
+  });
+  /** Draw the path of the next throw. It turns gold when the throw turns to a target. */
+  function drawPath(me: Player | undefined, from: T.Vector3, targets: Pose[]) {
+    for (const dot of dots) dot.visible = !!me;
+    if (!me) return;
+    const throwing = aim(me, targets);
+    const target = targets[throwing.target];
+    // Without a target the path ends at the floor.
+    const flight = target
+      ? Math.hypot(target.x - me.x, target.z - me.z) / Math.hypot(throwing.x, throwing.z)
+      : 0.5;
+    dots.forEach((dot, i) => {
+      const time = (flight * (i + 1)) / (dots.length + (target ? 1 : 0));
+      dot.position.set(
+        from.x + throwing.x * time,
+        from.y + hands + throwing.y * time - (gravity / 2) * time * (time + tickMs / 1000),
+        from.z + throwing.z * time,
+      );
+      // A wall stops the ball.
+      dot.visible = Math.abs(dot.position.x) < 8.7 && Math.abs(dot.position.z) < 5.7;
+      dot.scale.setScalar(target ? 0.1 : 0.07);
+      dot.material.color.set(target ? 0xffd84a : 0xffffff);
+      dot.material.opacity = target ? 0.95 : 0.4;
+    });
+  }
+
+  const spot = new T.Vector3();
+  /** Put the pointer above the target, or at the edge of the picture on the way to it. */
+  function place(goal: T.Vector3, height: number, me: T.Vector3): Pointer {
+    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
+    const project = (x: number, y: number, z: number) => {
+      spot.set(x, y, z).project(camera);
+      return { x: ((spot.x + 1) / 2) * w, y: ((1 - spot.y) / 2) * h };
+    };
+    const over = project(goal.x, goal.y + height, goal.z);
+    const { top, bottom } = options.margins();
+    if (over.x > 20 && over.x < w - 20 && over.y > 20) return { x: over.x, y: over.y - 20, angle: Math.PI };
+    const own = project(me.x, me.y, me.z);
+    return {
+      x: Math.max(34, Math.min(w - 34, over.x)),
+      y: Math.max(top + 60, Math.min(h - bottom - 34, over.y)),
+      angle: Math.atan2(over.x - own.x, own.y - over.y),
+      metres: Math.hypot(goal.x - me.x, goal.z - me.z),
+    };
+  }
+
   const target = new T.Vector3();
   function position(obj: T.Object3D, p: Pose, factor: number) {
     obj.position.lerp(target.set(p.x, p.y, p.z), factor);
@@ -250,23 +382,36 @@ export function createScene(canvas: HTMLCanvasElement) {
   const rotation = new T.Quaternion();
   let latest: View | undefined,
     slot = 0,
+    here: readonly boolean[] = [],
     previous = 0;
   function animate(time: number) {
     const s = latest;
     if (!s) return;
+    const calm = options.calm();
     const factor = previous ? 1 - Math.exp((previous - time) / 42) : 1;
+    const glide = previous ? 1 - Math.exp((previous - time) / 260) : 1;
     previous = time;
     s.players.forEach((p, i) => {
       const pilot = players[i];
-      if (!pilot) return;
+      const bubble = bubbles[i];
+      if (!pilot || !bubble) return;
       const { root, legs } = pilot;
+      // The yard learns of a rival only after its first command.
+      root.visible = !s.solo || here[i] === true;
       const moving = Math.hypot(root.position.x - p.x, root.position.z - p.z) > 0.05;
       position(root, p, factor);
       root.rotation.y = Math.atan2(p.dx, p.dz);
       legs.forEach((leg, j) => {
         leg.rotation.x = moving ? Math.sin(time * 0.018 + j * Math.PI) * 0.55 : 0;
       });
-      if (slot === i) marker.position.copy(root.position).y += 1.38 + 0.06 * Math.sin(time * 0.005);
+      bubble.visible = p.safe > 0;
+      // The first quarter of a second shows the hit itself.
+      const fresh = calm ? 0 : Math.max(0, (p.safe - safeTicks + 6) / 6);
+      bubble.scale.setScalar(0.98 + fresh * 0.45);
+      bubble.material.opacity = 0.32 + fresh * 0.4;
+      root.scale.set(1 + fresh * 0.18, 1 - fresh * 0.22, 1 + fresh * 0.18);
+      if (slot === i)
+        marker.position.copy(root.position).y += 1.38 + (calm ? 0 : 0.06 * Math.sin(time * 0.005));
     });
     s.crates.forEach((p, i) => {
       const obj = crates[i];
@@ -274,17 +419,37 @@ export function createScene(canvas: HTMLCanvasElement) {
       position(obj, p, factor);
       obj.quaternion.slerp(rotation.set(p.qx, p.qy, p.qz, p.qw), factor);
     });
+    lanterns.forEach((lantern, i) => {
+      const crate = crates[s.lit[i] ?? -1];
+      lantern.visible = s.solo && !!crate;
+      if (crate) lantern.position.copy(crate.position).y += 0.6;
+    });
     balls.forEach((obj, i) => {
       const p = s.balls[i];
       obj.visible = !!p;
-      if (p)
-        position(
-          obj,
-          p,
-          Math.hypot(obj.position.x - p.x, obj.position.y - p.y, obj.position.z - p.z) > 1.6 ? 1 : factor,
-        );
+      if (!p) return;
+      obj.material = (p.live === null ? undefined : flying[p.live]) ?? spent;
+      const far = Math.hypot(obj.position.x - p.x, obj.position.y - p.y, obj.position.z - p.z) > 1.6;
+      position(obj, p, far ? 1 : factor);
     });
+
+    const me = players[slot]?.root.position;
+    const own = s.players[slot];
+    if (!me || !own) return;
+    const goals = s.solo
+      ? s.lit.flatMap(i => crates[i]?.position ?? [])
+      : players.filter((_, i) => i !== slot).map(({ root }) => root.position);
+    const distance = (to: T.Vector3) => Math.hypot(to.x - me.x, to.z - me.z);
+    const goal = goals.reduce((a, b) => (distance(b) < distance(a) ? b : a), goals[0] ?? me);
+    // Keep both the courier and the target in the picture if they fit.
+    const reach = Math.max(0, span - 1.6);
+    const middle = Math.max(me.x - reach, Math.min(me.x + reach, (me.x + goal.x) / 2));
+    focus += (Math.max(-room, Math.min(room, middle)) - focus) * glide;
+    frameCamera();
+    const shown = s.solo ? s.lit.flatMap(i => s.crates[i] ?? []) : s.players.filter((_, i) => i !== slot);
+    drawPath(s.restIn ? undefined : own, me, shown);
     renderer.render(scene, camera);
+    options.point(s.restIn ? undefined : place(goal, s.solo ? 1.75 : 1.25, me));
   }
   renderer.setAnimationLoop(animate);
   return {
@@ -293,9 +458,11 @@ export function createScene(canvas: HTMLCanvasElement) {
       resize();
       return overhead;
     },
-    update(state: View, local: number, snap = false) {
+    update({ state, slot: local, connected }: Snapshot<View>, snap = false) {
+      here = connected;
       if (snap && latest === state && local === slot) return;
-      if (snap || !latest || state.tick <= latest.tick) previous = 0;
+      // A new round puts every body in a new place.
+      if (snap || !latest || state.tick <= latest.tick || state.round !== latest.round) previous = 0;
       latest = state;
       slot = local;
       if (snap) {
