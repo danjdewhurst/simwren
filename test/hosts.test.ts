@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
+import { text } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import { game } from "../examples/seed-dash/game.ts";
@@ -15,6 +17,7 @@ import { createBurrowHost } from "../examples/burrow/serve.ts";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import type { Snapshot } from "../src/game.ts";
 import type { createHost } from "../src/server/host.ts";
+import { listenHost } from "../src/server/listen.ts";
 
 async function start(t: TestContext, { server, sockets }: ReturnType<typeof createHost>) {
   t.after(async () => {
@@ -30,6 +33,49 @@ async function start(t: TestContext, { server, sockets }: ReturnType<typeof crea
   assert(address && typeof address === "object");
   return "127.0.0.1:" + address.port;
 }
+
+test("an example names a used port or a missing file in one line", { timeout: 30000 }, async t => {
+  const used = createServer().listen(0, "127.0.0.1");
+  t.after(() => used.close());
+  await once(used, "listening");
+  const { port } = used.address() as AddressInfo;
+  async function run(example: string, ...args: string[]) {
+    const child = spawn(
+      process.execPath,
+      ["--disable-warning=ExperimentalWarning", `examples/${example}/serve.ts`, ...args],
+      { env: { ...process.env, PORT: String(port) }, stdio: ["ignore", "pipe", "pipe"], signal: t.signal },
+    );
+    const [out, err, [code]] = await Promise.all([
+      text(child.stdout),
+      text(child.stderr),
+      once(child, "exit"),
+    ]);
+    return { out, err, code };
+  }
+  const busy = {
+    out: "",
+    err: `Cannot listen on port ${port}. Set PORT to another port, or to 0 for a free port.\n`,
+    code: 1,
+  };
+  const [leap, studio, missing] = await Promise.all([
+    run("lantern-leap"),
+    run("studio"),
+    run("studio", "no-such-level.json"),
+  ]);
+  assert.deepEqual(leap, busy);
+  assert.deepEqual(studio, busy);
+  assert.deepEqual(missing, {
+    out: "",
+    err: 'File not found: "no-such-level.json". Check the path.\n',
+    code: 1,
+  });
+  // A host that other code starts still gives the original error.
+  await assert.rejects(listenHost(createSeedDashHost(), port, "127.0.0.1"), {
+    code: "EADDRINUSE",
+    syscall: "listen",
+    port,
+  });
+});
 
 test("hosts serve only their explicit browser assets", { timeout: 5000 }, async t => {
   const seedDash = await start(t, createSeedDashHost());
