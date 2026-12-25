@@ -10,12 +10,12 @@ From a fresh checkout, use Node.js 24 or 26, run `npm ci`, then run `npm run sta
 
 For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game echo-valley`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
 
-| Action | Keyboard and mouse | Touch |
-| --- | --- | --- |
-| Walk relative to the camera | WASD or arrow keys | Direction buttons |
-| Sprint | Hold Shift and a direction | Hold Run and a direction |
-| Orbit | Drag the scene | Drag the scene |
-| Zoom | Scroll the wheel | Tap + or − |
+| Action | Keyboard and mouse | Touch | Gamepad |
+| --- | --- | --- | --- |
+| Walk relative to the camera | WASD or arrow keys | Direction buttons | Left stick |
+| Sprint | Hold Shift and a direction | Hold Run and a direction | Hold the right face button and push the left stick |
+| Orbit | Drag the scene, or hold Q or E to turn | Drag the scene | Right stick |
+| Zoom | Scroll the wheel | Pinch, or tap + or − | |
 
 Sound starts off. Select **Sound off** to hear the forest, footsteps and a two-note bird call. The button shows **Sound on** while audio is active. Select it again to mute. Each player controls their own audio. If Web Audio fails, select **Retry sound** or follow the text hints and look for the bird.
 

@@ -5,6 +5,7 @@ interface ControlInput {
   /**
    * Physical keys by KeyboardEvent.code, such as "Space", "ShiftLeft" or "KeyF". Shift does not block them.
    * They work while CSS hides the button, because touch buttons are often hidden on a desktop.
+   * The `gamepad` button of a control with codes then works too.
    */
   codes?: readonly string[];
   /** An optional button index in the standard gamepad layout, such as 0 for the bottom face button. */
@@ -90,13 +91,51 @@ function findMatches(root: Document | ShadowRoot, selector: string, limit: numbe
  * control until focus returns to one. Without `:modal` support, an open dialog limits presses only
  * while focus is inside it.
  */
-function modalAllows(view: View, button: HTMLButtonElement, focus: Element | null) {
+function modalAllows(view: View, button: HTMLElement, focus: Element | null) {
   const modal = modalSelector(view);
   const dialog = closestComposed(focus, modal);
   if (dialog) return closestComposed(button, modal) === dialog;
   if (modal !== "dialog:modal") return true;
   const open = findMatches(view.document, modal, 2);
   return !open.length || (open.length === 1 && closestComposed(button, modal) === open[0]);
+}
+
+const enabled = (node: HTMLElement) => !node.matches(":disabled") && !node.closest("[hidden], [inert]");
+
+// These turn off everything inside them, also across open shadow roots. CSS alone does not.
+const unusable = "[hidden], [inert], dialog:not([open])";
+
+/** True if a key or a gamepad can use the element now, even while CSS hides it. */
+export function accepts(doc: Document, node: HTMLElement, focus = deepFocus(doc)) {
+  const view = doc.defaultView;
+  return (
+    !!view &&
+    node.isConnected &&
+    node.ownerDocument === doc &&
+    enabled(node) &&
+    !closestComposed(node, unusable) &&
+    modalAllows(view, node, focus)
+  );
+}
+
+/** Codes that a game can bind. */
+export const bindable = (code: unknown) =>
+  typeof code === "string" && /^\w+$/.test(code) && !reservedCode.test(code);
+
+// A node can keep its original prototype after another document adopts it.
+const isElement = (node: EventTarget | undefined): node is Element =>
+  !!node && "nodeType" in node && node.nodeType === 1;
+
+/** Another listener, the browser, an input method or a text field takes this keydown. */
+export function taken(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+    return true;
+  const target = event.composedPath()[0];
+  return (
+    isElement(target) &&
+    (("isContentEditable" in target && target.isContentEditable === true) ||
+      !!target.closest("input, textarea, select"))
+  );
 }
 
 /** Read the connected gamepads. */
@@ -264,7 +303,7 @@ export function bindInput(
     }
     if (!Array.isArray(codes)) throw new Error("Use a list of key codes.");
     for (const code of codes) {
-      if (typeof code !== "string" || positions.has(code) || !/^\w+$/.test(code) || reservedCode.test(code)) {
+      if (!bindable(code) || positions.has(code)) {
         throw new Error("Use unique key codes and leave Enter, Tab, Alt, Control and Meta to the browser.");
       }
       positions.set(code, button);
@@ -298,19 +337,13 @@ export function bindInput(
   const options = { signal };
   const view = doc?.defaultView ?? null;
   const call = (callback: () => void) => guard(view, callback);
-  // A node can keep its original prototype after another document adopts it.
-  const isElement = (node: EventTarget | undefined): node is Element =>
-    !!node && "nodeType" in node && node.nodeType === 1;
-  const enabled = (button: HTMLButtonElement) =>
-    !button.matches(":disabled") && !button.closest("[hidden], [inert]");
   const visible = (view: View, button: HTMLButtonElement) =>
     button.checkVisibility
       ? button.checkVisibility({ visibilityProperty: true })
       : button.getClientRects().length > 0 && view.getComputedStyle(button).visibility === "visible";
   const reachable = (button: HTMLButtonElement | undefined): button is HTMLButtonElement =>
     !!button?.isConnected && button.ownerDocument === doc && enabled(button);
-  const allowed = (button: HTMLButtonElement, focus: Element | null) =>
-    !!view && reachable(button) && modalAllows(view, button, focus);
+  const allowed = (button: HTMLButtonElement, focus: Element | null) => !!doc && accepts(doc, button, focus);
   const available = (button: HTMLButtonElement, focus: Element | null) =>
     !!view && allowed(button, focus) && visible(view, button);
 
@@ -320,8 +353,12 @@ export function bindInput(
   const held = new Map<string, HTMLButtonElement>();
   const holding = (button: HTMLButtonElement) => [...held.values()].includes(button);
   // Assistive technology cannot click a disabled, removed or hidden control to end its toggled hold.
+  // A gamepad hold must not continue behind a modal dialog. The poller still waits for the button to rise.
   function sweep() {
     for (const [source, button] of [...held]) {
+      if (source.startsWith("pad:") && view && !modalAllows(view, button, deepFocus(view.document))) {
+        release(source);
+      }
       if (source.startsWith("assist:") && !(reachable(button) && !!view && visible(view, button))) {
         release(source);
       }
@@ -468,23 +505,16 @@ export function bindInput(
     event => {
       sweep();
       commandKey(event);
-      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
-        return;
+      if (taken(event)) return;
       const physical = positions.get(event.code);
       if (event.shiftKey && event.key.length !== 1 && !physical) return;
-      const target = event.composedPath()[0];
-      if (
-        isElement(target) &&
-        (("isContentEditable" in target && target.isContentEditable) ||
-          target.closest("input, textarea, select"))
-      )
-        return;
       // The path crosses open shadow roots, so it includes an interactive host.
       if (
         event.code === "Space" &&
         event.composedPath().some(node => isElement(node) && node.matches(spaceTargets))
       )
         return;
+      const target = event.composedPath()[0];
       const focus = isElement(target) ? target : deepFocus(doc);
       const button =
         physical ??
@@ -536,10 +566,11 @@ export function bindInput(
     options,
   );
   if (padButtons.size) {
+    const coded = new Set(positions.values());
     padPoller(view)({
       buttons: padButtons,
       signal,
-      available: button => available(button, deepFocus(doc)),
+      available: button => (coded.has(button) ? allowed : available)(button, deepFocus(doc)),
       sweep,
       press: activate,
       release,

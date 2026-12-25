@@ -214,8 +214,16 @@ try {
   await fakeGamepad(desktop);
   await desktop.evaluate(() => window.simwrenPad?.tilt(0.3, -0.6));
   await movement(0, "walk");
+  await desktop.evaluate(() => window.simwrenPad?.set(1, true));
+  await movement(0, "run");
+  await desktop.evaluate(() => window.simwrenPad?.set(1, false));
   await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
   await movement(0, "idle");
+  // The right stick turns the camera, so the bird call moves from the left to the right.
+  await desktop.waitForFunction(() => (window.channels[0]?.pan.value ?? 0) < 0);
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0, -1, 0));
+  await desktop.waitForFunction(() => (window.channels[0]?.pan.value ?? 0) > 0.5);
+  await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
 
   const touch = await phone.context().newCDPSession(phone);
   async function button(key: string, id: number) {

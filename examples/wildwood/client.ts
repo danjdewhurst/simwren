@@ -20,7 +20,7 @@ async function start() {
   const view = required(document.querySelector<HTMLButtonElement>("#view"));
   let mode: "Follow" | "Fixed" | "Orbit" = "Follow";
   const { follow } = director;
-  const { read, clear, resume } = trailControls(
+  const { read, clear, resume, turn } = trailControls(
     canvas,
     {
       get yaw() {
@@ -71,7 +71,8 @@ async function start() {
   });
   const display = createDisplay();
   let snapshot: Snapshot<State> | undefined;
-  function frame() {
+  function frame(now: number) {
+    turn(now);
     const playing = director.playing;
     if (snapshot)
       draw(

@@ -15,8 +15,8 @@ const canvas = required(document.querySelector("canvas"));
 const camera = required(document.querySelector<HTMLButtonElement>("#camera"));
 const button = (key: string) => required(document.querySelector<HTMLButtonElement>(`[data-key="${key}"]`));
 const actions = [
-  ["jump", "Space"],
-  ["throw", "KeyF"],
+  ["jump", "Space", 0],
+  ["throw", "KeyF", 2],
 ] as const;
 function start() {
   const yard = createScene(canvas);
@@ -125,9 +125,10 @@ function start() {
     });
   function bindActions() {
     return bindControls(
-      actions.map(([action, code]) => ({
+      actions.map(([action, code, gamepad]) => ({
         button: button(action),
         codes: [code],
+        gamepad,
         hold(down: boolean) {
           if (down && !reviewing) {
             held.add(action);

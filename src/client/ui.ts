@@ -18,6 +18,7 @@ export {
   subtitle,
 } from "./ui/preferences.ts";
 export { isometric } from "./ui/isometric.ts";
+export { bindLook } from "./ui/look.ts";
 export { bindMovement } from "./ui/movement.ts";
 export { bindTiles, type Tile } from "./ui/tiles.ts";
 export { observeCanvas } from "./ui/size.ts";

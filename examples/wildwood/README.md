@@ -10,15 +10,15 @@ From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm 
 
 For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game wildwood`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
 
-| Action | Keyboard and mouse | Touch |
-| --- | --- | --- |
-| Walk relative to the camera | WASD or arrow keys | Direction buttons |
-| Sprint | Hold Shift while you move | Hold Run and a direction |
-| Jump | Press Space | Tap Jump |
-| Orbit the camera | Drag the scene | Drag the scene |
-| Zoom | Scroll the wheel | Use + or − |
+| Action | Keyboard and mouse | Touch | Gamepad |
+| --- | --- | --- | --- |
+| Walk relative to the camera | WASD or arrow keys | Direction buttons | Left stick |
+| Sprint | Hold Shift while you move | Hold Run and a direction | Hold the right face button |
+| Jump | Press Space | Tap Jump | Press the bottom face button |
+| Orbit the camera | Drag the scene, or hold Q or E to turn | Drag the scene | Right stick |
+| Zoom | Scroll the wheel | Pinch, or use + or − | |
 
-Select **Follow** to cycle through **Fixed**, **Orbit** and **Follow**. Drag and zoom work in Follow. Movement stays relative to your view. **Tour** shows the trail for nine seconds. **Skip** or Escape returns early. Release and press movement controls again after the tour. Your partner can still play. A reload interrupts your tour and starts in Follow. The other tab keeps its local camera across the round reset.
+Select **Follow** to cycle through **Fixed**, **Orbit** and **Follow**. Look and zoom controls work in Follow. Movement stays relative to your view. **Tour** shows the trail for nine seconds. **Skip** or Escape returns early. Release and press movement controls again after the tour. Your partner can still play. A reload interrupts your tour and starts in Follow. The other tab keeps its local camera across the round reset.
 
 Keep the initial camera angle and hold W to follow the gems. On the fourth stair, press Space while you continue forward. Release the jump control before the next jump. If you fall, only your fox returns to the start. You keep the gems. When either fox finds the fifth gem, the team wins. A new round starts five seconds later.
 

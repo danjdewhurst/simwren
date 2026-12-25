@@ -310,7 +310,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/spatial3d` | experimental | spatialMix |
 | `simwren/spectators` | experimental | SpectatorOptions, attachSpectators |
 | `simwren/testing` | stable | Exploration, Trace, TraceStep, TraceValidationError, createTraceRecorder, explore, inspectTick, replayTrace, reviewReplayFix, runBots, traceTimeline, validateTrace |
-| `simwren/ui` | experimental | Box, Camera, Clip, Control, Layered, MatchDisplay, PlayerBinding, PlayerPreferences, Sheet, Tile, bindControls, bindMovement, bindReplay, bindTiles, canvas2d, createReplay, follow, frameAt, isometric, observeCanvas, playerPreferences, preferenceProblem, scoreboard, subtitle |
+| `simwren/ui` | experimental | Box, Camera, Clip, Control, Layered, MatchDisplay, PlayerBinding, PlayerPreferences, Sheet, Tile, bindControls, bindLook, bindMovement, bindReplay, bindTiles, canvas2d, createReplay, follow, frameAt, isometric, observeCanvas, playerPreferences, preferenceProblem, scoreboard, subtitle |
 | `simwren/vehicles` | experimental | VehicleConfig, VehicleInput, VehicleState, VehicleWorld, createVehicle |
 | `simwren/voice` | experimental | createVoice |
 | `simwren/world3d` | experimental | Box, Point, World, defineWorld, enterWorld, heightAt, overlaps, radius, travel |

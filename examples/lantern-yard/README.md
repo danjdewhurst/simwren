@@ -12,9 +12,9 @@ For a private match with an invite link, run `npm run build`, then `npm run --si
 
 | Control | Effect |
 | --- | --- |
-| WASD, arrows or direction buttons | Walk and push. Hold two directions to move diagonally. |
-| Space or Jump | Jump from the ground or a crate. Hold to jump again on landing. |
-| F or Throw | Launch a ball in the last movement direction. Hold to throw every 400 ms. |
+| WASD, arrows, direction buttons or a gamepad’s left stick | Walk and push. Hold two directions to move diagonally. |
+| Space, Jump or the bottom face button | Jump from the ground or a crate. Hold to jump again on landing. |
+| F, Throw or the left face button | Launch a ball in the last movement direction. Hold to throw every 400 ms. |
 | Overhead / Side view | Switch the local camera without moving either player. |
 
 The gold pointer marks your courier. Try walking straight ahead with W to push a crate. Start a fresh yard and jump as you walk forward to land on top. The invisible perimeter stops players and balls. After eight throws the next ball replaces the oldest one.

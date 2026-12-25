@@ -4,6 +4,7 @@ import {
   isometric,
   observeCanvas,
   bindControls,
+  bindLook,
   bindMovement,
   bindTiles,
   canvas2d,
@@ -394,6 +395,13 @@ assert.throws(() => {
   assert(x <= 1 && y <= 1);
   movement.clear();
   movement.unbind();
+}, RangeError);
+assert.throws(() => {
+  const camera = { look: (_dx: number, _dy: number) => {}, zoom: (_steps: number) => {} };
+  const look = bindLook({} as HTMLCanvasElement, camera, { keys: ["KeyQ", "KeyE"], deadZone: 1 });
+  look.update(0.016);
+  look.clear();
+  look.unbind();
 }, RangeError);
 assert.throws(() => observeCanvas({} as HTMLCanvasElement, () => {}, { maxRatio: 0.5 }), RangeError);
 
