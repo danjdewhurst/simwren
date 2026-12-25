@@ -242,7 +242,7 @@ function crystal() {
   return gem;
 }
 
-function terrain(level: Level) {
+function terrain(heights: readonly (readonly number[])[]) {
   const positions: number[] = [],
     colors: number[] = [],
     lines: number[] = [];
@@ -252,7 +252,7 @@ function terrain(level: Level) {
     for (let i = 0; i < 6; i++) colors.push(rgb.r, rgb.g, rgb.b);
   }
   function point(x: number, z: number) {
-    return [x, level.heights[z]?.[x] ?? 0, z];
+    return [x, heights[z]?.[x] ?? 0, z];
   }
   function meadow(x: number, y: number, z: number, flowers: boolean) {
     for (const sign of [-1, 1]) {
@@ -333,6 +333,48 @@ function marker(color: number, order = 3) {
   }
   group.visible = false;
   return group;
+}
+
+/** One square for each cell of a brush, in one draw. */
+function patch() {
+  const mesh = new T.Mesh(
+    new T.BufferGeometry(),
+    new T.MeshBasicMaterial({
+      color: 0xffb52e,
+      opacity: 0.45,
+      transparent: true,
+      depthTest: false,
+      side: T.DoubleSide,
+    }),
+  );
+  mesh.renderOrder = 3;
+  mesh.frustumCulled = false;
+  mesh.visible = false;
+  return {
+    mesh,
+    show(cells: Cell[], heights: readonly (readonly number[])[]) {
+      const corners = cells.flatMap(({ x, z }) => {
+        // Follow the slope between the vertices, and stop at the edge of the map.
+        const at = (right: number, down: number) => {
+          const u = Math.max(0, Math.min(20, x + right * 0.46));
+          const v = Math.max(0, Math.min(16, z + down * 0.46));
+          const i = Math.floor(u);
+          const j = Math.floor(v);
+          const row = (z: number) => {
+            const y = heights[z]?.[i] ?? 0;
+            return y + ((heights[z]?.[i + 1] ?? y) - y) * (u - i);
+          };
+          const y = row(j);
+          return [u, y + ((v > j ? row(j + 1) : y) - y) * (v - j) + 0.03, v];
+        };
+        return [at(-1, -1), at(-1, 1), at(1, -1), at(1, -1), at(-1, 1), at(1, 1)].flat();
+      });
+      mesh.geometry.dispose();
+      mesh.geometry = new T.BufferGeometry();
+      mesh.geometry.setAttribute("position", new T.Float32BufferAttribute(corners, 3));
+      mesh.visible = !!cells.length;
+    },
+  };
 }
 
 function sea(scene: T.Scene) {
@@ -454,8 +496,12 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const npc = explorer(0x8e37d6);
   const bodies = [npc, ...players];
   const tags: T.Sprite[] = [];
-  scene.add(map, peers, selection, hover, ...bodies.map(body => body.model), ...flags);
+  const area = patch();
+  scene.add(map, peers, selection, hover, area.mesh, ...bodies.map(body => body.model), ...flags);
   let surface: ReturnType<typeof terrain>;
+  // The terrain before an open stroke. The pointer keeps its cell while the ground under it moves.
+  let origin: ReturnType<typeof terrain> | undefined;
+  let heights: readonly (readonly number[])[] = [];
   let gems: T.Group[] = [];
   let angle = home,
     magnification = 1;
@@ -541,6 +587,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
     )
       effects(current);
     editing = !state;
+    area.mesh.visible = false;
     surface.grid.visible = editing && visibleGrid;
     hover.visible = false;
     place(selection, editing ? selected : undefined);
@@ -633,7 +680,10 @@ export function createViewport(canvas: HTMLCanvasElement) {
     }
     map.traverse(dispose);
     map.clear();
-    surface = terrain(level);
+    if (origin) for (const part of [origin.land, origin.grid]) dispose(part);
+    origin = undefined;
+    heights = level.heights;
+    surface = terrain(heights);
     map.add(surface.land, surface.grid);
     function add(model: T.Group, cell: Cell) {
       place(model, cell);
@@ -712,8 +762,22 @@ export function createViewport(canvas: HTMLCanvasElement) {
     });
     edit();
   }
+  /** Draw other heights without the rest of the level, or restore the heights of the level. */
+  function sculpt(next?: readonly (readonly number[])[]) {
+    if (!next && !origin) return;
+    map.remove(surface.land, surface.grid);
+    if (origin) for (const part of [surface.land, surface.grid]) dispose(part);
+    else origin = surface;
+    heights = next ?? level.heights;
+    surface = next ? terrain(next) : origin;
+    if (!next) origin = undefined;
+    surface.grid.visible = editing && visibleGrid;
+    map.add(surface.land, surface.grid);
+    wake();
+  }
   const ray = new T.Raycaster();
-  function pick(event: MouseEvent): Cell | undefined {
+  /** Find the cell under the pointer. Ground ignores the objects in front of the terrain. */
+  function pick(event: Pick<MouseEvent, "clientX" | "clientY">, ground = false): Cell | undefined {
     if (!editing || !level) return;
     const bounds = canvas.getBoundingClientRect();
     ray.setFromCamera(
@@ -723,7 +787,9 @@ export function createViewport(canvas: HTMLCanvasElement) {
       ),
       camera,
     );
-    const hit = ray.intersectObjects([map, ...flags]).find(hit => hit.object !== surface.grid);
+    const hit = ground
+      ? ray.intersectObject((origin ?? surface).land)[0]
+      : ray.intersectObjects([map, ...flags]).find(hit => hit.object !== surface.grid);
     if (!hit) return;
     // Imported scenes may nest meshes under several transform nodes.
     for (let node = hit.object.parent; node; node = node.parent) {
@@ -766,7 +832,15 @@ export function createViewport(canvas: HTMLCanvasElement) {
     },
     ready: () => Promise.all(models.map(model => model.ready)),
     pick,
-    highlight(cell?: Cell) {
+    sculpt,
+    /** Mark the cell under the pointer, or every cell of a brush. */
+    highlight(cell?: Cell, cells?: Cell[]) {
+      if (cells || area.mesh.visible) {
+        hover.visible = false;
+        area.show(cells ?? [], heights);
+        wake();
+        if (cells) return;
+      }
       if (cell && hover.visible && hover.position.x === cell.x && hover.position.z === cell.z) return;
       if (!cell && !hover.visible) return;
       place(hover, cell);

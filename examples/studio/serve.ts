@@ -59,6 +59,7 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
     "behaviour-panel",
     "behaviour",
     "transform",
+    "terrain",
     "workspace",
     "prefabs",
     "prefab-panel",

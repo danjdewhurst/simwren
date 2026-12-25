@@ -148,12 +148,12 @@ If another tab changes the draft, save your work to a separate file before you r
 
 Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:studio`. Open the root page on port 3184 in a WebGL 2 browser. Edit Sunrise Grove or select **＋ Level** for a flat island with the current asset library.
 
-1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
+1. Choose **Raise**, **Lower**, **Level** or **Smooth** and drag across the island. **Level** paints the height of the first point. **Smooth** uses the mean height of the four neighbours. A stroke changes each point at most once, and Raise and Lower use steps of 0.25 m. Set the brush to 1, 3 or 5 points with the buttons, **[** or **]**. One **Undo** removes the whole stroke. Escape cancels it before you release. Use **Grid** to show or hide the one-metre grid.
 2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
 3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem unless the level has custom rules.
 4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys, the on-screen controls or the left stick of a gamepad. Follow the level rules, then press Escape or select **Exit play**. To test a co-op level, select **2 players**. Player 1 uses WASD, the left stick of a gamepad or the left buttons. Player 2 uses the arrow keys or the right buttons. **Panels** selects the player whose panels and quest choices you see. **Retry** and **Restart** reset both players.
 
-The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
+The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. If a stroke makes the ground too steep, Studio restores the terrain and outlines the item in red. A valid level can still have an unreachable gem. Check the route from both starts.
 
 ## Edit objects and groups
 

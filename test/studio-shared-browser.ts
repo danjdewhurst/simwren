@@ -44,6 +44,71 @@ try {
     .filter({ hasText: /Bo · editor Sunrise Grove · X 10 Z 8.*Cy · viewer/ })
     .waitFor();
   if (process.env.STUDIO_SCREENSHOT) await a.screenshot({ path: process.env.STUDIO_SCREENSHOT });
+  // A brush stroke is one edit for the other authors, however many cells it crosses.
+  // A retry has the same ID.
+  const edits = new Set<string>();
+  a.on("request", request => {
+    const { action, id } = request.postDataJSON() ?? {};
+    if (action) edits.add(id);
+  });
+  const area = await a.locator("canvas").boundingBox();
+  assert(area);
+  const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+  async function stroke() {
+    await a.locator('[data-tool="raise"]').click();
+    await a.mouse.move(middle.x, middle.y);
+    await a.mouse.down();
+    await a.mouse.move(middle.x + 90, middle.y, { steps: 6 });
+  }
+  let release!: () => void;
+  const held = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  await a.route("**/sync", async route => {
+    if (route.request().postDataJSON().action) await held;
+    await route.continue();
+  });
+  await stroke();
+  assert.equal(edits.size, 0);
+  await a.mouse.up();
+  await a.locator("#notice").filter({ hasText: "Terrain updated" }).waitFor();
+  // The reply to the first stroke leaves the next one open.
+  await stroke();
+  release();
+  await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
+  assert.match(await a.locator("#notice").innerText(), /Terrain updated/);
+  assert.equal(edits.size, 1);
+  await a.unrouteAll({ behavior: "wait" });
+  await status(b, "Last edit by Ada");
+  // An edit from another author drops an open stroke.
+  await b.locator("#name").fill("Bo's hill");
+  await b.locator("#name").blur();
+  await a.locator("#notice").filter({ hasText: "Stroke cancelled" }).waitFor();
+  await a.mouse.up();
+  await status(a, "Last edit by Bo");
+  assert.equal(await a.locator("#name").inputValue(), "Bo's hill");
+  assert.equal(edits.size, 1);
+  // It also does so if it conflicts with an edit that still waits, and nothing replaces the workspace.
+  await a.context().setOffline(true);
+  await status(a, "Offline");
+  await a.locator("#name").fill("Ada's hill");
+  await a.locator("#name").blur();
+  await b.locator("#name").fill("Bo's valley");
+  await b.locator("#name").blur();
+  await status(b, "Last edit by Bo");
+  await status(v, "Last edit by Bo");
+  await v.waitForFunction(
+    () => (document.querySelector("#name") as HTMLInputElement).value === "Bo's valley",
+  );
+  await stroke();
+  await a.context().setOffline(false);
+  await status(a, "Conflict with Bo");
+  await a.mouse.up();
+  assert.match(await a.locator("#notice").innerText(), /Stroke cancelled/);
+  assert.equal(await a.locator("#name").inputValue(), "Ada's hill");
+  await a.locator("#latest").click();
+  await status(a, "Last edit by Bo");
+  assert.equal(await a.locator("#name").inputValue(), "Bo's valley");
   await pick(a, "asset:crate");
   await Promise.all([a, b, v].map(p => status(p, "Last edit by Ada")));
   await b.context().setOffline(true);
