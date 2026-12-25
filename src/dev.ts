@@ -10,6 +10,7 @@ import { serveAssets } from "./server/host.ts";
 import {
   acceptsHost,
   canRecordMatch,
+  canReportTraffic,
   chooseSeats,
   fillSeats,
   observeSteps,
@@ -133,9 +134,11 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let project = initial;
   /** The latest match of each room. A new roster replaces it and a new room starts without one. */
   const recorders = new WeakMap<Server, MatchRecorder>();
-  let slots: number | undefined;
+  /** The server of the current room, or undefined until the first room starts. */
+  let current: Server | undefined;
   const devtools = createDevTools({
-    slots: () => slots,
+    slots: () => current && slotsOf(current),
+    reportsTraffic: () => current !== undefined && canReportTraffic(current),
     seats: options.overlay !== false,
     replay: trace => options.replay(project, trace),
     liveMatch: () => ({
@@ -212,7 +215,14 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     observeSteps(created.server, {
       step: (ms, publishMs, tick) => devtools.recordStep(ms, publishMs, tick),
       idle: () => devtools.idle(),
+      rosterChanged() {
+        // The players of a replaced room leave after the new room starts.
+        if (current === created.server) devtools.rosterChanged();
+      },
       matchReset: () => void recorders.delete(created.server),
+      published: (slot, bytes) => {
+        if (current === created.server) devtools.recordSnapshot(slot, bytes);
+      },
       matchStarted: (state, tickMs) =>
         recording(() => recorders.set(created.server, recordMatch(state, tickMs))),
       matchStepped: (inputs, state) => recording(() => recorders.get(created.server)?.record(inputs, state)),
@@ -248,7 +258,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let host: ReturnType<typeof room>;
   try {
     host = room(project, 1, options.client ?? noModules);
-    slots = slotsOf(host.server);
+    current = host.server;
   } catch (error) {
     devtools.close();
     throw error;
@@ -263,7 +273,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       const old = host;
       project = next;
       host = created;
-      slots = slotsOf(created.server);
+      current = created.server;
       seats?.reserve();
       retire(old, 1012, "Reloading");
     },

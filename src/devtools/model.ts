@@ -24,7 +24,18 @@ export type Simulation = {
   publishMeanMs: number;
   intervalMs: number;
   slowest: { tick: number; ms: number }[];
+  /** The players with a snapshot in the last 5 seconds. Absent for a host that does not report its snapshots. */
+  traffic?: Traffic[];
 };
+
+/** The snapshots of one player, as JSON text before any compression. */
+export interface Traffic {
+  slot: number;
+  /** The size of the latest snapshot. */
+  snapshotBytes: number;
+  /** The mean over the last 5 seconds, or since the roster changed. */
+  bytesPerSecond: number;
+}
 
 export type DevStatus = {
   ok: true;
@@ -89,6 +100,68 @@ export function stepSummary(steps: readonly Step[], total: number): Simulation {
     publishMeanMs: round(steps.length ? sum(steps.map(step => step.publishMs)) / steps.length : 0),
     intervalMs: round(intervals.length ? sum(intervals) / intervals.length : 0),
     slowest,
+  };
+}
+
+const trafficMs = 5000;
+/** Warn above 1 Mbit/s for one player. */
+export const heavyTraffic = 125_000;
+
+/** Measure the snapshots that each player gets. All times are in milliseconds. */
+export function trafficMeter() {
+  const players = new Map<number, { since: number; sent: { at: number; bytes: number }[] }>();
+  function recent(sent: { at: number; bytes: number }[], now: number) {
+    while (sent[0] && sent[0].at <= now - trafficMs) sent.shift();
+    return sent;
+  }
+  return {
+    sent(slot: number, bytes: number, at: number) {
+      const player = players.get(slot) ?? { since: at, sent: [] };
+      players.set(slot, player);
+      recent(player.sent, at).push({ at, bytes });
+    },
+    reset() {
+      players.clear();
+    },
+    summary(now: number): Traffic[] {
+      return [...players]
+        .sort(([a], [b]) => a - b)
+        .flatMap(([slot, { since, sent }]) => {
+          const last = recent(sent, now).at(-1);
+          if (!last) return [];
+          // The first moment has too few snapshots for a rate, so divide by one second at least.
+          const seconds = Math.min(trafficMs, Math.max(1000, now - since)) / 1000;
+          const bytesPerSecond = Math.round(sum(sent.map(({ bytes }) => bytes)) / seconds);
+          return [{ slot, snapshotBytes: last.bytes, bytesPerSecond }];
+        });
+    },
+  };
+}
+
+/** A size in units of 1000 bytes, or in bytes below that. */
+export function formatBytes(value: number) {
+  if (value < 1000) return `${value} B`;
+  return `${(value / 1000).toFixed(value < 99_950 ? 1 : 0)} KB`;
+}
+
+/** The rows of the network panel, and a warning about the player with the highest rate. */
+export function trafficText(traffic: readonly Traffic[] | undefined) {
+  const rows = (traffic ?? []).map(({ slot, snapshotBytes, bytesPerSecond }) => [
+    `Player ${slot + 1}`,
+    `${formatBytes(snapshotBytes)} · ${formatBytes(bytesPerSecond)}/s`,
+  ]);
+  const empty = traffic
+    ? "No snapshots in the last 5 seconds."
+    : "No data. The host of this project does not report its snapshots.";
+  const [most] = [...(traffic ?? [])].sort((a, b) => b.bytesPerSecond - a.bytesPerSecond);
+  const heavy =
+    most && most.bytesPerSecond > heavyTraffic
+      ? `Player ${most.slot + 1} gets ${formatBytes(most.bytesPerSecond)}/s, about ${((most.bytesPerSecond * 8) / 1e6).toFixed(1)} Mbit/s. Send less state, or send it less often with a `
+      : "";
+  return {
+    rows,
+    note: rows.length ? "Latest snapshot and mean rate, as JSON before compression." : empty,
+    heavy,
   };
 }
 

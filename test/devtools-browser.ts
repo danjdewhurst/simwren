@@ -124,6 +124,14 @@ export async function devTools(browser: Browser, screenshots?: string) {
         .locator("dd")
         .filter({ hasText: /^\d+\.\d+ ms at tick \d+$/ })
         .waitFor();
+      // Each tab gets its own snapshots, and every tab shows the traffic of both.
+      await panel.getByText("Network · server to player").waitFor();
+      for (const player of ["Player 1", "Player 2"])
+        await panel
+          .locator(`dt:text-is("${player}") + dd`)
+          .filter({ hasText: /^\d+ B · [\d.]+ K?B\/s$/ })
+          .waitFor();
+      assert.equal(await panel.locator(".heavy").isHidden(), true);
       const frames = await panel.locator("dt:text('Frames timed') + dd").innerText();
       assert(Number(frames) > 0, frames);
       assert.equal(await a.locator("#one").isEnabled(), true);

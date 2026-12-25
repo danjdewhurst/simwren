@@ -19,9 +19,11 @@ import {
   seatPrefix,
   type Simulation,
   slowFrameMs,
+  trafficText,
 } from "./model.ts";
 
 const prefix = "/simwren-dev/";
+const cadenceGuide = "https://github.com/danjdewhurst/simwren/blob/main/docs/rooms.md#snapshot-cadence";
 const collapsedKey = "simwren-dev-overlay";
 /** The seats page shows one overlay for all its frames. A frame still reloads itself and sends its errors. */
 const seatsPage = location.pathname === `${prefix}seats`;
@@ -56,6 +58,10 @@ button:focus-visible, a:focus-visible { outline: 2px solid #ffda76; outline-offs
 h2 { font: inherit; font-weight: bold; margin: 0 0 4px; }
 h2.sim { color: #9fd8ff; }
 h2.frame { color: #ffda76; margin-top: 10px; }
+h2.network { color: #b6e3a1; margin-top: 10px; }
+.panel h2 + p, .panel dl + p { margin-top: 2px; }
+.panel .heavy { color: #ffb3a8; }
+.panel p:empty, .panel p[hidden] { display: none; }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 0 12px; margin: 0; }
 dt { color: #c9c4dc; }
 dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -187,6 +193,16 @@ const frameList = definitions([
   "Longest frame",
   "Longest frame script",
 ]);
+const networkTitle = element("h2", { class: "network" }, "Network · server to player");
+const networkList = element("dl");
+const networkNote = element("p");
+const heavyText = element("span");
+const heavy = element("p", { class: "heavy", hidden: "" });
+heavy.append(
+  heavyText,
+  element("a", { href: cadenceGuide, target: "_blank", rel: "noopener" }, "snapshot cadence"),
+  ".",
+);
 const reset = element("button", { class: "reset", type: "button" }, "Reset frame times");
 const note = element("p");
 const link = element(
@@ -205,7 +221,19 @@ note.append(
   "Simulation time is the rules step on the server. Frame time is the gap between paints in this tab. ",
   link,
 );
-panel.append(simTitle, simList.list, frameTitle, frameList.list, reset, note, seatsNote);
+panel.append(
+  simTitle,
+  simList.list,
+  frameTitle,
+  frameList.list,
+  reset,
+  networkTitle,
+  networkList,
+  networkNote,
+  heavy,
+  note,
+  seatsNote,
+);
 // The panel follows the pill in the DOM, so Tab moves from the pill into it.
 root.append(banner, dock, panel);
 shadow.append(root);
@@ -308,6 +336,15 @@ function render() {
     frames.longestMs ? formatMs(frames.longestMs) : "–",
     frames.longestSource || "–",
   ]);
+  const network = trafficText(sim?.traffic);
+  while (networkList.children.length > network.rows.length * 2) networkList.lastChild?.remove();
+  network.rows.flat().forEach((text, index) => {
+    const cell = networkList.children[index] ?? networkList.appendChild(element(index % 2 ? "dd" : "dt"));
+    if (cell.textContent !== text) cell.textContent = text;
+  });
+  if (networkNote.textContent !== network.note) networkNote.textContent = network.note;
+  if (heavyText.textContent !== network.heavy) heavyText.textContent = network.heavy;
+  heavy.hidden = !network.heavy;
 }
 
 const pageErrors: PageError[] = [];

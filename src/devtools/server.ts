@@ -15,8 +15,10 @@ import {
   type PageError,
   pageErrorLimits,
   pageErrorStep,
+  type Simulation,
   type Step,
   stepSummary,
+  trafficMeter,
 } from "./model.ts";
 import { type RecordedMatch, recordedTrace } from "./recording.ts";
 
@@ -200,6 +202,8 @@ export function createDevTools(options: {
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
   watching?: boolean;
+  /** True when the current room reports its snapshots. */
+  reportsTraffic?(): boolean;
   /** The number of seats in the current room, if its host reports it. */
   slots?(): number | undefined;
   /** False when the game page has no inline scripts, so the seats page cannot work. */
@@ -219,10 +223,13 @@ export function createDevTools(options: {
   let steps: Step[] = [];
   let gap = false;
   let total = 0;
-  let published = 0;
+  const traffic = trafficMeter();
   const sockets = new WebSocketServer({ noServer: true, maxPayload: 1024 });
 
-  const simulation = () => stepSummary(steps, total);
+  const simulation = (): Simulation => ({
+    ...stepSummary(steps, total),
+    ...(options.reportsTraffic?.() ? { traffic: traffic.summary(performance.now()) } : {}),
+  });
   const slots = () => {
     const count = options.slots?.();
     return count === undefined ? {} : { slots: count };
@@ -252,11 +259,14 @@ export function createDevTools(options: {
   }
   const publish = () => send("status", status());
 
-  // Push step timing at most once per second, and only after new steps.
+  let published = JSON.stringify(simulation());
+  // Push step timing and traffic at most once per second, and only after a change.
   const timer = setInterval(() => {
-    if (published === total) return;
-    published = total;
-    send("simulation", simulation());
+    const data = simulation();
+    const text = JSON.stringify(data);
+    if (published === text) return;
+    published = text;
+    send("simulation", data);
   }, 1000);
   timer.unref();
 
@@ -576,7 +586,9 @@ export function createDevTools(options: {
       client = undefined;
       clientErrors.clear();
       steps = [];
-      total = published = 0;
+      total = 0;
+      traffic.reset();
+      published = JSON.stringify(simulation());
       publish();
     },
     failed(next: BuildStatus) {
@@ -599,6 +611,14 @@ export function createDevTools(options: {
       gap = false;
       if (steps.length > window) steps.shift();
       total++;
+    },
+    /** The room sent one snapshot to one player. */
+    recordSnapshot(slot: number, bytes: number) {
+      traffic.sent(slot, bytes, performance.now());
+    },
+    /** A player joined or left, so each rate starts again. */
+    rosterChanged() {
+      traffic.reset();
     },
     /** The room skipped a tick because it waits for players. */
     idle() {
