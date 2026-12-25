@@ -30,19 +30,32 @@
   #scores li.you { outline: 2px solid #fff; outline-offset: -2px }
   #scores li.away { opacity: .6 }
   #scores .name { overflow: hidden; text-overflow: ellipsis; font-size: 14px }
-  #scores li:not(.you) .name { display: none }
+  /* On a narrower screen, a short label is better than a score outside its line. */
+  @media (min-width: 350px) { #scores .you .name { flex: none } }
+  /* Few lines leave space for each name. :where() adds no weight, so the wider layouts below still win. */
+  #scores:where(.few) { grid-template-columns: 1fr 1fr }
+  #scores:where(:not(.few)) li:not(.you) .name { display: none }
+  /* In four columns on a phone, "You" and three digits need most of the space of a line. */
+  @media (max-width: 559px) {
+    #scores:not(.few) li { gap: 2px; padding: 3px 2px }
+    #scores:not(.few) canvas { width: 20px; height: 20px }
+  }
   #board { position: relative; aspect-ratio: 21.4 / 17.2 }
   #quay { display: block; width: 100%; height: 100%; border-radius: 12px }
-  #status { min-height: 2.8em; text-align: center }
+  #status { min-height: 2.8em; text-align: center; overflow-wrap: anywhere }
   nav { display: none; grid-template: 58px 58px / repeat(3, 76px); gap: 8px; justify-content: center }
   nav button { font-size: 26px; touch-action: none; user-select: none; -webkit-user-select: none }
   nav button:active { background: #fff }
   #up { grid-area: 1 / 2 } #left { grid-area: 2 / 1 } #down { grid-area: 2 / 2 } #right { grid-area: 2 / 3 }
   #result { position: absolute; inset: 0; margin: auto; width: min(94%, 430px); height: fit-content; padding: 10px 14px;
     border-radius: 14px; background: #0a2c3ff2; border: 2px solid #ffd166; text-align: center }
-  h2 { margin: 0 0 6px; font: 700 24px/1.15 Georgia, serif; color: #ffd166 }
+  h2 { margin: 0 0 6px; font: 700 24px/1.15 Georgia, serif; color: #ffd166; overflow-wrap: anywhere }
+  /* Two long names share the win. The wider layout below keeps its larger heading. */
+  :where(.long) h2 { font-size: 17px }
+  .long #status { font-size: 13px }
   #table { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 16px; margin: 0 0 6px; padding: 0; list-style: none }
-  #table li { display: flex; align-items: center; gap: 7px; font-size: 15px; white-space: nowrap }
+  #table li { display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 15px; white-space: nowrap }
+  #table .name { overflow: hidden; text-overflow: ellipsis }
   #table li.you { text-decoration: underline; text-underline-offset: 3px }
   #next { color: #bfe0e6; font-size: 14px }
   #where { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
@@ -66,6 +79,9 @@
     #time { font-size: 40px }
     #scores { grid-area: 2 / 2; grid-template-columns: 1fr }
     #scores li { padding: 4px 10px 4px 5px; font-size: 17px }
+    /* With eight lines and a long status, a touch screen still needs space for the buttons. */
+    .long #scores { gap: 3px }
+    .long #scores li { padding-block: 2px }
     #scores li:not(.you) .name { display: inline }
     #scores .name { font-size: 16px }
     #scores canvas { width: 28px; height: 28px }
