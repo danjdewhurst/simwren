@@ -26,6 +26,7 @@ Choose a game with `--game NAME`. Omit `--game` for Seed Dash.
 | `thornwall`, `burrow`, `burrowbound` | Thornwall, Burrow Run and Burrowbound |
 | `castle-crash`, `echo-valley`, `wildwood`, `lantern-yard` | Castle Crash, Echo Valley, Wildwood and Lantern Yard. These need WebGL 2. |
 | `paint-quay` | [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/README.md), a party game for up to eight players on an [open roster](#open-co-op-roster) |
+| `foggy-pane` | [Foggy Pane](https://github.com/danjdewhurst/simwren/blob/main/examples/foggy-pane/README.md), a drawing and guessing game for three to eight players with an open roster and [partial snapshots](#partial-entity-snapshots) |
 
 A private room for two players starts when both players are present and pauses when one leaves, so it has no solo practice and no bot. Use the game's own `npm run start:…` command for that. The [example list](examples.md#checkout-only-examples) links each game.
 
@@ -441,6 +442,8 @@ const game: PrivateGame<State, Move, View> = {
 };
 const host = createRoomHost(game, files, { partial: true });
 ```
+
+[Foggy Pane](https://github.com/danjdewhurst/simwren/blob/main/examples/foggy-pane/game.ts) sends a drawing this way.
 
 `draw` gets the complete view on each update, also after a reload or a lost connection. Do not change it, because the next view shares its unchanged entities. Put large data that changes seldom in `entities`. The host sends every other field again in each update.
 
