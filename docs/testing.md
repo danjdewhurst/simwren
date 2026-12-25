@@ -41,7 +41,7 @@ gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .
 gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .labels, .started_at, .completed_at, .conclusion]'
 ```
 
-To use the persistent workers again, restore the route and its test from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm all 11 jobs on a fresh run.
+To use the persistent workers again, restore the route, the self-hosted checkout step, the full install on those workers and the matching tests together from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm all 11 jobs on a fresh run.
 
 | Command | What it verifies |
 | --- | --- |
