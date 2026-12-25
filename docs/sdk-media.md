@@ -168,3 +168,36 @@ The tone rises for 12 ms, or half its length if that is shorter, then fades out.
 `tone()` does nothing while `context.state` is not `running`, so late effects do not play after unlock. An `OfflineAudioContext` is `suspended` until rendering starts, so `tone()` adds nothing to it before `startRendering()`.
 
 You own the context, mute and volume. The volumes, `mute()` and `stopEffects()` of `createAudio()` do not apply to tones. For a common volume or mute, connect the tones to a gain node of your own. To use one context for clips and tones, pass it to `createAudio()` as `context`.
+
+### One sound switch
+
+`bindSound(button, options)` from `simwren/audio` makes a button turn sound on and off for tones and for your own Web Audio nodes. It creates and closes the context. For audio files, use `createAudio()`.
+
+<!-- guide: fragment -->
+```ts
+import { bindSound } from "simwren/audio";
+
+const sound = bindSound(button, {
+  onchange(output) {
+    button.textContent = output ? "Sound on" : "Sound off";
+  },
+  onproblem() {
+    button.textContent = "Retry sound";
+  },
+});
+// In the snapshot handler:
+if (state.score > previous.score) sound.tone({ from: 660, to: 990, seconds: 0.15 });
+```
+
+| Member | Behaviour |
+| --- | --- |
+| `output` | A gain node while sound is on, or null. Connect your own nodes to it. |
+| `tone(options)` | Plays a tone with the options of `tone()`. While sound is off it does nothing and does not check the options. |
+| `off()` | Turns sound off and closes the context. It also cancels a start that still waits. A disconnect does not turn sound off. Call `off()` there if your game has a continuous sound that must stop. |
+| `unbind()` | Turns sound off and removes the listeners. |
+
+Sound starts off, also after a reload, because a browser needs a user action first. The helper stores no choice. A click makes a new `AudioContext` and the next click closes it. Build your nodes in `onchange(output)` and keep none from an earlier output. Sound also goes off on `pagehide`. A newer click replaces a start that still waits.
+
+`onchange` runs after sound goes on or off. A start can take up to 2 seconds, because some audio devices are slow. `unlock()` of `createAudio()` waits only 250 ms, but its context can still start later. If a start fails or takes longer, sound stays off and `onproblem` runs once with the same problem object as `createAudio()`. `code` is `blocked`, or `unavailable` without Web Audio. An error from either callback goes to `reportError()`.
+
+The helper sets only `aria-pressed`. Write the button text yourself. Show the same information on screen, because some players leave sound off.

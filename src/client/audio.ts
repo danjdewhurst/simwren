@@ -77,6 +77,8 @@ export interface GameAudio {
 const channels: readonly AudioChannel[] = ["music", "effects"];
 // Chromium keeps a blocked resume() pending, so wait only briefly for it.
 const resumeWait = 250;
+// bindSound() closes a context that starts too late, so give a slow device, such as a wireless headset, more time.
+const startWait = 2000;
 // Gain changes approach their target with this time constant in seconds, so they do not click.
 const smoothing = 0.015;
 // A replaced track fades out for this many seconds before it stops.
@@ -113,6 +115,18 @@ function guard(run: () => void) {
     if (typeof reportError === "function") reportError(error);
     else console.error(error);
   }
+}
+
+/** Wait up to `wait` ms for the context to run. Resolves with the error of a refused start. Check the state after it. */
+async function resume(context: AudioContext, wait: number) {
+  let cause: unknown;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const resumed = context.resume().catch((error: unknown) => {
+    cause = error;
+  });
+  await Promise.race([resumed, new Promise(resolve => (timer = setTimeout(resolve, wait)))]);
+  clearTimeout(timer);
+  return cause;
 }
 
 interface Track {
@@ -321,12 +335,7 @@ export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions
         if (closedOutside()) changed();
         return false;
       }
-      if (context.state !== "running") {
-        const resumed = context.resume().catch(() => undefined);
-        let timer: ReturnType<typeof setTimeout> | undefined;
-        await Promise.race([resumed, new Promise(resolve => (timer = setTimeout(resolve, resumeWait)))]);
-        clearTimeout(timer);
-      }
+      if (context.state !== "running") await resume(context, resumeWait);
       if (closed) return false;
       if (gone()) {
         if (closedOutside()) changed();
@@ -482,4 +491,93 @@ export function tone(
   });
   oscillator.start(at);
   oscillator.stop(end);
+}
+
+/**
+ * Make a button turn sound on and off for a game that plays tones or its own nodes. Sound starts off, also
+ * after a reload, because a browser needs a user action first. It goes off when the page is hidden by
+ * navigation. It stays on after a disconnect unless the game calls `off()`. The helper sets only `aria-pressed`, so write the button text in
+ * `onchange` and `onproblem`.
+ */
+export function bindSound(
+  button: HTMLButtonElement,
+  options: {
+    /**
+     * Called with the new `output` after sound goes on, and with null after it goes off. Each start has a new
+     * context, so build your nodes here and keep none from an earlier output. Errors go to `reportError()`.
+     */
+    onchange?: (output: AudioNode | null) => void;
+    /** Called once for a click that cannot start sound within 2 seconds. Errors go to `reportError()`. */
+    onproblem?: (problem: AudioProblem) => void;
+  } = {},
+): {
+  /** The node to connect to while sound is on, or null. */
+  readonly output: AudioNode | null;
+  /** Play a tone with the options of `tone()`. Does nothing while sound is off. */
+  tone(options: Parameters<typeof tone>[1]): void;
+  /** Turn sound off, also while it starts. */
+  off(): void;
+  /** Turn sound off and remove the listeners. */
+  unbind(): void;
+} {
+  const controller = new AbortController();
+  const { signal } = controller;
+  // The context that runs or starts now. Each start replaces it, so an older start has no effect.
+  let context: AudioContext | null = null;
+  let output: AudioNode | null = null;
+
+  function off() {
+    const wasOn = output !== null;
+    output = null;
+    button.setAttribute("aria-pressed", "false");
+    void context?.close().catch(() => undefined);
+    context = null;
+    if (wasOn) guard(() => options.onchange?.(null));
+  }
+
+  function fail(code: AudioProblem["code"], message: string, cause: unknown) {
+    off();
+    guard(() => options.onproblem?.({ code, asset: null, message, cause }));
+  }
+
+  async function on() {
+    // Drop a start that still waits.
+    off();
+    let next: AudioContext;
+    try {
+      next = new AudioContext();
+    } catch (cause) {
+      fail("unavailable", "This browser cannot play Web Audio. The game continues without sound.", cause);
+      return;
+    }
+    context = next;
+    const cause = await resume(next, startWait);
+    if (context !== next) return;
+    if (next.state !== "running") {
+      fail("blocked", "The browser did not start sound. Select the sound button to try again.", cause);
+      return;
+    }
+    const gain = next.createGain();
+    gain.connect(next.destination);
+    output = gain;
+    button.setAttribute("aria-pressed", "true");
+    guard(() => options.onchange?.(gain));
+  }
+
+  button.setAttribute("aria-pressed", "false");
+  button.addEventListener("click", () => (output ? off() : void on()), { signal });
+  button.ownerDocument.defaultView?.addEventListener("pagehide", off, { signal });
+  return {
+    get output() {
+      return output;
+    },
+    tone(settings) {
+      if (output) tone(output, settings);
+    },
+    off,
+    unbind() {
+      controller.abort();
+      off();
+    },
+  };
 }

@@ -41,7 +41,7 @@
 | `simwren/model3d` | Load glTF or GLB models and blend skeletal clips with Three.js. |
 | `simwren/camera3d` | Direct local follow, fixed and orbit views and play cutscenes with Three.js. |
 | `simwren/follow3d` | Orbit, zoom and avoid camera obstructions with Three.js. |
-| `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. Play short tones without files. |
+| `simwren/audio` | Play declared music and sound effects in the browser with separate volumes, mute and cleanup. Play short tones without files, with one button that turns sound on and off. |
 | `simwren/predict` | Smooth real-time movement in the browser with interpolation and local prediction. The room stays authoritative. See [prediction and smoothing](prediction.md). |
 
 ## Attach a host

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import type { Assets } from "../src/client/assets.ts";
-import { type AudioProblem, createAudio, tone } from "../src/client/audio.ts";
+import { type AudioProblem, bindSound, createAudio, tone } from "../src/client/audio.ts";
 
 // A minimal Web Audio stand-in. It records each node, its links and the sources that sound now.
 class Node {
@@ -76,7 +76,7 @@ class Context {
   onresume: (() => Promise<void>) | null = null;
   private listeners = new Set<() => void>();
   createGain() {
-    const gain = new Gain();
+    const gain = Object.assign(new Gain(), { context: this });
     this.gains.push(gain);
     return gain;
   }
@@ -891,4 +891,163 @@ test("a tone accepts its bounds and rejects other values before it creates a nod
       }
     }
   }
+});
+
+/** A sound button on a page whose contexts start as `start` says. */
+function soundButton(
+  t: TestContext,
+  start: (context: Context) => void = context => (context.gesture = true),
+) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const contexts: Context[] = [];
+  const before = Object.getOwnPropertyDescriptor(globalThis, "AudioContext");
+  function restore() {
+    if (before) Object.defineProperty(globalThis, "AudioContext", before);
+    else Reflect.deleteProperty(globalThis, "AudioContext");
+  }
+  t.after(restore);
+  Object.defineProperty(globalThis, "AudioContext", {
+    configurable: true,
+    value: class extends Context {
+      constructor() {
+        super();
+        start(this);
+        contexts.push(this);
+      }
+    },
+  });
+  const view = new EventTarget();
+  let pressed = "";
+  const button = Object.assign(new EventTarget(), {
+    ownerDocument: { defaultView: view },
+    setAttribute(name: string, value: string) {
+      assert.equal(name, "aria-pressed");
+      pressed = value;
+    },
+  });
+  const changes: (AudioNode | null)[] = [];
+  const problems: AudioProblem[] = [];
+  const sound = bindSound(button as unknown as HTMLButtonElement, {
+    onchange: output => changes.push(output),
+    onproblem: problem => problems.push(problem),
+  });
+  return {
+    sound,
+    view,
+    contexts,
+    changes,
+    problems,
+    click: () => button.dispatchEvent(new Event("click")),
+    pressed: () => pressed,
+    states: () => contexts.map(context => context.state),
+    /** Remove Web Audio from the page. */
+    remove: () => Reflect.deleteProperty(globalThis, "AudioContext"),
+  };
+}
+
+test("the sound button starts off and makes a new context for each start", async t => {
+  const { sound, contexts, changes, problems, click, pressed, states } = soundButton(t);
+  assert.deepEqual([pressed(), sound.output, contexts.length], ["false", null, 0]);
+  // While sound is off, a tone does nothing, also with an invalid value.
+  sound.tone({ from: 0 });
+  sound.off();
+  click();
+  assert.equal(pressed(), "false");
+  await settle();
+  const first = sound.output;
+  assert(first);
+  assert.equal(pressed(), "true");
+  assert.deepEqual([...(first as unknown as Gain).links], [contexts[0]?.destination]);
+  assert.throws(() => sound.tone({ from: 0 }), RangeError);
+  click();
+  assert.deepEqual([pressed(), sound.output, states()], ["false", null, ["closed"]]);
+  click();
+  await settle();
+  assert.notEqual(sound.output, first);
+  assert.deepEqual(states(), ["closed", "running"]);
+  assert.deepEqual(changes, [first, null, sound.output]);
+  assert.deepEqual(problems, []);
+});
+
+test("a newer click replaces a start that still waits", async t => {
+  const { sound, contexts, changes, problems, click, pressed, states } = soundButton(t, () => {});
+  click();
+  await settle();
+  t.mock.timers.tick(1900);
+  click();
+  await settle();
+  assert.deepEqual(states(), ["closed", "suspended"]);
+  // The time limit of the first start passes. The second start still waits.
+  t.mock.timers.tick(100);
+  await settle();
+  assert.deepEqual([sound.output, problems.length], [null, 0]);
+  const [, second] = contexts;
+  assert(second);
+  second.change("running");
+  t.mock.timers.tick(1900);
+  await settle();
+  assert(sound.output);
+  assert.equal(pressed(), "true");
+  assert.deepEqual([changes.length, problems.length], [1, 0]);
+});
+
+test("a refused start leaves sound off and reports one problem", async t => {
+  const refusal = new DOMException("No", "NotAllowedError");
+  let start = (_: Context) => {};
+  const { sound, changes, problems, click, pressed, states, remove } = soundButton(t, context =>
+    start(context),
+  );
+  // Chromium keeps a blocked resume pending.
+  click();
+  t.mock.timers.tick(1999);
+  await settle();
+  assert.equal(problems.length, 0);
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual([problems.length, problems[0]?.code, problems[0]?.cause], [1, "blocked", undefined]);
+  start = context => {
+    context.onresume = () => Promise.reject(refusal);
+  };
+  click();
+  await settle();
+  assert.deepEqual([problems.length, problems[1]?.code, problems[1]?.cause], [2, "blocked", refusal]);
+  assert.deepEqual(states(), ["closed", "closed"]);
+  remove();
+  click();
+  await settle();
+  assert.deepEqual([problems.length, problems[2]?.code, problems[2]?.asset], [3, "unavailable", null]);
+  assert.deepEqual([pressed(), sound.output, changes.length], ["false", null, 0]);
+});
+
+test("off, pagehide and unbind close the context, also during a start", async t => {
+  const { sound, view, contexts, changes, problems, click, pressed, states } = soundButton(t);
+  const ends = [() => sound.off(), () => view.dispatchEvent(new Event("pagehide")), () => sound.unbind()];
+  for (const end of ends) {
+    click();
+    end();
+    await settle();
+    assert.deepEqual([sound.output, contexts.at(-1)?.state, changes.length], [null, "closed", 0]);
+    if (end === ends[2]) break;
+    click();
+    await settle();
+    assert.equal(changes.length, 1);
+    end();
+    assert.deepEqual([pressed(), sound.output, changes[1]], ["false", null, null]);
+    changes.length = 0;
+  }
+  assert.deepEqual(states(), Array(5).fill("closed"));
+  click();
+  await settle();
+  assert.equal(contexts.length, 5);
+  assert.deepEqual(problems, []);
+});
+
+test("unbind turns running sound off", async t => {
+  const { sound, changes, click, pressed, states } = soundButton(t);
+  click();
+  await settle();
+  sound.unbind();
+  sound.unbind();
+  assert.deepEqual([pressed(), sound.output, states(), changes.at(-1)], ["false", null, ["closed"], null]);
+  assert.equal(changes.length, 2);
 });

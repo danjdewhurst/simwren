@@ -22,6 +22,7 @@ import type { State as Forest } from "../examples/wildwood/game.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import type { RoomSnapshot } from "../src/room.ts";
 import { launchChrome } from "./chrome.ts";
+import { recordTones, tones } from "./tone-browser.ts";
 
 type Host = Pick<ReturnType<typeof createRoomHost>, "server" | "sockets" | "rooms">;
 const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
@@ -126,6 +127,8 @@ type Game = {
   create: () => Host;
   /** One action by this player. It fails unless the room accepts the first press. */
   act: (player: Player) => Promise<void>;
+  /** The button of a sound that must continue in the next room and after a reconnect. */
+  sound?: string;
 };
 
 // The host and its table entry pair the snapshot types.
@@ -168,6 +171,7 @@ const games: Game[] = [
   {
     name: "Burrowbound",
     create: createBurrowboundRooms,
+    sound: "#sound",
     act: player =>
       walk(player, ["d", "a"], ['[data-action="right"]', '[data-action="left"]'], frame =>
         mine((frame.state as Expedition).players, frame),
@@ -277,7 +281,7 @@ async function start([a, b]: [Player, Player]) {
   for (const { page } of [a, b]) await roomButton(page).waitFor();
 }
 
-async function play(browser: Browser, { name, create, act }: Game) {
+async function play(browser: Browser, { name, create, act, sound }: Game) {
   const { server, sockets, rooms } = create();
   const errors: string[] = [];
   const pages: Page[] = [];
@@ -301,6 +305,7 @@ async function play(browser: Browser, { name, create, act }: Game) {
         window.requestAnimationFrame = draw => window.setTimeout(() => draw(performance.now()), 100);
         window.cancelAnimationFrame = id => window.clearTimeout(id);
       });
+      if (sound) await page.addInitScript(recordTones);
       const player = follow(page);
       await page.goto(url);
       await page.locator("#invite").waitFor();
@@ -315,6 +320,17 @@ async function play(browser: Browser, { name, create, act }: Game) {
       } catch (cause) {
         throw new Error(`${name}: ${label}`, { cause });
       }
+    }
+    async function heard() {
+      if (!sound) return;
+      assert.equal(await a.page.locator(sound).getAttribute("aria-pressed"), "true", name);
+      // The page records only the tones that a running context plays.
+      const { length } = await tones(a.page);
+      await a.page.waitForFunction(length => window.tones.length > length, length);
+    }
+    if (sound) {
+      await a.page.locator(sound).click();
+      await a.page.locator(`${sound}[aria-pressed="true"]`).waitFor();
     }
     await round("first actions");
     await checkRoomButton(b.page, name);
@@ -338,6 +354,7 @@ async function play(browser: Browser, { name, create, act }: Game) {
     const roomId = rooms.list()[0]?.roomId;
     assert.notEqual(roomId, first);
     await round("in a second room");
+    await heard();
 
     await a.page.context().setOffline(true);
     try {
@@ -353,6 +370,7 @@ async function play(browser: Browser, { name, create, act }: Game) {
     }
     for (const { page } of [a, b]) await roomButton(page).waitFor();
     await round("after a lost connection");
+    await heard();
 
     await b.page.reload();
     for (const { page } of [a, b]) await roomButton(page).waitFor();
