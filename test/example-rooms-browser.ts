@@ -11,6 +11,8 @@ import { createValleyRooms } from "../examples/echo-valley/serve.ts";
 import type { State as Valley } from "../examples/echo-valley/game.ts";
 import { createHarbourRooms } from "../examples/harbour/serve.ts";
 import type { State as Harbour } from "../examples/harbour/game.ts";
+import { createLeapRooms } from "../examples/lantern-leap/serve.ts";
+import type { State as Leap } from "../examples/lantern-leap/game.ts";
 import { createYardRooms } from "../examples/lantern-yard/serve.ts";
 import type { View as Yard } from "../examples/lantern-yard/game.ts";
 import { createThornwallRooms } from "../examples/thornwall/serve.ts";
@@ -207,6 +209,12 @@ const games: Game[] = [
       const before = speed(player.frame);
       await hold(player, "w", "#up", frame => speed(frame) > before + 0.5);
     },
+  },
+  {
+    name: "Lantern Leap",
+    create: createLeapRooms,
+    act: player =>
+      walk(player, ["d", "a"], ["#right", "#left"], frame => mine((frame.state as Leap).players, frame)),
   },
   {
     name: "Lantern Yard",

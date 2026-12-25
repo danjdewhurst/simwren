@@ -69,6 +69,7 @@ Use the repository revision that contains this guide. [Set up a checkout](https:
 | [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/README.md) | Cover the most tiles with paint in 60 seconds | 1 practice or 2–8 competitive, join by code | `npm run start:paint-quay` |
 | [Foggy Pane](https://github.com/danjdewhurst/simwren/blob/main/examples/foggy-pane/README.md) | Draw a word on a fogged-up window while your friends type guesses | 3–8 competitive, join by code | `npm run start:foggy-pane` |
 | [Harbour Run](https://github.com/danjdewhurst/simwren/blob/main/examples/harbour/README.md) | Race a boat to three lit buoys | 1 practice or 2 competitive, WebGL 2 | `npm run start:harbour` |
+| [Lantern Leap](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-leap/README.md) | Run and jump along a coast and light three great lanterns | 1–2 cooperative | `npm run start:lantern-leap` |
 | [Wildwood](sdk-demos.md#try-wildwood) | Collect five gems with a follow camera | 1–2, WebGL 2 | `npm run start:wildwood` |
 | [Echo Valley](sdk-demos.md#try-echo-valley) | Rescue two birds with directional sound cues | 1–2, WebGL 2 | `npm run start:valley` |
 

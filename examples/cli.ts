@@ -88,6 +88,7 @@ const rooms = roomsCommand({
   "paint-quay": async () => (await import("./paint-quay/serve.ts")).createPaintQuayRooms(),
   "foggy-pane": async () => (await import("./foggy-pane/serve.ts")).createFoggyPaneRooms(),
   "harbour-run": async () => (await import("./harbour/serve.ts")).createHarbourRooms(),
+  "lantern-leap": async () => (await import("./lantern-leap/serve.ts")).createLeapRooms(),
 });
 
 await runCli(process.argv.slice(2), [

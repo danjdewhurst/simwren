@@ -26,6 +26,7 @@ Choose a game with `--game NAME`. Omit `--game` for Seed Dash.
 | `thornwall`, `burrow`, `burrowbound` | Thornwall, Burrow Run and Burrowbound |
 | `castle-crash`, `echo-valley`, `wildwood`, `lantern-yard` | Castle Crash, Echo Valley, Wildwood and Lantern Yard. These need WebGL 2. |
 | `harbour-run` | [Harbour Run](https://github.com/danjdewhurst/simwren/blob/main/examples/harbour/README.md), a boat race. It needs WebGL 2. |
+| `lantern-leap` | [Lantern Leap](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-leap/README.md), a platform game for two players who work together |
 | `paint-quay` | [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/README.md), a party game for up to eight players on an [open roster](#open-co-op-roster) |
 | `foggy-pane` | [Foggy Pane](https://github.com/danjdewhurst/simwren/blob/main/examples/foggy-pane/README.md), a drawing and guessing game for three to eight players with an open roster and [partial snapshots](#partial-entity-snapshots) |
 
