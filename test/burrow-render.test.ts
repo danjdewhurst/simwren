@@ -124,7 +124,7 @@ function fakeCanvas() {
     scale() {},
     fillRect: (...args: number[]) => calls.push(["fill", ...args]),
     fill: (path: Path) => calls.push(["circle", ...path.args, context.fillStyle]),
-    fillText: (text: string) => calls.push(["text", text]),
+    fillText: (text: string, _x: number, _y: number, width: number) => calls.push(["text", text, width]),
     drawImage: (_image: unknown, ...args: number[]) => calls.push(["image", ...args]),
   };
   const art = canvas2d({ ...context.canvas, getContext: () => context } as unknown as HTMLCanvasElement);
@@ -389,6 +389,30 @@ test("the text equivalent names each wren, the partner's level and the seeds lef
   assert.equal(result({ ...state, winner: "draw" }, 1), "A shared harvest!");
 });
 
+test("a given name replaces the partner's wren name and no other text", () => {
+  const state = game.initial();
+  const names = ["Ana", "W".repeat(20)];
+  const connected = [true, true];
+  const sky = `\u2068${names[1]}\u2069`;
+  assert.deepEqual(describe({ slot: 0, connected, state, names }).slice(0, 2), [
+    "Coral (you): 0 seeds",
+    `${sky}: 0 seeds, in The Meadow`,
+  ]);
+  assert.equal(describe({ slot: 1, connected, state, names })[0], "\u2068Ana\u2069: 0 seeds, in The Meadow");
+  assert.equal(
+    describe({ slot: 0, connected, state, names: ["Ana", null] })[1],
+    "Sky: 0 seeds, in The Meadow",
+  );
+  assert.equal(result({ ...state, winner: 1 }, 0, names), `${sky} gathers the most seeds.`);
+  assert.equal(result({ ...state, winner: 1 }, 1, names), "You gather the most seeds!");
+  assert.equal(result({ ...state, winner: 1 }, 0, ["Ana", null]), "Sky gathers the most seeds.");
+  // The canvas gets a width limit, so a long name stays inside it.
+  const { art, calls } = fakeCanvas();
+  const snapshot = { slot: 0, connected, state: { ...state, winner: 1 }, names };
+  drawBurrow(art, sheet, snapshot, { time: 0, camera: { x: 0, y: 0 } });
+  assert.deepEqual(calls.at(-1), ["text", `${sky} gathers the most seeds.`, canvas.width - 16]);
+});
+
 test("edge markers point to the partner and seeds outside the view", () => {
   const state = game.initial();
   const snapshot = { slot: 0, connected: [true, true], state };
@@ -427,5 +451,5 @@ test("edge markers point to the partner and seeds outside the view", () => {
 test("the result banner draws on the canvas as decoration", () => {
   const state = { ...game.initial(), winner: 1 as const };
   const texts = draw(state, 0, 0).filter(call => call[0] === "text");
-  assert.deepEqual(texts, [["text", "Sky gathers the most seeds."]]);
+  assert.deepEqual(texts, [["text", "Sky gathers the most seeds.", canvas.width - 16]]);
 });

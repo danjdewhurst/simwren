@@ -8,6 +8,7 @@ import {
 } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { type Level, tileAt } from "../../src/level.ts";
+import { isolate } from "../player-names.ts";
 import { type Burrow, levels, player, seedTotal } from "./game.ts";
 
 // Draw a Burrow Run snapshot and describe it in text. Animation time and the camera are display state: the
@@ -16,6 +17,11 @@ import { type Burrow, levels, player, seedTotal } from "./game.ts";
 /** World units per tile. A 16-pixel sprite frame draws at twice its size. */
 export const tile = 32;
 export const names = ["Coral", "Sky"];
+/** The partner's own name in a private room, or the name of the wren. */
+const nameOf = (slot: number, given: Snapshot<Burrow>["names"]) => {
+  const name = given?.[slot];
+  return name ? isolate(name) : names[slot];
+};
 export const colors = ["#ff946c", "#82d5ff"];
 export const titles: Record<string, string> = { meadow: "The Meadow", hollow: "The Hollow" };
 /** The sprite sheet layout. `sprites.ts` paints it and the clips below read it. */
@@ -111,19 +117,19 @@ export function wrenBox(x: number, y: number, slot: number) {
 }
 
 /** The end-of-round result from the local player's view, or null during play. */
-export function result(state: Burrow, slot: number): string | null {
+export function result(state: Burrow, slot: number, given?: Snapshot<Burrow>["names"]): string | null {
   if (state.winner === null) return null;
   if (state.winner === "draw") return "A shared harvest!";
   if (state.winner === slot) return "You gather the most seeds!";
-  return `${names[state.winner]} gathers the most seeds.`;
+  return `${nameOf(state.winner, given)} gathers the most seeds.`;
 }
 
 /** The text equivalent of the picture: one line per wren, then the seeds left in all levels and here. */
-export function describe({ slot, connected, state }: Snapshot<Burrow>): string[] {
+export function describe({ slot, connected, state, names: given }: Snapshot<Burrow>): string[] {
   const place = titles[state.world.level] ?? state.world.level;
   const count = (n: number) => `${n} ${n === 1 ? "seed" : "seeds"}`;
   const wrens = names.map((name, i) => {
-    const label = name + (i === slot ? " (you)" : "");
+    const label = i === slot ? `${name} (you)` : nameOf(i, given);
     if (!connected[i]) return `${label}: not joined`;
     // Both wrens are always in the same level. Name it for the partner, whom the camera can leave off screen.
     return `${label}: ${count(state.scores[i] ?? 0)}${i === slot ? "" : `, in ${place}`}`;
@@ -236,10 +242,18 @@ export function drawBurrow(
     art.circle(marker.x, marker.y, partner ? 7 : 5, "#1a120c");
     art.circle(marker.x, marker.y, partner ? 5 : 3, partner ? (colors[1 - slot] as string) : "#ffde89");
   }
-  const message = result(state, slot);
+  const message = result(state, slot, snapshot.names);
   if (message) {
     // Decoration only: #status carries the same words as text.
     art.rect(0, canvas.height / 2 - 18, canvas.width, 36, "#102b2acc");
-    art.text(message, canvas.width / 2, canvas.height / 2, "bold 14px system-ui", "#ffde89");
+    const { ctx } = art;
+    ctx.save();
+    ctx.font = "bold 14px system-ui";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffde89";
+    // The browser makes the letters narrower if a long name needs more space.
+    ctx.fillText(message, canvas.width / 2, canvas.height / 2, canvas.width - 16);
+    ctx.restore();
   }
 }

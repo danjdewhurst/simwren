@@ -14,11 +14,14 @@ header>div{height:88px;padding:10px 16px;border-radius:14px;background:var(--pan
 header>div:first-child{min-width:0;max-width:420px}
 h1{margin:0;font:700 26px/1.1 Georgia,serif;letter-spacing:-.5px;white-space:nowrap}
 #status{margin-top:5px}
+bdi{display:inline-block;max-width:7em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
+#banner bdi{max-width:100%}
 #board{display:flex;align-items:center;gap:14px;flex:none}
 #board p{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
 #board p+p{margin-top:8px}
 #board p.away{opacity:.55}
 #board p>span:first-child{flex:1;min-width:88px}
+#board bdi{max-width:130px}
 #coral{color:#ff9b73}
 #jade{color:#71e7d7}
 .pips{display:grid;grid-template-columns:repeat(5,14px);gap:4px}
@@ -60,8 +63,8 @@ nav button[data-held]{background:#b9771c}
 #acts button{width:76px;height:76px;border-radius:50%}
 #acts [data-key=throw]{width:92px;height:92px;font-size:18px;border-color:#ffd84a}
 @media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}}
-@media(max-width:560px){header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#board{gap:0;flex-direction:column;align-items:stretch;justify-content:center;position:relative;font-size:14px}#board p+p{margin-top:5px}#board p>span:first-child{min-width:78px}.pips{grid-template-columns:repeat(5,10px);gap:3px}.pips i{width:10px;height:10px}#time{font-size:17px;line-height:1.2;text-align:left}#banner{padding:12px 14px}#banner strong{font-size:32px}#pad{grid-template-columns:repeat(3,52px)}#acts button{width:68px;height:68px}#acts [data-key=throw]{width:84px;height:84px}}
-@media(max-height:480px){header>div{height:64px;padding:7px 14px}h1{font-size:18px}#status{margin-top:2px;font-size:13px}#board p{font-size:13px}#board p+p{margin-top:3px}#replay,#camera{top:calc(var(--top) + 70px)}:root{--simwren-room-inset:calc(var(--top) + 70px) var(--right) auto auto}#banner{inset:22% 0 auto;padding:8px 24px}#banner strong{font-size:28px}#banner.low{inset:auto 0 18px}#pad{grid-template-columns:repeat(3,46px)}#pad button{height:46px}#acts{flex-direction:column-reverse;align-items:center;gap:8px}#acts button{width:64px;height:64px}#acts [data-key=throw]{width:84px;height:84px}}
+@media(max-width:560px){header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#board{gap:0;flex-direction:column;align-items:stretch;justify-content:center;position:relative;font-size:14px}#board p+p{margin-top:5px}#board p>span:first-child{min-width:78px}#board bdi{max-width:78px}#status bdi{max-width:5.5em}.pips{grid-template-columns:repeat(5,10px);gap:3px}.pips i{width:10px;height:10px}#time{font-size:17px;line-height:1.2;text-align:left}#banner{padding:12px 14px}#banner strong{font-size:32px}#pad{grid-template-columns:repeat(3,52px)}#acts button{width:68px;height:68px}#acts [data-key=throw]{width:84px;height:84px}}
+@media(max-height:480px){header>div{height:64px;padding:7px 14px}h1{font-size:18px}#status{margin-top:2px;font-size:13px}#board p{font-size:13px}#board p+p{margin-top:3px}#replay,#camera{top:calc(var(--top) + 70px)}:root{--simwren-room-inset:calc(var(--top) + 70px) var(--right) auto auto}#banner{inset:22% 0 auto;padding:8px 24px}#banner bdi{max-width:9em}#banner strong{font-size:28px}#banner.low{inset:auto 0 18px}#pad{grid-template-columns:repeat(3,46px)}#pad button{height:46px}#acts{flex-direction:column-reverse;align-items:center;gap:8px}#acts button{width:64px;height:64px}#acts [data-key=throw]{width:84px;height:84px}}
 </style>
 <script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
 <canvas aria-label="Two couriers throw balls on a moonlit pier with six wooden crates"></canvas>

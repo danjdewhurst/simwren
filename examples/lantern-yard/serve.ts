@@ -11,6 +11,7 @@ const files: Parameters<typeof createHost>[1] = {
   "/": ["text/html", "examples/lantern-yard/index.html"],
   "/client.js": ["text/javascript", "dist/examples/lantern-yard/client.js"],
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
+  "/player-names.js": ["text/javascript", "dist/examples/player-names.js"],
   "/press-counter.js": ["text/javascript", "dist/examples/press-counter.js"],
   "/timing.js": ["text/javascript", "dist/examples/lantern-yard/timing.js"],
   "/aim.js": ["text/javascript", "dist/examples/lantern-yard/aim.js"],

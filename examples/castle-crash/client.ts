@@ -1,5 +1,6 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
+import { isolate, setSentence } from "../player-names.ts";
 import { createScene } from "./scene.ts";
 import { type Body, botShot, lastShot, type Move, type Packet, unpack, type View } from "./shared.ts";
 
@@ -102,6 +103,7 @@ const room = connect<Packet, Move>(
 );
 function show(snapshot: Snapshot<Packet>) {
   const { state: packet, slot, connected } = snapshot;
+  const given = snapshot.names?.[1 - slot];
   const state = unpack(packet);
   // The bot's seat stays taken until the match changes. Do not show it as a rival.
   if (!practice.active && state.match !== leftMatch) {
@@ -123,7 +125,8 @@ function show(snapshot: Snapshot<Packet>) {
   if (state.elapsed !== view?.elapsed || state.turn !== view?.turn || state.winner !== view?.winner) draw();
   view = state;
   teams.forEach((el, i) => {
-    el.textContent = i === slot ? "You" : botMatch === state.match ? "Bot" : connected[i] ? "Rival" : "Open";
+    const rival = given ? isolate(given) : "Rival";
+    setSentence(el, i === slot ? "You" : botMatch === state.match ? "Bot" : connected[i] ? rival : "Open");
   });
   if (waiting && !alone && state.match === botMatch) {
     waiting = false;
@@ -135,7 +138,8 @@ function show(snapshot: Snapshot<Packet>) {
   const won = state.winner !== null;
   const mine = state.turn % 2 === slot;
   const last = lastShot(state);
-  status.textContent = won
+  const theirTurn = practice.active ? "Bot’s turn" : `${given ? isolate(given) : "Rival"}’s turn`;
+  const text = won
     ? state.winner === 2
       ? "Draw"
       : state.winner === slot
@@ -145,8 +149,8 @@ function show(snapshot: Snapshot<Packet>) {
       ? last
         ? "Last shot in flight"
         : "Shot " + (state.turn - (state.round % 2)) + " in flight"
-      : (mine ? "Your turn" : practice.active ? "Bot’s turn" : "Rival’s turn") +
-        (last ? " · Last shot" : mine ? " · Sink the crown" : "");
+      : (mine ? "Your turn" : theirTurn) + (last ? " · Last shot" : mine ? " · Sink the crown" : "");
+  setSentence(status, text);
   fire.disabled = waiting || paused || (!alone && !won && (!mine || !!state.elapsed));
   fire.textContent = won ? "Rematch" : alone && !paused && !mine ? "Add bot" : "Fire!";
   replay.disabled = botShotPending || !!state.elapsed || !record.length;

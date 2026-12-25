@@ -1,6 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
 import { bindLook, bindMovement, bindReplay } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
+import { isolate, setSentence } from "../player-names.ts";
 import { game, goal, type Move, type State } from "./game.ts";
 import { blend, createDisplay } from "./prediction.ts";
 import { createScene, type Pointer } from "./scene.ts";
@@ -30,8 +31,13 @@ const seconds = (ticks: number) => (ticks * game.tickMs) / 1000;
 /** The best solo time in seconds. It lasts until the page closes. */
 let best = Infinity;
 
+/** The name that the rival gave in a private room. A replay uses it too. */
+let given: string | null | undefined;
+/** The rival at the start of a sentence. */
+const rival = () => (given ? isolate(given) : "Your rival");
+
 function message({ state, slot, connected }: Snapshot<State>) {
-  if (state.winner !== null) return state.winner === slot ? "You win the race!" : "Your rival wins the race.";
+  if (state.winner !== null) return state.winner === slot ? "You win the race!" : `${rival()} wins the race.`;
   if (state.startIn) return "Get ready. Sail to the lit buoy.";
   const number = state.scores.reduce((sum, score) => sum + score, 1);
   const solo = connected.every(Boolean) ? "" : " · Solo";
@@ -50,19 +56,20 @@ function showBanner({ state, slot, connected }: Snapshot<State>) {
   const time = seconds(state.clock);
   const solo = !connected.every(Boolean);
   if (solo) best = Math.min(best, time);
-  setText(title, state.winner === slot ? (solo ? "Finished!" : "You win!") : "Your rival wins");
+  setSentence(title, state.winner === slot ? (solo ? "Finished!" : "You win!") : `${rival()} wins`);
   const record = solo ? ` · Best ${best.toFixed(1)} s` : "";
   setText(detail, `${time.toFixed(1)} s${record} · Next race in ${Math.ceil(seconds(state.resetIn))} s`);
 }
 
 function show(frame: Snapshot<State>) {
   const { state, slot, connected } = frame;
-  setText(status, message(frame));
+  setSentence(status, message(frame));
   setText(required("#time"), `${seconds(state.clock).toFixed(1)} s`);
   lines.forEach(({ line, name, pips }, i) => {
     const score = state.scores[i] ?? 0;
-    setText(name, i === slot ? "You" : connected[i] ? "Rival" : "Away");
-    line.ariaLabel = `${name.textContent}: ${score} of ${goal}`;
+    const label = i === slot ? "You" : connected[i] ? (given ?? "Rival") : "Away";
+    setText(name, label);
+    line.ariaLabel = `${label === given ? isolate(label) : label}: ${score} of ${goal}`;
     pips.forEach((pip, at) => {
       pip.classList.toggle("on", at < score);
     });
@@ -129,6 +136,7 @@ function start() {
     next => {
       const now = performance.now();
       latest = next;
+      given = next.names?.[1 - next.slot];
       display.receive(next, now);
       replay.receive(next);
       if (replay.active) return;
@@ -138,6 +146,7 @@ function start() {
     },
     reason => {
       latest = undefined;
+      given = undefined;
       display.reset();
       replay.reset();
       movement.clear();

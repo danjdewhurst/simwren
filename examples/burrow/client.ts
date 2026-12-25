@@ -4,6 +4,7 @@ import { bindControls, type Camera, canvas2d, type Sheet } from "../../src/clien
 import type { Snapshot } from "../../src/game.ts";
 import { sceneTracker, solid } from "../../src/level.ts";
 import { tileGlide } from "../glide.ts";
+import { setSentence } from "../player-names.ts";
 import { walkControl, walkInput } from "../walk.ts";
 import { type Burrow, type Direction, directions, doorAt, game, levels, type Move, player } from "./game.ts";
 import { cameraTarget, describe, drawBurrow, focus, nextCamera, result, titles } from "./render.ts";
@@ -27,11 +28,7 @@ let message = "Connecting…";
 let notice = "";
 function showStatus() {
   const text = notice ? `${message} ${notice}` : message;
-  if (status.textContent !== text) status.textContent = text;
-}
-
-function setText(node: HTMLElement, value: string) {
-  if (node.textContent !== value) node.textContent = value;
+  setSentence(status, text);
 }
 
 // Display state lives here, outside game state. The tracker announces each scene once.
@@ -100,12 +97,12 @@ function show(snapshot: Snapshot<Burrow>) {
   // The visible text equivalent of the canvas: scores, the partner and the seeds left.
   const lines = describe(snapshot);
   while (scores.children.length < lines.length) scores.append(document.createElement("li"));
-  for (const [i, line] of lines.entries()) setText(scores.children[i] as HTMLElement, line);
+  for (const [i, line] of lines.entries()) setSentence(scores.children[i] as HTMLElement, line);
   const { x, y } = player(state, slot);
   door.disabled = state.winner !== null || !doorAt(state.world, x, y);
   // After a draw failure, keep its message: later snapshots must not hide why the picture stopped.
   if (failed) return;
-  const outcome = result(state, slot);
+  const outcome = result(state, slot, snapshot.names);
   message = outcome
     ? `${outcome} A new round starts soon.`
     : connected.every(Boolean)
