@@ -15,6 +15,7 @@ import {
   invite,
   inviteLinks,
   lobbyCount,
+  partialRooms,
   recoverTideCall,
   retrySchedule,
   roomTabs,
@@ -790,6 +791,7 @@ async function privateExamples(browser: Browser) {
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await tabTitles(browser, host);
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await waitingRoom(browser, host);
   await lobbyCount(browser);
+  await partialRooms(browser);
   await gameNames(browser, createTideCallRooms(), createSeedDashRooms());
   console.log(
     browser.browserType().name(),

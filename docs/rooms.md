@@ -431,9 +431,32 @@ The controlled clock in `node --test test/cadence.test.ts test/rooms.test.ts` pr
 
 ## Partial entity snapshots
 
-For a paired SDK client and private host only, set `partial: true` in the host options. Pass `partial: partialDecoder((tick, events) => handle(tick, events))` to connectRoom from `simwren/rooms`. Reuse that decoder across reconnects for one seat. The lobby and older clients require the default full protocol. No saved formats or dependencies change.
+A private host can send each player only the entities that changed since the last update. The lobby and `connect(draw, closed)` need no change. Give the view an `entities` array with a stable `id` for each item, and set `partial: true` in the host options.
 
-Project a fresh object with an `entities` array of unique string or safe integer IDs (the `id` field). Include optional `critical` events for this tick only. These events must remain safe for the same seat to see later. The client handles them synchronously once per tick before draw and omits that field from the reconstructed view. Other fields replace their predecessors and can contain disposable effects. Treat views as immutable. The host projects every step to retain events even at reduced snapshot rates.
+<!-- guide: fragment -->
+```ts
+const game: PrivateGame<State, Move, View> = {
+  ...rules,
+  view: (state, slot) => ({ clock: state.clock, entities: itemsFor(state, slot) }),
+};
+const host = createRoomHost(game, files, { partial: true });
+```
+
+`draw` gets the complete view on each update, also after a reload or a lost connection. Do not change it, because the next view shares its unchanged entities. Put large data that changes seldom in `entities`. The host sends every other field again in each update.
+
+A view can also have a `critical` array of events that the player must not miss. Handle them with `onCritical`, directly after `connect()`.
+
+<!-- guide: fragment -->
+```ts
+const room = connect<View, Move>(draw, closed);
+room.onCritical((tick, events) => handle(tick, events));
+```
+
+The lobby calls the handler once per tick, before the draw of that tick. If the handler throws, the error goes to `reportError()` and the connection closes. Without a handler, the lobby drops the events and warns once in the console with the tick. A host without `partial` leaves `critical` in the view and never calls the handler.
+
+For a [custom client](#custom-clients), pass `partial: partialDecoder((tick, events) => handle(tick, events))` to `connectRoom` from `simwren/rooms`. Reuse that decoder across reconnects for one seat, and create a new one for each new seat. Clients of an older SDK version require the default full protocol. No saved formats or dependencies change.
+
+The host details follow. Project a fresh object with an `entities` array of unique string or safe integer IDs (the `id` field). Include optional `critical` events for this tick only. These events must remain safe for the same seat to see later. The client handles them synchronously once per tick before draw and omits that field from the reconstructed view. Other fields replace their predecessors and can contain disposable effects. Treat views as immutable. The host projects every step to retain events even at reduced snapshot rates.
 
 Version 1 `partial` messages replace state with `fields`, `changed`, `removed`, `order`, `base` and `retained`. A null base replaces all entities. Otherwise base names the previous sent tick in this epoch. The client requests `resync` on mismatch and sends `received` with tick after reconstruction. Both controls carry version 1 and epoch. Roster changes, resume and the first update after congestion send full views. The journal survives a socket loss in memory only. Open rosters retain earlier unacknowledged events for a returning seat. Events during absence are outside the journal. A replacement starts with an empty journal. Keep durable outcomes in state.
 

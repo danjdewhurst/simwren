@@ -66,6 +66,12 @@ export function connect<View, Input>(
       const bytes = new TextEncoder().encode(JSON.stringify({ ...packet, revision }));
       if (bytes.length <= 1024) socket.send(bytes);
     },
+    /**
+     * Handle the `critical` events of a private host with `partial: true`, once for each tick and before
+     * its draw. Call this directly after `connect()`. A single-room host leaves `critical` in the view and
+     * never calls the handler.
+     */
+    onCritical(_handler: (tick: number, events: readonly unknown[]) => void) {},
     close: () => socket.close(),
   };
 }
