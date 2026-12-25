@@ -148,11 +148,13 @@ test("a silent peer loses its seat at the second check and a waiting player join
   const { connect } = await shortChecks(t, 400, { ...game, tickMs: 10 });
   const live = connect();
   await until(live, () => true);
+  // No interval repeats this frame, so listen before the second player connects.
+  const paired = until(live, view => view.connected[1] === true);
   const silent = connect(false);
   let pings = 0;
   silent.on("ping", () => pings++);
   assert.equal((await until(silent, () => true)).slot, 1);
-  await until(live, view => view.connected[1] === true);
+  await paired;
   assert.equal((await once(connect(), "close"))[0], 4001);
 
   t.mock.timers.tick(400);

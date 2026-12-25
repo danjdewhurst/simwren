@@ -79,7 +79,8 @@ test("the CI matrix runs every test file once per Node version", () => {
   assert.match(yaml, /node build\.mjs .*matrix\.shard != 1 && '--shard' \|\| ''/);
   const checks = yaml.match(/^ {6}- if: matrix\.shard == (\d+)\n {8}run: \|\n((?: {10}.+\n)+)/m);
   assert(checks?.[2]);
-  assert(jobs[Number(checks[1]) - 1]);
+  // Only this shard installs Biome.
+  assert.equal(checks[1], "5");
   assert.deepEqual(checks[2].trim().split(/\n +/), [
     "npm run lint",
     "npm run format:check",
@@ -147,6 +148,7 @@ test("fresh workers omit only Biome and preserve the checkout manifests", {
   writeFileSync(join(cwd, "package-lock.json"), lock);
   const stub = `npm() {
     test "$1" = ci
+    [[ " $* " == *" --no-audit "* ]]
     mkdir node_modules
     cp package*.json node_modules/
   }
