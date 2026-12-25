@@ -155,11 +155,11 @@ test("bots play the empty seats, give way to browsers and rest in an empty room"
   await b.until(({ tick, connected }) => (tick ?? 0) >= 2 && connected.every(Boolean));
   assert(calls.some(({ slot, tick }) => slot === 0 && tick === 1));
 
-  const [remote] = host.sockets.clients;
-  assert(remote);
-  const left = once(remote, "close");
+  // The room can give the first seat to the bot while the socket of the first browser still closes.
+  const left = [...host.sockets.clients].map(remote => once(remote, "close"));
+  assert(left.length);
   b.socket.close();
-  await left;
+  await Promise.all(left);
   const rested = calls.length;
   await new Promise(resolve => setTimeout(resolve, 100));
   assert.equal(calls.length, rested);
