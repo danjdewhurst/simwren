@@ -1,7 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createScene } from "./scene.ts";
-import { type Body, type Move, type Packet, unpack, type View } from "./shared.ts";
+import { type Body, botShot, lastShot, type Move, type Packet, unpack, type View } from "./shared.ts";
 
 function get<T extends HTMLElement = HTMLElement>(selector: string) {
   const node = document.querySelector<T>(selector);
@@ -132,6 +132,7 @@ function show(snapshot: Snapshot<Packet>) {
   const paused = alone && "phase" in snapshot;
   const won = state.winner !== null;
   const mine = state.turn % 2 === slot;
+  const last = lastShot(state);
   status.textContent = won
     ? state.winner === 2
       ? "Draw"
@@ -139,12 +140,11 @@ function show(snapshot: Snapshot<Packet>) {
         ? "Victory!"
         : "Defeat"
     : state.elapsed
-      ? "Shot " + state.turn + " in flight"
-      : mine
-        ? "Your turn · Sink the crown"
-        : solo
-          ? "Bot’s turn"
-          : "Rival’s turn";
+      ? last
+        ? "Last shot in flight"
+        : "Shot " + (state.turn - (state.round % 2)) + " in flight"
+      : (mine ? "Your turn" : solo ? "Bot’s turn" : "Rival’s turn") +
+        (last ? " · Last shot" : mine ? " · Sink the crown" : "");
   fire.disabled = waiting || paused || (!alone && !won && (!mine || !!state.elapsed));
   fire.textContent = won ? "Rematch" : alone && !paused && !mine ? "Add bot" : "Fire!";
   replay.disabled = botShotPending || !!state.elapsed || !record.length;
@@ -186,15 +186,7 @@ function joinBot() {
       replyAt ??= performance.now() + 1250;
       if (replayFrame || performance.now() < replyAt) return;
       last = state.turn;
-      const shot = Math.floor(last / 2) + state.round;
-      const sent = bot?.send({
-        match: state.match,
-        round: state.round,
-        turn: last,
-        weapon: shot % 4,
-        aim: [18, -8, 0][shot % 3] ?? 0,
-        power: 65,
-      });
+      const sent = bot?.send(botShot(unpack(state)));
       if (sent) {
         botShotPending = true;
         replay.disabled = true;
