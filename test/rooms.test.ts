@@ -1298,6 +1298,24 @@ async function waitingHost(
 
 const leave = (client: { socket: WebSocket }) => client.socket.send(JSON.stringify({ type: "leave" }));
 const release = (client: { socket: WebSocket }) => client.socket.send(JSON.stringify({ type: "release" }));
+/** Collect the invites that the host sends after the seat. The other frames keep their usual handling. */
+function newInvites(client: { socket: WebSocket }) {
+  const found: string[] = [];
+  client.socket.on("message", bytes => {
+    const frame = JSON.parse(bytes.toString());
+    if (frame.type === "invite") {
+      assert.deepEqual(Object.keys(frame), ["type", "invite"]);
+      found.push(frame.invite);
+    }
+  });
+  return found;
+}
+/** Wait until the host has handled every message that this player sent before. */
+async function handled(client: ReturnType<typeof peer<number[]>>) {
+  const before = client.frame.ack ?? 0;
+  client.send(1);
+  await client.until(f => (f.ack ?? 0) > before);
+}
 
 test("the creator can be away until the invite ends before the match starts", bounded, async t => {
   const { room, advance, drop, create, join, resume, refused } = await waitingHost(t);
@@ -1477,6 +1495,127 @@ test("each player can leave an open roster and the others play on", bounded, asy
   release(e);
   assert.equal(await e.closed, 4004);
   assert.deepEqual(rooms.list(), []);
+});
+
+test("the first seat of an open roster can remove a player", bounded, async t => {
+  const changes: string[] = [];
+  const { url, rooms, log, advance, drop, create, join, connect, refused } = await waitingHost(
+    t,
+    {
+      roster(state, slot, change) {
+        changes.push(`${change} ${slot}`);
+        return [...state];
+      },
+    },
+    table,
+  );
+  const { a, invite } = await create();
+  const invites = newInvites(a);
+  const [b, c] = [await join(invite), await join(invite)];
+  const guestInvites = newInvites(c);
+  await a.until(f => f.connected[2] === true);
+  advance(100_000);
+  const remove = (from: typeof a, slot: unknown, epoch = from.frame.epoch, extra = {}) =>
+    from.socket.send(JSON.stringify({ type: "remove", slot, epoch, ...extra }));
+
+  // Refuse a guest, an old or future epoch, the own seat, an empty seat and every malformed request.
+  await c.until(f => f.epoch === a.frame.epoch);
+  remove(c, 1);
+  remove(c, 0);
+  await handled(c);
+  remove(a, 1, a.frame.epoch - 1);
+  remove(a, 1, a.frame.epoch + 1);
+  for (const slot of [0, 3, 4, -1, 1.5, "1", null, [1]]) remove(a, slot);
+  remove(a, 1, a.frame.epoch, { extra: 1 });
+  a.socket.send(JSON.stringify({ type: "remove", slot: 1 }));
+  await handled(a);
+  assert.deepEqual(a.frame.connected, [true, true, true, false]);
+  assert.deepEqual(invites, []);
+
+  // A guest who still has to confirm came with the old invite, so that seat goes too.
+  const pending = new WebSocket(url);
+  t.after(() => pending.terminate());
+  await once(pending, "open");
+  pending.send(JSON.stringify({ type: "join", invite }));
+  await once(pending, "message");
+  const cancelled = once(pending, "close");
+  const { epoch } = a.frame;
+  advance(4000);
+  remove(a, 1);
+  // The second click has the epoch of the first, so it cannot remove anyone else.
+  remove(a, 2, epoch);
+  assert.equal(await b.closed, 4014);
+  assert.equal((await cancelled)[0], 4001);
+  const left = await a.until(f => f.connected[1] === false);
+  assert.equal(left.phase, "playing");
+  assert.deepEqual(left.connected, [true, false, true, false]);
+  assert.equal(invites.length, 1);
+  const [next] = invites;
+  assert(next && next !== invite && /^[A-HJ-NP-Z2-9]{12}$/.test(next));
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  assert.equal(await refused({ type: "resume", token: b.seat.token }), 4003);
+
+  // The next player gets the free seat. A click from before that cannot remove them.
+  const d = await join(next);
+  assert.equal(d.frame.slot, 1);
+  await a.until(f => f.connected[1] === true);
+  remove(a, 1, left.epoch);
+  await handled(a);
+  assert.equal(a.frame.connected[1], true);
+
+  // An absent player loses the reserved seat, also in the middle of a return. The game hears of it once.
+  await drop(c);
+  await a.until(f => f.connected[2] === false);
+  const back = await unconfirmed(url, c.seat.token);
+  remove(a, 2);
+  assert.equal((await back.closed)[0], 4014);
+  await a.until(() => invites.length === 2);
+  for (const token of [c.seat.token, back.token])
+    assert.equal(await refused({ type: "resume", token }), 4003);
+  assert.equal(await refused({ type: "join", invite: next }), 4001);
+  const last = invites[1];
+  assert(last);
+  // Both removals came long after the creation. The invite still ends 300 seconds after the creation.
+  advance(195_999);
+  const e = await join(last);
+  assert.equal(e.frame.slot, 2);
+  const seats = [
+    "joined 0",
+    "joined 1",
+    "joined 2",
+    "disconnected 1",
+    "joined 1",
+    "disconnected 2",
+    "joined 2",
+  ];
+  assert.deepEqual(changes, seats);
+  assert.deepEqual(log, seats);
+
+  // A resume gives the current invite.
+  await drop(a);
+  const again = connect({ type: "resume", token: a.seat.token });
+  await again.until(() => true);
+  assert.equal(again.seat.invite, last);
+  const late = newInvites(again);
+  advance(1);
+  assert.equal(await refused({ type: "join", invite: last }), 4001);
+  await again.until(f => f.connected[2] === true);
+  remove(again, 2);
+  assert.equal(await e.closed, 4014);
+  await again.until(f => f.connected[2] === false);
+  assert.deepEqual([late, guestInvites], [[], []]);
+  assert.equal(rooms.list()[0]?.phase, "playing");
+});
+
+test("a room with fixed seats ignores a request to remove a player", bounded, async t => {
+  const { create, join } = await waitingHost(t);
+  const { a, invite } = await create();
+  const b = await join(invite);
+  await a.until(f => f.phase === "playing");
+  a.socket.send(JSON.stringify({ type: "remove", slot: 1, epoch: a.frame.epoch }));
+  await handled(a);
+  assert.deepEqual(a.frame.connected, [true, true]);
+  assert.equal(b.socket.readyState, WebSocket.OPEN);
 });
 
 test("a room stays open for an absent player when the last connected player leaves", bounded, async t => {

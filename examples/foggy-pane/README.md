@@ -12,7 +12,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:foggy-pane`. Open 
 - Case, spaces, accents, an article and a plural do not matter. A guess with one wrong letter, or with the word inside it, shows only as **very close**. The others cannot read it.
 - Friends can join at any time in the first hour of a room. They guess at once and draw in the next round.
 - If the drawer is away for ten seconds, the turn ends without points. A lost player keeps the seat, the points and the turn to draw for 60 seconds.
-- To leave, choose **Leave room** in **Room**. The next player can have your seat at once. Only the first player can choose **End match**, which closes the room for everyone.
+- To leave, choose **Leave room** in **Room**. The next player can have your seat at once. Only the first player can choose **End match**, which closes the room for everyone, or remove a player in **Players**.
 
 A player with only a keyboard can start and guess. Drawing needs a pointer.
 

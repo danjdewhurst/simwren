@@ -295,6 +295,27 @@ try {
   await until(() => current().players[3]?.active === false, "The guest did not leave");
   await join(fresh, invite);
   await until(() => current().players[3]?.active === true, "The free seat did not admit a player");
+  // The creator removes the last player in a full list, which scrolls on a small phone.
+  await options(desk).click();
+  await desk.getByRole("button", { name: "Players", exact: true }).click();
+  assert.equal(await desk.getByRole("button", { name: /^Remove / }).count(), 7);
+  await desk.setViewportSize({ width: 320, height: 568 });
+  await save(desk, "players-small");
+  assert(
+    await desk
+      .locator("dialog[aria-labelledby=title]")
+      .evaluate(node => node.scrollWidth <= node.clientWidth),
+    "The list of players is too wide",
+  );
+  await desk.getByRole("button", { name: "Remove Player 8" }).click();
+  await desk.getByRole("button", { name: "Remove player", exact: true }).click();
+  assert.equal(await extras[3]?.closed, 4014);
+  await desk.getByText("The old invite no longer works.").waitFor();
+  await until(() => current().players[7]?.active === false, "The player was not removed");
+  await desk.setViewportSize({ width: 1280, height: 800 });
+  await desk.getByRole("button", { name: "Back", exact: true }).click();
+  assert.notEqual(await desk.getByRole("textbox", { name: "Invite code" }).inputValue(), invite);
+  await desk.getByRole("button", { name: "Back to game" }).click();
   for (const { socket } of extras) socket.close();
   await until(() => current().round === 2 && current().rest === 0, "The next round did not start");
   for (const page of pages) await page.locator("#result").waitFor({ state: "hidden" });

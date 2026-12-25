@@ -6,6 +6,8 @@ export type RoomClose =
   | "unavailable"
   | "expired"
   | "ended"
+  /** The player in the first seat of an open roster took this seat. */
+  | "removed"
   | "occupied"
   | "busy"
   | "storage"
@@ -22,6 +24,8 @@ export interface RoomEvents<View> {
   /** Start recovery immediately, even if an outstanding draw delays closed. */
   transportClosed?: (reason: RoomClose) => void;
   closed: (reason: RoomClose) => void;
+  /** The answer to `remove()` while the invite is valid. The old invite no longer works. */
+  invite?: (invite: string) => void;
 }
 
 function reason(code: number): RoomClose {
@@ -40,6 +44,8 @@ function reason(code: number): RoomClose {
       return "draining";
     case 4013:
       return "storage";
+    case 4014:
+      return "removed";
     case 4012:
       return "verification";
     case 1008:
@@ -57,6 +63,9 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
+const isInvite = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-HJ-NP-Z2-9]{12}$/.test(value);
+
 function isSeat(frame: Record<string, unknown>): frame is Seat & Record<string, unknown> {
   return (
     frame.type === "seat" &&
@@ -73,8 +82,7 @@ function isSeat(frame: Record<string, unknown>): frame is Seat & Record<string, 
     typeof frame.reconnectMs === "number" &&
     Number.isInteger(frame.reconnectMs) &&
     frame.reconnectMs > 0 &&
-    (frame.invite === undefined ||
-      (frame.slot === 0 && typeof frame.invite === "string" && /^[A-HJ-NP-Z2-9]{12}$/.test(frame.invite))) &&
+    (frame.invite === undefined || (frame.slot === 0 && isInvite(frame.invite))) &&
     (frame.profile === undefined ||
       (typeof frame.profile === "string" && /^[A-Za-z0-9_-]{43}$/.test(frame.profile)))
   );
@@ -151,6 +159,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   let names: RoomSnapshot<View>["names"];
   let sequence = 0;
   let leaving = false;
+  /** The epoch of a request to remove a player. Only the answer to it can bring a new invite. */
+  let removing: number | undefined;
   let ended: RoomClose | undefined;
   let drawing = false;
   let next: RoomSnapshot<View> | undefined;
@@ -231,6 +241,15 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         return;
       }
       if (tick >= 0 && frame.type === "pong" && Object.keys(frame).length === 1) return live();
+      if (
+        removing !== undefined &&
+        frame.type === "invite" &&
+        Object.keys(frame).length === 2 &&
+        isInvite(frame.invite)
+      ) {
+        removing = undefined;
+        return events.invite?.(frame.invite);
+      }
       if (frame.type === "partial" && events.partial) {
         const probe = { ...frame, type: "snapshot", state: null };
         for (const key of ["version", "base", "fields", "changed", "removed", "order", "retained"])
@@ -249,6 +268,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       slots = frame.connected.length;
       // Only the first frame of an epoch carries names, and a slow renderer can skip that frame.
       if (frame.epoch > epoch || frame.names) names = frame.names;
+      // The host answers before it shows the change, so a later epoch means that it refused.
+      if (frame.epoch > epoch) removing = undefined;
       epoch = frame.epoch;
       tick = frame.tick;
       playing = frame.phase === "playing";
@@ -284,6 +305,23 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       if (tick < 0 || (playing && !openRoster) || leaving || socket.readyState !== WebSocket.OPEN)
         return false;
       return send({ type: "release" });
+    },
+    /**
+     * Take the seat of another player in an open roster, also a reserved one. Only the player in the first
+     * seat can. Pass the epoch of the frame that showed the player. If the players changed since then, this
+     * returns false or the host ignores the request. The removed player gets `removed`.
+     */
+    remove(slot: number, shown: number) {
+      if (
+        shown !== epoch ||
+        !openRoster ||
+        seat?.slot !== 0 ||
+        leaving ||
+        socket.readyState !== WebSocket.OPEN
+      )
+        return false;
+      removing = epoch;
+      return send({ type: "remove", slot, epoch });
     },
     /**
      * End the match for every player, including any reserved seats. From a guest in an open roster, this

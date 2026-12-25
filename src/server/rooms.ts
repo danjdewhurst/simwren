@@ -126,9 +126,12 @@ function limit(value: number, name: string, max = 2_147_483_647) {
   return value;
 }
 
-function invitation() {
+function invitation(used: { has(code: string): boolean }) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  return Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
+  let code: string;
+  do code = Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
+  while (used.has(code));
+  return code;
 }
 
 function read(data: string): Record<string, unknown> | undefined {
@@ -261,8 +264,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
   function openRoom({ roomId, match, score, progress, saved } = prepareMatch()): Room {
     const roster = score ? undefined : options.roster;
     let started = false;
-    let invite = invitation();
-    while (invites.has(invite)) invite = invitation();
+    let invite = invitation(invites);
     const deadline = performance.now() + inviteMs;
     const players = Array.from(
       { length: slots },
@@ -466,6 +468,29 @@ export function attachManagedRooms<State, Input, View, Progress>(
       player.name = undefined;
       player.token = "";
       player.deadline = Infinity;
+    }
+    /** Take the seat of another player, also a reserved one. The old invite must not bring that player back. */
+    function remove(host: WebSocket, slot: number) {
+      const player = players[slot];
+      if (!player?.token) return;
+      const { socket } = player;
+      player.socket = null;
+      player.left = undefined;
+      for (const connection of [socket, player.confirming]) connection?.close(4014, "Removed");
+      release(player);
+      if (waitingForGuests()) {
+        const fresh = invitation(invites);
+        invites.delete(invite);
+        invite = fresh;
+        invites.set(invite, room);
+        // A guest who still has to confirm came with the old invite.
+        for (const guest of players) if (!guest.token) guest.confirming?.close(4001, "Invite retired");
+        host.send(JSON.stringify({ type: "invite", invite }));
+      }
+      if (socket) return rosterChanged({ ...info(), type: "disconnected", slot });
+      // The game already knows that this player is absent.
+      epoch++;
+      publish();
     }
     function remaining(now = performance.now()) {
       return Math.min(waitingForGuests() ? deadline : Infinity, ...players.map(p => p.deadline)) - now;
@@ -889,6 +914,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
           socket.close(4004, "Seat released");
           return run(() => rosterChanged({ ...info(), type: "disconnected", slot }));
         }
+        if (message.type === "remove" && fields === 3) {
+          const target = message.slot;
+          if (!roster || slot !== 0 || message.epoch !== epoch || typeof target !== "number" || !target)
+            return;
+          return run(() => remove(socket, target));
+        }
         if (message.type !== "input" || fields !== 4 || !("input" in message) || message.epoch !== epoch)
           return;
         const sequence = message.sequence;
@@ -960,7 +991,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
     const room = {
       roomId,
-      invite,
+      get invite() {
+        return invite;
+      },
       verification: !!checks,
       expired,
       guestSlot,
