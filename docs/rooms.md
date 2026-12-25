@@ -38,7 +38,7 @@ In a standalone game directory, use the installed CLI instead. It compiles and i
 ./node_modules/.bin/simwren rooms --port 0 --json
 ```
 
-Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal port up to 65535 or use 0 for an available port. A successful start prints one readiness line with the actual port and the local address.
+Both commands bind to IPv4 loopback, so only this computer can open the game. See [Play on a phone](#play-on-a-phone) for other devices. The default port is 3177. Choose a decimal port up to 65535 or use 0 for an available port. A successful start prints one readiness line with the actual port and the local address.
 
 <!-- guide: output -->
 ```json
@@ -50,6 +50,26 @@ Both commands bind to IPv4 loopback. The default port is 3177. Choose a decimal 
 3. Play a turn. Reload one tab. The player returns to the same seat with the same score and any choices the game already committed. A temporary loss of connection pauses the match. The lobby shows the time left before the host closes the room. The other player sees **Match paused**.
 4. To finish, use **Room options** and **End match**. Confirm **End for everyone**. Both tabs return to the lobby. A game's own rematch control can also start another round within a room.
 5. Stop the host with Ctrl+C or SIGTERM. Restart after edits. The CLI keeps rooms in memory. A custom SDK host can [recover full matches](#recover-private-matches). A game that opts in to [saves](#save-player-progress) keeps each player's progress across restarts. To try this with Seed Dash, set `SIMWREN_SAVES=1` before the `rooms` command. The host then keeps each player's round score in `.simwren/saves`.
+
+### Play on a phone
+
+Add `--address lan` to `rooms` to play on devices in the same network.
+
+<!-- guide: privileged -->
+```sh
+./node_modules/.bin/simwren rooms --address lan
+```
+
+In a checkout, use `npm run --silent simwren -- rooms --game tide-call --address lan`. The `url` then has the network address. In a terminal, the command also prints a QR code of this URL. Scan it, or open the URL on each device. Create a room on one device and join with the code or the link on the others.
+
+- `--address lan` selects the private IPv4 address of this computer (`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`). If there is none or more than one, the command fails with code `usage` and lists the addresses with their interface names. Docker bridges have private addresses too.
+- `--address IP` selects one IPv4 address of this computer, for example the address of a VPN. The command refuses `0.0.0.0` and every address that this computer does not have.
+- The host listens only on the selected address. `127.0.0.1` and `localhost` do not work, so use the same URL on this computer. The host refuses a request with another name in its Host header.
+- Anyone who can reach the address can open the game and create a room, and the traffic is not encrypted. Use a network that you trust. Stop the host after the game.
+- Browsers permit the microphone, gamepads and the share sheet only over HTTPS or on `localhost`. The lobby still copies the link or selects it for you. For HTTPS, use a [private proxy](deploy.md#private-proxy-configuration).
+- If the phone cannot open the URL, check that both devices use the same network. A firewall on this computer can block the port, and some guest networks keep devices apart.
+
+`dev` has no such option, because it also serves the debugger and source errors.
 
 ### Invite links
 
@@ -405,7 +425,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 
 ## Trust boundary
 
-Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. In an [open co-op roster](#leave-an-open-roster), only the player in the first seat can. Keep credentials out of URLs, logs, public reports and traces. An [invite link](#invite-links) is the one exception. Browsers do not send its fragment to the server, but the link can stay in a chat or in browser history. Send it as privately as the code. It stops working when the invite retires. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
+Use trusted games and trusted host access. Anyone with access can create a room. A code grants an unclaimed seat, and an unused reconnect token grants its reserved seat. Any admitted player can end that match. In an [open co-op roster](#leave-an-open-roster), only the player in the first seat can. Keep credentials out of URLs, logs, public reports and traces. An [invite link](#invite-links) is the one exception. Browsers do not send its fragment to the server, but the link can stay in a chat or in browser history. Send it as privately as the code. It stops working when the invite retires. Scripts on the same origin can access browser storage. Use separate origins for unrelated games. Local processes can connect without a browser Origin header. The host checks a supplied Origin against the Host header. With `rooms --address`, anyone who can reach that address can create a room over plain HTTP. If you run your own host beyond loopback, restrict access and use TLS with a trusted reverse proxy. A profile key is a bearer secret, not an account. Clients choose their own keys, so set `maxProfiles` for the local store to limit the disk space that saves can use. The SDK supplies no accounts, recovery of lost profile keys, shared save storage, load balancing or discovery service.
 
 ## Ordered input batches
 

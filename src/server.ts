@@ -7,6 +7,7 @@ import { decode, roomTimer, createMatch, type RoomCapture } from "./server/match
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
 const localOnly = Symbol.for("simwren.dev.localOnly");
+const boundAddress = Symbol.for("simwren.dev.address");
 const persistent = new WeakSet<Server>();
 /** @internal Keep a local match across seat changes. Private games must reset the changed seat. Empty rooms pause. */
 export function retainMatch(server: Server) {
@@ -25,6 +26,11 @@ const roomMatch = Symbol.for("simwren.dev.roomMatch");
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
 export function requireLocalHost(server: Server, listener: Server = server) {
   Object.defineProperty(server, localOnly, { value: listener });
+}
+
+/** @internal Make a local host accept only this IPv4 address and its port, and no loopback name. */
+export function permitAddress(server: Server, address: string) {
+  Object.defineProperty(server, boundAddress, { value: address });
 }
 
 /** @internal Only the dev host watches a room. Deployed hosts never set an observer. */
@@ -159,9 +165,11 @@ export function acceptsHost(server: Server, host: string | undefined) {
   const listener = (server as Server & { [localOnly]: unknown })[localOnly];
   const address = (typeof listener === "object" && listener ? (listener as Server) : server).address();
   if (!address || typeof address === "string") return false;
+  const permitted = (server as Server & { [boundAddress]?: string })[boundAddress];
+  const names = permitted === undefined ? ["127.0.0.1", "localhost"] : [permitted];
   const name = host?.toLowerCase();
-  if (address.port === 80 && (name === "127.0.0.1" || name === "localhost")) return true;
-  return name === "127.0.0.1:" + address.port || name === "localhost:" + address.port;
+  // A browser omits the default port.
+  return names.some(own => name === `${own}:${address.port}` || (address.port === 80 && name === own));
 }
 
 /** Apply the same host and origin policy before either transport accepts commands. */

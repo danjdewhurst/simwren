@@ -5,6 +5,7 @@ import { encodeQR } from "qr";
 import { containerId, verificationHost } from "../../deploy/docker.ts";
 import { verifyPlayers } from "../../deploy/verify.ts";
 import type { Command } from "./cli.ts";
+import { printQr } from "./network.ts";
 
 function invitation(url: string, code: string) {
   // A QR scanner or link preview should only ever see the game's root URL.
@@ -57,8 +58,7 @@ export const verifyCommand: Command = {
       const code = invite.match(/.{4}/g)?.join(" ") ?? invite;
       let file = options.get("invite-file");
       if (!file && process.stderr.isTTY) {
-        const qr = encodeQR(url, "ascii", { border: 4 });
-        console.error("\x1b[97;40m" + qr + "\x1b[0m");
+        printQr(url);
         console.error(
           url + (url.startsWith("http:") ? " (local rehearsal only, use two tabs on this host)" : ""),
         );

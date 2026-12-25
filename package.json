@@ -432,6 +432,8 @@
     "dist/src/trace-file.d.ts",
     "dist/src/cli/verify.js",
     "dist/src/cli/verify.d.ts",
+    "dist/src/cli/network.js",
+    "dist/src/cli/network.d.ts",
     "dist/src/cli/bin.js",
     "dist/src/cli/bin.d.ts",
     "dist/src/cli/cli.js",

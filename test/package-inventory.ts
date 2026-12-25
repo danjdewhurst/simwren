@@ -57,9 +57,17 @@ const internal = [
   "rules3d",
   "server",
   "trace-file",
-  ...["bin", "cli", "commands", "create", "project", "screenshot", "screenshot-host", "verify"].map(
-    name => "cli/" + name,
-  ),
+  ...[
+    "bin",
+    "cli",
+    "commands",
+    "create",
+    "network",
+    "project",
+    "screenshot",
+    "screenshot-host",
+    "verify",
+  ].map(name => "cli/" + name),
   ...[
     "build",
     "debugger",

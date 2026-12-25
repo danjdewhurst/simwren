@@ -1,12 +1,17 @@
 import { roomCli } from "./room-cli.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync, realpathSync } from "node:fs";
+import { get } from "node:http";
+import { connect } from "node:net";
 import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
-
+import { chooseAddress } from "../src/cli/network.ts";
 import { entry, fixture } from "./project-fixture.ts";
+import { peer } from "./room-peer.ts";
 
 test("screenshot checks the request before it loads any game and explains missing browser tools", t => {
   const { run, write } = fixture(t);
@@ -142,6 +147,106 @@ test("the installed rooms command builds the game and serves only the private cl
   assert.equal(run(["rooms", "--port", "0"], 1).result.code, "project");
   write("client.ts", "const invalid:string = 1;");
   assert.equal(run(["rooms", "--port", "0"], 1).result.code, "build");
+});
+
+test("rooms --address serves only the selected address", {
+  // Only Linux owns the whole loopback range without extra setup.
+  skip: process.platform !== "linux",
+  timeout: 60_000,
+}, async t => {
+  const { cwd, bin } = fixture(t);
+  // The example host already has the loopback mark when the command adds the address.
+  for (const [directory, args] of [
+    [cwd, [bin, "rooms"]],
+    [process.cwd(), ["examples/cli.ts", "rooms", "--game", "castle-crash"]],
+  ] as const) {
+    const child = spawn(process.execPath, [...args, "--address", "127.0.0.2", "--port", "0", "--json"], {
+      cwd: directory,
+    });
+    const exited = once(child, "close");
+    t.after(() => child.kill("SIGKILL"));
+    let stderr = "";
+    child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
+    const [line] = await Promise.race([
+      once(createInterface({ input: child.stdout }), "line", { signal: t.signal }),
+      exited.then(() => assert.fail(stderr)),
+    ]);
+    const { port, url } = JSON.parse(line);
+    assert.equal(url, `http://127.0.0.2:${port}/`);
+    async function status(headers: Record<string, string> = {}) {
+      const [response] = await once(get(url, { headers, signal: t.signal }), "response");
+      response.resume();
+      return response.statusCode;
+    }
+    assert.equal(await status(), 200);
+    for (const name of [`127.0.0.1:${port}`, `localhost:${port}`, "127.0.0.2", `127.0.0.2:${port + 1}`])
+      assert.equal(await status({ Host: name }), 403, name);
+    await assert.rejects(once(connect(port, "127.0.0.1"), "connect"), { code: "ECONNREFUSED" });
+    const play = `ws://127.0.0.2:${port}/play`;
+    const wrong = { origin: `http://127.0.0.1:${port}` };
+    assert.equal(await peer(play, { type: "create" }, wrong).closed, 1008);
+    const options = { origin: url.slice(0, -1) };
+    const creator = peer(play, { type: "create" }, options);
+    await creator.until(f => f.phase === "waiting", 30_000);
+    assert(creator.seat.invite);
+    const guest = peer(play, { type: "join", invite: creator.seat.invite }, options);
+    await guest.until(f => f.phase === "playing", 30_000);
+    child.kill("SIGTERM");
+    assert.deepEqual(await exited, [0, null]);
+    assert(stderr.includes(`Open ${url} on each device.`), stderr);
+    assert.match(stderr, /Warning: Anyone who can reach this address .* not encrypted\./);
+    // The QR code is for a terminal only.
+    assert(!stderr.includes("\x1b"));
+  }
+});
+
+test("rooms refuses an address that it cannot select before it builds the game", {
+  timeout: 60_000,
+}, t => {
+  const { run, write } = fixture(t);
+  write("client.ts", "const invalid:string = 1;");
+  assert.match(run(["rooms", "--help"]).result.help, /--address IP\|lan/);
+  for (const address of ["0.0.0.0", "192.0.2.1", "::1", "localhost", "127.1"]) {
+    const { code, reason } = run(["rooms", "--address", address], 2).result;
+    assert.deepEqual([code, reason], ["usage", "--address is not an IPv4 address of this computer."]);
+  }
+  assert.equal(run(["rooms", "--address"], 2).result.code, "usage");
+  // The debugger stays on loopback.
+  assert.equal(run(["dev", "--address", "127.0.0.1"], 2).result.code, "usage");
+});
+
+test("lan selects the only private address and never guesses", () => {
+  const entry = (address: string, prefix: number, internal = false) => ({
+    address,
+    netmask: "",
+    family: "IPv4" as const,
+    mac: "",
+    internal,
+    cidr: `${address}/${prefix}`,
+  });
+  const v6 = { ...entry("fd00::1", 64), family: "IPv6" as const, scopeid: 0 };
+  const lo = [entry("127.0.0.1", 8, true)];
+  const vpn = [entry("100.101.2.3", 32)];
+  const wifi = [v6, entry("192.168.1.20", 24)];
+  const docker = [entry("172.17.0.1", 16)];
+  const failed = (value: string, interfaces: Parameters<typeof chooseAddress>[1]) => {
+    const result = chooseAddress(value, interfaces);
+    assert(!result.ok);
+    assert.equal(result.code, "usage");
+    return result;
+  };
+  assert.deepEqual(chooseAddress("lan", { lo, vpn, wifi }), { ok: true, address: "192.168.1.20" });
+  const two = failed("lan", { lo, vpn, wifi, docker });
+  assert.match(two.reason, /more than one private/);
+  assert.match(two.nextStep, /: 192\.168\.1\.20 \(wifi\), 172\.17\.0\.1 \(docker\)\.$/);
+  const none = failed("lan", { lo, vpn, public: [entry("172.32.0.1", 16)] });
+  assert.match(none.reason, /no private/);
+  assert.match(none.nextStep, /100\.101\.2\.3 \(vpn\), 172\.32\.0\.1 \(public\)/);
+  assert.match(failed("lan", { lo }).nextStep, /Connect this computer/);
+  // Another address in a network of this computer belongs to another device.
+  for (const value of ["192.168.1.21", "0.0.0.0", "fd00::1", "wifi"]) failed(value, { lo, wifi });
+  for (const value of ["100.101.2.3", "172.17.0.1", "127.0.0.1", "127.0.0.2"])
+    assert.deepEqual(chooseAddress(value, { lo, vpn, docker }), { ok: true, address: value });
 });
 
 test("checkout rooms serves the first two examples with the same private admission and shutdown", {
