@@ -2,6 +2,8 @@
 
 A fox and a bear run and jump along a dark coast. Light the great lantern at the end of each of the three levels, alone or with a friend.
 
+![A fox and a bear beside a lit lantern on a cliff, with thorns and a thornback ahead](../../docs/assets/lantern-leap.png)
+
 Run `npm ci` in a fresh Simwren checkout, then `npm run start:lantern-leap`. Open port 3188 in one or two tabs. A second tab starts the match again for two players. To invite a friend, build the checkout and run `npm run --silent simwren -- rooms --game lantern-leap` for [private rooms](../../docs/rooms.md#play-locally). A private room needs both players.
 
 ## How to play
@@ -19,6 +21,8 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:lantern-leap`. Ope
 - The great lantern lights when both players reach it. Alone, you light it yourself. After the first player arrives, the other one has 25 seconds. Then the level ends, so an idle player cannot stop the game.
 - A result stays still until the next level. Jump to go on.
 - **Replay** shows the last seconds again while the match continues.
+
+![The first level on a phone with the touch buttons. A sign at the edge points to the partner](../../docs/assets/lantern-leap-phone.png)
 
 The first level introduces one thing at a time: a run, a step, a long jump, a gap, a lantern, thorns, planks and a thornback. The bar at the top shows the lanterns and both runners. Reduced motion turns off the particles and the soft camera and keeps the picture still.
 
