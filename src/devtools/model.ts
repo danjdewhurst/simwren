@@ -56,6 +56,9 @@ export type DevStatus = {
   /** The first error that a page reported for this build. */
   client?: Build;
   simulation: Simulation;
+  /** The delay of `--lag` and `--jitter` in each direction, in milliseconds. */
+  lag?: number;
+  jitter?: number;
   /** The number of seats in the room. Absent for a custom host that does not report it. */
   slots?: number;
 };
@@ -390,9 +393,19 @@ export function pageErrorText(errors: readonly PageError[], watching: boolean) {
   };
 }
 
+/** The delay of the player connections, or nothing without one. */
+export function lagText(status: Pick<DevStatus, "lag" | "jitter"> | undefined) {
+  const { lag = 0, jitter = 0 } = status ?? {};
+  if (!lag) return undefined;
+  return {
+    pill: `Lag ${lag} ms`,
+    note: `--lag delays each message by ${lag} ms${jitter ? `, plus or minus up to ${jitter} ms,` : ""} in each direction.`,
+  };
+}
+
 /** The pill text and its description. The accessible name stays "Diagnostics". */
 export function pillText(
-  status: Pick<DevStatus, "building" | "simulation"> | undefined,
+  status: Pick<DevStatus, "building" | "simulation" | "lag"> | undefined,
   online: boolean,
   frame: { count: number; meanMs: number },
 ) {
@@ -404,10 +417,12 @@ export function pillText(
         ? formatMs(status.simulation.meanMs)
         : "idle";
   const frameText = frame.count ? formatMs(frame.meanMs) : "–";
+  const lag = lagText(status)?.pill ?? "";
   return {
     sim: `Sim ${sim}`,
     frame: `Frame ${frameText}`,
-    description: `Simulation ${sim}${sim.endsWith("ms") ? " per tick" : ""}. Browser frame ${frame.count ? frameText : "not measured"}.`,
+    lag,
+    description: `Simulation ${sim}${sim.endsWith("ms") ? " per tick" : ""}. Browser frame ${frame.count ? frameText : "not measured"}.${lag ? ` ${lag} in each direction.` : ""}`,
   };
 }
 

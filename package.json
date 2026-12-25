@@ -452,6 +452,8 @@
     "dist/src/devtools/build.d.ts",
     "dist/src/devtools/imports.js",
     "dist/src/devtools/imports.d.ts",
+    "dist/src/devtools/lag.js",
+    "dist/src/devtools/lag.d.ts",
     "dist/src/devtools/watch.js",
     "dist/src/devtools/watch.d.ts",
     "dist/src/devtools/reload.js",

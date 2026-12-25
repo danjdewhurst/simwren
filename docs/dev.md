@@ -142,6 +142,24 @@ The first browser takes slot 0. The bots in `simwren.ts` play every seat without
 - `dev --bots` exits 1 with code `project` if the project has no bots or if their number differs from the slots. After a reload, the same error keeps the previous room.
 - A game with one seat has no seat for a bot.
 
+### Play with a network delay
+
+On your own computer each message arrives at once. Add `--lag` to feel the game as a remote player does. Use it to tune [prediction and smoothing](prediction.md).
+
+<!-- guide: manual -->
+```sh
+./node_modules/.bin/simwren dev --lag 100 --jitter 40
+```
+
+`--lag` holds each message between a page and its room for that time in each direction, so a command and its answer take 200 ms here. `--jitter` makes each delay up to 40 ms shorter or longer. Both are whole milliseconds from 0 to 2000, and `--jitter` cannot exceed `--lag`. Without the options there is no delay.
+
+- Messages stay in order, as on one TCP connection. The delay loses no message and does not limit the bandwidth.
+- Only the player connection `/play` is slow. Page loads, reloads and the [developer routes](#developer-routes) keep their speed.
+- Each direction holds up to 16 MiB. A full queue stops its sender until messages leave, but a normal game stays far below that. Messages on the way count as sent, so the host does not see them in the `bufferedAmount` of a player.
+- A tab that closes or reloads, and a page that closes its connection, free the seat at once. The host first gets the messages that the player sent before, in order and without the rest of their delay. A reload or a stop delivers the waiting messages and closes the room without the delay.
+- The overlay shows `Lag 100 ms`. On a narrow screen it takes the place of the frame time, which stays in the details. The ready JSON and `status` have `lag` and `jitter`. Bots have no delay, because they have no connection.
+- With a long delay, the frames of the [seats page](#show-every-seat-on-one-page) load more slowly, one after the other.
+
 ### Show every seat on one page
 
 Open `/simwren-dev/seats` on the `dev` port. The page shows the game once for each seat, up to 8 seats, and you can play in each frame. Use it to compare the views of two players, for example to check that a private hand stays private. stderr shows the address when `dev` starts a game with more than one slot. The details of the [overlay](#measure-simulation-frame-time-and-traffic) have a link to it.
@@ -226,7 +244,7 @@ Only `dev` serves these paths. `rooms`, `screenshot`, private hosts and deployed
 
 | Request | Response |
 | --- | --- |
-| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation, slots }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `simulation.traffic` lists each player with a snapshot in the last 5 seconds: `slot`, `snapshotBytes`, the size of the latest one, and `bytesPerSecond`. It is absent for a host that does not report its snapshots. `slots` is the number of seats, or absent for a custom host that does not report it. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
+| `GET /simwren-dev/status` | `{ ok, boot, generation, attempt, building, changed, watching, watch, build, room, client, simulation, lag, jitter, slots }`. `generation` counts the builds that ran. `attempt` counts the builds that started, including the first. `building` is true while a build runs. `changed` lists the files that started the latest attempt. `build` is `{ "ok": true }` or the last failure with `code`, `reason`, `nextStep` and, for a compiler error, `file`, `line`, `column` and `message`. `room` has the same shape, and `ok` is false after a game callback threw. Its `message` holds the error and the project line. `client` is present only after a [page error](#reload-after-an-edit). It holds the first one of this build with `code: "client"`, `message` and, when known, `file`, `line`, `column` and `source`, the text of the line. `simulation.traffic` lists each player with a snapshot in the last 5 seconds: `slot`, `snapshotBytes`, the size of the latest one, and `bytesPerSecond`. It is absent for a host that does not report its snapshots. `lag` and `jitter` repeat the [delay options](#play-with-a-network-delay), if you gave one. `slots` is the number of seats, or absent for a custom host that does not report it. `boot` changes on each start of `dev`. The response holds no game state, except for text in these error messages. |
 | `WebSocket /simwren-dev/events` | A JSON `status` message on connect and at the start and end of each build, and `simulation` messages at most once per second while the step times or the traffic change. The host checks the Host and Origin headers. A plain `GET` returns 426. |
 | `POST /simwren-dev/trace` | Opens the trace in the body. Returns `trace`, an id from the trace content, and `gameId`, `rulesRevision`, `ticks` and `restored` when set. An invalid trace returns 400 with `code: "trace"` and the JSON `path`. The limit is 16 MiB. A failed upload keeps the earlier traces. |
 | `POST /simwren-dev/live` | Opens a copy of the [current match](#debug-the-current-match). Send `{}` as the body. Returns the fields of `trace` without `restored`, plus `startTick`, the match tick of tick 0. `stopped` gives the reason when the recording ended early. `failed` holds the `reason` and `message` of a match that a callback stopped. Without a recording, the response is `ok: false` with `code: "recording"` and status 200. If the match could not start, the code is `room` and `reason` holds the error. |
