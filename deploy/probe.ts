@@ -4,6 +4,7 @@ import { WebSocket } from "ws";
 import type { Admission } from "../src/room.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { discardsSaves } from "../src/server/rooms.ts";
 import { createProfileKey } from "../src/server/saves.ts";
 import type { Settings } from "./config.ts";
 
@@ -27,6 +28,7 @@ export class SaveStoreError extends Error {
 
 /** Use a disposable listener so failed admission cannot expose a broken release. */
 export async function probe(host: ReturnType<typeof createRoomHost>, config: Settings) {
+  discardsSaves.add(host.server);
   const { port, close } = await listenHost(host, 0, "127.0.0.1");
   const signal = AbortSignal.timeout(10_000);
   const origin = config.origin ?? "http://127.0.0.1:" + port;

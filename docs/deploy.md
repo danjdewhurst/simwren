@@ -19,7 +19,7 @@ npm run --silent simwren -- deploy --game tide-call --json
 
 The CLI runs the local TypeScript compiler and forces BuildKit for Dockerfile-specific ignore rules. It uses a separate Docker configuration for container creation so the game does not inherit the operator’s proxy credentials. Docker copies an [explicit list](https://github.com/danjdewhurst/simwren/blob/main/docker/Dockerfile.dockerignore) of emitted runtime files, assets, notices and the installed `ws` package. The image excludes the compiler, tests, source rules in TypeScript, captures and local configuration. The build executes no registry install inside Docker. It makes no registry push.
 
-Before the image opens its service port, a [startup check](https://github.com/danjdewhurst/simwren/blob/main/deploy/probe.ts) runs a temporary host inside the container. It checks the host restriction, page, client script and health route. It creates a match, fills all seats by invite and requires a live view for each player. It then closes this host and starts a fresh one with no test rooms or test events in the operational log. Game initialization and view code must tolerate the extra match. The check sends no game commands. The first player presents a random [profile key](rooms.md#how-the-host-associates-a-save-with-a-player), so a game whose [player saves](rooms.md#save-player-progress) cannot open fails here and not at a later visit. The container file system is read-only, so a store in a local file always fails. With another store, a game whose progress changes without any input can write one save for each random test player at each start.
+Before the image opens its service port, a [startup check](https://github.com/danjdewhurst/simwren/blob/main/deploy/probe.ts) runs a temporary host inside the container. It checks the host restriction, page, client script and health route. It creates a match, fills all seats by invite and requires a live view for each player. It then closes this host and starts a fresh one with no test rooms or test events in the operational log. Game initialization and view code must tolerate the extra match. The check sends no game commands. The first player presents a random [profile key](rooms.md#how-the-host-associates-a-save-with-a-player), so a game whose [player saves](rooms.md#save-player-progress) cannot open fails here and not at a later visit. The container file system is read-only, so a store in a local file needs a [volume](#keep-player-saves). The check writes no player save.
 
 The command returns after Docker reports a healthy container and the CLI reads `/healthz` through the mapped port. With `--json`, success produces one object with `ok`, `ready`, `game`, `port`, `maxRooms`, `image`, `container`, `name` and the optional `origin`. Save the result in a private release log. Keep the full image ID, configuration and container ID for each verified release. Image IDs identify images in the local engine. A label check cannot establish the provenance of an untrusted image.
 
@@ -30,6 +30,7 @@ The command returns after Docker reports a healthy container and the CLI reads `
 | `--max-rooms` | 16 | Limit waiting, active and paused matches together to 1–64 |
 | `--origin` | local only | Require one canonical HTTPS origin behind a trusted proxy, for example `https://games.example.org`. Omit the trailing slash. |
 | `--image` | build | Start a previously verified local image by its full `sha256:` ID. This skips compilation and the image build. |
+| `--data` | none | Standalone games only. [Keep player saves](#keep-player-saves) in this Docker volume. |
 
 ## Deploy a Studio export
 
@@ -77,6 +78,41 @@ createRoomHost: (files, options) => createRoomHost(live, files, options)
 
 To restore the project from a saved local image, run `./node_modules/.bin/simwren deploy --image "$VERIFIED_IMAGE" --port 0 --json`. Repeat the original origin and room limit if you set them. This reads no new game sources. Verify the game identity from your release log before routing players. The CLI checks the image family only.
 
+## Keep player saves
+
+A game with [player saves](rooms.md#save-player-progress) needs a Docker volume. Without one, `deploy` fails at `health`. Keep the store in `./data`, as [in the example](rooms.md#saves-in-rooms-and-in-a-container), and name the volume.
+
+<!-- guide: privileged -->
+```sh
+./node_modules/.bin/simwren deploy --data my-game-saves --port 8080 --json
+```
+
+`--data NAME` mounts the volume at `/app/data`. All other files stay read-only. A name has 2 to 255 letters, digits, dots, hyphens or underscores, and starts with a letter or digit. It is never a host path. Docker creates a volume that does not exist, so check the spelling. Only the Node user of the container can read a new volume. The result has `data`. Docker keeps the volume when you remove the container.
+
+- **One host for each volume.** Two hosts must not write the same saves. Before the start, `deploy` refuses a volume that a running container uses. The failure has code `data` and names the container. Do not start a stopped container again while another one uses its volume.
+- **One address for the players.** The browser keeps the [profile key](rooms.md#how-the-host-associates-a-save-with-a-player) for one origin and page path. A new port is a new origin, so players would not find their saves. Without a proxy, use a fixed `--port`. With a proxy, keep its origin. Keep the same address and page path for each update and rollback.
+- **Use SQLite.** `createSqliteSaveStore` continues after a crash. `createLocalSaveStore` keeps a lock file, and Node usually has the same process ID in each container, so a crash can block the next start. Then stop every container that uses the volume and remove `.lock` from the save directory.
+- **Player saves only.** Do not use [room recovery](rooms.md#recover-private-matches) with `--data`. The startup check would leave its test match in the recovery file.
+
+### Update a game with player saves
+
+The new container cannot start while the old one uses the volume, so players wait for a short time.
+
+1. Deploy the new version with a second volume, for example `--data my-game-test`, on a free port. [Verify it](#verify-a-candidate) and save its image ID. Then stop and remove that container.
+2. [Pause new rooms](#update-or-roll-back) on the old container with `host "$CURRENT" --action drain` and wait until `total` is zero.
+3. Stop the old container. The longer time lets the host finish its last saves. Make a backup of the volume now if the new version changes the progress format.
+4. Start the new image with the volume of the players. Repeat the original port, origin and room limit.
+
+<!-- guide: privileged -->
+```sh
+docker stop --time 15 "$CURRENT"
+./node_modules/.bin/simwren deploy --image "$NEW_IMAGE" --data my-game-saves --port 8080 --json
+```
+
+5. If you use a proxy, check that it points to the port of the new container. Its public origin must stay the same. Remove the old container and keep its image.
+
+To roll back, or if step 4 fails, drain and stop the new container if it runs. Then repeat step 4 with the old image ID and the same `--data`, port and origin. An old version does not restore progress that its `accepts` rejects. It leaves those saves unchanged.
+
 ## Verify a candidate
 
 Substitute the IDs from the readiness object for the shell variables below. The port binding must show IPv4 loopback. From the same machine, open the root page on that port. With `--origin`, use the configured proxy.
@@ -98,7 +134,7 @@ docker logs --tail 30 "$CONTAINER"
 npm run --silent simwren -- deploy --game seed-dash --image "$IMAGE" --port 0 --json
 ```
 
-Use `npm run test:deploy` for the [automated Docker check](https://github.com/danjdewhurst/simwren/blob/main/test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
+Use `npm run test:deploy` for the [automated Docker check](https://github.com/danjdewhurst/simwren/blob/main/test/deploy.ts). It builds both image types, plays both examples and a generated game with real clients, keeps a player save across two containers with one volume, tries an occupied port and a game that fails to start a match, checks admission control, restores a known image and removes its test containers. It leaves the local build cache and image available. Run it separately from other builds.
 
 ## Verify a game on two devices
 
@@ -175,11 +211,13 @@ For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN
 
 ## Limits and logs
 
-The image runs as the Node user. The CLI sets a read-only filesystem, drops capabilities, disables privilege escalation and caps the container at one CPU, 256 MiB of memory and 96 processes or threads. It rotates local logs at 4 MiB per file with three files. The server also limits connections, rooms, pending admissions, frame sizes and the [message rate of each connection](rooms.md#wire-messages). These limits do not protect a public service against abuse. Provide access control and traffic limits at the proxy.
+The image runs as the Node user. The CLI sets a read-only filesystem except for a [`--data` volume](#keep-player-saves), drops capabilities, disables privilege escalation and caps the container at one CPU, 256 MiB of memory and 96 processes or threads. It rotates local logs at 4 MiB per file with three files. The server also limits connections, rooms, pending admissions, frame sizes and the [message rate of each connection](rooms.md#wire-messages). These limits do not protect a public service against abuse. Provide access control and traffic limits at the proxy.
 
 After startup, the health endpoint returns `{"ok":true}` when the HTTP server can serve its preloaded assets. It does not measure room capacity or simulate a match. Use the two-player check before a release. The server writes one JSON object per lifecycle event. An `admission` event reports a change to the `draining` flag. `ready` reports the game and limit. `joined`, `disconnected`, `resumed` and `closed` include a room ID, phase, tick and connected slots. An admission or disconnect includes the slot. A close includes its code. `stopped` marks orderly shutdown. Logs exclude commands, views, invite codes and reconnect tokens. Treat room IDs and activity times as private operational data.
 
 ## Update or roll back
+
+For a game with `--data`, follow [Update a game with player saves](#update-a-game-with-player-saves) instead. Two containers cannot use its volume at the same time.
 
 1. Keep the current instance live. Start a candidate on a free port with the same game and origin. For verification, route the CLI and both test devices to the candidate through a private proxy rule. Preserve Host and Origin, bypass caches and leave other players on the old instance. Verify the candidate before you drain the old instance. A failed start or health check triggers cleanup of the new container only.
 2. Pause new rooms on the old instance. Replace `$CURRENT` with the full container ID from the old release. In a standalone game, replace `npm run --silent simwren --` with `./node_modules/.bin/simwren`.
@@ -220,7 +258,7 @@ docker rm "$RETIRED_CONTAINER"
 
 The `host` command uses the local Docker engine and a private socket inside the selected Linux container. The game listener has no management route. Keep each container in its own network namespace. The command requires a container from this CLI with support for admission control. A restart resets the mode to open. If a command fails, check status before any traffic change.
 
-All matches, invites and seat tokens live in memory. A restart, replacement or rollback to a new process loses them. A player with an expired seat must join a new room. The supplied container hosts disable game capture. Recovering the same image restores the code and assets only.
+All matches, invites and seat tokens live in memory. Only [player saves](#keep-player-saves) in a volume survive. A restart, replacement or rollback to a new process loses them. A player with an expired seat must join a new room. The supplied container hosts disable game capture. Recovering the same image restores the code and assets only.
 
 ## Failures
 
@@ -228,13 +266,14 @@ Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid
 
 | Code | Check |
 | --- | --- |
-| `usage` | Game name, port, room limit, HTTPS origin and full image ID |
+| `usage` | Game name, port, room limit, HTTPS origin, full image ID and volume name |
 | `docker` | Local Unix socket, Docker access and default builder |
 | `build` | Project compiler diagnostics, missing files or an import that the image cannot contain. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
 | `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file, or a declared file that changed between the check and the stage copy. See [game assets](sdk-media.md#game-assets) |
 | `image` | Local image ID and private host label |
+| `data` | A running container that uses the volume of `--data` |
 | `start` | Port conflict, container limits and available resources |
-| `health` | Game initialization, player views, player saves, host options, assets, container status, port mapping and health endpoint |
+| `health` | Game initialization, player views, [player saves](#keep-player-saves), host options, assets, container status, port mapping and health endpoint |
 | `host` | Local Docker engine, full container ID, host status and support for admission control |
 
 If cleanup fails, the next step reports the candidate ID or its unique name when Docker did not return an ID. Inspect that container before removing it. A forced process kill can leave a candidate behind. Review containers with `docker ps -a --filter label=org.simwren.private-host` and match their IDs to your release log.

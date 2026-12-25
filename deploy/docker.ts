@@ -14,6 +14,8 @@ import type { Settings } from "./config.ts";
 const execute = promisify(execFile);
 export const imageId = /^sha256:[a-f0-9]{64}$/;
 export const containerId = /^[a-f0-9]{64}$/;
+/** The rules of Docker for a volume name. They exclude every host path. */
+export const volumeName = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{1,254}$/;
 
 /** The checked modules of a game: those that the server runs and those that the browser can load. */
 export interface GameModules {
@@ -24,6 +26,8 @@ export interface GameModules {
 export interface Deployment extends Settings {
   port: number;
   image?: string;
+  /** The Docker volume for player saves, mounted at /app/data. */
+  data?: string;
 }
 
 export function createArgs(options: Deployment, image: string, name: string, cidFile: string) {
@@ -56,6 +60,7 @@ export function createArgs(options: Deployment, image: string, name: string, cid
     "--env",
     "SIMWREN_MAX_ROOMS=" + options.maxRooms,
     ...(options.origin ? ["--env", "SIMWREN_ORIGIN=" + options.origin] : []),
+    ...(options.data ? ["--mount", "type=volume,src=" + options.data + ",dst=/app/data"] : []),
     image,
   ];
 }
@@ -169,6 +174,7 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
   let stage = "docker";
   let nextStep =
     "Use a local Docker engine with a Unix socket. Check docker context inspect and docker info.";
+  let reason: string | undefined;
   let docker: Docker | undefined;
   let candidateImage: string | undefined;
   try {
@@ -192,6 +198,17 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
     ]);
     if (label !== (project ? "project-v1" : "examples-v1")) throw new Error();
 
+    if (options.data) {
+      stage = "data";
+      nextStep = "Check the local Docker engine.";
+      const users = await docker(["ps", "--quiet", "--filter", "volume=" + options.data]);
+      if (users) {
+        reason = `A running container uses the volume ${options.data}. Two hosts must not write the same saves.`;
+        nextStep = `Drain and stop ${users.split(/\s+/).join(", ")}, then retry.`;
+        throw new Error();
+      }
+    }
+
     stage = "start";
     nextStep = "Check Docker resource limits and choose an unused port or --port 0.";
     signal.throwIfAborted();
@@ -206,7 +223,10 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
       "Check the game assets, access policy and image health check. Keep the previous instance live.";
     if (project)
       nextStep =
-        "Check game initialization, player views, host options, SDK assets and the port mapping. If the game has player saves, remove them, because the container cannot store files.";
+        "Check game initialization, player views, host options, SDK assets and the port mapping. " +
+        (options.data
+          ? "If the game has player saves, keep their store in ./data. After a crash, check that folder for an old .lock file."
+          : "If the game has player saves, keep their store in ./data and add --data NAME for a Docker volume.");
     const port = await verify(docker, container, signal);
     if (options.port && port !== options.port) throw new Error();
     return {
@@ -216,6 +236,7 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
       port,
       maxRooms: options.maxRooms,
       ...(options.origin ? { origin: options.origin } : {}),
+      ...(options.data ? { data: options.data } : {}),
       image,
       container,
       name,
@@ -238,7 +259,7 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
     return {
       ok: false as const,
       code: stage,
-      reason: signal.aborted ? "Deployment cancelled." : "Deployment failed at " + stage + ".",
+      reason: signal.aborted ? "Deployment cancelled." : (reason ?? "Deployment failed at " + stage + "."),
       nextStep,
     };
   } finally {

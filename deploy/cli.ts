@@ -3,7 +3,7 @@ import { assetFailure, compileProject } from "../src/cli/project.ts";
 import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
 import { settings } from "./config.ts";
-import { deploy, manage, imageId, type Deployment, type GameModules } from "./docker.ts";
+import { deploy, manage, imageId, volumeName, type Deployment, type GameModules } from "./docker.ts";
 import { projectModules } from "./stage.ts";
 
 export function deployCommand(kind: "examples" | "project"): Command {
@@ -11,9 +11,9 @@ export function deployCommand(kind: "examples" | "project"): Command {
   return {
     name: "deploy",
     help: project
-      ? "deploy [--port N] [--max-rooms N] [--origin HTTPS_ORIGIN] [--image sha256:ID] [--json]\n    Deploy this trusted game to a new local Docker container. Defaults to a free port and 16 rooms."
+      ? "deploy [--port N] [--max-rooms N] [--origin HTTPS_ORIGIN] [--image sha256:ID] [--data NAME] [--json]\n    Deploy this trusted game to a new local Docker container. Defaults to a free port and 16 rooms. --data keeps player saves from ./data in the Docker volume NAME."
       : "deploy [--game seed-dash|tide-call] [--port N] [--max-rooms N] [--origin HTTPS_ORIGIN] [--image sha256:ID] [--json]\n    Start a new private Docker host on loopback. Defaults to Seed Dash, a free port and 16 rooms.",
-    options: [...(project ? [] : ["game"]), "port", "max-rooms", "origin", "image"],
+    options: [project ? "data" : "game", "port", "max-rooms", "origin", "image"],
     async run({ options }) {
       let config: Deployment;
       try {
@@ -21,10 +21,16 @@ export function deployCommand(kind: "examples" | "project"): Command {
         if (!/^\d+$/.test(value) || Number(value) > 65535) throw new Error("Choose a port from 0 to 65535.");
         const image = options.get("image");
         if (image !== undefined && !imageId.test(image)) throw new Error("Use a full local sha256 image ID.");
+        const data = options.get("data");
+        if (data !== undefined && !volumeName.test(data))
+          throw new Error(
+            "Use a Docker volume name of 2 to 255 letters, digits, dots, hyphens or underscores, not a path.",
+          );
         config = {
           ...settings(options.get("game"), options.get("max-rooms"), options.get("origin"), kind),
           port: Number(value),
           image,
+          data,
         };
       } catch (error) {
         return {

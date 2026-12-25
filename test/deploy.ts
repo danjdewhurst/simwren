@@ -1,7 +1,9 @@
 // Optional Docker acceptance test. Run from a trusted checkout with a local engine.
+import { checkSaves } from "./deploy-saves.ts";
 import { verifyDeployment } from "./verify-deploy.ts";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from "node:fs/promises";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
@@ -18,6 +20,7 @@ const execute = promisify(execFile);
 const proxy = { headers: { Host: "game.invalid:7443" }, origin: "https://game.invalid:7443" };
 const tideSettings = ["--max-rooms", "2", "--origin", proxy.origin];
 const candidates = new Set<string>();
+const volume = "simwren-test-saves-" + randomUUID();
 async function docker(...args: string[]) {
   return (await execute("docker", args, { timeout: 30_000 })).stdout.trim();
 }
@@ -81,6 +84,7 @@ async function deploy(game: "seed-dash" | "tide-call" | "project", ...options: s
     container: String(result.container),
     port: Number(result.port),
     url: "ws://127.0.0.1:" + result.port + "/play",
+    data: result.data as string | undefined,
   };
 }
 
@@ -286,6 +290,8 @@ async function checkProject() {
   assert.equal(await peer(hosted.url, { type: "create" }).closed, 4011);
   assert.equal((await host(hosted.container, "open", true)).draining, false);
   await pair(hosted.url);
+  await writeFile(source, game);
+  await checkSaves(project, (...options) => deploy("project", ...options), docker, volume);
 }
 
 try {
@@ -355,10 +361,12 @@ try {
   assert.equal((await host(dash.container)).playing, 1);
   await checkProject();
   console.log(
-    "Both examples, a standalone game, seat recovery, admission control, failed updates, shutdown and rollback passed.",
+    "Both examples, a standalone game, player saves, seat recovery, admission control, failed updates, shutdown and rollback passed.",
   );
 } finally {
   const cleaned = await Promise.allSettled(Array.from(candidates, id => docker("rm", "--force", id)));
+  // Force ignores a volume that the test did not reach. A volume in use still fails.
+  await docker("volume", "rm", "--force", volume);
   await rm(root, { recursive: true, force: true });
   assert(
     cleaned.every(result => result.status === "fulfilled"),
