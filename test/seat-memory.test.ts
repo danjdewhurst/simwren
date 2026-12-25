@@ -37,6 +37,7 @@ function room(slots: number) {
         },
       };
     },
+    reserve: memory.reserve,
     /** Replace the room like the dev host. The old sockets close later. */
     reload(next = slots) {
       memory.reserve();
@@ -136,9 +137,84 @@ test("a tab returns to its seat after its own reload, or takes the lowest free o
 
 test("two live connections with one key have two seats and keep them", () => {
   const { join, reload } = room(3);
-  assert.deepEqual([join("a").slot, join("a").slot, join("b").slot], [0, 1, 2]);
+  assert.deepEqual([join("a").slot, join("a.extra").slot, join("b").slot], [0, 1, 2]);
   reload();
-  assert.deepEqual([join("b").slot, join("a").slot, join("a").slot], [2, 0, 1]);
+  assert.deepEqual([join("b").slot, join("a").slot, join("a.extra").slot], [2, 0, 1]);
+});
+
+test("a page returns to its seat after a practice bot played, in any order of departure", () => {
+  for (const playerFirst of [true, false]) {
+    const { join, reload } = room(3);
+    join("other");
+    const player = join("a");
+    const bot = join("a.extra");
+    assert.deepEqual([player.slot, bot.slot], [1, 2]);
+    for (const socket of playerFirst ? [player, bot] : [bot, player]) socket.leave();
+    assert.equal(join("a").slot, 1);
+    // The page can start a bot again.
+    assert.equal(join("a.extra").slot, 2);
+    reload();
+    assert.equal(join("a").slot, 1);
+  }
+});
+
+test("a new room keeps the seat of the page and not the seat of its bot", () => {
+  const { join, reload, reserve } = room(2);
+  join("a");
+  join("a.extra");
+  assert.deepEqual(reserve(), { players: new Map([[0, "a"]]), extra: new Set([1]) });
+  reload();
+  // The seat of the page waits also for its own bot. Another tab can take the other seat.
+  assert.equal(join("a.extra").slot, 1);
+  assert.equal(join("a.extra").slot, undefined);
+  assert.equal(join("a").slot, 0);
+});
+
+test("a new room between the departures of a page and its bot does not give the page the seat of the bot", () => {
+  const { join, reload, reserve } = room(2);
+  const page = join("a");
+  join("a.extra");
+  page.leave();
+  assert.deepEqual(reserve(), { players: new Map(), extra: new Set([1]) });
+  const again = room(2);
+  const player = again.join("a");
+  again.join("a.extra");
+  player.leave();
+  again.reload();
+  assert.equal(again.join("a").slot, 0);
+  reload();
+  assert.equal(join("a").slot, 0);
+});
+
+test("a page that reconnects while its bot plays keeps its seat", () => {
+  const { join, reload } = room(3);
+  const page = join("a");
+  join("a.extra");
+  page.leave();
+  assert.equal(join("a").slot, 0);
+  reload();
+  assert.equal(join("a").slot, 0);
+});
+
+test("a page that joins before its old connection closes stays in its new seat", () => {
+  const { join } = room(2);
+  const old = join("a");
+  const page = join("a");
+  assert.equal(page.slot, 1);
+  old.leave();
+  page.leave();
+  assert.equal(join("a").slot, 1);
+
+  for (const closed of [true, false]) {
+    const { join, reload } = room(2);
+    const old = join("a");
+    assert.equal(join("a").slot, 1);
+    if (closed) old.leave();
+    reload();
+    // Only the seat of the new connection waits.
+    assert.equal(join("new").slot, 0);
+    assert.equal(join("a").slot, 1);
+  }
 });
 
 test("a tab without its slot takes a free seat and stays there", () => {
@@ -209,6 +285,8 @@ test("the memory forgets the oldest of many keys and keeps the query of the game
     ["/play?simwren-tab=abc&room=1", "/play?simwren-tab=abc&room=1"],
     [`/play?simwren-tab=${"x".repeat(65)}`, `/play?simwren-tab=${"x".repeat(65)}`],
     ["/play?simwren-tab=a%20b", "/play?simwren-tab=a%20b"],
+    ["/play?room=1&simwren-tab=abc.extra", "/play?room=1"],
+    ["/play?simwren-tab=abc.other", "/play?simwren-tab=abc.other"],
   ]) {
     const request = { url } as IncomingMessage;
     memory.readKey(request);
@@ -233,6 +311,11 @@ test("the dev host keeps seats across builds and a new number of slots", { timeo
     .replace("() => null]", "() => null, () => null]");
   assert.notEqual(three, entry);
   const { port } = watch;
+  // A mark that the host does not know makes a client without a key.
+  const odd = new WebSocket(`ws://127.0.0.1:${port}/play?simwren-tab=a.other`);
+  await once(odd, "message");
+  odd.close();
+  await once(odd, "close");
   assert.equal(watch.status().slots, 2);
   assert.deepEqual([await join(t, port, "a"), await join(t, port, "b")], [0, 1]);
   const save = async (text: string, generation: number) => {

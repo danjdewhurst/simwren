@@ -1,6 +1,7 @@
 import type { IncomingMessage, Server } from "node:http";
 import { matchOf, slotsOf } from "../server.ts";
 import { fieldPath, TraceValidationError, validateJson } from "../testing/trace.ts";
+import type { SeatedTabs } from "./seat-memory.ts";
 
 /** The match waits this long for the tabs of its players. */
 export const keepWaitMs = 5000;
@@ -50,14 +51,18 @@ export function matchKeeper(
   let pending: Checkpoint | undefined;
 
   /** Return a checkpoint, a reason against it, or nothing if no match runs. */
-  function read(from: Server, players: ReadonlyMap<number, string>): Checkpoint | string | undefined {
+  function read(from: Server, { players, extra }: SeatedTabs): Checkpoint | string | undefined {
     if (pending) return pending;
     const match = matchOf(from)?.read();
     if (!match) return "the host of this project cannot keep a match";
     if (match.failed) return "the last match stopped with an error";
     // At tick 0 the new initial state is what the author wants to see.
     if (!match.slots.length || match.tick === 0) return undefined;
-    if (match.slots.some(slot => !players.has(slot))) return "a player left or has no tab key";
+    const unknown = match.slots.filter(slot => !players.has(slot));
+    if (unknown.length)
+      return unknown.every(slot => extra.has(slot))
+        ? "a practice bot played. Use dev --bots to keep a match with bots"
+        : "a player left or has no tab key";
     try {
       return { state: JSON.stringify(plain(match.state)), tick: match.tick, players };
     } catch (error) {
@@ -67,8 +72,8 @@ export function matchKeeper(
   }
 
   /** Return a reason to start a new match, or undefined. */
-  function move(from: Server, to: Server, players: ReadonlyMap<number, string>): string | undefined {
-    const last = read(from, players);
+  function move(from: Server, to: Server, tabs: SeatedTabs): string | undefined {
+    const last = read(from, tabs);
     pending = undefined;
     if (last === undefined || typeof last === "string") return last;
     // Each room gets its own object, so a replaced room that closes cannot settle the match of the next one.

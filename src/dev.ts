@@ -306,9 +306,9 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       project = next;
       host = created;
       current = created.server;
-      const players = seats?.reserve();
+      const tabs = seats?.reserve();
       // Read the old match before its players leave.
-      const reason = players && keeper?.move(old.server, created.server, players);
+      const reason = tabs && keeper?.move(old.server, created.server, tabs);
       retire(old, 1012, "Reloading");
       lag = newLag();
       return () => {

@@ -285,6 +285,46 @@ test("an unknown tab, a tab without a key and a missing tab each start a new mat
   ]);
 });
 
+test("a save during practice with a bot starts a new match at once", { timeout: 60000 }, async t => {
+  // The match would wait a minute for the bot, longer than this test.
+  const { save, tab, changed, notes } = await start(t, { keepWaitMs: 60_000 });
+  const page = tab("a");
+  assert.equal((await page.frame()).slot, 0);
+  // A practice bot connects from the page of the player, so it has the same key with a mark.
+  const bot = tab("a.extra");
+  assert.equal((await bot.frame()).slot, 1);
+  bot.socket.send("5");
+  await page.frame(({ tick, state }) => tick > 0 && state.count === 5);
+  await save("index.html", "<p>1</p>");
+  assert.equal((await changed(() => true))?.kept, false);
+  const practice = "Started a new match: a practice bot played. Use dev --bots to keep a match with bots.";
+  assert.deepEqual(notes, [practice]);
+  // The page is back in its seat and the match runs.
+  const back = tab("a");
+  const first = await back.frame(({ tick }) => tick > 0);
+  assert.deepEqual([first.slot, first.state.count], [0, 0]);
+
+  // A client without a key is another reason, also with a bot.
+  await tab("a.extra").frame();
+  await tab().frame();
+  await back.frame(({ tick, connected }) => tick > 0 && connected.every(Boolean));
+  await save("index.html", "<p>2</p>");
+  await changed(() => true);
+  assert.deepEqual(notes, [practice, "Started a new match: a player left or has no tab key."]);
+
+  // The page closes before its bot. A save between the two does not give the page the seat of the bot.
+  const page3 = tab("a");
+  assert.equal((await page3.frame()).slot, 0);
+  const bot3 = tab("a.extra");
+  await bot3.frame();
+  page3.socket.close();
+  await bot3.frame(({ tick, connected }) => tick > 0 && !connected[0]);
+  await save("index.html", "<p>3</p>");
+  await changed(() => true);
+  assert.equal(notes[2], practice);
+  assert.equal((await tab("a").frame()).slot, 0);
+});
+
 test("a client without a key never joins a kept match, also in a free seat", { timeout: 60000 }, async t => {
   const { save, tab, changed, ...game } = await start(t);
   await play({ tab });

@@ -254,6 +254,59 @@ export async function seatFailures(browser: Browser) {
         .filter({ hasText: "changed from 2 to 1" })
         .waitFor();
     },
+    async practice({ context, url, write, read, until }) {
+      const bot = (slot: number) =>
+        `s => s.turn === ${slot} ? { match: s.match, step: s.step, take: 1 } : null`;
+      write(
+        "client.ts",
+        `${read("client.ts")}
+const practice = room.practice([${bot(0)}, ${bot(1)}]);
+Object.assign(globalThis, {
+  bot: () => practice.start(),
+  again() {
+    room.close();
+    connect<State, Move>(() => {}, () => {});
+  },
+});`,
+      );
+      const { generation } = await until(
+        ({ generation, building, build }) => generation > 1 && !building && build.ok,
+      );
+      const page = await context.newPage();
+      const marks: boolean[] = [];
+      page.on("websocket", socket => {
+        if (socket.url().includes("/play")) marks.push(/simwren-tab=\w+\.extra$/.test(socket.url()));
+      });
+      await page.goto(url);
+      await status(page, "Player 1");
+      for (let reload = 0; reload < 2; reload++) {
+        await page.evaluate("bot()");
+        await status(page, "Your turn");
+        await page.reload();
+        await status(page, "Player 1 · Open a second tab");
+      }
+      await page.evaluate("bot()");
+      await status(page, "Your turn");
+      await page.locator("#one").click();
+      await page.locator("#count").filter({ hasNotText: "11 lights" }).waitFor();
+      write("index.html", `${read("index.html")}<!-- edited -->`);
+      const { match } = await until(
+        status => status.generation === generation + 1 && status.match !== undefined,
+      );
+      assert.deepEqual(match, {
+        kept: false,
+        reason: "a practice bot played. Use dev --bots to keep a match with bots",
+      });
+      await page
+        .locator(`script[data-simwren-generation="${generation + 1}"]`)
+        .waitFor({ state: "attached" });
+      await status(page, "Player 1 · Open a second tab");
+      // Only the bots have the mark. A page that connects again is the player.
+      const again = page.waitForEvent("websocket");
+      await page.evaluate("again()");
+      await again;
+      assert.deepEqual(marks, [false, true, false, true, false, true, false, false]);
+    },
     async pages({ context, url, write, until }) {
       for (const [name, text] of Object.entries(privateGame)) write(name, text);
       const { generation } = await until(
@@ -381,6 +434,7 @@ addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
   const flags: Record<string, string[]> = {
     lag: ["--lag", "300", "--jitter", "100"],
     keep: ["--keep-match"],
+    practice: ["--keep-match"],
     pages: ["--keep-match"],
   };
   const only = process.env.SIMWREN_SEAT_CHECK;
