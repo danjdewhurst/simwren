@@ -126,29 +126,23 @@ test("reject invalid limits and IDs before launch", async () => {
 
 test("real workers expire idle, end an expired invite and scale to three and back under load", {
   timeout: 90000,
-}, async () => {
-  async function idle() {
-    const host = createMatchHost({ capacity: 1, timeoutMs: 20000, launch: () => launch(1000) });
-    const lease = await host.allocate("idle");
-    await lease.exited;
-    assert.equal(host.size, 0);
-  }
-  // A worker reports invite expiry before it shuts down.
-  async function expired() {
-    const host = createMatchHost({ capacity: 1, timeoutMs: 20000, launch: () => launch(30000, 500) });
-    const lease = await host.allocate("waiting");
-    try {
-      const client = peer(`ws://127.0.0.1:${lease.endpoint}/play`, { type: "create" });
-      await client.until(frame => frame.phase === "waiting");
-      assert.equal(await client.closed, 4003);
-      await lease.exited;
-    } finally {
-      await lease.release();
-    }
-  }
-  // These two workers mostly wait, so they share the time of the load.
-  const [report] = await Promise.all([demo(), idle(), expired()]);
+}, async t => {
+  const idleHost = createMatchHost({ capacity: 1, timeoutMs: 20000, launch: () => launch(1000) });
+  const inviteHost = createMatchHost({ capacity: 1, timeoutMs: 20000, launch: () => launch(30000, 500) });
+  // Start these workers before the load, because their short limits are real time. Only their waits overlap it.
+  const idle = await idleHost.allocate("idle");
+  t.after(idle.release);
+  const waiting = await inviteHost.allocate("waiting");
+  t.after(waiting.release);
+  const client = peer(`ws://127.0.0.1:${waiting.endpoint}/play`, { type: "create" });
+  await client.until(frame => frame.phase === "waiting");
+  const report = await demo();
   assert.deepEqual(report, { capacity: 3, sizes: [3, 0, 3, 0, 3, 0], matches: 9, rejected: 3 });
+  await idle.exited;
+  assert.equal(idleHost.size, 0);
+  // The worker reports invite expiry before it shuts down.
+  assert.equal(await client.closed, 4003);
+  await waiting.exited;
 });
 
 test("a launch that blocks past its deadline cannot win the timer race", async () => {
