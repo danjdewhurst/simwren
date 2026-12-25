@@ -143,6 +143,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
   const socket = new WebSocket(new URL("/play", location.href));
   let seat: Seat | undefined;
   let playing = false;
+  let openRoster = false;
   let epoch = 1;
   let renderedEpoch = 0;
   let tick = -1;
@@ -251,6 +252,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       epoch = frame.epoch;
       tick = frame.tick;
       playing = frame.phase === "playing";
+      openRoster = frame.rosterV1 !== undefined;
       // Only the paired game knows the type of its projection.
       next = (names ? { ...frame, names } : frame) as RoomSnapshot<View>;
       void render();
@@ -274,14 +276,19 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     /** Reserve the seat for a later resume. */
     close: disconnect,
     /**
-     * Ask to give up only this guest's seat while the room waits for players. The room then closes this
-     * connection with `ended`. If the match starts first, the host ignores this and play continues.
+     * Ask to give up only this seat. The room then closes this connection with `ended`. With an open roster,
+     * every player can do this at any time. With fixed seats, only a guest can, while the room waits for
+     * players. If that match starts first, the host ignores this and play continues.
      */
     release() {
-      if (tick < 0 || playing || leaving || socket.readyState !== WebSocket.OPEN) return false;
+      if (tick < 0 || (playing && !openRoster) || leaving || socket.readyState !== WebSocket.OPEN)
+        return false;
       return send({ type: "release" });
     },
-    /** End the match for every player, including any reserved seats. */
+    /**
+     * End the match for every player, including any reserved seats. From a guest in an open roster, this
+     * gives up only that seat.
+     */
     leave() {
       if (tick < 0 || leaving || socket.readyState !== WebSocket.OPEN) return false;
       leaving = true;

@@ -61,12 +61,12 @@ const phone: BrowserContextOptions = {
   isMobile: true,
   deviceScaleFactor: 2,
 };
-async function open(url: string, options: BrowserContextOptions, name: string) {
+async function open(url: string, options: BrowserContextOptions, name?: string) {
   const page = await (await browser.newContext(options)).newPage();
   page.setDefaultTimeout(30_000);
   page.on("pageerror", error => errors.push(error.message));
   await page.goto(url);
-  await page.locator("#name").fill(name);
+  if (name) await page.locator("#name").fill(name);
   return page;
 }
 const options = (page: Page) => page.getByRole("button", { name: "Room options" });
@@ -628,11 +628,55 @@ try {
   assert.equal(state.round, 2);
   assert.deepEqual(state.strokes, []);
 
+  // The player who draws leaves. That page shows no word and no ink, and the others play on.
+  const spot: [number, number] = [0.1, 0.65];
+  await ana.bringToFront();
+  await finger(touches, await pathOn(ana, [spot, spot]));
+  await until(() => lines().length === 1, "The room did not get the dot");
+  assert((await light(ana, spot)) < 130, "The drawer must see the dot");
+  assert.equal((await word(ana).innerText()).replace(/\s+/g, " "), `Draw ${state.word}`);
   await options(ana).click();
-  await ana.getByRole("button", { name: "End match" }).click();
-  await ana.getByRole("button", { name: "End for everyone" }).click();
-  for (const page of [...pages, di]) await says(page, "Create a room or join your friends.");
+  await ana.getByRole("button", { name: "Leave room" }).tap();
+  await ana.getByRole("button", { name: "Leave room" }).tap();
+  await ana.getByText("You left the room.").waitFor();
+  await says(ana, "Create a room or join your friends.");
   assert.equal((await word(ana).innerText()).trim(), "");
+  assert.equal(await ana.getByRole("button", { name: "Undo" }).isVisible(), false);
+  await until(async () => (await light(ana, spot)) > 150, "The page kept the drawing");
+  assert.equal(state.players[0]?.active, false);
+  const left = rooms.list()[0]?.tick ?? 0;
+  await until(() => (rooms.list()[0]?.tick ?? 0) > left + 2, "The match did not go on");
+
+  // A new player takes that seat. The old turn ends first, so the seat never shows its word during a turn.
+  const secrets: string[] = [];
+  let views = 0;
+  const fay = await open("about:blank", { viewport: sizes.desktop });
+  fay.on("websocket", socket =>
+    socket.on("framereceived", ({ payload }) => {
+      const { fields } = JSON.parse(String(payload));
+      if (!fields) return;
+      views++;
+      if (fields.phase === "draw" && fields.word) secrets.push(fields.word);
+    }),
+  );
+  await fay.goto(url);
+  await join(fay, invite);
+  assert.equal(state.players[0]?.active, true);
+  await says(fay, "The drawer left, so this turn gives no points.");
+  hurry = true;
+  await says(fay, "\u2068Bo\u2069 draws. What is it?");
+  assert.match((await word(fay).innerText()).replace(/\s+/g, " "), /^Guess [\d +]+ letters$/);
+  await until(async () => (await light(fay, spot)) > 150, "The new player saw the old drawing");
+  assert(views > 0);
+  assert.deepEqual(secrets, []);
+
+  // The first seat also brings the invite and the right to end the match.
+  await options(fay).click();
+  assert.equal(await fay.getByRole("textbox", { name: "Invite code" }).inputValue(), invite);
+  await fay.getByRole("button", { name: "End match" }).click();
+  await fay.getByRole("button", { name: "End for everyone" }).click();
+  for (const page of [bo, cy, di, fay]) await says(page, "Create a room or join your friends.");
+  assert.equal((await word(bo).innerText()).trim(), "");
   assert.deepEqual(errors, []);
   console.log("Foggy Pane browser check passed");
 } finally {

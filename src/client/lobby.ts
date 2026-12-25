@@ -252,6 +252,13 @@ function mount() {
     actions.append(node);
     return node;
   }
+  /** Put two buttons side by side, so the dialog still fits a small phone. */
+  function row(...buttons: HTMLElement[]) {
+    const node = document.createElement("div");
+    node.className = "row";
+    node.append(...buttons);
+    actions.append(node);
+  }
   function reference(roomId: string, tick: number) {
     const details = document.createElement("details");
     const summary = document.createElement("summary");
@@ -311,19 +318,18 @@ function mount() {
         if (field.isConnected && (error as Error).name !== "AbortError") await copy("link");
       }
     }
-    const row = document.createElement("div");
-    row.className = "row";
-    row.append(
+    actions.append(field);
+    row(
       "share" in navigator
         ? button("Share link", send, "primary")
         : button("Copy link", () => copy("link"), "primary"),
       button("Copy code", () => copy("code")),
     );
-    actions.append(field, row);
   }
   return {
     show,
     button,
+    row,
     share,
     reference,
     dismiss,
@@ -383,11 +389,13 @@ export function connect<View, Input>(
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
   let connected: readonly boolean[] = [];
+  /** Players come and go during play, so each one can leave alone and only the creator can end the match. */
+  let openRoster = false;
   let names: Snapshot<View>["names"];
   // This survives a reconnect, so a match that starts during an outage still counts as news.
   let notice: "waiting" | "started" | undefined;
   let first = true;
-  /** The connection that asked to give up its seat. The host decides, because the match can start first. */
+  /** The connection that asked to give up its seat. With fixed seats, the match can start first. */
   let leaving: typeof current;
   let stopped = false;
   /** One seat owns this decoder. A resume in this page keeps it, so no event runs twice. */
@@ -470,8 +478,11 @@ export function connect<View, Input>(
     ui.invite.select();
   };
 
-  /** Before the start, a guest gives up only their own seat. A host with saves then closes the room, and such a host issued a profile. */
-  const givesUpSeat = () => phase === "waiting" && !!seat?.slot && !profile();
+  /**
+   * With fixed seats, a guest gives up only their own seat before the start. A host with saves then closes
+   * the room, and such a host issued a profile.
+   */
+  const givesUpSeat = () => !!seat?.slot && (openRoster || (phase === "waiting" && !profile()));
   function end() {
     if (!current?.leave()) return;
     remember();
@@ -479,9 +490,15 @@ export function connect<View, Input>(
     ui.show("Match over", "Closing the room…");
   }
   function giveUpSeat() {
-    if (!current?.release()) return;
-    // Keep the token. If the match starts first, this player is still in it.
-    leaving = current;
+    const client = current;
+    if (!client?.release()) return;
+    leaving = client;
+    // With fixed seats, keep the token. If the match starts first, this player is still in it.
+    if (openRoster) {
+      remember();
+      // The other players keep the frames coming, so only this limit ends a wait for a lost answer.
+      setTimeout(client.close, 5000);
+    }
     phase = undefined;
     ui.show("Leaving", "Giving up your seat…");
   }
@@ -539,15 +556,17 @@ export function connect<View, Input>(
   }
   function confirmEnd() {
     if (!phase) return;
-    if (givesUpSeat()) {
-      ui.show("Leave this room?", "You give up your seat.");
-      ui.button("Cancel", status, "primary");
-      ui.button("Leave room", giveUpSeat, "danger");
-      return;
-    }
+    if (givesUpSeat()) return confirmLeave();
     ui.show("End this match?", "This closes the room for everyone. Any unsaved progress will be lost.");
     ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
     ui.button("End for everyone", end, "danger");
+  }
+  function confirmLeave() {
+    if (!phase) return;
+    const others = openRoster && connected.filter(Boolean).length > 1;
+    ui.show("Leave this room?", `You give up your seat.${others ? " The others keep playing." : ""}`);
+    ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
+    ui.button("Leave room", giveUpSeat, "danger");
   }
   ui.dialog.oncancel = event => {
     event.preventDefault();
@@ -557,7 +576,9 @@ export function connect<View, Input>(
     ui.show("Private room", player(), count);
     if (seat?.invite) ui.share(seat.invite);
     ui.button("Back to game", status, "primary");
-    ui.button("End match", confirmEnd);
+    const leave = openRoster && ui.button("Leave room", confirmLeave);
+    const finish = !givesUpSeat() && ui.button("End match", confirmEnd);
+    if (leave && finish) ui.row(leave, finish);
     if (seat) ui.reference(seat.roomId, tick);
   };
 
@@ -592,8 +613,8 @@ export function connect<View, Input>(
       }
       return;
     }
-    // After a lost reply, the resume finds that the seat is gone.
-    const left = leaving && (reason === "ended" || reason === "expired");
+    // After a lost reply, the resume finds that the seat is gone. An open roster leaves no token to resume.
+    const left = leaving && (!token || reason === "ended" || reason === "expired");
     const text = left ? "You left the room." : messages[reason];
     home(text, reason === "unavailable" ? "full" : "disconnected");
   }
@@ -665,8 +686,9 @@ export function connect<View, Input>(
           if (frame.rosterV1) expiry = setTimeout(expire, frame.rosterV1);
           else expire();
         }
-        // The host still has to handle the request, so an update of the waiting room changes nothing here.
-        const pending = leaving === client && frame.phase === "waiting";
+        openRoster = frame.rosterV1 !== undefined;
+        // The host still has to handle the request, so an update of the room changes nothing here.
+        const pending = leaving === client && (openRoster || frame.phase === "waiting");
         ({ connected, names } = frame);
         if (!pending) leaving = undefined;
         if (!pending) {
@@ -698,7 +720,9 @@ export function connect<View, Input>(
         }
       },
       transportClosed(reason) {
-        if (current === client && reason === "disconnected" && token && seated) recover(reason, seated);
+        // A player who leaves does not wait for a slow draw either.
+        const settled = token || leaving === client;
+        if (current === client && reason === "disconnected" && settled && seated) recover(reason, seated);
       },
       closed(reason) {
         if (current === client) recover(reason, seated);

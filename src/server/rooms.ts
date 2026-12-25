@@ -874,11 +874,15 @@ export function attachManagedRooms<State, Input, View, Progress>(
           if (++pongs <= 10 && socket.bufferedAmount <= 65536) socket.send('{"type":"pong"}');
           return;
         }
-        if (message.type === "leave" && fields === 1) return close();
-        if (message.type === "release" && fields === 1) {
-          // The match can start before this message arrives. The guest then stays in it.
-          if (slot === 0 || info().phase !== "waiting") return;
-          if (!releasable()) return close();
+        const leaves = message.type === "leave" && fields === 1;
+        // A guest in an open roster must not end the match of the others.
+        if (leaves && (!roster || slot === 0)) return close();
+        if (leaves || (message.type === "release" && fields === 1)) {
+          if (!roster) {
+            // The match can start before this message arrives. The guest then stays in it.
+            if (slot === 0 || info().phase !== "waiting") return;
+            if (!releasable()) return close();
+          }
           player.socket = null;
           player.left = undefined;
           release(player);

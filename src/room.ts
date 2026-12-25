@@ -40,9 +40,9 @@ export interface RoomSnapshot<View> extends Snapshot<View> {
 
 export type RoomCommand<Input> =
   | { type: "input"; epoch: number; sequence: number; input: Input }
-  /** End the match for every player. */
+  /** End the match for every player. From a guest in an open roster, this only gives up the seat. */
   | { type: "leave" }
-  /** Give up only this guest's seat. The host ignores it after the match starts. */
+  /** Give up only this seat. With fixed seats, the host ignores it from the creator and after the start. */
   | { type: "release" }
   | { type: "ready" }
   | { type: "ping" };

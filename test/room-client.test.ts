@@ -482,6 +482,16 @@ test("open roster SDK accepts partial play and resumes after disconnect", {
   const back = player(t, { type: "resume", token });
   await back.until(s => s.connected.every(Boolean));
   assert.notEqual(back.seat.token, token);
+  // Each player can leave during play, and the other one plays on.
+  assert(back.release());
+  assert.equal(await back.ended(), "ended");
+  assert(!back.release());
+  const left = await a.until(s => !s.connected[1] && s.tick > joined.tick);
+  const next = player(t, { type: "join", invite });
+  await next.until(s => s.connected.every(Boolean) && s.tick > left.tick);
+  assert(a.release());
+  assert.equal(await a.ended(), "ended");
+  await next.until(s => !s.connected[0]);
 });
 
 test("the paired SDK client resyncs a missing baseline and handles skipped events once", {
