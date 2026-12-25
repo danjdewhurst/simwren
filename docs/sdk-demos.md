@@ -19,7 +19,7 @@ The example listens on the loopback interface on port 3177. Set `PORT` to change
 
 ## Try Tide Call
 
-After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. See the [rules and player contract](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md).
+After `npm ci`, run `npm run start:tide-call`. Open the root page on port 3178 in two tabs. Choose a card in each tab by touch, mouse or keyboard. The higher card wins on a flood tide and the lower card on an ebb. The room reveals both choices together. To play alone, choose **Play with a bot**. See the [rules and player contract](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/README.md).
 
 ## Try Beam Yard
 

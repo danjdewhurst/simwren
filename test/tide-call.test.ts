@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { bots } from "../examples/tide-call/bot.ts";
 import {
   type Choice,
   createTideCall,
@@ -304,4 +305,19 @@ test("each rematch deals different cards and one trace replays them all", () => 
     const copy = JSON.parse(JSON.stringify(recorder.snapshot()));
     assert.equal(replayTrace(createTideCall(seed), copy, rulesRevision).ok, true);
   }
+});
+
+test("a Tide Call bot plays a legal card and agrees to a rematch only when the rival asks", () => {
+  let state = game.initial();
+  for (let tick = 1; state.winner === null; tick++) {
+    assert(tick <= 5);
+    const inputs = bots.map((bot, slot) => bot(game.view(state, slot)));
+    for (const [slot, input] of inputs.entries()) assert(input && acceptsCommand(game, state, slot, input));
+    state = game.step(state, inputs);
+  }
+  for (const slot of [0, 1]) assert.equal(bots[slot]?.(game.view(state, slot)), null);
+  const ask = { dealId: state.dealId, rematch: true } as const;
+  state = game.step(state, [ask, null]);
+  assert.equal(bots[0]?.(game.view(state, 0)), null);
+  assert.deepEqual(bots[1]?.(game.view(state, 1)), ask);
 });

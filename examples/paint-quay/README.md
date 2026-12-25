@@ -4,6 +4,8 @@ Up to eight friends paint a stone quay. The painter with the most tiles after 60
 
 Run `npm ci` in a fresh Simwren checkout, then `npm run start:paint-quay`. Open the page on port 3185 and choose **Create room**. Open **Room** at the top right to copy the invite, then join in another tab. `npm run --silent simwren -- rooms --game paint-quay` serves the same game after a build.
 
+To play with bots, open **Room** and **Players** and choose **Add a bot**. Each [bot](bot.ts) takes a free seat and leaves with you.
+
 ## How to play
 
 - Walk to paint each tile that you enter. You can paint over your rivals. Hold an arrow key, a WASD key, an arrow button or the left stick of a gamepad. With two keys down, the newer one wins. If both go down within one tick (100 ms), the painter turns off the line of the last single key.

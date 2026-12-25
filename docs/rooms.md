@@ -29,7 +29,7 @@ Choose a game with `--game NAME`. Omit `--game` for Seed Dash.
 | `paint-quay` | [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/README.md), a party game for up to eight players on an [open roster](#open-co-op-roster) |
 | `foggy-pane` | [Foggy Pane](https://github.com/danjdewhurst/simwren/blob/main/examples/foggy-pane/README.md), a drawing and guessing game for three to eight players with an open roster and [partial snapshots](#partial-entity-snapshots) |
 
-A private room for two players starts when both players are present and pauses when one leaves, so it has no solo practice and no bot. Use the game's own `npm run start:…` command for that. The [example list](examples.md#checkout-only-examples) links each game.
+A private room for two players starts when both players are present and pauses when one leaves, so it has no solo practice. Use the game's own `npm run start:…` command for that. In Tide Call, Castle Crash and Paint the Quay you can [play with a bot](#play-with-a-bot) instead. The [example list](examples.md#checkout-only-examples) links each game.
 
 In a standalone game directory, use the installed CLI instead. It compiles and imports the trusted project just like `dev`.
 
@@ -100,6 +100,29 @@ label.textContent = name(snapshot.slot);
 A name is text from another player. Draw it only as text, never as HTML, and limit its width. The host removes control, invisible and direction characters, limits stacked accents, joins spaces and keeps the first 20 characters. It adds a number to a name that another seat has, without regard to case. It does the same for **You**, a name that ends in **(you)** and the default **Player N** of another seat. A name is not proof of identity. It can still look like another name, for example with letters from another alphabet.
 
 The name belongs to the seat. A resume keeps it. When the seat becomes free, the name goes. In an [open co-op roster](#open-co-op-roster), the end of a named player's reservation therefore advances the epoch. A player who takes over a free seat brings a new name or none. The host keeps names only in memory. They never enter the rules, state, events, traces, captures, saves or room records.
+
+### Play with a bot
+
+A client can give its bots to `room.practice(bots)` once, directly after `connect()`. The list has one function per slot, as in `defineProject`. The waiting screen of the creator then shows **Play with a bot**. In an open roster, **Room options** and **Players** also show **Add a bot** while the invite is valid and a seat is free. No bot starts on its own.
+
+<!-- guide: fragment -->
+```ts
+import { connect } from "simwren/client";
+import { bots } from "./bot.js";
+
+const room = connect(draw, closed);
+room.practice(bots);
+```
+
+- The bot runs in the creator's page and joins as a normal guest with the name Bot. It uses one seat and one connection. The invite retires as usual when the bot fills a room with fixed seats.
+- The bot function gets only the view of its own slot, and the server checks its commands. Its page belongs to the creator, so do not use a bot where that person must not learn a secret of the bot's slot.
+- The bot answers at most once for each tick. Return `null` to wait. A game that wants a slower bot keeps the time in its own function.
+- The bot comes back after a reload or a lost connection, but only when its player has their own seat back. It stops when the player ends the match, leaves an open roster or closes the page.
+- A bot that throws stops alone, and the page reports the error. In a room with fixed seats, the match then pauses as for any lost player.
+- A host with [saves](#save-player-progress) offers no bot, because it would store progress for the bot. The page also offers none if it cannot tell, for example when it still holds a profile key from an earlier host.
+- A seat that is reserved for an absent player is not free. The page sees that reservation only by the [name](#player-names) of the player. For an absent player without a name, the button stays on, the host refuses the bot and the page shows **The bot could not join.**
+
+Serve the bot module as a browser file too. See the [client reference](sdk-ui.md#browser-ui) for the returned object and for a game with a single room.
 
 ### Browser tab title
 

@@ -4,7 +4,7 @@ Run `npm run start:castle` from the repository root after `npm ci`. Open the roo
 
 Crimson fires first in the first round. Then the players take turns to start. Open a second tab before the first shot for a human opponent. Otherwise the first shot connects a bot to the second seat. A change of players resets the match.
 
-For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game castle-crash`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so no bot joins.
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game castle-crash`. A reload or a lost connection then keeps the match. To play alone there, choose [**Play with a bot**](../../docs/rooms.md#play-with-a-bot) on the waiting screen.
 
 Knock the other crown into the sea. Select a projectile, adjust aim and power, then press Fire or Space. Top view shows the depth of the shot. Positive aim moves the shot toward the foreground in side view. The dots show the centre path before collision. The camera follows each shot. If your system asks for reduced motion, the camera stays still and shows both castles.
 

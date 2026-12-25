@@ -17,6 +17,7 @@ export function createPaintQuayRooms(
       "/": ["text/html", "examples/paint-quay/index.html"],
       "/client.js": ["text/javascript", "dist/examples/paint-quay/client.js"],
       "/game.js": ["text/javascript", "dist/examples/paint-quay/game.js"],
+      "/bot.js": ["text/javascript", "dist/examples/paint-quay/bot.js"],
       "/art.js": ["text/javascript", "dist/examples/paint-quay/art.js"],
       "/steer.js": ["text/javascript", "dist/examples/paint-quay/steer.js"],
       "/src/random.js": ["text/javascript", "dist/src/random.js"],

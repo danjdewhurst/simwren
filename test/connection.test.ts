@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
-import { WebSocketServer } from "ws";
+import { type WebSocket as Peer, WebSocketServer } from "ws";
 import { connect } from "../src/client/connection.ts";
 import type { Snapshot } from "../src/game.ts";
 import { stubReportError } from "./report-error.ts";
@@ -133,3 +133,95 @@ for (const kind of ["throws", "rejects"])
       assert.equal(errors[0], failure);
       assert.deepEqual(logged, []);
     });
+
+test("practice bots take real seats, answer once for each tick from their own view and stop alone", {
+  timeout: 5000,
+}, async t => {
+  const server = await listen(t);
+  const reported = stubReportError(t);
+  t.mock.method(console, "error", () => {});
+  const next = async () => (await once(server, "connection", { signal: t.signal }))[0] as Peer;
+  const gone = (peer: Peer) => once(peer, "close", { signal: t.signal });
+  const drawn = new EventTarget();
+  const joined = next();
+  const room = connect<string, string>(
+    () => drawn.dispatchEvent(new Event("draw")),
+    () => {},
+  );
+  const player = await joined;
+  const failure = new Error("A broken bot");
+  const seen: unknown[][] = [];
+  const practice = room.practice(
+    [0, 1, 2].map(slot => (view, tick) => {
+      seen.push([slot, view, tick]);
+      if (view === "broken") throw failure;
+      return view === "wait" ? null : `move ${tick}`;
+    }),
+  );
+  const show = async (connected: boolean[]) => {
+    const draw = once(drawn, "draw", { signal: t.signal });
+    player.send(JSON.stringify({ slot: 0, connected, state: "mine" }));
+    await draw;
+  };
+  const frame = (slot: number, state: string, tick: number) =>
+    JSON.stringify({ slot, connected: [true, true, true], state, tick });
+
+  assert.equal(practice.start(), false, "No seat is known before the first snapshot");
+  await show([true, true, true]);
+  assert.equal(practice.start(), false, "The room is full");
+  assert.equal(practice.active, 0);
+  await show([true, false, false]);
+
+  const bots: Peer[] = [];
+  for (const active of [1, 2]) {
+    const peer = next();
+    assert.equal(practice.start(), true);
+    assert.equal(practice.active, active);
+    bots.push(await peer);
+  }
+  const [first, second] = bots;
+  assert(first && second);
+  const moves: string[] = [];
+  first.on("message", data => moves.push(String(data)));
+  const answered = once(first, "message", { signal: t.signal });
+  // The same tick arrives twice, for example when another seat changes.
+  for (const [state, tick] of [
+    ["wait", 1],
+    ["go", 2],
+    ["go", 2],
+  ] as const)
+    first.send(frame(2, state, tick));
+  await answered;
+  const again = once(first, "message", { signal: t.signal });
+  first.send(frame(2, "go", 3));
+  await again;
+  assert.deepEqual(moves, ['"move 2"', '"move 3"']);
+  assert.deepEqual(seen, [
+    [2, "wait", 1],
+    [2, "go", 2],
+    [2, "go", 3],
+  ]);
+
+  const broken = gone(second);
+  second.send(frame(1, "broken", 3));
+  await broken;
+  assert.deepEqual(reported, [failure]);
+  assert.equal(first.readyState, 1);
+  assert.equal(player.readyState, 1);
+  assert.equal(practice.active, 1);
+
+  const stopped = gone(first);
+  practice.stop();
+  assert.equal(practice.active, 0);
+  await stopped;
+  assert.equal(player.readyState, 1);
+
+  // The bots never outlive the player's own connection.
+  const last = next();
+  assert.equal(practice.start(), true);
+  const orphan = gone(await last);
+  player.close();
+  await orphan;
+  assert.equal(practice.active, 0);
+  assert.equal(practice.start(), false);
+});

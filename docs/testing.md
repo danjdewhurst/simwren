@@ -183,6 +183,8 @@ CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/p
 
 The suite then plays the other eight two-player examples [by invite](../test/example-rooms-browser.ts) in Chromium with software WebGL. For each game a desktop and a touch client play, start a second room in the same pages, lose one connection, resume, reload one page and play on. The room must accept the first input each time. The room button must cover no control at 390×844 and 844×390. After a build, run `node test/example-rooms-browser.ts Wildwood` for one game.
 
+The same suite [plays with bots](../test/practice-browser.ts). It finishes a private Tide Call match with two reloads, an outage and a rematch, and plays the single-room game. An open roster with four seats checks the views, the limit, a removal, a reload, a bot that throws and a leave. A host with saves must offer no bot, also after a reload without the profile key. Other checks cover a closed room, a copied tab, a second reload while the bots return, a bot that reconnects in the same tick and reserved seats. After a build, run `node test/practice-browser.ts` for these checks alone, or add a name such as `copiedTab` for one recovery check.
+
 The test uses separate contexts within each engine. See the [archived browser results](archive/local.md#browser-checks).
 
 CI and `npm run check` cover argument validation, missing browser tools and build errors without a browser. Run the optional suite separately after browser or renderer changes. The tests use emulated viewports and touch. They do not assess physical devices, assistive technology or human comprehension. See [screenshot setup](dev.md#capture-a-players-view) for private output and time limits.

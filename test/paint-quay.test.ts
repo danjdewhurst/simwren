@@ -438,13 +438,22 @@ test("the rooms command serves Paint the Quay and only its browser files", { tim
   const [line] = await once(createInterface({ input: child.stdout }), "line", { signal: t.signal });
   const { url, rooms } = JSON.parse(line);
   assert.equal(rooms, "private");
-  const files = ["", "client.js", "game.js", "art.js", "steer.js", "src/random.js", "src/predict.js"];
+  const files = [
+    "",
+    "client.js",
+    "game.js",
+    "bot.js",
+    "art.js",
+    "steer.js",
+    "src/random.js",
+    "src/predict.js",
+  ];
   for (const file of [...files, "src/client/ui.js", "src/client/connection.js", "src/client/rooms.js"]) {
     const response = await fetch(url + file, { signal: t.signal });
     assert.equal(response.status, 200, file);
     assert.doesNotMatch(await response.text(), /from "node:/, file);
   }
-  for (const file of ["serve.js", "bot.js", "match.js", "package.json"])
+  for (const file of ["serve.js", "match.js", "package.json"])
     assert.equal((await fetch(url + file, { signal: t.signal })).status, 404, file);
   child.kill("SIGTERM");
   assert.deepEqual(await exited, [0, null]);

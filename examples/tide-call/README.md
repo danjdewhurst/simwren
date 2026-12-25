@@ -16,13 +16,15 @@ npm run start:tide-call
 
 The host listens on the loopback interface on port 3178. Set `PORT` to change it. Open the root page in two tabs. Seed Dash still uses `npm start` and defaults to port 3177.
 
+To play alone, choose **Play with a bot** in the first tab. The [bot](bot.ts) runs in that tab, takes the second seat and sees only its own hand. It accepts a rematch but never asks for one.
+
 Click or tap a card, or use Tab and Enter. You can send one choice per round. The highlighted card is yours. The table shows the last reveal until the next one. After the match, choose **Play again** in both tabs. The screen shows who waits. The next match starts when both players agree. To start again without the other player, choose **New match** in one tab. This reloads that player and resets the room. If the room still reports that both seats are full, use **Rejoin** when a seat is free.
 
 The original WebP illustrations use a maritime poster style. The scene and six card motifs came from OpenAI image generation. The motifs repeat. Only the numbers determine a round.
 
 ## WebSocket host
 
-For [private matches](../../docs/rooms.md), run `npm run build` and then `npm run --silent simwren -- rooms --game tide-call`. A disconnect pauses the match and reserves the seat. A reload in the same tab restores the deal, scores and locked choices. After round five, both players can choose **Play again** to start another match in the same room with the same seats. A request survives a reload or a lost connection. **End match** opens a confirmation. Both players return to the lobby after confirmation.
+For [private matches](../../docs/rooms.md), run `npm run build` and then `npm run --silent simwren -- rooms --game tide-call`. A disconnect pauses the match and reserves the seat. A reload in the same tab restores the deal, scores and locked choices. After round five, both players can choose **Play again** to start another match in the same room with the same seats. A request survives a reload or a lost connection. The waiting screen also offers [**Play with a bot**](../../docs/rooms.md#play-with-a-bot). **End match** opens a confirmation. Both players return to the lobby after confirmation.
 
 On the default host, each client connects to `/play` and receives JSON snapshots with `{ slot, connected, state, tick, ack }`. `tick` counts steps since the last join or departure and continues through a rematch. `ack` is the number of this connection's messages that the room handled. The server assigns slot 0 or 1. The two booleans in `connected` indicate occupied slots in that order. A third connection closes with code 4001. Each join or departure clears all choices and scores. The host draws a new secret 256-bit seed after each join or departure. One player can lock a choice alone. The server awards a point only after both players choose. To play again after round five, send a [rematch request](#player-contract) from both clients. To replace a player instead, disconnect one client. Wait for its slot to clear in the other player’s `connected` array before you reconnect. An early attempt can receive code 4001.
 

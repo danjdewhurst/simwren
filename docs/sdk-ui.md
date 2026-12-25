@@ -32,6 +32,8 @@ const unbind = bindControls([{ button: boost, key: "b", run: () => room.send({ b
 
 `room.send(command)` returns `number | false`: the command's sequence on this connection, from 1, or `false` when the socket is closed. A truthy check still works. Each snapshot also carries `tick` and `ack`, the steps in the current match and the latest command sequence that the room handled. [Prediction](prediction.md#acknowledgements-on-the-wire) uses them.
 
+**Practice bots.** `room.practice(bots)` returns `{ start(), stop(), active }`. `start()` gives one free seat to a bot and returns false if the room is full or cannot take a bot now. `stop()` closes every bot of this page. `active` counts the bots that play or still connect. In a single room, show your own button and call `start()` when the player presses it. In a private room, the lobby [shows the button](rooms.md#play-with-a-bot). [Tide Call](https://github.com/danjdewhurst/simwren/blob/main/examples/tide-call/client.ts) does both with the bots of its offline match.
+
 A private room can send only changes. The view stays the same, and `room.onCritical(handler)` receives its events. See [partial entity snapshots](rooms.md#partial-entity-snapshots).
 
 If the draw callback throws or its promise rejects, the SDK closes the connection. It then passes the original error to `reportError()`, or to `console.error()` in a browser without it. Check the browser console for the message, file and line. `simwren dev` also [shows them](dev.md#reload-after-an-edit) on the page and in stderr. For a malformed snapshot, the console never shows the contents.

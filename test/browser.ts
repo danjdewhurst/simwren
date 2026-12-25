@@ -26,6 +26,7 @@ import {
 } from "./room-browser.ts";
 import { assetGame } from "./asset-browser.ts";
 import { devTools } from "./devtools-browser.ts";
+import { practiceRooms } from "./practice-browser.ts";
 import { seatFailures, seatMemory, seatsPage } from "./seats-browser.ts";
 import {
   activate,
@@ -794,6 +795,7 @@ async function privateExamples(browser: Browser) {
   for (const host of [createTideCallRooms(), createSeedDashRooms()]) await waitingRoom(browser, host);
   await lobbyCount(browser);
   await partialRooms(browser);
+  await practiceRooms(browser);
   await gameNames(browser, createTideCallRooms(), createSeedDashRooms());
   console.log(
     browser.browserType().name(),
