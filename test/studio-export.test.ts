@@ -55,7 +55,13 @@ test("Studio exports only the start scene and a self-contained player", async t 
     /private-draft|unused-model|unpublished-tab|studio\/(client|editor|workspace|drafts|model-usage)\.js/,
   );
   await withGame(target, async (url, cwd) => {
-    const editorModules = ["editor-ui.js", "editor-session.js", "object-inspector.js", "play-session.js"];
+    const editorModules = [
+      "terrain.js",
+      "editor-ui.js",
+      "editor-session.js",
+      "object-inspector.js",
+      "play-session.js",
+    ];
     for (const path of [
       "examples/studio/model-usage.js",
       "src/plugins.js",

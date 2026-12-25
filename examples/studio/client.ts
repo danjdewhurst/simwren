@@ -16,6 +16,7 @@ import { editorViewport, importGLTF } from "./editor.ts";
 import type { analyseRoutes } from "./routes.ts";
 import { editPanels } from "./panel-editor.ts";
 import { editRules } from "./rules.ts";
+import { brush, type BrushSize, brushSizes, line, paint, terrainTools } from "./terrain.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace } from "./workspace.ts";
 import { el, input, same, select, notice, fail } from "./editor-ui.ts";
@@ -76,7 +77,76 @@ async function start() {
   let assetId = session.level.assets[0]?.id;
   const canvas = document.querySelector("canvas");
   if (!canvas) throw new Error("Missing canvas");
-  const viewport = editorViewport(canvas, pick, drag);
+  let brushSize: BrushSize = 3;
+  const terrainTool = () => terrainTools.find(name => name === tool);
+  let stroke: { cells: Map<string, Cell>; level: number } | undefined;
+  const viewport = editorViewport(canvas, pick, drag, {
+    cells: cell => (terrainTool() && !playtest.active ? brush(cell, brushSize) : undefined),
+    paint(from, to) {
+      const active = terrainTool();
+      if (!active) return;
+      if (!stroke) {
+        stroke = { cells: new Map(), level: session.level.heights[from.z]?.[from.x] ?? 0 };
+        viewport.warn([]);
+      }
+      const { cells } = stroke;
+      const before = cells.size;
+      for (const centre of line(from, to))
+        for (const cell of brush(centre, brushSize)) cells.set(cell.x + "," + cell.z, cell);
+      if (cells.size > before)
+        viewport.sculpt(paint(session.level.heights, cells.values(), active, stroke.level));
+    },
+    finish: finishStroke,
+    cancel() {
+      stroke = undefined;
+      viewport.sculpt();
+      notice("Stroke cancelled");
+    },
+  });
+  /** Save the stroke as one edit. A refused stroke leaves the level as it was. */
+  function finishStroke() {
+    const active = terrainTool();
+    if (!stroke || !active) return;
+    const { cells, level } = stroke;
+    stroke = undefined;
+    const { heights } = session.level;
+    const next = paint(heights, cells.values(), active, level);
+    if (next.every((row, z) => row.every((height, x) => height === heights[z]?.[x]))) {
+      viewport.sculpt();
+      notice("Terrain unchanged · Heights stay from 0 to 3 m");
+      return;
+    }
+    const draft = { ...structuredClone(session.level), heights: next };
+    try {
+      commit(draft, "Terrain updated");
+      refresh();
+    } catch (error) {
+      viewport.sculpt();
+      fail(error);
+      const bad = blocked(draft, error);
+      if (bad) viewport.warn([bad]);
+    }
+  }
+  /** Find the item that the validator names. */
+  function blocked(draft: Level, error: unknown): Cell | undefined {
+    const message = error instanceof Error ? error.message : "";
+    const [, list, index] = /(spawns|gems|objects|placements)\[(\d+)\]/.exec(message) ?? [];
+    if (list) return draft[list === "placements" ? "objects" : (list as "spawns")][Number(index)];
+    if (/NPC/.test(message)) return draft.npc;
+    if (!/exit/.test(message)) return;
+    const exits = session.workspace.project.levels.find(l => l.id === session.workspace.active)?.exits;
+    return exits?.find(({ x, z }) => {
+      const at = (u: number, v: number) => draft.heights[v]?.[u] ?? 0;
+      return Math.hypot(at(x + 1, z) - at(x, z), at(x, z + 1) - at(x, z)) > 0.75;
+    });
+  }
+  function setBrush(size: BrushSize) {
+    brushSize = size;
+    for (const button of document.querySelectorAll<HTMLButtonElement>("[data-brush]"))
+      button.setAttribute("aria-pressed", String(Number(button.dataset.brush) === size));
+    viewport.resize();
+  }
+  for (const size of brushSizes) el("brush" + size).onclick = () => setBrush(size);
   el("special").append(
     tile("Gem", "Gem", "gem"),
     tile("Spawn", "Spawn 1", "spawn0"),
@@ -186,6 +256,8 @@ async function start() {
     el(id).addEventListener(
       "click",
       event => {
+        // Shared history answers later, so do not wait for the new project.
+        viewport.cancel();
         if ((id === "undo" || id === "redo") && !session.replacesFields(id)) return;
         if (!mayDiscard()) event.stopImmediatePropagation();
       },
@@ -516,9 +588,8 @@ async function start() {
                     ? "place " + assetId
                     : tool.startsWith("spawn")
                       ? "set a start"
-                      : tool === "gem"
-                        ? "place a gem"
-                        : tool + " terrain");
+                      : "place a gem");
+    if (terrainTool()) el("help").textContent = "Drag to " + tool + " terrain · Esc cancels";
     if (tool.startsWith("stop:"))
       el("help").textContent = "Choose a new cell for waypoint " + (Number(tool.slice(5)) + 1);
     if (tool === "npc") el("help").textContent = "Choose a clear cell for the NPC";
@@ -574,10 +645,6 @@ async function start() {
             throw new Error("Choose an object or gem. Move starts with the spawn tools.");
           draft.objects = draft.objects.filter(p => !here(p));
           draft.gems = draft.gems.filter(p => !here(p));
-        } else if (tool === "raise" || tool === "lower") {
-          const row = draft.heights[cell.z];
-          if (!row) return;
-          row[cell.x] = (row[cell.x] ?? 0) + (tool === "raise" ? 0.25 : -0.25);
         } else if (tool === "gem") draft.gems.push(cell);
         else if (tool.startsWith("spawn")) draft.spawns[Number(tool.slice(-1))] = cell;
         else draft.objects.push({ ...cell, asset: tool.slice(6) });
@@ -918,7 +985,9 @@ async function start() {
     session,
     () => {
       const saved = keepObject();
-      if (saved !== undefined) cancelRoutes();
+      if (saved === undefined) return;
+      viewport.cancel();
+      cancelRoutes();
       return saved;
     },
     refresh,
@@ -937,6 +1006,8 @@ async function start() {
     ) {
       // Native undo on a draft checkbox can erase the last text edit in another field.
       e.preventDefault();
+      // A disabled button gets no click.
+      viewport.cancel();
       if (
         e.target instanceof HTMLInputElement &&
         e.target !== input("reduced") &&
@@ -946,7 +1017,12 @@ async function start() {
       el<HTMLButtonElement>(e.shiftKey ? "redo" : "undo").click();
       return;
     }
-    if (e.key === "Escape") playtest.exit();
+    if (e.key === "Escape" && !viewport.cancel()) playtest.exit();
+    const typing = e.target instanceof Element && !!e.target.closest("input, textarea, select");
+    if ((e.key !== "[" && e.key !== "]") || typing || playtest.active) return;
+    if (!terrainTool() || document.querySelector("dialog[open]")) return;
+    const size = brushSizes[brushSizes.indexOf(brushSize) + (e.key === "]" ? 1 : -1)];
+    if (size) setBrush(size);
   });
   refresh();
   session.bindHistory(() => playtest.active);
@@ -971,6 +1047,7 @@ async function start() {
         restore({ project, active });
       },
       () => session.workspace.project,
+      viewport.cancel,
     );
   }
   notice(shared ? "Ready · Shared project" : "Ready · Open a level or edit this island");

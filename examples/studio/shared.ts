@@ -93,6 +93,7 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
       busy: () => boolean,
       restore: (project: Project) => void,
       local: () => Project,
+      arrive: () => void,
     ) {
       window.addEventListener("beforeunload", event => {
         if (queue.length) event.preventDefault();
@@ -132,6 +133,10 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
           const snapshot = await request(base, selection(), action);
           backoff = 0;
           if (pending !== conflict) return;
+          // The host also returns the project for an accepted edit, but the editor has that one.
+          const accepted = action?.action === "edit" && !snapshot.conflict && !snapshot.superseded;
+          // Tell the editor also if a conflict or an open field holds the new project back.
+          if (snapshot.project && !accepted) arrive();
           if (snapshot.blocked) warning = "History overlaps a later edit. No changes applied.";
           if (conflict) {
             if (snapshot.project) conflict = snapshot;
