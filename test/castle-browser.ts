@@ -51,24 +51,41 @@ try {
   await player.getByRole("button", { name: "Top view" }).click();
   await player.getByRole("button", { name: "Side view" }).click();
   await player.getByRole("button", { name: "Bomb", exact: true }).click();
+  await player.getByRole("button", { name: "Boulder", exact: true }).click();
+  // This shot hits the crown itself. The bot still gets one shot, and its first one is weak.
+  await player.locator("#power").fill("90");
   await player.locator("#fire").click();
-  await player.getByText("Victory!").waitFor();
+  await player.getByText("Bot’s turn · Last shot").waitFor();
   // The first shot leaves as soon as the bot joins, not with the next idle snapshot.
   assert.equal(await player.locator("body").getAttribute("data-first-shot-wait"), "0");
-  await player.locator("#replay").click();
-  await player.getByText("Back to live").click();
-  await player.getByText("Rematch").click();
-  await player.getByText("Your turn", { exact: false }).waitFor();
-  await player.getByRole("button", { name: "Boulder", exact: true }).click();
-  await player.locator("#fire").click();
-  await player.getByText("Bot’s turn").waitFor();
   await player.locator("#replay").click();
   // A solo replay lasts longer than the bot delay and returns to live play on its own.
   await player.waitForTimeout(2000);
   assert.equal(await player.locator("#replay").textContent(), "Back to live");
   // The replay runs at the drawing speed, which software WebGL on a busy host can slow down a lot.
-  await player.getByText("Defeat").waitFor({ timeout: 120_000 });
+  await player.getByText("Victory!").waitFor({ timeout: 120_000 });
   assert.equal(await player.locator("body").getAttribute("data-replay-blocked"), "true");
+  await player.locator("#replay").click();
+  await player.getByText("Back to live").click();
+  await player.getByText("Rematch").click();
+  // The bot starts the second round. It sinks the crown in a few shots if the player always misses.
+  await player.getByText("Bot’s turn", { exact: true }).waitFor();
+  assert(await player.locator("#fire").isDisabled());
+  await player.locator("#power").fill("0");
+  const defeat = player.getByText("Defeat");
+  for (let shot = 0; shot < 6 && !(await defeat.count()); shot++) {
+    await player
+      .locator("#status")
+      .filter({ hasText: /Your turn|Defeat/ })
+      .waitFor({ timeout: 60_000 });
+    if (await defeat.count()) break;
+    await player.locator("#fire").click();
+    await player
+      .locator("#status")
+      .filter({ hasText: /Bot’s turn|Defeat/ })
+      .waitFor({ timeout: 60_000 });
+  }
+  await defeat.waitFor();
   await player.getByText("Rematch").click();
   await player.getByText("Your turn", { exact: false }).waitFor();
   const [owner, bot] = [...sockets.clients];
@@ -91,14 +108,22 @@ try {
   await right.goto(url);
   await right.getByText("Rival’s turn").waitFor();
   assert(await right.locator("#fire").isDisabled());
+  await left.locator("#power").fill("90");
   await left.locator("#fire").click();
-  await right.getByText("Your turn", { exact: false }).waitFor();
+  await right.getByText("Your turn · Last shot").waitFor();
+  await left.getByText("Rival’s turn · Last shot").waitFor();
   assert(await right.locator("#fire").isEnabled());
   assert(await left.locator("#fire").isDisabled());
-  await right.getByRole("button", { name: "Bomb", exact: true }).click();
+  await right.locator("#power").fill("90");
   await right.locator("#fire").click();
-  await right.getByText("Victory!").waitFor();
-  await left.getByText("Defeat").waitFor();
+  await right.getByText("Last shot in flight").waitFor();
+  for (const page of [left, right]) await page.getByText("Draw", { exact: true }).waitFor();
+  // The other player starts the next round.
+  await left.getByText("Rematch").click();
+  await right.getByText("Your turn · Sink the crown").waitFor();
+  await left.getByText("Rival’s turn", { exact: true }).waitFor();
+  await right.locator("#fire").click();
+  await right.getByText("Shot 1 in flight").waitFor();
   await right.close();
   await left.close();
   const delayed = await browser.newPage();

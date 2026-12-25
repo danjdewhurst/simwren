@@ -80,6 +80,48 @@ for (const side of [0, 1]) {
   block(centre, 6, 0, 1, 1, 1, "crown");
 }
 
+/** Whether the crown of this side fell into the sea. */
+export function sunk(bodies: readonly Body[], side: number) {
+  return bodies.some(body => body.kind === "crown" && body.side === side && body.y <= -1);
+}
+
+/** Whether this shot, waiting or in flight, is the reply that ends the round. The starter already sank the crown. */
+export function lastShot({ round, turn, elapsed, winner, bodies }: View) {
+  const starter = round % 2;
+  return winner === null && sunk(bodies, 1 - starter) && (elapsed === 0 || turn % 2 === starter);
+}
+
+/** Choose a bot shot. It starts low with a bomb, then moves each shot toward the crown with a small error. */
+export function botShot({ match, round, turn, bodies }: View): Move {
+  const shot = Math.floor((turn - (round % 2)) / 2);
+  const side = turn % 2;
+  const crown = bodies.find(body => body.kind === "crown" && body.side !== side);
+  // The power whose path passes closest to the height of the crown.
+  let best = 65;
+  let gap = Infinity;
+  for (let power = 0; crown && power <= 100; power++) {
+    const move = { match, round, turn, weapon: 0, aim: 0, power };
+    const { x } = velocity(move);
+    const miss = Math.abs(trajectory(move, (crown.x - trajectory(move, 0).x) / x).y - crown.y);
+    if (miss < gap) {
+      gap = miss;
+      best = power;
+    }
+  }
+  const near = Math.min(shot / 3, 1);
+  const error = (step: number) => (((match * 5 + round * 3 + turn) * step) % 7) - 3;
+  const within = (value: number, low: number, high: number) =>
+    Math.min(Math.max(Math.round(value), low), high);
+  return {
+    match,
+    round,
+    turn,
+    weapon: shot === 0 ? 1 : ([0, 2, 3][(round + shot) % 3] ?? 0),
+    aim: within((crown?.z ?? 0) * 10 * near + error(3), -40, 40),
+    power: within(65 + (best - 65) * near + error(2), 0, 100),
+  };
+}
+
 // Whole thousandths: millimetres for a position and about 0.1 degrees for a rotation.
 const round = (value: number) => Math.round(value * 1000) + 0;
 

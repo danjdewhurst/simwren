@@ -3,10 +3,20 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
+import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import { WebSocket } from "ws";
-import { game, type Move, type State } from "../examples/castle-crash/game.ts";
+import { game, initial, type Move, type State } from "../examples/castle-crash/game.ts";
 import { createCastleRooms } from "../examples/castle-crash/serve.ts";
-import { type Packet, pack, stones, trajectory, unpack } from "../examples/castle-crash/shared.ts";
+import {
+  botShot,
+  lastShot,
+  type Packet,
+  pack,
+  stones,
+  sunk,
+  trajectory,
+  unpack,
+} from "../examples/castle-crash/shared.ts";
 import { acceptsCommand, type Snapshot } from "../src/game.ts";
 import { roomTimer } from "../src/server/match.ts";
 import { attachRoom } from "../src/server.ts";
@@ -18,6 +28,19 @@ function advance(state: State, ticks: number) {
   for (let i = 0; i < ticks; i++) state = game.step(state, [null, null]);
   return state;
 }
+
+/** Fire for the player whose turn it is and wait for the landing. */
+function shoot(state: State, shot: Partial<Move>) {
+  const { match, round, turn } = state.view;
+  const command = { ...move, ...shot, match, round, turn };
+  const inputs = turn % 2 === 0 ? [command, null] : [null, command];
+  const landed = advance(game.step(state, inputs), 99);
+  assert.equal(landed.view.elapsed, 0);
+  return landed;
+}
+// The weakest shot falls into the sea. A boulder at power 90 hits the crown itself.
+const miss = { power: 0 };
+const sink = { power: 90 };
 
 test("Castle Crash checks controls, shot ownership and delayed commands", () => {
   for (const input of [
@@ -71,25 +94,127 @@ test("Castle Crash previews predict a cluster's centre from both sides", () => {
   }
 });
 
-test("A Castle Crash bomb disappears at detonation and either player can reset after a win", () => {
+test("A Castle Crash bomb disappears at detonation and leaves the crown to the next shots", () => {
   const start = game.initial();
   const before = advance(game.step(start, [{ ...move, weapon: 1 }, null]), 33);
   assert.equal(before.view.bodies.at(-1)?.kind, "ball");
   const after = advance(before, 1);
   assert.equal(after.view.bodies.length, start.view.bodies.length);
   const end = advance(after, 65);
-  assert.equal(end.view.winner, 0);
-  assert.ok(end.view.bodies.some(body => body.kind === "crown" && body.side === 1 && body.y <= -1));
+  assert.equal(end.view.elapsed, 0);
+  assert.equal(end.view.winner, null);
+  assert.equal(acceptsCommand(game, end, 1, { ...move, turn: 1 }), true);
+});
+
+test("no first shot up to power 80 sinks a Castle Crash crown, for both starters", () => {
+  // The aims and powers that came closest to a win in a wider grid, and the default power.
+  const shots = [
+    [0, 0, [65, 72, 80]],
+    [1, 0, [65, 68, 69, 74]],
+    [2, 10, [65, 76, 80]],
+    [3, 0, [65, 72, 76, 80]],
+  ] as const;
+  for (const round of [0, 1])
+    for (const [weapon, aim, powers] of shots)
+      for (const power of powers) {
+        const { view } = shoot(initial(0, round), { weapon, aim, power });
+        assert.equal(sunk(view.bodies, 1 - round), false, `round ${round}, weapon ${weapon}, power ${power}`);
+        assert.equal(view.winner, null);
+      }
+});
+
+test("both Castle Crash starters can win in a few shots at normal power", () => {
+  for (const round of [0, 1]) {
+    let state = initial(0, round);
+    for (const shot of [{ weapon: 1 }, { weapon: 3, power: 75 }, { weapon: 3, power: 75 }]) {
+      state = shoot(shoot(state, shot), miss);
+      if (state.view.winner !== null) break;
+    }
+    assert.equal(state.view.winner, round);
+  }
+});
+
+test("a sunk Castle Crash crown gives one last shot, and equal hits make a draw", () => {
+  for (const round of [0, 1]) {
+    const hit = shoot(initial(0, round), sink);
+    assert.equal(sunk(hit.view.bodies, 1 - round), true);
+    assert.equal(hit.view.winner, null);
+    assert.equal(lastShot(hit.view), true);
+    const reply = { ...move, round, turn: hit.view.turn };
+    assert.equal(acceptsCommand(game, hit, round, reply), false);
+    assert.equal(acceptsCommand(game, hit, 1 - round, reply), true);
+    const [red, blue] = [1 - round === 0 ? reply : null, 1 - round === 1 ? reply : null];
+    assert.equal(lastShot(game.step(hit, [red, blue]).view), true);
+    assert.equal(shoot(hit, miss).view.winner, round);
+    const draw = shoot(hit, sink);
+    assert.equal(draw.view.winner, 2);
+    assert.equal(lastShot(draw.view), false);
+    // The second player already had the same number of shots, so their hit ends the round.
+    assert.equal(shoot(shoot(initial(0, round), miss), sink).view.winner, 1 - round);
+  }
+});
+
+test("Castle Crash decides a round only when the shot lands", () => {
+  const drop = (state: State, ...sides: number[]) => {
+    const world = RAPIER.World.restoreSnapshot(Buffer.from(state.snapshot, "base64"));
+    for (const { kind, side, handle } of state.pieces)
+      if (kind === "crown" && sides.includes(side))
+        world.getRigidBody(handle).setTranslation({ x: side ? 30 : -30, y: -5, z: 0 }, true);
+    const snapshot = Buffer.from(world.takeSnapshot()).toString("base64");
+    world.free();
+    return { ...state, snapshot };
+  };
+  // Crowns lost during the first shot, then the result after it.
+  for (const [sides, winner] of [
+    [[0], 1],
+    [[1], null],
+    [[0, 1], 2],
+  ] as const) {
+    const flight = advance(game.step(drop(game.initial(), ...sides), [{ ...move, ...miss }, null]), 98);
+    assert.equal(flight.view.elapsed, 99);
+    assert.equal(flight.view.winner, null);
+    assert.equal(lastShot(flight.view), false);
+    const landed = advance(flight, 1);
+    assert.equal(landed.view.winner, winner);
+    assert.equal(landed.view.elapsed, 0);
+  }
+});
+
+test("Castle Crash starters alternate and either player can start the next round", () => {
+  const end = shoot(shoot(game.initial(), miss), sink);
+  assert.equal(end.view.winner, 1);
   const reset = { ...move, turn: end.view.turn };
   for (const inputs of [
     [reset, null],
     [null, reset],
   ]) {
     const fresh = game.step(end, inputs);
-    assert.deepEqual(fresh.view, { ...start.view, round: 1 });
+    assert.deepEqual(fresh.view, { ...game.initial().view, round: 1, turn: 1 });
     assert.equal(acceptsCommand(game, fresh, 0, reset), false);
-    assert.equal(acceptsCommand(game, fresh, 0, move), false);
-    assert.equal(acceptsCommand(game, fresh, 0, { ...move, round: 1 }), true);
+    assert.equal(acceptsCommand(game, fresh, 0, { ...move, round: 1 }), false);
+    assert.equal(acceptsCommand(game, fresh, 0, { ...move, round: 1, turn: 1 }), false);
+    assert.equal(acceptsCommand(game, fresh, 1, { ...move, round: 1, turn: 1 }), true);
+  }
+  assert.equal(initial(0, 2).view.turn, 0);
+});
+
+test("the Castle Crash bot starts low, moves toward the crown and sends legal shots", () => {
+  for (const round of [0, 1]) {
+    const { view } = initial(3, round);
+    const shots = [0, 1, 2, 3, 4].map(shot => botShot({ ...view, turn: round + 2 * shot }));
+    for (const shot of shots) assert.equal(game.accepts(shot), true);
+    const [first, , , aimed] = shots;
+    assert(first && aimed);
+    assert(Math.abs(first.aim) <= 3 && Math.abs(first.power - 65) <= 3);
+    // The crown is higher than the first shot reaches.
+    assert(aimed.power > 80);
+    assert.deepEqual(botShot({ ...view, turn: round }), first);
+    const moved = view.bodies.map(body => (body.kind === "crown" ? { ...body, z: 2 } : body));
+    assert.equal(botShot({ ...view, turn: round, bodies: moved }).aim, first.aim);
+    const later = botShot({ ...view, turn: round + 6, bodies: moved });
+    assert.equal(later.aim, aimed.aim + 20);
+    const far = view.bodies.map(body => (body.kind === "crown" ? { ...body, y: -5000, z: 90 } : body));
+    assert.equal(game.accepts(botShot({ ...view, turn: round + 8, bodies: far })), true);
   }
 });
 
@@ -106,10 +231,9 @@ test("Castle Crash keeps the joint private and replays its impact after a JSON r
   ]);
   assert.deepEqual(game.view(state, 0), game.view(state, 1));
   const before = JSON.stringify(state);
-  const end = advance(state, 70);
+  const end = advance(state, 60);
   assert.equal(JSON.stringify(state), before);
-  assert.deepEqual(advance(JSON.parse(before), 70), end);
-  assert.equal(end.view.winner, 0);
+  assert.deepEqual(advance(JSON.parse(before), 60), end);
   const ball = end.view.bodies.at(-2);
   const anchor = end.view.bodies.at(-1);
   assert.ok(ball?.kind === "ball" && anchor?.kind === "anchor");
@@ -224,7 +348,7 @@ test("Castle Crash sends a fifth of the idle ticks, every shot tick and each res
     assert.equal(frames, 100);
     assert.equal(last.state.shots.length, 0);
   }
-  await shoot(blue, { ...move, turn: 1, weapon: 1 }, state => state.winner !== null);
+  await shoot(blue, { ...move, turn: 1, power: 90 }, state => state.winner !== null);
 });
 
 test("Castle Crash sends a landing, a win and a rematch on a skipped tick, once each", () => {
@@ -235,8 +359,8 @@ test("Castle Crash sends a landing, a win and a rematch on a skipped tick, once 
     assert.equal(due(5, state), true);
   }
   once(advance(game.step(game.initial(), [move, null]), 99));
-  const win = advance(game.step(game.initial(), [{ ...move, weapon: 1 }, null]), 99);
-  assert.equal(win.view.winner, 0);
+  const win = shoot(shoot(game.initial(), miss), sink);
+  assert.equal(win.view.winner, 1);
   once(win);
   once(game.step(win, [{ ...move, turn: win.view.turn }, null]));
 });
