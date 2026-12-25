@@ -20,6 +20,7 @@ import {
   stepSummary,
   trafficMeter,
 } from "./model.ts";
+import type { Lag } from "./lag.ts";
 import { type RecordedMatch, recordedTrace } from "./recording.ts";
 
 /** Every developer route starts with this prefix. Only `simwren dev` serves it. */
@@ -202,6 +203,8 @@ export function createDevTools(options: {
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
   watching?: boolean;
+  /** The delay of the player connections. */
+  lag?: Lag;
   /** True when the current room reports its snapshots. */
   reportsTraffic?(): boolean;
   /** The number of seats in the current room, if its host reports it. */
@@ -247,6 +250,7 @@ export function createDevTools(options: {
     room,
     ...(client ? { client } : {}),
     simulation: simulation(),
+    ...options.lag,
     ...slots(),
   });
 

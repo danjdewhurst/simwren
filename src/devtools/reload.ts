@@ -8,6 +8,7 @@ import type { Trace } from "../testing/trace.ts";
 import type { BuildStatus, createDevTools } from "./server.ts";
 import { compile, describeBuildFailure } from "./build.ts";
 import type { ClientImports } from "./imports.ts";
+import type { Lag } from "./lag.ts";
 import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
 
 /** Replace the project root in a message with ".", so pages and logs show relative paths. */
@@ -81,6 +82,8 @@ export interface WatchOptions {
   overlay?: boolean;
   /** Let the project's bots play the seats without a browser. Default false. */
   bots?: boolean;
+  /** Delay the messages of each player. Default none. */
+  lag?: Lag;
   /** Rebuild after saved edits. Default true. */
   watch?: boolean;
   /** Give up on an import that does not settle. Default 10 seconds. */

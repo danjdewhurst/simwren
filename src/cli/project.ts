@@ -11,6 +11,7 @@ import {
 } from "../dev.ts";
 import { describeBuildFailure } from "../devtools/build.ts";
 import type { ClientImports } from "../devtools/imports.ts";
+import { type Lag, maxLagMs } from "../devtools/lag.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
@@ -403,19 +404,38 @@ export function roomsCommand(examples?: Examples): Command {
   };
 }
 
+/** Read --lag and --jitter, or nothing if both are absent. */
+function readLag(options: ReadonlyMap<string, string>) {
+  const lag = wholeNumber("lag", options.get("lag"), [0, maxLagMs], 0);
+  if (!lag.ok) return lag;
+  const jitter = wholeNumber("jitter", options.get("jitter"), [0, maxLagMs], 0);
+  if (!jitter.ok) return jitter;
+  if (jitter.value > lag.value)
+    return {
+      ok: false as const,
+      code: "usage",
+      reason: "--jitter is longer than --lag.",
+      nextStep: "Choose a --jitter from 0 to the value of --lag.",
+    };
+  const given = options.has("lag") || options.has("jitter");
+  return { ok: true as const, value: given ? { lag: lag.value, jitter: jitter.value } : undefined };
+}
+
 const dev: Command = {
   name: "dev",
-  help: "dev [--port N] [--bots] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. --bots plays each seat without a browser with the project's bots. Use 0 for a free port (default 3177).",
-  options: ["port"],
+  help: "dev [--port N] [--bots] [--lag MS] [--jitter MS] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. --bots plays each seat without a browser with the project's bots. --lag delays each player message by 0 to 2000 ms in each direction, and --jitter varies that delay. Use 0 for a free port (default 3177).",
+  options: ["port", "lag", "jitter"],
   flags: ["bots", "no-watch", "no-overlay"],
-  run({ options }) {
-    return serve(options, "dev");
+  async run({ options }) {
+    const delay = readLag(options);
+    return delay.ok ? serve(options, "dev", delay.value) : delay;
   },
 };
 
 async function serve(
   options: ReadonlyMap<string, string>,
   mode: Examples | "private" | "dev",
+  lag?: Lag,
 ): Promise<CommandResult> {
   const value = options.get("port") ?? "3177";
   const port = Number(value);
@@ -462,6 +482,7 @@ async function serve(
           emitted: compiled.emitted,
           client: compiled.client,
           bots: options.has("bots"),
+          lag,
           watch: !options.has("no-watch"),
           overlay: !options.has("no-overlay"),
           async replay(project, trace) {
@@ -504,7 +525,7 @@ async function serve(
       ok: true,
       ready: true,
       port: host.port,
-      ...(mode === "dev" ? {} : { rooms: "private" }),
+      ...(mode === "dev" ? lag : { rooms: "private" }),
       url: `http://127.0.0.1:${host.port}/`,
     };
   } catch (error) {

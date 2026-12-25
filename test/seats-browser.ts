@@ -32,7 +32,9 @@ async function withStarter(
     const { cwd, bin, file, write } = fixture(t);
     for (const name of ["game.ts", "simwren.ts", "client.ts", "index.html"])
       cpSync(`templates/starter/${name}`, file(name));
-    const { child, exited, port, until } = await startDev(t, cwd, bin, flags);
+    const value = (flag: string) => Number(flags[flags.indexOf(flag) + 1]);
+    const extra = flags.includes("--lag") ? { lag: value("--lag"), jitter: value("--jitter") } : {};
+    const { child, exited, port, until } = await startDev(t, cwd, bin, flags, extra);
     t.after(async () => {
       child.kill("SIGTERM");
       await exited;
@@ -164,6 +166,36 @@ export async function seatFailures(browser: Browser) {
         proxy.close();
       }
     },
+    async lag({ context, url, write, read, until }) {
+      const page = await context.newPage();
+      await page.goto(`${url}simwren-dev/seats`);
+      await Promise.all([shows(page, 0, "Your turn"), shows(page, 1, "Rival")]);
+      await page.locator("[data-simwren-dev] .pill .lag").filter({ hasText: "Lag 300 ms" }).waitFor();
+      const lights = (slot: number, count: number) =>
+        frame(page, slot)
+          .locator("#count")
+          .filter({ hasText: `${count} lights` })
+          .waitFor();
+      const started = Date.now();
+      await frame(page, 0).locator("#one").click();
+      await lights(1, 10);
+      // At least 200 ms to the room and 200 ms to the other player.
+      assert(Date.now() - started >= 399);
+      // The debugger reads the same match without a delay, and it replays.
+      const debug = await context.newPage();
+      await debug.goto(`${url}simwren-dev/debugger`);
+      await debug.getByRole("button", { name: "Open the current match" }).click();
+      await debug.locator("main pre").filter({ hasText: '"lights": 10' }).waitFor();
+      await debug.getByRole("button", { name: "Replay with current rules" }).click();
+      await debug.getByText(/^Replay matches all \d+ ticks\.$/).waitFor();
+      await debug.close();
+      // Both frames return to their players after a reload.
+      write("index.html", `${read("index.html")}<!-- edited -->`);
+      await until(({ generation }) => generation === 2);
+      for (const slot of [0, 1])
+        await frame(page, slot).locator('script[data-simwren-generation="2"]').waitFor({ state: "attached" });
+      await Promise.all([shows(page, 0, "Player 1 · Your turn"), shows(page, 1, "Player 2 · Rival")]);
+    },
     async policy({ context, url, write, read, until }) {
       const html = read("index.html");
       // This policy allows the import map and the client, but not the scripts of the dev host.
@@ -239,7 +271,8 @@ addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
   };
   const only = process.env.SIMWREN_SEAT_CHECK;
   for (const [name, check] of Object.entries(checks))
-    if (!only || only === name) await withStarter(browser, [], check);
+    if (!only || only === name)
+      await withStarter(browser, name === "lag" ? ["--lag", "300", "--jitter", "100"] : [], check);
 }
 
 /** Each player sees only their own hand. The client sends the first card. */

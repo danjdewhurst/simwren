@@ -133,4 +133,6 @@ The [prediction tests](https://github.com/danjdewhurst/simwren/blob/main/test/pr
 
 ## Try it in a browser
 
+In a generated project, run `./node_modules/.bin/simwren dev --lag 100 --jitter 40` to [play with a network delay](dev.md#play-with-a-network-delay). The following steps use Seed Dash in the checkout.
+
 Run `npm start` and open the root page on port 3177 in two tabs. Seed Dash predicts by default. The line under the status shows the mode and the measured command delay. Add `#motion=smooth` to the address for interpolation only, or `#motion=off` for the original display. Reload the tab after a change. With the system setting for reduced motion, the default keeps prediction but moves birds in whole tiles. The page reads this setting when it loads, so reload the tab after a change. Add `#motion=predict` to blend them anyway. Scores and the seed always come from the room.

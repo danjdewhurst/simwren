@@ -26,6 +26,7 @@ import {
   changeSummary,
   frameMeter,
   frameScale,
+  lagText,
   liveNotes,
   maxReportBytes,
   type PageEvent,
@@ -198,8 +199,17 @@ test("the banner, pill and debugger text explain the build state", () => {
   assert.deepEqual(pillText({ building: false, simulation }, true, frames), {
     sim: "Sim 0.04 ms",
     frame: "Frame 16.7 ms",
+    lag: "",
     description: "Simulation 0.04 ms per tick. Browser frame 16.7 ms.",
   });
+  const slow = pillText({ building: false, simulation, lag: 100 }, true, frames);
+  assert.equal(slow.lag, "Lag 100 ms");
+  assert.match(slow.description, /\. Lag 100 ms in each direction\.$/);
+  assert.equal(lagText({ lag: 0, jitter: 0 }), undefined);
+  assert.equal(
+    lagText({ lag: 100, jitter: 40 })?.note,
+    "--lag delays each message by 100 ms, plus or minus up to 40 ms, in each direction.",
+  );
   assert.equal(pillText({ building: true, simulation }, true, frames).sim, "Sim Building…");
   assert.equal(
     pillText(undefined, false, { count: 0, meanMs: 0 }).description,

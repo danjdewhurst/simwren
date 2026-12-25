@@ -19,6 +19,7 @@ import {
 } from "./server.ts";
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
+import { createLag } from "./devtools/lag.ts";
 import { failedRecorder, type MatchRecorder, recordMatch } from "./devtools/recording.ts";
 import { seatMemory, tabSeat } from "./devtools/seat-memory.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
@@ -164,9 +165,13 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     },
     modules,
     watching,
+    lag: options.lag,
   });
   const { boot } = devtools.status();
   const seats = options.overlay === false ? undefined : seatMemory();
+  /** Each room has its own delays, so a replaced room can close at once. */
+  const newLag = () => (options.lag?.lag ? createLag(options.lag) : undefined);
+  let lag = newLag();
   const refuse = (socket: Duplex) => {
     socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     socket.destroy();
@@ -181,7 +186,9 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     if (req.url?.startsWith(devPrefix) && !acceptsHost(front, req.headers.host)) return refuse(socket);
     if (devtools.upgrade(req, socket, head)) return;
     seats?.readKey(req);
-    if (!host.server.emit("upgrade", req, socket, head)) socket.destroy();
+    // Page loads and developer events keep their speed.
+    const player = lag && req.url?.split("?", 1)[0] === "/play" ? lag.wrap(socket, head) : socket;
+    if (!host.server.emit("upgrade", req, player, head)) socket.destroy();
   });
 
   function room(next: Project, stamp: number, client: ClientModules) {
@@ -246,6 +253,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   }
 
   function retire(old: typeof host, code: number, reason: string) {
+    lag?.end();
     old.sockets.close();
     for (const peer of old.sockets.clients) peer.close(code, reason);
     // The room clears its tick timer when its server closes. The front server owns the port.
@@ -276,6 +284,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       current = created.server;
       seats?.reserve();
       retire(old, 1012, "Reloading");
+      lag = newLag();
     },
   );
   let stopping: Promise<void> | undefined;

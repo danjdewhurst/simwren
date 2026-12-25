@@ -7,6 +7,7 @@ import {
   formatMs,
   frameMeter,
   frameWindow,
+  lagText,
   maxPageErrors,
   oneLine,
   type PageError,
@@ -50,6 +51,11 @@ button { font: inherit; color: inherit; cursor: pointer; }
 button:focus-visible, a:focus-visible { outline: 2px solid #ffda76; outline-offset: 2px; }
 .pill .sim { color: #9fd8ff; }
 .pill .frame { color: #ffda76; }
+.pill .lag { color: #b6e3a1; white-space: nowrap; }
+.pill .lag:empty { display: none; }
+.pill .lag::before { content: " · "; color: #f4f1ea; }
+/* A phone has no space for three values. The panel shows the frame time too. */
+@media (max-width: 440px) { .pill.slow .time { display: none; } }
 .pill.offline { color: #ffb3a8; }
 .pill.building .sim { color: #ffffff; }
 .panel { position: fixed; right: 12px; bottom: 52px; z-index: 2147483646; width: min(340px, calc(100vw - 24px));
@@ -160,7 +166,10 @@ const pill = element("button", {
 });
 const pillSim = element("span", { class: "sim" });
 const pillFrame = element("span", { class: "frame" });
-pill.append(pillSim, " · ", pillFrame);
+const pillLag = element("span", { class: "lag" });
+const pillTime = element("span", { class: "time" });
+pillTime.append(" · ", pillFrame);
+pill.append(pillSim, pillTime, pillLag);
 const pillDescription = element("span", { id: "simwren-dev-pill-description", class: "visually-hidden" });
 const hide = element("button", { class: "hide", type: "button", "aria-label": "Hide diagnostics" }, "×");
 const show = element(
@@ -195,6 +204,7 @@ const frameList = definitions([
 ]);
 const networkTitle = element("h2", { class: "network" }, "Network · server to player");
 const networkList = element("dl");
+const lagNote = element("p");
 const networkNote = element("p");
 const heavyText = element("span");
 const heavy = element("p", { class: "heavy", hidden: "" });
@@ -230,6 +240,7 @@ panel.append(
   networkTitle,
   networkList,
   networkNote,
+  lagNote,
   heavy,
   note,
   seatsNote,
@@ -317,8 +328,10 @@ function render() {
   const text = pillText(status, online, frames);
   if (pillSim.textContent !== text.sim) pillSim.textContent = text.sim;
   if (pillFrame.textContent !== text.frame) pillFrame.textContent = text.frame;
+  if (pillLag.textContent !== text.lag) pillLag.textContent = text.lag;
   if (pillDescription.textContent !== text.description) pillDescription.textContent = text.description;
   pill.classList.toggle("offline", !online);
+  pill.classList.toggle("slow", Boolean(text.lag));
   pill.classList.toggle("building", Boolean(status?.building));
   const slowest = sim?.slowest[0];
   simList.set([
@@ -343,6 +356,8 @@ function render() {
     if (cell.textContent !== text) cell.textContent = text;
   });
   if (networkNote.textContent !== network.note) networkNote.textContent = network.note;
+  const delay = lagText(status)?.note ?? "";
+  if (lagNote.textContent !== delay) lagNote.textContent = delay;
   if (heavyText.textContent !== network.heavy) heavyText.textContent = network.heavy;
   heavy.hidden = !network.heavy;
 }
