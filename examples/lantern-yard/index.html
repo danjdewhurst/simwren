@@ -1,188 +1,83 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <link rel="icon" href="data:," />
-    <title>Lantern Yard · Simwren</title>
-    <script type="importmap">
-      { "imports": { "three": "/three.module.js" } }
-    </script>
-    <script type="module" src="/client.js"></script>
-    <style>
-      * {
-        box-sizing: border-box;
-      }
-      body {
-        margin: 0;
-        background: #10142c;
-        color: #fff2d7;
-        font: 16px system-ui;
-        min-height: 100svh;
-        background: radial-gradient(ellipse at 50% 10%, #26305a, #0c1024 85%);
-      }
-      main {
-        width: min(94%, 1160px);
-        margin: auto;
-        padding: 22px 0;
-      }
-      header,
-      footer,
-      nav,
-      aside {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 12px;
-      }
-      header {
-        margin-bottom: 16px;
-      }
-      small {
-        font: bold 12px monospace;
-        color: #ffa26a;
-        letter-spacing: 0.18em;
-      }
-      h1 {
-        font: bold clamp(28px, 4vw, 46px) Georgia;
-        letter-spacing: -0.04em;
-        margin: 2px 0 0;
-      }
-      button,
-      kbd {
-        font: 600 14px system-ui;
-        border: 1px solid #52587b;
-        border-radius: 9px;
-        background: #222945;
-        color: #fff2d7;
-        touch-action: none;
-        user-select: none;
-        padding: 10px 15px;
-      }
-      button {
-        cursor: pointer;
-        -webkit-touch-callout: none;
-      }
-      button:hover,
-      button:active {
-        background: #424f79;
-      }
-      aside {
-        margin-left: auto;
-        font-weight: 600;
-      }
-      #coral {
-        color: #ff9b73;
-      }
-      #jade {
-        color: #71e7d7;
-      }
-      canvas {
-        display: block;
-        width: 100%;
-        height: clamp(320px, min(53vw, 69vh), 690px);
-        border: 1px solid #565575;
-        border-radius: 16px;
-      }
-      footer {
-        color: #d3d6ed;
-        font-size: 14px;
-        margin-top: 22px;
-        flex-wrap: wrap;
-      }
-      kbd {
-        font: 600 13px monospace;
-        padding: 5px 8px;
-      }
-      p {
-        margin: 0;
-        min-height: 1.5em;
-      }
-      nav {
-        display: none;
-        justify-content: center;
-        margin-top: 14px;
-      }
-      @media (max-width: 760px), (pointer: coarse) {
-        main {
-          padding: 12px 0;
-        }
-        header {
-          flex-wrap: wrap;
-        }
-        aside {
-          order: 3;
-          width: 100%;
-          font-size: 14px;
-        }
-        canvas {
-          height: clamp(245px, 68vw, 60svh);
-        }
-        nav {
-          display: flex;
-          flex-wrap: wrap;
-          gap: 6px;
-        }
-        nav button {
-          min-width: 42px;
-          min-height: 48px;
-          padding: 8px 10px;
-          font-size: 16px;
-        }
-        footer span {
-          display: none;
-        }
-        footer {
-          justify-content: center;
-          margin-top: 12px;
-        }
-      }
-
-      #replay {
-        display: flex; align-items: center; gap: 8px; margin: 16px auto 0;
-        max-width: 680px; font: 600 14px system-ui; font-variant-numeric: tabular-nums;
-        --accent: #71e7d7;
-      }
-      #replay button, #replay select {
-        border: 1px solid #52587b; border-radius: 9px; background: #222945;
-        color: inherit; font: inherit; padding: 0 12px; min-height: 44px; cursor: pointer;
-      }
-      #replay button:first-child { min-width: 76px }
-      #replay button:enabled:hover { border-color: var(--accent) }
-      #replay button:disabled { opacity: .6; cursor: default }
-      #replay button:last-child:enabled { background: var(--accent); color: #10202a }
-      #replay input { flex: 1; min-width: 0; margin: 0; height: 44px; accent-color: var(--accent); cursor: pointer }
-      #replay span { min-width: 58px; text-align: center }
-      @media (max-width: 470px) {
-        #replay { flex-wrap: wrap; justify-content: space-between; gap: 4px }
-        #replay input { order: -1; flex-basis: 100% }
-      }
-    </style>
-  </head>
-  <body>
-    <main>
-      <header>
-        <div>
-          <small>SIMWREN &nbsp;/&nbsp; 3D SANDBOX</small>
-          <h1>Lantern Yard</h1>
-        </div>
-        <aside><span id="coral"></span><span id="jade"></span></aside>
-        <button id="camera">Overhead</button>
-      </header>
-      <canvas aria-label="Two couriers on a moonlit pier with six wooden crates"></canvas>
-      <section id="replay" tabindex="-1" aria-label="Instant replay"></section>
-      <nav aria-label="Controls">
-        <button data-key="left" aria-label="Left">←</button
-        ><button data-key="up" aria-label="Forward">↑</button
-        ><button data-key="down" aria-label="Back">↓</button
-        ><button data-key="right" aria-label="Right">→</button> <button data-key="jump">Jump</button
-        ><button data-key="throw">Throw</button>
-      </nav>
-      <footer>
-        <p id="status" role="status">Join the yard…</p>
-        <span><kbd>WASD</kbd> Move &amp; push</span><span><kbd>Space</kbd> Jump</span
-        ><span><kbd>F</kbd> Throw</span>
-      </footer>
-    </main>
-  </body>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lantern Yard · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--top:max(12px,env(safe-area-inset-top));--left:max(14px,env(safe-area-inset-left));--right:max(14px,env(safe-area-inset-right));--bottom:max(18px,env(safe-area-inset-bottom));--panel:#141a35ea;--simwren-room-inset:calc(var(--top) + 96px) var(--right) auto auto}
+body{margin:0;overflow:hidden;background:#24355a;color:#fff2d7;font:600 15px/1.3 system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block;width:100vw;height:100dvh}
+header{position:fixed;top:var(--top);left:var(--left);right:var(--right);display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+header>div{height:88px;padding:10px 16px;border-radius:14px;background:var(--panel);box-shadow:0 4px 16px #080c1c60}
+header>div:first-child{min-width:0;max-width:420px}
+h1{margin:0;font:700 26px/1.1 Georgia,serif;letter-spacing:-.5px;white-space:nowrap}
+#status{margin-top:5px}
+#board{display:flex;align-items:center;gap:14px;flex:none}
+#board p{display:flex;align-items:center;gap:8px;margin:0;white-space:nowrap}
+#board p+p{margin-top:8px}
+#board p.away{opacity:.55}
+#board p>span:first-child{flex:1;min-width:88px}
+#coral{color:#ff9b73}
+#jade{color:#71e7d7}
+.pips{display:grid;grid-template-columns:repeat(5,14px);gap:4px}
+.pips i{width:14px;height:14px;border:2px solid #fff2d790;border-radius:50%}
+.pips i.on{border-color:#ffc94a;background:#ffc94a}
+#time{min-width:56px;font-size:26px;text-align:right;font-variant-numeric:tabular-nums}
+#time.late{color:#ff9b73}
+#pointer{position:fixed;left:0;top:0;pointer-events:none;color:#ffd84a;font-size:16px;filter:drop-shadow(0 1px 2px #0c1024) drop-shadow(0 0 1px #0c1024)}
+#pointer svg{display:block;width:34px;height:34px;margin:-17px 0 0 -17px}
+#metres{position:absolute;width:60px;left:-30px;top:-40px;text-align:center}
+#banner{position:fixed;inset:24% 0 auto;margin:auto;width:fit-content;max-width:92vw;padding:12px 30px;border-radius:18px;background:#141a35f0;text-align:center;pointer-events:none}
+#banner strong{display:block;font:700 40px/1.15 Georgia,serif;color:#ffd84a}
+#banner.low{inset:auto 0 84px;padding:6px 22px}
+#banner.low strong{font-size:24px}
+.spoken{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+[hidden]{display:none!important}
+footer,#replay{position:fixed;display:flex;align-items:center;background:var(--panel);border-radius:14px}
+footer{bottom:var(--bottom);left:0;right:0;margin:auto;width:fit-content;gap:20px;padding:11px 20px;font-size:14px}
+b{color:#ffd84a}
+button,select{min-height:44px;border:1px solid #fff2d750;border-radius:12px;background:var(--panel);color:inherit;font:inherit;touch-action:none;cursor:pointer}
+button:enabled:hover{border-color:#ffd84a}
+button:disabled{opacity:.55;cursor:default}
+:is(button,select,input):focus-visible{outline:3px solid #fff;outline-offset:2px}
+#replay{top:calc(var(--top) + 96px);left:var(--left);gap:8px;font-variant-numeric:tabular-nums}
+#replay button,#camera{padding:0 14px}
+#replay:not(.on)>:not(:first-child){display:none}
+#replay.on{left:0;right:0;margin:auto;width:min(620px,100% - 28px);top:auto;bottom:var(--bottom);padding:8px;outline:0}
+#replay input{flex:1;min-width:60px;height:44px;margin:0;accent-color:#ffd84a}
+#replay span{min-width:52px;text-align:center}
+#camera{position:fixed;top:calc(var(--top) + 96px);left:calc(var(--left) + 94px)}
+body.replay :is(nav,footer){visibility:hidden}
+nav{position:fixed;display:none;bottom:max(18px,env(safe-area-inset-bottom));left:var(--left);right:var(--right);justify-content:space-between;align-items:flex-end;pointer-events:none}
+nav button{padding:0;pointer-events:auto;background:#141a35b8}
+nav button[data-held]{background:#b9771c}
+#pad{display:grid;grid-template-columns:repeat(3,54px);gap:4px}
+#pad button{height:54px;font-size:22px}
+#pad button.corner{font-size:15px;color:#fff2d7a0;border-color:#fff2d728}
+#acts{display:flex;align-items:flex-end;gap:12px}
+#acts button{width:76px;height:76px;border-radius:50%}
+#acts [data-key=throw]{width:92px;height:92px;font-size:18px;border-color:#ffd84a}
+@media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}}
+@media(max-width:560px){header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#board{gap:0;flex-direction:column;align-items:stretch;justify-content:center;position:relative;font-size:14px}#board p+p{margin-top:5px}#board p>span:first-child{min-width:78px}.pips{grid-template-columns:repeat(5,10px);gap:3px}.pips i{width:10px;height:10px}#time{font-size:17px;line-height:1.2;text-align:left}#banner{padding:12px 14px}#banner strong{font-size:32px}#pad{grid-template-columns:repeat(3,52px)}#acts button{width:68px;height:68px}#acts [data-key=throw]{width:84px;height:84px}}
+@media(max-height:480px){header>div{height:64px;padding:7px 14px}h1{font-size:18px}#status{margin-top:2px;font-size:13px}#board p{font-size:13px}#board p+p{margin-top:3px}#replay,#camera{top:calc(var(--top) + 70px)}:root{--simwren-room-inset:calc(var(--top) + 70px) var(--right) auto auto}#banner{inset:22% 0 auto;padding:8px 24px}#banner strong{font-size:28px}#banner.low{inset:auto 0 18px}#pad{grid-template-columns:repeat(3,46px)}#pad button{height:46px}#acts{flex-direction:column-reverse;align-items:center;gap:8px}#acts button{width:64px;height:64px}#acts [data-key=throw]{width:84px;height:84px}}
+</style>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<canvas aria-label="Two couriers throw balls on a moonlit pier with six wooden crates"></canvas>
+<div id="announce" class="spoken" role="status"></div>
+<header>
+<div><h1>Lantern Yard</h1><div id="status">Join the yard…</div></div>
+<div id="board"><div><p id="coral-line"><span id="coral">Coral</span><span id="coral-score" class="spoken"></span><span class="pips" aria-hidden="true"></span></p><p id="jade-line"><span id="jade">Jade</span><span id="jade-score" class="spoken"></span><span class="pips" aria-hidden="true"></span></p></div><div id="time" role="timer" aria-label="Time left">1:30</div></div>
+</header>
+<div id="pointer" aria-hidden="true" hidden><span id="metres"></span><svg viewBox="0 0 44 44"><path d="M22 6 36 34 22 27 8 34z" fill="currentColor" stroke="#4a3200" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<div id="banner" aria-hidden="true" hidden><strong></strong><span></span></div>
+<section id="replay" tabindex="-1" aria-label="Instant replay"></section>
+<button id="camera">Overhead</button>
+<footer><span><b>WASD</b> or <b>arrows</b> Walk and aim</span><span><b>F</b> Throw</span><span><b>Space</b> Jump</span></footer>
+<nav aria-label="Controls">
+<div id="pad"><button class="corner" data-key="up left" aria-label="Forward left">↖</button><button data-key="up" aria-label="Forward">↑</button><button class="corner" data-key="up right" aria-label="Forward right">↗</button><button data-key="left" aria-label="Left">←</button><span></span><button data-key="right" aria-label="Right">→</button><button class="corner" data-key="down left" aria-label="Back left">↙</button><button data-key="down" aria-label="Back">↓</button><button class="corner" data-key="down right" aria-label="Back right">↘</button></div>
+<div id="acts"><button data-key="jump">Jump</button><button data-key="throw">Throw</button></div>
+</nav>
+<script type="module" src="/client.js"></script>
 </html>

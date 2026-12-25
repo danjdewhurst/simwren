@@ -13,6 +13,7 @@ const files: Parameters<typeof createHost>[1] = {
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
   "/press-counter.js": ["text/javascript", "dist/examples/press-counter.js"],
   "/timing.js": ["text/javascript", "dist/examples/lantern-yard/timing.js"],
+  "/aim.js": ["text/javascript", "dist/examples/lantern-yard/aim.js"],
   "/scene.js": ["text/javascript", "dist/examples/lantern-yard/scene.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/three.module.js": ["text/javascript", fileURLToPath(three)],

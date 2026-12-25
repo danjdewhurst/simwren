@@ -3,6 +3,7 @@ import { EventEmitter, once } from "node:events";
 import type { JSHandle, Page } from "playwright-core";
 import type { View } from "../examples/lantern-yard/game.ts";
 import { createYardHost } from "../examples/lantern-yard/serve.ts";
+import { startTicks } from "../examples/lantern-yard/timing.ts";
 import type { Field } from "../examples/seed-dash/game.ts";
 import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
 import type { Snapshot } from "../src/game.ts";
@@ -13,8 +14,11 @@ const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
 async function check(host: typeof createSeedDashHost) {
   const yard = host === createYardHost;
   const { server, sockets } = host();
-  const context = await browser.newContext({ viewport: { width: 500, height: 850 } });
-  context.setDefaultTimeout(15000);
+  const context = await browser.newContext({
+    // This window shows the whole yard, 20.4 m wide, and no touch buttons that move it.
+    viewport: yard ? { width: 800, height: 560 } : { width: 500, height: 850 },
+  });
+  context.setDefaultTimeout(45_000);
   const errors: string[] = [];
   const received = new EventEmitter();
   function monitor(page: Page) {
@@ -44,7 +48,7 @@ async function check(host: typeof createSeedDashHost) {
     const a = monitor(first);
     const b = monitor(second);
     async function shared(after: number, ready = (_x: number) => true) {
-      const signal = AbortSignal.timeout(15000);
+      const signal = AbortSignal.timeout(45_000);
       for (;;) {
         assert.deepEqual(errors, []);
         for (const [tick, x] of a) {
@@ -96,7 +100,7 @@ async function check(host: typeof createSeedDashHost) {
           if (!ctx) return false;
           ctx.drawImage(canvas, 0, 0);
           const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
-          const center = yard ? 0.5 + x / 22 : (x + 0.5) / 13;
+          const center = yard ? 0.5 + x / 20.4 : (x + 0.5) / 13;
           let count = 0;
           for (let i = 0; i < data.length; i += 4) {
             const r = data[i] ?? 0,
@@ -113,12 +117,12 @@ async function check(host: typeof createSeedDashHost) {
       );
     }
 
-    // Leave a still interval before the move so a rewind shows the original position.
-    const start = await shared(yard ? 30 : 9);
-    if (yard) await second.keyboard.down("d");
+    // Leave a still interval before the move so a rewind shows the original position. The yard has a countdown.
+    const start = await shared(yard ? startTicks + 15 : 9);
+    if (yard) await second.keyboard.down("a");
     else await moveBird(9);
-    const moved = await shared(start, x => (yard ? x > 3 : x === 9));
-    if (yard) await second.keyboard.up("d");
+    const moved = await shared(start, x => (yard ? x < 5 : x === 9));
+    if (yard) await second.keyboard.up("a");
     await shared(moved + 4);
     await rewind();
     const paused = await tick();
@@ -128,15 +132,15 @@ async function check(host: typeof createSeedDashHost) {
     if (yard) {
       await first.keyboard.down("d");
       assert(await first.locator("[data-key=throw]").isDisabled());
-      await second.keyboard.down("a");
+      await second.keyboard.down("d");
     } else {
       await first.locator("canvas").click();
       await first.keyboard.press("ArrowLeft");
       await first.keyboard.press("Enter");
       await moveBird(6);
     }
-    const latest = await shared(moved, x => (yard ? x < 1 : x === 6));
-    if (yard) await second.keyboard.up("a");
+    const latest = await shared(moved, x => (yard ? x > 6.5 : x === 6));
+    if (yard) await second.keyboard.up("d");
     else assert.equal(await first.locator("#sky").innerText(), "Sky · 0");
     assert.equal(await tick(), paused);
 
@@ -170,7 +174,12 @@ async function check(host: typeof createSeedDashHost) {
     await restored.dispose();
     if (!yard) await first.locator("#sky").filter({ hasText: "Sky · 1" }).waitFor();
     await shared(live + 3);
-    assert.deepEqual(sent, []);
+    // An empty command before the start only tells the yard that a courier is here.
+    const empty = JSON.stringify({ x: 0, z: 0, jump: 0, throw: 0 });
+    assert.deepEqual(
+      sent.filter(packet => packet !== empty),
+      [],
+    );
     if (yard) {
       await first.keyboard.up("d");
       await first.keyboard.press("Space");

@@ -220,6 +220,8 @@ const games: Game[] = [
     name: "Lantern Yard",
     create: createYardRooms,
     async act(player) {
+      if ((player.frame.state as Yard).startIn)
+        await player.until("start", frame => !(frame.state as Yard).startIn);
       await jump(player, frame => mine((frame.state as Yard).players, frame).y);
       const { page, frame } = player;
       const balls = (frame.state as Yard).balls.length;

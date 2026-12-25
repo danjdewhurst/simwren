@@ -82,7 +82,7 @@ To play any of these games, Lantern Yard or Castle Crash with a friend by invite
 | [Seed Dash capture](capture.md) | Record a private trace | 1–2 | `SIMWREN_CAPTURE=1 npm start` in a POSIX shell. Close the tabs and check `.simwren/traces/` before Ctrl+C or you lose the active trace. |
 | [Chat](chat.md) | Try text and optional microphone input | 2 | `npm run start:chat` |
 | [Beam Yard](sdk-demos.md#try-beam-yard) | Build a bridge and remove its supports | 1–2 | `npm run start:construction` |
-| [Lantern Yard](sdk-demos.md#try-lantern-yard) | Push crates and throw balls | 1–2, WebGL 2 | `npm run start:yard` |
+| [Lantern Yard](sdk-demos.md#try-lantern-yard) | Hit your rival with a ball five times | 1 against the clock or 2 competitive, WebGL 2 | `npm run start:yard` |
 | [Castle Crash](https://github.com/danjdewhurst/simwren/blob/main/examples/castle-crash/README.md) | Launch projectiles and topple a rival castle | 1–2, WebGL 2 | `npm run start:castle` |
 | [Studio](sdk-demos.md#try-studio) | Edit and export a level | 1 editor tab or 2 players in the hosted sample, WebGL 2 | `npm run start:studio` |
 | [Terrain](https://github.com/danjdewhurst/simwren/blob/main/examples/terrain/README.md) | Paint and test a landscape | 1 | `npm run start:terrain` |

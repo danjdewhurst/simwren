@@ -37,7 +37,7 @@ Use `site.preview(state, slot, edit)` for both display and host legality. Pass t
 
 ## Try Lantern Yard
 
-Run `npm run start:yard` from a checkout with development dependencies. Open port 3181 in one or two WebGL 2 tabs. Use WASD to move, Space to jump and F to throw. The [sandbox guide](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) covers the touch controls, optional graphics and physics libraries, and the 60-tick bot replay. Run `npm run --silent simwren -- playtest --game lantern-yard --json` without a browser.
+Run `npm run start:yard` from a checkout with development dependencies. Open port 3181 in one or two WebGL 2 tabs. Hit the other courier with a ball five times, or hit ten lanterns alone. Use WASD to move, Space to jump and F to throw. The [game guide](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) covers the touch controls, optional graphics and physics libraries, and the bot replay. Run `npm run --silent simwren -- playtest --game lantern-yard --json` without a browser.
 
 ## Try Wildwood
 
