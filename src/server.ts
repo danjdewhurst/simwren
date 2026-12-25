@@ -20,6 +20,7 @@ const seatBots = Symbol.for("simwren.dev.seatBots");
 const reportsMatch = Symbol.for("simwren.dev.reportsMatch");
 const reportsTraffic = Symbol.for("simwren.dev.reportsTraffic");
 const seatChooser = Symbol.for("simwren.dev.seatChooser");
+const roomMatch = Symbol.for("simwren.dev.roomMatch");
 
 /** A dev host can route requests to a server that does not listen. `listener` owns the port. */
 export function requireLocalHost(server: Server, listener: Server = server) {
@@ -38,8 +39,11 @@ export interface StepObserver {
   rosterChanged?(): void;
   /** A new roster replaces the match. If the next match cannot start, `failed` follows. */
   matchReset?(): void;
-  /** A new roster started a match. Read the state now and keep no reference. Never throw. */
-  matchStarted?(initialState: unknown, tickMs: number): void;
+  /**
+   * A new roster started a match, or a kept match goes on from `tick`. Read the state now and keep no reference.
+   * Never throw.
+   */
+  matchStarted?(initialState: unknown, tickMs: number, tick: number): void;
   /** One step ended and the players have its snapshot. Read the values now and never throw. */
   matchStepped?(inputs: readonly unknown[], state: unknown): void;
   /** One snapshot goes to one player. `bytes` is the length of its JSON text in UTF-8. */
@@ -119,6 +123,36 @@ export function chooseSeats(server: Server, chooser: SeatChooser) {
   Object.defineProperty(server, seatChooser, { value: chooser });
 }
 
+/** @internal The match of a replaced room, for the room that replaces it. */
+export interface KeptMatch {
+  readonly tick: number;
+  /** Return a new copy each time. */
+  state(): unknown;
+  /** The match waits for these players. */
+  readonly slots: readonly number[];
+  readonly waitMs: number;
+  /** True only for the player who had this slot. Another player must not see the view of the slot. */
+  returns(slot: number, request: IncomingMessage): boolean;
+  /** The match took its first step, or a new match replaced it for a reason. */
+  settled(reason?: string, error?: unknown): void;
+}
+
+/** @internal Only the dev host uses this. Nothing here runs or copies a state until it asks. */
+export interface RoomMatch {
+  read(): { state: unknown; tick: number; failed: boolean; slots: number[] };
+  /** The initial state of the rules, for a comparison. */
+  initial(): unknown;
+  /** Continue a match. Call this before the first player joins. */
+  keep(kept: KeptMatch): void;
+  /** Start a new match for the same players. Return false if the room stopped. */
+  restart(): boolean;
+}
+
+/** @internal Undefined for a custom host, an older SDK copy and a match that outlives its roster. */
+export function matchOf(server: Server) {
+  return persistent.has(server) ? undefined : (server as Server & { [roomMatch]?: RoomMatch })[roomMatch];
+}
+
 export function acceptsHost(server: Server, host: string | undefined) {
   if (!(localOnly in server)) return true;
   // Older SDK copies store true. Newer ones store the listening server.
@@ -193,11 +227,21 @@ export function attachRoom<State, Input, View = State>(
   const handled = Array<number>(game.slots).fill(0);
   const applied = handled.slice();
   let match = createMatch(game);
+  /** A kept match waits for its players and then for its first step. */
+  let hold: { kept: KeptMatch; until: number; waiting: boolean; timer: NodeJS.Timeout } | undefined;
+  /** End the hold and its timer. */
+  function release() {
+    const kept = hold?.kept;
+    clearTimeout(hold?.timer);
+    hold = undefined;
+    return kept;
+  }
   Object.assign(server, { [roomSlots]: game.slots, [reportsMatch]: true, [reportsTraffic]: true });
 
   const bots = () => (server as Server & { [seatBots]?: readonly SeatBot[] })[seatBots];
   const isOpen = (player: WebSocket | null) => player?.readyState === WebSocket.OPEN;
   function waiting() {
+    if (hold?.waiting) return true;
     return game.requireFullRoom && !players.every(player => isOpen(player) || (!player && bots()));
   }
 
@@ -228,14 +272,15 @@ export function attachRoom<State, Input, View = State>(
   }
 
   let idleTicks = 0;
-  function reset(slot: number) {
+  function reset(slot?: number, reason = "the players changed") {
+    release()?.settled(reason);
     idleTicks = 0;
     watcher()?.rosterChanged?.();
     // An empty room starts no recording, so the last match stays open to the debugger.
     const observer = players.some(Boolean) ? watcher() : undefined;
     observer?.matchReset?.();
-    chat?.reset(slot, ++chatRevision);
-    if (persistent.has(server)) {
+    if (slot !== undefined) chat?.reset(slot, ++chatRevision);
+    if (slot !== undefined && persistent.has(server)) {
       match.clear(slot, game.resetSeat);
       applied[slot] = 0;
       publish();
@@ -247,9 +292,53 @@ export function attachRoom<State, Input, View = State>(
       game,
       startCapture && players.some(Boolean) ? initial => startCapture(initial) : undefined,
     );
-    observer?.matchStarted?.(match.state, game.tickMs);
+    observer?.matchStarted?.(match.state, game.tickMs, 0);
     publish();
   }
+
+  const lostPlayer = "a player did not come back";
+  function join(slot: number, request: IncomingMessage) {
+    if (!hold?.waiting) return reset(slot);
+    // The timer can be late.
+    if (performance.now() >= hold.until) return reset(slot, lostPlayer);
+    if (!hold.kept.returns(slot, request)) return reset(slot, "another player joined");
+    hold.waiting = !hold.kept.slots.every(slot => isOpen(players[slot] ?? null));
+    // The next player to join would replace the match, so it could never go on.
+    if (!hold.waiting && waiting()) return reset(slot, "the new rules wait for more players");
+    chat?.reset(slot, ++chatRevision);
+    watcher()?.rosterChanged?.();
+    if (!hold.waiting) {
+      clearTimeout(hold.timer);
+      const observer = watcher();
+      observer?.matchReset?.();
+      observer?.matchStarted?.(match.state, game.tickMs, match.tick);
+    }
+    publish();
+  }
+
+  const access: RoomMatch = {
+    read: () => ({
+      state: match.state,
+      tick: match.tick,
+      failed,
+      slots: players.flatMap((player, slot) => (player ? [slot] : [])),
+    }),
+    initial: () => game.initial(),
+    keep(kept) {
+      // A capture starts at the first step, so it records the kept state as restored progress.
+      match = createMatch(game, startCapture, true, { state: kept.state() as State, tick: kept.tick });
+      // A tick can be longer than this wait.
+      const expire = () => run("restart", () => reset(undefined, lostPlayer));
+      const timer = setTimeout(expire, kept.waitMs);
+      hold = { kept, until: performance.now() + kept.waitMs, waiting: true, timer };
+    },
+    restart() {
+      release();
+      run("restart", () => reset());
+      return !failed;
+    },
+  };
+  Object.assign(server, { [roomMatch]: access });
 
   const watcher = () => (server as Server & { [stepObserver]?: StepObserver })[stepObserver];
   let failed = false;
@@ -258,6 +347,12 @@ export function attachRoom<State, Input, View = State>(
     try {
       action();
     } catch (error) {
+      const kept = release();
+      if (kept) {
+        // The new rules do not fit the kept state. Try once from the start.
+        kept.settled(`the new rules failed on the kept state during ${operation}`, error);
+        return run(operation, () => reset());
+      }
       // A callback may have partially changed the state. Never reuse this match.
       failed = true;
       stopTimer();
@@ -285,7 +380,7 @@ export function attachRoom<State, Input, View = State>(
     if (slot === undefined) return socket.close(4001, "Room full");
     players[slot] = socket;
     handled[slot] = 0;
-    run("roster reset", () => reset(slot));
+    run("roster reset", () => join(slot, request));
     if (failed) return;
 
     socket.on("message", (data, binary) =>
@@ -310,7 +405,9 @@ export function attachRoom<State, Input, View = State>(
   function vacate(socket: WebSocket, slot: number) {
     if (players[slot] !== socket) return;
     players[slot] = null;
-    run("roster reset", () => reset(slot));
+    // The page of a kept match can load twice.
+    if (hold?.waiting) watcher()?.rosterChanged?.();
+    else run("roster reset", () => reset(slot));
   }
 
   function tick() {
@@ -320,7 +417,7 @@ export function attachRoom<State, Input, View = State>(
       if (player && !isOpen(player)) vacate(player, slot);
     });
     if (failed) return;
-    if (!players.some(Boolean)) return observer?.idle();
+    if (!players.some(Boolean) || hold?.waiting) return observer?.idle();
     if (waiting()) {
       observer?.idle();
       if (game.cadence && ++idleTicks % game.cadence.every !== 0) return;
@@ -349,6 +446,7 @@ export function attachRoom<State, Input, View = State>(
       // Record outside the measured time. If a view throws, its tick is complete and still counts.
       if (frame) observer.matchStepped?.(frame, match.state);
     }
+    release()?.settled();
   }
 
   const stopTimer = cadence.start(() => run("tick", tick));
@@ -371,6 +469,7 @@ export function attachRoom<State, Input, View = State>(
 
   server.once("close", () => {
     stopTimer();
+    release();
     clearInterval(liveness);
   });
   return sockets;

@@ -23,6 +23,8 @@ export interface RecordedMatch {
   readonly id: string;
   /** The match tick of the initial state. It is above 0 when the match was too long to hold from the start. */
   readonly startTick: number;
+  /** The match tick at which the match went on after a reload. The ticks before it ran in another room. */
+  readonly keptTick?: number;
   readonly initialState: string;
   readonly steps: readonly Step[];
   /** Why no later tick was recorded. */
@@ -45,11 +47,12 @@ export function recordMatch(
     ticks = maxRecordedTicks,
     bytes = maxRecordedBytes,
     now = () => performance.now(),
-  }: { ticks?: number; bytes?: number; now?: () => number } = {},
+    from = 0,
+  }: { ticks?: number; bytes?: number; now?: () => number; from?: number } = {},
 ) {
   const id = randomUUID();
   const steps: Step[] = [];
-  let startTick = 0;
+  let startTick = from;
   let held = 0;
   let allowance = allowanceMs;
   let stopped: string | undefined;
@@ -117,6 +120,7 @@ export function recordMatch(
       return {
         id: `${id}-${tick()}`,
         startTick,
+        ...(from ? { keptTick: from } : {}),
         initialState: start,
         steps: steps.slice(),
         ...(stopped === undefined ? {} : { stopped }),

@@ -8,6 +8,7 @@ import {
   frameMeter,
   frameWindow,
   lagText,
+  matchText,
   maxPageErrors,
   oneLine,
   type PageError,
@@ -40,7 +41,14 @@ const style = `
 .banner .text { display: grid; gap: 2px; min-width: 0; }
 .banner .detail { white-space: pre-line; }
 .banner.collapsed .detail { display: none; }
-.banner[hidden], .panel[hidden], .pill[hidden], .show[hidden] { display: none; }
+.match { position: fixed; right: 12px; bottom: 52px; z-index: 2147483646; max-width: min(340px, calc(100vw - 24px));
+  max-height: 40vh; overflow: auto; overflow-wrap: anywhere; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px;
+  background: #15152ef2; border: 1px solid #ffffff40; border-radius: 10px; padding: 8px 10px; box-shadow: 0 4px 18px #0008; }
+.match span, .panel .kept { white-space: pre-line; }
+.match button, .panel .restart { background: #ffffff1a; border: 1px solid #ffffff66; border-radius: 6px; padding: 2px 8px; }
+.panel .kept { margin: 0 0 6px; }
+.panel .restart { margin-bottom: 10px; }
+.match[hidden], .match button[hidden], .panel button[hidden], .banner[hidden], .panel[hidden], .pill[hidden], .show[hidden] { display: none; }
 .banner strong { color: #ffd6cf; }
 .where { color: #fff; font-weight: bold; }
 button { font: inherit; color: inherit; cursor: pointer; }
@@ -185,6 +193,32 @@ const panel = element("section", {
   "aria-label": "Simwren diagnostics",
   hidden: "",
 });
+const restartButton = () => {
+  const button = element("button", { class: "restart", type: "button", hidden: "" }, "Restart match");
+  button.addEventListener("click", async () => {
+    try {
+      const headers = { "Content-Type": "application/json" };
+      await fetch(`${prefix}restart`, { method: "POST", headers, body: "{}" });
+    } catch {
+      // The host stopped. The button of the overlay shows that.
+    }
+  });
+  return button;
+};
+// With --keep-match, say what a reload did to the match. The details have the same text and button.
+const matchNotice = element("div", { class: "match", hidden: "" });
+const matchStatus = element("span", { role: "status" });
+const noticeRestart = restartButton();
+const matchClose = element("button", { type: "button", "aria-label": "Hide this message" }, "×");
+matchNotice.append(matchStatus, noticeRestart, matchClose);
+const panelMatch = element("p", { class: "kept" });
+const panelRestart = restartButton();
+let closedText = "";
+matchClose.addEventListener("click", () => {
+  closedText = matchStatus.textContent ?? "";
+  render();
+  pill.focus();
+});
 const simTitle = element("h2", { class: "sim" }, "Simulation · server");
 const simList = definitions([
   "Steps timed",
@@ -232,6 +266,8 @@ note.append(
   link,
 );
 panel.append(
+  panelMatch,
+  panelRestart,
   simTitle,
   simList.list,
   frameTitle,
@@ -246,11 +282,12 @@ panel.append(
   seatsNote,
 );
 // The panel follows the pill in the DOM, so Tab moves from the pill into it.
-root.append(banner, dock, panel);
+root.append(banner, matchNotice, dock, panel);
 shadow.append(root);
 
 function openPanel(open: boolean) {
   panel.hidden = !open;
+  matchNotice.hidden ||= open;
   pill.setAttribute("aria-expanded", String(open));
 }
 
@@ -322,7 +359,19 @@ try {
   // Frame gaps still work without script attribution.
 }
 
+function renderMatch() {
+  const match = status?.match;
+  const text = [matchText(match), match && !match.kept ? match.message : ""].filter(Boolean).join("\n");
+  const hidden = !text || text === closedText || !panel.hidden || pill.hidden;
+  if (matchNotice.hidden !== hidden) matchNotice.hidden = hidden;
+  if (matchStatus.textContent !== text) matchStatus.textContent = text;
+  if (panelMatch.textContent !== text) panelMatch.textContent = text;
+  noticeRestart.hidden = !match?.kept;
+  panelRestart.hidden = !status?.keepMatch;
+}
+
 function render() {
+  renderMatch();
   const frames = meter.summary();
   const sim: Simulation | undefined = status?.simulation;
   const text = pillText(status, online, frames);

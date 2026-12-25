@@ -162,7 +162,7 @@ test("without a free seat, a tab waits for its slot to return", () => {
 
 test("a frame of the seats page gets only the seat in its name", () => {
   const { join, reload } = room(3);
-  const [zero, one, two] = [0, 1, 2].map(seatName) as [string, string, string];
+  const [zero, one, two] = [0, 1, 2].map(slot => `${seatName(slot)}-page`) as [string, string, string];
   const tab = join("tab");
   // The tab holds the first seat, so the label of that frame would be wrong for any other seat.
   assert.deepEqual([join(zero).slot, join(two).slot, join(one).slot], [undefined, 2, 1]);
@@ -176,6 +176,21 @@ test("a frame of the seats page gets only the seat in its name", () => {
   reload(2);
   assert.deepEqual([join(two).slot, join(one).slot, join(zero).slot], [undefined, 1, 0]);
   assert.equal(room(2).join("simwren-seat-").slot, undefined);
+  assert.equal(room(2).join("simwren-seat-10-page").slot, undefined);
+});
+
+test("two seats pages have the same labels but not the same keys", () => {
+  const { join, reload, wait } = room(2);
+  const [mine, other] = ["mine", "other"].map(page => `${seatName(1)}-${page}`) as [string, string];
+  assert.equal(join(mine).slot, 1);
+  assert.equal(join(other).slot, undefined);
+  reload();
+  // The other page is faster, but the seat waits for the page that had it.
+  assert.equal(join(other).slot, undefined);
+  assert.equal(join(mine).slot, 1);
+  reload();
+  wait(reserveMs);
+  assert.equal(join(other).slot, 1);
 });
 
 test("the memory forgets the oldest of many keys and keeps the query of the game", () => {

@@ -64,6 +64,7 @@ const internal = [
     "build",
     "debugger",
     "imports",
+    "keep-match",
     "lag",
     "model",
     "overlay",

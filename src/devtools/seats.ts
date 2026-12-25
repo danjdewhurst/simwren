@@ -66,6 +66,22 @@ const main = element("main");
 document.head.append(element("style", {}, style));
 document.body.append(header, main);
 
+/**
+ * Two seats pages must not share the keys of their frames, or one could get the players of the other. The id is in
+ * `sessionStorage` only while the page unloads, so it survives a reload and a duplicated tab does not copy it.
+ */
+const pageItem = "simwren-dev-seats";
+let pageId = "";
+const takeId = () => {
+  pageId = sessionStorage.getItem(pageItem) ?? (pageId || Math.random().toString(36).slice(2));
+  sessionStorage.removeItem(pageItem);
+};
+takeId();
+addEventListener("pageshow", event => {
+  if (event.persisted) takeId();
+});
+addEventListener("pagehide", () => sessionStorage.setItem(pageItem, pageId));
+
 const seats: Seat[] = [];
 let queue: Seat[] = [];
 let loading = false;
@@ -110,8 +126,8 @@ function addSeat(slot: number): Seat {
   const caption = element("figcaption", {}, label);
   const note = element("span", { class: "note", role: "status" });
   const box = element("div", { class: "box" });
-  // The name of the frame is its seat key.
-  const frame = element("iframe", { name: seatName(slot), title: label });
+  // The name and the id of the page are the seat key.
+  const frame = element("iframe", { name: seatName(slot), title: label, "data-page": pageId });
   // The script makes the frame visible before the game runs.
   frame.addEventListener("load", () => {
     if (frame.contentDocument?.URL !== "about:blank" && frame.style.opacity !== "1") block();

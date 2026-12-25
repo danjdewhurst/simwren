@@ -11,11 +11,11 @@ const maxKeys = 64;
 /**
  * Give the tab a random key and add it to the room connection. This classic script runs before the game.
  * The key is in `sessionStorage` only while the page unloads, so a duplicated tab does not copy it.
- * A frame of the seats page uses its name as the key. It tells that page about a draw, a full room and focus.
+ * The key of a frame of the seats page is its name, which has the slot, and the id of that page. The frame tells that page about a draw, a full room and focus.
  * The frame stays invisible until this script runs, because without a key it can get the view of another player.
  */
 export const tabSeat = `<script>{const item="simwren-dev-tab",frame=name.startsWith("${seatPrefix}")&&frameElement;
-let key=frame&&name;
+let key=frame&&name+"-"+frame.dataset.page;
 const take=()=>{try{key=sessionStorage.getItem(item)||key;sessionStorage.removeItem(item)}catch{}};
 const tell=state=>parent.postMessage({simwrenSeat:state},location.origin);
 if(frame){frame.style.opacity=1;addEventListener("pagehide",()=>{frame.style.opacity=0});
@@ -52,7 +52,7 @@ export function seatMemory(now: () => number = () => performance.now()) {
     const before = last.get(key) ?? -1;
     // A frame of the seats page has the label of one player, so it never gets another seat.
     const slot = key.startsWith(seatPrefix)
-      ? allowed.find(slot => seatName(slot) === key)
+      ? allowed.find(slot => key.startsWith(`${seatName(slot)}-`))
       : (allowed.find(slot => owner(slot) === key) ?? (allowed.includes(before) ? before : allowed[0]));
     if (slot === undefined) return undefined;
     reserved.delete(slot);
@@ -73,12 +73,22 @@ export function seatMemory(now: () => number = () => performance.now()) {
       request.url = request.url?.slice(0, match.index);
       keys.set(request, match[1] as string);
     },
-    /** A new room replaces the current one. Keep the seats of the connected tabs. A tab that still loads keeps its time. */
+    /** The key of a player connection, if its page sent one. */
+    keyOf: (request: IncomingMessage) => keys.get(request),
+    /**
+     * A new room replaces the current one. Keep the seats of the connected tabs and return their keys by slot. A tab
+     * that still loads keeps its time.
+     */
     reserve() {
       const until = now() + reserveMs;
-      for (const [socket, { slot, key }] of held)
-        if (socket.readyState === WebSocket.OPEN) reserved.set(slot, { key, until });
+      const connected = new Map<number, string>();
+      for (const [socket, { slot, key }] of held) {
+        if (socket.readyState !== WebSocket.OPEN) continue;
+        reserved.set(slot, { key, until });
+        connected.set(slot, key);
+      }
       held.clear();
+      return connected;
     },
   };
 }

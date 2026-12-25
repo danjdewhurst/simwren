@@ -203,6 +203,10 @@ export function createDevTools(options: {
   modules: string;
   /** False when `simwren dev --no-watch` started the host. */
   watching?: boolean;
+  /** True when a reload can keep the match of the current room. */
+  keepsMatch?(): boolean;
+  /** Start a new match for the same players. Return false if the room cannot. */
+  restart?(): boolean;
   /** The delay of the player connections. */
   lag?: Lag;
   /** True when the current room reports its snapshots. */
@@ -221,6 +225,7 @@ export function createDevTools(options: {
   let build: BuildStatus = { ok: true };
   let room: Build = { ok: true };
   let client: Build | undefined;
+  let match: DevStatus["match"];
   const clientErrors = new Set<string>();
   const traces = new Map<string, OpenTrace>();
   let steps: Step[] = [];
@@ -251,6 +256,8 @@ export function createDevTools(options: {
     ...(client ? { client } : {}),
     simulation: simulation(),
     ...options.lag,
+    ...(options.keepsMatch?.() ? { keepMatch: true as const } : {}),
+    ...(match ? { match } : {}),
     ...slots(),
   });
 
@@ -379,6 +386,7 @@ export function createDevTools(options: {
       rulesRevision,
       ticks: match.steps.length,
       startTick: match.startTick,
+      ...(match.keptTick === undefined ? {} : { keptTick: match.keptTick }),
       ...(match.stopped === undefined ? {} : { stopped: match.stopped }),
       ...(room.ok ? {} : { failed: { reason: room.reason, message: room.message } }),
     };
@@ -489,6 +497,19 @@ export function createDevTools(options: {
       if ((await readJson(req, res)) === undefined) return;
       return json(res, 200, openLive());
     }
+    if (path === "restart" && method === "POST" && options.restart) {
+      if ((await readJson(req, res)) === undefined) return;
+      if (!options.restart()) {
+        return json(
+          res,
+          200,
+          failure("room", "The match cannot restart.", "Fix the game code and save it to start a new match."),
+        );
+      }
+      match = undefined;
+      publish();
+      return json(res, 200, { ok: true });
+    }
     if (path === "tick" && method === "GET") {
       const trace = openTrace(res, url.searchParams.get("trace"));
       if (!trace) return;
@@ -588,6 +609,7 @@ export function createDevTools(options: {
       building = false;
       build = room = { ok: true };
       client = undefined;
+      match = undefined;
       clientErrors.clear();
       steps = [];
       total = 0;
@@ -603,6 +625,11 @@ export function createDevTools(options: {
     /** A game callback threw, so the current room stopped. The next build that works starts a new room. */
     roomFailed(next: Build) {
       room = next;
+      publish();
+    },
+    /** The match went on after a reload, or a new one replaced it. */
+    matchChanged(next: DevStatus["match"]) {
+      match = next;
       publish();
     },
     /** The watcher stopped, so saved edits no longer rebuild, or `{ ok: true }` after it recovers. */
