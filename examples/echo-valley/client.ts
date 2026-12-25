@@ -64,8 +64,9 @@ function objective(state: State, slot: number) {
 }
 async function start() {
   const { follow, draw } = await createScene(canvas);
-  const { read, clear } = trailControls(canvas, follow, false);
-  function frame() {
+  const { read, clear, turn } = trailControls(canvas, follow, false);
+  function frame(now: number) {
+    turn(now);
     const state = display.view(performance.now());
     if (state && latest) {
       const { slot, connected } = latest;

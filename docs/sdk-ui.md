@@ -50,7 +50,7 @@ While a modal dialog is open, a shortcut or a gamepad press can only activate a 
 
 Browsers expose gamepads only in a secure context, such as HTTPS or `localhost`. A page on a plain HTTP network address, or one that a permissions policy blocks, gets no gamepad input. Keyboard and pointer input still work. A gamepad press is not a user activation. A `run` callback from a gamepad cannot open a popup, enter full screen or start audio that needs one.
 
-`hold(true)` reports the start of a hold from a pointer, a key or a gamepad button. `hold(false)` reports the end after the last of these releases the control. Focus loss, a hidden page, `pagehide` and `unbind()` end every hold. Removal of a gamepad ends the holds of that gamepad. Meta, or Command on macOS, ends key holds, because macOS sends no keyup for a key that is down while Command changes. A key release ends its hold even while a dialog such as **Room options** has focus. A pointer hold also ends on `pointercancel`, `lostpointercapture`, or a later pointer event with no buttons down, for example after the button becomes disabled. A context menu ends a mouse hold. A long touch or pen press keeps its hold, and the helper stops the context menu on the held button. A menu elsewhere on the page still opens. A menu that the browser reports as mouse input ends every pointer hold. A held button has a `data-held` attribute for styling. Give a held control a shortcut for keyboard players, and add `touch-action: none` to stop a touch scroll from cancelling the hold.
+`hold(true)` reports the start of a hold from a pointer, a key or a gamepad button. `hold(false)` reports the end after the last of these releases the control. Focus loss, a hidden page, `pagehide` and `unbind()` end every hold. Removal of a gamepad ends the holds of that gamepad. A modal dialog that blocks a control ends its gamepad hold, and the gamepad button must rise before it counts again. Meta, or Command on macOS, ends key holds, because macOS sends no keyup for a key that is down while Command changes. A key release ends its hold even while a dialog such as **Room options** has focus. A pointer hold also ends on `pointercancel`, `lostpointercapture`, or a later pointer event with no buttons down, for example after the button becomes disabled. A context menu ends a mouse hold. A long touch or pen press keeps its hold, and the helper stops the context menu on the held button. A menu elsewhere on the page still opens. A menu that the browser reports as mouse input ends every pointer hold. A held button has a `data-held` attribute for styling. Give a held control a shortcut for keyboard players, and add `touch-action: none` to stop a touch scroll from cancelling the hold.
 
 For a control with `run`, native Enter and Space activation runs the action without a hold. A control with only `hold` has no click action. While it has focus, Enter or Space holds it from keydown until keyup or blur. A click without a pointer or key, for example from assistive technology or `button.click()`, toggles its hold. The first click starts the hold and the next click ends it. Enter and Space with Ctrl, Alt or Meta neither hold the control nor activate it natively, so they cannot toggle the hold. A modifier pressed during a key hold does not keep the hold, and a keyup outside the button still ends it, for example after `hold(true)` disables the button. If the button becomes disabled, hidden or removed during a toggled hold, the hold ends at the next key or pointer press in the document. If the binding has gamepad buttons and a gamepad is connected, the next gamepad poll also ends it. Without such an event, it ends at focus loss, a hidden page, `pagehide` or `unbind()`. Show the held state in the game so that assistive technology users can follow it.
 
@@ -77,7 +77,7 @@ const unbindActions = bindControls([
 A code follows the rules of a `key` shortcut, with these differences:
 
 - Shift does not block it.
-- It works while CSS hides the button, for example on a desktop layout. A disabled, `hidden` or inert button turns it off.
+- It works while CSS hides the button, for example on a desktop layout. A disabled, `hidden` or inert button turns it off. So does a closed `<dialog>`, or a `hidden` or inert element, around the button or around the host of its open shadow root. The `gamepad` button of a control with codes follows the same rule. Without codes, CSS that hides the button turns off its gamepad button.
 - Space keeps its native action while a button, a summary, a media player or an element with an interactive role such as `role="button"` contains the focus. The helper cannot see inside a closed shadow root. Give its host an interactive role, or stop the event in the component.
 - The helper does not set `aria-keyshortcuts`, because letters differ by layout. Show the keys on the page.
 
@@ -212,6 +212,50 @@ function sendMove() {
 The buttons and keys follow the [`bindControls` rules](#browser-ui) for modifiers, composition, text fields, dialogs and Command, with the differences of `codes`. Shift does not block a movement key, because it often means sprint. The keys and the stick also work while CSS hides the buttons, for example on a desktop layout. A disabled, `hidden` or inert button turns off its keys and its side of the stick.
 
 An invalid `deadZone` or `keys` value throws `RangeError`. Use four distinct buttons that no other binding holds. Bind jump, sprint and other actions with [`codes` in `bindControls`](#browser-ui). The server must still validate each command. If the rules accept only some directions, round the result first, as Lantern Yard does. The stick is tested with a simulated gamepad. No physical gamepad was tested.
+
+## Camera look
+
+`bindLook` turns a drag, a two-finger pinch, the wheel, two keys and the right gamepad stick into camera changes. It does not import Three.js. [Wildwood and Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/trail-controls.ts) use it with [`createFollowCamera`](sdk-3d.md).
+
+<!-- guide: fragment -->
+```ts
+import { bindLook } from "simwren/ui";
+
+const look = bindLook(document.querySelector("canvas")!, {
+  look: (dx, dy) => follow.orbit(dx, dy),
+  zoom: steps => follow.zoom(steps * 0.5),
+});
+let last = performance.now();
+function frame(now: number) {
+  look.update((now - last) / 1000);
+  last = now;
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+```
+
+- `look(dx, dy)` receives radians. Positive `dx` turns the view left and positive `dy` raises the camera, as in `follow.orbit`. A drag to the right turns the view right.
+- `zoom(steps)` receives 1 or -1 for each wheel event. Positive steps zoom out. A pinch gives one step for each 20 CSS pixels between the fingers, in parts of a step.
+- One pointer turns. Two pointers only zoom. When one finger lifts, the other continues to turn without a jump. A third pointer does nothing. Only the primary mouse button drags, and its release ends the drag even while another button is down.
+- `update(seconds)` applies the keys and the stick. Call it once per frame. One call turns for at most 0.1 seconds, so a pause does not cause a large turn. A key tapped between two calls still turns once.
+- `keys` holds the physical keys that turn left and right, by `KeyboardEvent.code`. The default is `["KeyQ", "KeyE"]`. The keys win over the stick for left and right.
+- `radiansPerPixel` sets the drag speed (default 0.006). `radiansPerSecond` sets the speed of a held key and a fully pushed stick (default 2). `deadZone` works as in [`bindMovement`](#movement).
+- Focus loss, a hidden page, `pagehide` and `clear()` drop all input. So does an open dialog, such as **Room options**, at the next move or `update`. A pointer, key or stick that is still held must be released before it counts again. Command drops the keys. A cancelled or lost pointer ends its own drag. `unbind()` removes the listeners.
+
+Touches on buttons outside the canvas do not count as canvas pointers, so one thumb can hold a [`bindMovement`](#movement) button while the other looks. The keys follow the [`bindControls` rules](#browser-ui) for modifiers, composition, text fields and dialogs, and Shift does not block them. Invalid options throw `RangeError`.
+
+The canvas needs CSS, because the helper sets no styles:
+
+<!-- guide: fragment -->
+```html
+<style>
+canvas { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+</style>
+```
+
+Without `touch-action: none`, the browser takes the touch to scroll or zoom the page, and the look stops. With it, a touch on the canvas never scrolls or zooms the page. Touches elsewhere keep their page action, so give held buttons `touch-action: none` too. The wheel on the canvas never scrolls or zooms the page. A long touch opens no context menu during a look. The secondary mouse button still opens the menu and ends a drag. Without `user-select: none` on the page, a drag can select nearby text.
+
+The pinch and the stick are tested with emulated touch and a simulated gamepad. No physical phone or gamepad was tested.
 
 ## Tile boards
 

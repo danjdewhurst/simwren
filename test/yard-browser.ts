@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { launchChrome } from "./chrome.ts";
-import { fakeGamepad } from "./input-browser.ts";
+import { fakeGamepad, gamepad } from "./input-browser.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type State, type Move, type View } from "../examples/lantern-yard/game.ts";
 import { createYardHost } from "../examples/lantern-yard/serve.ts";
@@ -182,6 +182,15 @@ try {
   await shared("stick at 25 degrees", s => (s.players[0]?.dx ?? 0) > 0.7 && (s.players[0]?.dz ?? 0) > 0.7);
   assert(sent.every(move => [-1, 0, 1].includes(move.x) && [-1, 0, 1].includes(move.z)));
   await desktop.evaluate(() => window.simwrenPad?.tilt(0, 0));
+  // The desktop page hides the Jump and Throw buttons. Their gamepad buttons must still work.
+  await desktop.evaluate(() => window.simwrenPad?.set(0, true));
+  await shared("gamepad jump", s => (s.players[0]?.y ?? 0) > coral.y + 0.5);
+  await desktop.evaluate(() => window.simwrenPad?.set(0, false));
+  await gamepad(desktop, 2, true);
+  await gamepad(desktop, 2, false);
+  const shot = await shared("gamepad throw", state => state.balls.length >= 2);
+  // A slow frame can hold the button for more than one throw.
+  const { balls } = await shared("gamepad release", s => s.tick >= shot.tick + 15);
 
   const touch = await phone.context().newCDPSession(phone);
   const left = await phone.locator("[data-key=left]").boundingBox();
@@ -195,13 +204,13 @@ try {
   await phone.locator("[data-key=jump]").tap();
   await shared("touch jump", state => (state.players[1]?.y ?? 0) > jade.y + 0.5);
   await phone.locator("[data-key=throw]").tap();
-  const touchShot = await shared("touch throw", state => state.balls.length === 2);
+  const touchShot = await shared("touch throw", state => state.balls.length === balls.length + 1);
   await shared("throw cooldown", s => s.tick > touchShot.tick + 10);
 
   await phone.locator("[data-key=throw]").click({ button: "right" });
   const rightClick = await shared("secondary click", s => s.tick > 0);
   const afterClick = await shared("no extra ball", s => s.tick > rightClick.tick + 12);
-  assert.equal(afterClick.balls.length, 2);
+  assert.equal(afterClick.balls.length, balls.length + 1);
   const side = await checkScene(phone);
   const camera = phone.locator("#camera");
   assert.equal(await camera.innerText(), "Overhead");
@@ -216,7 +225,7 @@ try {
   assert.equal(await camera.innerText(), "Overhead");
   assert.deepEqual(errors, []);
   const recorded = trace.snapshot();
-  assert(recorded.steps.some(step => step.expectedState.view.balls.length === 2));
+  assert(recorded.steps.some(step => step.expectedState.view.balls.length === balls.length + 1));
   const replay = replayTrace(game, JSON.parse(JSON.stringify(recorded)), "1");
   assert(replay.ok, "Live match diverged on replay");
   assert.equal(replay.ticks, recorded.steps.length);

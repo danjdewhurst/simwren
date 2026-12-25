@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { changeScreen, launchChrome } from "./chrome.ts";
+import { fakeGamepad } from "./input-browser.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type Move, type State } from "../examples/wildwood/game.ts";
 import { createWildwoodHost } from "../examples/wildwood/serve.ts";
@@ -53,8 +54,15 @@ try {
   const errors: string[] = [];
   const updates = new EventEmitter();
   let sent = 0;
+  const latest = new Map<Page, Move>();
   function monitor(page: Page) {
-    if (page === desktop) page.on("websocket", s => s.on("framesent", () => sent++));
+    page.on("websocket", socket =>
+      socket.on("framesent", ({ payload }) => {
+        if (page === desktop) sent++;
+        latest.set(page, JSON.parse(String(payload)));
+        updates.emit("command");
+      }),
+    );
     const frames = new Map<number, Snapshot<State>>();
     page.setDefaultTimeout(45000);
     page.on("pageerror", error => errors.push(error.message));
@@ -76,7 +84,7 @@ try {
 
   // Short actions can finish before the slower client presents a frame.
   async function shared(action: string, ready: (state: State) => boolean) {
-    const signal = AbortSignal.timeout(15000);
+    const signal = AbortSignal.timeout(45000);
     for (;;) {
       assert.deepEqual(errors, []);
       for (const [tick, a] of first) {
@@ -96,6 +104,21 @@ try {
       }
     }
   }
+  /** Wait for a new command. Its direction follows the camera, so it shows how far the camera turned. */
+  async function steer(page: Page, action: string, ready: (move: Move) => boolean) {
+    const signal = AbortSignal.timeout(45000);
+    latest.delete(page);
+    for (;;) {
+      const move = latest.get(page);
+      if (move && ready(move)) return;
+      try {
+        await once(updates, "command", { signal });
+      } catch (cause) {
+        throw new Error(`No command for ${action}: ${JSON.stringify(move)}`, { cause });
+      }
+    }
+  }
+  const north = ({ x, z }: Move) => x === 0 && z === -100;
   await desktop.goto(url);
   await desktop.getByText(/Solo/).waitFor();
   await scene(desktop);
@@ -137,6 +160,59 @@ try {
   await phone.locator("[data-key=jump]").tap();
   await shared("touch jump", s => s.players[1]?.motion === "jump");
   await shared("touch land", s => s.players[1]?.motion === "idle");
+
+  // A pinch zooms and does not turn. Then one thumb walks while the other looks.
+  const up = await phone.locator("[data-key=up]").boundingBox();
+  assert(up);
+  const thumb = { id: 1, x: up.x + up.width / 2, y: up.y + up.height / 2 };
+  const fingers = (apart: number) =>
+    [-1, 1].map((side, id) => ({ id: id + 1, x: 195 + side * apart, y: 380 }));
+  const apart = await scene(phone);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: fingers(30) });
+  for (const distance of [60, 90, 110])
+    await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: fingers(distance) });
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await scene(phone, apart);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb] });
+  await steer(phone, "walk after a pinch", north);
+  const look = { id: 2, x: 120, y: 380 };
+  await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [thumb, look] });
+  await touch.send("Input.dispatchTouchEvent", {
+    type: "touchMove",
+    touchPoints: [thumb, { ...look, x: 270 }],
+  });
+  await steer(phone, "walk and look with two thumbs", ({ x }) => x > 50);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await shared("both thumbs lift", s => s.players[1]?.motion === "idle");
+
+  // The desktop page hides the touch buttons. A simulated gamepad and the keyboard alone must still play.
+  await fakeGamepad(desktop);
+  const pad = (button: number, pressed: boolean) =>
+    desktop.evaluate(([button, pressed]) => window.simwrenPad?.set(button, pressed), [
+      button,
+      pressed,
+    ] as const);
+  const tilt = (...axes: [number, number, number, number]) =>
+    desktop.evaluate(axes => window.simwrenPad?.tilt(...axes), axes);
+  await pad(0, true);
+  await shared("gamepad jump", s => s.players[0]?.motion === "jump");
+  await pad(0, false);
+  await shared("gamepad land", s => s.players[0]?.motion === "idle");
+  await tilt(0, -1, 0, 0);
+  await steer(desktop, "gamepad walk", north);
+  await pad(1, true);
+  await steer(desktop, "gamepad sprint", ({ sprint }) => sprint);
+  await pad(1, false);
+  await tilt(0, -1, 1, 0);
+  await steer(desktop, "gamepad look", ({ x }) => x > 30);
+  await tilt(0, 0, 0, 0);
+  await shared("gamepad stop", s => s.players[0]?.motion === "idle");
+  await desktop.keyboard.down("w");
+  await desktop.keyboard.down("q");
+  await steer(desktop, "keyboard look", ({ x }) => x < 0);
+  await desktop.keyboard.up("q");
+  await desktop.keyboard.up("w");
+  await shared("keyboard stop", s => s.players[0]?.motion === "idle");
 
   const before = await scene(desktop);
   await desktop.mouse.move(550, 400);

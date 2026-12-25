@@ -5,7 +5,8 @@ interface TestPad {
   connect(index?: number): void;
   disconnect(index?: number): void;
   set(button: number, pressed: boolean, index?: number): void;
-  tilt(x: number, y: number): void;
+  /** Move the left stick and the right stick. */
+  tilt(x: number, y: number, lookX?: number, lookY?: number): void;
 }
 
 declare global {
@@ -51,8 +52,8 @@ export async function fakeGamepad(page: Page) {
         list = list.with(device.index, null);
         announce("gamepaddisconnected", device);
       },
-      tilt(x, y) {
-        pad().axes = [x, y, 0, 0];
+      tilt(x, y, lookX = 0, lookY = 0) {
+        pad().axes = [x, y, lookX, lookY];
       },
       set(index, pressed, device) {
         const target = pad(device);
@@ -712,6 +713,188 @@ export async function checkMovement(page: Page) {
   assert.deepEqual(await read(), [0, 0], "Unbound");
 }
 
+type Look = { simwrenLook: { log: string[]; update(): void; held(): boolean; remove(): void } };
+
+/** Add a canvas with bindLook beside a held button. Each callback adds its name and sign to the log. */
+async function addLook(page: Page) {
+  await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls, bindLook }: typeof import("../src/client/ui.ts") = await import(entry);
+    const root = document.body.appendChild(document.createElement("div"));
+    root.id = "look";
+    root.style.cssText = "position:absolute;left:0;top:0;width:300px;height:3000px;z-index:9;background:#fff";
+    root.innerHTML = `<canvas style="display:block;width:300px;height:300px;touch-action:none;user-select:none"></canvas>
+      <button style="width:80px;height:80px;touch-action:none">Go</button><p>Text to select</p><input><dialog><button>Close</button></dialog>`;
+    const canvas = root.querySelector("canvas");
+    const button = root.querySelector("button");
+    if (!canvas || !button) throw new Error("No look controls");
+    let held = false;
+    const unbind = bindControls([
+      {
+        button,
+        hold(on) {
+          held = on;
+        },
+      },
+    ]);
+    const log: string[] = [];
+    const add = (name: string, n: number) => n && log.push(name + (n < 0 ? "-" : "+"));
+    const look = bindLook(canvas, {
+      look(dx, dy) {
+        add("x", dx);
+        add("y", dy);
+      },
+      zoom: steps => add("z", steps),
+    });
+    const simwrenLook = {
+      log,
+      update: () => look.update(0.05),
+      held: () => held,
+      remove() {
+        look.unbind();
+        unbind();
+        root.remove();
+        scrollTo(0, 0);
+      },
+    };
+    Object.assign(window, { simwrenLook });
+  });
+}
+
+/** Run one frame of the look helper and take the callbacks since the last call. */
+async function looked(page: Page) {
+  // The browser holds back pointer moves until the next frame.
+  await frames(page);
+  return page.evaluate(() => {
+    const { log, update } = (window as unknown as Look).simwrenLook;
+    update();
+    return [...new Set(log.splice(0))].join(" ");
+  });
+}
+
+/** Check bindLook with emulated fingers, a mouse, real keys and dialogs. The stick is simulated. */
+export async function checkLook(page: Page) {
+  await fakeGamepad(page);
+  await addLook(page);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", ...points: [number, number, number][]) =>
+    cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([id, x, y]) => ({ id, x, y })) });
+  const view = () => page.evaluate(() => [scrollX, scrollY, visualViewport?.scale]);
+  const still = await view();
+  // One thumb holds the button while the other looks.
+  await touch("touchStart", [1, 40, 340]);
+  await touch("touchStart", [1, 40, 340], [2, 200, 200]);
+  await touch("touchMove", [1, 40, 340], [2, 240, 100]);
+  assert.equal(await looked(page), "x- y-", "Look with the second thumb");
+  assert(await page.evaluate(() => (window as unknown as Look).simwrenLook.held()), "First thumb");
+  // A touchEnd names the fingers that lift.
+  await touch("touchEnd", [2, 240, 100]);
+  assert(await page.evaluate(() => (window as unknown as Look).simwrenLook.held()), "Hold after the look");
+  await touch("touchEnd");
+  // A pinch zooms. A finger that stays down turns again.
+  await touch("touchStart", [1, 100, 150]);
+  await touch("touchStart", [1, 100, 150], [2, 200, 150]);
+  await touch("touchMove", [1, 60, 150], [2, 240, 150]);
+  assert.equal(await looked(page), "z-", "Spread");
+  await touch("touchMove", [1, 130, 150], [2, 170, 150]);
+  assert.equal(await looked(page), "z+", "Pinch");
+  await touch("touchEnd", [2, 170, 150]);
+  assert.equal(await looked(page), "", "Lift");
+  await touch("touchMove", [1, 100, 150]);
+  assert.equal(await looked(page), "x+", "Remaining finger");
+  // A dialog opens under a finger. The finger must not turn the camera after it closes.
+  const dialog = page.locator("#look dialog");
+  await page.keyboard.down("q");
+  await dialog.evaluate((node: HTMLDialogElement) => node.showModal());
+  await touch("touchMove", [1, 70, 150]);
+  await looked(page);
+  await dialog.evaluate((node: HTMLDialogElement) => node.close());
+  await touch("touchMove", [1, 40, 150]);
+  assert.equal(await looked(page), "", "Finger and key held through a dialog");
+  await touch("touchEnd");
+  await page.keyboard.up("q");
+  assert.deepEqual(await view(), still, "Touches on the canvas must not scroll or zoom the page");
+
+  await page.keyboard.press("q");
+  assert.equal(await looked(page), "x+", "Key tap");
+  await page.keyboard.down("Shift");
+  await page.keyboard.down("e");
+  assert.equal(await looked(page), "x-", "Held key with Shift");
+  await page.keyboard.up("e");
+  await page.keyboard.up("Shift");
+  await page.locator("#look input").focus();
+  await page.keyboard.press("e");
+  assert.equal(await looked(page), "", "Text field");
+  await page.locator("#look input").blur();
+  await page.evaluate(() => window.simwrenPad?.tilt(1, 1, 0.6, -0.6));
+  assert.equal(await looked(page), "x- y-", "Right stick");
+  await page.evaluate(() => window.simwrenPad?.tilt(1, 1));
+  assert.equal(await looked(page), "", "Left stick");
+  await page.evaluate(() => window.simwrenPad?.tilt(0, 0));
+
+  await page.mouse.move(150, 150);
+  await page.mouse.wheel(0, 300);
+  await page.waitForFunction(() => (window as unknown as Look).simwrenLook.log.length);
+  assert.equal(await looked(page), "z+", "Wheel");
+  await page.mouse.down();
+  await page.mouse.move(100, 150);
+  assert.equal(await looked(page), "x+", "Mouse drag");
+  // A drag that leaves the canvas continues and selects no text.
+  await page.mouse.move(80, 430);
+  assert.equal(await looked(page), "x+ y+", "Drag outside the canvas");
+  assert.equal(await page.evaluate(() => String(getSelection())), "");
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.up();
+  await page.mouse.move(150, 150);
+  assert.equal(await looked(page), "", "Primary button up, middle button down");
+  await page.mouse.up({ button: "middle" });
+  assert.deepEqual(await view(), still, "The wheel on the canvas must not scroll the page");
+  await page.mouse.down();
+  await page.keyboard.down("q");
+  await page.evaluate(() => {
+    const { remove, update } = (window as unknown as Look).simwrenLook;
+    remove();
+    update();
+  });
+  await page.mouse.move(100, 100);
+  await page.mouse.up();
+  await page.keyboard.up("q");
+  assert.equal(await looked(page), "", "Unbound");
+  await cdp.detach();
+}
+
+/** A control with codes works while CSS hides it, but not in a closed dialog or an unusable shadow host. */
+export async function checkHiddenCodes(page: Page) {
+  await fakeGamepad(page);
+  await page.evaluate(async () => {
+    const entry = "simwren/ui";
+    const { bindControls }: typeof import("../src/client/ui.ts") = await import(entry);
+    const root = document.body.appendChild(document.createElement("div"));
+    root.innerHTML = "<dialog></dialog><div hidden></div><div inert></div><div style='display:none'></div>";
+    const log: string[] = [];
+    const unbinds = [...root.children].map(parent => {
+      const name = parent.getAttributeNames()[0] ?? "dialog";
+      const home = parent.localName === "dialog" ? parent : parent.attachShadow({ mode: "open" });
+      const button = home.appendChild(document.createElement("button"));
+      return bindControls([{ button, codes: ["KeyJ"], gamepad: 6, run: () => log.push(name) }]);
+    });
+    const remove = () => {
+      for (const unbind of unbinds) unbind();
+      root.remove();
+    };
+    Object.assign(window, { simwrenHidden: { log, remove } });
+  });
+  await gamepad(page, 6, true);
+  await gamepad(page, 6, false);
+  await page.keyboard.press("j");
+  const log = await page.evaluate(() => {
+    const { simwrenHidden } = window as unknown as { simwrenHidden: { log: string[]; remove(): void } };
+    simwrenHidden.remove();
+    return simwrenHidden.log;
+  });
+  assert.deepEqual(log, ["style", "style"], "Only the control that CSS hides may take the press");
+}
+
 /** Space must reach the game from the canvas, but still activate a focused native control. */
 export async function checkCodes(page: Page) {
   await page.evaluate(async () => {
@@ -782,7 +965,9 @@ export async function checkLobbyHold(a: Page, b: Page) {
     button.id = "lobby-hold";
     document.body.append(button);
     const log: boolean[] = [];
-    const unbind = bindControls([{ button, key: "h", hold: held => log.push(held) }]);
+    const unbind = bindControls([
+      { button, key: "h", codes: ["KeyH"], gamepad: 5, hold: held => log.push(held) },
+    ]);
     // A game can also listen for keys itself, as Lantern Yard does.
     const keys: string[] = [];
     const listen = (event: KeyboardEvent) => keys.push(event.type);
@@ -820,15 +1005,43 @@ export async function checkLobbyHold(a: Page, b: Page) {
   assert.deepEqual(await held(), { log: [], held: false }, "Press in Room options");
   assert(!(await keys()).includes("keydown"));
   await a.getByRole("button", { name: "Back to game" }).click();
+  // A gamepad hold must end while the dialog is open. The button must rise before it counts again.
+  await fakeGamepad(a);
+  await gamepad(a, 5, true);
+  assert.deepEqual(await held(), { log: [true], held: true });
+  await options.click();
+  await a.getByRole("button", { name: "Back to game" }).waitFor();
+  await frames(a);
+  assert.deepEqual(await held(), { log: [false], held: false }, "Gamepad hold in Room options");
+  await a.getByRole("button", { name: "Back to game" }).click();
+  await frames(a);
+  assert.deepEqual(await held(), { log: [], held: false }, "Gamepad button still down");
+  await gamepad(a, 5, false);
+  await gamepad(a, 5, true);
+  await gamepad(a, 5, false);
+  assert.deepEqual(await held(), { log: [true, false], held: false }, "Next gamepad press");
   // The other player leaves, so the dialog opens on its own.
   await a.keyboard.down("h");
   assert.deepEqual(await held(), { log: [true], held: true });
+  await addLook(a);
+  await a.mouse.move(150, 150);
+  await a.mouse.down();
+  await a.mouse.move(140, 150);
+  await a.keyboard.down("e");
+  assert.equal(await looked(a), "x+ x-", "Drag and key before the pause");
   await b.goto("about:blank");
   await a.getByText("Match paused").waitFor();
   await a.keyboard.up("h");
   assert.deepEqual(await held(), { log: [false], held: false }, "Match paused");
+  await a.mouse.move(100, 150);
+  assert.equal(await looked(a), "", "Look behind the pause dialog");
   await b.goBack();
   for (const page of [a, b]) await page.getByRole("button", { name: "Room options" }).waitFor();
+  await a.mouse.move(60, 150);
+  assert.equal(await looked(a), "", "Drag and key held through the pause");
+  await a.mouse.up();
+  await a.keyboard.up("e");
+  await a.evaluate(() => (window as unknown as Look).simwrenLook.remove());
   await a.keyboard.press("h");
   assert.deepEqual(await held(), { log: [true, false], held: false }, "Press after the pause");
   await a.evaluate(() => (window as unknown as { simwrenHold: { remove: () => void } }).simwrenHold.remove());

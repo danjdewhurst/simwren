@@ -29,7 +29,9 @@ import { seatFailures, seatMemory, seatsPage } from "./seats-browser.ts";
 import {
   activate,
   checkCodes,
+  checkHiddenCodes,
   checkInput,
+  checkLook,
   checkMovement,
   checkLobbyHold,
   checkShadowModal,
@@ -511,7 +513,9 @@ async function lastLight(a: Page, b: Page, responsive: boolean) {
     await a.evaluate(() => window.focus());
     await checkInput(b);
     await checkMovement(b);
+    await checkLook(b);
     await checkCodes(b);
+    await checkHiddenCodes(b);
     await a.getByText("Player 1 (you)").waitFor();
     await b.getByText("Player 2 (you)").waitFor();
     assert.equal(await b.locator("#count").getAttribute("aria-live"), "polite");

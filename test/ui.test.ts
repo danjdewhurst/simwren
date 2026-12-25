@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import {
   bindControls,
+  bindLook,
   bindMovement,
   bindTiles,
   canvas2d,
@@ -174,6 +175,12 @@ class FakeWindow extends EventTarget {
     assert(pad);
     pad.axes = [x, y, 0, 0];
   }
+  /** Move the right stick. */
+  aim(x: number, y: number, index = 0) {
+    const pad = this.pads[index];
+    assert(pad);
+    pad.axes = [0, 0, x, y];
+  }
   /** Change one gamepad button and run one animation frame. */
   pad(index: number, button: number, pressed: boolean) {
     const state = this.pads[index]?.buttons[button];
@@ -224,6 +231,8 @@ class FakeButton extends EventTarget {
   shown = true;
   /** The modal dialog that contains this button. */
   dialog: object | null = null;
+  /** The shadow root around this button. */
+  root: object | null = null;
   dataset: Record<string, string> = {};
   attributes = new Map<string, string>();
   ownerDocument: FakeDocument;
@@ -238,7 +247,7 @@ class FakeButton extends EventTarget {
     return selector === "dialog:modal" ? this.dialog : null;
   }
   getRootNode() {
-    return this.ownerDocument;
+    return this.root ?? this.ownerDocument;
   }
   checkVisibility() {
     return this.shown;
@@ -273,6 +282,79 @@ function fakePage() {
   const take = () => log.splice(0);
   return { view, doc: view.document, log, button, take };
 }
+
+test("CSS that hides a button turns off its gamepad press, unless the control has codes", () => {
+  const { view, button, take } = fakePage();
+  const plain = button("plain", { gamepad: 1, hold: undefined });
+  const coded = button("coded", { gamepad: 0, codes: ["Space"], hold: undefined });
+  const node = coded.button as unknown as FakeButton;
+  (plain.button as unknown as FakeButton).shown = node.shown = false;
+  const unbind = bindControls([plain, coded]);
+  view.connect(0);
+  const press = () => {
+    for (const index of [0, 1]) {
+      view.pad(0, index, true);
+      view.pad(0, index, false);
+    }
+  };
+  press();
+  assert.deepEqual(take(), ["coded"]);
+  node.disabled = true;
+  press();
+  assert.deepEqual(take(), []);
+  unbind();
+});
+
+test("a button in a closed dialog or an unusable shadow host leaves its codes and gamepad to others", () => {
+  for (const blocker of ["[hidden]", "[inert]", "dialog:not([open])"]) {
+    const { view, doc, button, take } = fakePage();
+    const first = button("first", { gamepad: 0, codes: ["Space"], hold: undefined });
+    const node = first.button as unknown as FakeButton;
+    const closest = (selector: string) => (selector.split(", ").includes(blocker) ? {} : null);
+    node.root = { host: { closest, getRootNode: () => doc } };
+    const bindings = [first, button("second", { gamepad: 0, codes: ["Space"], hold: undefined })].map(
+      control => bindControls([control]),
+    );
+    view.connect(0);
+    const press = () => {
+      view.pad(0, 0, true);
+      view.pad(0, 0, false);
+      doc.key("keydown", " ", { code: "Space" });
+      doc.key("keyup", " ", { code: "Space" });
+      return take();
+    };
+    assert.deepEqual(press(), ["second", "second"], blocker);
+    // CSS alone does not turn the first control off.
+    node.root = null;
+    node.shown = false;
+    assert.deepEqual(press(), ["first", "first"], blocker);
+    for (const unbind of bindings) unbind();
+  }
+});
+
+test("a modal dialog ends a gamepad hold behind it, and the button must rise before it counts", () => {
+  const { view, doc, button, take } = fakePage();
+  const lower = {};
+  const outside = button("out", { gamepad: 0, run: undefined });
+  const inside = button("in", { gamepad: 1, run: undefined });
+  (inside.button as unknown as FakeButton).dialog = lower;
+  const unbind = bindControls([outside, inside]);
+  view.connect(0);
+  view.pad(0, 0, true);
+  view.pad(0, 1, true);
+  assert.deepEqual(take(), ["out down", "in down"]);
+  doc.modals = [lower];
+  view.frame();
+  view.frame();
+  assert.deepEqual(take(), ["out up"], "The control in the dialog keeps its hold");
+  doc.modals = [];
+  view.frame();
+  assert.deepEqual(take(), [], "Still pressed after the dialog");
+  view.pad(0, 0, false);
+  view.pad(0, 0, true);
+  assert.deepEqual(take(), ["out down"]);
+  unbind();
+});
 
 test("one gamepad press reaches one binding, and each pad holds a control separately", () => {
   const { view, button, take } = fakePage();
@@ -929,6 +1011,305 @@ test("movement rejects bad options and shared buttons, and unbind stops every so
   assert.throws(() => bindMovement({ ...buttons, down: buttons.up }), /distinct buttons/);
   // A rejected call binds nothing.
   bindMovement(buttons).unbind();
+});
+
+class FakeCanvas extends FakeButton {
+  captured: number[] = [];
+  setPointerCapture(id: number) {
+    this.captured.push(id);
+  }
+}
+
+function lookPage(options?: Parameters<typeof bindLook>[2]) {
+  const view = new FakeWindow();
+  const doc = view.document;
+  const canvas = new FakeCanvas(doc);
+  const log: [string, ...number[]][] = [];
+  // Round here, so the checks can use plain numbers.
+  const round = (n: number) => Math.round(n * 1e6) / 1e6 + 0;
+  const target = canvas as unknown as HTMLCanvasElement;
+  const camera = {
+    look: (dx: number, dy: number) => log.push(["look", round(dx), round(dy)]),
+    zoom: (steps: number) => log.push(["zoom", round(steps)]),
+  };
+  const look = bindLook(target, camera, options);
+  const touch = (type: string, pointerId: number, x = 0, y = 0, init = {}) => {
+    const at = { pointerId, clientX: x, clientY: y, pointerType: "touch", buttons: 1, ...init };
+    // The release of a pointer reaches the document. The other events reach the canvas.
+    return doc.pointer("pointer" + type, at, ["up", "cancel"].includes(type) ? doc : canvas);
+  };
+  const key = (type: "down" | "up", code: string, init = {}) =>
+    doc.key("key" + type, code, { code, ...init });
+  const take = () => log.splice(0);
+  return { view, doc, canvas, target, camera, look, touch, key, take };
+}
+
+test("one pointer turns, two pointers only zoom, and either finger continues without a jump", () => {
+  const { canvas, touch, take } = lookPage();
+  touch("move", 1, 50, 50);
+  assert.deepEqual(take(), [], "Hover");
+  touch("down", 1, 100, 100);
+  touch("move", 1, 110, 95);
+  assert.deepEqual(take(), [["look", -0.06, -0.03]]);
+  for (const [first, last] of [
+    [1, 2],
+    [2, 1],
+  ] as const) {
+    touch("down", first, 100, 100);
+    touch("down", last, 200, 100);
+    // A third finger does nothing, also after another finger lifts.
+    touch("down", 3, 150, 300);
+    touch("move", 3, 10, 10);
+    touch("move", last, 240, 100);
+    touch("move", first, 120, 100);
+    assert.deepEqual(take(), [
+      ["zoom", -2],
+      ["zoom", 1],
+    ]);
+    touch("up", first);
+    touch("move", 3, 400, 400);
+    touch("move", first, 300, 300);
+    assert.deepEqual(take(), []);
+    touch("move", last, 230, 110);
+    assert.deepEqual(take(), [["look", 0.06, 0.06]]);
+    touch("up", last);
+    touch("up", 3);
+    touch("move", last, 0, 0);
+    assert.deepEqual(take(), []);
+  }
+  assert.deepEqual(canvas.captured, [1, 1, 2, 2, 1]);
+});
+
+test("a cancelled, lost or released pointer stops, and the menu ends only a mouse drag", () => {
+  const { doc, canvas, touch, take } = lookPage();
+  const ends: [string, () => unknown][] = [
+    ["cancel", () => touch("cancel", 1)],
+    ["lost capture", () => doc.pointer("lostpointercapture", { pointerId: 1 })],
+    ["no buttons", () => touch("move", 1, 5, 5, { buttons: 0 })],
+  ];
+  for (const [label, end] of ends) {
+    touch("down", 1);
+    end();
+    touch("move", 1, 90, 90);
+    assert.deepEqual(take(), [], label);
+  }
+  const mouse = { pointerType: "mouse" };
+  touch("down", 1, 0, 0, { ...mouse, button: 2, buttons: 2 });
+  touch("move", 1, 90, 90, { ...mouse, buttons: 2 });
+  assert.deepEqual(take(), [], "Secondary button");
+  assert.equal(doc.pointer("contextmenu", {}, canvas), false, "The menu opens when nothing is held");
+  // Another button keeps the pointer active after the primary one rises.
+  touch("down", 1, 0, 0, mouse);
+  touch("move", 1, 10, 0, { ...mouse, buttons: 5 });
+  assert.deepEqual(take(), [["look", -0.06, 0]]);
+  touch("move", 1, 20, 0, { ...mouse, buttons: 4 });
+  touch("move", 1, 30, 0, { ...mouse, buttons: 4 });
+  assert.deepEqual(take(), [], "Primary button up, middle button down");
+  touch("up", 1);
+  touch("down", 1, 0, 0, mouse);
+  assert.equal(doc.pointer("contextmenu", {}, canvas), false);
+  touch("move", 1, 90, 90, mouse);
+  assert.deepEqual(take(), [], "Mouse menu");
+  touch("down", 1);
+  assert.equal(doc.pointer("contextmenu", {}, canvas), true, "A long touch opens no menu");
+  touch("move", 1, 10, 0);
+  assert.deepEqual(take(), [["look", -0.06, 0]]);
+});
+
+test("the wheel zooms one step per event and never scrolls the page", () => {
+  const { doc, canvas, take } = lookPage();
+  for (const [deltaY, expected] of [
+    [240, [["zoom", 1]]],
+    [-3, [["zoom", -1]]],
+    [0, []],
+  ] as const) {
+    assert.equal(doc.pointer("wheel", { deltaY }, canvas), true);
+    assert.deepEqual(take(), expected);
+  }
+});
+
+test("update turns with keys and the right stick at a speed that does not depend on the frame rate", () => {
+  const { view, look, key, take } = lookPage();
+  view.connect(0);
+  look.update(0.05);
+  assert.deepEqual(take(), [], "At rest");
+  assert.equal(key("down", "KeyQ"), true);
+  look.update(0.05);
+  look.update(0.1);
+  // A pause counts as 0.1 seconds. A time that is not positive turns nothing.
+  look.update(30);
+  for (const seconds of [0, -1, Number.NaN]) look.update(seconds);
+  assert.deepEqual(take(), [
+    ["look", 0.1, 0],
+    ["look", 0.2, 0],
+    ["look", 0.2, 0],
+  ]);
+  key("down", "KeyE");
+  look.update(0.1);
+  assert.deepEqual(take(), [["look", 0, 0]], "Opposite keys");
+  key("up", "KeyQ");
+  look.update(0.1);
+  key("up", "KeyE");
+  look.update(0.1);
+  assert.deepEqual(take(), [["look", -0.2, 0]]);
+  // A tap between two slow frames still turns once.
+  key("down", "KeyE", { shiftKey: true });
+  key("up", "KeyE");
+  look.update(0);
+  look.update(0.1);
+  look.update(0.1);
+  assert.deepEqual(take(), [["look", -0.2, 0]]);
+  view.aim(0.5, -0.25);
+  look.update(0.1);
+  view.aim(0.1, 0.1);
+  look.update(0.1);
+  view.tilt(1, 1);
+  look.update(0.1);
+  assert.deepEqual(take(), [["look", -0.1, -0.05]], "Dead zone and left stick");
+  view.aim(1, 1);
+  key("down", "KeyQ");
+  look.update(0.1);
+  assert.deepEqual(take(), [["look", 0.2, 0.141421]], "The key wins on its axis");
+});
+
+test("look keys ignore guarded input and stop on Command", () => {
+  const { doc, look, key, take } = lookPage();
+  const field = { nodeType: 1, closest: (selector: string) => (selector.includes("input") ? {} : null) };
+  for (const init of [
+    { ctrlKey: true },
+    { altKey: true },
+    { metaKey: true },
+    { isComposing: true },
+    { composedPath: () => [field] },
+  ]) {
+    assert.equal(key("down", "KeyQ", init), false);
+    look.update(0.1);
+    assert.deepEqual(take(), [], Object.keys(init)[0]);
+  }
+  // A repeat keeps the browser away but starts nothing.
+  assert.equal(key("down", "KeyQ", { repeat: true }), true);
+  for (const type of ["keydown", "keyup"]) {
+    key("down", "KeyQ");
+    doc.key(type, "Meta", { metaKey: type === "keydown" });
+    look.update(0.1);
+    assert.deepEqual(take(), [], type);
+  }
+});
+
+test("blur, a hidden page, pagehide, a dialog and clear drop every look input until its release", () => {
+  const { view, doc, look, touch, key, take } = lookPage();
+  view.connect(0);
+  const during = (change: () => void, undo: () => void) => () => {
+    change();
+    look.update(0.1);
+    undo();
+  };
+  const show = (state: string) => () => {
+    doc.visibilityState = state;
+    doc.dispatchEvent(new Event("visibilitychange"));
+  };
+  const open = () => {
+    doc.modals = [{}];
+  };
+  const close = () => {
+    doc.modals = [];
+  };
+  const drops: [string, () => void][] = [
+    ["blur", () => view.dispatchEvent(new Event("blur"))],
+    ["pagehide", () => view.dispatchEvent(new Event("pagehide"))],
+    ["hidden", during(show("hidden"), show("visible"))],
+    ["dialog", during(open, close)],
+    [
+      "dialog before a move",
+      () => {
+        open();
+        touch("move", 1, 50, 50);
+        close();
+      },
+    ],
+    ["clear", () => look.clear()],
+  ];
+  for (const [label, drop] of drops) {
+    touch("down", 1);
+    touch("down", 2, 100, 0);
+    key("down", "KeyQ");
+    view.aim(1, 0);
+    drop();
+    key("down", "KeyQ", { repeat: true });
+    touch("move", 1, 40, 40);
+    look.update(0.1);
+    assert.deepEqual(take(), [], label);
+    for (const id of [1, 2]) touch("up", id);
+    key("up", "KeyQ");
+    view.aim(0, 0);
+    look.update(0.1);
+    view.aim(1, 0);
+    look.update(0.1);
+    view.aim(0, 0);
+    key("down", "KeyQ");
+    look.update(0.1);
+    key("up", "KeyQ");
+    touch("down", 1);
+    touch("move", 1, 10, 0);
+    touch("up", 1);
+    assert.deepEqual(
+      take(),
+      [
+        ["look", -0.2, 0],
+        ["look", 0.2, 0],
+        ["look", -0.06, 0],
+      ],
+      label + ", then new input",
+    );
+  }
+  // A key pressed behind a dialog does not count after it closes.
+  open();
+  assert.equal(key("down", "KeyQ"), false);
+  close();
+  look.update(0.1);
+  assert.deepEqual(take(), []);
+});
+
+test("look options change the keys and speeds, bad options throw, and unbind stops every source", () => {
+  const { view, doc, canvas, target, camera, look, touch, key, take } = lookPage({
+    keys: ["Comma", "Period"],
+    radiansPerPixel: 0.01,
+    radiansPerSecond: 4,
+    deadZone: 0.6,
+  });
+  view.connect(0);
+  assert.equal(key("down", "KeyQ"), false);
+  view.aim(0.5, 0);
+  look.update(0.1);
+  assert.deepEqual(take(), []);
+  key("down", "Comma");
+  look.update(0.1);
+  touch("down", 1);
+  touch("move", 1, 10, 0);
+  assert.deepEqual(take(), [
+    ["look", 0.4, 0],
+    ["look", -0.1, 0],
+  ]);
+  view.aim(1, 0);
+  look.unbind();
+  look.update(0.1);
+  touch("move", 1, 90, 0);
+  touch("down", 2);
+  touch("move", 2, 90, 0);
+  assert.equal(key("down", "Comma"), false);
+  assert.equal(doc.pointer("wheel", { deltaY: 1 }, canvas), false);
+  look.update(0.1);
+  assert.deepEqual(take(), []);
+  for (const options of [
+    { keys: ["KeyQ", "KeyQ"] },
+    { keys: ["KeyQ"] },
+    { keys: ["KeyQ", "Tab"] },
+    { deadZone: 1 },
+    { radiansPerPixel: Number.NaN },
+    { radiansPerSecond: -1 },
+  ] as Parameters<typeof bindLook>[2][]) {
+    assert.throws(() => bindLook(target, camera, options), RangeError);
+  }
 });
 
 test("canvas grid covers non-square boards and bars clamp finite fractions", () => {
