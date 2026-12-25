@@ -5,6 +5,8 @@ import { join, posix } from "node:path";
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 
 const read = path => readFileSync(path, "utf8");
+/** An error that the author can correct. Its message is enough, so the command prints no stack. */
+class Refusal extends Error {}
 const moduleUrl = code => "data:text/javascript;base64," + Buffer.from(code).toString("base64");
 
 // These entries talk to a server or read its files. The exported file has neither.
@@ -63,7 +65,7 @@ function embed(stage) {
     const local = new Map();
     for (const name of importsOf(path)) {
       const stop = reason => {
-        throw new Error(`Cannot export the import "${name}" in ${file.replace(/js$/, "ts")}. ${reason}`);
+        throw new Refusal(`Cannot export the import "${name}" in ${file.replace(/js$/, "ts")}. ${reason}`);
       };
       if (/^\.\.?\//.test(name)) {
         const target = posix.join(posix.dirname(file), name);
@@ -95,7 +97,7 @@ function embed(stage) {
     if (local.size) {
       writeFileSync(path, rename(read(path), local));
       const left = importsOf(path).find(name => local.has(name));
-      if (left) throw new Error(`Cannot export the import "${left}" in ${file.replace(/js$/, "ts")}. Write it as a plain import statement.`);
+      if (left) throw new Refusal(`Cannot export the import "${left}" in ${file.replace(/js$/, "ts")}. Write it as a plain import statement.`);
     }
     // Equal data: URLs share one module, so the name keeps two files with the same code apart.
     modules[nameOf(file)] = moduleUrl(`${read(path)}\n//# sourceURL=${nameOf(file)}\n`);
@@ -114,7 +116,13 @@ mkdirSync("dist", { recursive: true });
 const stage = mkdtempSync("dist/.export-");
 try {
   const tsc = fileURLToPath(new URL("./bin/tsc", import.meta.resolve("typescript/package.json")));
-  execFileSync(process.execPath, [tsc, "--outDir", stage], { stdio: "inherit" });
+  try {
+    execFileSync(process.execPath, [tsc, "--outDir", stage], { stdio: "inherit" });
+  } catch (error) {
+    // Without an exit status, the compiler did not run to its end.
+    if (!error.status) throw error;
+    throw new Refusal("TypeScript compilation failed. Correct the errors above, then export again.");
+  }
   const { client, modules, files } = embed(stage);
   const adapter = moduleUrl(`
     import { game } from "${nameOf("game.js")}";
@@ -149,7 +157,7 @@ try {
   const tag = /(<script\b[^>]*\btype=["']?importmap\b[^>]*>)([^]*?)(<\/script>)/i;
   const map = JSON.parse(html.match(tag)?.[2] ?? "{}");
   if (map.imports?.["simwren/client"] !== "/simwren-client.js" || !html.includes('"/client.js"')) {
-    throw new Error("Restore the /simwren-client.js and /client.js entries in index.html before export.");
+    throw new Refusal("Restore the /simwren-client.js and /client.js entries in index.html before export.");
   }
   // The file has no server, so drop each URL that starts at its root.
   const kept = Object.entries(map.imports).filter(([, url]) => !url.startsWith("/"));
@@ -162,6 +170,10 @@ try {
   writeFileSync(file, output + "\n<!--\n" + read("SIMWREN-NOTICE") + "-->\n", {flag:"wx"});
   renameSync(file,"dist/play.html");
   console.error(`The file holds these game modules, so every player can read them: ${files.join(", ")}.`);
+} catch (error) {
+  if (!(error instanceof Refusal)) throw error;
+  console.error(`Error: ${error.message}`);
+  process.exitCode = 1;
 } finally {
   rmSync(stage, {recursive:true,force:true});
 }

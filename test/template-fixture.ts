@@ -102,11 +102,22 @@ export const sound = [tone, () => [import("simwren/input"), import("simwren/rand
     assert.equal(status, 1, code);
     const line = stderr.split("\n").find(line => line.startsWith("Error: Cannot export the import"));
     assert(line?.includes(`"${specifier}`) && line.includes(`in ${name}.`), `${code}\n${stderr}`);
+    assert.doesNotMatch(stderr, /^\s+at /m, code);
     assert.equal(readFileSync(target, "utf8"), saved, code);
   }
   for (const [file, source] of Object.entries(sources)) writeFileSync(join(cwd, file), source);
   add("client.ts", 'export { platform } from "./save.ts";');
   assert.match(run().stderr, /Error: Cannot export the import "node:os" in save\.ts\./);
+  // The compiler names the line, so a stack of the script would only hide it.
+  add("client.ts", 'const wrong: number = "text";');
+  const failed = run();
+  assert.equal(failed.status, 1);
+  assert.match(failed.stdout, /client\.ts.*TS2322/);
+  assert.equal(
+    failed.stderr,
+    "Error: TypeScript compilation failed. Correct the errors above, then export again.\n",
+  );
+  assert.equal(readFileSync(target, "utf8"), saved);
   assert.deepEqual(
     readdirSync(join(cwd, "dist")).filter(name => name.startsWith(".export-")),
     [],
