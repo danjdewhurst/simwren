@@ -17,7 +17,7 @@ Ubuntu 24.04.5 LTS, x86-64, Node 26.15.1 and npm 11.16.0. The browser checks use
 
 No functional regression appeared in these checks. Emberstead reopened a disk checkpoint for comparison. The live room kept its state in memory while Sage disconnected. The other player stayed online. No seat credentials were restored after restart. Live timings varied. In the delayed race the harness excluded one outstanding Steady command instead of one Boost command. Boost finished in 7.164 s versus 7.180 s. Neither the order nor the replay result changed. A second clean run of the commands below produced the same archive hash and passed all checks. Boost finished in 7.172 s at the same delay. These runs establish no performance guarantee.
 
-This check covers the local archive on one Linux host. It does not repeat the registry upgrade or measure author time. Physical Android checks remain in [#149](https://github.com/danjdewhurst/simwren/issues/149). The desktop and phone trial behind a production TLS proxy remains in [#215](https://github.com/danjdewhurst/simwren/issues/215).
+This check covers the local archive on one Linux host. It does not repeat the registry upgrade or measure author time. The desktop and phone trial behind a production TLS proxy remains in [#215](https://github.com/danjdewhurst/simwren/issues/215).
 
 ## Reproduce
 

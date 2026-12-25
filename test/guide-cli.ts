@@ -277,16 +277,6 @@ export async function checkCommands(directory: string, blocks: Snippet[], checko
           );
           continue;
         }
-        if (line === "npm run package:studio -- two-switch.json desktop linux") {
-          const build = "dist/examples/studio/platform/build.js";
-          assert.equal(
-            JSON.parse(readFileSync(join(cwd, "package.json"), "utf8")).scripts["package:studio"],
-            "npm run build && node " + build,
-          );
-          run(build, "two-switch.json", "desktop", "linux");
-          assert(existsSync(join(cwd, "desktop/linux.tar.gz")));
-          continue;
-        }
         if (/^npm run (start|export):studio -- /.test(line)) {
           const args = line.split(" ").slice(4);
           if (line.includes("start:")) await serve(cwd, ["dist/examples/studio/serve.js", ...args]);

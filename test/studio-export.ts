@@ -9,14 +9,13 @@ export async function withGame(
   archive: string,
   check: (url: string, cwd: string) => Promise<void>,
   profile = false,
-  listenPort = 0,
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "studio-game-"));
   try {
     execFileSync("tar", ["-xf", archive], { cwd });
     const child = spawn(process.execPath, ["start.mjs"], {
       cwd,
-      env: { PORT: String(listenPort), SIMWREN_PROFILE: profile ? "1" : "0" },
+      env: { PORT: "0", SIMWREN_PROFILE: profile ? "1" : "0" },
       stdio: ["ignore", "pipe", "inherit"],
     });
     const exit = once(child, "exit");
