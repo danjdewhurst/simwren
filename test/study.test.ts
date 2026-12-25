@@ -92,6 +92,12 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   assert.equal(result.status, 0);
   assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
   assert(!result.stdout.includes("sensitiveMarker"));
+  writeFileSync(file, "sensitiveMarker{");
+  const malformed = run("sessions", file);
+  assert.equal(malformed.status, 1);
+  assert.equal(malformed.stdout, "");
+  assert.match(malformed.stderr, /Expected valid session JSON/);
+  assert(!malformed.stderr.includes("sensitiveMarker"));
   // The runner reads its arguments on import, so each check needs a new copy of the module.
   const { argv } = process;
   t.after(() => {
@@ -102,13 +108,12 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
     JSON.stringify({ ...valid, version: 2 }),
     JSON.stringify({ ...valid, cohort: "other" }),
     JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
-    "sensitiveMarker{",
   ].entries()) {
     writeFileSync(file, input);
     await assert.rejects(import(`./study/run.ts?check=${index}`), error => {
       // An uncaught error prints this text.
       const text = inspect(error);
-      assert.match(text, /^Error: Expected (1–500 version 1 sessions|valid session JSON)/);
+      assert.match(text, /^Error: Expected 1–500 version 1 sessions/);
       return !text.includes("sensitiveMarker");
     });
   }

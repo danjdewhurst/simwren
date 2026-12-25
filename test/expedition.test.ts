@@ -9,9 +9,10 @@ for (const seed of [0, 0xffffffff]) {
   test(`Burrowbound bots escape all five floors and replay every step for seed ${seed}`, () => {
     const project = burrowbound.seeded?.(seed);
     assert(project);
-    const { result, trace } = project.playtest();
+    const { result, summary, trace } = project.playtest();
     if (!result.ok) assert.fail(`Tick ${result.tick}: ${result.reason}`);
     assert.equal(result.state.outcome, "won");
+    assert.equal(summary.report?.outcome, "won");
     assert.deepEqual(moves(result.state), [null, null]);
     const unlocked = traceTimeline(trace, "$.open")
       .points.filter(point => point.value === true)

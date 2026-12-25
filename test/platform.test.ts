@@ -1,12 +1,13 @@
 import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { puzzle } from "../examples/studio/two-switch.ts";
+import { withGame } from "./studio-export.ts";
 
-test("platform packages validate projects and start independently of the checkout", t => {
+test("platform packages validate projects and start independently of the checkout", async t => {
   const dir = mkdtempSync(join(tmpdir(), "studio-platform-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const project = join(dir, "project.json");
@@ -35,10 +36,13 @@ test("platform packages validate projects and start independently of the checkou
     encoding: "utf8",
     timeout: 10000,
   });
-  // The packaged game starts before the launcher looks for Chrome.
-  assert.match(launcher.stdout, /Game ready on port 3185/);
   assert.equal(launcher.status, 1);
   assert.match(launcher.stderr, /Cannot launch game/);
-  const level = JSON.parse(readFileSync(join(dir, "game/level.json"), "utf8"));
-  assert.equal(level.name, puzzle.name);
+  const archive = join(dir, "game.tar");
+  assert.equal(spawnSync("tar", ["-cf", archive, "-C", join(dir, "game"), "."]).status, 0);
+  await withGame(archive, async url => {
+    const response = await fetch(url + "/level.json");
+    assert.equal(((await response.json()) as { name: string }).name, puzzle.name);
+    assert.equal((await fetch(url + "/launcher.mjs")).status, 404);
+  });
 });
