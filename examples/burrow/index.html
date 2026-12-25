@@ -17,9 +17,9 @@
     gap: 2px 1.2em; font: bold 1rem system-ui, sans-serif }
   #scores li:nth-child(1) { color: #ff946c } #scores li:nth-child(2) { color: #82d5ff }
   canvas { width: 100%; display: block; image-rendering: pixelated; border-radius: 12px; box-shadow: 0 6px #081f1c }
-  nav { display: grid; grid-template-columns: repeat(3, 56px); grid-template-rows: repeat(2, 48px);
+  nav { display: grid; grid-template-columns: repeat(3, minmax(56px, max-content)); grid-template-rows: repeat(2, minmax(48px, auto));
     gap: 6px; justify-content: center; margin-top: 16px }
-  button { font: bold 1.1rem system-ui; border: 0; border-radius: 10px; background: #2f5e4a; color: #fff5da;
+  button { font: bold 1.1rem system-ui; padding: 0; border: 0; border-radius: 10px; background: #2f5e4a; color: #fff5da;
     touch-action: manipulation }
   button:disabled { opacity: .4 }
   button:focus-visible { outline: 3px solid #ffde89; outline-offset: 2px }
@@ -27,6 +27,22 @@
   [data-move="down"] { grid-column: 2; grid-row: 2 } [data-move="right"] { grid-column: 3; grid-row: 2 }
   #door { grid-column: 3; grid-row: 1; background: #7a4d2b }
   #status { margin-top: 14px; color: #ffde89; min-height: 3em }
+  /* A phone on its side: the level on the left, the scores and the buttons on the right.
+     A lower screen, such as a zoomed page, keeps one column and scrolls. */
+  @media (orientation: landscape) and (min-width: 560px) and (min-height: 300px) and (max-height: 500px) {
+    /* The first row of the right column keeps this corner free for the room button of a private match. */
+    body { --simwren-room-inset: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto }
+    main { --level: min(100vw - 28px - max(184px, 7rem), (100svh - 16px) * 4 / 3); display: grid; width: 100%; margin: 0; padding: 8px;
+      align-self: start; grid-template: auto auto 1fr auto / var(--level) minmax(0, 15rem); gap: 4px 12px;
+      justify-content: center; text-align: left }
+    /* The page keeps its heading and its instructions for screen readers. */
+    small, h1, p:not([id]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+    canvas { grid-area: 1 / 1 / 5 }
+    #scene { grid-area: 1 / 2; min-height: 44px; margin: 0 52px 0 0; line-height: 44px }
+    #scores { grid-area: 2 / 2; display: block; margin: 0 }
+    #status { grid-area: 3 / 2; min-height: 0; margin: 0; font-size: 14px }
+    nav { grid-area: 4 / 2; margin: 0 }
+  }
 </style>
 <main>
   <small>SIMWREN</small>

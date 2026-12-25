@@ -43,7 +43,8 @@ import { checkBoardFit, tapCorner } from "./board-fit.ts";
 import { beamYardKeys } from "./construction-keys.ts";
 import { burrowSprites, burrowWalk } from "./sprite-browser.ts";
 import { audioGame } from "./audio-browser.ts";
-import { exampleRooms } from "./example-rooms-browser.ts";
+import { checkRoomButton, exampleRooms } from "./example-rooms-browser.ts";
+import { landscapePhones } from "./phone-browser.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createTideCallHost, createTideCallRooms } from "../examples/tide-call/serve.ts";
 
@@ -155,6 +156,7 @@ async function beamYard(a: Page, b: Page) {
 async function seedDash(a: Page, b: Page) {
   await a.getByText(/Two players/).waitFor();
   await b.locator("#sky").filter({ hasText: "you" }).waitFor();
+  if (await b.locator("#options").count()) await checkRoomButton(b, "Seed Dash");
   await b.locator("canvas").tap();
   for (const page of [a, b]) await page.locator("#sky").filter({ hasText: "· 1" }).waitFor();
   // The room acknowledged the tap, so the predicting client reports its measured delay.
@@ -821,6 +823,8 @@ try {
   console.log("Beam Yard passed.");
   await smoke(browser, createSeedDashHost(), seedDash);
   console.log("Seed Dash passed.");
+  await landscapePhones(browser);
+  console.log("Seed Dash, Burrow Run and Burrowbound fit on a phone on its side.");
   await burrowSprites(browser);
   await burrowWalk(browser);
   console.log("Burrow Run sprites, layers, camera, text scores and fallbacks passed.");
