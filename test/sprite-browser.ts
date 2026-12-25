@@ -14,6 +14,8 @@ declare global {
     nextFrames: () => Promise<void>;
     /** Values written to the canvas data-camera-x attribute. */
     cameraLog: string[];
+    /** The column of Coral in each picture, from the sprite sheet row that the page draws. */
+    wrenLog: number[];
   }
 }
 
@@ -383,8 +385,22 @@ export async function burrowSprites(browser: Browser) {
         attributeFilter: ["data-camera-x"],
       });
     });
+    // Coral uses the first sheet row and stands 4 units to the left of its tile.
+    await page.evaluate(() => {
+      window.wrenLog = [];
+      const draw = CanvasRenderingContext2D.prototype.drawImage as (...args: unknown[]) => void;
+      CanvasRenderingContext2D.prototype.drawImage = function (this: unknown, ...args: unknown[]) {
+        if (args[2] === 0) window.wrenLog.push((Number(args[5]) + 4) / 32);
+        draw.apply(this, args);
+      };
+    });
+    const settled = (x: number) => page.waitForFunction(x => window.wrenLog.at(-1) === x, x);
     for (let x = 2; x <= 7; x++) await walk(page, socket, "ArrowRight", 0, x);
+    await settled(7);
     await page.waitForFunction(() => document.querySelector("canvas")?.dataset.cameraX === "112");
+    const walked = await page.evaluate(() => window.wrenLog.splice(0));
+    assert(walked.filter(x => !Number.isInteger(x)).length > 4, `drawn columns ${walked}`);
+    assert(walked.every((x, i) => x >= (walked[i - 1] ?? 1)));
     const eased = await page.evaluate(() => window.cameraLog.splice(0));
     assert(new Set(eased).size > 4, `eased camera positions ${eased}`);
     // A camera at rest writes no attributes.
@@ -396,6 +412,9 @@ export async function burrowSprites(browser: Browser) {
     for (const x of [6, 5, 4]) await walk(page, socket, "ArrowLeft", 0, x);
     await page.waitForFunction(() => document.querySelector("canvas")?.dataset.cameraX === "16");
     assert.deepEqual(await page.evaluate(() => window.cameraLog), ["16"]);
+    await settled(4);
+    const stepped = await page.evaluate(() => window.wrenLog);
+    assert(stepped.every(Number.isInteger), `reduced motion draws columns ${stepped}`);
 
     // A second player whose sprites fail to load still joins and plays. Circles stand in for the sprites.
     const second = await open(browser, url, page =>

@@ -191,6 +191,62 @@ async function buttons({ hare }: Room) {
   await rest();
 }
 
+/** The players glide between tiles. Reduced motion shows whole tiles, and a draw failure stops the loop. */
+async function pictures({ fox }: Room) {
+  const { page, reach, rest } = fox;
+  // Only the arrow above the local player has this color. Its first row starts 4 units left of the tile center.
+  const columns = () =>
+    page.evaluate(() =>
+      (window as unknown as { columns: number[] }).columns.splice(0).map(x => (x - 8) / 24),
+    );
+  await page.evaluate(() => {
+    const log: number[] = [];
+    Object.assign(window, { columns: log });
+    const fill = CanvasRenderingContext2D.prototype.fillRect;
+    CanvasRenderingContext2D.prototype.fillRect = function (x, y, width, height) {
+      if (this.fillStyle === "#fff3ac" && width === 9) log.push(x);
+      fill.call(this, x, y, width, height);
+    };
+  });
+  const walk = async (key: string, ready: (x: number) => boolean) => {
+    await page.keyboard.down(key);
+    await reach(({ x }) => ready(x));
+    await page.keyboard.up(key);
+    const x = await rest();
+    await page.waitForFunction(
+      x => (window as unknown as { columns: number[] }).columns.at(-1) === x * 24 + 8,
+      x,
+    );
+    return columns();
+  };
+  await page.waitForFunction(() => (window as unknown as { columns: number[] }).columns.length > 0);
+  await columns();
+  const glided = await walk("ArrowRight", x => x >= 12);
+  assert(glided.filter(x => !Number.isInteger(x)).length > 4, `drawn columns ${glided}`);
+  assert(glided.every((x, i) => x >= (glided[i - 1] ?? 8)));
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const stepped = await walk("ArrowLeft", x => x <= 9);
+  assert(stepped.length && stepped.every(Number.isInteger), `reduced motion draws columns ${stepped}`);
+
+  // The page draws the tether before the arrow, so count the failed pictures here.
+  await page.evaluate(() => {
+    Object.assign(window, { failures: 0 });
+    CanvasRenderingContext2D.prototype.setLineDash = () => {
+      (window as unknown as { failures: number }).failures++;
+      throw new Error("draw failed");
+    };
+  });
+  const failure = page.getByText("Cannot draw the game. Reload to try again.");
+  await failure.waitFor();
+  // Later snapshots keep the message and draw nothing. The game still takes moves.
+  await fox.ticks(3);
+  assert(await failure.isVisible());
+  assert.equal(await page.evaluate(() => (window as unknown as { failures: number }).failures), 1);
+  const { x } = fox.me();
+  await page.keyboard.press("ArrowRight");
+  await reach(player => player.x === x + 1);
+}
+
 /** Each interruption ends the walk while the key stays down. A new press walks again. */
 async function interruptions({ fox }: Room) {
   const { page, reach, rest } = fox;
@@ -305,6 +361,7 @@ export async function burrowboundWalk(browser: Browser) {
   const rooms: [State, (room: Room) => Promise<void>][] = [
     [start, keys],
     [start, buttons],
+    [start, pictures],
     [start, interruptions],
     [{ ...start, enemies: [{ x: 11, y: 4 }] }, bat],
     [{ ...start, players: beside(3), open: true }, newFloor],

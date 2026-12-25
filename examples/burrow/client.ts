@@ -3,8 +3,9 @@ import { connect } from "../../src/client/connection.ts";
 import { bindControls, type Camera, canvas2d, type Sheet } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { sceneTracker, solid } from "../../src/level.ts";
+import { tileGlide } from "../glide.ts";
 import { walkControl, walkInput } from "../walk.ts";
-import { type Burrow, type Direction, directions, doorAt, levels, type Move, player } from "./game.ts";
+import { type Burrow, type Direction, directions, doorAt, game, levels, type Move, player } from "./game.ts";
 import { cameraTarget, describe, drawBurrow, focus, nextCamera, result, titles } from "./render.ts";
 
 function required<T>(value: T | null, name: string): T {
@@ -45,6 +46,15 @@ const scenes = sceneTracker({
 });
 
 let latest: Snapshot<Burrow> | undefined;
+const wrens = tileGlide(game.tickMs);
+/** The latest snapshot with each wren where this frame draws it, on the way to its tile. */
+function glided(snapshot: Snapshot<Burrow>, elapsed: number): Snapshot<Burrow> {
+  const { state } = snapshot;
+  const entities = state.world.entities.map(entity =>
+    entity.kind === "player" ? { ...entity, ...wrens.move(entity.id, entity, elapsed) } : entity,
+  );
+  return { ...snapshot, state: { ...state, world: { ...state.world, entities } } };
+}
 const walk = walkInput();
 // The last press or door command. The room keeps one command per tick, so the next one waits for its answer.
 let sent = 0;
@@ -78,6 +88,7 @@ function show(snapshot: Snapshot<Burrow>) {
   const current = "epoch" in snapshot && snapshot.epoch;
   if (epoch !== current) sent = 0;
   epoch = current;
+  wrens.receive(`${epoch} ${state.world.level}`, state.tick);
   if (!running && !failed) {
     // The same page can join another private room.
     running = true;
@@ -112,6 +123,7 @@ const room = connect<Burrow, Move>(show, reason => {
   running = false;
   cancelAnimationFrame(drawing);
   epoch = undefined;
+  wrens.clear();
   walk.clear();
   scenes.end();
   message =
@@ -142,9 +154,9 @@ addEventListener("pagehide", event => {
   if (!event.persisted) assets?.release();
 });
 
-// Each animation frame moves the camera toward the local wren and redraws with the browser clock. Reduced
-// motion stops the sprite clips and keeps the camera still until the wren comes near the view edge. The loop
-// stops after a disconnect or a draw failure.
+// Each animation frame moves the wrens toward their tiles and the camera toward the local wren, then redraws with
+// the browser clock. Reduced motion shows each wren on its latest tile, stops the sprite clips and keeps the camera
+// still until the wren comes near the view edge. The loop stops after a disconnect or a draw failure.
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let camera: Required<Camera> | undefined;
 let cameraLevel = "";
@@ -155,12 +167,14 @@ function frame(now: number) {
   previous = now;
   if (latest) {
     try {
-      const level = latest.state.world.level;
-      camera = nextCamera(camera, cameraTarget(latest, board), {
+      if (still.matches) wrens.clear();
+      const view = glided(latest, elapsed);
+      const level = view.state.world.level;
+      camera = nextCamera(camera, cameraTarget(view, board), {
         levelChanged: level !== cameraLevel,
         elapsed,
         reduced: still.matches,
-        focus: focus(latest),
+        focus: focus(view),
         canvas: board,
       });
       cameraLevel = level;
@@ -168,7 +182,7 @@ function frame(now: number) {
       const cameraY = String(Math.round(camera.y));
       if (board.dataset.cameraX !== cameraX) board.dataset.cameraX = cameraX;
       if (board.dataset.cameraY !== cameraY) board.dataset.cameraY = cameraY;
-      drawBurrow(art, sheet, latest, { time: still.matches ? 0 : now, camera });
+      drawBurrow(art, sheet, view, { time: still.matches ? 0 : now, camera });
     } catch (error) {
       // A sheet that does not fit the clips throws RangeError before it draws. Circles can still show the game.
       if (sheet && error instanceof RangeError) {

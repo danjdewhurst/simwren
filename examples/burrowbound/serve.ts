@@ -11,6 +11,7 @@ const files: Parameters<typeof createHost>[1] = {
   "/game.js": ["text/javascript", "dist/examples/burrowbound/game.js"],
   "/art.js": ["text/javascript", "dist/examples/burrowbound/art.js"],
   "/walk.js": ["text/javascript", "dist/examples/walk.js"],
+  "/glide.js": ["text/javascript", "dist/examples/glide.js"],
   "/src/client/audio.js": ["text/javascript", "dist/src/client/audio.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],

@@ -52,29 +52,16 @@ const bat = [
 ];
 const lamp = ["..kkk..", ".k...k.", "kkkkkkk", ".kayay.", ".kywyk.", ".kywyk.", ".kaayk.", "kkkkkkk"];
 const tile = 24;
-export function paint(c: CanvasRenderingContext2D, s: State, slot: number, frame: number) {
-  function box(x: number, y: number, w: number, h: number, color: string) {
+function painter(c: CanvasRenderingContext2D) {
+  return function box(x: number, y: number, w: number, h: number, color: string) {
     c.fillStyle = color;
     c.fillRect(x, y, w, h);
-  }
-  function glow(x: number, y: number, r: number, color: string) {
-    const light = c.createRadialGradient(x, y, 0, x, y, r);
-    light.addColorStop(0, color);
-    light.addColorStop(1, "transparent");
-    c.fillStyle = light;
-    c.fillRect(x - r, y - r, 2 * r, 2 * r);
-  }
-  function sprite(rows: string[], x: number, y: number, scale = 2) {
-    rows.forEach((row, j) => {
-      for (const [i, key] of [...row].entries()) {
-        const color = palette[key];
-        if (color) box(x + i * scale, y + j * scale, scale, scale, color);
-      }
-    });
-  }
-  function at(p: Point) {
-    return [p.x * tile + 12, p.y * tile + 12] as const;
-  }
+  };
+}
+
+/** Draw the floor and the walls. They change only with a new floor or a broken wall, so the client keeps the picture. */
+export function paintMasonry(c: CanvasRenderingContext2D, s: Pick<State, "walls" | "floor">) {
+  const box = painter(c);
   const masonry = new Set(s.walls.map(p => p.y * 17 + p.x));
   for (let row = 0; row < 11; row++)
     for (let col = 0; col < 17; col++) {
@@ -114,6 +101,38 @@ export function paint(c: CanvasRenderingContext2D, s: State, slot: number, frame
         if (rand(4) === 0) for (let j = 0; j < 5; j++) box(x + rand(16), y + rand(18), 2, 4, "#507356");
       }
     }
+}
+
+/** Draw everything on the masonry. `players` are the drawn positions, on the way to the tiles in the state. */
+export function paint(
+  c: CanvasRenderingContext2D,
+  masonry: CanvasImageSource,
+  s: State,
+  slot: number,
+  frame: number,
+  players: readonly Point[] = s.players,
+) {
+  const box = painter(c);
+  function glow(x: number, y: number, r: number, color: string) {
+    const light = c.createRadialGradient(x, y, 0, x, y, r);
+    light.addColorStop(0, color);
+    light.addColorStop(1, "transparent");
+    c.fillStyle = light;
+    c.fillRect(x - r, y - r, 2 * r, 2 * r);
+  }
+  function sprite(rows: string[], x: number, y: number, scale = 2) {
+    rows.forEach((row, j) => {
+      for (const [i, key] of [...row].entries()) {
+        const color = palette[key];
+        if (color) box(x + i * scale, y + j * scale, scale, scale, color);
+      }
+    });
+  }
+  function at(p: Point) {
+    // Whole canvas pixels keep the sprites sharp between two tiles.
+    return [Math.round(p.x * tile) + 12, Math.round(p.y * tile) + 12] as const;
+  }
+  c.drawImage(masonry, 0, 0);
   if (s.secret) {
     const [x, y] = at(s.secret);
     for (let j = 0; j < 5; j++) box(x + (j % 2) * 2, y - 9 + j * 3, 3, 4, "#f0bd67");
@@ -161,10 +180,11 @@ export function paint(c: CanvasRenderingContext2D, s: State, slot: number, frame
       glow(x, y, 43, "#ff8a2288");
       sprite(lamp, x - 3, y - 4);
     }
-  const [a, b] = s.players;
+  const [a, b] = players;
   if (!a || !b) return;
-  const lx = (a.x + b.x) * 12 + 12,
-    ly = (a.y + b.y) * 12 + 12;
+  const [lx, ly] = at({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  // Two players on one tile stand apart. They reach that place while they walk together.
+  const apart = 7 * Math.max(0, 1 - Math.max(Math.abs(a.x - b.x), Math.abs(a.y - b.y)));
   glow(lx, ly, 84, "#ffc03b66");
   c.strokeStyle = "#ffe99588";
   c.setLineDash([2, 3]);
@@ -174,8 +194,8 @@ export function paint(c: CanvasRenderingContext2D, s: State, slot: number, frame
   c.stroke();
   sprite(lamp, lx - 3, ly - 6);
   s.players.forEach((p, index) => {
-    const [cx, y] = at(p),
-      x = cx + (a.x === b.x && a.y === b.y ? (index ? 7 : -7) : 0);
+    const [cx, y] = at(index ? b : a),
+      x = cx + Math.round(index ? apart : -apart);
     box(x - 9, y + 8, 18, 4, "#10131daa");
     if (p.hp) sprite(index ? hare : fox, x - 11, y - 14 - frame);
     else {
