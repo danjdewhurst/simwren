@@ -16,13 +16,7 @@ concurrency:
 jobs:
   check:
     name: Check (Node ${{ matrix.node }}, shard ${{ matrix.shard }})
-    # Forks, Dependabot PRs and manual runs stay on GitHub infrastructure.
-    runs-on: >-
-      ${{ matrix.shard == 1 && ((github.event_name == 'push' && github.ref == 'refs/heads/main') ||
-           (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.repo.full_name == github.repository &&
-            github.event.pull_request.user.login != 'dependabot[bot]')) &&
-          'simwren-trusted' || 'ubuntu-24.04-arm' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -31,8 +25,7 @@ jobs:
         node: [24, 26]
     steps:
       # Fresh public runners need only the event commit and the preinstalled Node binary.
-      - if: runner.environment == 'github-hosted'
-        id: hosted
+      - id: hosted
         run: |
           git init -q
           origin="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
@@ -47,10 +40,6 @@ jobs:
               break
             fi
           done
-      - if: runner.environment == 'self-hosted'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
       - if: steps.hosted.outputs.ready != 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -60,10 +49,10 @@ jobs:
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: |
-          if [[ "${{ runner.environment }}" == github-hosted && "${{ matrix.shard }}" != 5 ]]; then
+          if [[ "${{ matrix.shard }}" != 5 ]]; then
             bash test/ci-install.sh
           else
-            npm ci --prefer-offline --no-fund ${{ matrix.shard != 5 && '--no-audit' || '' }}
+            npm ci --prefer-offline --no-fund
           fi
           node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
           GOMAXPROCS=2 node test/ci-shard.ts ${{ matrix.shard }}
