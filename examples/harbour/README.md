@@ -2,6 +2,8 @@
 
 Two small boats race for lit buoys in a harbour. The first captain with three buoys wins.
 
+![The start of a race, with the first lit buoy between the rocks](../../docs/assets/harbour-run.png)
+
 Run `npm ci` in a fresh Simwren checkout, then `npm run start:harbour`. Open port 3186 in one or two WebGL 2 tabs. One player can race against the clock. To invite a friend, build the checkout and run `npm run --silent simwren -- rooms --game harbour-run` for [private rooms](../../docs/rooms.md#play-locally). A private room needs both players.
 
 ## How to play
@@ -19,6 +21,8 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:harbour`. Open por
 - A bump from behind pushes the other boat ahead, so hit it from the side.
 - The next race starts five seconds after a win. The boats change sides and the buoys light in another order.
 - **Replay** shows the last seconds again while the race continues.
+
+![A race on a phone with the touch buttons](../../docs/assets/harbour-run-phone.png)
 
 The camera turns behind the boat by itself. After you look around, it waits two seconds first. Reduced motion turns off the wake, the tilt of the boats and the jolt of a bump. It also stops the water and keeps the waves low.
 
