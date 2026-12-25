@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import test from "node:test";
 
 test("a cancelled checkout build stops the compiler and removes its stage", {
@@ -34,4 +34,36 @@ test("a cancelled checkout build stops the compiler and removes its stage", {
   assert.notEqual(code, 0);
   assert.match(output, /stopped/);
   assert.deepEqual(readdirSync(join(cwd, "dist")), []);
+});
+
+test("a checkout build lets a linked game run each command", {
+  skip: process.platform === "win32",
+  timeout: 20000,
+}, async t => {
+  const cwd = mkdtempSync("dist/.linked-");
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  copyFileSync("build.mjs", join(cwd, "build.mjs"));
+  const write = (path: string, text: string) => {
+    mkdirSync(dirname(join(cwd, path)), { recursive: true });
+    writeFileSync(join(cwd, path), text);
+  };
+  write("package.json", JSON.stringify({ bin: { game: "dist/src/bin.js", tool: "dist/examples/tool.js" } }));
+  write("src/client/ui.ts", "export {};");
+  write("src/physics.ts", "export {};");
+  // Like the real compiler, this one writes files without the permission to execute.
+  write(
+    "node_modules/typescript/bin/tsc",
+    `
+    const { mkdirSync, writeFileSync } = require("node:fs");
+    const out = process.argv.at(-1);
+    for (const file of ["src/bin.js", "src/other.js", "examples/tool.js"]) {
+      mkdirSync(out + "/" + file.split("/")[0], { recursive: true });
+      writeFileSync(out + "/" + file, "", { mode: 0o644 });
+    }
+  `,
+  );
+  const [code] = await once(spawn(process.execPath, ["build.mjs"], { cwd, stdio: "inherit" }), "close");
+  assert.equal(code, 0);
+  const executable = (file: string) => (statSync(join(cwd, "dist", file)).mode & 0o111) === 0o111;
+  assert.deepEqual(["src/bin.js", "src/other.js", "examples/tool.js"].map(executable), [true, false, true]);
 });
