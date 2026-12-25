@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  statSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -387,6 +388,9 @@ function verifyStaging(directory: string) {
   assert(entries.includes("app/dist/deploy/project.js"));
   assert(entries.includes("app/dist/deploy/control.js"));
   assert(entries.includes("app/node_modules/ws/LICENSE"));
+  // A new volume for player saves gets the mode of this empty folder.
+  assert.deepEqual(readdirSync(join(root, "app/data")), []);
+  if (process.platform !== "win32") assert.equal(statSync(join(root, "app/data")).mode & 0o777, 0o700);
   assert(entries.includes("app/docs/assets/simwren.svg"));
   assert(entries.includes("app/dist/src/client/lobby.js"));
   assert(entries.includes("app/dist/src/level.js"));

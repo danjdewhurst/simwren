@@ -371,13 +371,29 @@ For PostgreSQL, install `pg` in your host project. Pass a connected client or po
 
 Each write first reserves a revision from the table sequence. Keep the default sequence cache of one. A delayed write cannot replace a higher revision. A lost PostgreSQL reply can leave the commit outcome unknown. The host invalidates its cached value and retries the latest progress on the next change or seat release. Check the stored value after a shutdown error.
 
-Both database adapters rely on operator quotas for disk usage and profile counts. Limit room creation and monitor storage. Both adapters preserve save text and the 1 MiB limit. Neither imports old files automatically. The CLI and deployment image retain their defaults.
+Both database adapters rely on operator quotas for disk usage and profile counts. Limit room creation and monitor storage. Both adapters preserve save text and the 1 MiB limit. Neither imports old files automatically.
 
 For other storage, implement `SaveStore`. `read(gameId, key)` returns the text or `undefined` when no save exists. `write(gameId, key, text)` must replace the text atomically and reject on failure. The key is the profile ID. Reject with a `SaveError` to refuse a save for good, for example above a limit. The optional `close()` runs once when the final writes of `rooms.stop()` finish or time out. It must wait for writes that still run. A write must not replace the text after `close()` starts.
 
 A room on a host with saves starts its capture at the first step, after restore. If a player's progress was restored, the trace has `restored: true` and starts from the restored state. `replayTrace`, `Project.replay` and the CLI `replay` command then start from the recorded initial state. They report `restored: true`, and the CLI adds a note. They do not check tick 0 against `game.initial()`. To check tick 0 too, pass the expected state to `replayTrace(game, trace, rulesRevision, initialState)`.
 
-A standalone project can return `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method for the `rooms` command. The `deploy` command starts the same method in a container with a read-only file system. A store in a local file cannot open there, so the deployment fails at `health`. Remove `saves` before you deploy the game.
+#### Saves in rooms and in a container
+
+A standalone project returns `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method. The `rooms` and `deploy` commands both use this method. Keep the store in `./data`, which is the only folder that a container can write. Then add [`deploy --data NAME`](deploy.md#keep-player-saves), or the deployment fails. Use SQLite, because a local store can stay locked after a container crash.
+
+<!-- guide: fragment -->
+```ts
+import { mkdirSync } from "node:fs";
+import { createRoomHost, createSqliteSaveStore } from "simwren/server";
+
+createRoomHost: (files, options) => {
+  mkdirSync("data", { recursive: true, mode: 0o700 });
+  const store = createSqliteSaveStore("./data/players.sqlite");
+  return createRoomHost(live, files, { ...options, saves: { ...saves, store } });
+},
+```
+
+Here `saves` holds the other save options from the example above. Create the store inside the method. `deploy` starts one host for its startup check and then the live host. The first host closes its store when it stops, so a shared store no longer works for the live host. Keep `data` out of Git.
 
 ### Custom clients
 

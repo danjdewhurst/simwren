@@ -23,10 +23,10 @@ export const health: Parameters<typeof createRoomHost>[1] = {
 /** A host opens its assets and any SQLite store at creation, so a file error can come from either. */
 function startFailure(error: unknown) {
   if (error instanceof SaveStoreError)
-    return "The player save store cannot open. The container has a read-only file system, so a store in a local file cannot work. Remove saves from the deployed game.";
+    return "The player save store cannot open. Give the container a volume with deploy --data NAME, and keep the store in ./data.";
   const code = error instanceof Error && "code" in error ? error.code : undefined;
   if (code === "EROFS" || code === "EACCES")
-    return "The host cannot open or write a file. The container file system is read-only. Check the game assets, and remove player saves if the game has them.";
+    return "The host cannot open or write a file. The container file system is read-only. Check the game assets. If the game has player saves, keep them in ./data and use deploy --data NAME.";
   return "Cannot start the private host. Check the game, player saves, room limit, origin, assets and port.";
 }
 

@@ -44,6 +44,8 @@ export async function stageProject(temp: string, modules: ProjectModules, client
   ]) {
     await copy(join(ws, file), join(app, "node_modules/ws", file));
   }
+  // Docker copies the owner and mode of this folder to a new volume, so only the Node user can read player saves.
+  await mkdir(join(app, "data"), { recursive: true, mode: 0o700 });
   // The SDK package at the image root resolves the game's bare simwren imports.
   await copy("index.html", join(app, "dist/live/index.html"));
   await copy("dist/client.js", join(app, "dist/live/client.js"));

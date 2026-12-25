@@ -83,6 +83,9 @@ type Request =
 /** A connected player must answer within this time when another connection presents the seat's token or profile key. */
 const replyMs = 2000;
 
+/** @internal These hosts read player saves but never write one. Only the deploy startup check adds a host. */
+export const discardsSaves = new WeakSet<Server>();
+
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
 const heldInputs = 64;
 
@@ -374,7 +377,11 @@ export function attachManagedRooms<State, Input, View, Progress>(
           }
         : undefined;
     const open = (player: Player<Progress> | undefined) => player?.socket?.readyState === WebSocket.OPEN;
-    const step = progress ? (before: State, after: State) => progress.save(players, before, after) : observe;
+    const step = progress
+      ? (before: State, after: State) => {
+          if (!discardsSaves.has(server)) progress.save(players, before, after);
+        }
+      : observe;
     const active = () => (roster ? players.some(open) : players.every(open));
     function info(): RoomInfo {
       const connected = players.map(open);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { get } from "node:http";
+import { createServer, get } from "node:http";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { randomUUID } from "node:crypto";
@@ -19,7 +19,7 @@ import type { RoomEvent } from "../src/server/rooms.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
 import { peer } from "./room-peer.ts";
-import { tally, tallySaves } from "./save-game.ts";
+import { type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
 import { assertNoDevRoutes } from "./dev-routes.ts";
 import { readFileSync } from "node:fs";
@@ -307,6 +307,61 @@ test("startup rejects a host that cannot open its player saves", {
   assert.deepEqual(host.rooms.list(), []);
 });
 
+test("startup writes no save for its players when progress changes without input", {
+  timeout: 30_000,
+}, async t => {
+  const directory = join(await saveFolder(t), "saves");
+  const config = settings("seed-dash", "1");
+  const create = () => {
+    const seen = { steps: 0, writes: 0 };
+    const store = createLocalSaveStore(directory);
+    const host = createRoomHost(
+      {
+        ...tally,
+        step(state: Tally, frame: readonly (number | null)[]) {
+          seen.steps++;
+          return tally.step(state, frame);
+        },
+        view(state: Tally, slot: number) {
+          // The room starts its timer and then sends the first playing frame. Block here until the timer is due, so
+          // Node runs a step before the startup check can read that frame and close the host.
+          if (slot === 1 && !seen.steps) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+          return state;
+        },
+      },
+      probeFiles,
+      {
+        ...hostOptions(config, () => {}),
+        saves: {
+          ...tallySaves({
+            ...store,
+            write(gameId, key, text) {
+              seen.writes++;
+              return store.write(gameId, key, text);
+            },
+          }),
+          progress: state => ({ points: state.steps }),
+        },
+      },
+    );
+    return { host, seen };
+  };
+  const checked = create();
+  await probe(checked.host, config);
+  assert(checked.seen.steps > 0);
+  assert.equal(checked.seen.writes, 0);
+  assert.deepEqual(await readdir(directory), []);
+  // The live host still writes them.
+  const live = create();
+  const { port, close } = await listenHost(live.host, 0, "127.0.0.1");
+  t.after(() => close().catch(() => {}));
+  const { a } = await pair(`ws://127.0.0.1:${port}/play`);
+  await a.until(f => f.state.steps > 1);
+  await close();
+  assert(live.seen.writes >= 2);
+  assert.equal((await readdir(join(directory, "tally"))).length, 2);
+});
+
 test("startup leaves no save or lock, and the next host keeps player progress", {
   timeout: 30_000,
 }, async t => {
@@ -343,7 +398,8 @@ test("the image names the save store only when that store cannot open", {
   await writeFile(asset, "", { mode: 0 });
   const unreadable = { ...probeFiles, "/client.js": ["text/javascript", asset] };
   // The local store opens at the first player. The SQLite store opens with the host, as the assets do.
-  const neutral = /The host cannot open or write a file\..*Check the game assets, and remove player saves if/;
+  const neutral =
+    /The host cannot open or write a file\..*Check the game assets\. If the game has player saves/;
   for (const [store, files, message] of [
     ["createLocalSaveStore", probeFiles, /The player save store cannot open\./],
     ["createSqliteSaveStore", probeFiles, neutral],
@@ -369,6 +425,7 @@ test("the image names the save store only when that store cannot open", {
     );
     assert.equal(child.status, 1, child.stderr);
     assert.match(child.stderr, message, store);
+    assert.match(child.stderr, /deploy --data NAME/);
     if (message === neutral) assert.doesNotMatch(child.stderr, /save store/);
     assert.doesNotMatch(child.stdout, /"ready"/);
   }
@@ -551,6 +608,92 @@ esac
     if (match === "no") assert(failure.nextStep.includes(name));
     assert.equal(await readFile(join(dir, "removed"), "utf8"), "rm --force " + id + "\n");
   }
+});
+
+test("deploy --data mounts one named volume and changes no other argument", () => {
+  const config = { ...settings(undefined, undefined, undefined, "project"), port: 0 };
+  const plain = createArgs(config, "image", "candidate", "file");
+  const args = createArgs({ ...config, data: "my-game.saves" }, "image", "candidate", "file");
+  assert(!plain.some(arg => arg.includes("/app/data")));
+  assert.deepEqual(args, [
+    ...plain.slice(0, -1),
+    "--mount",
+    "type=volume,src=my-game.saves,dst=/app/data",
+    "image",
+  ]);
+  assert(args.includes("--read-only"));
+});
+
+test("deploy --data takes a volume name for a project and refuses a volume in use", {
+  skip: process.platform === "win32",
+  timeout: 60_000,
+}, async t => {
+  const dir = await mkdtemp(join(tmpdir(), "simwren-docker-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const server = createServer((_, res) => res.end('{"ok":true}'));
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const image = "sha256:" + "a".repeat(64);
+  const id = "b".repeat(64);
+  await writeFile(
+    join(dir, "docker"),
+    `#!/bin/sh
+echo "$*" >> "$PATH/log"
+if [ "$1" = --config ]; then shift 2; fi
+case "$1" in
+  info) echo local ;;
+  image) echo project-v1 ;;
+  ps) [ "$PS" != fail ] || exit 1; printf "$PS" ;;
+  create|start) echo ${id} ;;
+  inspect) echo running healthy ;;
+  port) echo 127.0.0.1:${address.port} ;;
+  *) exit 2 ;;
+esac
+`,
+    { mode: 0o700 },
+  );
+  async function run(args: string[], ps = "") {
+    await writeFile(join(dir, "log"), "");
+    // The fake health route runs in this process, so do not block it.
+    const child = spawn(
+      process.execPath,
+      [resolve("src/cli/bin.ts"), "deploy", "--image", image, ...args, "--json"],
+      { cwd: dir, env: { PATH: dir, DOCKER_HOST: "unix:///fake.sock", PS: ps } },
+    );
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
+    const [status] = await once(child, "close", { signal: t.signal });
+    return { status, result: JSON.parse(stdout), log: await readFile(join(dir, "log"), "utf8") };
+  }
+  const started = await run(["--data", "game-saves"]);
+  assert.equal(started.status, 0);
+  assert.equal(started.result.data, "game-saves");
+  assert.match(started.log, /^ps --quiet --filter volume=game-saves$/m);
+  assert.match(started.log, /^--config .* --mount type=volume,src=game-saves,dst=\/app\/data sha256:/m);
+
+  const busy = await run(["--data", "game-saves"], "0123456789ab\\nba9876543210");
+  assert.equal(busy.status, 1);
+  assert.equal(busy.result.code, "data");
+  assert.match(busy.result.reason, /running container uses the volume game-saves/);
+  assert.match(busy.result.nextStep, /stop 0123456789ab, ba9876543210, then/);
+  // An engine that cannot answer does not prove that the volume is free.
+  const unknown = await run(["--data", "game-saves"], "fail");
+  assert.equal(unknown.result.code, "data");
+  for (const { log } of [busy, unknown]) assert.doesNotMatch(log, / create |^start|^rm/m);
+
+  const plain = await run([]);
+  assert.equal(plain.status, 0);
+  assert(!("data" in plain.result));
+  assert.doesNotMatch(plain.log, /^ps|--mount/m);
+
+  for (const name of ["/srv/saves", "./data", "../data", "a", "-saves", "a,readonly", "a:b", "a b", "é1"]) {
+    const { status, result, log } = await run(["--data=" + name]);
+    assert.deepEqual([status, result.code, log], [2, "usage", ""], name);
+  }
+  assert.equal(cli(["--data", "game-saves"], 2).code, "usage");
 });
 
 test("the examples Docker image includes every static server import", async () => {
