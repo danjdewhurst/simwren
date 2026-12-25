@@ -119,7 +119,15 @@ async function jump(player: Player, height: (frame: RoomSnapshot<unknown>) => nu
   const press = () =>
     frame.slot === 0 ? page.keyboard.press("Space") : page.locator('[data-key="jump"]').tap();
   await result(player, "jump", press, next => height(next) > ground + 0.5);
-  await player.until("land", next => height(next) < ground + 0.01);
+  // A player can land on a ball or a crate. At the top of the jump the height can stay the same for one tick.
+  let before = Number.NaN;
+  let still = 0;
+  await player.until("land", next => {
+    const now = height(next);
+    still = Math.abs(now - before) < 0.001 ? still + 1 : 0;
+    before = now;
+    return still === 3;
+  });
 }
 
 type Game = {
