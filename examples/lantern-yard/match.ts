@@ -6,7 +6,7 @@ import { goalOf, tickMs } from "./timing.ts";
 // Each tick of a trace holds the whole physics world, so this short match ends at the first hit.
 export const project = defineProject(game, {
   gameId: "lantern-yard",
-  rulesRevision: "2",
+  rulesRevision: "3",
   bots: [courier(0), courier(1)],
   maxTicks: 600,
   done: ({ view }) => view.scores.some(Boolean),
