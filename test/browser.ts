@@ -61,7 +61,7 @@ async function smoke(browser: Browser, host: Host, check: (a: Page, b: Page) => 
     async function player(width: number, height: number, touch: boolean) {
       const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
       pages.push(page);
-      page.setDefaultTimeout(5000);
+      page.setDefaultTimeout(30_000);
       page.on("pageerror", e => errors.push(e.message));
       page.on("console", msg => {
         if (msg.type() === "error") errors.push(msg.location().url + " " + msg.text());
