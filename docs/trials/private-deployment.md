@@ -26,7 +26,7 @@ IMAGE=$(node -p "require('$RUN/live.json').image")
 CURRENT=$(node -p "require('$RUN/live.json').container")
 ```
 
-Use a dedicated Caddy instance. Obtain a trusted certificate for the private hostname with `tailscale cert`. Restrict key access to the operator and Caddy. This trial used a manual certificate for a temporary route. Replace all placeholders before validating and starting Caddy.
+Use a dedicated, initially stopped Caddy service. Save its original configuration with `sudo cp -p /etc/caddy/Caddyfile "$RUN/Caddyfile.orig"` before installing the trial configuration at `/etc/caddy/Caddyfile`. Obtain a trusted certificate for the private hostname with `tailscale cert`. Restrict key access to the operator and Caddy. This trial used a manual certificate for a temporary route. Replace all placeholders before validating and starting Caddy.
 
 <!-- guide: fragment -->
 ```text
@@ -47,7 +47,7 @@ The three addresses are the VM, desktop and phone. The proxy preserves Host and 
 
 ## Failed update and restore
 
-On an isolated test host, open a disposable two-player room through the proxy. Use a build from before the allowlist fix as the failed candidate. To reproduce the missing asset from a working build, run the following from an empty build directory, then return to the checkout.
+Reserve the unused tag `simwren:trial-base` for this trial. On an isolated test host, open a disposable two-player room through the proxy. Use a build from before the allowlist fix as the failed candidate. To reproduce the missing asset from a working build, run the following from an empty build directory, then return to the checkout.
 
 <!-- guide: privileged -->
 ```sh
@@ -98,6 +98,31 @@ npm run --silent simwren -- verify "$CURRENT" --json \
   --invite-file "$RUN/invite.html" --timeout 1200
 ```
 
-After the trial remove the invitation, stop the dedicated proxy, remove the trial route and certificate files, and retire the container after confirming zero rooms. Remove temporary images and credentials. Keep only redacted evidence.
+## Clean up
+
+Keep only redacted evidence. In the same shell, end the test matches and drain the restored container.
+
+<!-- guide: privileged -->
+```sh
+npm run --silent simwren -- host "$CURRENT" --action drain --json
+```
+
+Continue only when the response shows `draining: true` and `total: 0`. If rooms remain, wait for them to close and check again. Run these commands only on the dedicated trial VM. Stop on any error.
+
+<!-- guide: privileged -->
+```sh
+sudo systemctl stop caddy
+sudo cp -p "${RUN:?}/Caddyfile.orig" /etc/caddy/Caddyfile
+sudo rm /etc/caddy/trial/site.crt /etc/caddy/trial/site.key
+sudo rmdir /etc/caddy/trial
+docker stop "$CURRENT" && docker rm "$CURRENT"
+docker image rm "$BAD" simwren:trial-base
+sudo rm "$RUN/Caddyfile.orig"
+rm -f "$RUN/invite.html" "$RUN/live.json" "$RUN/restored.json"
+rmdir "$RUN"
+ss -lnt '( sport = :443 or sport = :18080 )'
+```
+
+Expect no listening sockets. Removing the last tag can also remove the verified image. If `docker image inspect "$IMAGE"` still finds it, remove it with `docker image rm "$IMAGE"` only if it belongs exclusively to the trial.
 
 The manual room advanced to tick 537 after recovery and closed. The host reported zero rooms before teardown. The trial container, image, invitation, Caddy route and exported TLS files were removed. Neither port 443 nor 18080 had a listener afterwards. The dedicated VM remains available for future trials.
