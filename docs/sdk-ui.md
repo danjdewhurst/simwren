@@ -187,7 +187,7 @@ See how [Burrow Run](https://github.com/danjdewhurst/simwren/blob/main/examples/
 
 ## Movement
 
-`bindMovement` turns held keys, held buttons, short taps and a gamepad stick into one direction. Read it once per snapshot or tick. It sends nothing. [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/client.ts), [Wildwood and Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/trail-controls.ts) use it. [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/steer.ts) turns the result into one of four moves.
+`bindMovement` turns held keys, held buttons, short taps and a gamepad stick into one direction. Read it once per snapshot or tick. It sends nothing. [Lantern Yard](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/client.ts), [Wildwood and Echo Valley](https://github.com/danjdewhurst/simwren/blob/main/examples/trail-controls.ts) use it. [Harbour Run](https://github.com/danjdewhurst/simwren/blob/main/examples/harbour/client.ts) turns the result into throttle and steer. [Paint the Quay](https://github.com/danjdewhurst/simwren/blob/main/examples/paint-quay/steer.ts) turns the result into one of four moves.
 
 <!-- guide: fragment -->
 ```ts

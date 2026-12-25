@@ -181,7 +181,7 @@ To run the private example checks in other engines, also set `FIREFOX_PATH` or `
 CHROME_PATH=/path/to/chrome FIREFOX_PATH=/path/to/firefox WEBKIT_PATH=/path/to/pw_run.sh npm run test:browser
 ```
 
-The suite then plays the other seven two-player examples [by invite](../test/example-rooms-browser.ts) in Chromium with software WebGL. For each game a desktop and a touch client play, start a second room in the same pages, lose one connection, resume, reload one page and play on. The room must accept the first input each time. The room button must cover no control at 390×844 and 844×390. After a build, run `node test/example-rooms-browser.ts Wildwood` for one game.
+The suite then plays the other eight two-player examples [by invite](../test/example-rooms-browser.ts) in Chromium with software WebGL. For each game a desktop and a touch client play, start a second room in the same pages, lose one connection, resume, reload one page and play on. The room must accept the first input each time. The room button must cover no control at 390×844 and 844×390. After a build, run `node test/example-rooms-browser.ts Wildwood` for one game.
 
 The test uses separate contexts within each engine. See the [archived browser results](archive/local.md#browser-checks).
 
@@ -192,6 +192,12 @@ CI and `npm run check` cover argument validation, missing browser tools and buil
 Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. The CLI test uses fresh processes and rejects a substituted initial physics snapshot.
 
 Run `npm run test:yard` with Playwright Chromium installed or set `CHROME_PATH` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard, emulated touch and simulated gamepad controls, switches cameras and replays the live server trace in memory. It does not test physical phone GPUs.
+
+## Harbour Run
+
+Run `node --test test/harbour.test.ts` for the commands, speed, turn radius, contacts, buoy ties, waves, solo win and new race. Two bots finish a race that replays from JSON, and 40 fuzz runs look for a broken rule. A virtual clock compares the predicted boat with the rules at 0, 100 and 200 ms each way. The test prints the measured values.
+
+Run `CHROME_PATH=/path/to/chrome npm run test:harbour` for the optional [browser test](../test/harbour-browser.ts). It uses software WebGL in Chromium. One player finishes a race with keys, watches the replay and sails with a simulated gamepad. A desktop and an emulated touch client race with a bump. The test checks the layout at three sizes, the marker on every picture, the drawn steps on a slow link, reduced motion and a paused private room. After a build, run `node test/harbour-browser.ts solo` for one part. Set `SIMWREN_SHOTS` to a directory for screenshots. The test does not assess a physical phone, a gamepad or a GPU.
 
 ## Wildwood
 

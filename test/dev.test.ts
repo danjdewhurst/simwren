@@ -166,6 +166,7 @@ test("checkout rooms serves the other two-player games", { timeout: 60000 }, asy
     "castle-crash",
     "echo-valley",
     "wildwood",
+    "harbour-run",
     "lantern-yard",
   ])
     await roomCli(t, process.cwd(), "examples/cli.ts", game);

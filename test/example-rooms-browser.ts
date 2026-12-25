@@ -9,6 +9,8 @@ import { createCastleRooms } from "../examples/castle-crash/serve.ts";
 import type { Packet } from "../examples/castle-crash/shared.ts";
 import { createValleyRooms } from "../examples/echo-valley/serve.ts";
 import type { State as Valley } from "../examples/echo-valley/game.ts";
+import { createHarbourRooms } from "../examples/harbour/serve.ts";
+import type { State as Harbour } from "../examples/harbour/game.ts";
 import { createYardRooms } from "../examples/lantern-yard/serve.ts";
 import type { View as Yard } from "../examples/lantern-yard/game.ts";
 import { createThornwallRooms } from "../examples/thornwall/serve.ts";
@@ -76,26 +78,35 @@ async function result(player: Player, label: string, input: () => Promise<unknow
   await Promise.all([player.until(label, ready), input()]);
 }
 
-/** Walk with a held key or button until this player moves, then let go. */
-async function walk(player: Player, keys: [there: string, back: string], buttons: [string, string], at: At) {
+/** Hold a key or a button until a snapshot shows the result, then let go. */
+async function hold(player: Player, key: string, selector: string, ready: Ready) {
   const { page } = player;
+  const label = `hold ${selector}`;
+  if (player.frame.slot === 0) {
+    await result(player, label, () => page.keyboard.down(key), ready);
+    await page.keyboard.up(key);
+    return;
+  }
+  const button = await page.locator(selector).boundingBox();
+  assert(button);
+  const touch = await page.context().newCDPSession(page);
+  const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
+  const press = () => touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  await result(player, label, press, ready);
+  await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await touch.detach();
+}
+
+/** Walk there and back until this player moves each time. */
+async function walk(player: Player, keys: [there: string, back: string], buttons: [string, string], at: At) {
   for (const index of [0, 1] as const) {
     const start = at(player.frame);
-    const label = `walk with ${buttons[index]}`;
-    const ready: Ready = frame => at(frame).x !== start.x || at(frame).z !== start.z;
-    if (player.frame.slot === 0) {
-      await result(player, label, () => page.keyboard.down(keys[index]), ready);
-      await page.keyboard.up(keys[index]);
-    } else {
-      const button = await page.locator(buttons[index]).boundingBox();
-      assert(button);
-      const touch = await page.context().newCDPSession(page);
-      const touchPoints = [{ x: button.x + button.width / 2, y: button.y + button.height / 2 }];
-      const press = () => touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
-      await result(player, label, press, ready);
-      await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-      await touch.detach();
-    }
+    await hold(
+      player,
+      keys[index],
+      buttons[index],
+      frame => at(frame).x !== start.x || at(frame).z !== start.z,
+    );
   }
 }
 
@@ -186,6 +197,16 @@ const games: Game[] = [
     name: "Wildwood",
     create: createWildwoodRooms,
     act: player => jump(player, frame => mine((frame.state as Forest).players, frame).y),
+  },
+  {
+    name: "Harbour Run",
+    create: createHarbourRooms,
+    async act(player) {
+      // A boat glides on without a command, so look for more speed and not for a new place.
+      const speed = (frame: RoomSnapshot<unknown>) => mine((frame.state as Harbour).boats, frame).speed;
+      const before = speed(player.frame);
+      await hold(player, "w", "#up", frame => speed(frame) > before + 0.5);
+    },
   },
   {
     name: "Lantern Yard",

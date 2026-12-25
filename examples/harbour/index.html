@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Harbour Run · Simwren</title>
+<link rel="icon" href="data:,">
+<style>
+*{box-sizing:border-box}
+:root{--top:max(12px,env(safe-area-inset-top));--left:max(14px,env(safe-area-inset-left));--right:max(14px,env(safe-area-inset-right));--simwren-room-inset:calc(var(--top) + 96px) var(--right) auto auto}
+body{margin:0;overflow:hidden;background:#ffdcae;color:#fff8e6;font:600 15px/1.3 system-ui,sans-serif;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+canvas{display:block;width:100vw;height:100dvh;touch-action:none;cursor:grab}
+canvas:active{cursor:grabbing}
+header{position:fixed;top:var(--top);left:var(--left);right:var(--right);display:flex;justify-content:space-between;gap:8px;pointer-events:none}
+header>div{height:88px;padding:10px 16px;border-radius:14px;background:#17324dea;box-shadow:0 4px 16px #0b1c2c40}
+header>div:first-child{min-width:0;max-width:430px}
+h1{margin:0;font:italic 700 26px/1.1 Georgia,serif;letter-spacing:-.5px;white-space:nowrap}
+#status{margin-top:4px;font-size:15px}
+#scores{display:flex;flex-direction:column;justify-content:center;gap:5px;flex:none}
+#scores p{display:flex;align-items:center;gap:7px;margin:0;white-space:nowrap}
+#scores span{flex:1;min-width:58px}
+#scores i{width:14px;height:14px;border:2px solid #fff8e6a0;border-radius:50%}
+#scores i.on{border-color:#ffd23e;background:#ffd23e}
+#scores svg{width:16px;height:16px}
+#time{font-size:13px;color:#cfe3ee;font-variant-numeric:tabular-nums}
+#pointer{position:fixed;left:0;top:0;pointer-events:none;color:#ffd23e;text-align:center;font-size:18px;filter:drop-shadow(0 1px 2px #10263b) drop-shadow(0 0 1px #10263b)}
+#pointer svg{display:block;width:54px;height:54px;margin:-27px 0 0 -27px}
+#metres{position:absolute;width:60px;left:-30px;top:-52px}
+#banner{position:fixed;inset:27% 0 auto;margin:auto;width:fit-content;max-width:92vw;padding:12px 30px;border-radius:18px;background:#17324df0;text-align:center;pointer-events:none}
+#banner strong{display:block;font:italic 700 40px/1.15 Georgia,serif;color:#ffd23e}
+[hidden]{display:none!important}
+footer,#replay{position:fixed;display:flex;align-items:center;background:#17324dea;border-radius:14px}
+footer{bottom:18px;left:0;right:0;margin:auto;width:fit-content;gap:20px;padding:11px 20px;font-size:14px}
+b{color:#ffd23e}
+button,select{min-height:44px;border:1px solid #fff8e660;border-radius:12px;background:#17324dea;color:inherit;font:inherit;touch-action:none;cursor:pointer}
+button:disabled{opacity:.55;cursor:default}
+:is(button,select,input):focus-visible{outline:3px solid #fff;outline-offset:2px}
+#replay{top:calc(var(--top) + 96px);left:var(--left);gap:8px;font-variant-numeric:tabular-nums}
+#replay button{padding:0 14px}
+#replay:not(.on)>:not(:first-child){display:none}
+#replay.on{left:0;right:0;margin:auto;width:min(620px,100% - 28px);top:auto;bottom:max(18px,env(safe-area-inset-bottom));padding:8px;outline:0}
+#replay input{flex:1;min-width:60px;height:44px;margin:0;accent-color:#ffd23e}
+#replay span{min-width:52px;text-align:center}
+body.replay :is(nav,footer){display:none}
+nav{position:fixed;display:none;bottom:max(22px,env(safe-area-inset-bottom));left:var(--left);right:var(--right);justify-content:space-between;align-items:flex-end;pointer-events:none}
+nav button{width:76px;height:76px;border-radius:22px;font-size:28px;pointer-events:auto}
+nav button[data-held]{background:#c98a12}
+nav div{display:flex;gap:10px}
+#up{width:96px;height:96px;border-radius:50%;font-size:24px}
+#down{display:none}
+@media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}}
+@media(max-width:560px){#banner{inset:31% 0 auto}header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#scores{font-size:14px}#scores span{min-width:44px}#banner strong{font-size:32px}}
+@media(max-height:480px){#banner{inset:22% 0 auto;padding:8px 24px}#banner strong{font-size:28px}}
+</style>
+<script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
+<canvas aria-label="Two boats in a harbour at sunset"></canvas>
+<header>
+<div><h1>Harbour Run</h1><div id="status" role="status">Cast off…</div></div>
+<div id="scores"><p><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#ff7a52"/></svg><span></span><i></i><i></i><i></i></p><p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14v10H1z" fill="#3fb2f2"/></svg><span></span><i></i><i></i><i></i></p><div id="time">0.0 s</div></div>
+</header>
+<div id="pointer" aria-hidden="true" hidden><span id="metres"></span><svg viewBox="0 0 44 44"><path d="M22 6 36 34 22 27 8 34z" fill="currentColor" stroke="#4a3200" stroke-width="2" stroke-linejoin="round"/></svg></div>
+<div id="banner" aria-hidden="true" hidden><strong></strong><span></span></div>
+<section id="replay" tabindex="-1" aria-label="Instant replay"></section>
+<footer><span><b>W</b> or <b>↑</b> Go</span><span><b>A D</b> or <b>← →</b> Steer</span><span><b>Drag</b> or <b>Q E</b> Look</span><span><b>Wheel</b> Zoom</span></footer>
+<nav aria-label="Boat controls">
+<div><button id="left" aria-label="Steer left">◀</button><button id="right" aria-label="Steer right">▶</button></div>
+<button id="up">Go</button><button id="down" aria-label="Stop the engine">Stop</button>
+</nav>
+<script type="module" src="/client.js"></script>
+</html>
