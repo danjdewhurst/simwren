@@ -44,5 +44,10 @@ export type RoomCommand<Input> =
   | { type: "leave" }
   /** Give up only this seat. With fixed seats, the host ignores it from the creator and after the start. */
   | { type: "release" }
+  /**
+   * Take the seat of another player in an open roster. Only the first seat can. The host ignores an epoch
+   * that is not current, so a late request cannot remove a new player.
+   */
+  | { type: "remove"; slot: number; epoch: number }
   | { type: "ready" }
   | { type: "ping" };

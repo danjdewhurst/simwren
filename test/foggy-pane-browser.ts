@@ -643,7 +643,7 @@ try {
   assert.equal((await word(ana).innerText()).trim(), "");
   assert.equal(await ana.getByRole("button", { name: "Undo" }).isVisible(), false);
   await until(async () => (await light(ana, spot)) > 150, "The page kept the drawing");
-  assert.equal(state.players[0]?.active, false);
+  await until(() => state.players[0]?.active === false, "The room kept the player who left");
   const left = rooms.list()[0]?.tick ?? 0;
   await until(() => (rooms.list()[0]?.tick ?? 0) > left + 2, "The match did not go on");
 
@@ -661,7 +661,7 @@ try {
   );
   await fay.goto(url);
   await join(fay, invite);
-  assert.equal(state.players[0]?.active, true);
+  await until(() => state.players[0]?.active === true, "The new player did not get the first seat");
   await says(fay, "The drawer left, so this turn gives no points.");
   hurry = true;
   await says(fay, "\u2068Bo\u2069 draws. What is it?");
@@ -670,9 +670,17 @@ try {
   assert(views > 0);
   assert.deepEqual(secrets, []);
 
-  // The first seat also brings the invite and the right to end the match.
+  // The first seat also brings the invite and the rights of the creator. The removed player draws in this turn.
   await options(fay).click();
   assert.equal(await fay.getByRole("textbox", { name: "Invite code" }).inputValue(), invite);
+  assert.equal((await word(bo).innerText()).replace(/\s+/g, " "), `Draw ${state.word}`);
+  await fay.getByRole("button", { name: "Players", exact: true }).click();
+  await fay.getByRole("button", { name: "Remove \u2068Bo\u2069" }).click();
+  await fay.getByRole("button", { name: "Remove player", exact: true }).click();
+  await bo.getByText("The host removed you from this room.").waitFor();
+  assert.equal((await word(bo).innerText()).trim(), "");
+  await until(() => state.players[1]?.active === false, "The player was not removed");
+  await fay.getByRole("button", { name: "Back", exact: true }).click();
   await fay.getByRole("button", { name: "End match" }).click();
   await fay.getByRole("button", { name: "End for everyone" }).click();
   for (const page of [bo, cy, di, fay]) await says(page, "Create a room or join your friends.");

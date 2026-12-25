@@ -18,11 +18,11 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
   socket.on("error", () => socket.terminate());
   socket.once("open", () => socket.send(JSON.stringify(request)));
   socket.on("message", bytes => {
-    const frame: Seat | RoomSnapshot<View> = JSON.parse(bytes.toString());
+    const frame: Seat | RoomSnapshot<View> | { type: "invite" } = JSON.parse(bytes.toString());
     if (frame.type === "seat") {
       seat = frame;
       socket.send(JSON.stringify({ type: "ready" }));
-    } else latest = frame;
+    } else if (frame.type !== "invite") latest = frame;
     changes.dispatchEvent(new Event("change"));
   });
 

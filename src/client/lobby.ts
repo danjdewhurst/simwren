@@ -65,9 +65,14 @@ function mount() {
       .primary { background: #ffcf76; color: #1f1b34; border-color: transparent; }
       .danger { color: #ffb8ad; background: transparent; border-color: #ae6a78; }
       button + button, input + button { margin-top: 12px; }
-      .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-      .row button { margin: 0; }
+      /* Equal widths, except for a longer label on a small phone. */
+      .row { display: flex; flex-wrap: wrap; gap: 12px; }
+      .row button { flex: 1 1 0; min-width: max-content; margin: 0; }
       .row, .row + button { margin-top: 12px; }
+      .player { display: flex; align-items: center; gap: 12px; text-align: start; }
+      .player span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      .player button { width: auto; padding-inline: 16px; }
+      .player, .players + button { margin-top: 12px; }
       input { background: #10122c; font: bold clamp(16px, 4.9vw, 20px)/1.2 monospace;
         letter-spacing: .08em; text-align: center; text-transform: uppercase; }
       input[readonly] { text-transform: none; }
@@ -164,6 +169,7 @@ function mount() {
     update();
   }
   let people: (() => string) | undefined;
+  let follow: (() => void) | undefined;
   function tell(text: string) {
     // Screen readers can repeat a text that is set again, so write only a change.
     if (roster.textContent !== text) roster.textContent = text;
@@ -171,6 +177,7 @@ function mount() {
   }
   /** Update the players and the time in an open view. Buttons, focus and the copy result stay. */
   function refresh(deadline?: number) {
+    follow?.();
     if (!people) return;
     tell(people());
     if (deadline === undefined) stopClock();
@@ -223,16 +230,20 @@ function mount() {
   });
   function dismiss() {
     visible = false;
-    people = undefined;
+    people = follow = undefined;
     stopClock();
     dialog.close();
     actions.replaceChildren();
     options.hidden = false;
   }
-  /** `players` gives the text about the other players. Only a view with this text follows later changes. */
-  function show(heading: string, text: string, players?: () => string) {
+  /**
+   * `players` gives the text about the other players. Only a view with this text follows later changes.
+   * `changed` runs on each update from the room while this view is open.
+   */
+  function show(heading: string, text: string, players?: () => string, changed?: () => void) {
     stopClock();
     people = players;
+    follow = changed;
     title.textContent = heading;
     tell(players?.() ?? "");
     detail.textContent = text;
@@ -258,6 +269,36 @@ function mount() {
     node.className = "row";
     node.append(...buttons);
     actions.append(node);
+  }
+  /** List players with a button for each. A change keeps the focus on the button of the same player. */
+  function list(remove: (slot: number) => void) {
+    const box = document.createElement("div");
+    box.className = "players";
+    actions.append(box);
+    let drawn: string | undefined;
+    return (players: { slot: number; name: string; label: string }[]) => {
+      const key = JSON.stringify(players);
+      if (key === drawn) return;
+      drawn = key;
+      const focused = ui.activeElement instanceof HTMLElement ? ui.activeElement : undefined;
+      const held = focused && box.contains(focused) ? focused.dataset.slot : undefined;
+      box.replaceChildren(
+        ...players.map(({ slot, name, label }) => {
+          const line = document.createElement("div");
+          const text = document.createElement("span");
+          line.className = "player";
+          text.dir = "auto";
+          text.textContent = label;
+          const control = button("Remove", () => remove(slot));
+          control.setAttribute("aria-label", `Remove ${name}`);
+          control.dataset.slot = String(slot);
+          line.append(text, control);
+          return line;
+        }),
+      );
+      if (held !== undefined)
+        (box.querySelector<HTMLElement>(`[data-slot="${held}"]`) ?? title).focus({ preventScroll: true });
+    };
   }
   function reference(roomId: string, tick: number) {
     const details = document.createElement("details");
@@ -330,6 +371,7 @@ function mount() {
     show,
     button,
     row,
+    list,
     share,
     reference,
     dismiss,
@@ -358,6 +400,7 @@ const messages: Record<RoomClose, string> = {
   unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
   expired: "The room or your reserved seat has expired.",
   ended: "A player ended the match.",
+  removed: "The host removed you from this room.",
   occupied:
     "Your seat or profile is still in use, perhaps in another tab. If you lost the connection, try again in a few seconds.",
   busy: "The host is full. Try again in a moment.",
@@ -386,6 +429,7 @@ export function connect<View, Input>(
   let failures = 0;
   let refusals = 0;
   let tick = 0;
+  let epoch = 0;
   let phase: "waiting" | "paused" | "playing" | undefined;
   let deadline: number | undefined;
   let connected: readonly boolean[] = [];
@@ -568,19 +612,73 @@ export function connect<View, Input>(
     ui.button(phase === "playing" ? "Keep playing" : "Cancel", status, "primary");
     ui.button("Leave room", giveUpSeat, "danger");
   }
+  const playerName = (slot: number) => nameOf(slot) ?? `Player ${slot + 1}`;
+  /** Let the creator of an open roster choose a player to remove. */
+  function choosePlayer(text = "") {
+    if (!phase) return;
+    let shown = seat?.invite;
+    // The frame shows an absent seat only by its name, so an absent player without one is not in the list.
+    const others = () =>
+      connected.flatMap((here, slot) => {
+        if (!slot || !(here || nameOf(slot))) return [];
+        const name = playerName(slot);
+        return [{ slot, name, label: here ? name : `${name} (away)` }];
+      });
+    ui.show("Players", text, count, () => {
+      draw(others());
+      if (seat?.invite === shown) return;
+      shown = seat?.invite;
+      if (shown) ui.detail.textContent = "The old invite no longer works. Room options shows the new one.";
+    });
+    const draw = ui.list(confirmRemove);
+    draw(others());
+    ui.button("Back", openMenu, "primary");
+  }
+  function confirmRemove(slot: number) {
+    if (!phase) return;
+    const here = connected[slot];
+    const name = nameOf(slot);
+    let seen = epoch;
+    ui.show(`Remove ${playerName(slot).replace(/^P/, "p")}?`, "They lose the seat.", undefined, () => {
+      if (epoch === seen) return;
+      // One change cannot empty a seat and fill it again. After more, this can be another player.
+      if (epoch === seen + 1 && connected[slot] === here && nameOf(slot) === name) seen = epoch;
+      else choosePlayer("The players changed. Choose again.");
+    });
+    if (seat?.invite) ui.detail.textContent = "They lose the seat, and you get a new invite.";
+    ui.button("Cancel", () => choosePlayer(), "primary");
+    ui.button(
+      "Remove player",
+      () => {
+        current?.remove(slot, seen);
+        choosePlayer();
+      },
+      "danger",
+    );
+  }
   ui.dialog.oncancel = event => {
     event.preventDefault();
     if (phase) status();
   };
-  ui.options.onclick = () => {
-    ui.show("Private room", player(), count);
-    if (seat?.invite) ui.share(seat.invite);
-    ui.button("Back to game", status, "primary");
+  function openMenu() {
+    const code = seat?.invite;
+    ui.show("Private room", player(), count, () => {
+      // A new invite can arrive just after the player opens this view.
+      if (seat?.invite && seat.invite !== code) openMenu();
+    });
+    if (code) ui.share(code);
+    const back = ui.button("Back to game", status, "primary");
+    if (openRoster && seat?.slot === 0)
+      ui.row(
+        back,
+        ui.button("Players", () => choosePlayer()),
+      );
     const leave = openRoster && ui.button("Leave room", confirmLeave);
     const finish = !givesUpSeat() && ui.button("End match", confirmEnd);
     if (leave && finish) ui.row(leave, finish);
     if (seat) ui.reference(seat.roomId, tick);
-  };
+  }
+  ui.options.onclick = openMenu;
 
   /** `seated` is false when a create or join closed before the host offered a seat. */
   function recover(reason: RoomClose, seated: boolean) {
@@ -672,9 +770,13 @@ export function connect<View, Input>(
         ui.invite.value = "";
         linked = undefined;
       },
+      invite(value) {
+        // Without an invite here, its time ended while the answer was on its way.
+        if (current === client && seat?.invite) seat.invite = value;
+      },
       async draw(frame) {
         failures = refusals = 0;
-        tick = frame.tick;
+        ({ tick, epoch } = frame);
         if (seat?.invite && frame.phase === "playing") {
           const owner = seat;
           clearTimeout(expiry);

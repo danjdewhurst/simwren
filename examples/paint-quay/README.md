@@ -12,7 +12,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:paint-quay`. Open 
 - The result shows for eight seconds. Then the next round starts by itself.
 - Friends can join at any time in the first hour of a room. While you are alone before a round, the clock waits and you can practise. The second painter starts the round on a clean quay. After that the clock runs until the round ends, even if your rivals drop.
 - If you lose the connection, your seat and your paint stay for 60 seconds. After that, a new player can take the seat, and the old paint goes. During a result, the result stays as it is and the new player waits for the next round.
-- To leave, choose **Leave room** in **Room**. The next player can have your seat at once. Only the first painter can choose **End match**, which closes the room for everyone.
+- To leave, choose **Leave room** in **Room**. The next player can have your seat at once. Only the first painter can choose **End match**, which closes the room for everyone, or remove a painter in **Players**.
 
 ## How it works
 

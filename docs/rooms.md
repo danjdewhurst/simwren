@@ -395,7 +395,7 @@ type Admission =
 
 The optional `profile` is a [profile key](#how-the-host-associates-a-save-with-a-player). A host without saves ignores a valid key. A malformed key fails admission with 4008. The optional `name` is a [player name](#player-names) of at most 80 UTF-16 units. A longer name or another type fails admission with 4008. If nothing remains after the host cleans it, the player has no name. The host closes an admission with any other field with 4008.
 
-The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only until all players are connected together. A host with saves adds `profile` with a new profile key when the request had none. The client accepts only the documented `seat` and `snapshot` fields. It closes with 4002 when a message has a field that it does not know, so a new wire field is a [breaking change](release.md#version-policy). Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
+The host sends the holder a private `seat` message with `roomId`, zero-based `slot`, a fresh `token` and `reconnectMs`. Only the creator receives `invite`, and only until all players are connected together. A host with saves adds `profile` with a new profile key when the request had none. The client accepts only the documented `seat` and `snapshot` fields, and an `invite` message only after it [removed a player](#remove-a-player). It closes with 4002 when a message has a field that it does not know, so a new wire field is a [breaking change](release.md#version-policy). Upgrade the host and any custom client that bundles `simwren/rooms` together. The lobby that `roomClientFiles()` serves always comes from the same package as the host. The invite has 12 uppercase letters or digits, excluding I, O, 0 and 1. A token encodes 32 random bytes as unpadded base64url.
 
 Store the token from `seat` and confirm within five seconds. Send `{"type":"ready"}` unless the seat includes [a partial journal](#partial-entity-snapshots). In that case, process its events first and add `receivedV1` with the journal tick to the confirmation. A resume must also meet the original deadline. If a new arrival drops before confirmation, the host frees its slot. The invite deadline starts at creation. If the creator never confirms, the host removes the room at the earlier of the two deadlines. The host waits for this confirmation before it sends a live snapshot or accepts commands. A second connection cannot claim the same seat while confirmation is pending. A confirmed resume retires the old token.
 
@@ -420,6 +420,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
 | 4012 | `verification` | The operator ended the verification room. Check the CLI report for the result. |
 | 4013 | `storage` | The host reached its profile load limit, storage failed or the wait exceeded five seconds. Retry later. |
+| 4014 | `removed` | The player in the first seat of an open roster [removed this player](#remove-a-player) |
 | 1008, 1009, 1011, 4002, 4008 | `invalid` | Policy, payload, game, snapshot or admission failure |
 | Other | `disconnected` | Transport loss or server shutdown |
 
@@ -443,9 +444,17 @@ Upgrade the host and client together before you enable this option. The opt-in v
 
 **Room options** shows **Leave room** to every player. After one confirmation the player gives up the seat, and the others play on. The host calls `roster` with `disconnected`, and the next guest can have the seat at once. The page forgets the seat, so a reload does not return to it. The room closes when no player and no reserved seat is left.
 
-Only the player in the first seat also sees **End match**, which closes the room for everyone. If that player leaves, the next player who joins gets the first seat. That player then sees the invite, while it is valid, and can end the match. Until then nobody can, and the others can only leave.
+Only the player in the first seat also sees **End match**, which closes the room for everyone. If that player leaves, the next player who joins gets the first seat. That player then sees the invite, while it is valid, and can end the match and [remove players](#remove-a-player). Until then nobody can, and the others can only leave.
 
 On the wire, the host accepts `release` from every seat during play. It treats `leave` from any seat but the first as `release`, so an old or changed client cannot end the match.
+
+### Remove a player
+
+In an open roster, the player in the first seat can open **Room options** and **Players**. The list shows each connected player, and each absent player with a [name](#player-names), by name or number. **Remove** asks for one confirmation. The removed player loses the seat at once and reads **The host removed you from this room.** The others play on, and `roster` gets `disconnected` for a player who was connected.
+
+The old invite stops working. The host makes a new one with the same deadline, and **Room options** shows it. After the deadline, there is no new invite. Send the new one only to the players who may come back. Players are anonymous, so a removal is not a ban. Anyone with the new invite can join.
+
+On the wire, the first seat sends `{ type: "remove", slot, epoch }` with the current epoch. The host ignores a request from another seat, for the first seat, for an empty seat or with another epoch. Each roster change advances the epoch, so a late click cannot remove a player who has just joined. The host closes the seat with 4014. It then answers the sender with `{ type: "invite", invite }` if the invite is still valid, and never sends that message otherwise. In a [custom client](#custom-clients), call `client.remove(slot, frame.epoch)` and read the new code in the optional `invite` callback. Handle the reason `removed`, and do not retry.
 
 Record seat changes in order alongside accepted frames for replay. The host rejects fixed-roster capture, saves and recovery with this option. Fixed-roster messages, defaults and saved formats stay unchanged. No extra dependency is required.
 

@@ -1326,7 +1326,7 @@ export async function lobbyCount(browser: Browser) {
   const status = (page: Page) => lobby(page).locator("p");
   const says = (page: Page, text: string) =>
     status(page)
-      .filter({ hasText: new RegExp(`^\\s*${text}$`) })
+      .filter({ hasText: new RegExp(`^\\s*${text}\\s*$`) })
       .waitFor();
   const button = (page: Page, name: string) => lobby(page).getByRole("button", { name, exact: true });
   const focused = (page: Page) =>
@@ -1575,6 +1575,95 @@ export async function lobbyCount(browser: Browser) {
     assert.equal(await stored(c), null);
     await says(c, "You left the room.");
     await button(c, "Create room").waitFor();
+  });
+
+  // The creator removes a player by name. The list follows the players, and the old invite stops working.
+  await room(createRoomHost(game(8), files, { roster: state => state }), async open => {
+    const [a, b, c, d] = await Promise.all(Array.from({ length: 4 }, open));
+    assert(a && b && c && d);
+    const long = "Wolfgang Amadeus Moz";
+    const rows = () => lobby(a).locator(".player span").allInnerTexts();
+    const list = async (expected: string[]) => {
+      const wait = Date.now() + 45_000;
+      while (JSON.stringify(await rows()) !== JSON.stringify(expected)) {
+        assert(Date.now() < wait, `The list shows ${await rows()}`);
+        await a.waitForTimeout(20);
+      }
+    };
+    const lead = `\u2068${long}\u2069`;
+    await button(a, "Create room").click();
+    await roomButton(a).click();
+    const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+    await button(a, "Players").click();
+    await says(a, "1 of 8 players is here.");
+    await list([]);
+    await b.getByRole("textbox", { name: "Your name (optional)" }).fill(long);
+    await join(b, code);
+    await roomButton(b).waitFor();
+    await list([lead]);
+    await join(c, code);
+    await roomButton(c).waitFor();
+    await list([lead, "Player 3"]);
+    await fits(a);
+    await roomButton(b).click();
+    assert.equal(await button(b, "Players").count(), 0);
+
+    // The focus stays on the same player while others come and go.
+    await button(a, "Remove Player 3").focus();
+    const label = () =>
+      a.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.getAttribute("aria-label"));
+    await join(d, code);
+    await list([lead, "Player 3", "Player 4"]);
+    assert.equal(await label(), "Remove Player 3");
+    await b.context().setOffline(true);
+    await list([`${lead} (away)`, "Player 3", "Player 4"]);
+    assert.equal(await label(), "Remove Player 3");
+    await b.context().setOffline(false);
+    await list([lead, "Player 3", "Player 4"]);
+
+    // If the seat could have a new owner, the open question goes away.
+    await a.keyboard.press("Enter");
+    await lobby(a).getByRole("heading", { name: "Remove player 3?" }).waitFor();
+    await fits(a);
+    await roomButton(d).click();
+    await button(d, "Leave room").click();
+    await button(d, "Leave room").click();
+    await says(d, "You left the room.");
+    await lobby(a).getByRole("heading", { name: "Remove player 3?" }).waitFor();
+    await roomButton(c).click();
+    await button(c, "Leave room").click();
+    await button(c, "Leave room").click();
+    await says(a, "2 of 8 players are here. The players changed. Choose again.");
+    await list([lead]);
+
+    // Remove by keyboard only. The first press of Tab goes to the safe choice.
+    await button(a, `Remove ${lead}`).press("Enter");
+    await says(a, "They lose the seat, and you get a new invite.");
+    await fits(a);
+    await a.keyboard.press("Tab");
+    assert.equal(await focused(a), "Cancel");
+    await a.keyboard.press("Tab");
+    await a.keyboard.press("Enter");
+    await says(b, "The host removed you from this room.");
+    assert.equal(await b.evaluate(() => sessionStorage.getItem("simwren.seat:/")), null);
+    await says(a, "1 of 8 players is here. The old invite no longer works. Room options shows the new one.");
+    await list([]);
+    await fits(a);
+    await b.reload();
+    await button(b, "Create room").waitFor();
+    await join(b, code);
+    await says(b, "This code is invalid, full or no longer active. Ask for a new invite.");
+    await button(a, "Back").click();
+    const fresh = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+    assert.notEqual(fresh, code);
+    await join(b, fresh);
+    await roomButton(b).waitFor();
+    // A reload shows the new invite too.
+    await a.reload();
+    await roomButton(a).click();
+    assert.equal(await a.getByRole("textbox", { name: "Invite code" }).inputValue(), fresh);
+    await button(a, "Back to game").click();
+    await roomButton(a).waitFor();
   });
 
   // Two seats need no number. Many absent players need a short text.

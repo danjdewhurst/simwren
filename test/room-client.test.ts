@@ -30,7 +30,9 @@ function player(t: TestContext, request: Admission) {
   let current: RoomSnapshot<Field> | undefined;
   let credentials: Seat | undefined;
   let reason: RoomClose | undefined;
+  const invites: string[] = [];
   const client = connectRoom<Field, Point>(request, {
+    invite: value => invites.push(value),
     seat(s) {
       credentials = s;
     },
@@ -52,6 +54,7 @@ function player(t: TestContext, request: Admission) {
   }
   return {
     ...client,
+    invites,
     until,
     get seat() {
       assert(credentials);
@@ -152,6 +155,7 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
     { ...frame, state: token },
     { ...frame, tick: 13, token },
     { ...frame, tick: 13, invite: "ABCDE" },
+    { type: "invite", invite: "ABCDEFGHJKLM" },
     { ...frame, tick: 13, epoch: 3, connected: [true, true, true] },
     { ...frame, tick: 13, ack: -1 },
     { ...frame, tick: 13, rosterV1: -1 },
@@ -224,6 +228,54 @@ async function fakeHost(t: TestContext) {
   };
   return { server, seat, frame };
 }
+
+test("a new invite is valid only as the answer to a removal", { timeout: 20_000 }, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const invite = "ABCDEFGHJKLM";
+  for (const answers of [
+    [{ type: "invite", invite }, frame],
+    [{ type: "invite", invite: "ABCDEFGHJKL0" }],
+    [{ type: "invite", invite, slot: 0 }],
+    [{ type: "invite" }],
+    // The host refused, because the players changed first.
+    [
+      { ...frame, phase: "playing", rosterV1: 1000, epoch: 2, tick: 1 },
+      { type: "invite", invite },
+    ],
+    [
+      { type: "invite", invite },
+      { type: "invite", invite },
+    ],
+  ]) {
+    const connected = once(server, "connection");
+    const invites: string[] = [];
+    let drawn = () => {};
+    const ready = new Promise<void>(resolve => {
+      drawn = resolve;
+    });
+    let client: ReturnType<typeof connectRoom<number, number>> | undefined;
+    const ended = new Promise<RoomClose>(resolve => {
+      client = connectRoom<number, number>(
+        { type: "create" },
+        { seat: () => {}, draw: () => drawn(), closed: resolve, invite: value => invites.push(value) },
+      );
+    });
+    const [socket] = await connected;
+    await once(socket, "message");
+    socket.send(JSON.stringify(seat));
+    socket.send(JSON.stringify({ ...frame, phase: "playing", rosterV1: 1000 }));
+    await ready;
+    assert(client?.remove(1, 1));
+    for (const answer of answers) socket.send(JSON.stringify(answer));
+    // The repeated frame, or the wrong answer, ends the connection.
+    assert.equal(await ended, "invalid");
+    assert(!client?.remove(1, 1));
+    assert.deepEqual(
+      invites,
+      JSON.stringify(answers[0]) === JSON.stringify({ type: "invite", invite }) ? [invite] : [],
+    );
+  }
+});
 
 test("an idle lobby checks the link and reports a silent drop without a close event", {
   timeout: 5000,
@@ -437,6 +489,7 @@ test("browser SDK reports a save storage outage apart from a full host", { timeo
   const { server } = await fakeHost(t);
   for (const [code, expected] of [
     [4013, "storage"],
+    [4014, "removed"],
     [4010, "busy"],
   ] as const) {
     const connected = once(server, "connection");
@@ -482,12 +535,25 @@ test("open roster SDK accepts partial play and resumes after disconnect", {
   const back = player(t, { type: "resume", token });
   await back.until(s => s.connected.every(Boolean));
   assert.notEqual(back.seat.token, token);
+  // Only the first seat can remove a player. The answer brings the new invite.
+  const { epoch } = await a.until(s => s.connected.every(Boolean) && s.tick > joined.tick + 2);
+  assert(!back.remove(0, epoch));
+  assert(!back.remove(1, epoch));
+  assert(!a.remove(1, epoch - 1));
+  assert(a.remove(1, epoch));
+  assert.equal(await back.ended(), "removed");
+  await a.until(s => !s.connected[1]);
+  assert.equal(a.invites.length, 1);
+  const [fresh] = a.invites;
+  assert(fresh && fresh !== invite);
+  const guest = player(t, { type: "join", invite: fresh });
+  await guest.until(s => s.connected.every(Boolean));
   // Each player can leave during play, and the other one plays on.
-  assert(back.release());
-  assert.equal(await back.ended(), "ended");
-  assert(!back.release());
+  assert(guest.release());
+  assert.equal(await guest.ended(), "ended");
+  assert(!guest.release());
   const left = await a.until(s => !s.connected[1] && s.tick > joined.tick);
-  const next = player(t, { type: "join", invite });
+  const next = player(t, { type: "join", invite: fresh });
   await next.until(s => s.connected.every(Boolean) && s.tick > left.tick);
   assert(a.release());
   assert.equal(await a.ended(), "ended");
