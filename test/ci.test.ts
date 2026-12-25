@@ -131,7 +131,7 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-shard-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "test"));
-  writeFileSync(join(cwd, "test/package.test.ts"), 'throw Error("fixture failed");');
+  writeFileSync(join(cwd, "test/fixture.test.ts"), 'throw Error("fixture failed");');
   const run = (index: string) =>
     spawnSync(process.execPath, [join(import.meta.dirname, "ci-shard.ts"), index], {
       cwd,
@@ -143,7 +143,7 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   assert.match(failed.stdout + failed.stderr, /fixture failed/);
   assert.equal(run("0").status, 1);
   writeFileSync(
-    join(cwd, "test/package.test.ts"),
+    join(cwd, "test/fixture.test.ts"),
     `
     import test from "node:test";
     test("pass", () => {});
