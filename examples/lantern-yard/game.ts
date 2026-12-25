@@ -45,7 +45,7 @@ type Shot = { handle: number; by: number; live: boolean };
 type Bodies = { pilots: Pilot[]; cubes: number[]; shots: Shot[] };
 export type State = Bodies & { snapshot: string; view: Yard };
 
-const { World, ColliderDesc, RigidBodyDesc, Ray } = RAPIER;
+const { World, ColliderDesc, RigidBodyDesc, Ball } = RAPIER;
 
 // Preserve solver contacts and velocities in the trace. Only transforms go over the wire.
 function save(world: RAPIER.World, tick: number, bodies: Bodies, match: Match): State {
@@ -124,6 +124,20 @@ function launch(round: number, tick = 0, before: readonly Pilot[] = []): State {
   } finally {
     world.free();
   }
+}
+
+/**
+ * True if a courier stands on something. A courier can rest on the side of a ball, away from its middle, so move a
+ * foot down and not a thin ray. The foot is narrower than the body, so a wall or a crate beside it gives no support.
+ */
+function supported(world: RAPIER.World, body: RAPIER.RigidBody) {
+  const { x, y, z } = body.translation();
+  const foot = new Ball(0.4);
+  const down = { x: 0, y: -1, z: 0 };
+  const turn = { x: 0, y: 0, z: 0, w: 1 };
+  // The foot starts 0.05 above the bottom of the body and reaches 0.04 below it.
+  const from = { x, y: y - 0.3, z };
+  return !!world.castShape(from, turn, down, foot, 0, 0.09, true, undefined, undefined, undefined, body);
 }
 
 /** Throw a new ball, or the oldest one after eight throws. */
@@ -278,9 +292,7 @@ export const game: PrivateGame<State, Move, View> = {
         let y = body.linvel().y;
         if (move && move.jump > pilot.jump && y <= 0.1) {
           const origin = body.translation();
-          const down = new Ray(origin, { x: 0, y: -1, z: 0 });
-          if (origin.y <= 0.76 || world.castRay(down, 0.79, true, undefined, undefined, undefined, body))
-            y = 8;
+          if (origin.y <= 0.76 || supported(world, body)) y = 8;
         }
         body.setLinvel({ x: length ? pilot.dx * 5 : 0, y, z: length ? pilot.dz * 5 : 0 }, true);
         if (from && move && move.throw > pilot.toss && tick >= pilot.ready) {

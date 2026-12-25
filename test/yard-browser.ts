@@ -8,6 +8,7 @@ import { fakeGamepad, gamepad } from "./input-browser.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type State, type Move, type View } from "../examples/lantern-yard/game.ts";
 import { courier } from "../examples/lantern-yard/bot.ts";
+import { rulesRevision } from "../examples/lantern-yard/match.ts";
 import { createYardHost } from "../examples/lantern-yard/serve.ts";
 import { roundTicks } from "../examples/lantern-yard/timing.ts";
 import type { Snapshot } from "../src/game.ts";
@@ -381,10 +382,10 @@ const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
 // Joining the second player starts a fresh trace of the two-client world.
-let trace = createTraceRecorder<State, Move>("lantern-yard", "2", game.initial());
+let trace = createTraceRecorder<State, Move>("lantern-yard", rulesRevision, game.initial());
 let idleFrames = 0;
 const { server, sockets } = createYardHost(initial => {
-  trace = createTraceRecorder<State, Move>("lantern-yard", "2", initial);
+  trace = createTraceRecorder<State, Move>("lantern-yard", rulesRevision, initial);
   return {
     record(inputs, state) {
       idleFrames = inputs[0] === null ? idleFrames + 1 : 0;
@@ -583,7 +584,7 @@ async function full() {
   assert.deepEqual(errors, []);
   const recorded = trace.snapshot();
   assert(recorded.steps.some(step => step.expectedState.view.balls.length === balls.length + 1));
-  const replay = replayTrace(game, JSON.parse(JSON.stringify(recorded)), "2");
+  const replay = replayTrace(game, JSON.parse(JSON.stringify(recorded)), rulesRevision);
   assert(replay.ok, "Live match diverged on replay");
   assert.equal(replay.ticks, recorded.steps.length);
   await Promise.all([desktop.close(), phone.close()]);

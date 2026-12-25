@@ -4,7 +4,7 @@ import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import { aim } from "../examples/lantern-yard/aim.ts";
 import { courier } from "../examples/lantern-yard/bot.ts";
 import { game, type Move, type State } from "../examples/lantern-yard/game.ts";
-import { project } from "../examples/lantern-yard/match.ts";
+import { project, rulesRevision } from "../examples/lantern-yard/match.ts";
 import {
   goalOf,
   restTicks,
@@ -81,7 +81,7 @@ test("Lantern Yard rejects client body updates, extra fields and invalid control
 
 test("Lantern Yard replays every tick with contacts, jumps and recycled balls after JSON transport", () => {
   let state = game.initial();
-  const recorder = createTraceRecorder<typeof state, Move>("lantern-yard", "2", state);
+  const recorder = createTraceRecorder<typeof state, Move>("lantern-yard", rulesRevision, state);
   for (; state.view.startIn; ) {
     state = game.step(state, [idle, idle]);
     recorder.record([idle, idle], state);
@@ -98,7 +98,7 @@ test("Lantern Yard replays every tick with contacts, jumps and recycled balls af
     recorder.record(frame, next);
     assert.equal(state.view.balls.length, Math.min(8, 2 * (1 + Math.floor(tick / 10))));
   }
-  const result = replayTrace(game, JSON.parse(JSON.stringify(recorder.snapshot())), "2");
+  const result = replayTrace(game, JSON.parse(JSON.stringify(recorder.snapshot())), rulesRevision);
   assert.ok(result.ok);
   assert.equal(result.ticks, startTicks + 60);
   // The players share one yard, but each one gets only the press ID of their own seat.
@@ -153,6 +153,49 @@ test("A player can land on a crate and jump from its top", () => {
   assert.ok(top > 1.9 && top < 2);
   const next = game.step(state, [{ ...idle, jump: 2 }, null]);
   assert.ok(body(next.view.players[0]).y > top + 0.25);
+});
+
+test("A player that rests on the side of a ball can jump", () => {
+  // In the room test, a ball stopped below a courier that came down beside its middle.
+  let state = game.step(duel, [toss, null]);
+  const world = RAPIER.World.restoreSnapshot(Buffer.from(state.snapshot, "base64"));
+  const still = { x: 0, y: 0, z: 0 };
+  const place = (handle: number | undefined, spot: { x: number; y: number; z: number }) => {
+    const moved = world.getRigidBody(handle ?? -1);
+    moved.setTranslation(spot, true);
+    moved.setLinvel(still, true);
+    moved.setAngvel(still, true);
+  };
+  place(state.pilots[0]?.handle, { x: -8.343, y: 1.341, z: -1 });
+  place(state.shots[0]?.handle, { x: -8.086, y: 0.319, z: -1 });
+  state = { ...state, snapshot: Buffer.from(world.takeSnapshot()).toString("base64") };
+  world.free();
+  state = run(state, [null, null], 3);
+  const { x, y } = body(state.view.players[0]);
+  assert.ok(y > 1.3 && Math.abs(x - body(state.view.balls[0]).x) > 0.2);
+  state = run(state, [{ ...idle, jump: 2 }, null], 4);
+  assert.ok(body(state.view.players[0]).y > y + 0.5);
+});
+
+test("A wall or a crate beside a falling player gives no second jump", () => {
+  for (const [spot, crate, move] of [
+    [[-2, 0.06], [-2, -1], idle],
+    [[-8.5, 2], null, { ...idle, x: -1 }],
+  ] satisfies [Spot, Spot | null, Move][]) {
+    let state = stage(solo, [spot], [crate]);
+    const heights: number[] = [];
+    for (let tick = 0; tick < 19; tick++) {
+      state = game.step(state, [{ ...move, jump: tick + 1 }, null]);
+      heights.push(body(state.view.players[0]).y);
+    }
+    // The wall slows the fall, but the player must not rise again before the floor.
+    const fall = heights.slice(heights.indexOf(Math.max(...heights)));
+    assert.ok(fall.length > 8 && body(fall.at(-1)) > 0.8, String(heights));
+    assert.ok(
+      fall.every((y, i) => !i || y < body(fall[i - 1])),
+      String(heights),
+    );
+  }
 });
 
 test("the checkout CLI replays Lantern Yard without trusting saved solver bytes", async t => {
@@ -551,14 +594,14 @@ test("a full duel replays from JSON, a solo bot finishes, and fuzz finds no brok
 }, t => {
   const bots = [courier(0, 4), courier(1, 4)];
   let state = game.initial();
-  const recorder = createTraceRecorder<State, Move>("lantern-yard", "2", state);
+  const recorder = createTraceRecorder<State, Move>("lantern-yard", rulesRevision, state);
   for (let tick = 0; !state.view.restIn; tick++) {
     const frame = bots.map((bot, slot) => bot(game.view(state, slot), tick));
     state = game.step(state, frame);
     recorder.record(frame, state);
   }
   assert.notEqual(state.view.winner, null);
-  assert(replayTrace(game, JSON.parse(JSON.stringify(recorder.snapshot())), "2").ok);
+  assert(replayTrace(game, JSON.parse(JSON.stringify(recorder.snapshot())), rulesRevision).ok);
 
   const times = [0, 1, 2, 3].map(seed => {
     const bot = courier(0, seed);
