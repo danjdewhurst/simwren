@@ -13,17 +13,19 @@ import {
   canReportTraffic,
   chooseSeats,
   fillSeats,
+  matchOf,
   observeSteps,
   requireLocalHost,
   slotsOf,
 } from "./server.ts";
 import type { Project } from "./project.ts";
 import { type ClientImports, clientImports, unchecked } from "./devtools/imports.ts";
+import { type MatchChange, matchKeeper } from "./devtools/keep-match.ts";
 import { createLag } from "./devtools/lag.ts";
 import { failedRecorder, type MatchRecorder, recordMatch } from "./devtools/recording.ts";
 import { seatMemory, tabSeat } from "./devtools/seat-memory.ts";
 import { createDevTools, devPrefix } from "./devtools/server.ts";
-import { maxPageErrors, pagePlace } from "./devtools/model.ts";
+import { matchText, maxPageErrors, pagePlace } from "./devtools/model.ts";
 import { errorDetail, startReload, type WatchOptions } from "./devtools/reload.ts";
 
 export { buildProject, compilerError, configChain } from "./devtools/build.ts";
@@ -137,6 +139,9 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   const recorders = new WeakMap<Server, MatchRecorder>();
   /** The server of the current room, or undefined until the first room starts. */
   let current: Server | undefined;
+  const keepMatch = options.keepMatch === true && options.overlay !== false;
+  const seats = options.overlay === false ? undefined : seatMemory();
+  const keeper = keepMatch && seats ? matchKeeper(seats.keyOf, matchChanged, options.keepWaitMs) : undefined;
   const devtools = createDevTools({
     slots: () => current && slotsOf(current),
     reportsTraffic: () => current !== undefined && canReportTraffic(current),
@@ -166,9 +171,25 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
     modules,
     watching,
     lag: options.lag,
+    keepsMatch: () => keeper !== undefined && current !== undefined && matchOf(current) !== undefined,
+    ...(keepMatch
+      ? {
+          restart() {
+            keeper?.forget();
+            return matchOf(host.server)?.restart() ?? false;
+          },
+        }
+      : {}),
   });
+  function matchChanged(change: MatchChange) {
+    const error = change.kept || change.error === undefined ? undefined : errorDetail(change.error);
+    const next = change.kept
+      ? change
+      : { kept: false as const, reason: change.reason, ...(error ? { message: error } : {}) };
+    devtools.matchChanged(next);
+    options.matchChanged?.(matchText(next), error);
+  }
   const { boot } = devtools.status();
-  const seats = options.overlay === false ? undefined : seatMemory();
   /** Each room has its own delays, so a replaced room can close at once. */
   const newLag = () => (options.lag?.lag ? createLag(options.lag) : undefined);
   let lag = newLag();
@@ -230,8 +251,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       published: (slot, bytes) => {
         if (current === created.server) devtools.recordSnapshot(slot, bytes);
       },
-      matchStarted: (state, tickMs) =>
-        recording(() => recorders.set(created.server, recordMatch(state, tickMs))),
+      matchStarted: (state, tickMs, tick) =>
+        recording(() => recorders.set(created.server, recordMatch(state, tickMs, { from: tick }))),
       matchStepped: (inputs, state) => recording(() => recorders.get(created.server)?.record(inputs, state)),
       failed(reason, error) {
         // A replaced room can fail while it closes. Its error says nothing about the current rules.
@@ -282,9 +303,14 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       project = next;
       host = created;
       current = created.server;
-      seats?.reserve();
+      const players = seats?.reserve();
+      // Read the old match before its players leave.
+      const reason = players && keeper?.move(old.server, created.server, players);
       retire(old, 1012, "Reloading");
       lag = newLag();
+      return () => {
+        if (reason) matchChanged({ kept: false, reason });
+      };
     },
   );
   let stopping: Promise<void> | undefined;

@@ -196,6 +196,115 @@ export async function seatFailures(browser: Browser) {
         await frame(page, slot).locator('script[data-simwren-generation="2"]').waitFor({ state: "attached" });
       await Promise.all([shows(page, 0, "Player 1 · Your turn"), shows(page, 1, "Player 2 · Rival")]);
     },
+    async keep({ context, url, write, read, until }) {
+      const page = await context.newPage();
+      await page.goto(`${url}simwren-dev/seats`);
+      const lights = (count: number) =>
+        Promise.all(
+          [0, 1].map(slot =>
+            frame(page, slot)
+              .locator("#count")
+              .filter({ hasText: `${count} lights` })
+              .waitFor(),
+          ),
+        );
+      const notice = page.locator("[data-simwren-dev] .match");
+      const html = read("index.html");
+      let build = 1;
+      async function save(name: string, text: string) {
+        write(name, text);
+        build++;
+        const status = await until(({ generation, match }) => generation === build && match !== undefined);
+        await notice
+          .filter({ hasText: status.match?.kept ? "Kept the match" : "Started a new match" })
+          .waitFor();
+        return status.match;
+      }
+      for (let attempt = 1; ; attempt++) {
+        await Promise.all([shows(page, 0, "Your turn"), shows(page, 1, "Rival")]);
+        await frame(page, 0).locator("#one").click();
+        await lights(10);
+        const match = await save("index.html", `${html}<!-- ${attempt} -->`);
+        if (match?.kept) break;
+        // The frames of a very busy host can miss the five seconds. Then the match starts again.
+        assert.equal(match?.reason, "a player did not come back");
+        assert(attempt < 6, "no match was kept");
+        await lights(11);
+      }
+      await lights(10);
+      await Promise.all([shows(page, 0, "Player 1 · Rival"), shows(page, 1, "Player 2 · Your turn")]);
+      // The button starts a new match for both players without a reload, and the message goes away.
+      await notice.getByRole("button", { name: "Restart match" }).click();
+      await lights(11);
+      await notice.waitFor({ state: "hidden" });
+      await frame(page, 0).locator("#one").click();
+      await lights(10);
+      const rules = read("simwren.ts");
+      const changed = await save(
+        "simwren.ts",
+        rules.replace("{ ...game, initial", "{ ...game, slots: 1, initial"),
+      );
+      assert.deepEqual(changed, { kept: false, reason: "the number of seats changed from 2 to 1" });
+      assert.equal(await notice.getByRole("button", { name: "Restart match" }).isHidden(), true);
+      await notice.getByRole("button", { name: "Hide this message" }).click();
+      await notice.waitFor({ state: "hidden" });
+      await page.locator("[data-simwren-dev] .pill").click();
+      await page
+        .locator("[data-simwren-dev] .panel .kept")
+        .filter({ hasText: "changed from 2 to 1" })
+        .waitFor();
+    },
+    async pages({ context, url, write, until }) {
+      for (const [name, text] of Object.entries(privateGame)) write(name, text);
+      const { generation } = await until(
+        ({ generation, building, build }) => generation > 1 && !building && build.ok,
+      );
+      const page = await context.newPage();
+      await page.goto(`${url}simwren-dev/seats`);
+      for (let attempt = 1; ; attempt++) {
+        await Promise.all([shows(page, 0, "Player 1 · heron"), shows(page, 1, "Player 2 · otter")]);
+        await frame(page, 1).locator("#one").click();
+        await shows(page, 0, "played otter");
+        // A second page has the same frames, but no seat.
+        const other = await context.newPage();
+        const views: string[] = [];
+        let refused = () => {};
+        other.on("websocket", socket => {
+          if (!socket.url().includes("/play")) return;
+          socket.on("framereceived", ({ payload }) => {
+            views.push(String(payload));
+            refused();
+          });
+          socket.on("close", () => refused());
+        });
+        await other.goto(`${url}simwren-dev/seats`);
+        await other.getByText("Room full").nth(1).waitFor();
+        assert.deepEqual(views, []);
+        // After the save, the second page connects before the first one.
+        const connected = new Promise<void>(resolve => {
+          refused = resolve;
+        });
+        await page.route(url, async route => {
+          await connected;
+          await route.continue();
+        });
+        write("index.html", `${privateGame["index.html"]}<!-- ${attempt} -->`);
+        const { match } = await until(
+          status => status.generation === generation + attempt && status.match !== undefined,
+        );
+        await page.unroute(url);
+        // It can start a new match when the seats wait no longer. It never sees the match of the first page.
+        for (const text of views) assert.deepEqual(JSON.parse(text).state.played, []);
+        await other.close();
+        if (match?.kept) break;
+        assert(attempt < 6, "no match was kept");
+        await page.locator("header").getByRole("button", { name: "Restart match" }).click();
+      }
+      await Promise.all([
+        shows(page, 0, "Player 1 · heron · played otter"),
+        shows(page, 1, "Player 2 · otter · played otter"),
+      ]);
+    },
     async policy({ context, url, write, read, until }) {
       const html = read("index.html");
       // This policy allows the import map and the client, but not the scripts of the dev host.
@@ -269,10 +378,14 @@ addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
       await banner.waitFor({ state: "hidden" });
     },
   };
+  const flags: Record<string, string[]> = {
+    lag: ["--lag", "300", "--jitter", "100"],
+    keep: ["--keep-match"],
+    pages: ["--keep-match"],
+  };
   const only = process.env.SIMWREN_SEAT_CHECK;
   for (const [name, check] of Object.entries(checks))
-    if (!only || only === name)
-      await withStarter(browser, name === "lag" ? ["--lag", "300", "--jitter", "100"] : [], check);
+    if (!only || only === name) await withStarter(browser, flags[name] ?? [], check);
 }
 
 /** Each player sees only their own hand. The client sends the first card. */
@@ -462,7 +575,7 @@ export async function seatsPage(browser: Browser, screenshots?: string) {
     const frames: string[][] = [[], []];
     page.on("websocket", socket =>
       socket.on("framereceived", ({ payload }) => {
-        const slot = /simwren-tab=simwren-seat-(\d)$/.exec(socket.url())?.[1];
+        const slot = /simwren-tab=simwren-seat-(\d)-\w+$/.exec(socket.url())?.[1];
         if (slot) frames[Number(slot)]?.push(String(payload));
       }),
     );

@@ -20,6 +20,7 @@ type Summary = {
   ticks: number;
   restored?: true;
   startTick?: number;
+  keptTick?: number;
 };
 type Inspected = {
   ok: true;
@@ -225,7 +226,7 @@ document.body.append(header, summary, recording, result, nav, main);
 
 let trace = "";
 let ticks = 0;
-/** The match tick of tick 0. Only a long live match starts later than 0. */
+/** The match tick of tick 0. Only a long live match and a kept one start later than 0. */
 let startTick = 0;
 let current = 0;
 let divergence: { tick: number; path: string; actual: string } | undefined;

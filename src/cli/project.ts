@@ -423,10 +423,17 @@ function readLag(options: ReadonlyMap<string, string>) {
 
 const dev: Command = {
   name: "dev",
-  help: "dev [--port N] [--bots] [--lag MS] [--jitter MS] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. --bots plays each seat without a browser with the project's bots. --lag delays each player message by 0 to 2000 ms in each direction, and --jitter varies that delay. Use 0 for a free port (default 3177).",
+  help: "dev [--port N] [--bots] [--lag MS] [--jitter MS] [--keep-match] [--no-watch] [--no-overlay] [--json]\n    Build and serve a trusted project locally. Rebuild and reload after each saved edit. --bots plays each seat without a browser with the project's bots. --lag delays each player message by 0 to 2000 ms in each direction, and --jitter varies that delay. --keep-match continues the match after a reload. Use 0 for a free port (default 3177).",
   options: ["port", "lag", "jitter"],
-  flags: ["bots", "no-watch", "no-overlay"],
+  flags: ["bots", "keep-match", "no-watch", "no-overlay"],
   async run({ options }) {
+    if (options.has("keep-match") && options.has("no-overlay"))
+      return {
+        ok: false,
+        code: "usage",
+        reason: "--keep-match does not work with --no-overlay.",
+        nextStep: "Remove --no-overlay. Its scripts name each tab, so the match can find its players again.",
+      };
     const delay = readLag(options);
     return delay.ok ? serve(options, "dev", delay.value) : delay;
   },
@@ -483,6 +490,11 @@ async function serve(
           client: compiled.client,
           bots: options.has("bots"),
           lag,
+          keepMatch: options.has("keep-match"),
+          matchChanged(text, diagnostics) {
+            if (diagnostics) printDetail(diagnostics);
+            console.error(escapeControls(text));
+          },
           watch: !options.has("no-watch"),
           overlay: !options.has("no-overlay"),
           async replay(project, trace) {

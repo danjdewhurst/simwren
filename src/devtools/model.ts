@@ -59,6 +59,10 @@ export type DevStatus = {
   /** The delay of `--lag` and `--jitter` in each direction, in milliseconds. */
   lag?: number;
   jitter?: number;
+  /** True with `--keep-match`, if the room can keep its match. */
+  keepMatch?: true;
+  /** What the last reload did to the match, with `--keep-match`. */
+  match?: { kept: true; tick: number } | { kept: false; reason: string; message?: string };
   /** The number of seats in the room. Absent for a custom host that does not report it. */
   slots?: number;
 };
@@ -393,6 +397,12 @@ export function pageErrorText(errors: readonly PageError[], watching: boolean) {
   };
 }
 
+/** What a reload did to the match, for the page and stderr. */
+export function matchText(match: DevStatus["match"]) {
+  if (!match) return "";
+  return match.kept ? `Kept the match at tick ${match.tick}.` : `Started a new match: ${match.reason}.`;
+}
+
 /** The delay of the player connections, or nothing without one. */
 export function lagText(status: Pick<DevStatus, "lag" | "jitter"> | undefined) {
   const { lag = 0, jitter = 0 } = status ?? {};
@@ -509,6 +519,8 @@ export interface LiveSummary {
   ticks: number;
   /** The match tick of trace tick 0. */
   startTick: number;
+  /** The match tick at which the match went on after a reload. */
+  keptTick?: number;
   /** Why the recording has no later ticks. */
   stopped?: string;
   /** The error of a game callback that stopped the match. */
@@ -516,13 +528,17 @@ export interface LiveSummary {
 }
 
 /** What the reader must know about the recording of a live match. */
-export function liveNotes({ ticks, startTick, stopped, failed }: LiveSummary) {
+export function liveNotes({ ticks, startTick, keptTick, stopped, failed }: LiveSummary) {
   const notes: string[] = [];
   if (failed) {
     const after = stopped ? "" : ` after match tick ${startTick + ticks}`;
     notes.push([`The match stopped${after}.`, failed.reason, failed.message].filter(Boolean).join(" "));
   }
-  if (startTick) {
+  if (startTick && startTick === keptTick) {
+    notes.push(
+      `A reload kept this match. Tick 0 here is match tick ${startTick}. Earlier ticks ran before the reload and are not here.`,
+    );
+  } else if (startTick) {
     notes.push(
       `This match is too long to hold from the start. Tick 0 here is match tick ${startTick}. Earlier ticks are gone.`,
     );

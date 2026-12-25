@@ -84,6 +84,12 @@ export interface WatchOptions {
   bots?: boolean;
   /** Delay the messages of each player. Default none. */
   lag?: Lag;
+  /** Continue the match after a reload. Needs the overlay, because its scripts name each tab. Default false. */
+  keepMatch?: boolean;
+  /** Print what a reload did to the match. `diagnostics` holds an error of the rules. */
+  matchChanged?(text: string, diagnostics?: string): void;
+  /** @internal Test hook. A kept match waits this long for its players. */
+  keepWaitMs?: number;
   /** Rebuild after saved edits. Default true. */
   watch?: boolean;
   /** Give up on an import that does not settle. Default 10 seconds. */
@@ -155,7 +161,8 @@ export function startReload(
   devtools: ReturnType<typeof createDevTools>,
   current: () => Project,
   readClient: (emitted: readonly string[]) => Promise<ClientImports>,
-  replace: (next: Project, generation: number, client: ClientModules) => void,
+  /** Swap the room. The result runs after the report of the reload. */
+  replace: (next: Project, generation: number, client: ClientModules) => () => void,
 ) {
   const controller = new AbortController();
   let compiler: ReturnType<typeof compile> | undefined;
@@ -262,6 +269,7 @@ export function startReload(
     }
     let next: Project;
     let client: ClientImports;
+    let replaced: () => void;
     try {
       await options.compiled?.();
       if (closed || stale()) return;
@@ -292,7 +300,7 @@ export function startReload(
             "Keep project sources in the game directory, or restart dev after edits outside it. The last successful build keeps running.",
         });
       }
-      replace(next, generation + 1, client.modules);
+      replaced = replace(next, generation + 1, client.modules);
     } catch (error) {
       if (closed) return;
       if (error instanceof LoadTimeout) {
@@ -311,6 +319,7 @@ export function startReload(
     discarded = 0;
     devtools.reloaded(generation);
     options.report({ ok: true, generation, client });
+    replaced();
   }
 
   async function drain() {
