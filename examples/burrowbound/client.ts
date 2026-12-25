@@ -1,6 +1,6 @@
 import { bindSound } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
-import { bindControls } from "../../src/client/ui.ts";
+import { bindControls, type Control } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { tileGlide } from "../glide.ts";
 import { walkControl, walkInput } from "../walk.ts";
@@ -54,14 +54,16 @@ const actions = new Map(
     button,
   ]),
 );
-function hint(s: State) {
+function hint(s: State, slot: number) {
   if (s.outcome)
     return (
       (s.outcome === "won" ? "You escaped!" : "Expedition lost.") + " Choose New expedition to play again."
     );
   const [a, b] = s.players;
   if (!a || !b) return "";
-  if (!a.hp || !b.hp) return "Move beside your friend and use Act to revive.";
+  if (!s.players[slot]?.hp) return "You are down. Your friend can revive you with Act.";
+  if (!a.hp || !b.hp)
+    return `${a.hp ? "Hare" : "Fox"} is down. Move ${s.rank > 0 ? "within two steps" : "beside them"} and use Act.`;
   if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) >= tether)
     return "Lantern at its limit! Move closer together.";
   return s.open
@@ -91,11 +93,13 @@ function keepWalking(s: State, slot: number) {
   if (!s.enemies.some(enemy => enemy.x === x && enemy.y === y)) room.send(direction);
 }
 
-/** Turn the game controls off after a disconnect, or on again if this page joins another private room. */
-function lock(off: boolean) {
+/** Turn all game controls off after a disconnect, or only the actions while this player is down. */
+function lock(off: boolean, down = false) {
   for (const button of [restart, ...actions.values()]) {
-    button.disabled = off;
-    if (off) button.setAttribute("aria-describedby", goal.id);
+    const disabled = off || (down && button !== restart);
+    if (button.disabled === disabled) continue;
+    button.disabled = disabled;
+    if (disabled) button.setAttribute("aria-describedby", goal.id);
     else button.removeAttribute("aria-describedby");
   }
 }
@@ -162,7 +166,7 @@ const room = connect<State, Input>(
     const seconds = Math.ceil(((limit - s.tick) * game.tickMs) / 1000);
     element("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
     restart.hidden = !ready || !s.outcome;
-    const message = ready ? hint(s) : "Open this page in a second tab to join the expedition.";
+    const message = ready ? hint(s, slot) : "Open this page in a second tab to join the expedition.";
     // Later snapshots must not hide why the picture stopped.
     if (!failed && goal.textContent !== message) goal.textContent = message;
 
@@ -173,11 +177,11 @@ const room = connect<State, Input>(
     acked = ack;
     // After a private room pauses, the old connection never answers.
     const current = "epoch" in snapshot && snapshot.epoch;
-    if (epoch !== current) {
-      sent = 0;
-      lock(false);
-    }
+    if (epoch !== current) sent = 0;
     epoch = current;
+    const down = ready && !s.outcome && !s.players[slot]?.hp;
+    if (down && !action("act").disabled) fall();
+    lock(false, down);
     walkers.receive(`${epoch} ${s.floor}`, s.tick);
     latest = snapshot;
     if (!running && !failed) {
@@ -215,7 +219,15 @@ const direction = (name: keyof typeof moves, codes: string[]) => ({
 addEventListener("blur", walk.clear);
 addEventListener("pagehide", walk.clear);
 document.addEventListener("visibilitychange", walk.clear);
-bindControls([
+// A press from before the revival must not act when it ends on the button. A click without a pointer still acts.
+let stale = false;
+action("act").addEventListener("pointerdown", () => {
+  stale = action("act").disabled;
+});
+action("act").addEventListener("click", event => {
+  if (stale && event.detail > 0) event.stopImmediatePropagation();
+});
+const controls: Control[] = [
   direction("up", ["ArrowUp", "KeyW"]),
   direction("down", ["ArrowDown", "KeyS"]),
   direction("left", ["ArrowLeft", "KeyA"]),
@@ -228,7 +240,23 @@ bindControls([
       step();
     },
   },
-]);
+];
+let unbind = bindControls(controls);
+/** Forget each hold from before the fall, so any new press works after the revival. */
+function fall() {
+  stale = true;
+  unbind();
+  unbind = bindControls(controls);
+}
+// The keys of a fallen player do nothing. Without this, they would scroll the page.
+addEventListener("keydown", event => {
+  const down = action("act").disabled && !restart.disabled;
+  const free = event.target === canvas || event.target === document.body;
+  const modified = event.altKey || event.ctrlKey || event.metaKey;
+  // Space still presses a focused button.
+  const scrolls = event.code.startsWith("Arrow") || (event.code === "Space" && free);
+  if (down && scrolls && !modified && !guide.open) event.preventDefault();
+});
 // After a game key, Space must act and not press the button that had focus.
 addEventListener("keydown", event => {
   if (event.defaultPrevented && !event.repeat) canvas.focus({ preventScroll: true });
