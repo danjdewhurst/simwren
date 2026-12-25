@@ -112,7 +112,7 @@ export function parseRules(input: unknown, objects: Placement[], gems: number, n
     return signal(entry);
   }
   function event(input: unknown, rule: number): Rules["handlers"][number]["on"] {
-    // A later edit can remove the gem or the NPC, so name the rule.
+    // A later edit can remove the source, so name the rule.
     const missing = (what: string) =>
       new RangeError(`Rule ${rule} needs ${what}. Change its source in Rules first.`);
     if (input && typeof input === "object") {
@@ -133,10 +133,11 @@ export function parseRules(input: unknown, objects: Placement[], gems: number, n
       typeof x !== "number" ||
       typeof z !== "number" ||
       typeof active !== "boolean" ||
-      !(role === "switch" || role === "trigger" || (role === "objective" && active)) ||
-      !objects.some(p => p.x === x && p.z === z && p.role === role)
+      !(role === "switch" || role === "trigger" || (role === "objective" && active))
     )
-      throw new TypeError("Invalid rules event or missing source");
+      throw new TypeError("Invalid rules event");
+    if (!objects.some(p => p.x === x && p.z === z && p.role === role))
+      throw missing(`the ${role} at ${x}, ${z}`);
     return { x, z, role, active };
   }
   const handlers = Array.from(list(data.handlers, 1, 64), (entry, i): Rules["handlers"][number] => {
