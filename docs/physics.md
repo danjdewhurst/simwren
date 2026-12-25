@@ -2,6 +2,8 @@
 
 The optional `simwren/physics` entry point moves axis-aligned boxes in fixed ticks. Call it inside `game.step`. The same state and inputs give the same positions and velocities in a live room, a bot match, a replay and a future client prediction. The module uses no clock, browser API, randomness or I/O. New projects map it to `/simwren-physics.js`, so a client that imports the rules can use it too. For an older project, add `"simwren/physics": "/simwren-physics.js"` to the import map.
 
+[Lantern Leap](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-leap/motion.ts) is a complete platform game on this step. It adds a run speed, coyote time, a jump buffer, planks that hold only from above, mushrooms and prediction in the browser. It merges level tiles into a few boxes first.
+
 <!-- guide: sdk -->
 ```ts
 import type { Game } from "simwren";
