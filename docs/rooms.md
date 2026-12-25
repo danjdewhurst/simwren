@@ -334,7 +334,7 @@ For other storage, implement `SaveStore`. `read(gameId, key)` returns the text o
 
 A room on a host with saves starts its capture at the first step, after restore. If a player's progress was restored, the trace has `restored: true` and starts from the restored state. `replayTrace`, `Project.replay` and the CLI `replay` command then start from the recorded initial state. They report `restored: true`, and the CLI adds a note. They do not check tick 0 against `game.initial()`. To check tick 0 too, pass the expected state to `replayTrace(game, trace, rulesRevision, initialState)`.
 
-A standalone project can return `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method for the `rooms` command. The deployment runtime does not enable saves. A container also loses its files on replacement unless you mount a volume.
+A standalone project can return `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method for the `rooms` command. The `deploy` command starts the same method in a container with a read-only file system. A store in a local file cannot open there, so the deployment fails at `health`. Remove `saves` before you deploy the game.
 
 ### Custom clients
 

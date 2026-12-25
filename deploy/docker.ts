@@ -205,7 +205,8 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
     nextStep =
       "Check the game assets, access policy and image health check. Keep the previous instance live.";
     if (project)
-      nextStep = "Check game initialization, player views, host options, SDK assets and the port mapping.";
+      nextStep =
+        "Check game initialization, player views, host options, SDK assets and the port mapping. If the game has player saves, remove them, because the container cannot store files.";
     const port = await verify(docker, container, signal);
     if (options.port && port !== options.port) throw new Error();
     return {

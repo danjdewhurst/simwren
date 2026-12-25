@@ -4,6 +4,7 @@ import { WebSocket } from "ws";
 import type { Admission } from "../src/room.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { createProfileKey } from "../src/server/saves.ts";
 import type { Settings } from "./config.ts";
 
 function request(port: number, path: string, host: string, signal: AbortSignal) {
@@ -14,6 +15,14 @@ function request(port: number, path: string, host: string, signal: AbortSignal) 
     });
     req.on("error", reject);
   });
+}
+
+/** The host has saves, but it cannot read its store. */
+export class SaveStoreError extends Error {
+  override name = "SaveStoreError";
+  constructor() {
+    super("The player save store cannot open.");
+  }
 }
 
 /** Use a disposable listener so failed admission cannot expose a broken release. */
@@ -42,6 +51,10 @@ export async function probe(host: ReturnType<typeof createRoomHost>, config: Set
       clients.add(socket);
       socket.on("error", () => socket.terminate());
       socket.once("open", () => socket.send(JSON.stringify(admission)));
+      let closed: number | undefined;
+      socket.once("close", code => {
+        closed = code;
+      });
       let slot: number | undefined;
       let invite: string | undefined;
       for await (const [raw] of on(socket, "message", { signal, close: ["close"] })) {
@@ -84,9 +97,11 @@ export async function probe(host: ReturnType<typeof createRoomHost>, config: Set
         }
         if (frame.phase === "playing" && frame.connected.every(Boolean)) return;
       }
+      if (closed === 4013) throw new SaveStoreError();
       throw new Error("A player could not start a private match.");
     }
-    await join({ type: "create" });
+    // A returning player sends a profile key, so a host with saves must read its store. Other hosts ignore the key.
+    await join({ type: "create", profile: createProfileKey() });
   } finally {
     for (const socket of clients) socket.terminate();
     await close();
