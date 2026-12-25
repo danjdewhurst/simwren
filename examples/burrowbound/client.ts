@@ -1,8 +1,10 @@
 import { tone } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
 import { bindControls } from "../../src/client/ui.ts";
+import type { Snapshot } from "../../src/game.ts";
+import { tileGlide } from "../glide.ts";
 import { walkControl, walkInput } from "../walk.ts";
-import { paint } from "./art.ts";
+import { paint, paintMasonry } from "./art.ts";
 import { game, limit, moves, tether, type Input, type State } from "./game.ts";
 
 function required<T>(value: T | null): T {
@@ -103,12 +105,56 @@ function lock(off: boolean) {
   }
 }
 
+// Each animation frame moves the players toward their tiles and redraws. Reduced motion shows the latest tiles. The
+// loop stops after a disconnect or a draw failure.
+const still = matchMedia("(prefers-reduced-motion: reduce)");
+const walkers = tileGlide(game.tickMs);
+const masonry = document.createElement("canvas");
+masonry.width = canvas.width;
+masonry.height = canvas.height;
+const stone = required(masonry.getContext("2d"));
+let built = "";
+let shown: State | undefined;
+let walking = false;
+let latest: Snapshot<State> | undefined;
+let running = false;
+let failed = false;
+let drawing = 0;
+let previous: number | undefined;
+function frame(now: number) {
+  const elapsed = now - (previous ?? now);
+  previous = now;
+  if (latest) {
+    try {
+      const { state: s, slot } = latest;
+      const fresh = shown !== s;
+      if (fresh) {
+        const layout = JSON.stringify([s.floor, s.walls]);
+        if (built !== layout) paintMasonry(stone, s);
+        built = layout;
+        shown = s;
+      }
+      if (still.matches) walkers.clear();
+      const players = s.players.map((player, i) => walkers.move(i, player, elapsed));
+      // Between two snapshots the picture changes only while a player is on the way.
+      if (fresh || walking) paint(ctx, masonry, s, slot, Math.floor(s.tick / 3) % 2, players);
+      walking = players.some(({ x, y }, i) => x !== s.players[i]?.x || y !== s.players[i]?.y);
+    } catch (error) {
+      running = false;
+      failed = true;
+      goal.textContent = "Cannot draw the game. Reload to try again.";
+      console.error(error);
+      return;
+    }
+  }
+  drawing = requestAnimationFrame(frame);
+}
+
 const room = connect<State, Input>(
   snapshot => {
     const { state: s, slot, connected, ack = 0 } = snapshot;
     const ready = connected.every(Boolean);
     music(s);
-    paint(ctx, s, slot, Math.floor(s.tick / 3) % 2);
     s.players.forEach((p, i) => {
       const id = i ? "hare" : "fox";
       element(id).textContent =
@@ -122,7 +168,8 @@ const room = connect<State, Input>(
     element("time").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
     restart.hidden = !ready || !s.outcome;
     const message = ready ? hint(s) : "Open this page in a second tab to join the expedition.";
-    if (goal.textContent !== message) goal.textContent = message;
+    // Later snapshots must not hide why the picture stopped.
+    if (!failed && goal.textContent !== message) goal.textContent = message;
 
     // A new floor, a new expedition, a fall or a missing partner ends the walk.
     if (!ready || s.outcome || !s.players[slot]?.hp || s.floor !== last?.floor || s.tick < last.tick)
@@ -136,10 +183,19 @@ const room = connect<State, Input>(
       lock(false);
     }
     epoch = current;
+    walkers.receive(`${epoch} ${s.floor}`, s.tick);
+    latest = snapshot;
+    if (!running && !failed) {
+      running = true;
+      drawing = requestAnimationFrame(frame);
+    }
     if (!step()) keepWalking(s, slot);
   },
   reason => {
     epoch = undefined;
+    running = false;
+    cancelAnimationFrame(drawing);
+    walkers.clear();
     walk.clear();
     lock(true);
     goal.textContent = reason === "full" ? "Both seats are taken." : "Connection lost. Reload to rejoin.";

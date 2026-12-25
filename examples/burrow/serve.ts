@@ -13,6 +13,7 @@ const files: Parameters<typeof createHost>[1] = {
   "/levels.js": ["text/javascript", "dist/examples/burrow/levels.js"],
   "/render.js": ["text/javascript", "dist/examples/burrow/render.js"],
   "/walk.js": ["text/javascript", "dist/examples/walk.js"],
+  "/glide.js": ["text/javascript", "dist/examples/glide.js"],
   "/src/level.js": ["text/javascript", "dist/src/level.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
