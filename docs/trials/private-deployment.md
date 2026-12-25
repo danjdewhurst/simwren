@@ -111,18 +111,22 @@ Continue only when the response shows `draining: true` and `total: 0`. If rooms 
 
 <!-- guide: privileged -->
 ```sh
-sudo systemctl stop caddy
-sudo cp -p "${RUN:?}/Caddyfile.orig" /etc/caddy/Caddyfile
-sudo rm /etc/caddy/trial/site.crt /etc/caddy/trial/site.key
-sudo rmdir /etc/caddy/trial
-docker stop "$CURRENT" && docker rm "$CURRENT"
-docker image rm "$BAD" simwren:trial-base
-sudo rm "$RUN/Caddyfile.orig"
-rm -f "$RUN/invite.html" "$RUN/live.json" "$RUN/restored.json"
-rmdir "$RUN"
-ss -lnt '( sport = :443 or sport = :18080 )'
+(
+  set -eu
+  sudo systemctl stop caddy
+  sudo cp -p "${RUN:?}/Caddyfile.orig" /etc/caddy/Caddyfile
+  sudo rm /etc/caddy/trial/site.crt /etc/caddy/trial/site.key
+  sudo rmdir /etc/caddy/trial
+  docker stop "$CURRENT"
+  docker rm "$CURRENT"
+  docker image rm "$BAD" simwren:trial-base
+  sudo rm "$RUN/Caddyfile.orig"
+  rm -f "$RUN/invite.html" "$RUN/live.json" "$RUN/restored.json"
+  rmdir "$RUN"
+  ss -lnt '( sport = :443 or sport = :18080 )'
+)
 ```
 
-Expect no listening sockets. Removing the last tag can also remove the verified image. If `docker image inspect "$IMAGE"` still finds it, remove it with `docker image rm "$IMAGE"` only if it belongs exclusively to the trial.
+Expect no listening sockets. Remove the empty build directory if you created it for this trial. These commands leave Docker’s build cache and Tailscale’s internal state alone. Removing the last tag can also remove the verified image. If `docker image inspect "$IMAGE"` still finds it, remove it with `docker image rm "$IMAGE"` only if it belongs exclusively to the trial.
 
 The manual room advanced to tick 537 after recovery and closed. The host reported zero rooms before teardown. The trial container, image, invitation, Caddy route and exported TLS files were removed. Neither port 443 nor 18080 had a listener afterwards. The dedicated VM remains available for future trials.
