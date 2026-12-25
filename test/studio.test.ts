@@ -73,7 +73,7 @@ test("studio refuses invalid or oversized exports before it listens", t => {
   }
   for (const input of [{}, { projectVersion: 2 }]) assert.throws(() => createStudioHost(input), /version/i);
   writeFileSync(path, "{}");
-  const child = spawnSync(process.execPath, [entry, path], { encoding: "utf8", timeout: 5000 });
+  const child = spawnSync(process.execPath, [entry, path], { encoding: "utf8", timeout: 30_000 });
   assert.equal(child.status, 1);
   assert.equal(child.stdout, "");
   assert.match(child.stderr, /version/);

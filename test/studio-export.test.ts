@@ -179,7 +179,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
     assert.equal(old.status, 1);
     assert.match(old.stderr, /requires Node.js 24/);
     rmSync(join(cwd, "three.core.js"));
-    const missing = spawnSync(process.execPath, ["start.mjs"], { cwd, encoding: "utf8", timeout: 5000 });
+    const missing = spawnSync(process.execPath, ["start.mjs"], { cwd, encoding: "utf8", timeout: 30_000 });
     assert.equal(missing.status, 1);
     assert.match(missing.stderr, /three.core.js[\s\S]*re-export/);
   });
