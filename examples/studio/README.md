@@ -272,9 +272,20 @@ Open **Quests** on the level strip. Choose **Load sample**, **Apply quest**, the
 
 ## Level rules
 
-Choose **Rules** for the active level. Each rule listens to one switch, pressure trigger or objective at the X, Z coordinates shown. **On** means activation. Switches and triggers also support **Off**. All conditions must match. Actions run in order. Channel writes persist until another action changes them. **Set** accepts a matching integer or boolean. **Add** accepts integers only.
+Choose **Rules** for the active level. Each rule listens to one **Source**. A switch, pressure trigger or objective shows its X, Z coordinates. **On** means activation. Switches and triggers also support **Off**. The other sources need no object with a role:
 
-**Duplicate** appends a copy. Use the arrows to change execution order. Rename a variable to update its references. Remove references before you delete a variable, change its type or move a source. **Apply rules** records one undo step. **Cancel** or Escape discards the draft. Custom rules replace the default goal, so include an outcome. To restore the default, keep at least one gem and delete all rules and variables.
+| Source | Fires |
+| --- | --- |
+| All gems | When the team has every gem. Studio writes the current number of gems, so select it again after you add a gem. |
+| Gems | When the team has the number of gems that you enter. |
+| Caught by the NPC | When the NPC comes within 0.75 m of a player. It fires again after all players get away. An obstacle or a corner of the map can keep a player out of reach. |
+| Timer | Once, after the number of seconds that you enter. The time starts when the first player joins the level. |
+
+For example, use **All gems** with **win**, and **Caught by the NPC** and **Timer** with **loss**. The score line shows the gems and the time to the next timer if a rule uses them. Studio refuses to erase a gem or the NPC while a rule needs it, and names the rule.
+
+All conditions must match. Actions run in order. Channel writes persist until another action changes them. **Set** accepts a matching integer or boolean. **Add** accepts integers only.
+
+**Duplicate** appends a copy. Use the arrows to change execution order. Gem, NPC and timer rules always run after the others. Rename a variable to update its references. Remove references before you delete a variable, change its type or move a source. **Apply rules** records one undo step. **Cancel** or Escape discards the draft. Custom rules replace the default goal, so include an outcome. To restore the default, keep at least one gem and delete all rules and variables.
 
 ### Make a two-switch puzzle
 
@@ -400,7 +411,7 @@ For a level with exits, a solution must reach another level. A contact exit can 
 The optional limit is 1–50000 simulated ticks per search (default 4000, Inspector 1200). For levels with dynamic bodies, `tickLimit` also caps each search at 500,000 divided by the product of body count and object count, rounded down. The JSON `reports` array contains one entry per level ID. Exit 0 means every level has a solution and the search found no trap. Exit 1 means an impossible or unknown level or a witnessed trap. Exit 2 returns an `error` for invalid input.
 
 - **solved** means at least one route won. For a level without exits, replay its `frames` from the initial state with `simulate(createGame(level), frames)`. Each frame has two commands in slot order. Slots are zero-based in JSON. The server game keeps the idle player's body in the world. The search tries four-tick runs, waits, independent moves and simultaneous moves in the same direction. It checks every intermediate tick with the actual movement, push, lift and rule code.
-- **impossible** requires a proof. The checker floods an optimistic 1/16 m grid from the permitted starts. It removes only squares wholly outside the playable area or wholly inside a forbidden footprint. Static walls count only on flat maps without lifts or low steps. Movable bodies may activate any trigger, but cannot cross an unpowered closed door. The checker repeatedly admits reachable switches, triggers and possible rule writes until no more channels can activate. It ignores variable tests and negative conditions. A disconnected gem or objective blocks the default win. Custom rules replace those requirements with a reachable win event. See `locks`, `blocked` and each route's slot list. An unused locked door alone does not fail a level.
+- **impossible** requires a proof. The checker floods an optimistic 1/16 m grid from the permitted starts. It removes only squares wholly outside the playable area or wholly inside a forbidden footprint. Static walls count only on flat maps without lifts or low steps. Movable bodies may activate any trigger, but cannot cross an unpowered closed door. The checker repeatedly admits reachable switches, triggers and possible rule writes until no more channels can activate. It ignores variable tests and negative conditions. A disconnected gem or objective blocks the default win. Custom rules replace those requirements with a reachable win event. The checker assumes that a gem, NPC or timer event can always fire, so such a win is never impossible. See `locks`, `blocked` and each route's slot list. An unused locked door alone does not fail a level.
 - **unknown** means no proof or winning replay within the search limits. The search prioritizes nearby inactive targets and can miss narrow passages, precise timing and other command sequences. It does not certify freedom from softlocks. A route's optional `trap.frames` reproduces a nonterminal state where all possible win events were one-shot objectives and have already fired. A solvable level can still have a trap.
 
 The [fixtures](../../test/studio-routes.test.ts) cover each outcome. These checks use Studio's current rules and no exploratory bots.

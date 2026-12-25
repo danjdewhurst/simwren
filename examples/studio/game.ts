@@ -24,12 +24,20 @@ export type State = {
     variables: Record<string, number | boolean>;
     channels: Record<number, boolean>;
     lost: boolean;
+    /** Ticks since the first player joined. Only a level with a timer rule has it. */
+    ticks?: number;
+    /** The NPC was in reach of a player. Only a level with a caught rule has it. */
+    caught?: boolean;
   };
 };
 
+/** The NPC stops on grid points. A player between four of them is 0.71 m away, one at the map edge 0.68 m. */
+const reach = 0.75;
+type Handler = Rules["handlers"][number] & { source: number };
+
 function applyRules(
-  handlers: (Rules["handlers"][number] & { source: number })[],
-  previous: State,
+  handlers: Handler[],
+  occurs: (handler: Handler) => boolean,
   next: State,
   powered: Set<number>,
   fired?: (index: number) => void,
@@ -38,9 +46,9 @@ function applyRules(
   if (!custom) return;
   const { variables, channels } = custom;
   // Sample every source before any action. Writes never dispatch another event.
-  for (const [index, { source, on, conditions, actions }] of handlers.entries()) {
-    if (previous.objects[source]?.active === on.active || next.objects[source]?.active !== on.active)
-      continue;
+  for (const [index, handler] of handlers.entries()) {
+    const { conditions, actions } = handler;
+    if (!occurs(handler)) continue;
     if (
       !conditions.every(c =>
         "variable" in c
@@ -82,9 +90,11 @@ export function createGame(
     rules?.handlers.map(handler => ({
       ...handler,
       source: level.objects.findIndex(
-        p => p.x === handler.on.x && p.z === handler.on.z && p.role === handler.on.role,
+        p => "x" in handler.on && p.x === handler.on.x && p.z === handler.on.z && p.role === handler.on.role,
       ),
     })) ?? [];
+  const timed = handlers.some(h => "seconds" in h.on);
+  const hunted = handlers.some(h => "caught" in h.on);
   const calendar = structuredClone(level.environment);
   const navigator = level.npc && navigation(world, level.objects, level.npc);
   const physics = simulation(world, level.objects, solo);
@@ -107,6 +117,8 @@ export function createGame(
                 variables: Object.fromEntries(rules.variables.map(v => [v.name, v.initial])),
                 channels: {},
                 lost: false,
+                ...(timed ? { ticks: 0 } : {}),
+                ...(hunted ? { caught: false } : {}),
               },
             }
           : {}),
@@ -147,10 +159,24 @@ export function createGame(
       if (state.custom) next.custom = structuredClone(state.custom);
       if (state.won || state.custom?.lost) return next;
       next.joined = state.joined.map((joined, i) => joined || !!inputs[i]);
+      // Rules stop after a win that opens an exit.
+      const custom = state.checkpoint?.unlocked ? undefined : next.custom;
+      let power = new Set<number>();
       physicsBoundary?.(true);
       const complete = physics.advance(next, inputs, powered => {
         physicsBoundary?.(false);
-        if (!state.checkpoint?.unlocked) applyRules(handlers, state, next, powered, fired);
+        power = powered;
+        if (custom)
+          applyRules(
+            handlers,
+            ({ on, source }) =>
+              "x" in on &&
+              state.objects[source]?.active !== on.active &&
+              next.objects[source]?.active === on.active,
+            next,
+            powered,
+            fired,
+          );
         physicsBoundary?.(true);
       });
       physicsBoundary?.(false);
@@ -161,6 +187,30 @@ export function createGame(
           next.players.some((p, slot) => next.joined[slot] && Math.hypot(gem.x - p.x, gem.z - p.z) <= 0.55),
       );
       if (!rules) next.won = complete && next.collected.every(Boolean);
+      if (!custom) return next;
+      if (custom.ticks !== undefined && state.joined.some(Boolean)) custom.ticks++;
+      if (custom.caught !== undefined) {
+        const { npc } = next;
+        custom.caught = next.players.some(
+          (p, slot) => npc && next.joined[slot] && Math.hypot(npc.x - p.x, npc.z - p.z) <= reach,
+        );
+      }
+      // The outcome of a switch, trigger or objective wins a tie.
+      if (next.won || custom.lost) return next;
+      const before = state.collected.filter(Boolean).length;
+      const total = next.collected.filter(Boolean).length;
+      applyRules(
+        handlers,
+        ({ on }) =>
+          "gems" in on
+            ? before < on.gems && total >= on.gems
+            : "caught" in on
+              ? !!custom.caught && !state.custom?.caught
+              : "seconds" in on && custom.ticks === (on.seconds * 1000) / physics.tickMs,
+        next,
+        power,
+        fired,
+      );
       return next;
     },
   };

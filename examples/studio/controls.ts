@@ -127,6 +127,21 @@ export function secondControls(pad: ParentNode) {
   });
 }
 
+/** The gems and the time left, if a rule uses them. A won level with an exit no longer runs its rules. */
+function ruleProgress(map: Level, state: State) {
+  const events = map.rules?.handlers.map(h => h.on) ?? [];
+  const gems = events.some(on => "gems" in on)
+    ? " · " + state.collected.filter(Boolean).length + " / " + map.gems.length + " gems"
+    : "";
+  if (state.checkpoint?.unlocked) return gems;
+  // The game runs 20 ticks per second.
+  const elapsed = (state.custom?.ticks ?? 0) / 20;
+  const next = Math.min(...events.flatMap(on => ("seconds" in on && on.seconds > elapsed ? on.seconds : [])));
+  if (next === Infinity) return gems;
+  const left = Math.ceil(next - elapsed);
+  return gems + " · " + Math.floor(left / 60) + ":" + String(left % 60).padStart(2, "0") + " left";
+}
+
 export function score(map: Level, state: State, slot?: number) {
   const sky = state.environment;
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));
@@ -142,7 +157,7 @@ export function score(map: Level, state: State, slot?: number) {
       : state.custom?.lost
         ? "Level failed"
         : state.custom
-          ? "Custom rules" + progress
+          ? "Custom rules" + ruleProgress(map, state) + progress
           : state.collected.filter(Boolean).length + " / " + map.gems.length + " gems" + progress)
   );
 }
