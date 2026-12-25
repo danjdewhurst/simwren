@@ -710,9 +710,16 @@ esac
   await refuse(["deploy", "--data", "game-saves"]);
 });
 
-test("the examples Docker image includes every static server import", async () => {
+test("the examples Docker image includes server and browser imports", async () => {
   const rules = (await readFile("docker/Dockerfile.dockerignore", "utf8")).split(/\r?\n/);
-  for (const file of staticImports("dist/deploy/serve.js")) {
+  const entries = [
+    "dist/deploy/serve.js",
+    "dist/examples/tide-call/client.js",
+    "dist/examples/seed-dash/client.js",
+  ];
+  for (const file of entries.flatMap(staticImports)) {
+    // roomClientFiles serves the lobby at the connection module's URL.
+    if (file === "dist/src/client/connection.js") continue;
     assert(rules.includes("!" + file), `Add !${file} to docker/Dockerfile.dockerignore`);
   }
 });
