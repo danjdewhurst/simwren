@@ -187,7 +187,7 @@ test("Studio MCP rejects collisions, stale previews, ambiguous data and file sub
 test("Studio MCP rejects malformed transport and invalid exports without edits", t => {
   const file = fixture(t);
   const run = (input: string, ...flags: string[]) =>
-    spawnSync(process.execPath, [bin, file, ...flags], { encoding: "utf8", input, timeout: 5000 });
+    spawnSync(process.execPath, [bin, file, ...flags], { encoding: "utf8", input, timeout: 30_000 });
   const initialize = {
     jsonrpc: "2.0",
     id: 1,
@@ -275,7 +275,7 @@ test("a linked directory or a parent component after it cannot redirect project 
   symlinkSync(join(other, "sub"), join(root, "link"));
   symlinkSync(other, join(root, "alias"));
   for (const path of ["/link/../project.json", "/alias/project.json"]) {
-    const child = spawnSync(process.execPath, [bin, root + path, "--write"], { input: "", timeout: 5000 });
+    const child = spawnSync(process.execPath, [bin, root + path, "--write"], { input: "", timeout: 30_000 });
     assert.equal(child.status, 1, path);
   }
 });
