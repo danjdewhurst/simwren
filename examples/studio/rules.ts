@@ -21,20 +21,24 @@ function button(text: string, click: () => void, disabled = false) {
   b.disabled = disabled;
   return b;
 }
+/** Keep the choice that a refused change restores. The index stays right after a rename. */
+function accept(select: HTMLSelectElement) {
+  select.dataset.accepted = String(select.selectedIndex);
+}
 function choice(label: string, options: string[], current: string, change: (value: string) => void) {
   const select = node("select");
   select.ariaLabel = label;
   for (const option of options) select.add(new Option(option, option));
   select.value = current;
-  let accepted = select.selectedIndex;
+  accept(select);
   select.onchange = () => {
     const invalid = select.closest("dialog")?.querySelector<HTMLInputElement>("input:invalid");
     if (invalid) {
-      select.selectedIndex = accepted;
+      select.selectedIndex = Number(select.dataset.accepted);
       invalid.reportValidity();
       return;
     }
-    accepted = select.selectedIndex;
+    accept(select);
     change(select.value);
   };
   return select;
@@ -58,11 +62,20 @@ function operand(label: string, value: Value, change: (v: Value) => void) {
   input.max = String(Number.MAX_SAFE_INTEGER);
   return input;
 }
-function source(on: Handler["on"]) {
+/** The name in the Source list. Without the number of gems in the level, no count is All gems. */
+function source(on: Handler["on"], gems?: number) {
+  if ("gems" in on) return on.gems === gems ? "All gems" : "Gems";
+  if ("caught" in on) return "Caught by the NPC";
+  if ("seconds" in on) return "Timer";
   return on.role + " · " + on.x + ", " + on.z;
 }
-function describe(on: Handler["on"]) {
-  return source(on) + (on.active ? " · On" : " · Off");
+function describe(on: Handler["on"], gems?: number) {
+  const name = source(on, gems);
+  if ("gems" in on) return name + " · " + on.gems;
+  // The full name does not fit in the list.
+  if ("caught" in on) return "Caught";
+  if ("seconds" in on) return name + " · " + on.seconds + " s";
+  return name + (on.active ? " · On" : " · Off");
 }
 
 export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: Level) => void) {
@@ -75,6 +88,11 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
     if (role === "objective" || role === "trigger" || role === "switch")
       sources.push({ role, x, z, active: true });
   }
+  const gems = level.gems.length;
+  if (gems) sources.push({ gems });
+  if (gems > 1) sources.push({ gems: 1 });
+  if (level.npc) sources.push({ caught: true });
+  sources.push({ seconds: 60 });
   let index = 0;
   const message = node("div");
   message.role = "alert";
@@ -148,11 +166,11 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
     list.append(
       row(
         node("b", "Rules · " + handlers.length),
-        button("+ Rule", () => update(() => add()), !sources.length || handlers.length >= 64),
+        button("+ Rule", () => update(() => add()), handlers.length >= 64),
       ),
     );
     handlers.forEach((h, i) => {
-      const item = button(i + 1 + ". " + describe(h.on), () =>
+      const item = button(i + 1 + ". " + describe(h.on, gems), () =>
         update(() => {
           index = i;
         }),
@@ -184,27 +202,60 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
           ),
         ),
       );
-      detail.append(
-        node("h3", "When"),
-        row(
-          choice("Source", sources.map(source), source(h.on), v =>
-            update(() => {
-              const target = sources.find(s => source(s) === v);
-              if (target) h.on = { ...target, active: target.role === "objective" || h.on.active };
-            }),
-          ),
-          choice(
-            "Event",
-            h.on.role === "objective" ? ["On"] : ["On", "Off"],
-            h.on.active ? "On" : "Off",
-            v => {
-              h.on.active = v === "On";
-              const selected = list.querySelector("[aria-pressed=true]");
-              if (selected) selected.textContent = index + 1 + ". " + describe(h.on);
-            },
-          ),
-        ),
+      const { on } = h;
+      const from = choice(
+        "Source",
+        sources.map(s => source(s, gems)),
+        source(on, gems),
+        v =>
+          update(() => {
+            const target = sources.find(s => source(s, gems) === v);
+            if (!target) return;
+            h.on = { ...target };
+            if ("x" in h.on && "x" in on) h.on.active = h.on.role === "objective" || on.active;
+          }),
       );
+      function relabel() {
+        const selected = list.querySelector("[aria-pressed=true]");
+        if (selected) selected.textContent = index + 1 + ". " + describe(on, gems);
+      }
+      function amount(label: string, value: number, max: number, change: (n: number) => void) {
+        const input = field(label, String(value), () => {
+          if (!input.checkValidity()) return;
+          change(input.valueAsNumber);
+          from.value = source(on, gems);
+          accept(from);
+          relabel();
+        });
+        input.type = "number";
+        input.required = true;
+        input.min = "1";
+        input.max = String(max);
+        return [input, node("span", label.toLowerCase())];
+      }
+      const details =
+        "gems" in on
+          ? amount("Gems", on.gems, gems, n => {
+              on.gems = n;
+            })
+          : "seconds" in on
+            ? amount("Seconds", on.seconds, 3600, n => {
+                on.seconds = n;
+              })
+            : "caught" in on
+              ? []
+              : [
+                  choice(
+                    "Event",
+                    on.role === "objective" ? ["On"] : ["On", "Off"],
+                    on.active ? "On" : "Off",
+                    v => {
+                      on.active = v === "On";
+                      relabel();
+                    },
+                  ),
+                ];
+      detail.append(node("h3", "When"), row(from, ...details));
       const names = variables.map(v => v.name);
       const numbers = variables.filter(v => typeof v.initial === "number").map(v => v.name);
       const initial = (name: string) => variables.find(v => v.name === name)?.initial ?? 0;
@@ -324,18 +375,10 @@ export function editRules(dialog: HTMLDialogElement, level: Level, save: (next: 
       detail.append(
         node(
           "p",
-          "Rules run from top to bottom. The first win or loss ends play and replaces the default goal.",
+          "Rules run from top to bottom. Gem, NPC and timer rules run after the others. The first win or loss ends play and replaces the default goal.",
         ),
       );
-    } else
-      detail.append(
-        node(
-          "p",
-          sources.length
-            ? "Choose + Rule to replace the default goal."
-            : "Place an object and set its role to switch, trigger or objective first.",
-        ),
-      );
+    } else detail.append(node("p", "Choose + Rule to replace the default goal."));
     detail.append(
       node("hr"),
       row(

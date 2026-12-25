@@ -17,15 +17,19 @@ function barriers(level: Level, spawns: Cell[], world: ReturnType<typeof compile
         (!o.role && (world.placements[i]?.top ?? 0) <= (level.heights[0]?.[0] ?? 0) + radius + 1e-6),
     );
   const power = new Set<number>();
-  const handlers = level.rules?.handlers.map(h => ({
+  const handlers = level.rules?.handlers.map(({ on, ...h }) => ({
     ...h,
-    source: level.objects.findIndex(o => o.x === h.on.x && o.z === h.on.z),
+    // Gems, the NPC and the timer have no cell. Assume that their events can always fire.
+    always: !("x" in on),
+    source: "x" in on ? level.objects.findIndex(o => o.x === on.x && o.z === on.z) : -1,
   }));
   // Treat reachable sources as repeatable. Ignore variable tests, negative
   // conditions and event order so the closure includes all real activations.
   function enabled(h: NonNullable<typeof handlers>[number]) {
     return (
-      accessible(h.source) && h.conditions.every(c => !("channel" in c) || !c.active || power.has(c.channel))
+      h.always ||
+      (accessible(h.source) &&
+        h.conditions.every(c => !("channel" in c) || !c.active || power.has(c.channel)))
     );
   }
   const movable = level.objects.some(o => o.role === "dynamic");
@@ -154,6 +158,7 @@ function searchRoutes(level: Level, budget: number, game: ReturnType<typeof proj
   const bodies = level.objects.filter(o => o.role === "dynamic").length;
   const tickLimit = Math.min(budget, Math.floor(500000 / Math.max(1, bodies * level.objects.length)));
   const impossible = !!noWin || blocked.length > 0;
+  const gemGoal = Math.max(0, ...(level.rules?.handlers.map(h => ("gems" in h.on ? h.on.gems : 0)) ?? []));
   const targets = level.objects.flatMap((o, i) =>
     o.role === "objective" || o.role === "switch" || o.role === "trigger" ? [{ o, i }] : [],
   );
@@ -209,10 +214,16 @@ function searchRoutes(level: Level, budget: number, game: ReturnType<typeof proj
           }
           if (t !== 4) continue;
           // The calendar cannot affect movement or objectives. A wait must not create a new route.
-          const key = JSON.stringify(state.environment ? { ...state, environment: undefined } : state);
+          // The same applies to the clock of a timer rule. A pruned wait can only hide a route.
+          const key = JSON.stringify({
+            ...state,
+            environment: undefined,
+            custom: state.custom && { ...state.custom, ticks: undefined },
+          });
           if (seen.has(key)) continue;
           seen.add(key);
-          const goals: Cell[] = level.rules ? [] : level.gems.filter((_, i) => !state.collected[i]);
+          const gems = !level.rules || state.collected.filter(Boolean).length < gemGoal;
+          const goals: Cell[] = gems ? level.gems.filter((_, i) => !state.collected[i]) : [];
           for (const { o, i } of targets) if (!state.objects[i]?.active) goals.push(o);
           if (state.checkpoint?.unlocked) goals.length = 0;
           for (const exit of exits)

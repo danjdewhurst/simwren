@@ -393,7 +393,8 @@ function scene(data: Record<string, unknown>, shared: ReturnType<typeof library>
   if (layoutSeed !== undefined && !Number.isInteger(layoutSeed))
     throw new RangeError("Expected an integer at layoutSeed");
   const look = "appearance" in data ? { appearance: parseAppearance(data.appearance) } : {};
-  const custom = "rules" in data ? { rules: parseRules(data.rules, objects) } : {};
+  const gemCount = Array.isArray(data.gems) ? data.gems.length : 0;
+  const custom = "rules" in data ? { rules: parseRules(data.rules, objects, gemCount, "npc" in data) } : {};
   const quest = "quest" in data ? { quest: parseQuest(data.quest, custom.rules) } : {};
   const ui = "panels" in data ? { panels: parsePanels(data.panels, custom.rules) } : {};
   const gems = markers("gems", "rules" in data ? 0 : 1, 32);

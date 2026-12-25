@@ -10,7 +10,11 @@ type Action =
 export type Rules = {
   variables: { name: string; initial: Value }[];
   handlers: {
-    on: Cell & { role: "switch" | "trigger" | "objective"; active: boolean };
+    on:
+      | (Cell & { role: "switch" | "trigger" | "objective"; active: boolean })
+      | { gems: number }
+      | { caught: true }
+      | { seconds: number };
     conditions: Condition[];
     actions: Action[];
   }[];
@@ -56,7 +60,13 @@ function signal(input: unknown) {
   return { channel, active };
 }
 
-export function parseRules(input: unknown, objects: Placement[]): Rules {
+function whole(n: unknown, max: number, unit: string) {
+  if (typeof n !== "number" || !Number.isInteger(n) || n < 1 || n > max)
+    throw new RangeError(`Expected 1–${max} ${unit} in rules`);
+  return n;
+}
+
+export function parseRules(input: unknown, objects: Placement[], gems: number, npc: boolean): Rules {
   const data = fields(input, "variables", "handlers");
   const names = new Map<string, Value>();
   const variables = Array.from(list(data.variables, 0, 32), entry => {
@@ -101,9 +111,24 @@ export function parseRules(input: unknown, objects: Placement[]): Rules {
     }
     return signal(entry);
   }
-  const handlers = Array.from(list(data.handlers, 1, 64), (entry): Rules["handlers"][number] => {
-    const handler = fields(entry, "on", "conditions", "actions");
-    const { x, z, role, active } = fields(handler.on, "x", "z", "role", "active");
+  function event(input: unknown, rule: number): Rules["handlers"][number]["on"] {
+    // A later edit can remove the gem or the NPC, so name the rule.
+    const missing = (what: string) =>
+      new RangeError(`Rule ${rule} needs ${what}. Change its source in Rules first.`);
+    if (input && typeof input === "object") {
+      if ("gems" in input) {
+        const count = whole(fields(input, "gems").gems, 32, "gems");
+        if (count > gems) throw missing(`${count} gem${count === 1 ? "" : "s"}, but the level has ${gems}`);
+        return { gems: count };
+      }
+      if ("caught" in input) {
+        if (fields(input, "caught").caught !== true) throw new TypeError("Expected caught: true in rules");
+        if (!npc) throw missing("an NPC");
+        return { caught: true };
+      }
+      if ("seconds" in input) return { seconds: whole(fields(input, "seconds").seconds, 3600, "seconds") };
+    }
+    const { x, z, role, active } = fields(input, "x", "z", "role", "active");
     if (
       typeof x !== "number" ||
       typeof z !== "number" ||
@@ -112,8 +137,12 @@ export function parseRules(input: unknown, objects: Placement[]): Rules {
       !objects.some(p => p.x === x && p.z === z && p.role === role)
     )
       throw new TypeError("Invalid rules event or missing source");
+    return { x, z, role, active };
+  }
+  const handlers = Array.from(list(data.handlers, 1, 64), (entry, i): Rules["handlers"][number] => {
+    const handler = fields(entry, "on", "conditions", "actions");
     return {
-      on: { x, z, role, active },
+      on: event(handler.on, i + 1),
       conditions: Array.from(list(handler.conditions, 0, 8), condition),
       actions: Array.from(list(handler.actions, 1, 8), action),
     };

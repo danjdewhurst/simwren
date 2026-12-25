@@ -18,7 +18,7 @@ export function transform(level: Level, from: Cell, to: Cell, action: "move" | "
   const members = source.group ? level.objects.filter(p => p.group === source.group) : [source];
   // Rules find their source by cell. Another member can land there, so note the objects before they move.
   const sources = level.rules?.handlers.map(({ on }) =>
-    members.find(p => p.x === on.x && p.z === on.z && p.role === on.role),
+    "x" in on ? members.find(p => p.x === on.x && p.z === on.z && p.role === on.role) : undefined,
   );
   let group = source.group;
   if (action === "duplicate" && group) {
@@ -46,6 +46,6 @@ export function transform(level: Level, from: Cell, to: Cell, action: "move" | "
   }
   level.rules?.handlers.forEach(({ on }, i) => {
     const moved = sources?.[i];
-    if (moved && (moved.x !== on.x || moved.z !== on.z)) throw missingSource(i, on);
+    if ("x" in on && moved && (moved.x !== on.x || moved.z !== on.z)) throw missingSource(i, on);
   });
 }

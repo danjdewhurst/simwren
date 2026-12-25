@@ -129,7 +129,18 @@ For a trigger at (4, 4), this example awards a win on the second activation.
 ```
 
 - Declare 0–32 variables. Each unique, case-sensitive name starts with an ASCII letter and has up to 31 more ASCII letters, digits or underscores. The initial value fixes the type to boolean or safe integer. Use 0 instead of -0 in rule values for JSON replay. Both players share variables and channel overrides for one level. Each game reset restores initial values, clears overrides and clears the outcome.
+- Give `on` one of four forms: a cell as above, `{"gems":3}`, `{"caught":true}` or `{"seconds":60}`. The last three have no cell and no `active` field. See the table below.
 - After movement and physics, sample all switch toggles, trigger presses and releases, and first objective contacts. Match a change to the specified `active` value at the exact role and cell. Objectives only activate. Update references in the file if a source moves.
 - Check 1–64 handlers once each in file order, even for simultaneous contacts. All 0–8 conditions must pass. Compare a variable to a same-type literal as above, or check a channel with `{"channel":2,"active":true}`. Channels 1–8 start each tick with the combined switch and trigger signals unless an override exists.
 - Apply 1–8 actions in order. Later handlers see earlier writes. Use `{"set":"visits","value":0}` for assignment, or add a signed integer as above. Addition clamps to the safe integer range. A channel action such as `{"channel":2,"active":false}` overrides that channel until another write or reset. Doors and lifts use the result this tick, with the usual door clearance check.
 - The first `win` or `loss` outcome stops dispatch. The tick finishes and subsequent steps freeze the snapshot. Inspect `state.won` or `state.custom.lost`. Panel actions cannot alter rule variables or the outcome. Actions cannot emit events, invoke code or start handlers. Each tick has at most 512 condition checks and 512 actions. Imports reject unknown rule fields, invalid references and type mismatches.
+
+| `on` | Fires |
+| --- | --- |
+| `{"gems": n}` | Once, in the tick when the team total reaches `n`. Use a whole number from 1 to the number of gems in the level. |
+| `{"caught": true}` | When the NPC comes within 0.75 m of a player who has joined. It fires again only after all joined players have been farther away. The level needs an NPC. |
+| `{"seconds": n}` | Once, `n` seconds after the first player joins the level. Use a whole number from 1 to 3600. |
+
+These events run in a second pass, after the NPC moves and the team collects gems. The second pass keeps the file order. A win or loss in the first pass stops it, so a switch, trigger or objective wins a tie. A channel write in the second pass moves doors and lifts from the next tick. After a win opens an exit, both passes and the timer stop. The timer starts at zero on each level entry and reset. **Retry** in a project with exits keeps the joined players, so the timer starts at once, even on a level that has no exits itself. So does **Play again** after a loss there. **Restart**, **Play again** after a win and every reset of a project whose start level has no exits wait for a player to join again.
+
+`state.custom` holds `ticks` only if a rule has a timer and `caught` only if a rule needs the NPC. Other levels keep the same state and traces. In TypeScript, check `"x" in handler.on` before you read the cell. An older host refuses a level with these events.

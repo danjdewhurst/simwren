@@ -219,4 +219,124 @@ export async function rules({ browser, open }: StudioFixture) {
     await page.close();
   }
   await splitRoutes(await open());
+  async function events(page: Page) {
+    // Two gems north of player 1 and an NPC to the south. No object has a role.
+    const camp = {
+      ...sample,
+      name: "Camp",
+      heights: sample.heights.map(row => row.map(() => 0)),
+      spawns: [
+        { x: 9, z: 12 },
+        { x: 14, z: 12 },
+      ],
+      gems: [
+        { x: 9, z: 10 },
+        { x: 9, z: 8 },
+      ],
+      objects: [],
+      npc: { x: 9, z: 14, behaviour: "idle", waypoints: [] },
+    };
+    await page.locator("#json").setInputFiles({
+      name: "camp.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(camp)),
+    });
+    const notice = page.locator("#notice");
+    await notice.filter({ hasText: "Level opened" }).waitFor();
+    const editor = page.getByRole("dialog");
+    const click = (name: string) => editor.getByRole("button", { name, exact: true }).click();
+    const field = (label: string) => editor.getByLabel(label, { exact: true });
+    const current = editor.locator("[aria-pressed=true]");
+    await page.locator("#rules").click();
+    await click("+ Rule");
+    assert.equal(await field("Source").inputValue(), "All gems");
+    assert.equal(await field("Gems").inputValue(), "2");
+    assert.equal(await field("Event").count(), 0);
+    await field("Source").selectOption("Gems");
+    assert.equal(await current.innerText(), "1. Gems · 1");
+    await field("Gems").fill("3");
+    await click("Apply rules");
+    assert(await editor.isVisible());
+    await field("Gems").fill("2");
+    await field("Gems").blur();
+    assert.equal(await field("Source").inputValue(), "All gems");
+    assert.equal(await current.innerText(), "1. All gems · 2");
+    await click("+ Rule");
+    await field("Source").selectOption("Caught by the NPC");
+    await field("Outcome").selectOption("loss");
+    await click("+ Rule");
+    await field("Source").selectOption("Timer");
+    await field("Seconds").fill("600");
+    await field("Outcome").selectOption("loss");
+    await click("Apply rules");
+    const win = { on: { gems: 2 }, conditions: [], actions: [{ outcome: "win" }] };
+    const lose = (on: object) => ({ on, conditions: [], actions: [{ outcome: "loss" }] });
+    assert.deepEqual((await exportLevel(page)).level.rules?.handlers, [
+      win,
+      lose({ caught: true }),
+      lose({ seconds: 600 }),
+    ]);
+    // A refused change must restore the source that the count selected.
+    await page.locator("#rules").click();
+    // Every button redraws the fields, so add the variable before the count changes.
+    await click("+ Variable");
+    assert.equal(await field("Source").inputValue(), "All gems");
+    await field("Gems").fill("1");
+    await field("Gems").blur();
+    await field("Name").fill("1x");
+    await field("Source").selectOption("Timer");
+    assert.equal(await field("Source").inputValue(), "Gems");
+    assert.equal(await current.innerText(), "1. Gems · 1");
+    await field("Name").fill("spare");
+    await click("Apply rules");
+    assert.deepEqual((await exportLevel(page)).level.rules?.handlers[0], { ...win, on: { gems: 1 } });
+    await page.locator("#undo").click();
+    // The rules need the NPC and both gems.
+    await page.locator("#removeNpc").click();
+    await notice.filter({ hasText: "Rule 2 needs an NPC" }).waitFor();
+    await page.locator('[data-tool="erase"]').click();
+    const canvas = page.locator("canvas");
+    const bounds = await canvas.boundingBox();
+    assert(bounds);
+    await canvas.click({ position: { x: bounds.width / 2 - 40, y: bounds.height / 2 + 31 } });
+    await notice.filter({ hasText: "Rule 1 needs 2 gems, but the level has 1" }).waitFor();
+    assert.equal((await exportLevel(page)).level.gems.length, 2);
+    /** Lose to the NPC, start again and win with the gems. */
+    async function play(player: Page) {
+      const score = player.locator("#score");
+      const outcome = (text: string) => player.locator(".result").filter({ hasText: text }).waitFor();
+      await score.filter({ hasText: /Custom rules · 0 \/ 2 gems · (10:00|9:\d\d) left/ }).waitFor();
+      await player.keyboard.down("ArrowDown");
+      await outcome("Level failed");
+      await player.keyboard.up("ArrowDown");
+      await player.getByRole("button", { name: "Play again" }).click();
+      await player.locator(".result").waitFor({ state: "detached" });
+      await player.keyboard.down("ArrowUp");
+      await score.filter({ hasText: "1 / 2 gems" }).waitFor();
+      await outcome("Level complete!");
+      await player.keyboard.up("ArrowUp");
+    }
+    await page.locator("#test").click();
+    await play(page);
+    assert.match(await page.locator("#inspector").innerText(), /#1 · Gems · 2 · tick/);
+    await page.locator("#stop").click();
+    const archive = await downloadFrom(page, "#exportGame");
+    await withGame(await archive.path(), async url => {
+      const player = await browser.newPage();
+      player.setDefaultTimeout(60000);
+      await player.goto(url);
+      await play(player);
+      await player.close();
+    });
+    // The timer ends a match without any input.
+    await page.locator("#rules").click();
+    await editor.getByRole("button", { name: "3. Timer · 600 s" }).click();
+    await field("Seconds").fill("1");
+    await click("Apply rules");
+    await page.locator("#test").click();
+    await page.locator(".result").filter({ hasText: "Level failed" }).waitFor();
+    await page.locator("#stop").click();
+    await page.close();
+  }
+  await events(await open());
 }

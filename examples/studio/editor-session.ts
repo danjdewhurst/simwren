@@ -115,7 +115,7 @@ export async function editorSession(
   }
   function commit(next: Level, message: string) {
     next.rules?.handlers.forEach(({ on }, i) => {
-      if (!next.objects.some(p => same(p, on) && p.role === on.role)) throw missingSource(i, on);
+      if ("x" in on && !next.objects.some(p => same(p, on) && p.role === on.role)) throw missingSource(i, on);
     });
     record(editLevel(workspace, next), message);
   }
