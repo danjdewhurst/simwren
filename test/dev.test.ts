@@ -262,7 +262,7 @@ test("checkout rooms serves the first two examples with the same private admissi
 });
 
 test("only the checkout rooms command accepts a game, and only one that it has", async () => {
-  assert.deepEqual(roomsCommand().options, ["port"]);
+  assert.deepEqual(roomsCommand().options, ["port", "address"]);
   const examples = roomsCommand({ "seed-dash": () => assert.fail("The host must not start.") });
   const result = await examples.run({ argument: "", options: new Map([["game", "other"]]) });
   assert.equal(result.code, "usage");
