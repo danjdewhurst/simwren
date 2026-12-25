@@ -8,37 +8,10 @@ import test from "node:test";
 import { checkOpeningMove, readFrame } from "./smoke-frame.ts";
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 
-test("only main pushes and trusted same-repository PRs use Simwren workers", () => {
+test("every CI job runs on a fresh hosted worker", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
-  const source = yaml.match(/^ {4}runs-on: >-\s+\$\{\{([\s\S]*?)\}\}/m)?.[1];
-  assert(source);
-  const expression = new Parser(new Lexer(source).lex().tokens, ["github", "matrix"], []).parse();
-  const repo = "owner/simwren";
-  function route(event_name: string, ref: string, head = "", author = "", shard = 1) {
-    const github = {
-      event_name,
-      ref,
-      repository: repo,
-      event:
-        event_name === "pull_request"
-          ? {
-              pull_request: { head: { repo: { full_name: head } }, user: { login: author } },
-            }
-          : {},
-    };
-    const context = JSON.parse(JSON.stringify({ github, matrix: { shard } }), data.reviver);
-    return new Evaluator(expression, context).evaluate().coerceString();
-  }
-  const main = "refs/heads/main",
-    pr = "refs/pull/1/merge";
-  assert.equal(route("push", main), "simwren-trusted");
-  assert.equal(route("push", main, "", "", 2), "ubuntu-24.04-arm");
-  assert.equal(route("pull_request", pr, repo, "owner", 2), "ubuntu-24.04-arm");
-  assert.equal(route("push", "refs/heads/dev"), "ubuntu-24.04-arm");
-  assert.equal(route("pull_request", pr, repo, "owner"), "simwren-trusted");
-  assert.equal(route("pull_request", pr, "other/fork", "guest"), "ubuntu-24.04-arm");
-  assert.equal(route("pull_request", pr, repo, "dependabot[bot]"), "ubuntu-24.04-arm");
-  assert.equal(route("workflow_dispatch", main), "ubuntu-24.04-arm");
+  const routes = [...yaml.matchAll(/^ +runs-on: (.*)$/gm)].map(([, label]) => label);
+  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04"]);
 });
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {
@@ -155,21 +128,12 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   assert.match(result.stdout, /unfinished/);
 });
 
-test("only hosted non-lint shards use the reduced install", () => {
+test("only the lint shard uses the full install", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   assert.match(
     yaml,
-    /if \[\[ "\$\{\{ runner\.environment \}\}" == github-hosted && "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci /,
+    /if \[\[ "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci --prefer-offline --no-fund\n/,
   );
-  const flags = yaml.match(/npm ci --prefer-offline --no-fund \$\{\{ (.+?) \}\}$/m)?.[1];
-  assert(flags);
-  const expression = new Parser(new Lexer(flags).lex().tokens, ["matrix"], []).parse();
-  function auditFlag(shard: number) {
-    const context = JSON.parse(JSON.stringify({ matrix: { shard } }), data.reviver);
-    return new Evaluator(expression, context).evaluate().coerceString();
-  }
-  assert.equal(auditFlag(1), "--no-audit");
-  assert.equal(auditFlag(5), "");
 });
 
 test("fresh workers omit only Biome and preserve the checkout manifests", {
