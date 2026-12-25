@@ -251,54 +251,48 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
   checkSdkInventory(installed.exports, packed);
   assert.deepEqual(installed.bin, manifest.bin);
-  // A game without the optional renderer must not need its types.
-  const needsThree = manifest.files.filter(
-    (file: string) =>
-      file.endsWith(".d.ts") &&
-      /["']three/.test(readFileSync(join(directory, "node_modules/simwren", file), "utf8")),
-  );
-  assert.deepEqual(
-    needsThree.sort(),
-    ["camera3d", "follow3d", "model3d"].map(name => `dist/src/client/${name}.d.ts`),
-  );
 
-  // One program checks each public declaration and the full library declarations.
-  const sources = ["game.ts", "main.ts", "scene.ts", "simwren.ts"];
-  for (const name of sources) copyFileSync(join("test/consumer", name), join(directory, name));
-  const entries = Object.keys(manifest.exports).filter(name => name !== "./package.json");
+  for (const name of ["game.ts", "main.ts", "scene.ts", "simwren.ts"])
+    copyFileSync(join("test/consumer", name), join(directory, name));
+  const compile = (...args: string[]) =>
+    execFileSync(
+      process.execPath,
+      [
+        resolve("node_modules/typescript/bin/tsc"),
+        "--ignoreConfig",
+        "--rewriteRelativeImportExtensions",
+        "--module",
+        "NodeNext",
+        "--target",
+        "ES2023",
+        "--strict",
+        "--types",
+        "node",
+        "--skipLibCheck",
+        "false",
+        ...args,
+      ],
+      { ...options, cwd: directory },
+    );
+  // A game without the optional renderer must not need its types, so compile every other entry without three.
+  const renderer = ["./camera3d", "./follow3d", "./model3d"];
+  const entries = Object.keys(manifest.exports).filter(
+    name => name !== "./package.json" && !renderer.includes(name),
+  );
   writeFileSync(
     join(directory, "entries.ts"),
     entries.map((name, i) => `import type * as entry${i} from "${posix.join("simwren", name)}";`).join("\n"),
   );
-  const three = ["three", "@types/three"].map(name => join(directory, "node_modules", name));
-  assert(!existsSync(three[0] ?? ""));
-  link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
-  execFileSync(
-    process.execPath,
-    [
-      resolve("node_modules/typescript/bin/tsc"),
-      "--ignoreConfig",
-      "--rewriteRelativeImportExtensions",
-      "--module",
-      "NodeNext",
-      "--target",
-      "ES2023",
-      "--strict",
-      "--types",
-      "node",
-      "--skipLibCheck",
-      "false",
-      ...sources,
-      "entries.ts",
-    ],
-    { ...options, cwd: directory },
-  );
-  execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
-  // Only the scene has the renderer.
-  for (const path of three) rmSync(path);
+  assert(!existsSync(join(directory, "node_modules/three")));
+  compile("main.ts", "simwren.ts", "entries.ts");
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
   verifyStaging(directory);
+
+  // Add the renderer last. The first compile has already checked the default libraries.
+  link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
+  compile("scene.ts", "--skipDefaultLibCheck");
+  execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
 });
 
 // Check the installed commands. The CLI, dev, deploy and verify tests cover their options and failures.
