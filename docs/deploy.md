@@ -4,7 +4,7 @@ For per-match allocation and a local multi-process load test, see the [host SDK]
 
 Use `deploy` to start a new local Docker container. The checkout builds one image for Seed Dash and Tide Call. The installed SDK can build a separate image for a [standalone game](#deploy-a-standalone-game). Each container runs one game with independent [private rooms](rooms.md). A new release gets a new container. You control which one receives traffic.
 
-This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. Keep the Docker socket private. Trust every container on the default Docker bridge. Peers there can contact the game directly and bypass proxy access controls. Use a dedicated host or an isolated network if you cannot trust those peers.
+This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. To use a host without Docker, see [run without Docker](#run-without-docker). Keep the Docker socket private. Trust every container on the default Docker bridge. Peers there can contact the game directly and bypass proxy access controls. Use a dedicated host or an isolated network if you cannot trust those peers.
 
 ## Start from a clean checkout
 
@@ -31,6 +31,7 @@ The command returns after Docker reports a healthy container and the CLI reads `
 | `--origin` | local only | Require one canonical HTTPS origin behind a trusted proxy, for example `https://games.example.org`. Omit the trailing slash. |
 | `--image` | build | Start a previously verified local image by its full `sha256:` ID. This skips compilation and the image build. |
 | `--data` | none | Standalone games only. [Keep player saves](#keep-player-saves) in this Docker volume. |
+| `--output` | none | Standalone games only. Write a new folder to [run without Docker](#run-without-docker). Use it without the other flags. |
 
 ## Deploy a Studio export
 
@@ -112,6 +113,100 @@ docker stop --time 15 "$CURRENT"
 5. If you use a proxy, check that it points to the port of the new container. Its public origin must stay the same. Remove the old container and keep its image.
 
 To roll back, or if step 4 fails, drain and stop the new container if it runs. Then repeat step 4 with the old image ID and the same `--data`, port and origin. An old version does not restore progress that its `accepts` rejects. It leaves those saves unchanged.
+
+## Run without Docker
+
+`deploy --output` writes a folder that runs with Node.js 24 or later. It needs no Docker engine and starts nothing.
+
+First check that these points hold for your host:
+
+- You trust the game code. It runs with all rights of its user.
+- You control the machine and who can log in to it. Any local user can reach a port on `127.0.0.1`.
+- A TLS proxy runs on the same machine and [limits who can play](#private-proxy-configuration). The game itself speaks plain HTTP.
+- All players reach one process. Rooms live in its memory, so a second process or replica splits them.
+
+<!-- guide: privileged -->
+```sh
+./node_modules/.bin/simwren deploy --output ../my-game-1 --json
+node ../my-game-1/app/start.mjs
+```
+
+The first command runs the same compiler and import checks as a [Docker deployment](#deploy-a-standalone-game). The result has `ok`, `directory` and `nextStep`. The path must not exist, and its parent must. The path cannot be in `dist`, because the compiler writes there. A failure leaves no partial folder. The code is `output` if the path is in use or cannot be written.
+
+`app` holds the game, the SDK runtime, `ws`, `start.mjs` and a README. Copy the whole folder to the host. The parent folder keeps the Dockerfile, so `docker build ../my-game-1` also works. That build leaves out the player saves in `app/data`.
+
+Set the options in the environment when you start the folder:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | 8080 | Port from 1 to 65535, or 0 for a free port |
+| `SIMWREN_HOST` | `127.0.0.1` | IP address to listen on. The Docker image sets `0.0.0.0` for its port mapping. |
+| `SIMWREN_ORIGIN` | local only | Same rule as `--origin`. Without it, only `127.0.0.1` and `localhost` can open the game. |
+| `SIMWREN_MAX_ROOMS` | 16 | Same rule as `--max-rooms` |
+
+The host runs the startup check and then prints a `ready` event with the real `host` and `port`. An invalid value stops the start with a message that names the problem. `GET` and `HEAD` requests for `/healthz` get `{"ok":true}` for any Host header, so a platform probe needs no special name. All other paths keep the origin policy.
+
+Keep `SIMWREN_HOST` at its default behind a proxy on the same machine. Another address exposes plain HTTP to every machine that can reach it. The origin policy does not stop them, because a client can send any Host and Origin header. Then use a firewall that admits only the proxy.
+
+### Add the limits yourself
+
+Docker gave the game a read-only file system, a user without privileges, a private network namespace, limits of one CPU, 256 MiB and 96 processes, log rotation, a health check and a pinned Node version. A plain Node process has none of these. A service manager can supply most of them. Create a user for the game, put the folder in `/srv/my-game` and adapt this systemd unit:
+
+<!-- guide: manual -->
+```ini
+[Unit]
+Description=My Simwren game
+After=network.target
+
+[Service]
+User=my-game
+WorkingDirectory=/srv/my-game/app
+ExecStart=/usr/bin/node start.mjs
+Environment=PORT=8080 SIMWREN_ORIGIN=https://games.example.org SIMWREN_MAX_ROOMS=16
+Restart=on-failure
+RestartSec=5
+MemoryMax=256M
+CPUQuota=100%
+TasksMax=96
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/my-game/app/data
+
+[Install]
+WantedBy=multi-user.target
+```
+
+`ProtectSystem=strict` makes the file system read-only for the game, except for the player saves. The unit has no health check and no network isolation. Monitor `/healthz` yourself, and update Node.js yourself.
+
+`host` and `verify` need a container, so they do not work here. The folder also has no command to pause new rooms. A stop ends all open matches. Test a new version on another port, with its own folder, before you send players to it.
+
+### Let the service read the folder
+
+The files keep the modes of their sources and of your umask. With a strict umask such as 077, only you can read them, and the service cannot start. Give the group of the service read access, and no right to change the game:
+
+<!-- guide: privileged -->
+```sh
+sudo chown -R root:my-game /srv/my-game
+sudo chmod -R u=rwX,g=rX,o= /srv/my-game
+```
+
+### Player saves without Docker
+
+`--data` is a Docker volume option and does not apply here. A store in `./data` is the folder `app/data`, whatever directory you start from. The user of the game must own that folder with mode 0700, and no other user can then read it. A copy to a server can change the owner, so set both before the first start. Run these commands after the ones in [Let the service read the folder](#let-the-service-read-the-folder).
+
+<!-- guide: privileged -->
+```sh
+sudo chown -R my-game: /srv/my-game/app/data
+sudo chmod -R u=rwX,go= /srv/my-game/app/data
+```
+
+If the store cannot open, the start fails and says so. [Use SQLite, and keep the same public origin](#keep-player-saves), as in a container.
+
+Each `--output` folder starts with an empty `data`. To update a game, stop the old process and make a backup of its `data`. Move `data` to the new folder, set the owners and modes again as above, and start the new process. Never run two processes on the same `data`.
 
 ## Verify a candidate
 
@@ -207,7 +302,7 @@ npm run --silent simwren -- deploy --game tide-call --origin https://games.examp
 
 Forward the root page and its assets. Forward WebSocket upgrades on `/play`. Preserve the external Host header, including any non-default port, and the browser's Origin. The host ignores forwarded-host headers. Configure an idle timeout longer than the 15-second heartbeat. Disable caching across releases. The host compresses text assets with gzip, so the proxy does not need to compress them. Forward `Accept-Encoding` and keep the `Vary` header. Avoid access logs that include credentials or request bodies. The game host itself speaks plain HTTP inside the local boundary.
 
-For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 inside the container. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](https://github.com/danjdewhurst/simwren/blob/main/deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
+For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN` correspond to the flags above. The image listens on port 8080 on all interfaces inside the container. It sets `SIMWREN_HOST` and `SIMWREN_CONTROL` for this, so do not change them. The CLI publishes only to IPv4 loopback. Use the same [runtime restrictions](https://github.com/danjdewhurst/simwren/blob/main/deploy/docker.ts) for any other launcher. Keep the service on one process. Routing two players to different replicas will split the room.
 
 ## Limits and logs
 
@@ -266,12 +361,13 @@ Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid
 
 | Code | Check |
 | --- | --- |
-| `usage` | Game name, port, room limit, HTTPS origin, full image ID and volume name |
+| `usage` | Game name, port, room limit, HTTPS origin, full image ID, volume name and flags that `--output` does not accept |
 | `docker` | Local Unix socket, Docker access and default builder |
 | `build` | Project compiler diagnostics, missing files or an import that the image cannot contain. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
 | `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file, or a declared file that changed between the check and the stage copy. See [game assets](sdk-media.md#game-assets) |
 | `image` | Local image ID and private host label |
 | `data` | A running container that uses the volume of `--data` |
+| `output` | A path of `--output` that is in use or in `dist`, a missing or read-only parent folder, or generated game files |
 | `start` | Port conflict, container limits and available resources |
 | `health` | Game initialization, player views, [player saves](#keep-player-saves), host options, assets, container status, port mapping and health endpoint |
 | `host` | Local Docker engine, full container ID, host status and support for admission control |

@@ -1,4 +1,5 @@
 import type { IncomingMessage } from "node:http";
+import { isIP } from "node:net";
 
 export interface Settings {
   game: "seed-dash" | "tide-call" | "project";
@@ -29,14 +30,23 @@ export function settings(
   return { game, maxRooms: Number(maxRooms), origin };
 }
 
+/** Read the listener address. The image sets SIMWREN_HOST to all interfaces, because its port mapping needs them. */
+export function listenAddress(port = "8080", host = "127.0.0.1") {
+  if (!/^\d{1,5}$/.test(port) || Number(port) > 65535)
+    throw new Error("Invalid PORT. Choose a port from 0 to 65535.");
+  if (!isIP(host)) throw new Error("Invalid SIMWREN_HOST. Use an IP address of this machine.");
+  return { port: Number(port), host };
+}
+
 /** No forwarded headers. A TLS proxy preserves the public Host and browser Origin. */
 export function accessPolicy(origin?: string) {
   const publicHost = origin && new URL(origin).host;
   return (request: IncomingMessage) => {
     const { host, origin: source } = request.headers;
     if (request.method !== "GET" && request.method !== "HEAD") return false;
+    // A platform probe can use any Host. The answer is constant and reveals no state.
+    if (request.url === "/healthz") return true;
     if (!host) return false;
-    if (request.url === "/healthz" && /^127\.0\.0\.1(:\d{1,5})?$/.test(host)) return true;
     if (publicHost) {
       if (host !== publicHost) return false;
       if (request.url === "/play") return source === origin;

@@ -231,6 +231,8 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
         file,
         /^dist\/deploy\/(cli|config|control|docker|stage|probe|runtime|project|verify)\.(js|d\.ts)$/,
       );
+    } else if (file.startsWith("templates/host/")) {
+      assert.match(file, /^templates\/host\/(README\.md|start\.mjs)$/);
     } else if (file.startsWith("templates/arcade/")) {
       assert.match(
         file,

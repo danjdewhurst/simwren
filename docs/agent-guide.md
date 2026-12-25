@@ -48,4 +48,6 @@ For two devices, choose your [private HTTPS origin](deploy.md#private-proxy-conf
 
 Follow [deploy a standalone game](deploy.md#deploy-a-standalone-game) on a local Linux Docker host. Keep the readiness result and full image ID for rollback. A restart loses active matches.
 
+For a host without Docker, write a folder with `deploy --output DIRECTORY` and [run it with Node.js](deploy.md#run-without-docker). The `host` and `verify` commands need a container.
+
 Set up a private HTTPS route and [verify a game on two devices](deploy.md#verify-a-game-on-two-devices) before you invite players. Keep the invitation private. Test a two-player turn and a reload.

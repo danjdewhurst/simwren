@@ -379,7 +379,7 @@ A room on a host with saves starts its capture at the first step, after restore.
 
 #### Saves in rooms and in a container
 
-A standalone project returns `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method. The `rooms` and `deploy` commands both use this method. Keep the store in `./data`, which is the only folder that a container can write. Then add [`deploy --data NAME`](deploy.md#keep-player-saves), or the deployment fails. Use SQLite, because a local store can stay locked after a container crash.
+A standalone project returns `createRoomHost(game, files, { ...options, saves })` from its own `createRoomHost` method. The `rooms` and `deploy` commands both use this method. Keep the store in `./data`, which is the only folder that a container can write. Then add [`deploy --data NAME`](deploy.md#keep-player-saves), or the deployment fails. For a [folder without Docker](deploy.md#player-saves-without-docker), the store is in `app/data`. Use SQLite, because a local store can stay locked after a container crash.
 
 <!-- guide: fragment -->
 ```ts

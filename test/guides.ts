@@ -29,6 +29,7 @@ const languages: Record<string, string[]> = {
     "fragment",
   ],
   json: ["data", "output", "fragment"],
+  ini: ["manual"],
   text: ["fragment"],
   diff: ["output"],
   html: ["fragment"],
