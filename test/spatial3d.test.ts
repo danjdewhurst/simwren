@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createSound } from "../examples/echo-valley/sound.ts";
 import { spatialMix } from "../src/client/spatial3d.ts";
 
 const listener = { x: 1, y: 2, z: 3 };
@@ -23,12 +22,4 @@ test("a half distance must be finite and positive", () => {
   for (const value of [0, -1, Infinity, NaN]) {
     assert.throws(() => spatialMix(listener, 0, listener, value), RangeError);
   }
-});
-
-test("Echo Valley runs silently before activation and after unavailable Web Audio", async () => {
-  const sound = createSound();
-  sound.update(listener, 0, [], listener);
-  await assert.rejects(sound.enable(), /AudioContext/);
-  sound.disable();
-  sound.update(listener, 0, [], listener);
 });

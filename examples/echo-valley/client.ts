@@ -1,3 +1,4 @@
+import { bindSound } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
 import { trailControls } from "../trail-controls.ts";
 import type { Snapshot } from "../../src/game.ts";
@@ -16,7 +17,22 @@ const canvas = required(document.querySelector("canvas"));
 const audio = required(document.querySelector<HTMLButtonElement>("#audio"));
 const roster = required(document.querySelector("#roster"));
 const level = required(document.querySelector("#level"));
-const sound = createSound();
+let play: ReturnType<typeof createSound> | undefined;
+const sound = bindSound(audio, {
+  onchange(output) {
+    try {
+      play = output ? createSound(output) : undefined;
+      audio.textContent = output ? "Sound on" : "Sound off";
+    } catch {
+      // Close the context, so a forest without its other sounds does not keep playing.
+      sound.off();
+      audio.textContent = "Retry sound";
+    }
+  },
+  onproblem() {
+    audio.textContent = "Retry sound";
+  },
+});
 // Smoothing only. The room decides where everything moves.
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const display = createPredictor<State, Move>({
@@ -24,35 +40,7 @@ const display = createPredictor<State, Move>({
   ...(still.matches ? {} : { blend }),
 });
 let latest: Snapshot<State> | undefined;
-let request = 0;
 audio.disabled = true;
-function mute() {
-  request++;
-  audio.disabled = !latest;
-  sound.disable();
-  audio.setAttribute("aria-pressed", "false");
-  audio.textContent = "Sound off";
-}
-audio.onclick = async () => {
-  if (audio.getAttribute("aria-pressed") === "true") {
-    mute();
-    return;
-  }
-  const current = ++request;
-  audio.disabled = true;
-  try {
-    await sound.enable();
-    if (current !== request) return;
-    audio.disabled = false;
-    audio.setAttribute("aria-pressed", "true");
-    audio.textContent = "Sound on";
-  } catch {
-    if (current !== request) return;
-    mute();
-    audio.textContent = "Retry sound";
-  }
-};
-window.addEventListener("pagehide", mute);
 
 function objective(state: State, slot: number) {
   const player = state.players[slot];
@@ -72,7 +60,7 @@ async function start() {
       const { slot, connected } = latest;
       draw(state, slot, connected);
       const player = state.players[slot];
-      if (player) sound.update(player, follow.yaw, state.players, state.animal);
+      if (player) play?.(player, follow.yaw, state.players, state.animal);
     }
     requestAnimationFrame(frame);
   }
@@ -99,7 +87,9 @@ async function start() {
       clear();
       latest = undefined;
       display.reset();
-      mute();
+      sound.off();
+      audio.disabled = true;
+      audio.textContent = "Sound off";
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },

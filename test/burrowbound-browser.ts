@@ -5,7 +5,7 @@ import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
 import { moves } from "../examples/burrowbound/bot.ts";
 import { burrowboundWalk } from "./burrowbound-walk.ts";
 import type { State } from "../examples/burrowbound/game.ts";
-import { checkTone, recordTones, tones } from "./tone-browser.ts";
+import { checkSound, checkTone, recordTones, tones } from "./tone-browser.ts";
 
 const browser = await launchChrome();
 const { server, sockets } = createBurrowboundHost();
@@ -49,6 +49,7 @@ try {
   const [chime] = await tones(hare);
   assert.deepEqual(chime, { from: 523, to: 523, seconds: 1.3, volume: 0.085, at: chime?.at });
   await checkTone(fox, "/src/client/audio.js");
+  await checkSound(browser, url + "/src/client/audio.js");
   // A quick press must move one tile.
   await fox.keyboard.press("ArrowRight");
   await waitUntil(() => frames[0]?.ack === 1);
@@ -88,6 +89,13 @@ try {
   await fox.getByRole("button", { name: "New expedition" }).click();
   await hare.getByText("Floor 1/5").waitFor({ timeout: 2000 });
   await waitUntil(() => frames.every(f => f.state.seed === 2 && f.connected.every(Boolean)));
+  // Sound stays on for the whole match and after a disconnect.
+  assert.equal(await hare.locator("#sound").getAttribute("aria-pressed"), "true");
+  assert((await tones(hare)).length > 1);
+  for (const client of sockets.clients) client.close();
+  await hare.getByText("Connection lost. Reload to rejoin.").waitFor();
+  assert.equal(await hare.locator("#sound").textContent(), "Sound on");
+  assert.equal(await hare.locator("#sound").getAttribute("aria-pressed"), "true");
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

@@ -3,11 +3,12 @@ import { spatialMix } from "../../src/client/spatial3d.ts";
 
 type Point = { x: number; y: number; z: number };
 
-function channel(context: AudioContext) {
+function channel(output: AudioNode) {
+  const { context } = output;
   const volume = context.createGain();
   const stereo = context.createStereoPanner();
   let placed = false;
-  volume.connect(stereo).connect(context.destination);
+  volume.connect(stereo).connect(output);
   return {
     input: volume,
     place(listener: Point, yaw: number, source: Point) {
@@ -24,7 +25,8 @@ function channel(context: AudioContext) {
   };
 }
 
-function forest(context: AudioContext) {
+function forest(output: AudioNode) {
+  const { context } = output;
   // Filtered noise, with slow gusts that open the filter.
   const noise = context.createBuffer(1, context.sampleRate * 3, context.sampleRate);
   const data = noise.getChannelData(0);
@@ -41,15 +43,17 @@ function forest(context: AudioContext) {
   gust.connect(depth).connect(filter.frequency);
   const level = context.createGain();
   level.gain.value = 0.055;
-  wind.connect(filter).connect(level).connect(context.destination);
+  wind.connect(filter).connect(level).connect(output);
   gust.start();
   wind.start();
 }
 
-function scene(context: AudioContext) {
-  forest(context);
-  const call = channel(context);
-  const steps = [0, 1].map(() => ({ ...channel(context), next: 0 }));
+/** Start the forest and return a function that plays the call and the footsteps for each frame. */
+export function createSound(output: AudioNode) {
+  const { context } = output;
+  forest(output);
+  const call = channel(output);
+  const steps = [0, 1].map(() => ({ ...channel(output), next: 0 }));
   let nextCall = 0;
   return (listener: Point, yaw: number, players: readonly (Point & { motion: string })[], animal: Point) => {
     const now = context.currentTime;
@@ -67,32 +71,5 @@ function scene(context: AudioContext) {
       tone(step.input, { from: index === 0 ? 195 : 245, to: 65, seconds: 0.14, volume: 0.13, at: now });
       step.next = now + (player.motion === "run" ? 0.25 : 0.42);
     });
-  };
-}
-
-export function createSound() {
-  let context: AudioContext | undefined;
-  let play: ReturnType<typeof scene> | undefined;
-  function disable() {
-    play = undefined;
-    void context?.close();
-    context = undefined;
-  }
-  return {
-    async enable() {
-      context ??= new AudioContext();
-      const audio = context;
-      try {
-        await audio.resume();
-        if (context === audio) play ??= scene(audio);
-      } catch (error) {
-        if (context === audio) disable();
-        throw error;
-      }
-    },
-    disable,
-    update(...args: Parameters<ReturnType<typeof scene>>) {
-      play?.(...args);
-    },
   };
 }

@@ -250,17 +250,39 @@ try {
   await scene(desktop);
   // The desktop also drew between snapshots, but not between the old match and the new one.
   assert((await smooth()).foxes > 0);
-  // Delay resume until after the disconnect has muted and closed the context.
+  // A failure after the forest starts must close the context and offer another try.
+  await desktop.evaluate(() => {
+    const create = AudioContext.prototype.createStereoPanner;
+    AudioContext.prototype.createStereoPanner = function () {
+      AudioContext.prototype.createStereoPanner = create;
+      window.delayedAudio = this;
+      throw new Error("No panner");
+    };
+  });
+  await desktop.locator("#audio").click();
+  await desktop.locator("#audio").filter({ hasText: "Retry sound" }).waitFor();
+  await desktop.waitForFunction(() => window.delayedAudio.state === "closed");
+  assert.equal(await desktop.locator("#audio").getAttribute("aria-pressed"), "false");
+  await desktop.locator("#audio").click();
+  await desktop.locator("#audio").filter({ hasText: "Sound on" }).waitFor();
+  assert.equal(await desktop.evaluate(() => window.channels.length), 6);
+  await desktop.locator("#audio").click();
+  await desktop.locator("#audio").filter({ hasText: "Sound off" }).waitFor();
+  // Hold each start. Chromium starts a context during a real click, so suspend it. The first one times out.
   await desktop.evaluate(() => {
     AudioContext.prototype.resume = function () {
       window.delayedAudio = this;
+      void this.suspend();
       return new Promise<void>(resolve => {
         window.addEventListener("finish-resume", () => resolve(), { once: true });
       });
     };
   });
   await desktop.locator("#audio").click();
-  await desktop.locator("#audio:disabled").waitFor();
+  await desktop.locator("#audio").filter({ hasText: "Retry sound" }).waitFor();
+  await desktop.waitForFunction(() => window.delayedAudio.state === "closed");
+  // Disconnect during or after the second start. A late resume must not turn sound on.
+  await desktop.locator("#audio").click();
   for (const client of sockets.clients) client.close();
   await desktop.locator("#status").filter({ hasText: "Disconnected" }).waitFor();
   await desktop.waitForFunction(() => window.delayedAudio.state === "closed");
@@ -268,7 +290,7 @@ try {
     window.dispatchEvent(new Event("finish-resume"));
   });
   assert(await desktop.locator("#audio").isDisabled());
-  assert.equal(await desktop.evaluate(() => window.channels.length), 3);
+  assert.equal(await desktop.evaluate(() => window.channels.length), 6);
   assert.equal(await desktop.locator("#audio").getAttribute("aria-pressed"), "false");
   assert.equal(await desktop.locator("#audio").textContent(), "Sound off");
   // The last view stays on screen when the window changes after a disconnect.

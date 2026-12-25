@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import type { Page } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 
 interface Tone {
   from: number;
@@ -13,6 +13,12 @@ interface Tone {
 declare global {
   interface Window {
     tones: Tone[];
+    soundCheck: {
+      contexts: AudioContext[];
+      changes: boolean[];
+      problems: string[];
+      sound: ReturnType<typeof import("../src/client/audio.ts").bindSound>;
+    };
   }
 }
 
@@ -127,4 +133,130 @@ export async function checkTone(page: Page, module: string) {
   assert.equal(after, 0);
   assert(Math.abs(hertz - 440) <= 10, `${hertz} Hz`);
   assert.deepEqual([result.locked, result.created, result.released], [0, 1, 1]);
+}
+
+/** Use a sound button from the served module at `url` with real clicks, contexts and a real refusal. */
+export async function checkSound(browser: Browser, url: string) {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(30000);
+  try {
+    const blank = new URL("/sound-check", url).href;
+    await page.route(blank, route => route.fulfill({ contentType: "text/html", body: "<button>Sound" }));
+    await page.addInitScript(url => {
+      const check = { contexts: [] as AudioContext[], changes: [] as boolean[], problems: [] as string[] };
+      const Real = AudioContext;
+      window.AudioContext = class extends Real {
+        constructor() {
+          super();
+          check.contexts.push(this);
+        }
+      };
+      addEventListener("load", async () => {
+        const { bindSound } = (await import(url)) as typeof import("../src/client/audio.ts");
+        const button = document.querySelector("button");
+        if (!button) throw new Error("Missing button");
+        const sound = bindSound(button, {
+          onchange: output => check.changes.push(output !== null),
+          onproblem(problem) {
+            check.problems.push(problem.code);
+            console.log(problem.code);
+          },
+        });
+        window.soundCheck = { ...check, sound };
+        button.click();
+      });
+    }, url);
+    // The page clicks the button at load. That is no user action, so Chromium keeps the start pending until
+    // the time limit. Wait for the console, because evaluate() counts as a user action.
+    const refused = page.waitForEvent("console", message => message.text() === "blocked");
+    await page.goto(blank);
+    await refused;
+    const button = page.locator("button");
+    const read = () =>
+      page.evaluate(() => {
+        const { contexts, changes, problems, sound } = window.soundCheck;
+        const pressed = document.querySelector("button")?.getAttribute("aria-pressed");
+        return { on: sound.output !== null, pressed, states: contexts.map(c => c.state), changes, problems };
+      });
+    /** Wait until sound is on or off and every context but a running one is closed. */
+    const until = (on: boolean) =>
+      page.waitForFunction(on => {
+        const { contexts, sound } = window.soundCheck;
+        const open = contexts.filter(context => context.state !== "closed");
+        return (sound.output !== null) === on && open.length === Number(on);
+      }, on);
+
+    await until(false);
+    assert.deepEqual(await read(), {
+      on: false,
+      pressed: "false",
+      states: ["closed"],
+      changes: [],
+      problems: ["blocked"],
+    });
+
+    await button.click();
+    await until(true);
+    await page.evaluate(() => {
+      const { sound } = window.soundCheck;
+      if (!sound.output) throw new Error("Sound is off");
+      const analyser = sound.output.context.createAnalyser();
+      sound.output.connect(analyser);
+      sound.tone({ from: 440, seconds: 10, volume: 0.5 });
+      Object.assign(window, { analyser });
+    });
+    await page.waitForFunction(() => {
+      const { analyser } = window as unknown as { analyser: AnalyserNode };
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      return Math.max(...samples) > 0.2;
+    });
+    await button.click();
+    await until(false);
+
+    // Hold the first resume. The second click starts sound, and the late first resume changes nothing.
+    await page.evaluate(() => {
+      const { resume } = AudioContext.prototype;
+      AudioContext.prototype.resume = () => {
+        AudioContext.prototype.resume = resume;
+        return new Promise(resolve => addEventListener("finish-resume", () => resolve(), { once: true }));
+      };
+      const button = document.querySelector("button");
+      button?.click();
+      button?.click();
+    });
+    await until(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("finish-resume")));
+    await until(true);
+    await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
+    await until(false);
+
+    // Chromium starts a context during a real click, so suspend it before the refusal.
+    await page.evaluate(() => {
+      const { resume } = AudioContext.prototype;
+      AudioContext.prototype.resume = async function () {
+        AudioContext.prototype.resume = resume;
+        await this.suspend();
+        throw new DOMException("No", "NotAllowedError");
+      };
+    });
+    await button.click();
+    await page.waitForFunction(() => window.soundCheck.problems.length === 2);
+    await until(false);
+
+    await button.click();
+    await until(true);
+    await page.evaluate(() => window.soundCheck.sound.unbind());
+    await until(false);
+    await button.click();
+    assert.deepEqual(await read(), {
+      on: false,
+      pressed: "false",
+      states: Array(6).fill("closed"),
+      changes: [true, false, true, false, true, false],
+      problems: ["blocked", "blocked"],
+    });
+  } finally {
+    await page.close();
+  }
 }

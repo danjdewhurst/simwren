@@ -1,4 +1,4 @@
-import { tone } from "../../src/client/audio.ts";
+import { bindSound } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
 import { bindControls } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
@@ -22,25 +22,20 @@ element("help").onclick = () => {
   guide.showModal();
 };
 guide.onclose = () => canvas.focus();
-let audio: AudioContext | undefined;
+const button = element("sound") as HTMLButtonElement;
+button.addEventListener("click", () => canvas.focus());
+const sound = bindSound(button, {
+  onchange(output) {
+    button.textContent = output ? "Sound on" : "Sound off";
+    if (output) chime(523);
+  },
+  onproblem() {
+    button.textContent = "Retry sound";
+  },
+});
 function chime(note: number) {
-  if (audio) tone(audio.destination, { from: note, seconds: 1.3, volume: 0.085 });
+  sound.tone({ from: note, seconds: 1.3, volume: 0.085 });
 }
-const sound = element("sound");
-sound.onclick = async () => {
-  canvas.focus();
-  audio ??= new AudioContext();
-  if (sound.getAttribute("aria-pressed") === "true") {
-    await audio.suspend();
-    sound.textContent = "Sound off";
-    sound.setAttribute("aria-pressed", "false");
-  } else {
-    await audio.resume();
-    sound.textContent = "Sound on";
-    sound.setAttribute("aria-pressed", "true");
-    chime(523);
-  }
-};
 let last: State | undefined;
 function music(s: State) {
   if (!last || s.tick === last.tick) return;
