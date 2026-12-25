@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
-import { relative, resolve, sep } from "node:path";
-import { pathToFileURL } from "node:url";
+import { extname, isAbsolute, relative, resolve, sep } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetListFile } from "../server/assets.ts";
 import type { ClientModules } from "../server/client-files.ts";
 import type { Project } from "../project.ts";
@@ -31,6 +31,22 @@ function thrownText(read: () => unknown) {
 
 const cut = (text: string) => (text.length > 2000 ? `${text.slice(0, 2000)}...` : text);
 
+/** The project path of the TypeScript file behind an import of a compiled name, such as "./deck.js" or "./deck". */
+function sourceOf(error: Error, root: string) {
+  try {
+    if (errorCode(error) !== "ERR_MODULE_NOT_FOUND") return;
+    const missing = fileURLToPath(String((error as { url?: unknown }).url));
+    if (!["", ".js"].includes(extname(missing))) return;
+    const source = missing.replace(/\.js$/, "") + ".ts";
+    const path = relative(root, source);
+    // Say nothing about a file outside the project or a name that would break the line.
+    if (isAbsolute(path) || /^\.\.([\\/]|$)|(^|[\\/])node_modules[\\/]|\p{C}/u.test(path)) return;
+    return statSync(source).isFile() ? path.replaceAll(sep, "/") : undefined;
+  } catch {
+    return;
+  }
+}
+
 /** The message and first project stack frame of an import error, for stderr only. */
 export function errorDetail(thrown: unknown, root = resolve(".")) {
   const unknown = "The project threw a value without text.";
@@ -56,7 +72,10 @@ export function errorDetail(thrown: unknown, root = resolve(".")) {
     const frame = frames.find(line => /^\s+at /.test(line) && project(line));
     if (frame) lines.push(cut(frame.trim()));
   }
-  return localPaths(lines.join("\n"), root);
+  // The compiler accepts "./deck.js" and even suggests it, but Node finds only the source.
+  const source = sourceOf(error, root);
+  const hint = source ? `\nEnd the import with .ts. Node runs ./${source} directly.` : "";
+  return localPaths(lines.join("\n"), root) + hint;
 }
 
 type Failure = Exclude<BuildStatus, { ok: true }>;

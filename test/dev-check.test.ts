@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { pathToFileURL } from "node:url";
 
 import { replayChanged } from "../src/cli/commands.ts";
 import { describeBuildFailure } from "../src/devtools/build.ts";
+import { errorDetail } from "../src/devtools/reload.ts";
 import { client, config, entry, fixture, game, html } from "./project-fixture.ts";
 
 test("check uses strict TypeScript, bounded bots and replay before it reports success", t => {
@@ -299,6 +304,62 @@ test("every command that loads the project names an error at its top level", t =
     assert.deepEqual(failed.result, failedGame, args.join(" "));
     assertDetail(failed);
   }
+});
+
+test("an import of a compiled name tells the author to use the .ts file", t => {
+  const { run, write } = fixture(t);
+  write("deck.ts", "export const cards: number = 52;\n");
+  const hint = "End the import with .ts. Node runs ./deck.ts directly.\n";
+  // The compiler accepts this name and suggests it for an import without an extension.
+  write("game.ts", `import { cards } from "./deck.js";\nvoid cards;\n${game}`);
+  for (const args of [["check"], ["playtest"], ...hosts]) {
+    const { result, stderr } = run(args, 1);
+    assert.deepEqual(result, failedGame, args.join(" "));
+    assert(stderr.includes(`Cannot find module './deck.js' imported from ./game.ts\n${hint}`), stderr);
+  }
+  write("game.ts", `import { cards } from "./deck";\nvoid cards;\n${game}`);
+  assert(run(["playtest"], 1).stderr.includes(hint));
+  // Without such a file the hint would be wrong.
+  write("game.ts", `import { cards } from "./cards.js";\nvoid cards;\n${game}`);
+  assert.doesNotMatch(run(["playtest"], 1).stderr, /End the import/);
+});
+
+test("the hint for a compiled name stays inside the project", t => {
+  const directory = mkdtempSync(join(tmpdir(), "simwren-hint-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const root = join(directory, "game");
+  for (const file of ["game/deck.ts", "game/node_modules/x/deck.ts", "game-old/deck.ts", "deck.ts"]) {
+    mkdirSync(dirname(join(directory, file)), { recursive: true });
+    writeFileSync(join(directory, file), "");
+  }
+  mkdirSync(join(root, "folder.ts"));
+  // Windows does not allow this name.
+  if (process.platform !== "win32") writeFileSync(join(root, "a\nb.ts"), "");
+  const detail = (path: string, code = "ERR_MODULE_NOT_FOUND") => {
+    const url = pathToFileURL(directory).href + path;
+    return errorDetail(Object.assign(new Error("missing"), { code, url }), root);
+  };
+  const hint = "End the import with .ts. Node runs ./deck.ts directly.";
+  assert(detail("/game/deck.js").endsWith(`\n${hint}`));
+  assert(detail("/game/deck").endsWith(`\n${hint}`));
+  // The path of the root can occur again below it.
+  if (process.platform !== "win32") {
+    const again = join(root, root);
+    mkdirSync(again, { recursive: true });
+    writeFileSync(join(again, "deck.ts"), "");
+    assert(detail(`/game${root}/deck.js`).endsWith(`Node runs .${root}/deck.ts directly.`));
+  }
+  assert.doesNotMatch(detail("/game/deck.js", "OTHER"), /End the import/);
+  for (const path of [
+    "/deck.js?from=/game",
+    `/deck.js?from=${root}`,
+    "/game-old/deck.js",
+    "/game/node_modules/x/deck.js",
+    "/game/a%0Ab.js",
+    "/game/folder.js",
+    "/game/deck.mjs",
+  ])
+    assert.doesNotMatch(detail(path), /End the import/, path);
 });
 
 test("a host that the project cannot create names the error before the general failure", t => {
