@@ -11,6 +11,7 @@ const files = sceneFiles(
   ["client", "scene", "town", "game", "prediction"],
   ["vehicles", "dynamics3d", "world3d", "predict"],
 );
+files["/player-names.js"] = ["text/javascript", "dist/examples/player-names.js"];
 
 export function createHarbourHost(capture?: Parameters<typeof createHost<State, Move>>[2]) {
   const host = createHost(game, files, capture);

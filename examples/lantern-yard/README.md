@@ -8,7 +8,7 @@ Two couriers throw balls at each other on a moonlit pier. The first with five hi
 
 From a fresh Simwren checkout, use Node.js 24 or 26 and run `npm ci`, then `npm run start:yard`. Open the root page on port 3181 in a WebGL 2 browser. Play solo or open a second tab. Each join or departure resets the yard.
 
-For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game lantern-yard`. A reload or a lost connection then keeps the match. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
+For a private match with an invite link, run `npm run build`, then `npm run --silent simwren -- rooms --game lantern-yard`. A reload or a lost connection then keeps the match. If your rival gives a name on the start screen, the yard shows it. A [private room](../../docs/rooms.md#play-locally) needs both players, so it has no solo play.
 
 | Action | Keys | Touch | Gamepad |
 | --- | --- | --- | --- |

@@ -11,6 +11,7 @@ const files: Parameters<typeof createHost>[1] = {
   "/": ["text/html", "examples/castle-crash/index.html"],
   "/client.js": ["text/javascript", "dist/examples/castle-crash/client.js"],
   "/shared.js": ["text/javascript", "dist/examples/castle-crash/shared.js"],
+  "/player-names.js": ["text/javascript", "dist/examples/player-names.js"],
   "/scene.js": ["text/javascript", "dist/examples/castle-crash/scene.js"],
   "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
   "/three.module.js": ["text/javascript", fileURLToPath(three)],

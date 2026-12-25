@@ -76,6 +76,7 @@ test("hosts serve only their explicit browser assets", { timeout: 5000 }, async 
         ["/game.js", "text/javascript", "dist/examples/burrow/game.js"],
         ["/levels.js", "text/javascript", "dist/examples/burrow/levels.js"],
         ["/render.js", "text/javascript", "dist/examples/burrow/render.js"],
+        ["/player-names.js", "text/javascript", "dist/examples/player-names.js"],
         ["/walk.js", "text/javascript", "dist/examples/walk.js"],
         ["/glide.js", "text/javascript", "dist/examples/glide.js"],
         ["/src/level.js", "text/javascript", "dist/src/level.js"],

@@ -211,10 +211,10 @@ async function staged() {
     await page.goto(`http://127.0.0.1:${address.port}`);
     const base = game.view(game.initial(), 0);
     let tick = 0;
-    const send = (state: Partial<View>, rival = false) => {
+    const send = (state: Partial<View>, rival = false, more: Partial<Snapshot<View>> = {}) => {
       tick++;
       const view = { ...base, startIn: 0, solo: !rival, ...state, tick };
-      const frame: Snapshot<View> = { slot: 0, connected: [true, rival], state: view, tick, ack: 0 };
+      const frame: Snapshot<View> = { slot: 0, connected: [true, rival], state: view, tick, ack: 0, ...more };
       assert(socket, "The page did not connect");
       socket.send(JSON.stringify(frame));
     };
@@ -311,9 +311,50 @@ async function staged() {
     for (let i = 0; i < 3; i++) send({ round: round + 1, clock: 0, scores: [2, 2] }, true);
     await hear("Time is up. The next hit wins!");
 
+    // Both players read who won, with and without a name. A name stands alone in its sentence.
+    const over = (winner: number, slot: number, names?: string[]) =>
+      send({ round, clock: 900, scores: winner ? [1, 5] : [5, 1], winner, restIn: 100 }, true, {
+        slot,
+        connected: [true, true],
+        ...(names && { names }),
+      });
+    const reads = async (status: string, title: string) => {
+      await page.waitForFunction(text => document.querySelector("#status")?.textContent === text, status);
+      assert.equal(await page.locator("#banner strong").textContent(), title);
+    };
+    const named = ["Ana", "דנה"];
+    for (const slot of [0, 1]) {
+      over(slot, slot);
+      await reads("You win the duel.", "You win!");
+      over(1 - slot, slot);
+      await reads(`${["Jade", "Coral"][slot]} wins the duel.`, `${["Jade", "Coral"][slot]} wins`);
+      over(1 - slot, slot, named);
+      const rival = `\u2068${named[1 - slot]}\u2069`;
+      await reads(`${rival} wins the duel.`, `${rival} wins`);
+      assert.equal(await page.locator("#status bdi").textContent(), rival);
+      assert.equal(await page.locator(slot ? "#coral" : "#jade").textContent(), rival);
+      over(slot, slot, named);
+      await reads("You win the duel.", "You win!");
+    }
+    // A name is text, so markup in it stays visible.
+    over(1, 0, ["Ana", "<img src=x><b>Bo"]);
+    await reads("\u2068<img src=x><b>Bo\u2069 wins the duel.", "\u2068<img src=x><b>Bo\u2069 wins");
+    assert.equal(await page.locator("img").count(), 0);
+    // A new rival takes the seat after a hit. The name of the old one goes from the status and the live region.
+    const hit = (score: number, name: string) =>
+      send({ round, clock: 900, scores: [score, 0] }, true, { names: ["Ana", name] });
+    hit(0, "Bo");
+    hit(1, "Bo");
+    await page.waitForFunction(() => document.querySelector("#status")?.textContent?.includes("Bo"));
+    hit(1, "Cy");
+    await page.waitForFunction(() => {
+      const texts = ["#status", "#announce"].map(id => document.querySelector(id)?.textContent ?? "");
+      return texts.every(text => text.includes("Cy") && !text.includes("Bo"));
+    });
+
     // The player pauses a replay before the last lantern and returns after the result.
     for (const left of [1300, 1290, 1280]) send({ round: round + 2, clock: left, scores: [9, 0] });
-    await page.getByText("Hit 10 lanterns with a ball.").waitFor();
+    await page.locator("#status").getByText("Hit 10 lanterns with a ball.").waitFor();
     await page.evaluate(() => {
       const toggle = document.querySelector<HTMLButtonElement>("#replay button");
       toggle?.click();

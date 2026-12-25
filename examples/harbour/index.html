@@ -15,9 +15,11 @@ header>div{height:88px;padding:10px 16px;border-radius:14px;background:#17324dea
 header>div:first-child{min-width:0;max-width:430px}
 h1{margin:0;font:italic 700 26px/1.1 Georgia,serif;letter-spacing:-.5px;white-space:nowrap}
 #status{margin-top:4px;font-size:15px}
+bdi{display:inline-block;max-width:7em;overflow:hidden;text-overflow:ellipsis;vertical-align:bottom;white-space:nowrap}
+#banner bdi{max-width:100%}
 #scores{display:flex;flex-direction:column;justify-content:center;gap:5px;flex:none}
 #scores p{display:flex;align-items:center;gap:7px;margin:0;white-space:nowrap}
-#scores span{flex:1;min-width:58px}
+#scores span{flex:1;min-width:58px;max-width:130px;overflow:hidden;text-overflow:ellipsis;text-align:left}
 #scores i{width:14px;height:14px;border:2px solid #fff8e6a0;border-radius:50%}
 #scores i.on{border-color:#ffd23e;background:#ffd23e}
 #scores svg{width:16px;height:16px}
@@ -48,14 +50,14 @@ nav div{display:flex;gap:10px}
 #up{width:96px;height:96px;border-radius:50%;font-size:24px}
 #down{display:none}
 @media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}}
-@media(max-width:560px){#banner{inset:31% 0 auto}header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#scores{font-size:14px}#scores span{min-width:44px}#banner strong{font-size:32px}}
-@media(max-height:480px){#banner{inset:22% 0 auto;padding:8px 24px}#banner strong{font-size:28px}}
+@media(max-width:560px){#banner{inset:31% 0 auto}header>div{padding:9px 11px}h1{font-size:20px}#status{font-size:13px}#scores{font-size:14px}#scores span{min-width:44px;max-width:clamp(44px,100vw - 312px,78px)}#banner strong{font-size:32px}}
+@media(max-height:480px){#banner{inset:22% 0 auto;padding:8px 24px}#banner bdi{max-width:5.5em}#banner strong{font-size:28px}}
 </style>
 <script type="importmap">{"imports":{"three":"/three.module.js"}}</script>
 <canvas aria-label="Two boats in a harbour at sunset"></canvas>
 <header>
 <div><h1>Harbour Run</h1><div id="status" role="status">Cast off…</div></div>
-<div id="scores"><p><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#ff7a52"/></svg><span></span><i></i><i></i><i></i></p><p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14v10H1z" fill="#3fb2f2"/></svg><span></span><i></i><i></i><i></i></p><div id="time">0.0 s</div></div>
+<div id="scores"><p><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="#ff7a52"/></svg><span dir="auto"></span><i></i><i></i><i></i></p><p><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M1 3h14v10H1z" fill="#3fb2f2"/></svg><span dir="auto"></span><i></i><i></i><i></i></p><div id="time">0.0 s</div></div>
 </header>
 <div id="pointer" aria-hidden="true" hidden><span id="metres"></span><svg viewBox="0 0 44 44"><path d="M22 6 36 34 22 27 8 34z" fill="currentColor" stroke="#4a3200" stroke-width="2" stroke-linejoin="round"/></svg></div>
 <div id="banner" aria-hidden="true" hidden><strong></strong><span></span></div>

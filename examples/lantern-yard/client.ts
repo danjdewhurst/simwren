@@ -2,6 +2,7 @@ import { goalOf, roundTicks, startTicks, tickMs } from "./timing.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { connect } from "../../src/client/connection.ts";
 import { bindControls, bindMovement, bindReplay } from "../../src/client/ui.ts";
+import { isolate, setSentence } from "../player-names.ts";
 import { pressCounter } from "../press-counter.ts";
 import type { Move, View } from "./game.ts";
 import { createScene, type Pointer } from "./scene.ts";
@@ -20,13 +21,17 @@ const status = find("#status");
 const announcer = find("#announce");
 /** Show a message in the header and read it aloud. */
 function tell(text: string) {
-  setText(status, text);
+  setSentence(status, text);
   setText(announcer, text);
 }
 const banner = find("#banner");
 const [title, detail] = [find("#banner strong"), find("#banner span")];
 const pointer = find("#pointer");
 const names = ["Coral", "Jade"];
+/** The name that the rival gave in a private room. A replay uses it too. */
+let given: string | null | undefined;
+/** The rival in a sentence. */
+const rivalOf = (slot: number) => (given ? isolate(given) : names[1 - slot]);
 const canvas = required(document.querySelector("canvas"));
 const camera = required(document.querySelector<HTMLButtonElement>("#camera"));
 const button = (key: string) => required(document.querySelector<HTMLButtonElement>(`[data-key="${key}"]`));
@@ -54,7 +59,7 @@ function hits(before: View | undefined, now: View, slot: number) {
   const gained = now.scores.map((score, i) => score - (before.scores[i] ?? 0));
   if (!gained.some(Boolean)) return "";
   const [mine, theirs] = [gained[slot], gained[1 - slot]];
-  const rival = names[1 - slot];
+  const rival = rivalOf(slot);
   return now.solo
     ? `${goalOf(now) - (now.scores[slot] ?? 0)} lanterns to go.`
     : mine && theirs
@@ -67,7 +72,7 @@ function hits(before: View | undefined, now: View, slot: number) {
 function task(state: View, slot: number) {
   if (state.solo) return `Hit ${goalOf(state)} lanterns with a ball.`;
   if (!state.clock) return "Time is up. The next hit wins!";
-  return `Hit ${names[1 - slot]} with a ball. First to ${goalOf(state)} wins.`;
+  return `Hit ${rivalOf(slot)} with a ball. First to ${goalOf(state)} wins.`;
 }
 
 /** The phase that a screen reader heard last. */
@@ -80,7 +85,7 @@ function announce(state: View, slot: number, hit: string) {
   const now = `${round} ${startIn ? "ready" : restIn ? "result" : clock ? "play" : "sudden"}`;
   const [mine, theirs] = [scores[slot] ?? 0, scores[1 - slot] ?? 0];
   if (now === phase) {
-    if (hit) setText(announcer, solo ? hit : `${hit} You ${mine}, ${names[1 - slot]} ${theirs}.`);
+    if (hit) setText(announcer, solo ? hit : `${hit} You ${mine}, ${rivalOf(slot)} ${theirs}.`);
     return;
   }
   phase = now;
@@ -92,7 +97,7 @@ function announce(state: View, slot: number, hit: string) {
   else if (!solo)
     setText(
       announcer,
-      `${winner === slot ? "You win" : `${names[1 - slot]} wins`}. You ${mine}, ${names[1 - slot]} ${theirs}. ${next}`,
+      `${winner === slot ? "You win" : `${rivalOf(slot)} wins`}. You ${mine}, ${rivalOf(slot)} ${theirs}. ${next}`,
     );
   else if (winner === null)
     setText(announcer, `Time is up. You hit ${mine} of ${goalOf(state)} lanterns.${record} ${next}`);
@@ -103,7 +108,7 @@ function message(state: View, slot: number) {
   if (state.restIn) {
     const score = `${state.scores[slot]} of ${goalOf(state)}`;
     if (state.solo) return state.winner === null ? `Time is up. You hit ${score}.` : "You hit all lanterns!";
-    return `${names[state.winner ?? 0]} wins the duel.`;
+    return `${state.winner === slot ? "You win" : `${rivalOf(slot)} wins`} the duel.`;
   }
   return state.startIn || state.tick >= news.until ? task(state, slot) : news.text;
 }
@@ -116,8 +121,8 @@ function showBanner(state: View, slot: number) {
   if (banner.hidden) return;
   if (!restIn) {
     setText(title, startIn ? String(Math.ceil(seconds(startIn))) : sudden ? "Next hit wins" : "Go!");
-    const aim = solo ? "Hit the lanterns on the crates" : `Hit ${names[1 - slot]} before you get hit`;
-    setText(detail, startIn ? aim : "");
+    const aim = solo ? "Hit the lanterns on the crates" : `Hit ${rivalOf(slot)} before you get hit`;
+    setSentence(detail, startIn ? aim : "");
     return;
   }
   const time = seconds(roundTicks - clock);
@@ -128,18 +133,19 @@ function showBanner(state: View, slot: number) {
     setText(detail, `${result}${best < Infinity ? ` · Best ${best.toFixed(1)} s` : ""} · ${next}`);
     return;
   }
-  setText(title, winner === slot ? "You win!" : `${names[1 - slot]} wins`);
+  setSentence(title, winner === slot ? "You win!" : `${rivalOf(slot)} wins`);
   setText(detail, `${state.scores[slot]} to ${state.scores[1 - slot]} · ${next}`);
 }
 
 function show({ state, slot, connected }: Snapshot<View>) {
-  setText(status, message(state, slot));
+  setSentence(status, message(state, slot));
   const left = Math.ceil(seconds(state.clock));
   setText(find("#time"), `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
   find("#time").classList.toggle("late", left <= 10);
   for (const [i, id] of ["coral", "jade"].entries()) {
     const score = state.scores[i] ?? 0;
-    setText(find(`#${id}`), `${names[i]}${i === slot ? " · You" : connected[i] ? "" : " · Away"}`);
+    const name = i === slot ? `${names[i]} · You` : rivalOf(slot) + (connected[i] ? "" : " · Away");
+    setSentence(find(`#${id}`), name);
     const line = find(`#${id}-line`);
     line.classList.toggle("away", state.solo && i !== slot);
     setText(find(`#${id}-score`), state.solo && i !== slot ? "" : `${score} of ${goalOf(state)}`);
@@ -250,6 +256,13 @@ function start() {
   const room = connect<View, Move>(
     snapshot => {
       const { state, slot, ack } = snapshot;
+      const name = snapshot.names?.[1 - slot];
+      // The texts on the page can hold the name of the rival who left.
+      if (name !== given) {
+        news.until = 0;
+        phase = "";
+      }
+      given = name;
       const hit = hits(latest?.state, state, slot);
       if (hit && !reviewing) news = { text: hit, until: state.tick + 45 };
       if (state.startIn) news.until = 0;
@@ -270,6 +283,7 @@ function start() {
     },
     reason => {
       latest = undefined;
+      given = undefined;
       // The same page can join another private room.
       epoch = undefined;
       phase = "";

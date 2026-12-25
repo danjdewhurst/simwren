@@ -137,6 +137,8 @@ type Game = {
   act: (player: Player) => Promise<void>;
   /** The button of a sound that must continue in the next room and after a reconnect. */
   sound?: string;
+  /** The parts that show the name of the rival, and those that must not cover each other. */
+  named?: { shows: string; apart: string };
 };
 
 // The host and its table entry pair the snapshot types.
@@ -167,6 +169,7 @@ const games: Game[] = [
   {
     name: "Burrow Run",
     create: createBurrowRooms,
+    named: { shows: "#scores li:first-child", apart: "#scene, #scores, #status, canvas, nav" },
     act: player =>
       walk(
         player,
@@ -188,6 +191,7 @@ const games: Game[] = [
   {
     name: "Castle Crash",
     create: createCastleRooms,
+    named: { shows: "#red", apart: ".team > *, #status, nav" },
     async act(player) {
       const { page } = player;
       await page.locator("#fire:enabled").waitFor({ timeout: 20_000 });
@@ -215,6 +219,7 @@ const games: Game[] = [
   {
     name: "Harbour Run",
     create: createHarbourRooms,
+    named: { shows: "#scores p:first-child span", apart: "header > div, #replay, nav button" },
     async act(player) {
       // A boat glides on without a command, so look for more speed and not for a new place.
       const speed = (frame: RoomSnapshot<unknown>) => mine((frame.state as Harbour).boats, frame).speed;
@@ -231,6 +236,7 @@ const games: Game[] = [
   {
     name: "Lantern Yard",
     create: createYardRooms,
+    named: { shows: "#coral", apart: "header > div, #replay, #camera, nav button" },
     async act(player) {
       if ((player.frame.state as Yard).startIn)
         await player.until("start", frame => !(frame.state as Yard).startIn);
@@ -281,6 +287,60 @@ export async function checkRoomButton(
   await page.setViewportSize(before);
 }
 
+const longName = "W".repeat(20);
+const hebrewName = "דנה";
+
+/** Each player sees the name of the rival. A long one must not push a part out of its place. */
+async function checkNames(
+  [a, b]: [Player, Player],
+  name: string,
+  { shows, apart }: NonNullable<Game["named"]>,
+) {
+  const text = (value: string | null) => value?.replace(/[\u2068\u2069]/g, "");
+  await b.page.locator(shows).filter({ hasText: longName }).waitFor();
+  await a.page.getByText(hebrewName).first().waitFor();
+  assert(!text(await a.page.locator(shows).textContent())?.includes(longName), `${name}: the own line`);
+  const before = b.page.viewportSize();
+  assert(before);
+  for (const [width, height] of [
+    [390, 844],
+    [844, 390],
+    [1280, 720],
+  ] as const) {
+    await b.page.setViewportSize({ width, height });
+    const found = await b.page.evaluate(apart => {
+      const boxes = [...document.querySelectorAll<HTMLElement>(apart)]
+        .filter(node => node.checkVisibility())
+        .map(node => ({
+          label: node.id || node.className || node.tagName,
+          box: node.getBoundingClientRect(),
+          node,
+        }));
+      const hits = boxes.flatMap(({ label, box }, i) =>
+        boxes
+          .slice(i + 1)
+          .filter(
+            ({ box: other }) =>
+              box.left < other.right - 1 &&
+              other.left < box.right - 1 &&
+              box.top < other.bottom - 1 &&
+              other.top < box.bottom - 1,
+          )
+          .map(other => `${label} covers ${other.label}`),
+      );
+      const wide = boxes
+        .filter(
+          ({ node, box }) =>
+            node.scrollWidth > node.clientWidth + 1 || box.left < 0 || box.right > innerWidth,
+        )
+        .map(({ label }) => label);
+      return { hits, wide, page: document.documentElement.scrollWidth <= innerWidth };
+    }, apart);
+    assert.deepEqual(found, { hits: [], wide: [], page: true }, `${name}: names at ${width}×${height}`);
+  }
+  await b.page.setViewportSize(before);
+}
+
 async function start([a, b]: [Player, Player]) {
   await a.page.getByRole("button", { name: "Create room" }).click();
   const code = await a.page.getByRole("textbox", { name: "Invite code" }).inputValue();
@@ -289,7 +349,7 @@ async function start([a, b]: [Player, Player]) {
   for (const { page } of [a, b]) await roomButton(page).waitFor();
 }
 
-async function play(browser: Browser, { name, create, act, sound }: Game) {
+async function play(browser: Browser, { name, create, act, sound, named }: Game) {
   const { server, sockets, rooms } = create();
   const errors: string[] = [];
   const pages: Page[] = [];
@@ -321,6 +381,11 @@ async function play(browser: Browser, { name, create, act, sound }: Game) {
     }
     const a = await open(800, 600, false);
     const b = await open(390, 844, true);
+    if (named) {
+      // The pages keep the names, so the next rooms have them too.
+      await a.page.getByRole("textbox", { name: "Your name (optional)" }).fill(longName);
+      await b.page.getByRole("textbox", { name: "Your name (optional)" }).fill(hebrewName);
+    }
     await start([a, b]);
     async function round(label: string) {
       try {
@@ -342,6 +407,7 @@ async function play(browser: Browser, { name, create, act, sound }: Game) {
     }
     await round("first actions");
     await checkRoomButton(b.page, name);
+    if (named) await checkNames([a, b], name, named);
 
     // A button that the guest still holds must not act in the next room. A click without a pointer keeps the hold.
     const held = b.page.locator("[data-held]");
@@ -384,6 +450,7 @@ async function play(browser: Browser, { name, create, act, sound }: Game) {
     for (const { page } of [a, b]) await roomButton(page).waitFor();
     await b.until("resumed match", ({ phase, slot }) => phase === "playing" && slot === 1);
     await round("after a reload");
+    if (named) await b.page.locator(named.shows).filter({ hasText: longName }).waitFor();
     assert.equal(rooms.list()[0]?.roomId, roomId);
     assert.equal(rooms.list().length, 1);
     assert.deepEqual(errors, [], name);

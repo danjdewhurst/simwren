@@ -4,7 +4,7 @@ Two small boats race for lit buoys in a harbour. The first captain with three bu
 
 ![The start of a race, with the first lit buoy between the rocks](../../docs/assets/harbour-run.png)
 
-Run `npm ci` in a fresh Simwren checkout, then `npm run start:harbour`. Open port 3186 in one or two WebGL 2 tabs. One player can race against the clock. To invite a friend, build the checkout and run `npm run --silent simwren -- rooms --game harbour-run` for [private rooms](../../docs/rooms.md#play-locally). A private room needs both players.
+Run `npm ci` in a fresh Simwren checkout, then `npm run start:harbour`. Open port 3186 in one or two WebGL 2 tabs. One player can race against the clock. To invite a friend, build the checkout and run `npm run --silent simwren -- rooms --game harbour-run` for [private rooms](../../docs/rooms.md#play-locally). A private room needs both players. If your rival gives a name on the start screen, the race shows it.
 
 ## How to play
 
