@@ -234,7 +234,10 @@ export const createCommand: Command = {
         };
       }
       write("package.json", JSON.stringify(manifest, null, 2) + "\n");
-      write(".gitignore", "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n");
+      write(
+        ".gitignore",
+        "node_modules/\ndist/\nmatch.json\n/first.[pP][nN][gG]\n/.screenshots/\n/data/\n/.simwren/\n",
+      );
       write("tsconfig.json", readFileSync(join(template, "tsconfig.json"), "utf8"));
       if (selected) {
         const arcade = join(sdk, "templates/arcade");

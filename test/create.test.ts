@@ -107,6 +107,10 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   assert(ignores.includes("/.screenshots/"));
   assert(ignores.includes("/first.[pP][nN][gG]"));
   assert(!ignores.includes("*.png"));
+  // Player saves stay out of Git. The slash keeps a nested folder such as src/data in Git.
+  assert(ignores.includes("/data/"));
+  assert(ignores.includes("/.simwren/"));
+  assert(!ignores.includes("data/"));
   const manifest = JSON.parse(read("package.json"));
   assert.equal(manifest.type, "module");
   assert.equal(read("SIMWREN-NOTICE"), readFileSync("LICENSE", "utf8"));
