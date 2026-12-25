@@ -284,6 +284,17 @@ try {
     await save(page, `result-${i}`);
   }
   hold = hurry = false;
+  // One guest leaves. The match goes on, and the seat is free at once.
+  await options(fresh).click();
+  assert.equal(await fresh.getByRole("button", { name: "End match" }).count(), 0);
+  await fresh.getByRole("button", { name: "Leave room" }).tap();
+  await fresh.getByText("The others keep playing.").waitFor();
+  await fresh.getByRole("button", { name: "Leave room" }).tap();
+  await status(fresh, /^You left the quay/);
+  await fresh.getByText("You left the room.").waitFor();
+  await until(() => current().players[3]?.active === false, "The guest did not leave");
+  await join(fresh, invite);
+  await until(() => current().players[3]?.active === true, "The free seat did not admit a player");
   for (const { socket } of extras) socket.close();
   await until(() => current().round === 2 && current().rest === 0, "The next round did not start");
   for (const page of pages) await page.locator("#result").waitFor({ state: "hidden" });

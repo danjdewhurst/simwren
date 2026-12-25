@@ -1507,6 +1507,74 @@ export async function lobbyCount(browser: Browser) {
     await button(a, "Back to game").click();
     await roomButton(a).waitFor();
     assert.equal(await lobby(a).isVisible(), false);
+
+    // A guest leaves by keyboard. The open menu of the creator stays, and the freed seat works at once.
+    const stored = (page: Page) => page.evaluate(() => sessionStorage.getItem("simwren.seat:/"));
+    await roomButton(a).click();
+    await roomButton(b).click();
+    assert.equal(await button(b, "End match").count(), 0);
+    await button(b, "Leave room").press("Enter");
+    await says(b, "You give up your seat. The others keep playing.");
+    await fits(b);
+    await b.keyboard.press("Tab");
+    await b.keyboard.press("Enter");
+    await roomButton(b).click();
+    await button(b, "Leave room").press("Enter");
+    await b.keyboard.press("Tab");
+    await b.keyboard.press("Tab");
+    await b.keyboard.press("Enter");
+    await says(b, "You left the room.");
+    assert.equal(await stored(b), null);
+    await says(a, "1 of 8 players is here. You are player 1.");
+    await b.reload();
+    await button(b, "Create room").waitFor();
+    await join(b, code);
+    await roomButton(b).waitFor();
+    await says(a, "2 of 8 players are here. You are player 1.");
+
+    // The creator leaves. The guest plays on, and the next player gets the first seat and the invite.
+    await button(a, "End match").waitFor();
+    await button(a, "Leave room").click();
+    await button(a, "Leave room").click();
+    await says(a, "You left the room.");
+    await roomButton(b).click();
+    await says(b, "1 of 8 players is here. You are player 2.");
+    await join(a, code);
+    await roomButton(a).click();
+    await says(a, "2 of 8 players are here. You are player 1.");
+    await a.getByRole("textbox", { name: "Invite code" }).waitFor();
+
+    // The connection ends before the host answers. The player still left, so the page does not resume.
+    await button(b, "Leave room").click();
+    await b.evaluate(() => {
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (data) {
+        if (String(data) === '{"type":"release"}') this.close();
+        else send.call(this, data);
+      };
+    });
+    await button(b, "Leave room").click();
+    await says(b, "You left the room.");
+    assert.equal(await stored(b), null);
+
+    // The host never acts on the request but keeps sending frames. They must not extend the wait.
+    const c = await open();
+    await join(c, code);
+    await roomButton(c).click();
+    await button(c, "Leave room").click();
+    await c.evaluate(() => {
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (data) {
+        if (String(data) !== '{"type":"release"}') send.call(this, data);
+      };
+    });
+    await button(c, "Leave room").click();
+    await says(c, "Giving up your seat…");
+    const asked = await c.evaluate(() => Number(document.body.dataset.tick));
+    await c.waitForFunction(tick => Number(document.body.dataset.tick) > tick + 5, asked);
+    assert.equal(await stored(c), null);
+    await says(c, "You left the room.");
+    await button(c, "Create room").waitFor();
   });
 
   // Two seats need no number. Many absent players need a short text.

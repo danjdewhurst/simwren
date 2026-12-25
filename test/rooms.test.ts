@@ -1421,6 +1421,83 @@ test("a guest can leave a waiting room without the other players", bounded, asyn
   assert.deepEqual(rooms.list(), []);
 });
 
+test("each player can leave an open roster and the others play on", bounded, async t => {
+  const changes: string[] = [];
+  const roster: RoomOptions<number[], number>["roster"] = (state, slot, change) => {
+    changes.push(`${change} ${slot}`);
+    return state.map((score, i) => (i === slot && change === "joined" ? 0 : score));
+  };
+  const { rooms, room, advance, create, join, refused } = await waitingHost(t, { roster }, table);
+  const { a, invite } = await create();
+  const [b, c, d] = [await join(invite), await join(invite), await join(invite)];
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  b.send(2);
+  await a.until(f => f.state[1] === 2);
+  // An extra field is not a request to leave.
+  d.socket.send(JSON.stringify({ type: "release", slot: 1 }));
+  // An old or changed client sends the other message. It must not end the match either.
+  release(b);
+  assert.equal(await b.closed, 4004);
+  leave(c);
+  assert.equal(await c.closed, 4004);
+  const left = await a.until(f => !f.connected[1] && !f.connected[2]);
+  assert.equal(left.phase, "playing");
+  assert.deepEqual(left.connected, [true, false, false, true]);
+  assert.equal(await refused({ type: "resume", token: b.seat.token }), 4003);
+  // The seat is free at once, and its new player starts from zero.
+  const e = await join(invite);
+  assert.equal(e.frame.slot, 1);
+  assert.equal(e.frame.state[1], 0);
+  assert.equal(e.seat.invite, undefined);
+
+  // The creator can leave too. The next player in the first seat gets the invite and can end the match.
+  release(a);
+  assert.equal(await a.closed, 4004);
+  await d.until(f => !f.connected[0]);
+  const { tick } = d.frame;
+  await d.until(f => f.tick > tick + 2);
+  const next = await join(invite);
+  assert.equal(next.frame.slot, 0);
+  assert.equal(next.seat.invite, invite);
+  assert.deepEqual(changes, [
+    ...[0, 1, 2, 3].map(slot => `joined ${slot}`),
+    "disconnected 1",
+    "disconnected 2",
+    "joined 1",
+    "disconnected 0",
+    "joined 0",
+  ]);
+
+  // The room closes when its last player leaves, also after the end of the invite.
+  advance(300_000);
+  for (const player of [next, d]) release(player);
+  await e.until(f => f.connected.filter(Boolean).length === 1);
+  assert.equal(room()?.phase, "playing");
+  assert.equal(await refused({ type: "join", invite }), 4001);
+  release(e);
+  assert.equal(await e.closed, 4004);
+  assert.deepEqual(rooms.list(), []);
+});
+
+test("a room stays open for an absent player when the last connected player leaves", bounded, async t => {
+  const { rooms, room, advance, drop, create, join, resume } = await waitingHost(
+    t,
+    { roster: s => [...s] },
+    table,
+  );
+  const { a, invite } = await create();
+  const b = await join(invite);
+  await drop(b);
+  release(a);
+  assert.equal(await a.closed, 4004);
+  assert.equal(room()?.phase, "paused");
+  const back = await resume(b);
+  assert.equal(back.frame.phase, "playing");
+  await drop(back);
+  advance(60_000);
+  assert.deepEqual(rooms.list(), []);
+});
+
 test("a release that arrives after the start changes nothing", bounded, async t => {
   const { log, rooms, create, join } = await waitingHost(t, {}, table);
   const { a, invite } = await create();
@@ -1687,11 +1764,8 @@ test("a restored match, an open roster and a verification room keep their rules"
       assert.equal(a.frame.phase, "playing");
       const b = await join(invite);
       if (ending === "leave") {
-        release(b);
-        b.send(2);
-        await a.until(f => f.state[1] === 2);
-        leave(b);
-        assert.equal(await a.closed, 4004);
+        leave(a);
+        assert.equal(await b.closed, 4004);
       } else {
         await drop(b);
         await drop(a);
