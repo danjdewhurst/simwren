@@ -11,6 +11,7 @@ To play with bots, open **Room** and **Players** and choose **Add a bot**. Each 
 - Walk to paint each tile that you enter. You can paint over your rivals. Hold an arrow key, a WASD key, an arrow button or the left stick of a gamepad. With two keys down, the newer one wins. If both go down within one tick (100 ms), the painter turns off the line of the last single key.
 - Walk over a paint pot to splash nine tiles at once. Three pots are always on the quay.
 - Two painters cannot stand on one tile. If both enter it in the same tick, the lower number gets it. Two painters who meet can swap places.
+- Give your name on the start screen, and your rivals see it in the scores and the result. Without a name they see your colour. On an upright phone, the scores show the names of up to four painters. With more, the result still shows them.
 - The result shows for eight seconds. Then the next round starts by itself.
 - Friends can join at any time in the first hour of a room. While you are alone before a round, the clock waits and you can practise. The second painter starts the round on a clean quay. After that the clock runs until the round ends, even if your rivals drop.
 - If you lose the connection, your seat and your paint stay for 60 seconds. After that, a new player can take the seat, and the old paint goes. During a result, the result stays as it is and the new player waits for the next round.

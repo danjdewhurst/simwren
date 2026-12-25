@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import type { BrowserContextOptions, Page } from "playwright-core";
 import { bots } from "../examples/paint-quay/bot.ts";
-import { game, initial, resultTicks, type State, tally } from "../examples/paint-quay/game.ts";
+import {
+  bare,
+  columns,
+  game,
+  initial,
+  resultTicks,
+  rows,
+  type State,
+  tally,
+} from "../examples/paint-quay/game.ts";
 import { createPaintQuayRooms } from "../examples/paint-quay/serve.ts";
 import { launchChrome } from "./chrome.ts";
 import { peer } from "./room-peer.ts";
@@ -13,13 +22,21 @@ const shots = process.env.SIMWREN_SHOTS;
 let autopilot = false;
 let hurry = false;
 let hold = false;
+/** The tiles of each slot, to set the scores of a round. */
+let paint: number[] | undefined;
 const rules: typeof game = {
   ...game,
   initial: () => initial(7),
   step(state, inputs) {
     const { random: _random, ...view } = state;
     const moves = autopilot ? bots.map(bot => bot(view)) : inputs;
-    const next = game.step(hurry && state.clock > 1 ? { ...state, clock: 1 } : state, moves);
+    const short = { ...state, clock: Math.min(state.clock, 1), rest: Math.min(state.rest, 1) };
+    const now = hurry && !(hold && state.rest) ? short : state;
+    const owners = paint?.map((tiles, slot) => String(slot).repeat(tiles)).join("");
+    const next = game.step(
+      owners && !now.rest ? { ...now, owners: owners.padEnd(columns * rows, bare) } : now,
+      moves,
+    );
     return hold && next.rest ? { ...next, rest: resultTicks } : next;
   },
 };
@@ -366,6 +383,152 @@ try {
   await until(() => score(2) > 2, "The bot did not paint");
   await desk.getByRole("button", { name: "Remove \u2068Bot\u2069" }).click();
   await until(() => current().players[2]?.active === false, "The bot did not leave");
+
+  // Names replace the paint names of the rivals. The one from right to left must not reorder a sentence.
+  const long = "W".repeat(20);
+  const ana = await open(url, phone);
+  await ana.getByRole("textbox", { name: "Your name (optional)" }).fill(`${"W".repeat(19)}0`);
+  await ana.getByRole("button", { name: "Create room" }).click();
+  await options(ana).click();
+  const party = await ana.getByRole("textbox", { name: "Invite code" }).inputValue();
+  await ana.getByRole("button", { name: "Back to game" }).click();
+  const guest = async (slot: number, name?: string) => {
+    const joined = peer<State>(endpoint, { type: "join", invite: party.replaceAll(" ", ""), name });
+    await joined.until(() => true, 20_000);
+    assert.equal(joined.seat.slot, slot);
+    return joined;
+  };
+  const texts = (list: string) => ana.locator(`${list} li:not([hidden]) .name`).allTextContents();
+  const shows = async (list: string, expected: string[]) => {
+    await until(
+      async () => (await texts(list)).join() === expected.join(),
+      `${list} must show ${expected.join()}`,
+    );
+  };
+  await shows("#scores", ["You"]);
+  const guests = [await guest(1, "דנה"), await guest(2), await guest(3, long)];
+  await shows("#scores", ["You", "דנה", "Yellow", long]);
+  await status(ana, "Round 1. You are Red. Paint!");
+  assert.equal(await ana.locator("#scores .name").nth(1).getAttribute("dir"), "auto");
+
+  /** Every line must hold its content, and only a rival name can end in an ellipsis. */
+  const checkNames = async ([width, height]: [number, number], named: number) => {
+    await checkLayout(ana, [width, height]);
+    const found = await ana.evaluate(() => {
+      const fits = (node: Element) => node.scrollWidth <= node.clientWidth;
+      const all = (selector: string) =>
+        [...document.querySelectorAll<HTMLElement>(selector)].filter(node => node.checkVisibility());
+      const board = document.querySelector("#board")?.getBoundingClientRect();
+      return {
+        page: document.documentElement.scrollWidth <= innerWidth,
+        wide: all("#scores li, #scores .you .name, #status, #result, #winner, #table, #table li")
+          .filter(node => !fits(node))
+          .map(node => node.id || node.textContent),
+        inside: all("#result").every(node => {
+          const box = node.getBoundingClientRect();
+          return !!board && box.top >= board.top && box.bottom <= board.bottom;
+        }),
+        named: all("#scores .name").length,
+      };
+    });
+    const size = `${width}x${height} with ${named} names`;
+    assert.deepEqual(found, { page: true, wide: [], inside: true, named }, size);
+  };
+  const upright: [number, number][] = [
+    [390, 844],
+    [360, 640],
+    [768, 1024],
+  ];
+  const wide: [number, number][] = [
+    [844, 390],
+    [1280, 720],
+  ];
+  // Up to four lines leave space for the names of the rivals. A line stays while its paint does.
+  for (const count of [2, 3, 4, 5, 8]) {
+    if (count === 2)
+      for (const { socket } of guests.splice(1)) socket.send(JSON.stringify({ type: "leave" }));
+    if (count === 3) guests.push(await guest(2));
+    if (count === 4) guests.push(await guest(3, long));
+    paint = [152, 100, ...Array<number>(count - 2).fill(2)];
+    await ana
+      .locator("#scores li:not([hidden])")
+      .nth(count - 1)
+      .waitFor();
+    await until(
+      async () => (await ana.locator("#scores li:not([hidden])").count()) === count,
+      `${count} lines`,
+    );
+    await ana.locator("#scores .you").getByText("152").waitFor();
+    for (const size of upright) await checkNames(size, count > 4 ? 1 : count);
+    for (const size of wide) await checkNames(size, size[0] < 900 ? 0 : count);
+  }
+  const cut = (selector: string) =>
+    ana
+      .locator(selector)
+      .filter({ hasText: long })
+      .evaluate(node => node.scrollWidth > node.clientWidth && getComputedStyle(node).textOverflow);
+  await ana.setViewportSize(phone.viewport);
+  paint = [70, 100, 5, 100];
+  await shows("#scores", ["You", "דנה", "Yellow", long]);
+  assert.equal(await cut("#scores .name"), "ellipsis");
+
+  // The result uses the names too.
+  hold = hurry = true;
+  const winner = (text: string) =>
+    until(
+      async () => (await ana.locator("#winner").textContent()) === text,
+      `The winner line must be ${text}`,
+    );
+  await winner(`\u2068דנה\u2069 and \u2068${long}\u2069 share the win!`);
+  await shows("#table", ["דנה", long, "You", "Yellow"]);
+  assert.equal(await cut("#table .name"), "ellipsis");
+  for (const size of upright) await checkNames(size, 4);
+  for (const size of wide) await checkNames(size, size[0] < 900 ? 0 : 4);
+  await ana.setViewportSize(phone.viewport);
+  const row = await ana.locator("#table li").first().elementHandle();
+  const { tick } = guests[0]?.frame ?? { tick: 0 };
+  await guests[0]?.until(frame => frame.tick > tick + 3, 20_000);
+  assert(await row?.evaluate(node => node.isConnected), "A snapshot must not rebuild the same result");
+
+  // A player who leaves takes the name along. The next one in that seat must not get the old line.
+  guests[2]?.socket.send(JSON.stringify({ type: "leave" }));
+  await winner("\u2068דנה\u2069 and Green share the win!");
+  await shows("#table", ["דנה", "Green", "You", "Yellow"]);
+  guests[2] = await guest(3, "Cleo");
+  await guests[2].until(({ state }) => state.result.some(line => line.gone), 20_000);
+  await shows("#scores", ["You", "דנה", "Yellow", "Green"]);
+  await ana.reload();
+  await winner("\u2068דנה\u2069 and Green share the win!");
+  await shows("#table", ["דנה", "Green", "You", "Yellow"]);
+  await status(ana, "Round 1 is over. \u2068דנה\u2069 and Green share the win!");
+  hold = hurry = false;
+  paint = undefined;
+  await shows("#scores", ["You", "דנה", "Yellow", "Cleo"]);
+
+  // Eight long names share the win. The table lists them, and the text gives only their number.
+  for (const { socket } of guests.splice(0)) socket.send(JSON.stringify({ type: "leave" }));
+  await shows("#scores", ["You"]);
+  const crowd = Array.from({ length: 7 }, (_, i) => `${"W".repeat(19)}${i + 1}`);
+  for (const [i, name] of crowd.entries()) guests.push(await guest(i + 1, name));
+  paint = Array<number>(8).fill(35);
+  hold = hurry = true;
+  await winner("8 players share the win!");
+  await status(ana, /^Round \d+ is over\. 8 players share the win!$/);
+  await shows("#table", ["You", ...crowd]);
+  for (const size of upright) await checkNames(size, 1);
+  for (const size of wide) await checkNames(size, size[0] < 900 ? 0 : 8);
+  // Two long names stay in the text.
+  paint = [20, 60, 60, 20, 20, 20, 20, 20];
+  hold = false;
+  const pair = `\u2068${crowd[0]}\u2069 and \u2068${crowd[1]}\u2069 share the win!`;
+  await winner(pair);
+  hold = true;
+  await status(ana, pair);
+  for (const size of upright) await checkNames(size, 1);
+  for (const size of wide) await checkNames(size, size[0] < 900 ? 0 : 8);
+  hold = hurry = false;
+  paint = undefined;
+  for (const { socket } of guests) socket.close();
   assert.deepEqual(errors, []);
   console.log("Paint the Quay browser check passed");
 } finally {

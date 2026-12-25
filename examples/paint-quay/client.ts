@@ -35,18 +35,19 @@ function scoreLine(list: Element, slot: number) {
   swatch(icon, slot);
   const name = document.createElement("span");
   name.className = "name";
+  name.dir = "auto";
   const score = document.createElement("b");
   line.append(icon, name, score);
   list.append(line);
   return { line, name, score };
 }
-const lines = Array.from({ length: slots }, (_, slot) => scoreLine(required("#scores"), slot));
-const nameOf = (slot: number, you: number) => (slot === you ? "You" : (paints[slot]?.name ?? ""));
+const scoreList = required("#scores");
+const lines = Array.from({ length: slots }, (_, slot) => scoreLine(scoreList, slot));
 
 /** The lobby passes the whole frame. An open roster adds the time left for new players to join. */
 type Frame = Snapshot<View> & { rosterV1?: number };
 let latest: Frame | undefined;
-let shownResult: number | undefined;
+let shownResult: string | undefined;
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 const scene = createScene(canvas, game.tickMs);
 const display = createPredictor<View, Move>({ tickMs: game.tickMs, predict });
@@ -58,12 +59,24 @@ const movement = bindMovement({
 });
 const steer = createSteer();
 
+/** The name that a player gave. A line of a player who left never gets the name of the next one in that seat. */
+const givenName = (slot: number) =>
+  latest?.state.result.some(line => line.slot === slot && line.gone) ? undefined : latest?.names?.[slot];
+const nameOf = (slot: number, you: number) =>
+  slot === you ? "You" : (givenName(slot) ?? paints[slot]?.name ?? "");
+/** Isolate a given name in a sentence, so a right-to-left one cannot reorder the text around it. */
+const inText = (slot: number, you: number) =>
+  slot !== you && givenName(slot) ? `\u2068${givenName(slot)}\u2069` : nameOf(slot, you);
+
 const seconds = (ticks: number) => Math.ceil((ticks * game.tickMs) / 1000);
 
 function verdict(view: View, you: number) {
   const winners = view.result.filter(({ place, score }) => place === 1 && score);
   if (!winners.length) return "Nobody painted a tile.";
-  const names = winners.map(({ slot }) => nameOf(slot, you));
+  // Many long names would push the controls off a phone. The table lists every winner.
+  if (winners.length > 2 && winners.some(({ slot }) => givenName(slot)))
+    return `${winners.length} players share the win!`;
+  const names = winners.map(({ slot }) => inText(slot, you));
   if (names.length > 1) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)} share the win!`;
   return winners[0]?.slot === you ? "You win!" : `${names[0]} wins!`;
 }
@@ -105,13 +118,19 @@ function showResult({ state, slot }: Frame) {
   result.hidden = !state.rest;
   if (!state.rest) {
     shownResult = undefined;
+    document.body.classList.remove("long");
     return;
   }
   setText(required("#next"), `Next round in ${seconds(state.rest)} s`);
-  if (shownResult === state.round) return;
-  shownResult = state.round;
   const you = resultSlot(state, slot);
-  setText(required("#winner"), verdict(state, you));
+  // A player who leaves changes the names, so compare them and not only the round.
+  const names = JSON.stringify([state.round, ...state.result.map(line => nameOf(line.slot, you))]);
+  if (shownResult === names) return;
+  shownResult = names;
+  const text = verdict(state, you);
+  setText(required("#winner"), text);
+  // Two long names need smaller text, or they push the controls off a small phone.
+  document.body.classList.toggle("long", text.includes("\u2068") && text.length > 45);
   const table = required("#table");
   table.replaceChildren();
   const list = state.result;
@@ -145,6 +164,8 @@ function show(frame: Frame) {
     setText(name, nameOf(painter, you) + (here ? "" : " (away)"));
     setText(score, String(scores[painter] ?? 0));
   });
+  // Up to four lines leave space for the names of the rivals on an upright phone.
+  scoreList.classList.toggle("few", lines.filter(({ line }) => !line.hidden).length <= 4);
   const left = seconds(state.clock);
   setText(required("#phase"), `Round ${state.round}`);
   setText(time, `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
@@ -171,6 +192,7 @@ const room = connect<View, Move>(
     movement.clear();
     result.hidden = true;
     shownResult = undefined;
+    document.body.classList.remove("long");
     for (const { line } of lines) line.hidden = true;
     setText(time, "–");
     setText(where, "");

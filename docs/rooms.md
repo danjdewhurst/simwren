@@ -88,7 +88,7 @@ A change updates the text and the time in the open dialog. The buttons, the focu
 
 ### Player names
 
-The start screen has an optional field **Your name (optional)**. The browser keeps the text in local storage for this page path and sends it with **Create room** or **Join room**. The waiting dialog and **Room options** show the player's own name, and a pause shows the names of players who dropped. Tide Call and Seed Dash show the names in the game.
+The start screen has an optional field **Your name (optional)**. The browser keeps the text in local storage for this page path and sends it with **Create room** or **Join room**. The waiting dialog and **Room options** show the player's own name, and a pause shows the names of players who dropped. Foggy Pane, Paint the Quay, Seed Dash and Tide Call show the names in the game.
 
 In your game, read the optional `names` from the snapshot. It has one entry per slot, a string or `null`. It is absent if no player gave a name, on a single-room host and after a [restored match](#recover-private-matches), so always keep a default. The [scoreboard](sdk-ui.md#browser-ui) takes the list directly.
 
