@@ -163,6 +163,16 @@ async function keys({ fox }: Room) {
   assert.equal(me().y, 1);
 }
 
+/** Put a finger on a button. The result lifts it. */
+async function touch(page: Page, name: string) {
+  const box = await page.getByRole("button", { name }).boundingBox();
+  assert(box);
+  const devtools = await page.context().newCDPSession(page);
+  const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
+  await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  return () => devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 async function buttons({ hare }: Room) {
   const { page, reach, rest } = hare;
   const right = page.getByRole("button", { name: "Right" });
@@ -176,13 +186,9 @@ async function buttons({ hare }: Room) {
   await page.keyboard.press("Enter");
   assert.equal(await rest(), 9);
 
-  const box = await left.boundingBox();
-  assert(box);
-  const devtools = await page.context().newCDPSession(page);
-  const touchPoints = [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }];
-  await devtools.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints });
+  const lift = await touch(page, "Left");
   await reach(({ x }) => x <= 6);
-  await devtools.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  await lift();
   const far = await rest();
   await right.hover();
   await page.mouse.down();
@@ -307,12 +313,155 @@ async function newExpedition({ fox, hare }: Room) {
   assert.equal(await fox.rest(), 2);
 }
 
+const alone = "You are down. Your friend can revive you with Act.";
+
+/** Wait for the goal text, then check which game buttons are off and that the goal describes those. */
+async function controls({ page }: Seat, goal: string, off: string[]) {
+  await page.getByText(goal, { exact: true }).waitFor();
+  const buttons = await page
+    .locator("[data-action], #restart")
+    .evaluateAll(all =>
+      (all as HTMLButtonElement[]).map(button => [
+        button.dataset.action ?? button.id,
+        button.disabled,
+        button.getAttribute("aria-describedby"),
+      ]),
+    );
+  const names = ["restart", "left", "up", "down", "right", "act"];
+  assert.deepEqual(
+    buttons,
+    names.map(name => [name, off.includes(name), off.includes(name) ? "goal" : null]),
+  );
+}
+const actions = ["left", "up", "down", "right", "act"];
+
+/** Input from a fallen player does nothing, also after the revival. Then a new press moves one tile. */
 async function revival({ fox, hare }: Room) {
-  await fox.page.keyboard.down("ArrowRight");
+  const { page, rest } = fox;
+  await controls(fox, alone, actions);
+  await controls(hare, "Fox is down. Move beside them and use Act.", []);
+  // On this screen the arrow keys and Space can scroll the page.
+  await page.setViewportSize({ width: 1366, height: 650 });
+  assert(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight));
+  const sent = fox.sent();
+  for (const key of ["ArrowDown", "Space", "ArrowRight"]) await page.keyboard.press(key);
   await fox.ticks(3);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  const sound = page.locator("#sound");
+  await sound.focus();
+  await page.keyboard.press("ArrowDown");
+  await fox.ticks(3);
+  assert.equal(await page.evaluate(() => scrollY), 0);
+  await sound.focus();
+  await page.keyboard.press("Space");
+  await page.getByText("Sound on").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.keyboard.down("ArrowRight");
+  const lift = await touch(page, "Left");
+  await fox.ticks(3);
+  assert.equal(fox.sent(), sent);
   await hare.page.keyboard.press("Space");
   await fox.until(() => fox.me().hp === 2, "no revival");
-  assert.equal(await fox.rest(), 8);
+  await controls(fox, "Stand on both blue diamonds together to open the gate.", []);
+  assert.equal(await rest(), 8);
+  await page.keyboard.up("ArrowRight");
+  await lift();
+  assert.equal(await rest(), 8);
+  await page.keyboard.press("ArrowRight");
+  assert.equal(await rest(), 9);
+  await page.getByRole("button", { name: "Right" }).tap();
+  assert.equal(await rest(), 10);
+}
+
+/** A hold that starts before the fall ends there. It may stop before or after the revival. */
+const fall = (input: "key" | "touch" | "mouse", late: boolean) =>
+  async function fall({ fox, hare }: Room) {
+    const { page } = fox;
+    const right = page.getByRole("button", { name: "Right" });
+    const press = async () => {
+      if (input === "touch") return touch(page, "Right");
+      if (input === "key") {
+        await page.keyboard.down("ArrowRight");
+        return () => page.keyboard.up("ArrowRight");
+      }
+      await right.hover();
+      await page.mouse.down();
+      return () => page.mouse.up();
+    };
+    const release = await press();
+    await fox.until(() => fox.me().hp === 0, "no fall");
+    await controls(fox, alone, actions);
+    if (!late) await release();
+    await hare.page.keyboard.press("Space");
+    await fox.until(() => fox.me().hp === 2, "no revival");
+    await right.and(page.locator(":enabled")).waitFor();
+    assert.equal(await fox.rest(), 9);
+    // A finger works while the old key is still down.
+    if (late && input === "key") {
+      const lift = await touch(page, "Right");
+      await fox.reach(({ x }) => x >= 11);
+      await lift();
+      await fox.rest();
+      await release();
+      return;
+    }
+    if (late) await release();
+    assert.equal(await fox.rest(), 9);
+    // The mouse stays on the button, so no movement can end an old hold.
+    if (input === "mouse") await page.mouse.down();
+    const again = input === "mouse" ? () => page.mouse.up() : await press();
+    await fox.reach(({ x }) => x >= 12);
+    await again();
+    await fox.rest();
+  };
+
+/** A press on Act from before the revival does not act when it ends. The next one does. */
+const oldAct = (input: "touch" | "mouse") =>
+  async function oldAct({ fox, hare }: Room) {
+    const { page } = fox;
+    const act = page.getByRole("button", { name: "Act" });
+    let lift: () => Promise<unknown> = () => page.mouse.up();
+    if (input === "touch") lift = await touch(page, "Act");
+    else {
+      await act.hover();
+      await page.mouse.down();
+    }
+    await page.keyboard.press("ArrowRight");
+    await controls(fox, alone, actions);
+    await hare.page.keyboard.press("Space");
+    await act.and(page.locator(":enabled")).waitFor();
+    const sent = fox.sent();
+    await lift();
+    await fox.ticks(3);
+    assert.equal(fox.sent(), sent);
+    await act.tap();
+    await fox.ticks(3);
+    assert.equal(fox.sent(), sent + 1);
+  };
+
+/** The first upgrade revives from two steps. A lost connection also turns off the restart button. */
+async function upgraded({ fox, hare, sockets }: Room) {
+  await controls(fox, "Hare is down. Move within two steps and use Act.", []);
+  await controls(hare, alone, actions);
+  for (const socket of sockets.clients) socket.terminate();
+  await controls(hare, "Connection lost. Reload to rejoin.", ["restart", ...actions]);
+  // The first page to come back takes the seat of Fox.
+  await fox.page.reload();
+  await fox.page.getByText(/second tab/).waitFor();
+  await hare.page.reload();
+  await controls(hare, alone, actions);
+  await fox.page.keyboard.press("Space");
+  await hare.until(() => hare.me().hp === 2, "no revival from two steps");
+}
+
+/** The end screen keeps every button on, also for a player who was down. */
+async function defeat({ fox, hare }: Room) {
+  await controls(fox, alone, actions);
+  await hare.page.keyboard.press("ArrowRight");
+  await controls(fox, "Expedition lost. Choose New expedition to play again.", []);
+  await fox.page.getByRole("button", { name: "New expedition" }).click();
+  await controls(fox, "Stand on both blue diamonds together to open the gate.", []);
 }
 
 async function disconnects({ fox, hare, sockets }: Room) {
@@ -358,6 +507,14 @@ export async function burrowboundWalk(browser: Browser) {
     { x: 14, y: 5, hp },
   ];
   const [fox, hare] = start.players as [State["players"][number], State["players"][number]];
+  const falling = {
+    ...start,
+    players: [
+      { ...fox, hp: 1 },
+      { ...hare, x: 9 },
+    ],
+    traps: [{ x: 9, y: 4 }],
+  };
   const rooms: [State, (room: Room) => Promise<void>][] = [
     [start, keys],
     [start, buttons],
@@ -367,6 +524,24 @@ export async function burrowboundWalk(browser: Browser) {
     [{ ...start, players: beside(3), open: true }, newFloor],
     [{ ...start, players: beside(3), open: true, floor: 5 }, newExpedition],
     [{ ...start, players: [{ ...fox, hp: 0 }, hare] }, revival],
+    [falling, fall("key", true)],
+    [falling, fall("touch", false)],
+    [falling, fall("touch", true)],
+    [falling, fall("mouse", false)],
+    [falling, oldAct("touch")],
+    [falling, oldAct("mouse")],
+    [{ ...start, rank: 1, players: [fox, { ...hare, y: 6, hp: 0 }] }, upgraded],
+    [
+      {
+        ...start,
+        players: [
+          { ...fox, hp: 0 },
+          { ...hare, hp: 1 },
+        ],
+        traps: [{ x: 9, y: 5 }],
+      },
+      defeat,
+    ],
     [start, disconnects],
   ];
   // Two rooms at a time keep the ticks regular on a busy computer.
