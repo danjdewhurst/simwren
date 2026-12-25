@@ -17,6 +17,7 @@ import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { sample } from "../examples/studio/sample.ts";
 import { parseProject } from "../src/project3d.ts";
+import { scan } from "./guides.ts";
 
 const bin = "dist/examples/studio/mcp.js";
 const project = parseProject(sample);
@@ -107,8 +108,24 @@ test("Studio MCP previews, commits, verifies and undoes a move", async t => {
 test("Studio MCP rejects malformed arguments and defaults to read-only", async t => {
   const file = fixture(t);
   const { call, request, names } = await client(t, file);
-  assert.deepEqual(names, ["list_scenes", "list_assets", "inspect_entity", "validate_project", "playtest"]);
-  for (const name of ["preview_request", "reject", "preview_move", "commit", "undo", "unknown"])
+  assert.deepEqual(names, [
+    "list_scenes",
+    "list_assets",
+    "inspect_entity",
+    "validate_project",
+    "playtest",
+    "inspect_scene",
+    "playtest_moves",
+  ]);
+  for (const name of [
+    "preview_scene",
+    "preview_request",
+    "reject",
+    "preview_move",
+    "commit",
+    "undo",
+    "unknown",
+  ])
     assert.equal((await request("tools/call", { name, arguments: {} })).error.code, -32602);
   assert.equal((await request("tools/call", { name: "list_assets", arguments: [] })).error.code, -32602);
   for (const args of [
@@ -467,4 +484,281 @@ test("Studio MCP rejects a group move that would hand a rule to another switch",
   const result = await call("preview_move", { ...entity, revision, x: 11, z: 10 });
   assert.equal(result.isError, true);
   assert.match(result.content[0].text, /Rule 1 needs the switch at 9, 10/);
+});
+
+const flat = sample.heights.map(row => row.map(() => 0));
+/** Two flat levels. The first has extension fields that an edit must keep. */
+function flatProject() {
+  const source = JSON.parse(original);
+  const level = source.levels[0];
+  Object.assign(level, { heights: flat, objects: [], notes: { author: "keep" } });
+  source.levels.push({ ...structuredClone(level), id: "second" });
+  return source;
+}
+async function sceneSession(t: TestContext, source: unknown) {
+  const file = fixture(t);
+  const text = JSON.stringify(source, null, 2);
+  writeFileSync(file, text);
+  const { call } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const saved = () => JSON.parse(readFileSync(file, "utf8"));
+  const preview = (args: object) => call("preview_scene", { revision, scene: "level-1", ...args });
+  const refused = async (args: object, message: RegExp) => {
+    const result = await preview(args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.match(result.content[0].text, message);
+  };
+  return { file, text, call, revision, saved, preview, refused };
+}
+
+test("the documented example turns a flat map into a level with two plates", async t => {
+  const { snippets } = scan("docs/studio-mcp.md", readFileSync("docs/studio-mcp.md", "utf8"));
+  const [edit, play] = snippets.filter(s => s.language === "json").map(s => JSON.parse(s.code));
+  const source = flatProject();
+  const { file, text, call, revision, saved } = await sceneSession(t, source);
+
+  const { structuredContent: before } = await call("inspect_scene", { scene: edit.scene });
+  assert.equal(before.start, "level-1");
+  assert.deepEqual(before.scene, parseProject(source).levels[0]);
+  assert(!JSON.stringify(before).includes("vertices"));
+
+  const { structuredContent: plan } = await call("preview_scene", { ...edit, revision });
+  assert.deepEqual(plan.changed, ["name", "objects", "gems", "spawns", "rules"]);
+  const none = { exits: 0, panels: 0, branches: 0 };
+  assert.deepEqual(plan.before, { ...none, objects: 0, gems: 5, rules: 0 });
+  assert.deepEqual(plan.after, { ...none, objects: 2, gems: 0, rules: 3 });
+  assert.equal(readFileSync(file, "utf8"), text);
+  const next = (await call("commit", { revision, preview: plan.preview })).structuredContent.revision;
+  Object.assign(source.levels[0], edit.set);
+  assert.deepEqual(saved(), source);
+
+  const { structuredContent: result } = await call("playtest_moves", play);
+  assert.equal(result.won, true);
+  assert.equal(result.lost, false);
+  assert(result.ticks > 12 && result.ticks <= 24);
+  assert.equal(result.players.length, 2);
+  assert.deepEqual(result.fired, [{ scene: "level-1", rule: 1, tick: result.ticks, count: 1 }]);
+  // One player alone cannot win.
+  const solo = { scene: "level-1", moves: play.moves.slice(0, 1) };
+  assert.equal((await call("playtest_moves", solo)).structuredContent.won, false);
+
+  assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
+  assert.equal(readFileSync(file, "utf8"), text);
+});
+
+test("preview_scene refuses bad fields and keeps the last good draft", async t => {
+  const { file, text, call, revision, preview, refused } = await sceneSession(t, flatProject());
+  const good = (await preview({ set: { name: "Draft" } })).structuredContent;
+  const win = [{ outcome: "win" }];
+  const rule = (on: object) => ({
+    rules: { variables: [], handlers: [{ on, conditions: [], actions: win }] },
+  });
+  await refused({ set: { id: "other" } }, /Unknown field "id" in set/);
+  await refused({ set: { assets: [] } }, /Unknown field "assets" in set/);
+  await refused({ set: JSON.parse('{"__proto__":{}}') }, /Unknown field "__proto__" in set/);
+  await refused({ set: { constructor: 1 } }, /Unknown field "constructor" in set/);
+  await refused({ set: { gems: [{ x: 3, z: 3, y: 1 }] } }, /Unknown field "y" in set.gems\[0\]/);
+  await refused({ set: { gems: [{ x: 3 }] } }, /Missing field z in set.gems\[0\]/);
+  await refused(
+    { set: { objects: [{ asset: "crate", x: 3, z: 3, chanel: 1 }] } },
+    /Unknown field set.objects\[0\].chanel/,
+  );
+  // The parser refuses these keys too, but it does not give the path.
+  const extra = JSON.parse('{"__proto__":1}');
+  const on = { seconds: 5 };
+  const handler = { on, conditions: [], actions: win };
+  const rules = (...handlers: object[]) => ({ rules: { variables: [], handlers } });
+  const exit = { x: 3, z: 3, condition: "touch", destination: "second", spawn: 0 };
+  const card = { layout: "Menu", text: "Hi", page: "", when: "", buttons: [] };
+  const button = { label: "Go", page: "start", item: "" };
+  const branch = { id: "a", from: "start", choice: "Go", objective: "Go", when: "", reward: "" };
+  const quest = { scope: "shared", objective: "Go", branches: [{ ...branch, prize: 1 }] };
+  const action = { outcome: "win", delay: 1 };
+  const protoAction = Object.defineProperty({ outcome: "win" }, "__proto__", { value: 1, enumerable: true });
+  for (const [set, key, path] of [
+    [rules(handler, { ...handler, actions: [action] }), "delay", "set.rules.handlers[1].actions[0]"],
+    [rules({ ...handler, actions: [protoAction] }), "__proto__", "set.rules.handlers[0].actions[0]"],
+    [rules({ ...handler, on: { ...on, repeat: true } }), "repeat", "set.rules.handlers[0].on"],
+    [rules({ ...handler, conditions: [extra] }), "__proto__", "set.rules.handlers[0].conditions[0]"],
+    [{ exits: [{ ...exit, locked: true }] }, "locked", "set.exits[0]"],
+    [{ panels: [{ ...card, buttons: [{ ...button, icon: 1 }] }] }, "icon", "set.panels[0].buttons[0]"],
+    [{ quest }, "prize", "set.quest.branches[0]"],
+  ] as const) {
+    const result = await preview({ set });
+    assert.equal(result.isError, true);
+    const { text } = result.content[0];
+    assert(text.startsWith(`Unknown field "${key}" in ${path}. `), text);
+  }
+  await refused({ set: { heights: flat.slice(1) } }, /Invalid value at set.heights/);
+  await refused({ set: { heights: flat.map(row => row.map(() => 4)) } }, /set.heights\[0\]\[0\]/);
+  await refused({ set: { heights: flat.map(row => row.map(() => 0.1)) } }, /0.25 m steps/);
+  await refused({ set: { npc: null } }, /Invalid value at set.npc/);
+  await refused({ set: { objects: [{ asset: "ghost", x: 3, z: 3 }] } }, /Unknown asset/);
+  await refused({ set: rule({ gems: 9 }) }, /Rule 1 needs 9 gems, but the level has 5/);
+  await refused({ set: rule({ caught: true }) }, /Rule 1 needs an NPC/);
+  await refused({ set: {}, remove: ["heights"] }, /Invalid value at remove\[0\]/);
+  await refused({ set: {}, remove: ["npc"] }, /Scene unchanged/);
+  await refused({ set: { panels: [] }, remove: ["panels"] }, /set and remove panels/);
+  await refused({ set: [] }, /invalid arguments/);
+  await refused({ set: {}, path: "/tmp/other.json" }, /invalid arguments/);
+  await refused({ revision: "0".repeat(64), set: { name: "Late" } }, /Stale project revision/);
+  assert.equal(readFileSync(file, "utf8"), text);
+  assert(!(await call("commit", { revision, preview: good.preview })).isError);
+  assert.equal((await preview({ set: { name: "Late" } })).isError, true);
+});
+
+test("preview_scene adds a level, links it and removes optional fields", async t => {
+  const source = flatProject();
+  const { call, saved, refused, ...first } = await sceneSession(t, source);
+  let { revision } = first;
+  const apply = async (args: object) => {
+    const plan = (await call("preview_scene", { revision, ...args })).structuredContent;
+    revision = (await call("commit", { revision, preview: plan.preview })).structuredContent.revision;
+    return plan;
+  };
+  const { name, spawns, gems } = sample;
+  const set = { name, spawns, gems, objects: [], heights: flat };
+  await refused({ scene: "third", set: { name, spawns } }, /also set heights, objects, gems/);
+  const added = await apply({ scene: "third", set });
+  assert.equal(added.before, null);
+  assert.equal(added.after.gems, gems.length);
+  source.levels.push({ id: "third", ...set });
+  assert.deepEqual(saved(), source);
+
+  // An equal value is no change and keeps its source.
+  const exits = [{ x: 9, z: 10, condition: "touch", destination: "third", spawn: 0 }];
+  const npc = { x: 4, z: 14, behaviour: "idle", waypoints: [] };
+  const plan = await apply({ scene: "level-1", set: { exits, npc, name } });
+  assert.deepEqual(plan.changed, ["exits", "npc"]);
+  Object.assign(source.levels[0], { exits, npc });
+  assert.deepEqual(saved(), source);
+  const north = { x: 0, z: -1 };
+  const moves = [
+    { first: null, second: null, ticks: 5 },
+    { first: north, second: null, ticks: 20 },
+  ];
+  const { structuredContent: run } = await call("playtest_moves", { scene: "level-1", moves });
+  assert.equal(run.scene, "third");
+  assert.equal(run.ticks, 25);
+
+  assert.deepEqual((await apply({ scene: "level-1", set: {}, remove: ["npc"] })).changed, ["npc"]);
+  delete source.levels[0].npc;
+  assert.deepEqual(saved(), source);
+});
+
+test("preview_scene edits a standalone level but cannot add one to it", async t => {
+  const source = { ...sample, metadata: "keep" };
+  const { call, revision, saved, preview, refused } = await sceneSession(t, source);
+  const { name, spawns, gems, objects, heights } = sample;
+  await refused(
+    { scene: "second", set: { name, spawns, gems, objects, heights } },
+    /single level, level-1, and cannot take another/,
+  );
+  const plan = (await preview({ set: { name: "Alone" } })).structuredContent;
+  await call("commit", { revision, preview: plan.preview });
+  assert.deepEqual(saved(), { ...source, name: "Alone" });
+});
+
+test("preview_scene keeps linked prefabs intact", async t => {
+  const source = flatProject();
+  const [level] = source.levels;
+  const tree = { asset: "pine", x: 3, z: 3 };
+  source.prefabs = [{ name: "Pair", objects: [tree, { ...tree, x: 5 }] }];
+  level.objects = [
+    { ...tree, group: "a" },
+    { ...tree, x: 5, group: "a" },
+  ];
+  level.instances = [{ group: "a", name: "Pair", overrides: [[], []] }];
+  const { call, revision, saved, preview, refused } = await sceneSession(t, source);
+  const [one, two] = level.objects;
+  await refused({ set: { objects: [one] } }, /Incomplete prefab instance/);
+  await refused({ set: { objects: [one, { ...two, z: 4 }] } }, /Prefab mismatch in a/);
+  await refused({ set: { instances: [] } }, /Unknown field "instances" in set/);
+  // A move of the whole group with one more object is correct.
+  const objects = [
+    { ...one, z: 6 },
+    { ...two, z: 6 },
+    { asset: "crate", x: 9, z: 6 },
+  ];
+  const plan = (await preview({ set: { objects } })).structuredContent;
+  assert(!(await call("commit", { revision, preview: plan.preview })).isError);
+  level.objects = objects;
+  assert.deepEqual(saved(), source);
+});
+
+test("playtest_moves checks its limits and reports the first tick of each rule", async t => {
+  const source = flatProject();
+  const [level] = source.levels;
+  const on = (event: object, action: object) => ({ on: event, conditions: [], actions: [action] });
+  level.npc = { x: 14, z: 12, behaviour: "idle", waypoints: [] };
+  level.rules = {
+    variables: [{ name: "hits", initial: 0 }],
+    handlers: [
+      on({ caught: true }, { add: "hits", amount: 1 }),
+      on({ seconds: 5 }, { outcome: "loss" }),
+      on({ gems: 5 }, { outcome: "win" }),
+    ],
+  };
+  const file = fixture(t);
+  writeFileSync(file, JSON.stringify(source));
+  const { call } = await client(t, file);
+  const play = (moves: unknown, scene = "level-1") => call("playtest_moves", { scene, moves });
+  const east = { x: 1, z: 0 };
+  const run = { first: null, second: null, ticks: 1 };
+  for (const moves of [
+    [],
+    {},
+    Array(65).fill(run),
+    [{ ...run, ticks: 0 }],
+    [{ ...run, ticks: 1.5 }],
+    [{ ...run, first: { x: 2, z: 0 } }],
+    [{ ...run, first: { x: 1 } }],
+    [{ ...run, first: "retry" }],
+    [{ first: null, ticks: 1 }],
+    [{ ...run, third: null }],
+    [run, { ...run, ticks: 2000 }],
+  ])
+    assert.equal((await play(moves)).isError, true, JSON.stringify(moves));
+  assert.equal((await play([run], "missing")).isError, true);
+  assert.equal((await play([{ ...run, ticks: 2000 }])).structuredContent.ticks, 2000);
+
+  // The second player walks past the NPC three times. The timer then ends the match.
+  const { structuredContent: result } = await play([
+    { first: null, second: east, ticks: 20 },
+    { first: null, second: { x: -1, z: 0 }, ticks: 20 },
+    { first: null, second: east, ticks: 20 },
+    { first: null, second: null, ticks: 1000 },
+  ]);
+  assert.equal(result.lost, true);
+  assert.equal(result.won, false);
+  const [caught, timer] = result.fired;
+  assert.equal(result.fired.length, 2);
+  assert.equal(caught.rule, 0);
+  assert.equal(caught.count, 3);
+  assert(caught.tick <= 20);
+  assert.deepEqual(timer, { scene: "level-1", rule: 1, tick: result.ticks, count: 1 });
+  assert.equal(readFileSync(file, "utf8"), JSON.stringify(source));
+});
+
+test("an empty list clears the exits and undo restores them", async t => {
+  const source = flatProject();
+  const [level] = source.levels;
+  level.exits = [{ x: 9, z: 10, condition: "touch", destination: "second", spawn: 0 }];
+  const { file, text, call, revision, saved, preview, refused } = await sceneSession(t, source);
+  const plan = (await preview({ set: { exits: [] } })).structuredContent;
+  assert.deepEqual(plan.changed, ["exits"]);
+  assert.equal(plan.before.exits, 1);
+  assert.equal(plan.after.exits, 0);
+  const next = (await call("commit", { revision, preview: plan.preview })).structuredContent.revision;
+  level.exits = [];
+  assert.deepEqual(saved(), source);
+  await refused({ revision: next, set: { exits: [] } }, /Scene unchanged/);
+  assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
+  assert.equal(readFileSync(file, "utf8"), text);
+  // Other empty lists are values that the parser keeps or refuses.
+  await refused({ set: { panels: [] } }, /panels|entries/);
+  await refused({ set: { rules: { variables: [], handlers: [] } } }, /rules entries/);
+  const npc = { x: 4, z: 14, behaviour: "idle", waypoints: [] };
+  const mixed = (await preview({ set: { npc, exits: [], objects: [] } })).structuredContent;
+  assert.deepEqual(mixed.changed, ["exits", "npc"]);
 });
