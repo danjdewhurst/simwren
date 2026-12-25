@@ -229,7 +229,7 @@ For a manual check, open two tabs as described in the [Echo Valley guide](../exa
 
 The [panel tests](../test/studio-panels.test.ts) exercise two real WebSocket clients on the editor host and in an extracted game. They check hidden actions, forged fields, stale choices, separate inventories, seat replacement and retry. The Studio browser suite edits the dialogue sample, compares both preview widths, follows keyboard focus in Playtest and taps a reward in the export at 320×568.
 
-Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, conflict, containment and validation tests. The package test starts the installed command.
+Run `node --test test/studio-mcp.test.ts` after a build for local MCP session, conflict, containment and validation tests. It also runs the level example from the [MCP guide](studio-mcp.md#build-a-level). The package test starts the installed command.
 
 Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts test/gltf.test.ts test/studio*.test.ts`. The [level tests](../test/level3d.test.ts) check OBJ import, JSON round trips, collider bounds and triangle budgets. The [match tests](../test/studio.test.ts) cover replay, invalid commands, file rejection and a live host with an exported level. The [display tests](../test/studio-display.test.ts) cover blending, new starts and turns.
 
