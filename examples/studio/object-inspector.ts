@@ -63,6 +63,9 @@ export function bindInspector(
     input("elevation").value = select("role").value === "lift" ? "2" : "0";
     showRole();
   };
+  // The fields as shown. A difference is a change that the author has not applied.
+  let shown: string | undefined;
+  const pending = () => JSON.stringify(readObject()) !== shown;
   function inspect(cell?: Cell) {
     const { level } = current();
     const obj = cell && level.objects.find(p => same(p, cell));
@@ -101,6 +104,7 @@ export function bindInspector(
       input("elevation").value = String(obj.elevation ?? (obj.role === "lift" ? 2 : 0));
       showRole();
     }
+    shown = JSON.stringify(readObject());
     const entries = level.objects.filter(p => p.role);
     el("connections").hidden = !entries.length;
     el("logic").replaceChildren(
@@ -152,5 +156,5 @@ export function bindInspector(
     return obj;
   }
 
-  return { inspect, readObject };
+  return { inspect, readObject, pending };
 }

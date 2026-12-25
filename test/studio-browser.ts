@@ -9,6 +9,7 @@ import { rules } from "./studio-browser/rules.ts";
 import { exportsAndTravel } from "./studio-browser/exportsAndTravel.ts";
 import { assets } from "./studio-browser/assets.ts";
 import { movement } from "./studio-browser/movement.ts";
+import { coop } from "./studio-browser/coop.ts";
 import { quests } from "./studio-browser/quests.ts";
 import { journey } from "./studio-browser/journey.ts";
 
@@ -22,6 +23,7 @@ const suites = {
   exportsAndTravel,
   assets,
   movement,
+  coop,
   quests,
   journey,
 };

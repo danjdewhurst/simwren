@@ -6,18 +6,33 @@ import type { join } from "./shared.ts";
 import { missingSource } from "./transform.ts";
 import { editLevel, openWorkspace, type Workspace } from "./workspace.ts";
 
-export async function readHosted() {
+async function fetchHosted() {
   const response = await fetch("/project.json", { cache: "no-store" });
   if (!response.ok) throw new Error("Could not load the hosted level.");
   return readProject(await response.text());
 }
+
+/** The shared host cannot take the edit now. The edit itself can be valid. */
+export class SubmitError extends Error {}
 
 /** Shared edits go to the host. Only local edits enter the draft and undo stacks. */
 export async function editorSession(
   shared: Awaited<ReturnType<typeof join>> | undefined,
   { resetTools, refreshAppearance }: { resetTools(): void; refreshAppearance(): void },
 ) {
+  // The text of the project that Join hosted match opens, or undefined until it arrives.
+  let hosted: string | undefined;
+  async function readHosted() {
+    const project = await fetchHosted();
+    hosted = JSON.stringify(project);
+    return project;
+  }
+  function showHosted() {
+    el("notHosted").hidden = hosted === undefined || hosted === JSON.stringify(workspace.project);
+  }
   let workspace = openWorkspace(shared?.project ?? (await readHosted()));
+  // Only the message needs it in a shared session.
+  if (shared) readHosted().then(showHosted, () => {});
   let hostedKey = shared ? "" : await sourceKey(workspace.project);
   let source = hostedKey;
   let session = 0;
@@ -69,7 +84,13 @@ export async function editorSession(
   }
   function record(next: Workspace, message: string, key?: string) {
     if (shared) {
-      shared.edit(next.project);
+      try {
+        shared.edit(next.project);
+      } catch (cause) {
+        throw new SubmitError(cause instanceof Error ? cause.message : "Could not share this edit.", {
+          cause,
+        });
+      }
       activate(next);
       notice(message);
       return;
@@ -90,6 +111,7 @@ export async function editorSession(
     revision++;
     workspace = next;
     level = projectLevel(next.project, next.active);
+    showHosted();
   }
   function commit(next: Level, message: string) {
     next.rules?.handlers.forEach(({ on }, i) => {
@@ -101,10 +123,14 @@ export async function editorSession(
     activate(next);
     resetTools();
   }
+  /** True if the step leaves the open fields of the Inspector alone. */
+  const keepsFields = (entry: Entry) =>
+    !!entry.preserveInspector && source === entry.source && workspace.active === entry.workspace.active;
   function restoreHistory(entry: Entry, undone: boolean) {
     const crossProject = source !== entry.source;
+    const keep = keepsFields(entry);
     if (crossProject) switchSource(entry.source);
-    if (entry.preserveInspector && !crossProject && workspace.active === entry.workspace.active) {
+    if (keep) {
       activate(entry.workspace);
       refreshAppearance();
     } else restore(entry.workspace);
@@ -172,6 +198,7 @@ export async function editorSession(
 
   return {
     bindHistory,
+    readHosted: () => readHosted().finally(showHosted),
     get workspace() {
       return workspace;
     },
@@ -187,6 +214,11 @@ export async function editorSession(
     record,
     commit,
     restore,
+    /** Shared history waits for the open fields, so only a local step can replace them. */
+    replacesFields(action: "undo" | "redo") {
+      const entry = (action === "undo" ? undo : redo).at(-1);
+      return !shared && !!entry && !keepsFields(entry);
+    },
     selectLevel(active: string) {
       restore({ project: workspace.project, active });
       edited = true;

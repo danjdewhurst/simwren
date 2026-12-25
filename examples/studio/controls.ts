@@ -1,3 +1,4 @@
+import { bindControls } from "../../src/client/ui/controls.ts";
 import { bindMovement } from "../../src/client/ui/movement.ts";
 import type { PlayerCommand as Command } from "./player-game.ts";
 import type { Choice } from "./panels.ts";
@@ -14,46 +15,118 @@ export function step({ x, y }: { x: number; y: number }) {
   return { x: axis(x), z: axis(y) };
 }
 
-export function controls(active: () => boolean) {
-  function pad(direction: string) {
-    const button = document.querySelector<HTMLButtonElement>(`[data-dir="${direction}"]`);
-    if (!button) throw new Error("Missing movement button");
-    return button;
-  }
-  const movement = bindMovement({ up: pad("w"), down: pad("s"), left: pad("a"), right: pad("d") });
+/** Collect the input of one seat. A panel choice or a reset replaces the movement of one tick. */
+function seat(movement: { read(): { x: number; y: number }; clear(): void; unbind(): void }) {
   let action: Action | undefined;
+  return {
+    command() {
+      if (action) {
+        const input = action;
+        action = undefined;
+        return input;
+      }
+      return step(movement.read());
+    },
+    resetInput() {
+      movement.clear();
+      action = undefined;
+    },
+    select(value?: Action) {
+      action = value;
+    },
+    unbind: movement.unbind,
+  };
+}
+
+function padButton(pad: ParentNode, direction: string) {
+  const button = pad.querySelector<HTMLButtonElement>(`[data-dir="${direction}"]`);
+  if (!button) throw new Error("Missing movement button");
+  return button;
+}
+
+/** The first seat: keys, on-screen buttons and the gamepad, with Retry and Restart for both seats. */
+export function controls(active: () => boolean, keys: "both" | "wasd" = "both", pad: ParentNode = document) {
+  const [up, left, down, right] = ["w", "a", "s", "d"].map(key => padButton(pad, key));
+  if (!up || !left || !down || !right) throw new Error("Missing movement button");
+  const first = seat(bindMovement({ up, down, left, right, keys }));
   const buttons = (["retry", "restart"] as const).flatMap(key => {
     const button = document.getElementById(key);
     if (!button) return [];
     button.onclick = () => {
-      if (active()) action = key;
+      if (active()) first.select(key);
     };
     return button;
   });
-  function checkpoint(enabled: boolean) {
-    for (const button of buttons) button.hidden = !enabled;
-  }
-  function command() {
-    if (action) {
-      const input = action;
-      action = undefined;
-      return input;
-    }
-    return step(movement.read());
-  }
-  function resetInput() {
-    movement.clear();
-    action = undefined;
-  }
   return {
-    resetInput,
-    command,
-    checkpoint,
-    select(value?: Action) {
-      action = value;
+    ...first,
+    checkpoint(enabled: boolean) {
+      for (const button of buttons) button.hidden = !enabled;
+    },
+    unbind() {
+      first.unbind();
+      for (const button of buttons) button.onclick = null;
     },
   };
 }
+
+/** The second seat on the same computer: arrow keys and its own buttons. It never reads a gamepad. */
+export function secondControls(pad: ParentNode) {
+  const directions = [
+    { button: padButton(pad, "w"), code: "ArrowUp", axis: "y", sign: -1 },
+    { button: padButton(pad, "a"), code: "ArrowLeft", axis: "x", sign: -1 },
+    { button: padButton(pad, "s"), code: "ArrowDown", axis: "y", sign: 1 },
+    { button: padButton(pad, "d"), code: "ArrowRight", axis: "x", sign: 1 },
+  ] as const;
+  const held = new Set<(typeof directions)[number]>();
+  // A short tap can start and end between two ticks. Keep the last one on each axis.
+  const taps = { x: 0, y: 0 };
+  const bind = () =>
+    bindControls(
+      directions.map(direction => ({
+        button: direction.button,
+        codes: [direction.code],
+        hold(on: boolean) {
+          if (on) {
+            held.add(direction);
+            taps[direction.axis] = direction.sign;
+          } else held.delete(direction);
+        },
+      })),
+    );
+  let unbind = bind();
+  function drop() {
+    held.clear();
+    taps.x = taps.y = 0;
+  }
+  // The binding ends every hold here, but a tap that no tick has read would still move the player.
+  const listeners = new AbortController();
+  const options = { signal: listeners.signal };
+  window.addEventListener("blur", drop, options);
+  window.addEventListener("pagehide", drop, options);
+  document.addEventListener("visibilitychange", drop, options);
+  return seat({
+    read() {
+      if (document.querySelector("dialog[open]")) drop();
+      const sum = { x: 0, y: 0 };
+      for (const { axis, sign } of held) sum[axis] += sign;
+      const move = held.size ? sum : { ...taps };
+      taps.x = taps.y = 0;
+      return move;
+    },
+    /** A new binding ignores a key or button that is still down. */
+    clear() {
+      unbind();
+      drop();
+      unbind = bind();
+    },
+    unbind() {
+      listeners.abort();
+      unbind();
+      drop();
+    },
+  });
+}
+
 export function score(map: Level, state: State, slot?: number) {
   const sky = state.environment;
   const goals = map.objects.flatMap((p, i) => (p.role === "objective" ? [state.objects[i]?.active] : []));

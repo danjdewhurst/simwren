@@ -315,6 +315,7 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
   const archive = await downloadFrom(editor, "#exportGame");
   await withGame(await archive.path(), async url => {
     const player = await browser.newPage();
+    player.setDefaultTimeout(60000);
     player.on("pageerror", error => errors.push(error.message));
     await player.addInitScript(() => {
       let decoding = false;

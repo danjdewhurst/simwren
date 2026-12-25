@@ -19,7 +19,7 @@ import { editRules } from "./rules.ts";
 import { transform } from "./transform.ts";
 import { editLevel, editProject, exportStandalone, openWorkspace } from "./workspace.ts";
 import { el, input, same, select, notice, fail } from "./editor-ui.ts";
-import { editorSession } from "./editor-session.ts";
+import { editorSession, SubmitError } from "./editor-session.ts";
 import { bindInspector } from "./object-inspector.ts";
 import { bindPlaytest } from "./play-session.ts";
 
@@ -82,7 +82,7 @@ async function start() {
     tile("Spawn", "Spawn 1", "spawn0"),
     tile("Spawn", "Spawn 2", "spawn1"),
   );
-  const { inspect, readObject } = bindInspector(
+  const { inspect, readObject, pending } = bindInspector(
     () => ({ level: session.level, selected }),
     cell => {
       tool = "select";
@@ -93,15 +93,19 @@ async function start() {
     el,
     edit => {
       if (!selected) return;
+      // Override and update save the open fields. Reset discards them on purpose.
+      if ((edit.action === "save" || edit.action === "detach") && keepObject() === undefined) return;
       try {
         record(editPrefab(session.workspace, selected, edit), "Prefab " + edit.action + " complete");
         tool = "select";
         refresh();
       } catch (error) {
+        failure = error;
         fail(error);
       }
     },
     () => {
+      if (keepObject() === undefined) return;
       tool = "prefab";
       selected = undefined;
       assetId = undefined;
@@ -110,6 +114,7 @@ async function start() {
     readObject,
   );
   function change(from: Cell, to: Cell, action: "rotate" | "move" | "duplicate") {
+    if (keepObject() === undefined) return;
     try {
       const draft = structuredClone(session.level);
       if (action === "duplicate" && selection(session.workspace, from).link) {
@@ -138,12 +143,56 @@ async function start() {
     if (selected) change(selected, selected, "rotate");
   };
   el("duplicate").onclick = () => {
-    if (!selected) return;
+    if (!selected || keepObject() === undefined) return;
     tool = "duplicate";
     refresh();
     notice("Choose an empty destination for the copy");
   };
-  el("saveObject").onclick = () => {
+  /**
+   * Apply an open Inspector change before the selection goes. Return the start of the next message,
+   * or undefined if the change is invalid. The next attempt then discards it.
+   */
+  let refused = false;
+  let failure: unknown;
+  el("instance").addEventListener("input", () => {
+    refused = false;
+    // A file or hosted project that still loads must not replace the open fields.
+    session.invalidate();
+  });
+  function keepObject() {
+    if (shared?.viewer || !pending()) return "";
+    if (refused) return "Object change discarded · ";
+    const before = session.revision;
+    const active = tool;
+    failure = undefined;
+    saveObject();
+    tool = active;
+    if (session.revision !== before) return "Object updated · ";
+    if (failure instanceof SubmitError) {
+      notice(failure.message + " The object change is still open. Try again, or restore the field.", true);
+      return;
+    }
+    refused = true;
+    notice(el("notice").textContent + " Fix it, or repeat the action to discard the change.", true);
+  }
+  /** Undo and the project buttons would save a change only to replace it, so warn once and then discard. */
+  function mayDiscard() {
+    if (shared?.viewer || !pending() || refused) return true;
+    refused = true;
+    notice("The object change is not applied. Apply it, or repeat the action to discard it.", true);
+    return false;
+  }
+  for (const id of ["undo", "redo", "recover", "reset", "latest"])
+    el(id).addEventListener(
+      "click",
+      event => {
+        if ((id === "undo" || id === "redo") && !session.replacesFields(id)) return;
+        if (!mayDiscard()) event.stopImmediatePropagation();
+      },
+      { capture: true },
+    );
+  el("saveObject").onclick = saveObject;
+  function saveObject() {
     if (selection(session.workspace, selected).link) return panel.override();
     const obj = readObject();
     if (!obj) return;
@@ -154,9 +203,10 @@ async function start() {
       tool = "select";
       refresh();
     } catch (error) {
+      failure = error;
       fail(error);
     }
-  };
+  }
   function refreshLevels() {
     const { project, active } = session.workspace;
     const { levels, start } = project;
@@ -181,8 +231,10 @@ async function start() {
         }
         tab.onclick = () => {
           if (playtest.active || session.workspace.active === l.id) return;
+          const saved = keepObject();
+          if (saved === undefined) return;
           session.selectLevel(l.id);
-          notice("Active level · " + l.name);
+          notice(saved + "Active level · " + l.name);
         };
         return tab;
       }),
@@ -228,18 +280,20 @@ async function start() {
   function editExit(remove: boolean) {
     const cell = selected;
     if (!cell) return;
+    // Read the fields first. An applied object change refreshes them.
+    const exit = {
+      x: cell.x,
+      z: cell.z,
+      condition: select("condition").value === "touch" ? ("touch" as const) : ("complete" as const),
+      destination: select("destination").value,
+      spawn: select("arrival").value === "1" ? (1 as const) : (0 as const),
+    };
+    if (keepObject() === undefined) return;
     const { project, active } = session.workspace;
     const levels = project.levels.map(l => {
       if (l.id !== active) return l;
       const exits = l.exits?.filter(e => !same(e, cell)) ?? [];
-      if (!remove)
-        exits.push({
-          x: cell.x,
-          z: cell.z,
-          condition: select("condition").value === "touch" ? "touch" : "complete",
-          destination: select("destination").value,
-          spawn: select("arrival").value === "1" ? 1 : 0,
-        });
+      if (!remove) exits.push(exit);
       return { ...l, exits };
     });
     try {
@@ -281,6 +335,10 @@ async function start() {
     );
   }
   function editNpc(change: (draft: Level, npc: NonNullable<Level["npc"]>) => void) {
+    if (keepObject() === undefined) {
+      select("behaviour").value = session.level.npc?.behaviour ?? "idle";
+      return;
+    }
     const draft = structuredClone(session.level);
     if (!draft.npc) return;
     change(draft, draft.npc);
@@ -292,15 +350,16 @@ async function start() {
       fail(error);
     }
   }
-  select("behaviour").onchange = () =>
+  select("behaviour").onchange = () => {
+    const mode = select("behaviour").value;
     editNpc((_, npc) => {
-      const mode = select("behaviour").value;
       if (mode === "tree") {
         npc.behaviour = mode;
         npc.tree ??= defaultTree();
       }
       if (mode === "idle" || mode === "patrol" || mode === "chase") npc.behaviour = mode;
     });
+  };
   el("removeNpc").onclick = () =>
     editNpc(draft => {
       delete draft.npc;
@@ -390,7 +449,7 @@ async function start() {
     typing = undefined;
   });
   function refresh() {
-    inspectorDirty = false;
+    inspectorDirty = refused = false;
     typing = undefined;
     showUsage();
     showAppearance(session.level.appearance, session.level.environment);
@@ -479,6 +538,8 @@ async function start() {
   }
   function pick(cell: Cell) {
     if (playtest.active) return;
+    const saved = keepObject();
+    if (saved === undefined) return;
     if ((tool === "move" || tool === "duplicate") && selected) return change(selected, cell, tool);
     try {
       const draft = structuredClone(session.level);
@@ -498,7 +559,9 @@ async function start() {
           throw new Error("Select an object, gem or start first.");
         selected = cell;
         assetId = object?.asset;
-        notice("X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m");
+        notice(
+          saved + "X " + cell.x + " · Z " + cell.z + " · Elevation " + draft.heights[cell.z]?.[cell.x] + " m",
+        );
       } else {
         if (tool === "npc") {
           draft.npc = { behaviour: "patrol", waypoints: [], ...draft.npc, ...cell };
@@ -534,7 +597,7 @@ async function start() {
       e.target instanceof Element
         ? e.target.closest<HTMLButtonElement>("[data-tool]")?.dataset.tool
         : undefined;
-    if (!choice || playtest.active) return;
+    if (!choice || playtest.active || keepObject() === undefined) return;
     tool = choice;
     selected = undefined;
     assetId = choice.startsWith("asset:") ? choice.slice(6) : undefined;
@@ -568,11 +631,14 @@ async function start() {
     }
   };
   el("apply").onclick = () => {
+    // Read the fields first. An applied object change refreshes them.
+    const [width, depth, height] = ["width", "depth", "height"].map(key => input(key).valueAsNumber);
+    const color = input("color").value;
+    if (keepObject() === undefined) return;
     const draft = structuredClone(session.level);
     const asset = draft.assets.find(a => a.id === assetId);
-    if (!asset) return;
-    for (const key of ["width", "depth", "height"] as const) asset[key] = input(key).valueAsNumber;
-    asset.color = input("color").value;
+    if (!asset || width === undefined || depth === undefined || height === undefined) return;
+    Object.assign(asset, { width, depth, height, color });
     try {
       commit(draft, "Model and collision boxes updated");
       refresh();
@@ -593,6 +659,7 @@ async function start() {
     Array.from(landmarks.querySelectorAll<HTMLInputElement>(":checked"), item => item.value);
   el("cancelLayout").onclick = () => layoutForm.close();
   el("layouts").onclick = () => {
+    if (keepObject() === undefined) return;
     const current = session.invalidate();
     const selected = landmarks.children.length ? checked() : ["pine", "oak"];
     const ids = session.level.assets.map(a => a.id);
@@ -656,7 +723,7 @@ async function start() {
   };
   for (const action of ["new", "copyLevel", "earlier", "later", "deleteLevel", "startLevel"] as const) {
     el(action).onclick = () => {
-      if (playtest.active) return;
+      if (playtest.active || keepObject() === undefined) return;
       try {
         record(editProject(session.workspace, action), "Project updated · Undo to revert");
         resetTools();
@@ -719,7 +786,7 @@ async function start() {
     field.onchange = async () => {
       const file = field.files?.[0];
       field.value = "";
-      if (!file) return;
+      if (!file || keepObject() === undefined) return;
       const current = session.revision;
       try {
         const binary = id === "obj" && /\.(glb|gltf)$/i.test(file.name);
@@ -760,6 +827,7 @@ async function start() {
   }
   const review = el<HTMLDialogElement>("assetReview");
   el("generateAsset").onclick = () => {
+    if (keepObject() === undefined) return;
     const current = session.invalidate();
     let index = 1;
     while (session.level.assets.some(a => a.id === "vase" + index)) index++;
@@ -780,6 +848,7 @@ async function start() {
   const panelDialog = el<HTMLDialogElement>("panelEditor");
   const questDialog = el<HTMLDialogElement>("questEditor");
   el("quests").onclick = () => {
+    if (keepObject() === undefined) return;
     const current = session.invalidate();
     editQuest(questDialog, session.level, next => {
       if (current !== session.revision) throw new Error("Level changed. Reopen Quests.");
@@ -788,6 +857,7 @@ async function start() {
     });
   };
   el("interface").onclick = () => {
+    if (keepObject() === undefined) return;
     const current = session.invalidate();
     editPanels(panelDialog, session.level, next => {
       if (current !== session.revision) throw new Error("Level changed. Reopen Player UI.");
@@ -833,6 +903,7 @@ async function start() {
     worker.postMessage({ ...session.workspace.project, start: session.workspace.active });
   };
   el("rules").onclick = () => {
+    if (keepObject() === undefined) return;
     // Invalidate earlier imports and resets before they can replace the draft source.
     const current = session.invalidate();
     editRules(dialog, session.level, next => {
@@ -841,7 +912,17 @@ async function start() {
       refresh();
     });
   };
-  const playtest = bindPlaytest(canvas, viewport, session, cancelRoutes, refresh);
+  const playtest = bindPlaytest(
+    canvas,
+    viewport,
+    session,
+    () => {
+      const saved = keepObject();
+      if (saved !== undefined) cancelRoutes();
+      return saved;
+    },
+    refresh,
+  );
   window.addEventListener("keydown", e => {
     if (
       !dialog.open &&

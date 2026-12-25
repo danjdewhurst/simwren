@@ -146,6 +146,32 @@ try {
   await a.locator("#latest").click();
   await a.locator("#copyLevel").click();
   await b.locator("#levels button").nth(1).waitFor();
+  // The host cannot take an edit while its history is pending. The valid change must survive every attempt.
+  await a.locator("#logic button").first().click();
+  // The earlier route fetches outside the page, so it would ignore the offline mode.
+  await a.unrouteAll({ behavior: "wait" });
+  await a.context().setOffline(true);
+  await status(a, "Offline");
+  await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
+  await a.locator("#undo").click();
+  await a.locator("#scale").fill("0.5");
+  const cell = await a.locator("#selection").innerText();
+  for (let i = 0; i < 3; i++) {
+    await a.locator("#logic button").last().click();
+    await a.locator("#notice").filter({ hasText: "The object change is still open" }).waitFor();
+    assert.equal(await a.locator("#scale").inputValue(), "0.5");
+    assert.equal(await a.locator("#selection").innerText(), cell);
+  }
+  await a.locator("#scale").fill("1");
+  // A restored field lets the selection go, and then the update from the host can arrive.
+  await a.locator("#logic button").last().click();
+  await a.waitForFunction(text => document.querySelector("#selection")?.textContent !== text, cell);
+  await a.context().setOffline(false);
+  await a.waitForFunction(() => !(document.querySelector("#redo") as HTMLButtonElement).disabled);
+  await a.locator("#redo").click();
+  await b.locator("#levels button").nth(1).waitFor();
+  await a.waitForFunction(() => document.querySelectorAll("#levels button").length === 2);
+  await status(a, "Last edit by Ada");
   await pick(a, "select");
   await a.locator("#condition").selectOption("touch");
   await a.locator("#arrival").selectOption("1");
