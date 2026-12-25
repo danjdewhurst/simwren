@@ -453,6 +453,7 @@ export function createViewport(canvas: HTMLCanvasElement) {
   const flags = colors.map(flag);
   const npc = explorer(0x8e37d6);
   const bodies = [npc, ...players];
+  const tags: T.Sprite[] = [];
   scene.add(map, peers, selection, hover, ...bodies.map(body => body.model), ...flags);
   let surface: ReturnType<typeof terrain>;
   let gems: T.Group[] = [];
@@ -751,6 +752,17 @@ export function createViewport(canvas: HTMLCanvasElement) {
         warnings.add(outline);
       }
       render();
+    },
+    /** Name the explorers in a match with both players on one screen. */
+    labels(visible: boolean) {
+      if (visible && !tags.length)
+        players.forEach(({ model }, i) => {
+          const tag = channelTag("P" + (i + 1), colors[i] ?? 0xffffff);
+          tag.position.y = 1.95;
+          model.add(tag);
+          tags.push(tag);
+        });
+      for (const tag of tags) tag.visible = visible;
     },
     ready: () => Promise.all(models.map(model => model.ready)),
     pick,

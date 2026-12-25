@@ -1,7 +1,7 @@
 import { timeline } from "./timeline.ts";
 import { connect } from "../../src/client/connection.ts";
 import type { Snapshot } from "../../src/game.ts";
-import { controls, networkInput, score } from "./controls.ts";
+import { controls, networkInput, score, secondControls } from "./controls.ts";
 import { playerGame, type PlayerCommand as Command } from "./player-game.ts";
 import type { PlayerState as State } from "./panels.ts";
 import { playerUI, resultCard } from "./player-ui.ts";
@@ -9,7 +9,7 @@ import { projectLevel } from "../../src/project3d.ts";
 import type { Level } from "../../src/level3d.ts";
 import type { editorViewport } from "./editor.ts";
 import { el, notice, fail } from "./editor-ui.ts";
-import { readHosted } from "./editor-session.ts";
+import type { Project } from "../../src/project3d.ts";
 import { inspector } from "./rules.ts";
 import type { Workspace } from "./workspace.ts";
 
@@ -17,21 +17,28 @@ import type { Workspace } from "./workspace.ts";
 export function bindPlaytest(
   canvas: HTMLCanvasElement,
   viewport: ReturnType<typeof editorViewport>,
-  session: { readonly level: Level; readonly workspace: Workspace },
-  cancelRoutes: () => void,
+  session: { readonly level: Level; readonly workspace: Workspace; readHosted(): Promise<Project> },
+  /** Keep or report open Inspector changes. Return undefined to stay in the editor. */
+  leaveEditor: () => string | undefined,
   refresh: () => void,
 ) {
   let stop: (() => void) | undefined;
   const canvasStyle = canvas.style;
-  const { command, checkpoint, resetInput, select: choose } = controls(() => !!stop);
-  const showResult = resultCard(canvas, choose);
-  function play(network: boolean) {
+  function play(mode: "solo" | "duo" | "hosted") {
     if (stop) return;
+    const saved = leaveEditor();
+    if (saved === undefined) return;
+    const network = mode === "hosted";
+    const duo = mode === "duo";
     // A stick that the author already holds must return to its centre first.
-    resetInput();
-    cancelRoutes();
+    const first = controls(() => !!stop, duo ? "wasd" : "both", el("pad"));
+    const { command, checkpoint } = first;
+    const second = duo ? secondControls(el("pad2")) : undefined;
+    // Panels and quest choices belong to one seat. A reset is for both.
+    let panels = 0;
+    const showResult = resultCard(canvas, first.select);
+    const drawUI = playerUI(el("playerUI"), choice => (panels ? second : first)?.select(choice));
     const profile = timeline(viewport, network);
-    const drawUI = playerUI(el("playerUI"), choose);
     const { workspace, level } = session;
     let map = level;
     let project = { ...workspace.project, start: workspace.active };
@@ -49,10 +56,16 @@ export function bindPlaytest(
     if (network) canvasStyle.visibility = "hidden";
     else showMap(current);
     document.body.classList.add("playing");
+    document.body.classList.toggle("duo", duo);
+    viewport.labels(duo);
     el("pad").hidden = el("playbar").hidden = false;
-    el("mode").textContent = network ? "Hosted match" : "Playtest";
+    el("pad2").hidden = !duo;
+    el("mode").textContent = network ? "Hosted match" : duo ? "Playtest · 2 players" : "Playtest";
     el("score").textContent = "Connecting…";
-    notice("WASD or arrows to move · Esc to exit");
+    notice(
+      saved +
+        (duo ? "P1: WASD or gamepad · P2: arrows · Esc to exit" : "WASD or arrows to move · Esc to exit"),
+    );
     let close = () => {};
     const exit = () => {
       profile?.close();
@@ -61,11 +74,13 @@ export function bindPlaytest(
       showResult();
       stop = undefined;
       close();
-      resetInput();
+      first.unbind();
+      second?.unbind();
+      viewport.labels(false);
       canvasStyle.visibility = "";
       viewport.edit();
-      document.body.classList.remove("playing");
-      el("pad").hidden = el("playbar").hidden = true;
+      document.body.classList.remove("playing", "duo");
+      el("pad").hidden = el("pad2").hidden = el("seats").hidden = el("playbar").hidden = true;
       refresh();
       notice("Back in the editor");
     };
@@ -107,7 +122,8 @@ export function bindPlaytest(
             const loading = !!pending;
             pending = snapshot;
             if (loading) return;
-            return readHosted()
+            return session
+              .readHosted()
               .then(next => {
                 if (stop !== exit || !pending) return;
                 project = next;
@@ -137,32 +153,51 @@ export function bindPlaytest(
       );
       close = room.close;
     } else {
-      const game = playerGame(project, true, i => live?.fired(i), profile?.physics);
+      const game = playerGame(project, !duo, i => live?.fired(i), profile?.physics);
       let state = game.initial();
       let tick = 0;
       const draw = () => {
         live?.draw(state.world);
-        const players = state.world.players.slice(0, 1);
-        render({ slot: 0, connected: [true], tick, state: { ...game.view(state, 0), players } });
+        const players = state.world.players.slice(0, duo ? 2 : 1);
+        const view = game.view(state, panels);
+        el("seats").hidden = !duo || !view.personal;
+        render({ slot: 0, connected: players.map(() => true), tick, state: { ...view, players } });
       };
+      const buttons = [el("seat1"), el("seat2")];
+      function showSeat(next: number) {
+        panels = next;
+        buttons.forEach((button, i) => {
+          button.setAttribute("aria-pressed", String(i === panels));
+        });
+      }
+      buttons.forEach((button, i) => {
+        button.onclick = () => {
+          showSeat(i);
+          draw();
+        };
+      });
+      showSeat(0);
       draw();
       const timer = setInterval(() => {
         const input = command();
+        const inputs = [input, second?.command() ?? null];
         tick++;
-        state = profile
-          ? profile.step(() => game.step(state, [input, null]))
-          : game.step(state, [input, null]);
+        state = profile ? profile.step(() => game.step(state, inputs)) : game.step(state, inputs);
         const checkpoint = state.world.checkpoint;
         if (checkpoint && (current !== checkpoint.level || typeof input === "string"))
           showMap(checkpoint.level);
         else if (!checkpoint && typeof input === "string") showMap(current);
         draw();
       }, game.tickMs);
-      close = () => clearInterval(timer);
+      close = () => {
+        clearInterval(timer);
+        for (const button of buttons) button.onclick = null;
+      };
     }
   }
-  el("test").onclick = () => play(false);
-  el("join").onclick = () => play(true);
+  el("test").onclick = () => play("solo");
+  el("duo").onclick = () => play("duo");
+  el("join").onclick = () => play("hosted");
   el("stop").onclick = () => stop?.();
 
   return {

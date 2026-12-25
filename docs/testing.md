@@ -229,7 +229,7 @@ Run `npm run build` and `node --test test/level3d.test.ts test/project3d.test.ts
 
 After `npm run build`, run `CHROME_PATH=/path/to/chrome node test/pose-browser.ts` for the [skinned robot check](../test/pose-browser.ts). It samples the rendered skeleton and face in Studio and two connected players from the exported archive. It checks speed, reach, collapse and recovery.
 
-Run `CHROME_PATH=/path/to/chrome npm run test:studio` for all eleven [Studio browser suites](../test/studio-browser.ts).
+Run `CHROME_PATH=/path/to/chrome npm run test:studio` for all twelve [Studio browser suites](../test/studio-browser.ts).
 
 To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts`. Supply several names to run a subset in the order below. After a build, `CHROME_PATH=/path/to/chrome node test/studio-browser.ts journey` skips recompilation. An unknown name stops the command before Chrome starts.
 
@@ -244,6 +244,7 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | [exportsAndTravel](../test/studio-browser/exportsAndTravel.ts) | Check loss conditions and travel between scenes in the editor and standalone game. |
 | [assets](../test/studio-browser/assets.ts) | Review, import and place generated models. |
 | [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. Check the pictures between two ticks, the direction of the explorer, reduced motion and a still view that draws nothing. |
+| [coop](../test/studio-browser/coop.ts) | Playtest a draft with both players on one computer: keys, gamepad, on-screen buttons, panels and a level that needs two. Keep an Inspector change that the author did not apply. |
 | [quests](../test/studio-browser/quests.ts) | Check branches, rewards and seat replacement. |
 | [journey](../test/studio-browser/journey.ts) | Edit a project, export and reopen it, play solo, replace the host and join with two clients. |
 

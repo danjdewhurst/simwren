@@ -151,7 +151,7 @@ Use Node.js 24 or 26. Run `npm ci` in a fresh checkout, then `npm run start:stud
 1. Choose **Raise** or **Lower** and select a point on the island. Each edit changes its height by 0.25 m. Use **Grid** to show or hide the one-metre grid.
 2. Choose a model in the asset library. Click or tap an empty point for each copy. Use **Select** to inspect an object. Change its dimensions or colour and choose **Apply across project**. The dimensions also set each collision box.
 3. Choose **Gem** to add a collectible. Use **Spawn 1** and **Spawn 2** to place the player starts. Select **Move**, then an item and its destination. **Erase** removes an object or gem. Keep at least one gem unless the level has custom rules.
-4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys, the on-screen controls or the left stick of a gamepad. Follow the level rules, then press Escape or select **Exit play**.
+4. Select **Playtest** to try the current draft alone. Use WASD, arrow keys, the on-screen controls or the left stick of a gamepad. Follow the level rules, then press Escape or select **Exit play**. To test a co-op level, select **2 players**. Player 1 uses WASD, the left stick of a gamepad or the left buttons. Player 2 uses the arrow keys or the right buttons. **Panels** selects the player whose panels and quest choices you see. **Retry** and **Restart** reset both players.
 
 The editor checks each change before it applies it. If a box overlaps another, move the two objects farther apart or reduce their dimensions. Keep starts and gems clear of obstacles and steep slopes. A valid level can still have an unreachable gem. Check the route from both starts.
 
@@ -164,6 +164,8 @@ Set **Scale** and choose **Apply to object** to resize a single instance and its
 ## Connect a puzzle
 
 Select **Playtest** in Sunrise Grove. Walk onto the blue S1 pad west of the first gem. The D1 crate disappears and L1 rises. Leave the pad and return to reverse the switch. Push the loose crate near the starts after it lands.
+
+A change under **Transform** or **Behaviour** is saved when you choose **Apply to object**, select another cell or tool, or start a playtest. If the change is invalid, Studio says why and stays on the object. Repeat the action to discard the change.
 
 To build a new puzzle, place a crate and choose **Pressure trigger** under **Behaviour**. Set channel 2 and choose **Apply to object**. Give a second crate the **Door** behaviour on channel 2. Place a **Dynamic body** next to the trigger. Push the body onto T2 in Playtest to hold D2 open. The **Scene logic** list selects each device by role, channel and coordinates.
 
@@ -235,7 +237,7 @@ Use a unique filename and a Y-up mesh of at most 512 KiB with triangles or conve
 
 **Export level** downloads the active level and shared asset library as `level.json`. Save before you reload or close the tab. **Open** replaces all level tabs with the selected file. The standalone export omits exits and other levels. If its migration metadata would exceed 4 MiB, use **Save project** instead. **Restore hosted project** returns to the server’s copy. Undo and redo cover up to 30 edits.
 
-**Join hosted match** uses the start level from the project or the standalone level that the server read at startup. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
+**Join hosted match** uses the start level from the project or the standalone level that the server read at startup. Studio shows **Your draft is not hosted** while your project differs from it. All connected editors can read the complete hosted project. To play your export together, stop the sample server. From the checkout, run the command below with the path to the downloaded file (up to 4 MiB).
 
 <!-- guide: checkout -->
 ```sh

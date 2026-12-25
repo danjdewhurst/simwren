@@ -102,6 +102,8 @@ export async function rules({ browser, open }: StudioFixture) {
     await page.locator("#role").selectOption("objective");
     await page.locator("#saveObject").click();
     assert.match(await page.locator("#notice").innerText(), /Rule 1 needs the switch/);
+    // An open change that the editor refused would also stop the playtest below.
+    await page.locator("#role").selectOption("switch");
     async function solve(player: Page) {
       await player.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
       await player.keyboard.down("ArrowUp");
