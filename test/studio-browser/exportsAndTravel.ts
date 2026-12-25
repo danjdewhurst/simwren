@@ -82,8 +82,85 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
     assert.match((await player.locator("body").getAttribute("data-first-score")) ?? "", /Custom rules/);
     assert.equal(await player.locator("body").getAttribute("data-decoded"), "true");
     assert.equal(await player.locator("body").getAttribute("data-early"), null);
-    await player.keyboard.down("ArrowRight");
-    await player.locator("#score").filter({ hasText: "Level failed" }).waitFor();
+    // Small pages keep software rendering fast.
+    const viewport = { width: 480, height: 360 };
+    await player.setViewportSize(viewport);
+    const rival = await browser.newPage({ viewport });
+    rival.on("pageerror", error => errors.push(error.message));
+    await rival.goto(url);
+    await rival.locator("#score").filter({ hasText: "Custom rules" }).waitFor({ timeout: 60000 });
+    async function lose() {
+      assert.equal(await player.locator(".result").count(), 0);
+      await player.keyboard.down("ArrowRight");
+      await player.locator("#score").filter({ hasText: "Level failed" }).waitFor({ timeout: 60000 });
+      await player.keyboard.up("ArrowRight");
+      for (const page of [player, rival])
+        await page.locator(".result").filter({ hasText: "Level failed" }).waitFor({ timeout: 60000 });
+    }
+    async function running() {
+      for (const page of [player, rival]) {
+        await page.locator("#score").filter({ hasText: "Custom rules" }).waitFor({ timeout: 60000 });
+        await page.locator(".result").waitFor({ state: "detached" });
+      }
+    }
+    /** Give a wrong command time to reach the host and return. The result must stay. */
+    async function later(page: Page) {
+      await page.waitForTimeout(1500);
+      assert.equal(await page.locator(".result").count(), 1);
+    }
+    await lose();
+    assert(await player.locator("#retry").isHidden());
+    // The card has the focus, so Enter is enough.
+    await player.locator(".result button:focus").waitFor();
+    await player.keyboard.press("Enter");
+    await running();
+    // A key that was down before the card took the focus does not count. A new press does.
+    for (const key of ["Space", "Enter"]) {
+      await player.getByLabel("Right", { exact: true }).focus();
+      await player.keyboard.down(key);
+      await player.locator(".result button:focus").waitFor({ timeout: 60000 });
+      await player.keyboard.down(key);
+      await player.keyboard.up(key);
+      await later(player);
+      await player.keyboard.press(key);
+      await running();
+    }
+    // The same holds for the bottom face button of a gamepad, and the pause dialog blocks it.
+    const press = (pressed: boolean) =>
+      player.evaluate(pressed => {
+        const pad = { index: 0, connected: true, mapping: "standard", axes: [0, 0], buttons: [{ pressed }] };
+        navigator.getGamepads = () => [pad as unknown as Gamepad];
+        return new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      }, pressed);
+    await press(true);
+    await lose();
+    await later(player);
+    await press(false);
+    await player.locator("#pause").click();
+    await press(true);
+    await later(player);
+    await player.locator("#resume").click();
+    await later(player);
+    await press(false);
+    await press(true);
+    await running();
+    await press(false);
+    // The other player can start again too. An open pause dialog stays above the card and keeps the focus.
+    await rival.locator("#pause").click();
+    await lose();
+    await rival.locator("#resume:focus").waitFor();
+    assert.equal(
+      await rival.locator(".result button").evaluate(button => {
+        const { x, y, width, height } = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(x + width / 2, y + height / 2));
+      }),
+      false,
+    );
+    await rival.locator("#resume").click();
+    await rival.locator(".result button:focus").waitFor();
+    await rival.getByRole("button", { name: "Play again" }).click();
+    await running();
+    await rival.close();
     await player.close();
   });
   // The world keeps moving while a model loads.
@@ -140,6 +217,16 @@ export async function exportsAndTravel({ browser, open, serve, errors }: StudioF
   await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
   await lossPage.keyboard.down("ArrowRight");
   await lossPage.locator("#score").filter({ hasText: "Level failed" }).waitFor();
+  await lossPage.keyboard.up("ArrowRight");
+  await lossPage.getByRole("button", { name: "Play again" }).click();
+  await lossPage.locator("#score").filter({ hasText: "Custom rules" }).waitFor();
+  await lossPage.locator(".result").waitFor({ state: "detached" });
+  // Exit play also removes the card.
+  await lossPage.keyboard.down("ArrowRight");
+  await lossPage.locator(".result").waitFor();
+  await lossPage.keyboard.up("ArrowRight");
+  await lossPage.locator("#stop").click();
+  assert.equal(await lossPage.locator(".result").count(), 0);
   await lossPage.close();
   // The centre of this flat island is (10,8), directly above P1.
   const linked = await serve({

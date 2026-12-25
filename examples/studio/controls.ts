@@ -4,6 +4,8 @@ import type { Choice } from "./panels.ts";
 import type { Level } from "../../src/level3d.ts";
 import type { State } from "./game.ts";
 
+type Action = "retry" | "restart" | "again" | Choice;
+
 /** Turn a movement direction into the nearest of the eight steps that the rules accept. */
 export function step({ x, y }: { x: number; y: number }) {
   // An axis counts from 22.5 degrees off the other one.
@@ -19,7 +21,7 @@ export function controls(active: () => boolean) {
     return button;
   }
   const movement = bindMovement({ up: pad("w"), down: pad("s"), left: pad("a"), right: pad("d") });
-  let action: "retry" | "restart" | Choice | undefined;
+  let action: Action | undefined;
   const buttons = (["retry", "restart"] as const).flatMap(key => {
     const button = document.getElementById(key);
     if (!button) return [];
@@ -30,7 +32,6 @@ export function controls(active: () => boolean) {
   });
   function checkpoint(enabled: boolean) {
     for (const button of buttons) button.hidden = !enabled;
-    if (!enabled && typeof action === "string") action = undefined;
   }
   function command() {
     if (action) {
@@ -48,7 +49,7 @@ export function controls(active: () => boolean) {
     resetInput,
     command,
     checkpoint,
-    select(value?: Choice) {
+    select(value?: Action) {
       action = value;
     },
   };

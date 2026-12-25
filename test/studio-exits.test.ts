@@ -6,7 +6,9 @@ import test from "node:test";
 import { WebSocket } from "ws";
 import { editPrefab } from "../examples/studio/prefabs.ts";
 import { archive } from "../examples/studio/archive.ts";
-import { projectGame, type State, type Command } from "../examples/studio/game.ts";
+import { finished, projectGame, type State, type Command } from "../examples/studio/game.ts";
+import { hostedPlayerGame, playerGame } from "../examples/studio/player-game.ts";
+import { crossroads } from "../examples/studio/sample.ts";
 import { createStudioHost } from "../examples/studio/serve.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { editLevel, editProject, openWorkspace } from "../examples/studio/workspace.ts";
@@ -144,7 +146,8 @@ test("solo and host replay all frames of a two-level win, retry and restart", ()
   for (const [i, frame] of frames.entries()) {
     state = solo.step(state, frame);
     trace.record(frame, state);
-    if (i === 1) assert.equal(state.checkpoint?.unlocked, true);
+    // A win that opens an exit is not the final result.
+    if (i === 1) assert.deepEqual([state.checkpoint?.unlocked, state.won], [true, false]);
     if (i === 8) assert.equal(state.won, true);
     if (i === 9) assert.deepEqual(state, { ...simulate(host, steps(7)) });
   }
@@ -154,7 +157,149 @@ test("solo and host replay all frames of a two-level win, retry and restart", ()
   assert(replayTrace(host, JSON.parse(JSON.stringify(trace.snapshot())), "exits-1").ok);
   assert.deepEqual(host.step(state, ["retry", "restart"]), host.initial());
   assert(!host.accepts({ x: 0, z: 0, checkpoint: "end" }));
-  assert(!projectGame(parseProject(puzzle)).accepts("retry"));
+  // A plain level takes the command too. The player rules refuse it during a match.
+  assert(projectGame(parseProject(puzzle)).accepts("retry"));
+});
+
+const failing = structuredClone(puzzle);
+for (const handler of failing.rules?.handlers ?? []) handler.actions = [{ outcome: "loss" }];
+
+test("a finished plain level starts again, and a running one refuses a reset", () => {
+  for (const [level, command] of [
+    [puzzle, "restart"],
+    [failing, "retry"],
+    [puzzle, "again"],
+    [failing, "again"],
+  ] as const) {
+    const project = parseProject(level);
+    const game = playerGame(project);
+    const allowed = (state: ReturnType<typeof game.initial>) =>
+      (["retry", "restart", "again"] as const).map(
+        input => game.accepts(input) && game.legal?.(state, 0, input),
+      );
+    const start = game.initial();
+    const trace = createTraceRecorder("studio", "plain-1", start);
+    let state = start;
+    let resets = 0;
+    for (let i = 0; i < 20; i++) {
+      const done = state.world.won || !!state.world.custom?.lost;
+      assert.deepEqual(allowed(state), [done, done, done]);
+      const frame = done ? [null, command] : [right, right];
+      state = game.step(state, frame);
+      trace.record(frame, state);
+      if (!done) continue;
+      resets++;
+      assert.deepEqual(state.world, start.world);
+    }
+    assert(resets >= 1);
+    assert(replayTrace(playerGame(project), JSON.parse(JSON.stringify(trace.snapshot())), "plain-1").ok);
+  }
+  // Both players can press the button in one tick, and a level with a calendar still resets at any time.
+  const game = hostedPlayerGame(parseProject(puzzle));
+  const done = simulate(game, steps(12, true));
+  assert(done.world.won);
+  assert.deepEqual(game.step(done, ["restart", "restart"]).world, game.initial().world);
+  const environment = {
+    ticksPerDay: 20,
+    daysPerSeason: 2,
+    weatherTicks: 5,
+    seed: 42,
+    westWind: 3,
+    eastWind: -4,
+  };
+  const calendar = playerGame(parseProject({ ...puzzle, environment }));
+  assert.equal(calendar.legal?.(calendar.initial(), 0, "restart"), true);
+});
+
+test("a late Play again cannot reset the match that the other player started", () => {
+  const { assets, version: _version, ...room } = failing;
+  const environment = {
+    ticksPerDay: 20,
+    daysPerSeason: 2,
+    weatherTicks: 5,
+    seed: 42,
+    westWind: 3,
+    eastWind: -4,
+  };
+  const linked = (end: object) => ({
+    ...course,
+    assets,
+    levels: [course.levels[0], { ...room, ...end, id: "end" }],
+  });
+  for (const level of [
+    { ...puzzle, environment },
+    { ...failing, environment },
+    { ...puzzle, quest: crossroads },
+    linked({}),
+    linked({ rules: puzzle.rules }),
+  ]) {
+    const game = playerGame(parseProject(level));
+    let state = game.initial();
+    let checkpoint = state.world;
+    for (let i = 0; i < 40 && !finished(state.world); i++) {
+      assert.equal(game.legal?.(state, 1, "again"), false);
+      state = game.step(state, [right, right]);
+      if (state.world.checkpoint?.level !== checkpoint.checkpoint?.level) checkpoint = state.world;
+    }
+    assert(finished(state.world));
+    assert.equal(game.legal?.(state, 1, "again"), true);
+    const next = game.step(state, ["again", "again"]);
+    assert.deepEqual(next.world, state.world.won ? game.initial().world : checkpoint);
+    assert.equal(next.round, state.round + 1);
+    const played = game.step(next, [right, null]);
+    assert.equal(game.legal?.(played, 1, "again"), false);
+    assert.deepEqual(game.step(played, [right, "again"]), game.step(played, [right, null]));
+  }
+});
+
+test("either of two connected players can start a finished plain match again", async t => {
+  const { server, sockets } = createStudioHost(failing);
+  t.after(async () => {
+    const closed = once(server, "close");
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+    await closed;
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const signal = AbortSignal.timeout(30000);
+  const url = "ws://127.0.0.1:" + address.port + "/play";
+  function join() {
+    const socket = new WebSocket(url);
+    let latest: Snapshot<State> | undefined;
+    socket.on("message", data => {
+      latest = JSON.parse(data.toString());
+    });
+    async function until(accept: (s: Snapshot<State>) => boolean) {
+      while (!latest || !accept(latest)) await once(socket, "message", { signal });
+      return latest;
+    }
+    return { socket, until };
+  }
+  const first = join();
+  await first.until(() => true);
+  const second = join();
+  await second.until(s => s.slot === 1);
+  // A running match ignores the command. The next move still arrives.
+  first.socket.send(JSON.stringify(right));
+  await first.until(s => s.ack === 1);
+  const moved = (await first.until(s => s.state.players[0]?.x === 2.25)).tick ?? 0;
+  second.socket.send(JSON.stringify("restart"));
+  assert.equal((await second.until(s => s.ack === 1 && (s.tick ?? 0) > moved)).state.players[0]?.x, 2.25);
+  for (let i = 2; !(await first.until(s => (s.ack ?? 0) >= i - 1)).state.custom?.lost; i++) {
+    assert(i < 40);
+    first.socket.send(JSON.stringify(right));
+  }
+  await second.until(s => !!s.state.custom?.lost);
+  second.socket.send(JSON.stringify("again"));
+  for (const player of [first, second]) {
+    const { state } = await player.until(s => !s.state.custom?.lost);
+    assert.deepEqual(state.players, projectGame(parseProject(failing)).initial().players);
+    assert.deepEqual(state.joined, [false, false]);
+  }
 });
 
 test("rules gate an exit, reset variables and channels on entry and recover a failed checkpoint", () => {
