@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { Browser, Page, WebSocketRoute } from "playwright-core";
-import type { Game } from "../src/game.ts";
+import type { Game, PrivateGame } from "../src/game.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { peer } from "./room-peer.ts";
@@ -1742,5 +1742,321 @@ export async function gameNames(browser: Browser, tideCall: Host, seedDash: Host
       sockets.close();
       server.close();
     }
+  }
+}
+
+/** Play through the lobby on a host with `partial: true`, and on the same host without it. */
+export async function partialRooms(browser: Browser) {
+  const page = `<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width"><title>Partial</title>
+    <script type="importmap">{"imports":{"simwren/client":"/simwren-client.js"}}</script>
+    <script type="module">
+      import { connect } from "simwren/client";
+      import { createPredictor } from "/predict.js";
+      const log = window.log = { events: [], order: [], frame: null, closed: 0, stats: null, shown: null };
+      const predict = (view, _slot, input) => input ? { ...view, total: view.total + 1 } : view;
+      const display = createPredictor({ tickMs: 50, predict });
+      const room = connect(frame => {
+        log.frame = frame;
+        log.order.push({ draw: frame.tick, room: frame.state.room });
+        display.receive(frame, performance.now());
+        log.stats = display.stats(performance.now());
+        log.shown = display.view(performance.now());
+        // A test can hold a draw open until it calls release().
+        return window.held;
+      }, () => { log.closed++; log.order.push({ closed: true }); display.reset(); });
+      window.hold = () => { window.held = new Promise(done => { window.release = () => { window.held = null; done(); }; }); };
+      if (location.search !== "?silent") room.onCritical((tick, events) => {
+        if (location.search === "?broken") throw new Error("Broken handler");
+        log.events.push([tick, ...events]);
+        log.order.push({ event: tick, text: events[0] });
+      });
+      window.mark = () => {
+        const input = { mark: 1 };
+        display.input(room.send(input), input, performance.now());
+      };
+    </script><body></body></html>`;
+  type State = { room: number; tick: number; total: number; marks: { id: number; slot: number }[] };
+  type Mark = { mark: 1 };
+  let count = 0;
+  // Each projection that the host made, so the page can prove that it rebuilt the same one.
+  const views = new Map<string, unknown>();
+  const project = (state: State, slot: number) => ({
+    room: state.room,
+    total: state.total,
+    // The IDs repeat in each room and for each seat, so a wrong baseline gives a wrong secret.
+    entities: state.marks.map(mark => ({ ...mark, secret: `${state.room}:${slot}` })),
+  });
+  const game: PrivateGame<State, Mark, ReturnType<typeof project>> = {
+    slots: 2,
+    tickMs: 50,
+    initial: () => {
+      count++;
+      return {
+        room: count,
+        tick: 0,
+        total: 0,
+        marks: Array.from({ length: count }, (_, id) => ({ id, slot: 9 })),
+      };
+    },
+    accepts: (value): value is Mark => JSON.stringify(value) === '{"mark":1}',
+    step(state, inputs) {
+      const marks = inputs.flatMap((input, slot) => (input ? [slot] : []));
+      return {
+        ...state,
+        tick: state.tick + 1,
+        total: state.total + marks.length,
+        marks: [...state.marks, ...marks.map((slot, i) => ({ id: state.marks.length + i, slot }))],
+      };
+    },
+    view(state, slot) {
+      const view = project(state, slot);
+      views.set(`${state.room}:${slot}:${state.tick}`, view);
+      return { ...view, critical: [`private ${state.room}:${slot}:${state.tick}`] };
+    },
+  };
+  const files = {
+    "/": ["text/html", new TextEncoder().encode(page)] as [string, Uint8Array],
+    "/predict.js": ["text/javascript", "dist/src/predict.js"] as [string, string],
+    ...roomClientFiles(),
+  };
+  type Step = { draw?: number; room?: number; event?: number; text?: string; closed?: true };
+  type Log = {
+    events: [number, string][];
+    order: Step[];
+    frame: { state: ReturnType<typeof project>; slot: number; tick: number; names?: (string | null)[] };
+    closed: number;
+    stats: { pending: number };
+    shown: { total: number };
+  };
+  const read = (page: Page) => page.evaluate(() => (window as unknown as { log: Log }).log);
+  const waitForTick = (page: Page, tick: number) =>
+    page.waitForFunction(tick => (window as unknown as { log: Log }).log.frame?.tick > tick, tick);
+  /** Compare the latest frame of a page with the projection that the host made for that seat and tick. */
+  async function exact(page: Page, slot: number) {
+    const { frame } = await read(page);
+    assert.equal(frame.slot, slot);
+    assert.deepEqual(frame.state, views.get(`${frame.state.room}:${slot}:${frame.tick}`));
+    return frame;
+  }
+  /**
+   * Each event of the current room belongs to this seat and arrives once, in order and without a gap. Every
+   * draw comes after the event of its own tick. Return the first event. Only a reload can miss earlier ones.
+   */
+  async function ordered(page: Page, slot: number) {
+    const { order, frame } = await read(page);
+    const { room } = frame.state;
+    let first: number | undefined;
+    let last: number | undefined;
+    let drawn: number | undefined;
+    for (const step of order) {
+      if (step.draw !== undefined && step.room === room) {
+        if (last !== undefined) assert(step.draw <= last, `tick ${step.draw} drew before its event`);
+        drawn = step.draw;
+      } else if (step.event !== undefined && step.text?.startsWith(`private ${room}:`)) {
+        assert.equal(step.text, `private ${room}:${slot}:${step.event}`);
+        // The first view after a reload can show a tick whose event the old page has handled.
+        const before = last ?? drawn;
+        if (before !== undefined) assert.equal(step.event, before + 1);
+        first ??= step.event;
+        last = step.event;
+      }
+    }
+    assert(last !== undefined && drawn !== undefined && last >= drawn);
+    return first;
+  }
+  for (const partial of [true, false]) {
+    const { server, sockets, rooms } = createRoomHost(game, files, partial ? { partial } : {});
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+    const pages: Page[] = [];
+    async function open(query = "") {
+      const page = await browser.newPage();
+      pages.push(page);
+      page.setDefaultTimeout(20_000);
+      const seen = { types: [] as string[], errors: [] as string[], warnings: [] as string[] };
+      page.on("pageerror", error => seen.errors.push(error.message));
+      page.on("console", message => {
+        if (message.type() === "warning") seen.warnings.push(message.text());
+      });
+      page.on("websocket", socket =>
+        socket.on("framereceived", ({ payload }) => seen.types.push(JSON.parse(String(payload)).type)),
+      );
+      await page.goto(url + query);
+      return { page, seen };
+    }
+    async function pair(host: Page, guest: Page) {
+      await host.getByRole("button", { name: "Create room" }).click();
+      const code = await host.getByRole("textbox", { name: "Invite code" }).inputValue();
+      await guest.locator("#invite").fill(code);
+      await guest.getByRole("button", { name: "Join room" }).click();
+      for (const page of [host, guest]) await roomButton(page).waitFor();
+    }
+    const mark = (page: Page) => page.evaluate(() => (window as unknown as { mark: () => void }).mark());
+    const drawn = (page: Page, total: number) =>
+      page.waitForFunction(total => {
+        const { frame, stats, shown } = (window as unknown as { log: Log }).log;
+        return frame?.state.total === total && stats.pending === 0 && shown.total === total;
+      }, total);
+    try {
+      const [a, b] = [await open(), await open()];
+      await a.page.locator("#name").fill("Ana");
+      await pair(a.page, b.page);
+      await mark(a.page);
+      for (const { page } of [a, b]) await drawn(page, 1);
+      if (!partial) {
+        // A full host keeps `critical` in the view and never calls the handler.
+        const { events, frame } = await read(b.page);
+        assert.deepEqual(events, []);
+        assert.match(JSON.stringify(frame.state), /"critical":\["private /);
+        assert(a.seen.types.includes("snapshot") && !a.seen.types.includes("partial"));
+        assert.deepEqual([...a.seen.errors, ...a.seen.warnings], []);
+        continue;
+      }
+      assert(a.seen.types.includes("partial") && !a.seen.types.includes("snapshot"));
+      for (const [slot, { page }] of [a, b].entries()) {
+        await exact(page, slot);
+        assert.equal(await ordered(page, slot), 1);
+      }
+
+      // The guest loses the network. The room pauses, and the same page then continues without a gap.
+      await b.page.context().setOffline(true);
+      await lobby(b.page).getByText("Offline").waitFor();
+      await lobby(a.page).getByText("Match paused").waitFor();
+      await b.page.context().setOffline(false);
+      for (const { page } of [a, b]) await roomButton(page).waitFor();
+      await mark(b.page);
+      for (const { page } of [a, b]) await drawn(page, 2);
+      for (const [slot, { page }] of [a, b].entries()) {
+        const { tick, names } = await exact(page, slot);
+        assert.deepEqual(names, ["Ana", null]);
+        await waitForTick(page, tick + 3);
+        assert.equal(await ordered(page, slot), 1);
+      }
+
+      // A reload starts with an empty decoder and still gets the whole view.
+      await b.page.reload();
+      for (const { page } of [a, b]) await roomButton(page).waitFor();
+      await mark(b.page);
+      for (const { page } of [a, b]) await drawn(page, 3);
+      assert.deepEqual((await exact(b.page, 1)).names, ["Ana", null]);
+      await ordered(b.page, 1);
+
+      // The same tabs play a new room in swapped seats. Tick 1 comes again, so an old decoder would drop it.
+      await roomButton(a.page).click();
+      await a.page.getByRole("button", { name: "End match" }).click();
+      await a.page.getByRole("button", { name: "End for everyone" }).click();
+      for (const { page } of [a, b]) await lobby(page).getByText("A player ended the match.").waitFor();
+      const old = (await read(a.page)).frame.state.room;
+      await pair(b.page, a.page);
+      await mark(a.page);
+      for (const [slot, { page }] of [b, a].entries()) {
+        await drawn(page, 1);
+        const { state } = await exact(page, slot);
+        assert(state.room > old);
+        assert.equal(await ordered(page, slot), 1);
+      }
+      assert.deepEqual([...a.seen.errors, ...a.seen.warnings, ...b.seen.errors, ...b.seen.warnings], []);
+
+      // Without a handler, the console gets one warning with the tick and without the private event.
+      const [silent, broken] = [await open("?silent"), await open("?broken")];
+      await silent.page.getByRole("button", { name: "Create room" }).click();
+      const code = await silent.page.getByRole("textbox", { name: "Invite code" }).inputValue();
+      await broken.page.locator("#invite").fill(code);
+      await broken.page.getByRole("button", { name: "Join room" }).click();
+      // An error in the handler reaches the console before the lobby closes that connection.
+      await lobby(broken.page).getByText("This match could not run.").waitFor();
+      assert.deepEqual(broken.seen.errors, ["Broken handler"]);
+      await lobby(silent.page).getByText("Match paused").waitFor();
+      assert.deepEqual(silent.seen.warnings, [
+        "No handler for the critical events of tick 1. Call onCritical() after connect().",
+      ]);
+    } finally {
+      await Promise.allSettled(pages.map(page => page.close()));
+      await rooms.stop();
+      for (const socket of sockets.clients) socket.terminate();
+      sockets.close();
+      server.close();
+    }
+  }
+
+  // An open roster plays with one player, so a new seat gets events at once.
+  const { server, sockets, rooms } = createRoomHost(game, files, {
+    partial: true,
+    roster: state => state,
+    reconnectMs: 500,
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  const pages: Page[] = [];
+  async function open() {
+    const page = await browser.newPage();
+    pages.push(page);
+    page.setDefaultTimeout(20_000);
+    await page.goto(url);
+    return page;
+  }
+  try {
+    const a = await open();
+    await a.getByRole("button", { name: "Create room" }).click();
+    await roomButton(a).waitFor();
+    await waitForTick(a, 5);
+    assert.equal(await ordered(a, 0), 1);
+    await roomButton(a).click();
+    const code = await a.getByRole("textbox", { name: "Invite code" }).inputValue();
+    // A late guest, and then another player who takes over that seat, see only their own time in it.
+    let past = 5;
+    for (let i = 0; i < 2; i++) {
+      const guest = await open();
+      const wait = Date.now() + 20_000;
+      while (!(await roomButton(guest).isVisible())) {
+        assert(Date.now() < wait, "The seat did not become free");
+        await guest.locator("#invite").fill(code);
+        await guest.getByRole("button", { name: "Join room" }).click();
+        await roomButton(guest)
+          .or(guest.getByText(/no longer active/))
+          .first()
+          .waitFor();
+      }
+      const { tick } = await exact(guest, 1);
+      await waitForTick(guest, tick + 5);
+      const first = await ordered(guest, 1);
+      assert(first !== undefined && first > past, `event ${first} is from before tick ${past}`);
+      past = (await read(guest)).frame.tick;
+      await guest.close();
+    }
+
+    // The network fails during a slow draw, and the player starts another room before that draw ends.
+    // The game must clean up the old seat before it gets an event of the new one.
+    await a.evaluate(() => (window as unknown as { hold: () => void }).hold());
+    const { order } = await read(a);
+    await a.waitForFunction(
+      length => (window as unknown as { log: Log }).log.order.length > length + 3,
+      order.length,
+    );
+    await a.context().setOffline(true);
+    await a.getByRole("button", { name: "Return to lobby" }).click();
+    await a.context().setOffline(false);
+    await a.getByRole("button", { name: "Create room" }).click();
+    // Without the right order, the events of the new room arrive in this time.
+    await a.waitForTimeout(1000);
+    assert.equal((await read(a)).closed, 0);
+    await a.evaluate(() => (window as unknown as { release: () => void }).release());
+    const old = order.findLast(step => step.room)?.room ?? 0;
+    await a.waitForFunction(old => (window as unknown as { log: Log }).log.frame.state.room > old, old);
+    await waitForTick(a, 3);
+    const after = (await read(a)).order;
+    const cleanup = after.findIndex(step => step.closed);
+    const fresh = after.findIndex(step => step.text && !step.text.startsWith(`private ${old}:`));
+    assert(cleanup >= 0 && cleanup < fresh, `The cleanup is step ${cleanup}, the first new event ${fresh}`);
+    assert.equal(await ordered(a, 0), 1);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    await rooms.stop();
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
   }
 }

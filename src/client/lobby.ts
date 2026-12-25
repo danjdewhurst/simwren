@@ -1,5 +1,5 @@
 import type { Snapshot } from "../game.ts";
-import { type Admission, connectRoom, type RoomClose, type Seat } from "./rooms.ts";
+import { type Admission, connectRoom, partialDecoder, type RoomClose, type Seat } from "./rooms.ts";
 
 function inviteCode(text: string) {
   const code = text.replace(/[\s-]+/g, "").toUpperCase();
@@ -390,8 +390,14 @@ export function connect<View, Input>(
   /** The connection that asked to give up its seat. The host decides, because the match can start first. */
   let leaving: typeof current;
   let stopped = false;
+  /** One seat owns this decoder. A resume in this page keeps it, so no event runs twice. */
+  let decoder: ReturnType<typeof partialDecoder> | undefined;
+  let onCritical: ((tick: number, events: readonly unknown[]) => void) | undefined;
+  let warned = false;
   // A resumed connection can arrive before the previous renderer has settled.
   let rendered = Promise.resolve();
+  /** The game has not cleaned up the last seat yet, because a slow draw still runs. */
+  let cleaning = false;
 
   function remember(value?: string) {
     token = value;
@@ -432,7 +438,13 @@ export function connect<View, Input>(
     remember();
     clearNotice();
     // Returning manually after a drop must also clear the game's private controls.
-    if (seat) rendered = rendered.then(() => closed(reason));
+    if (seat) {
+      cleaning = true;
+      rendered = rendered.then(() => {
+        cleaning = false;
+        closed(reason);
+      });
+    }
     seat = undefined;
     failures = refusals = 0;
     // The field owns the code from here, so a later edit wins over the link.
@@ -585,10 +597,28 @@ export function connect<View, Input>(
     const text = left ? "You left the room." : messages[reason];
     home(text, reason === "unavailable" ? "full" : "disconnected");
   }
+  function critical(tick: number, events: readonly unknown[]) {
+    if (onCritical) {
+      try {
+        onCritical(tick, events);
+      } catch (error) {
+        // The SDK closes the connection next, so tell the author the reason first.
+        if (typeof reportError === "function") reportError(error);
+        else console.error(error);
+        throw error;
+      }
+    } else if (!warned) {
+      warned = true;
+      // Never log the events, which can hold private state.
+      console.warn(`No handler for the critical events of tick ${tick}. Call onCritical() after connect().`);
+    }
+  }
   function start(request: Admission) {
     clearTimeout(retry);
     if (current || stopped) return;
     if (request.type !== "resume") leaving = undefined;
+    // A new seat has its own ticks and events. The baseline of another seat must never reach it.
+    if (request.type !== "resume" || !decoder) decoder = partialDecoder(critical);
     if (request.type !== "resume") {
       const saved = profile();
       if (saved) request = { ...request, profile: saved };
@@ -597,8 +627,15 @@ export function connect<View, Input>(
       if (name) request = { ...request, name };
     }
     ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
+    if (cleaning) {
+      // Critical events do not wait for a draw, so the cleanup of the old seat would erase those of a new one.
+      const next = () => start(request);
+      void rendered.then(next, next);
+      return;
+    }
     let seated = request.type === "resume";
     const client = connectRoom<View, Input>(request, {
+      partial: decoder,
       seat(value) {
         seated = true;
         const { profile: issued, ...rest } = value;
@@ -746,6 +783,9 @@ export function connect<View, Input>(
   return {
     send: (input: Input) => current?.send(input) ?? false,
     close,
+    onCritical(handler: (tick: number, events: readonly unknown[]) => void) {
+      onCritical = handler;
+    },
     sendChat(_packet: object, _roster: number | undefined) {},
     leave: confirmEnd,
   };
