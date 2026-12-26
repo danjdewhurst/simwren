@@ -75,10 +75,9 @@ function accepts(value: unknown, rewind = false): value is Fire {
   );
 }
 
-// Intersect the shot segment with all three slabs. Expand each face for a box melee sweep.
-function distance(shot: Shot, box: Collider, start: number, end: number) {
+// Intersect the shot segment with all three slabs. Expand each face by the radius for a box melee sweep.
+function distance(shot: Shot, box: Collider, start: number, end: number, radius = 0) {
   if (!(shot.weapon.mask & box.layer)) return Infinity;
-  const radius = shot.weapon.kind === "melee" ? shot.weapon.radius : 0;
   let near = start,
     far = end;
   for (const k of axes) {
@@ -103,6 +102,21 @@ function distance(shot: Shot, box: Collider, start: number, end: number) {
     if (near > far) return Infinity;
   }
   return near;
+}
+
+// The cube can touch a wall, a floor or a fighter behind the attacker before it moves.
+// So test the line from the attacker to the point where the cube first touches the target.
+function reaches(shot: Shot, box: Collider, hit: number, cover: readonly Collider[]) {
+  const { origin, direction } = shot;
+  const reach = (k: keyof Point) =>
+    Math.min(
+      Math.max(origin[k] + direction[k] * hit, box.center[k] - box.half[k]),
+      box.center[k] + box.half[k],
+    ) - origin[k];
+  const line = { ...shot, direction: { x: reach("x"), y: reach("y"), z: reach("z") } };
+  const inside = axes.every(k => line.direction[k] === 0);
+  const ahead = axes.reduce((sum, k) => sum + line.direction[k] * direction[k], 0);
+  return (inside || ahead > 1e-9) && cover.every(c => distance(line, c, 0, 1) === Infinity);
 }
 
 function lifetime(range: number, speed: number) {
@@ -294,14 +308,16 @@ export function createCombat(options: {
         const start = age * speed;
         let nearest = Infinity,
           target = -1;
-        for (const box of state.cover) nearest = Math.min(nearest, distance(shot, box, start, end));
+        const radius = weapon.kind === "melee" ? weapon.radius : 0;
+        if (!radius)
+          for (const box of state.cover) nearest = Math.min(nearest, distance(shot, box, start, end));
         for (const [slot, f] of state.fighters.entries()) {
           if (slot === owner || f.health <= 0) continue;
           const delay = weapon.kind === "hitscan" && rewindMs ? next.fighters[owner]?.rewindDelay : undefined;
           const center = delay ? historicalCenter(state, slot, state.tick - delay) : f.center;
           if (!center) continue;
-          const hit = distance(shot, { ...f, center }, start, end);
-          if (hit < nearest) {
+          const hit = distance(shot, { ...f, center }, start, end, radius);
+          if (hit < nearest && (!radius || reaches(shot, f, hit, state.cover))) {
             nearest = hit;
             target = slot;
           }

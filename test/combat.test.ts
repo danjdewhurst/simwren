@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { WebSocket } from "ws";
 import { game, fire } from "../examples/combat/game.ts";
-import { createCombat, type CombatState, type Fire, type Weapon } from "../src/combat.ts";
+import { type Collider, createCombat, type CombatState, type Fire, type Weapon } from "../src/combat.ts";
 import { acceptsCommand, simulate, type Snapshot } from "../src/game.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { attachRoom } from "../src/server.ts";
@@ -245,4 +245,44 @@ test("projectile expiry uses the same lifetime as the capacity check", () => {
     assert.equal(result.hits.length, layer === 1 ? 1 : 0);
     assert.deepEqual(result.projectiles, []);
   }
+});
+
+test("a melee swing ignores cover and fighters that are not in front of the attacker", () => {
+  const [owner, enemy] = game.initial().fighters;
+  assert(owner && enemy);
+  const half = { x: 0.5, y: 0.5, z: 0.5 };
+  const at = (x: number, y = 0, z = 0) => ({ ...enemy, half, center: { x, y, z } });
+  function targets(centers: ReturnType<typeof at>[], cover: Collider[] = [], aim = { x: 1, y: 0, z: 0 }) {
+    const weapon = { ...common, kind: "melee", radius: 0.8, range: 3 } as const;
+    const rules = createCombat({ tickMs: 10, cover, fighters: [{ ...at(0), weapon }, ...centers] });
+    const { hits } = simulate(rules, [[{ tick: 0, aim }, ...centers.map(() => null)]]);
+    return hits.map(h => h.target);
+  }
+  const box = (x: number, y: number, z: number, half: Collider["half"]) => ({
+    center: { x, y, z },
+    half,
+    layer: 1,
+  });
+  const beside = box(0, 0, -0.75, { x: 5, y: 1, z: 0.25 });
+  const behind = box(-0.75, 0, 0, { x: 0.25, y: 1, z: 5 });
+  const floor = box(0, -1, 0, { x: 5, y: 0.5, z: 5 });
+  const angled = { x: 1, y: 0, z: -0.1 };
+  assert.deepEqual(targets([at(2)], [beside, behind, floor]), [1]);
+  assert.deepEqual(targets([at(2)], [beside, behind, floor], angled), [1]);
+  // A gap keeps the cube clear at launch, but the angled swing still reaches the wall first.
+  const near = { ...beside, center: { ...beside.center, z: -1.06 } };
+  assert.deepEqual(targets([at(2)], [near], angled), [1]);
+  // Cover that the cube touches at launch still protects a fighter behind it.
+  const thin = { x: 0.01, y: 1, z: 1 };
+  assert.deepEqual(targets([at(1.2)], [box(0.55, 0, 0, thin)]), []);
+  assert.deepEqual(targets([at(2)], [box(1.2, 0, 0, thin)]), []);
+  // A fighter behind cover does not shield one in the open.
+  assert.deepEqual(targets([at(1.2, 0, 1.2), at(2)], [box(0.6, 0, 0.6, { x: 0.1, y: 1, z: 0.1 })]), [2]);
+
+  assert.deepEqual(targets([at(-1), at(0, 0, 1), at(2)]), [3]);
+  assert.deepEqual(targets([at(-1)]), []);
+  assert.deepEqual(targets([at(-1)], [], { x: -1, y: 0, z: 0 }), [1]);
+  // A turn by Math.cos and Math.sin leaves a tiny part along the old axis.
+  assert.deepEqual(targets([at(1), at(0, 0, 2)], [], { x: Math.cos(Math.PI / 2), y: 0, z: 1 }), [2]);
+  assert.deepEqual(targets([at(0)]), [1]);
 });
