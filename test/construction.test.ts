@@ -134,3 +134,26 @@ test("each player has a separate construction quota on restore and build", () =>
     /Invalid structure/,
   );
 });
+
+test("removal and restore stay linear in the number of parts", () => {
+  const count = 8192;
+  const large = construction(count, 8, 1, count);
+  let reads = 0;
+  const parts = Array.from({ length: count }, (_, i) => ({
+    ...post,
+    owner: 0,
+    y: i % 8,
+    get x() {
+      reads++;
+      return i >> 3;
+    },
+  }));
+  const result = large.preview({ version: 1, parts }, 0, remove);
+  assert.equal(result.collapsed, 7);
+  assert(reads < 50 * count, `${reads} reads`);
+  // A quadratic restore of this yard takes several seconds.
+  const before = process.cpuUsage();
+  assert.equal(large.restore({ version: 1, parts }).parts.length, count);
+  const { user, system } = process.cpuUsage(before);
+  assert((user + system) / 1000 < 2000, "restore used 2 s or more of CPU time");
+});

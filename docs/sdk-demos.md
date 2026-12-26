@@ -35,6 +35,8 @@ Import `construction`, `footprint` and `isEdit` from `simwren/construction`. The
 
 Use `site.preview(state, slot, edit)` for both display and host legality. Pass the zero-based slot from the host. Success returns `next` and the number of additional pieces that `collapsed`. Failure returns an `error` code of `invalid`, `bounds`, `empty`, `owner`, `overlap`, `limit` or `support`. The room checks each command against the pre-step state. Beam Yard then repeats the check in slot order against the latest result, skipping null and newly invalid edits. The lower slot wins simultaneous claims. A build cannot rely on a support placed in the same tick.
 
+The cost of `preview` and `restore` grows in step with the number of parts in the structure. On an Apple M4 Pro with Node.js 24, a removal took about 0.4 ms with 512 parts and 1.4 ms with 2,048 parts. Tests cover structures of up to 8,192 parts. The host runs `preview` for each message, so keep `slots * limit` as low as the game permits.
+
 ## Try Lantern Yard
 
 Run `npm run start:yard` from a checkout with development dependencies. Open port 3181 in one or two WebGL 2 tabs. Hit the other courier with a ball five times, or hit ten lanterns alone. Use WASD to move, Space to jump and F to throw. The [game guide](https://github.com/danjdewhurst/simwren/blob/main/examples/lantern-yard/README.md) covers the touch controls, optional graphics and physics libraries, and the bot replay. Run `npm run --silent simwren -- playtest --game lantern-yard --json` without a browser.
