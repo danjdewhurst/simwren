@@ -129,12 +129,19 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   }
   // A command that reaches the room during tick T - 1 applies at tick T. When the snapshot at tick S handles it
   // and the snapshot before came at tick P, T lies from P + 1 to S. So each handled command bounds the delay
-  // from its send to its arrival, in ticks, between P - sent and S - sent. Take the middle of the typical
-  // bounds. A rare late arrival, such as a resend, moves only the outer samples.
+  // from its send to its arrival, in ticks, between P - sent and S - sent. One stall holds several commands
+  // and spoils their bounds together, so drop the bounds far from the median. Ordinary jitter can exceed a
+  // short tick, so keep everything within 100 ms. Take the middle of the typical bounds that are left. A rare
+  // late arrival, such as a resend, moves only the outer samples.
   function lead() {
     if (leads.length < 2) return 0.5;
-    const most = sorted(leads.map(entry => entry.high))[Math.floor(leads.length * 0.1)] ?? 0;
-    const least = sorted(leads.map(entry => entry.low))[Math.ceil(leads.length * 0.9) - 1] ?? 0;
+    const middle = (entry: (typeof leads)[number]) => (entry.low + entry.high) / 2;
+    const median = sorted(leads.map(middle))[(leads.length - 1) >> 1] ?? 0;
+    const usual = leads.filter(
+      entry => Math.abs(middle(entry) - median) <= Math.max(entry.high - entry.low, 100 / tickMs),
+    );
+    const most = sorted(usual.map(entry => entry.high))[Math.floor(usual.length * 0.1)] ?? 0;
+    const least = sorted(usual.map(entry => entry.low))[Math.ceil(usual.length * 0.9) - 1] ?? 0;
     return Math.max(0, (least + most) / 2);
   }
   // Interpolation waits for the next usual snapshot plus the usual lateness of one.

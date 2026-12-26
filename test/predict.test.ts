@@ -582,9 +582,13 @@ function walker(options: {
   tapMs: number;
   /** The real length of the room's tick. The game asks for 50 ms. */
   roomMs?: number;
+  /** Hold all messages in both directions from the first time to the second. */
+  held?: readonly [number, number];
+  /** The extra delay of each command. */
+  lateMs?: (sequence: number) => number;
 }) {
   type Walk = { x: number; speed: number };
-  const { tapMs, roomMs = 50 } = options;
+  const { tapMs, roomMs = 50, held, lateMs = () => 0 } = options;
   const rules: Game<Walk, number> = {
     slots: 1,
     tickMs: 50,
@@ -602,8 +606,8 @@ function walker(options: {
   const corrections: { at: number; by: number; ahead: number }[] = [];
   let [ack, sent] = [0, 0];
   for (let now = 0; now < 30_000; now++) {
-    const deliver = (run: () => void) => {
-      const at = now + 60;
+    const deliver = (run: () => void, late = 0) => {
+      const at = (held && now >= held[0] && now < held[1] ? held[1] : now) + 60 + late;
       arrivals.set(at, [...(arrivals.get(at) ?? []), run]);
     };
     for (const run of arrivals.get(now) ?? []) run();
@@ -624,13 +628,18 @@ function walker(options: {
       deliver(() => {
         ack = sequence;
         match.queue(0, speed);
-      });
+      }, lateMs(sequence));
     }
   }
   return (from: number, to: number) => {
     const part = corrections.filter(({ at }) => at >= from && at < to);
     assert(part.length > 5, String(part.length));
-    return { by: Math.max(...part.map(({ by }) => by)), ahead: Math.max(...part.map(({ ahead }) => ahead)) };
+    const ahead = part.map(entry => entry.ahead);
+    return {
+      by: Math.max(...part.map(({ by }) => by)),
+      ahead: Math.max(...ahead),
+      leastAhead: Math.min(...ahead),
+    };
   };
 }
 
@@ -641,6 +650,30 @@ test("a stop does not overrun on a host that ticks slower than the game asks", (
     assert(by <= 1.1, `${roomMs} ms: ${by} steps`);
     assert(ahead <= 120 / roomMs + 2, `${roomMs} ms: ${ahead} ticks ahead`);
   }
+});
+
+test("one stall that holds several commands spoils the look-ahead for less than a second", () => {
+  // The third stall holds seven commands of the sixteen that the predictor remembers.
+  for (const [tapMs, stallMs] of [
+    [300, 1000],
+    [500, 1500],
+    [300, 2000],
+  ] as const) {
+    const label = `${tapMs} ms, ${stallMs} ms`;
+    const end = 10_000 + stallMs;
+    const part = walker({ tapMs, held: [10_000, end] });
+    const calm = part(8000, 10_000);
+    assert(calm.by <= 1.1 && calm.ahead < 4, `${label}: ${JSON.stringify(calm)}`);
+    const after = part(end + 1000, end + 10_000);
+    assert(after.by <= 1.1 && after.ahead < 4.5, `${label}: ${JSON.stringify(after)}`);
+  }
+});
+
+test("ordinary jitter of more than one tick does not move the look-ahead", () => {
+  // First one command in three is 80 ms late, then two in three. The usual range of the delay stays the same.
+  const lateMs = (sequence: number) => (sequence % 3 < (sequence < 50 ? 1 : 2) ? 80 : 0);
+  const { ahead, leastAhead } = walker({ tapMs: 300, lateMs })(8000, 30_000);
+  assert(ahead - leastAhead < 0.5, `${leastAhead} to ${ahead} ticks ahead`);
 });
 
 test("receive never runs the game's predict or blend, and stats hold only the display counters", () => {

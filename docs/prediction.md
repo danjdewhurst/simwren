@@ -50,7 +50,7 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 
 `stats()` returns the latest authoritative `tick`, the median `responseMs` from a command to the snapshot that handled it, the `aheadTicks` on display and the `pending` command count. `latest` holds the latest authoritative snapshot. Draw scores, results and other decisions from it, not from the prediction. To measure corrections, compare `view(now)` before and after `receive`, as the [latency report](https://github.com/danjdewhurst/simwren/blob/main/examples/seed-dash/latency.ts) does.
 
-The predictor learns the command delay from the snapshots that handle each command. It also does this when a [snapshot cadence](rooms.md#snapshot-cadence) skips ticks. Fewer snapshots give a coarser estimate, so an unsteady link then needs slightly more corrections.
+The predictor learns the command delay from the snapshots that handle each command. It also does this when a [snapshot cadence](rooms.md#snapshot-cadence) skips ticks. Fewer snapshots give a coarser estimate, so an unsteady link then needs slightly more corrections. A stall can hold several commands, and the estimate leaves them out. It recovers slowly only if the stall holds about half of the last 16 commands.
 
 The predictor also measures the real tick length from the arrivals. The display then slows down with a host that takes longer than `tickMs` for each tick, for example because of [slow storage](rooms.md#save-players-and-matches-together). After such a change it needs a few seconds to settle.
 
@@ -122,7 +122,7 @@ Position error compares each frame with the room's state at the tick on display.
 | `lan` | predict | 15 / 16 ms | 54 / 53 ms | -6 / -8 ms | 0.05 / 0.05 tile | 0.36 / 0.39 tile | 0.15 / 0.15 tile | 0.13 / 0.13 tile | Met |
 | `mobile` | off | 294 / 324 ms | 246 / 223 ms | 144 / 144 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
 | `mobile` | smooth | 342 / 329 ms | 246 / 223 ms | 233 / 233 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.14 / 0.14 tile | Missed |
-| `mobile` | predict | 15 / 16 ms | 246 / 223 ms | -78 / -82 ms | 0.14 / 0.11 tile | 1.02 / 0.95 tile | 0.71 / 0.74 tile | 0.15 / 0.16 tile | Met |
+| `mobile` | predict | 15 / 16 ms | 246 / 223 ms | -78 / -86 ms | 0.14 / 0.11 tile | 1.02 / 0.95 tile | 0.71 / 0.76 tile | 0.15 / 0.16 tile | Met |
 | `skewed` | off | 315 / 320 ms | 225 / 257 ms | 145 / 145 ms | 0 / 0 | 0 / 0 | 0 / 0 | 1 / 1 tile | Missed |
 | `skewed` | smooth | 343 / 343 ms | 225 / 257 ms | 237 / 237 ms | 0 / 0 | 0 / 0 | 0 / 0 | 0.13 / 0.14 tile | Missed |
 | `skewed` | predict | 15 / 16 ms | 225 / 257 ms | -83 / -81 ms | 0.13 / 0.09 tile | 1.02 / 0.68 tile | 0.64 / 0.66 tile | 0.16 / 0.16 tile | Met |
