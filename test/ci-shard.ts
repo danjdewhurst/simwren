@@ -1,6 +1,6 @@
 import { availableParallelism, tmpdir } from "node:os";
 import { globSync, mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 
@@ -43,10 +43,17 @@ if (process.argv[1] === import.meta.filename) {
     process.env.NODE_COMPILE_CACHE = cache;
     process.on("exit", () => rmSync(cache, { recursive: true, force: true }));
   }
+  const times: [seconds: number, file: string][] = [];
+  process.on("exit", () => {
+    console.log("Longest files, to balance the shards:");
+    for (const [seconds, file] of times.sort(([a], [b]) => b - a).slice(0, 10))
+      console.log(`${seconds.toFixed(1).padStart(6)} s ${file}`);
+  });
   // Explicit file order starts the longest tests first. The CLI sorts paths.
   run({ files, concurrency: availableParallelism() })
-    .on("test:summary", ({ success }) => {
+    .on("test:summary", ({ success, file, duration_ms }) => {
       if (!success) process.exitCode = 1;
+      if (file) times.push([duration_ms / 1000, relative(".", file)]);
     })
     .compose(spec)
     .pipe(process.stdout);
