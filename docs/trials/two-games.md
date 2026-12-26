@@ -1,6 +1,6 @@
 # Private access and two live routes
 
-On 26 December 2026, both Tide Call players stayed connected through three changes to a neighbouring game. For [#428](https://github.com/danjdewhurst/simwren/issues/428), keep stock Caddy stable and change the upstream mapping behind it. A forced reload disconnected **both** players even with identical configuration. Schedule reloads outside active matches.
+On 26 December 2026, both Tide Call players stayed connected through three changes to a neighbouring game. For [#428](https://github.com/danjdewhurst/simwren/issues/428), on Caddy 2.6.2 with default stream settings, keep the proxy stable and change the upstream mapping behind it. A forced reload disconnected **both** players even with identical configuration. On this setup, schedule reloads outside active matches. Other versions and delayed stream closure were not tested.
 
 ## Reproduce the experiment
 
@@ -33,7 +33,7 @@ https://a.games.test:18443 {
 
 ### Temporary access service
 
-The prototype was a disposable Node HTTP server on VM loopback port 18200. To repeat the test, implement these rules in the test fixture. There is no installed publishing helper yet.
+The prototype was a disposable Node HTTP server on VM loopback port 18200. Use the [archived fixture and probe](two-games-fixture.md) on a dedicated test host only. There is no installed publishing helper yet.
 
 - Match the exact Host including port. A maps to 18101. Read B's port from a file on each request. Missing or zero means 404. Keep established streams on their original upstream.
 - Generate 32 random bytes per game as hex in separate private files. Share an HTTPS link to `/enter` with the value in the fragment. Only this bootstrap page and exchange are public on an active route. Clear the fragment with `history.replaceState`, POST the value in the body to the same path and replace the page with `/` on success.
@@ -50,8 +50,10 @@ The prototype was a disposable Node HTTP server on VM loopback port 18200. To re
 5. As a control, run `caddy reload --force --config Caddyfile --address 127.0.0.1:18201`. Each client recorded one close and a second open. Maximum gaps rose to 680.7 and 656.8 ms. Both seats resumed at tick 67.
 6. Remove A's grant while both players are connected. Both sockets closed and retries failed. Reposting the old grant returned 403. The previously admitted browser now received 403 for the page and asset and could not open a new socket.
 
+The guest needed both the access link and a separate room invitation code. The normal lobby invite alone cannot admit a fresh browser. Following links from external chat with a strict cookie was not tested. B had no active players during replacement or removal. Removing its mapping blocks new requests only. Drain or revoke before removing a busy game.
+
 Both TLS names were configured before play. Adding a new certificate during a match, public DNS, physical devices and live migration were outside this trial. Preconfigure names or prove a separate certificate provisioning path before promising uninterrupted onboarding of arbitrary domains.
 
 ## Cleanup
 
-Close the contexts. Stop the dedicated proxy with `caddy stop --address 127.0.0.1:18201` and stop only the trial DNS process by its recorded PID. Stop the access service and all three disposable containers. Remove the trial image, private working directory, grants, keys and certificates. Close the SSH forward and retire temporary SSH access. The trial left no listeners on the six service ports and no running containers on the dedicated VM. The shared Docker build cache was left intact.
+Close the contexts. Stop the dedicated proxy with `caddy stop --address 127.0.0.1:18201` and stop only the trial DNS process by its recorded PID. Stop the access service and all three disposable containers. Remove the trial image, private working directory, grants, keys and certificates. Close the SSH forward and retire temporary SSH access. The trial left no listeners on the seven service ports (18101–18103, 18200, 18201, 18253 and 18443) and no running containers on the dedicated VM. The shared Docker build cache was left intact.

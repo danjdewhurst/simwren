@@ -35,7 +35,7 @@ Three projects used the exact npm candidate outside the engine checkout. Each pa
 | Goal | Evidence still needed |
 | --- | --- |
 | Faster game creation | The [paired studies](#measure-the-benefit) have yet to show a 50% reduction in median time at the required pass rate. Further author studies remain on hold. The standalone trials did not compare author time against plain TypeScript. |
-| Private publishing [#429](https://github.com/danjdewhurst/simwren/issues/429) | Register a target and check a prepared host. The [two-game trial](docs/trials/two-games.md) kept both sockets open during route changes. A forced proxy reload disconnected both. |
+| Private publishing [#429](https://github.com/danjdewhurst/simwren/issues/429) | Register a target and check a prepared host using the constraints from the [two-game trial](docs/trials/two-games.md). |
 
 ## Milestone history
 
