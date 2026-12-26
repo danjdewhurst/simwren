@@ -453,6 +453,37 @@ test("a returning player replaces a half-closed connection while the match is pa
   b.socket.terminate();
 });
 
+test("a heartbeat frees a half-closed seat while a match waits or is paused", bounded, async t => {
+  for (const phase of ["waiting", "paused"] as const) {
+    const host = createRoomHost(
+      { ...counter, slots: 3, initial: () => [0, 0, 0] },
+      {},
+      { heartbeatMs: 200, reconnectMs: 1000 },
+    );
+    const url = await serve(t, host);
+    const a = peer(url, { type: "create" });
+    await a.until(f => f.phase === "waiting");
+    const invite = a.seat.invite;
+    assert(invite);
+    const b = peer(url, { type: "join", invite });
+    await a.until(f => f.connected[1] === true);
+    if (phase === "paused") {
+      const c = peer(url, { type: "join", invite });
+      await a.until(f => f.phase === "playing");
+      c.socket.terminate();
+      await a.until(f => f.phase === "paused");
+    }
+    // The peer sends its close frame but never ends the connection.
+    b.socket.pause();
+    b.socket.close();
+    const left = await a.until(f => f.connected[1] === false);
+    assert.equal(left.phase, phase);
+    // The reconnect deadline has started too.
+    if (phase === "paused") assert.equal(await a.closed, 4003);
+    b.socket.terminate();
+  }
+});
+
 test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {
   t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
   const host = createRoomHost(counter, {}, { heartbeatMs: 700 });

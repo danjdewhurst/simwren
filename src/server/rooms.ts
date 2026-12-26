@@ -191,6 +191,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
     verification: boolean;
     expired(): boolean;
     guestSlot(): number;
+    /** Free each seat whose connection has started to close. */
+    vacate(): void;
     reserveGuest(socket: WebSocket, slot: number, profile: SeatProfile<Progress>): void;
     info(): RoomInfo;
     progress(): {
@@ -558,7 +560,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
         });
       // A socket can close during a commit. Journal the step for every seat but wait for the roster frame to send.
       if (atomic && players.some(player => player.socket && !open(player))) {
-        if (!periodic || !streams) return;
+        // No step runs in a waiting or paused match, so free the closing seat here. That sends the roster frame.
+        if (!periodic) return players.forEach(vacate);
+        if (!streams) return;
         deliver = false;
       }
       const status = info();
@@ -1007,6 +1011,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       verification: !!checks,
       expired,
       guestSlot,
+      vacate: () => players.forEach(vacate),
       reserveGuest(socket: WebSocket, slot: number, profile: SeatProfile<Progress>) {
         const player = players[slot];
         if (player) confirm(socket, slot, player, undefined, profile);
@@ -1058,6 +1063,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
 
   const pendingPong = new WeakSet<WebSocket>();
   const heartbeat = setInterval(() => {
+    // A waiting or paused match has no step that would free a closing seat.
+    for (const room of rooms.values()) room.vacate();
     for (const socket of sockets.clients) {
       if (pendingPong.has(socket)) socket.terminate();
       else if (socket.readyState === WebSocket.OPEN) {
