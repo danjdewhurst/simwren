@@ -712,6 +712,13 @@ test("the display starts its commands again in a new match and after a pause", (
     [{ x: 1, jump: false, presses: 7 }],
     "A press during the pause is gone",
   );
+  // The same held command goes out once more for the new connection, and the runner shows at once where it is.
+  const moved = at(0, [{ column: 4, row: 11, hold: { x: 1, jump: false, presses: 7 } }]);
+  const again: RoomFrame = { ...frame, epoch: 3, state: moved, tick: 7 };
+  display.receive(again, 70);
+  assert.equal(display.view(70)?.players[0]?.x, display.predicted(70)?.x);
+  display.steer({ x: 1, jump: false }, send, 70);
+  assert.deepEqual(sent.slice(count + 1), [{ x: 1, jump: false, presses: 7 }]);
 });
 
 test("the page shows falls, sparks and the partner only from the room", () => {

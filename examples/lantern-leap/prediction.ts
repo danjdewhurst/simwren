@@ -27,10 +27,6 @@ export function blend(from: State, to: State, t: number): State {
 /** A correction fades with this time constant, in milliseconds. */
 const fade = 80;
 
-/** Another seat, connection, roster or match. The commands start again there. */
-const identity = (snapshot: Snapshot<State> & { epoch?: unknown }) =>
-  JSON.stringify([snapshot.slot, snapshot.epoch, snapshot.connected]);
-
 /**
  * Predict the runner of this page and the clock of the thornbacks, and draw the partner between two snapshots.
  * So a thornback on the screen stands where the room checks it against this runner.
@@ -59,14 +55,15 @@ export function createDisplay() {
     const left = Math.exp(Math.min(0, error.at - now) / fade);
     return { ...player, x: player.x + error.x * left, y: player.y + error.y * left };
   }
-  /** Change the prediction, but let the drawn runner glide to its new path. */
-  function glide(change: () => void, now: number) {
+  /** Change the prediction, but let the drawn runner glide to its new path. A new match returns true. */
+  function glide(change: () => boolean, now: number) {
     const before = own(now);
     const { level } = local.latest?.state ?? {};
-    change();
+    const started = change();
     error = { x: 0, y: 0, at: now };
     const after = own(now);
-    if (!before || !after || level !== local.latest?.state.level || before.falls !== after.falls) return;
+    if (started || !before || !after || level !== local.latest?.state.level || before.falls !== after.falls)
+      return;
     error = { x: before.x - after.x, y: before.y - after.y, at: now };
   }
   function reset() {
@@ -78,14 +75,15 @@ export function createDisplay() {
   return {
     reset,
     receive(snapshot: Snapshot<State>, now: number) {
-      const { latest } = local;
-      // An earlier tick is a new match.
-      const older = (snapshot.tick ?? -1) < (latest?.tick ?? 0);
-      if (!latest || older || identity(latest) !== identity(snapshot)) {
-        reset();
-        presses = snapshot.state.players[snapshot.slot]?.hold.presses ?? 0;
-      }
-      glide(() => local.receive(snapshot, now), now);
+      glide(() => {
+        const started = local.receive(snapshot, now);
+        // The commands start again in another seat, connection, roster or match.
+        if (started) {
+          presses = snapshot.state.players[snapshot.slot]?.hold.presses ?? 0;
+          sent = undefined;
+        }
+        return started;
+      }, now);
       remote.receive(snapshot, now);
     },
     /** Count one press of the jump button. */
@@ -101,7 +99,10 @@ export function createDisplay() {
       const sequence = send(next);
       if (sequence === false) return;
       sent = next;
-      glide(() => local.input(sequence, next, now), now);
+      glide(() => {
+        local.input(sequence, next, now);
+        return false;
+      }, now);
     },
     /** Falls, sparks, lanterns and levels come only from the latest snapshot. */
     view(now: number): State | undefined {
