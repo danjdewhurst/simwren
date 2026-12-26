@@ -5,29 +5,10 @@ import { WebSocket } from "ws";
 import type { Game } from "../src/game.ts";
 import { createHost } from "../src/server/host.ts";
 import { type attachRoom, type KeptMatch, matchOf } from "../src/server.ts";
-import type { WatchOptions } from "../src/dev.ts";
-import { changedShape } from "../src/devtools/keep-match.ts";
 import { liveNotes, matchText } from "../src/devtools/model.ts";
 import { startDev } from "./dev-process.ts";
-import { linkedFixture as fixture } from "./project-fixture.ts";
-import { host, skipCompile } from "./watch-fixture.ts";
-
-test("two initial states have one shape if their keys and JSON types agree", () => {
-  const state = { a: 1, list: [{ x: 0 }], none: null };
-  assert.equal(changedShape(state, { none: null, list: [{ x: 5 }], a: 2 }), undefined);
-  for (const [next, path] of [
-    [{ ...state, a: "1" }, "$.a"],
-    [{ ...state, a: null }, "$.a"],
-    [{ ...state, none: 0 }, "$.none"],
-    [{ ...state, list: {} }, "$.list"],
-    [{ ...state, list: [] }, "$.list[0]"],
-    [{ ...state, list: [{ x: 0 }, { x: 1 }] }, "$.list[1]"],
-    [{ ...state, list: [{ x: 0, "new key": 1 }] }, '$.list[0]["new key"]'],
-    [{ a: 1, list: [{ x: 0 }] }, "$.none"],
-    [[], "$"],
-  ] as const)
-    assert.equal(changedShape(state, next), path);
-});
+import { play, project, start } from "./keep-fixture.ts";
+import { commandHere, linkedFixture as fixture } from "./project-fixture.ts";
 
 test("the page and the debugger say what a reload did to the match", () => {
   assert.equal(matchText(undefined), "");
@@ -40,144 +21,115 @@ test("the page and the debugger say what a reload did to the match", () => {
   assert.match(long ?? "", /^This match is too long/);
 });
 
-interface Parts {
-  slots?: number;
-  tickMs?: number;
-  /** More fields of the game. */
-  extra?: string;
-  initial?: string;
-  rule?: string;
-  view?: string;
-  createHost?: string;
-}
-
-/** Each slot sees the count and only its own card. Only commands change the count, so a kept match is easy to tell. */
-const project = ({
-  slots = 3,
-  tickMs = 20,
-  extra = "",
-  initial = "count: 0, extra: {}",
-  rule = "",
-  view = "",
-  createHost = "(files: Parameters<typeof createHost>[1]) => createHost(game, files)",
-}: Parts = {}) => `import type { PrivateGame } from "simwren";
-import { createServer } from "node:http";
-import { WebSocketServer } from "ws";
-import { defineProject } from "simwren/project";
-import { createHost } from "simwren/server";
-const initial = () => ({ cards: ["ace", "king", "queen", "ten"], ${initial} });
-type State = ReturnType<typeof initial>;
-const game: PrivateGame<State, number, { card: string; count: number }> = {
-  slots: ${slots},
-  tickMs: ${tickMs},
-  ${extra}
-  initial,
-  accepts: (value): value is number => typeof value === "number",
-  view(state, slot) {
-    ${view}
-    return { card: state.cards[slot] ?? "", count: state.count };
-  },
-  step(state, inputs) {
-    const count = inputs.reduce<number>((sum, input) => sum + (input ?? 0), state.count);
-    ${rule}
-    return { ...state, count };
-  },
-};
-const project = defineProject(game, {
-  gameId: "keep",
-  rulesRevision: "1",
-  bots: Array.from({ length: ${slots} }, () => () => null),
-  maxTicks: 1,
-  done: () => true,
-});
-const custom = () => {
-  const server = createServer((_req, res) => void res.end("custom"));
-  return { server, sockets: new WebSocketServer({ server, path: "/play" }) };
-};
-void [custom, createHost];
-export default { ...project, createHost: ${createHost} } as unknown as typeof project;
-`;
-
-type Frame = { slot: number; tick: number; connected: boolean[]; state: { card: string; count: number } };
-const cards = ["ace", "king", "queen", "ten"];
-
-async function start(t: TestContext, options: Partial<WatchOptions> = {}) {
-  const notes: string[] = [];
-  const fixed = await host(
-    t,
-    {
-      keepMatch: true,
-      // A busy host must not end the wait. One test below shortens it.
-      keepWaitMs: 60_000,
-      matchChanged: (text, detail) => notes.push(detail ? `${text}\n${detail}` : text),
-      replay: async (current, trace) => ({ ...current.replay(trace) }),
-      ...options,
-    },
-    fixture => {
-      skipCompile(fixture);
-      fixture.write("simwren.ts", project());
-    },
-  );
-  const { watch, write, until } = fixed;
-  let generation = 1;
-  /** Save a file and wait for the new room. */
-  async function save(name: string, text: string) {
-    write(name, text);
-    generation++;
-    await until(status => status.generation === generation);
-  }
-  /** Join like a page of one tab from the given build. Every frame must have the card of its own slot. */
-  function tab(key?: string, build?: number) {
-    const from = build === undefined ? "" : `simwren-build=${build}&`;
-    const socket = new WebSocket(
-      `ws://127.0.0.1:${watch.port}/play${key ? `?${from}simwren-tab=${key}` : ""}`,
-    );
+/** A room that waits for slot 0 of a kept match at tick 9. */
+async function waitingRoom(
+  t: TestContext,
+  waitMs: number,
+  {
+    tickMs = 3_600_000,
+    capture,
+  }: { tickMs?: number; capture?: Parameters<typeof attachRoom<number, number>>[2] } = {},
+) {
+  const game: Game<number, number> = {
+    slots: 1,
+    tickMs,
+    initial: () => 0,
+    accepts: (value): value is number => value === 1,
+    step: state => state + 1,
+  };
+  const room = createHost(game, {}, capture);
+  const settled: (string | undefined)[] = [];
+  const kept: KeptMatch = {
+    tick: 9,
+    state: () => 900,
+    slots: [0],
+    waitMs,
+    returns: () => true,
+    settled: reason => void settled.push(reason),
+  };
+  matchOf(room.server)?.keep(kept);
+  t.after(() => {
+    for (const socket of room.sockets.clients) socket.terminate();
+    room.server.close();
+  });
+  room.server.listen(0, "127.0.0.1");
+  await once(room.server, "listening");
+  const address = room.server.address();
+  assert(address && typeof address === "object");
+  async function join() {
+    const socket = new WebSocket(`ws://127.0.0.1:${(address as { port: number }).port}/play`);
     t.after(() => socket.terminate());
-    const closed = once(socket, "close");
-    const frames: Frame[] = [];
+    // Two frames can arrive together, so keep each one until a test asks for it.
+    const frames: { tick: number; state: number }[] = [];
     socket.on("message", data => frames.push(JSON.parse(data.toString())));
-    let next = 0;
-    async function frame(match: (frame: Frame) => boolean = () => true) {
-      for (;;) {
-        while (next < frames.length) {
-          const found = frames[next++] as Frame;
-          assert.equal(found.state.card, cards[found.slot]);
-          if (match(found)) return found;
-        }
-        await once(socket, "message", { signal: t.signal });
-      }
+    async function next() {
+      while (!frames.length) await once(socket, "message", { signal: t.signal });
+      return frames.shift() as { tick: number; state: number };
     }
-    return { socket, closed, frames, frame };
+    return { ...(await next()), socket, next };
   }
-  const post = async (path: string, body: unknown = {}) =>
-    (
-      await fetch(`http://127.0.0.1:${watch.port}/simwren-dev/${path}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      })
-    ).json();
-  const change = () => watch.status().match;
-  async function changed(match: (value: NonNullable<ReturnType<typeof change>>) => boolean) {
-    const value = change();
-    if (value && match(value)) return value;
-    return (await until(status => status.match !== undefined && match(status.match))).match;
-  }
-  return { ...fixed, notes, save, tab, post, change, changed };
+  return { room, settled, join };
 }
 
-/** Two tabs play until the count is 5. */
-async function play({ tab }: Pick<Awaited<ReturnType<typeof start>>, "tab">) {
-  const a = tab("a");
-  assert.equal((await a.frame()).slot, 0);
-  const b = tab("b");
-  assert.equal((await b.frame()).slot, 1);
-  a.socket.send("2");
-  b.socket.send("3");
-  await a.frame(({ state }) => state.count === 5);
-  await b.frame(({ state }) => state.count === 5);
-  return { a, b };
-}
+test("a kept match leaves out the capture of the author, and the next match has one", {
+  timeout: 30000,
+}, async t => {
+  const errors = t.mock.method(console, "error", () => {});
+  const captures: { args: unknown[]; states: number[] }[] = [];
+  const { join } = await waitingRoom(t, 60_000, {
+    tickMs: 10,
+    // The capture of Seed Dash takes a room ID as an optional second value and refuses any other text.
+    capture(...args: unknown[]) {
+      const states: number[] = [];
+      captures.push({ args, states });
+      return { record: (_, state) => void states.push(state), finish() {} };
+    },
+  });
+  const kept = await join();
+  assert.equal(kept.tick, 9);
+  assert.equal((await kept.next()).tick, 10);
+  assert.equal(captures.length, 0);
+  // A departure ends the kept match. The next player starts a normal one.
+  kept.socket.terminate();
+  await once(kept.socket, "close");
+  const fresh = await join();
+  assert.equal(fresh.tick, 0);
+  await fresh.next();
+  assert.deepEqual(captures[0]?.args, [0]);
+  assert.equal(captures[0]?.states[0], 1);
+  assert.equal(errors.mock.callCount(), 0);
+});
+
+test("a player who comes back after the limit never resumes, even if the timer is late", {
+  timeout: 30000,
+}, async t => {
+  const inTime = await waitingRoom(t, 60_000);
+  assert.equal((await inTime.join()).tick, 9);
+  const late = await waitingRoom(t, 60_000);
+  const now = performance.now.bind(performance);
+  t.mock.method(performance, "now", () => now() + 60_000);
+  const { tick, state } = await late.join();
+  assert.deepEqual([tick, state, late.settled], [0, 0, ["a player did not come back"]]);
+});
+
+test("the wait ends with the return of the players, a restart and the end of the room", {
+  timeout: 30000,
+}, async t => {
+  const waitMs = 60_000;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const [back, restarted, closed, control] = await Promise.all(
+    Array.from({ length: 4 }, () => waitingRoom(t, waitMs)),
+  );
+  assert(back && restarted && closed && control);
+  // The first snapshot proves that the player came back in time.
+  assert.equal((await back.join()).tick, 9);
+  assert.equal(matchOf(restarted.room.server)?.restart(), true);
+  closed.room.server.close();
+  await once(closed.room.server, "close");
+  t.mock.timers.tick(waitMs);
+  assert.deepEqual(control.settled, ["a player did not come back"]);
+  assert.deepEqual([back.settled, restarted.settled, closed.settled], [[], [], []]);
+});
 
 test("a match goes on after a page edit and a rule edit, and each tab keeps its private view", {
   timeout: 90000,
@@ -413,25 +365,6 @@ test("a save before the first step moves the match once more, and the old room c
   assert.equal(notes.length, 1);
 });
 
-for (const cadence of ["", " cadence: { every: 3 },"])
-  test(`a match that new rules cannot step without more players starts again,${cadence || " no cadence"}`, {
-    timeout: 60000,
-  }, async t => {
-    const { save, tab, changed, notes } = await start(t);
-    const a = tab("a");
-    await a.frame();
-    a.socket.send("5");
-    await a.frame(({ tick, state }) => tick > 0 && state.count === 5);
-    await save("simwren.ts", project({ extra: `requireFullRoom: true,${cadence}` }));
-    const back = tab("a");
-    await back.frame(({ tick, state }) => tick === 0 && state.count === 0);
-    await changed(({ kept }) => !kept);
-    assert.deepEqual(notes, ["Started a new match: the new rules wait for more players."]);
-    // The next player starts the match as usual.
-    await tab("b").frame();
-    await tab("c").frame(({ tick }) => tick > 0);
-  });
-
 test("the wait for the players ends on time in a game with a long tick", { timeout: 60000 }, async t => {
   const game = await start(t, { keepWaitMs: 400 });
   await play(game);
@@ -439,208 +372,6 @@ test("the wait for the players ends on time in a game with a long tick", { timeo
   await game.changed(({ kept }) => !kept);
   assert.deepEqual(game.notes, ["Started a new match: a player did not come back."]);
   assert.equal((await game.tab("a").frame()).tick, 0);
-});
-
-/** A room that waits for slot 0 of a kept match at tick 9. */
-async function waitingRoom(
-  t: TestContext,
-  waitMs: number,
-  {
-    tickMs = 3_600_000,
-    capture,
-  }: { tickMs?: number; capture?: Parameters<typeof attachRoom<number, number>>[2] } = {},
-) {
-  const game: Game<number, number> = {
-    slots: 1,
-    tickMs,
-    initial: () => 0,
-    accepts: (value): value is number => value === 1,
-    step: state => state + 1,
-  };
-  const room = createHost(game, {}, capture);
-  const settled: (string | undefined)[] = [];
-  const kept: KeptMatch = {
-    tick: 9,
-    state: () => 900,
-    slots: [0],
-    waitMs,
-    returns: () => true,
-    settled: reason => void settled.push(reason),
-  };
-  matchOf(room.server)?.keep(kept);
-  t.after(() => {
-    for (const socket of room.sockets.clients) socket.terminate();
-    room.server.close();
-  });
-  room.server.listen(0, "127.0.0.1");
-  await once(room.server, "listening");
-  const address = room.server.address();
-  assert(address && typeof address === "object");
-  async function join() {
-    const socket = new WebSocket(`ws://127.0.0.1:${(address as { port: number }).port}/play`);
-    t.after(() => socket.terminate());
-    const [data] = await once(socket, "message", { signal: t.signal });
-    return { ...(JSON.parse(data.toString()) as { tick: number; state: number }), socket };
-  }
-  return { room, settled, join };
-}
-
-test("a kept match leaves out the capture of the author, and the next match has one", {
-  timeout: 30000,
-}, async t => {
-  const errors = t.mock.method(console, "error", () => {});
-  const captures: { args: unknown[]; states: number[] }[] = [];
-  const { join } = await waitingRoom(t, 60_000, {
-    tickMs: 10,
-    // The capture of Seed Dash takes a room ID as an optional second value and refuses any other text.
-    capture(...args: unknown[]) {
-      const states: number[] = [];
-      captures.push({ args, states });
-      return { record: (_, state) => void states.push(state), finish() {} };
-    },
-  });
-  const kept = await join();
-  assert.equal(kept.tick, 9);
-  const [data] = await once(kept.socket, "message");
-  assert.equal(JSON.parse(data.toString()).tick, 10);
-  assert.equal(captures.length, 0);
-  // A departure ends the kept match. The next player starts a normal one.
-  kept.socket.terminate();
-  await once(kept.socket, "close");
-  const fresh = await join();
-  assert.equal(fresh.tick, 0);
-  await once(fresh.socket, "message");
-  assert.deepEqual(captures[0]?.args, [0]);
-  assert.equal(captures[0]?.states[0], 1);
-  assert.equal(errors.mock.callCount(), 0);
-});
-
-test("a player who comes back after the limit never resumes, even if the timer is late", {
-  timeout: 30000,
-}, async t => {
-  const inTime = await waitingRoom(t, 60_000);
-  assert.equal((await inTime.join()).tick, 9);
-  const late = await waitingRoom(t, 60_000);
-  const now = performance.now.bind(performance);
-  t.mock.method(performance, "now", () => now() + 60_000);
-  const { tick, state } = await late.join();
-  assert.deepEqual([tick, state, late.settled], [0, 0, ["a player did not come back"]]);
-});
-
-test("the wait ends with the return of the players, a restart and the end of the room", {
-  timeout: 30000,
-}, async t => {
-  const waitMs = 1500;
-  const [back, restarted, closed, control] = await Promise.all(
-    Array.from({ length: 4 }, () => waitingRoom(t, waitMs)),
-  );
-  assert(back && restarted && closed && control);
-  // The first snapshot proves that the player came back in time.
-  assert.equal((await back.join()).tick, 9);
-  assert.equal(matchOf(restarted.room.server)?.restart(), true);
-  closed.room.server.close();
-  while (!control.settled.length) await new Promise(resolve => setTimeout(resolve, 20));
-  await new Promise(resolve => setTimeout(resolve, 200));
-  assert.deepEqual([back.settled, restarted.settled, closed.settled], [[], [], []]);
-});
-
-const failure = /^Started a new match: the new rules failed on the kept state during /;
-const cases: [name: string, parts: Parts, note: RegExp][] = [
-  [
-    "a changed shape",
-    { initial: "count: 0, extra: { lives: 3 }" },
-    /^Started a new match: \$\.extra\.lives changed in the initial state\.$/,
-  ],
-  [
-    "another number of seats",
-    { slots: 4 },
-    /^Started a new match: the number of seats changed from 3 to 4\.$/,
-  ],
-  [
-    "a custom host",
-    { createHost: "custom" },
-    /^Started a new match: the host of this project cannot keep a match\.$/,
-  ],
-  [
-    "a rule that throws on the kept state",
-    { rule: 'if (count === 5) throw new Error("no five");' },
-    new RegExp(`${failure.source}tick\\.\nError: no five\nat .*simwren\\.ts`),
-  ],
-  [
-    "a view that throws on the kept state",
-    { view: 'if (state.count === 5) throw new Error("no view");' },
-    new RegExp(`${failure.source}roster reset\\.\nError: no view\nat .*simwren\\.ts`),
-  ],
-  [
-    "an initial state that is not JSON",
-    { initial: "count: 0, extra: { bad: Number.NaN }" },
-    /^Started a new match: the initial states cannot be compared\.$/,
-  ],
-];
-for (const [name, parts, note] of cases)
-  test(`${name} starts a new match with a reason`, { timeout: 60000 }, async t => {
-    const game = await start(t);
-    const { watch, save, tab, notes, until, changed, post } = game;
-    await play(game);
-    await save("simwren.ts", project(parts));
-    if (parts.createHost) {
-      await changed(({ kept }) => !kept);
-      assert.equal(watch.status().keepMatch, undefined);
-      assert.equal((await post("restart")).ok, false);
-    } else {
-      const [a, b] = [tab("a"), tab("b")];
-      await a.frame(({ tick, state }) => tick > 0 && state.count === 0);
-      await b.frame(({ tick, state }) => tick > 0 && state.count === 0);
-      if (!watch.status().match) await until(status => status.match !== undefined);
-      // The new match works, so the room has not failed.
-      assert.equal(watch.status().room.ok, true);
-      a.socket.send("1");
-      await b.frame(({ state }) => state.count === 1);
-    }
-    assert.equal(notes.length, 1);
-    assert.match(notes[0] ?? "", note);
-    assert.equal(watch.status().match?.kept, false);
-  });
-
-test("a failed match, a state that is not JSON and an idle room are not kept", {
-  timeout: 90000,
-}, async t => {
-  const game = await start(t);
-  const { save, tab, notes, watch } = game;
-  await save("simwren.ts", project({ rule: 'if (count === 7) throw new Error("seven");' }));
-  // Nobody played, so there is nothing to say.
-  assert.deepEqual([notes, watch.status().match], [[], undefined]);
-  const { a } = await play(game);
-  a.socket.send("2");
-  assert.equal((await a.closed)[0], 1011);
-  const infinite = "if (count === 5) return { ...state, count, extra: { bad: Infinity } };";
-  await save("simwren.ts", project({ rule: infinite }));
-  assert.equal((await tab("a").frame()).tick, 0);
-  const b = tab("b");
-  await b.frame();
-  b.socket.send("5");
-  await b.frame(({ state }) => state.count === 5);
-  await save("simwren.ts", project());
-  assert.equal((await tab("a").frame()).tick, 0);
-  assert.deepEqual(notes, [
-    "Started a new match: the last match stopped with an error.",
-    "Started a new match: the state is not plain JSON at $.extra.bad: expected a JSON value with finite numbers.",
-  ]);
-});
-
-test("rules that also fail from the start stop the room as usual", { timeout: 60000 }, async t => {
-  const game = await start(t);
-  const { save, tab, watch, notes, until, post, reports } = game;
-  await play(game);
-  await save("simwren.ts", project({ rule: 'if (count >= 0) throw new Error("always");' }));
-  const [a, b] = [tab("a"), tab("b")];
-  assert.deepEqual([(await a.closed)[0], (await b.closed)[0]], [1011, 1011]);
-  if (watch.status().room.ok) await until(status => !status.room.ok);
-  assert.equal(notes.length, 1);
-  assert.equal(reports.filter(report => !report.ok && report.code === "room").length, 1);
-  const { nextStep, ...refused } = await post("restart");
-  assert.deepEqual(refused, { ok: false, code: "room", reason: "The match cannot restart." });
-  assert.match(nextStep, /save it/);
 });
 
 test("the restart route starts a new match for the same players, also during the wait", {
@@ -677,9 +408,10 @@ test("without --keep-match a reload starts a new match and there is no restart r
 test("dev --keep-match needs the overlay and names the kept match after each reload", {
   timeout: 90000,
 }, async t => {
-  const { cwd, bin, run, write } = fixture(t);
-  assert.match(run(["dev", "--help"]).result.help, /--keep-match/);
-  assert.match(run(["dev", "--keep-match", "--no-overlay"], 2).result.nextStep, /Remove --no-overlay/);
+  assert.match((await commandHere(["dev", "--help"])).help, /--keep-match/);
+  const refused = await commandHere(["dev", "--keep-match", "--no-overlay"], 2);
+  assert.match(refused.nextStep, /Remove --no-overlay/);
+  const { cwd, bin, write } = fixture(t);
   write("simwren.ts", project());
   write("client.ts", "export {};\n");
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, ["--keep-match"]);
