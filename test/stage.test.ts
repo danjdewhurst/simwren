@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { spawn, spawnSync } from "node:child_process";
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import {
   cpSync,
@@ -504,27 +504,32 @@ test("deploy --output writes a folder that hosts private matches with plain Node
   // address for the whole machine and would stop the second host. Bad settings and a used port stop the start with their own message.
   const other = await startHost(t, [start], outside, { SIMWREN_CONTROL: "1" });
   assert.notEqual(other.port, port);
-  for (const [env, message] of [
-    [{ PORT: "http" }, /^Invalid PORT\./],
-    [{ PORT: String(port) }, /^The host cannot listen\. Set PORT to a free port/],
-  ] as const) {
-    const failed = spawnSync(process.execPath, [start], {
-      cwd: outside,
-      env: hostEnv(env),
-      encoding: "utf8",
-      timeout: 30_000,
-    });
-    assert.equal(failed.status, 1, failed.stderr);
-    assert.match(failed.stderr, message);
-    assert.doesNotMatch(failed.stdout, /"ready"/);
-  }
-  // The start script reads every setting before it loads the game, so check the others without a new process.
+  // Prove that the start script passes on each setting. The first host above proves it for the room limit.
+  await Promise.all(
+    (
+      [
+        [{ PORT: "http" }, /^Invalid PORT\./],
+        [{ PORT: "" }, /^Invalid PORT\./],
+        [{ PORT: String(port) }, /^The host cannot listen\. Set PORT to a free port/],
+        [{ SIMWREN_HOST: "game.invalid" }, /^Invalid SIMWREN_HOST\./],
+        [{ SIMWREN_ORIGIN: "http://game.invalid" }, /^Use an HTTPS origin/],
+      ] as const
+    ).map(async ([env, message]) => {
+      const options = { cwd: outside, env: hostEnv(env), timeout: 30_000 };
+      const failed = await new Promise<{ code: unknown; stdout: string; stderr: string }>(resolve => {
+        execFile(process.execPath, [start], options, (error, stdout, stderr) =>
+          resolve({ code: error?.code, stdout, stderr }),
+        );
+      });
+      assert.equal(failed.code, 1, failed.stderr);
+      assert.match(failed.stderr, message);
+      assert.doesNotMatch(failed.stdout, /"ready"/);
+    }),
+  );
+  // The checks above cover the start script, so give the other bad values directly to the host.
   for (const [env, message] of [
     [{ PORT: "65536" }, /^Invalid PORT\./],
-    [{ PORT: "" }, /^Invalid PORT\./],
-    [{ SIMWREN_HOST: "game.invalid" }, /^Invalid SIMWREN_HOST\./],
     [{ SIMWREN_MAX_ROOMS: "0" }, /^Choose a room limit/],
-    [{ SIMWREN_ORIGIN: "http://game.invalid" }, /^Use an HTTPS origin/],
   ] as const) {
     const defaults = { SIMWREN_GAME: undefined, SIMWREN_MAX_ROOMS: undefined, SIMWREN_ORIGIN: undefined };
     const failed = await withEnv({ ...defaults, SIMWREN_HOST: undefined, PORT: "0", ...env }, () =>
