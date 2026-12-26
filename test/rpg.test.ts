@@ -156,7 +156,11 @@ test("a large save validates each reward and unlock without replaying every pref
     skills: Object.fromEntries(ids.map(id => [id, { cost: 1 }])),
     abilities: {},
   });
+  // A replay of every prefix takes several seconds. CPU time ignores the load of other processes.
+  const before = process.cpuUsage();
   assert(rules.acceptsProgress({ ...rules.initial(), rewards: ids, skills: ids }));
+  const { user, system } = process.cpuUsage(before);
+  assert((user + system) / 1000 < 1000, "validation used 1 s or more of CPU time");
 });
 
 test("direct execution prints both restored branches", () => {

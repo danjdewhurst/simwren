@@ -8,6 +8,7 @@ import test from "node:test";
 
 import { fixture } from "./project-fixture.ts";
 import { assertNoDevRoutes, overlayTag } from "./dev-routes.ts";
+import { rawGet } from "./raw-get.ts";
 import { skipCompile } from "./watch-fixture.ts";
 
 test("dev and rooms serve declared assets by name and report an invalid asset list", {
@@ -85,7 +86,7 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
         assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(file(path)));
       }
       for (const path of ["/assets/hero", "/assets/wren.png", "/assets.json", "/assets/../assets.json"]) {
-        assert.equal((await fetch(base + path)).status, 404, path);
+        assert.equal((await rawGet(port, path)).status, 404, path);
       }
     } finally {
       child.kill("SIGTERM");

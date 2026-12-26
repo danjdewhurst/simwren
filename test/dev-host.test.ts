@@ -288,16 +288,23 @@ test("dev rejects cross-origin and invalid debugger requests", { timeout: 30000 
 test("dev --no-overlay serves the page unchanged and --no-watch keeps the first build", {
   timeout: 30000,
 }, async t => {
-  const { cwd, bin, stubCompiler } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = fixture(t);
   stubCompiler();
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, [
     "--no-overlay",
     "--no-watch",
   ]);
   try {
-    assert.equal(await (await fetch(`http://127.0.0.1:${port}/`)).text(), html);
+    const page = async () => (await fetch(`http://127.0.0.1:${port}/`)).text();
+    assert.equal(await page(), html);
     const status = await until();
     assert.equal(status.watching, false);
+    // A watcher would start a build after 100 ms.
+    write("index.html", `${html}<!-- edited -->`);
+    await setTimeout(1000);
+    const later = await (await fetch(`http://127.0.0.1:${port}/simwren-dev/status`)).json();
+    assert.deepEqual([later.generation, later.attempt, later.building], [1, 1, false]);
+    assert.equal(await page(), html);
     // stderr shows control characters of a page error as text, and page text cannot start a line.
     const response = await fetch(`http://127.0.0.1:${port}/simwren-dev/client-error`, {
       method: "POST",

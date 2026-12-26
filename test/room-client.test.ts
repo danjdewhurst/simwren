@@ -147,11 +147,14 @@ test("browser SDK rejects invalid or stale room frames and keeps credentials out
   const reported = stubReportError(t);
   for (const bad of [
     null,
-    { ...frame, slot: 0 },
-    { ...frame, roomId: "other" },
+    { ...frame, tick: 13, slot: 0 },
+    { ...frame, tick: 13, roomId: "other" },
     { ...frame, epoch: 2 },
     { ...frame, tick: 11 },
-    { ...frame, connected: [false, true] },
+    { ...frame, tick: 13, connected: [false, true] },
+    { ...frame, tick: 13, phase: "paused" },
+    // The player's own seat is always connected.
+    { ...frame, tick: 13, phase: "paused", connected: [true, false] },
     seat,
     { ...frame, state: token },
     { ...frame, tick: 13, token },

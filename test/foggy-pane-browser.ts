@@ -635,7 +635,7 @@ try {
   await ana.bringToFront();
   await finger(touches, await pathOn(ana, [spot, spot]));
   await until(() => lines().length === 1, "The room did not get the dot");
-  assert((await light(ana, spot)) < 130, "The drawer must see the dot");
+  await until(async () => (await light(ana, spot)) < 130, "The drawer must see the dot");
   assert.equal((await word(ana).innerText()).replace(/\s+/g, " "), `Draw ${state.word}`);
   await options(ana).click();
   await ana.getByRole("button", { name: "Leave room" }).tap();

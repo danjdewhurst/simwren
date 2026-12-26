@@ -21,6 +21,7 @@ import { defineProject } from "../src/project.ts";
 import { moduleRoutes } from "../src/server/client-files.ts";
 import { startDev } from "./dev-process.ts";
 import { client, fixture, game, html } from "./project-fixture.ts";
+import { rawGet } from "./raw-get.ts";
 
 /** Run the client walk on a hand-written dist folder. `extra` files exist, but this build did not emit them. */
 async function walk(
@@ -300,14 +301,14 @@ const hidden = [
   "/rules/%2e%2e/game.js",
   "/rules",
 ];
-async function assertServed(base: string, file: (name: string) => string) {
+async function assertServed(port: number, file: (name: string) => string) {
   for (const path of servedModules) {
-    const response = await fetch(base + path);
+    const response = await fetch(`http://127.0.0.1:${port}${path}`);
     assert.equal(response.status, 200, path);
     assert.equal(response.headers.get("content-type"), "text/javascript; charset=utf-8");
     assert.equal(await response.text(), readFileSync(file(`dist${path}`), "utf8"));
   }
-  for (const path of hidden) assert.equal((await fetch(base + path)).status, 404, path);
+  for (const path of hidden) assert.equal((await rawGet(port, path)).status, 404, path);
 }
 
 test("dev and rooms serve and name only the modules that the client imports, and a custom route wins", {
@@ -335,7 +336,7 @@ test("dev and rooms serve and name only the modules that the client imports, and
         once(createInterface({ input: child.stdout }), "line", { signal: t.signal }),
         exited.then(() => assert.fail(stderr)),
       ]);
-      await assertServed(`http://127.0.0.1:${JSON.parse(line).port}`, file);
+      await assertServed(JSON.parse(line).port, file);
       assert(stderr.includes(notice), stderr);
     } finally {
       child.kill("SIGTERM");
@@ -359,7 +360,7 @@ async function assertHosts(t: TestContext, cwd: string, file: (name: string) => 
   );
   const live = await startDevHost(project, 0, modules);
   t.after(() => live.close());
-  await assertServed(`http://127.0.0.1:${live.port}`, file);
+  await assertServed(live.port, file);
   const custom = await startDevHost(
     {
       ...project,

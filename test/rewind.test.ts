@@ -46,6 +46,10 @@ test("current cover, death, missing samples and slot reuse prevent historical hi
     })),
   ])
     assert.deepEqual(duel.step(state, [null, shot]).hits, []);
+  // A target on the ray now, but without a pose for the rendered tick, is not a fallback.
+  const present = { ...move(now, 0), history: [] };
+  assert.equal(duel.step(present, [null, fire(1, -1)]).hits.length, 1);
+  assert.deepEqual(duel.step(present, [null, shot]).hits, []);
 });
 
 test("rewind is opt-in, bounded and restricted to hitscan", () => {

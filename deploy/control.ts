@@ -50,13 +50,17 @@ export async function startControl(
     active?.room.close();
     active = undefined;
   }
+  function renew() {
+    clearTimeout(lease);
+    lease = setTimeout(release, 20_000).unref();
+  }
   function verify(action: VerifyAction, id: string) {
     if (action === "verify-start") {
       if (active) return { code: "busy" };
       const room = rooms.verify();
       if (!room.ok) return { code: room.code };
       active = { id, room, probe: randomBytes(16).toString("hex"), routed: false };
-      lease = setTimeout(release, 20_000).unref();
+      renew();
       return { probe: active.probe, origin };
     }
     if (!active || active.id !== id) return { code: "missing" };
@@ -64,7 +68,7 @@ export async function startControl(
       release();
       return { stopped: true };
     }
-    lease?.refresh();
+    renew();
     if (action === "verify-route") {
       if (!active.routed) return { code: "route" };
       const { closeCode } = active.room.progress();

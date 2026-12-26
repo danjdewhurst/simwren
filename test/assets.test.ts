@@ -10,9 +10,8 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
+import { createHook } from "node:async_hooks";
 import { execFileSync } from "node:child_process";
-import { once } from "node:events";
-import { type IncomingMessage, request } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -22,6 +21,7 @@ import { AssetError as BrowserAssetError, openAssets } from "../src/client/asset
 import { AssetListError, assetFiles, readAssetList } from "../src/server/assets.ts";
 import { createHost, createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
+import { rawGet } from "./raw-get.ts";
 
 const example = JSON.parse(readFileSync("examples/assets/assets.json", "utf8"));
 
@@ -87,20 +87,20 @@ test("each declared asset gets one route, a MIME type and a manifest entry witho
     ],
   });
   // Optional family defaults to the name. Upper case extensions and boundary sizes are valid.
-  cpSync(join(root, "assets/star.ttf"), join(root, "assets/STAR.TTF"));
+  cpSync(join(root, "assets/star.ttf"), join(root, "assets/UPPER.TTF"));
   const name = "a".repeat(64);
   writeFileSync(
     join(root, "assets.json"),
     JSON.stringify({
       version: 1,
       assets: [
-        { name, type: "font", file: "assets/STAR.TTF" },
+        { name, type: "font", file: "assets/UPPER.TTF" },
         { name: "big", type: "sheet", file: "assets/lamps.png", frameWidth: 4096, frameHeight: 1 },
         { name: "same-file", type: "image", file: "assets/lamps.png" },
       ],
     }),
   );
-  assert.deepEqual(readAssetList(root)[0], { name, type: "font", file: "assets/STAR.TTF", family: name });
+  assert.deepEqual(readAssetList(root)[0], { name, type: "font", file: "assets/UPPER.TTF", family: name });
   assert.equal(assetFiles(root)["/assets/" + name]?.[0], "font/ttf");
 });
 
@@ -302,14 +302,7 @@ test("the host compresses larger text assets for a client that accepts gzip", as
   });
   const { port, close } = await listenHost(host, 0, "127.0.0.1");
   t.after(close);
-  // Fetch decodes the body and adds its own Accept-Encoding, so read the raw response.
-  async function get(path: string, headers: Record<string, string> = {}, method = "GET") {
-    const sent = request({ host: "127.0.0.1", port, path, method, headers }).end();
-    const [response] = (await once(sent, "response")) as [IncomingMessage];
-    const chunks: Buffer[] = [];
-    for await (const chunk of response) chunks.push(chunk);
-    return { status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks) };
-  }
+  const get = rawGet.bind(null, port);
 
   const plain = await get("/client.js");
   const etag = String(plain.headers.etag);
@@ -377,8 +370,17 @@ test("the host compresses larger text assets for a client that accepts gzip", as
   }
   assert.equal((await get("/client.js", { ...gzip, "If-None-Match": 'W/"other"' })).status, 200);
 
-  // Requests that arrive during the first compression share it.
+  // Requests that arrive during the first compression share it. Later ones reuse the result.
+  let compressions = 0;
+  const hook = createHook({
+    init(_id, type) {
+      if (type === "ZLIB") compressions++;
+    },
+  }).enable();
   const together = await Promise.all(Array.from({ length: 8 }, () => get("/star.svg", gzip)));
+  together.push(await get("/star.svg", gzip));
+  hook.disable();
+  assert.equal(compressions, 1);
   for (const response of together) assert.deepEqual(gunzipSync(response.body), text);
 
   const head = await get("/client.js", gzip, "HEAD");
@@ -428,7 +430,7 @@ test("the host serves each declared file at its name and rejects other paths", a
     "/assets.json",
     "/assets/",
   ]) {
-    assert.equal((await fetch(base + path)).status, 404, path);
+    assert.equal((await rawGet(port, path)).status, 404, path);
   }
 });
 

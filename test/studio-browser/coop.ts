@@ -46,22 +46,25 @@ async function follow(page: Page) {
       [slot, from.z, sign] as const,
     );
   }
-  /** Wait until the picture of a player stands still. It follows the last step for a moment. */
-  async function rest(slot: 1 | 2) {
-    for (let last = await read(slot); ; ) {
-      await page.waitForTimeout(200);
-      const now = await read(slot);
-      if (now.x === last.x && now.z === last.z) return now;
-      last = now;
-    }
-  }
-  return { read, rest, until, moved };
+  /** Read a place at rest. The drawn explorer still follows the last tick after the key is up. */
+  const settled = (slot: 1 | 2): Promise<Drawn> =>
+    page.evaluate(async slot => {
+      const drawn = () => document.body.dataset["p" + slot] ?? "{}";
+      let last = drawn();
+      for (let still = 0; still < 10; still++) {
+        await new Promise(requestAnimationFrame);
+        if (drawn() !== last) still = 0;
+        last = drawn();
+      }
+      return JSON.parse(last);
+    }, slot);
+  return { read, until, moved, settled };
 }
 
 export async function coop({ open }: StudioFixture) {
   const page = await open();
   await page.setViewportSize({ width: 900, height: 600 });
-  const { read, rest, until, moved } = await follow(page);
+  const { read, until, moved, settled } = await follow(page);
   const unhosted = page.locator("#notHosted");
   assert(await unhosted.isHidden());
   await page.locator("#json").setInputFiles({
@@ -86,7 +89,7 @@ export async function coop({ open }: StudioFixture) {
   async function moves(slot: 1 | 2, down: () => Promise<void>, up: () => Promise<void>, sign: 1 | -1) {
     const other = slot === 1 ? 2 : 1;
     const from = await read(slot);
-    const before = await rest(other);
+    const before = await settled(other);
     await down();
     await moved(slot, from, sign);
     await up();
@@ -108,7 +111,7 @@ export async function coop({ open }: StudioFixture) {
   await key(1, "KeyS", 1);
   await key(2, "ArrowDown", 1);
   // A short tap also moves player 2 during a hold on the other axis.
-  const tapped = await rest(2);
+  const tapped = await settled(2);
   await page.keyboard.down("ArrowRight");
   await page.evaluate(() => {
     for (const type of ["keydown", "keyup"])

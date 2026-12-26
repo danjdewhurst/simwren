@@ -705,15 +705,24 @@ export async function checkMovement(page: Page) {
   });
   await page.keyboard.press("s");
   assert.deepEqual(await read(), [0, 1], "Buttons hidden by CSS");
-  await page.evaluate(() => {
-    (window as unknown as { simwrenMove: { unbind(): void } }).simwrenMove.unbind();
-    document.querySelector("#move")?.remove();
+  // The controls stay in the page after unbind but no longer respond.
+  await page.locator("#move").evaluate((node: HTMLElement) => {
+    node.style.display = "";
   });
+  await page.evaluate(() => (window as unknown as { simwrenMove: { unbind(): void } }).simwrenMove.unbind());
   await page.keyboard.press("s");
-  assert.deepEqual(await read(), [0, 0], "Unbound");
+  assert.deepEqual(await read(), [0, 0], "Key after unbind");
+  await page.locator("#move-left").tap();
+  assert.deepEqual(await read(), [0, 0], "Tap after unbind");
+  await tilt(0, 1);
+  assert.deepEqual(await read(), [0, 0], "Stick after unbind");
+  await tilt(0, 0);
+  await page.locator("#move").evaluate(node => node.remove());
 }
 
-type Look = { simwrenLook: { log: string[]; update(): void; held(): boolean; remove(): void } };
+type Look = {
+  simwrenLook: { log: string[]; update(): void; held(): boolean; unbind(): void; remove(): void };
+};
 
 /** Add a canvas with bindLook beside a held button. Each callback adds its name and sign to the log. */
 async function addLook(page: Page) {
@@ -750,9 +759,12 @@ async function addLook(page: Page) {
       log,
       update: () => look.update(0.05),
       held: () => held,
-      remove() {
+      unbind() {
         look.unbind();
         unbind();
+      },
+      remove() {
+        simwrenLook.unbind();
         root.remove();
         scrollTo(0, 0);
       },
@@ -851,15 +863,21 @@ export async function checkLook(page: Page) {
   assert.deepEqual(await view(), still, "The wheel on the canvas must not scroll the page");
   await page.mouse.down();
   await page.keyboard.down("q");
-  await page.evaluate(() => {
-    const { remove, update } = (window as unknown as Look).simwrenLook;
-    remove();
-    update();
-  });
+  await looked(page);
+  // The canvas stays in the page after unbind but no longer responds.
+  await page.evaluate(() => (window as unknown as Look).simwrenLook.unbind());
   await page.mouse.move(100, 100);
+  assert.equal(await looked(page), "", "Drag and held key after unbind");
   await page.mouse.up();
   await page.keyboard.up("q");
-  assert.equal(await looked(page), "", "Unbound");
+  await page.keyboard.press("e");
+  await page.mouse.wheel(0, 300);
+  await page.evaluate(() => window.simwrenPad?.tilt(0, 0, 1, 1));
+  assert.equal(await looked(page), "", "Key, wheel and stick after unbind");
+  await page.evaluate(() => {
+    window.simwrenPad?.tilt(0, 0);
+    (window as unknown as Look).simwrenLook.remove();
+  });
   await cdp.detach();
 }
 

@@ -28,23 +28,34 @@ test("scene entry copies slot positions and uses the destination terrain", () =>
 });
 
 test("world import rejects malformed terrain, colliders and unsafe spawns", () => {
-  for (const change of [
-    { heights: [[0, 1], [2]] },
-    {
-      heights: [
-        [0, Infinity],
-        [0, 0],
-      ],
-    },
-    { maxSlope: -1 },
-    { placements: [{ ...tree, width: 0 }] },
-    { placements: [{ ...tree, top: 0 }] },
-    { placements: [{ ...tree, x: -1 }] },
-    { spawns: [] },
-    { spawns: [{ x: -2, z: 0 }] },
-    { heights: scene.heights.map(() => [0, 0, 1, 1, 1]) },
-  ])
-    assert.throws(() => defineWorld({ ...scene, ...change }), /height|Slope|placement|spawn/i);
+  for (const [change, message] of [
+    [
+      {
+        heights: [
+          [0, 1],
+          [2, 3, 4],
+        ],
+      },
+      /rectangular heightmap/,
+    ],
+    [
+      {
+        heights: [
+          [0, Infinity],
+          [0, 0],
+        ],
+      },
+      /number at heights\[0\]\[1\]/,
+    ],
+    [{ maxSlope: -1 }, /maxSlope must be nonnegative/],
+    [{ placements: [{ ...tree, width: 0 }] }, /positive dimensions at placements\[0\]/],
+    [{ placements: [{ ...tree, top: 0 }] }, /placements\[0\] must rise above ground/],
+    [{ placements: [{ ...tree, x: -1 }] }, /walkable terrain at spawns\[0\]/],
+    [{ spawns: [] }, /at least one spawn/],
+    [{ spawns: [{ x: -2, z: 0 }] }, /walkable terrain at spawns\[0\]/],
+    [{ heights: scene.heights.map(() => [0, 0, 1, 1, 1]) }, /walkable terrain at spawns\[0\]/],
+  ] as const)
+    assert.throws(() => defineWorld({ ...scene, ...change }), message);
 });
 
 test("both triangles agree at their seam and include the outer corners", () => {

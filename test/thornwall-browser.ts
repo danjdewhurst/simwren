@@ -1,15 +1,33 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { isDeepStrictEqual } from "node:util";
 import { bots } from "../examples/thornwall/bot.ts";
 import { columns, game, rows, type State } from "../examples/thornwall/game.ts";
 import { createThornwallHost } from "../examples/thornwall/serve.ts";
 import { checkBoardFit, tapCorner } from "./board-fit.ts";
 import { launchChrome } from "./chrome.ts";
 
-// Set SIMWREN_SHOTS to a directory to save screenshots. A short tick makes six waves finish quickly.
+// Set SIMWREN_SHOTS to a directory to save screenshots.
 const shots = process.env.SIMWREN_SHOTS;
+/**
+ * Ticks that the garden may run without a move. At 0 it waits for the next move, so a slow host cannot let beetles in
+ * while the test acts.
+ */
+let clock = Number.POSITIVE_INFINITY;
+let latest: State | undefined;
+/** A short tick makes six waves finish quickly. */
+const rules: typeof game = {
+  ...game,
+  tickMs: 25,
+  step(state, inputs) {
+    if (clock === 0 && inputs.every(input => input === null)) return state;
+    clock = Math.max(0, clock - 1);
+    latest = game.step(state, inputs);
+    return latest;
+  },
+};
 const browser = await launchChrome();
-const { server, sockets } = createThornwallHost({ ...game, tickMs: 25 });
+const { server, sockets } = createThornwallHost(rules);
 const parts = { board: "canvas", columns, tile: 31, text: ["#who", "dl div", "#status"], buttons: 1 };
 
 /** Check each phase on a phone on its side. The normal tick leaves time to measure a phase. */
@@ -68,16 +86,19 @@ try {
   const second = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
   const pages = [first, second];
   const errors: string[] = [];
-  let state: State | undefined;
-  for (const page of pages) page.on("pageerror", error => errors.push(error.message));
-  first.on("websocket", socket =>
-    socket.on("framereceived", ({ payload }) => {
-      state = JSON.parse(String(payload)).state;
-    }),
-  );
-  const current = () => state as State;
+  // The latest state on each page.
+  const states: State[] = [];
+  for (const [slot, page] of pages.entries()) {
+    page.on("pageerror", error => errors.push(error.message));
+    page.on("websocket", socket =>
+      socket.on("framereceived", ({ payload }) => {
+        states[slot] = JSON.parse(String(payload)).state;
+      }),
+    );
+  }
+  const current = () => states[0] as State;
   async function until(ready: () => boolean, reason: string) {
-    const limit = Date.now() + 5000;
+    const limit = Date.now() + 30_000;
     while (!ready()) {
       assert(Date.now() < limit, reason);
       await new Promise(resolve => setTimeout(resolve, 5));
@@ -137,7 +158,8 @@ try {
   );
   assert.match(log[next] ?? "", /^Next wave 6 s/);
 
-  // A new player resets the garden, so an old notice about a tile goes away.
+  // A new player resets the garden, so an old notice about a tile goes away. From here the garden waits for moves.
+  clock = 0;
   await first.locator("canvas").focus();
   await first.keyboard.press("ArrowUp");
   await first.keyboard.press("ArrowDown");
@@ -181,15 +203,24 @@ try {
   await until(() => current().thorns.length === 0, "The owner did not dig up the thorn");
   assert.deepEqual(current().coins, [36, 40]);
 
-  // Play the bot moves through the page until the round ends.
+  // Play the bot moves through the page until the round ends. Each turn runs a few ticks and then waits for both pages.
   let captured = false;
-  const limit = Date.now() + 50_000;
+  const limit = Date.now() + 180_000;
   for (let turn = 0; !current().outcome && Date.now() < limit; turn++) {
     const slot = turn % 2;
-    const before = current();
-    const move = bots[slot]?.(before, slot) ?? null;
-    if (move && typeof move === "object" && "build" in move) await press(slot, move.build);
-    else await new Promise(resolve => setTimeout(resolve, 15));
+    const move = bots[slot]?.(current(), slot) ?? null;
+    if (move && typeof move === "object" && "build" in move) {
+      await press(slot, move.build);
+      await until(
+        () => current().thorns.some(({ cell }) => cell === move.build),
+        `Player ${slot + 1} did not plant on tile ${move.build}`,
+      );
+    }
+    clock = 4;
+    await until(
+      () => clock === 0 && states.every(state => isDeepStrictEqual(state, latest)),
+      "A page did not get the garden",
+    );
     if (shots && !captured && current().wave === 4 && current().beetles.length > 5) {
       captured = true;
       await first.locator("canvas").focus();

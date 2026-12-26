@@ -50,7 +50,7 @@ test("rays include endpoints, floor grid lines and skip corner-only neighbours",
   assert.equal(firstHit(from, p(4, 1), edge), null);
 });
 
-test("seeded prediction matches host movement and shots after input serialization", () => {
+test("seeded walks and shots keep their recorded results and stay out of solid cells", () => {
   const chamber = initial(290);
   const field = game.initial();
   let seed = 290;
@@ -61,28 +61,34 @@ test("seeded prediction matches host movement and shots after input serializatio
   const commands = Array.from({ length: 256 }, () => p(random(), random()));
   function trial(start: Point, solid: (x: number, y: number) => boolean, cover: Point[]) {
     const stops = (x: number, y: number) => solid(x, y) || cover.some(c => c.x === x && c.y === y);
-    const center = p(start.x + 0.5, start.y + 0.5);
-    function step(pos: Point, d: Point) {
-      return { pos: slide(pos, d, 0.3, stops), hit: firstHit(pos, p(pos.x + d.x, pos.y + d.y), solid) };
+    let pos = p(start.x + 0.5, start.y + 0.5);
+    let hits = 0;
+    let travelled = 0;
+    for (const d of commands) {
+      if (firstHit(pos, p(pos.x + d.x, pos.y + d.y), solid)) hits++;
+      const next = slide(pos, d, 0.3, stops);
+      assert.ok(!stops(Math.floor(next.x), Math.floor(next.y)));
+      travelled += Math.abs(next.x - pos.x) + Math.abs(next.y - pos.y);
+      pos = next;
     }
-    let predicted = center;
-    const frames = commands.map(d => {
-      const frame = step(predicted, d);
-      predicted = frame.pos;
-      return frame;
-    });
-    let host = center;
-    for (const [i, d] of commands.entries()) {
-      const frame = step(host, JSON.parse(JSON.stringify(d)));
-      assert.deepEqual(frame, frames[i]);
-      assert.ok(!stops(Math.floor(frame.pos.x), Math.floor(frame.pos.y)));
-      host = frame.pos;
-    }
-    assert.ok(frames.some(f => f.hit) && frames.some(f => !f.hit));
+    return [pos.x, pos.y, hits, travelled].map(n => Number(n.toFixed(6)));
   }
-  for (const player of chamber.players)
-    trial(player, (x, y) => chamber.walls.some(w => w.x === x && w.y === y), chamber.traps);
-  for (const bird of field.birds) trial(bird, edge, [field.seed]);
+  const wall = (x: number, y: number) => chamber.walls.some(w => w.x === x && w.y === y);
+  // End position, blocked shots and distance. Change these only with an intended change of the physics.
+  assert.deepEqual(
+    chamber.players.map(player => trial(player, wall, chamber.traps)),
+    [
+      [15.3, 1.3, 177, 535.545972],
+      [15.3, 1.3, 177, 537.545972],
+    ],
+  );
+  assert.deepEqual(
+    field.birds.map(bird => trial(bird, edge, [field.seed])),
+    [
+      [11.860752, 0.3, 106, 780.431504],
+      [11.860752, 0.3, 104, 787.779851],
+    ],
+  );
 });
 
 test("map queries reject excessive work before traversal", () => {

@@ -584,7 +584,9 @@ async function checkPreferences(browser: Browser, url: string) {
     assert.equal(await focused(a), "captions");
     assert(await a.locator("#reduce").isChecked());
     assert(await a.locator('#one-key option[value="2"]').isDisabled());
-    await a.locator("#one-gamepad").press("ArrowDown");
+    assert(await a.locator('#one-gamepad option[value="1"]').isDisabled());
+    // Type the option. On macOS an arrow key opens the list and does not change the value.
+    await a.locator("#one-gamepad").press("2");
     assert.equal(await a.locator("#one-gamepad").inputValue(), "2");
     await a.locator("#one-key").selectOption("x");
     await a.locator("#two-gamepad").selectOption("6");

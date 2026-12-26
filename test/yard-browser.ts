@@ -107,6 +107,20 @@ async function play(mode: "duel" | "solo") {
           [1280, 720],
         ] as const)) {
       await page.setViewportSize({ width, height });
+      // The scene moves the pointer after it draws at the new size, so wait for the canvas and then for one more frame.
+      await page.waitForFunction(
+        ([width, height]) => {
+          const canvas = document.querySelector("canvas");
+          return canvas?.width === width && canvas.height === height;
+        },
+        [width, height] as const,
+      );
+      await page.evaluate(
+        () =>
+          new Promise<void>(resolve => {
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+          }),
+      );
       await page.locator("#pointer").waitFor();
       const boxes = await page
         .locator("#pointer svg, button:visible, header > div")
@@ -166,11 +180,14 @@ async function play(mode: "duel" | "solo") {
     await banner.getByText(title).waitFor();
     assert.match(await banner.innerText(), /Next round in \d s/);
     assert.equal(await page.locator("#coral-line .on").count(), score);
-    assert.equal(await page.locator("#pointer").isVisible(), false);
+    // The scene hides the pointer after its next frame, which can be later than the banner.
+    await page.locator("#pointer").waitFor({ state: "hidden" });
     await shot("result");
     const next = await until("No new round", s => s.round === end.round + 1);
     assert.deepEqual([next.scores, next.balls, next.winner], [[0, 0], [], null]);
-    assert.equal(Math.sign(next.players[0]?.x ?? 0), 1, "Coral starts on the other side");
+    // On a slow host the duel can start as a later round. Coral starts each odd round on the left.
+    const side = end.round % 2 ? 1 : -1;
+    assert.equal(Math.sign(next.players[0]?.x ?? 0), side, "Coral starts on the other side");
     assert(first.round < next.round);
     await page.locator("#coral-line .on").waitFor({ state: "detached" });
     await until("The next round does not start", s => !s.startIn && s.clock < roundTicks);
@@ -529,10 +546,11 @@ async function full() {
   // A simulated stick turns to the nearest of the eight directions that the rules accept.
   await fakeGamepad(desktop);
   sent.length = 0;
-  await desktop.evaluate(() => window.simwrenPad?.tilt(-0.3, 0.05));
-  await shared("stick west", s => s.players[0]?.dx === -1 && s.players[0].dz === 0);
   await desktop.evaluate(() => window.simwrenPad?.tilt(0.4, 0.5));
   await shared("stick south-east", s => (s.players[0]?.dx ?? 0) > 0.7 && (s.players[0]?.dz ?? 0) > 0.7);
+  // Each step needs a new direction, because a courier without a command keeps the last one.
+  await desktop.evaluate(() => window.simwrenPad?.tilt(-0.3, 0.05));
+  await shared("stick west", s => s.players[0]?.dx === -1 && s.players[0].dz === 0);
   // The border between two directions is at 22.5 degrees.
   await desktop.evaluate(() => window.simwrenPad?.tilt(0.47, 0.171));
   await shared("stick at 20 degrees", s => s.players[0]?.dx === 1 && s.players[0].dz === 0);
@@ -566,7 +584,10 @@ async function full() {
   await shared("throw cooldown", s => s.tick > touchShot.tick + 10);
 
   await phone.locator("[data-key=throw]").click({ button: "right" });
-  const rightClick = await shared("secondary click", s => s.tick > 0);
+  // The pages can hold frames from before the click. Count from the first frame after it.
+  first.clear();
+  second.clear();
+  const rightClick = await shared("secondary click", () => true);
   const afterClick = await shared("no extra ball", s => s.tick > rightClick.tick + 12);
   assert.equal(afterClick.balls.length, balls.length + 1);
   const side = await checkScene(phone);
