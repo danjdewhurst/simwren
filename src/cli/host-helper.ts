@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { localEngine, imageId, containerId } from "../../deploy/docker.ts";
+import { exclusive, release } from "./releases.ts";
 import { sdkVersion } from "./cli.ts";
 import { copyFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -58,103 +59,110 @@ async function receive(hash: string, app: string) {
   }
 }
 
-async function stage(hash: string) {
+async function stage(hash: string, locked = false) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-stage-"));
   try {
     const rejected = await receive(hash, join(cwd, "app"));
     if (rejected) return rejected;
-    const docker = await localEngine(new AbortController().signal, "SIGKILL").catch(() => undefined);
-    if (!docker)
-      return failure(
-        "host",
-        "Local Docker engine required.",
-        "Use a local Unix socket and unset BUILDX_BUILDER.",
-      );
-    copyFileSync(new URL("../../../docker/Dockerfile", import.meta.url), join(cwd, "Dockerfile"));
-    const image = await docker(
-      ["build", "--network=none", "--target", "project", "--quiet", cwd],
-      300000,
-    ).catch(() => "");
-    if (!imageId.test(image))
-      return failure(
-        "build",
-        "Candidate image build failed.",
-        "Check the local Docker daemon, available disk and base image access.",
-      );
-    const cidFile = join(cwd, "container");
-    let tested: string;
-    try {
-      tested = await docker(
-        [
-          "run",
-          "--rm",
-          "--pull=never",
-          "--init",
-          "--cidfile",
-          cidFile,
-          "--label=org.simwren.stage-check=" + hash,
-          "--cpus=1",
-          "--memory-swap=256m",
-          "--network=none",
-          "--read-only",
-          "--tmpfs",
-          "/app/data:uid=1000,gid=1000,mode=0700",
-          "--cap-drop=ALL",
-          "--security-opt=no-new-privileges",
-          "--memory=256m",
-          "--pids-limit=96",
-          image,
-          "node",
-          "--input-type=module",
-          "-e",
-          check,
-        ],
-        30000,
-      ).catch(() => "");
-    } finally {
-      // The Docker client can time out while its container is still running.
-      const id = await readFile(cidFile, "utf8").catch(() => "");
-      if (containerId.test(id.trim())) await docker(["rm", "--force", id.trim()]).catch(() => {});
-    }
-    if (tested === "persistent")
-      return {
-        ...failure(
-          "saves",
-          "Publishing persistent games is unsupported.",
-          "Use local deploy with a dedicated data volume.",
-        ),
-        image,
-      };
-    if (tested !== "stateless")
-      return {
-        ...failure(
-          "startup",
-          "The candidate did not confirm stateless startup within 30 seconds.",
-          "Check game initialization, resource limits and any leftover org.simwren.stage-check containers.",
-        ),
-        image,
-      };
-    return { ok: true as const, protocol: 1, image, hash };
+    const build = () => checkCandidate(cwd, hash);
+    return await (locked ? build() : exclusive(build));
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
 }
 
-const [action, version, hash] = process.argv.slice(2);
-if (action === "version" && process.argv.length === 3) console.log("simwren-host 1");
-else if (action === "--help" || action === "-h")
-  console.log("simwren-host version | stage 1 SHA256 < bundle");
+async function checkCandidate(cwd: string, hash: string) {
+  const docker = await localEngine(new AbortController().signal, "SIGKILL").catch(() => undefined);
+  if (!docker)
+    return failure(
+      "host",
+      "Local Docker engine required.",
+      "Use a local Unix socket and unset BUILDX_BUILDER.",
+    );
+  copyFileSync(new URL("../../../docker/Dockerfile", import.meta.url), join(cwd, "Dockerfile"));
+  const image = await docker(
+    ["build", "--network=none", "--target", "project", "--quiet", cwd],
+    300000,
+  ).catch(() => "");
+  if (!imageId.test(image))
+    return failure(
+      "build",
+      "Candidate image build failed.",
+      "Check the local Docker daemon, available disk and base image access.",
+    );
+  const cidFile = join(cwd, "container");
+  let tested: string;
+  try {
+    tested = await docker(
+      [
+        "run",
+        "--rm",
+        "--pull=never",
+        "--init",
+        "--cidfile",
+        cidFile,
+        "--label=org.simwren.stage-check=" + hash,
+        "--cpus=1",
+        "--memory-swap=256m",
+        "--network=none",
+        "--read-only",
+        "--tmpfs",
+        "/app/data:uid=1000,gid=1000,mode=0700",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=256m",
+        "--pids-limit=96",
+        image,
+        "node",
+        "--input-type=module",
+        "-e",
+        check,
+      ],
+      30000,
+    ).catch(() => "");
+  } finally {
+    // The Docker client can time out while its container is still running.
+    const id = await readFile(cidFile, "utf8").catch(() => "");
+    if (containerId.test(id.trim())) await docker(["rm", "--force", id.trim()]).catch(() => {});
+  }
+  if (tested === "persistent")
+    return {
+      ...failure(
+        "saves",
+        "Publishing persistent games is unsupported.",
+        "Use local deploy with a dedicated data volume.",
+      ),
+      image,
+    };
+  if (tested !== "stateless")
+    return {
+      ...failure(
+        "startup",
+        "The candidate did not confirm stateless startup within 30 seconds.",
+        "Check game initialization, resource limits and any leftover org.simwren.stage-check containers.",
+      ),
+      image,
+    };
+  return { ok: true as const, protocol: 1, image, hash };
+}
+
+const args = process.argv.slice(2);
+const [action, version, hash] = args;
+if (action === "version" && args.length === 1) console.log("simwren-host 1");
+else if (action === "--help" || action === "-h" || args[1] === "--help")
+  console.log(
+    "simwren-host version | stage 1 SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST",
+  );
 else {
-  const result =
-    action !== "stage" ||
-    version !== "1" ||
-    !hash ||
-    !/^[0-9a-f]{64}$/.test(hash) ||
-    process.argv.length !== 5
-      ? failure("protocol", "Unsupported stage request.", "Use simwren-host stage 1 SHA256.")
-      : await stage(hash).catch(() =>
-          failure("host", "Host staging failed.", "Check temporary storage and helper installation."),
-        );
+  async function run() {
+    if (action !== "stage") return release(args, hash => stage(hash, true));
+    if (version !== "1" || !hash || !/^[0-9a-f]{64}$/.test(hash) || args.length !== 3)
+      return failure("protocol", "Unsupported stage request.", "Use simwren-host stage 1 SHA256.");
+    return stage(hash);
+  }
+  const result = await run().catch(() =>
+    failure("host", "Host operation failed.", "Check Docker, flock, helper installation and host state."),
+  );
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = result.code === "protocol" ? 2 : 1;
 }

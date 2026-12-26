@@ -7,11 +7,12 @@ import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "nod
 import { isIPv4 } from "node:net";
 import type { Command, CommandResult } from "./cli.ts";
 
+export const projectIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const projectFile = "simwren.publish.json";
 const directory = ".simwren/targets";
 const namePattern = /^[a-z][a-z0-9-]{0,39}$/;
 const aliasPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
-function hostname(value: unknown): value is string {
+export function hostname(value: unknown): value is string {
   return (
     typeof value === "string" &&
     value.length <= 253 &&
@@ -104,7 +105,7 @@ export const targetCommand: Command = {
           typeof project !== "object" ||
           !("projectId" in project) ||
           typeof project.projectId !== "string" ||
-          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(project.projectId) ||
+          !projectIdPattern.test(project.projectId) ||
           !("hostname" in project) ||
           !hostname(project.hostname))
       )
@@ -261,7 +262,7 @@ async function stage(alias: string, address: string): Promise<CommandResult> {
       typeof receipt.reason === "string" &&
       typeof receipt.nextStep === "string" &&
       typeof receipt.code === "string" &&
-      ["bundle", "build", "host", "saves", "startup", "transfer", "protocol"].includes(receipt.code)
+      ["busy", "bundle", "build", "host", "saves", "startup", "transfer", "protocol"].includes(receipt.code)
     )
       return {
         ...failure(receipt.code, receipt.reason, receipt.nextStep),

@@ -51,6 +51,26 @@ The client invokes `simwren-host stage 1 SHA256` with a lowercase SHA-256 digest
 
 Success returns exit 0 and one JSON object with `ok`, `protocol`, `hash` and the full `image` ID. The client verifies the receipt before reporting success. The helper returns 2 for invalid syntax, an unsupported protocol or a mismatched SDK version. The client reports a remote protocol error with exit 1. Transfer, bundle, build, saves and startup errors return 1 with `code`, `reason` and `nextStep`. A rejected image can be shared by another release. Startup and saves failures include its ID for manual cleanup. The client allows 11 minutes overall for the SSH upload, build and check. If the connection drops after transfer, the build may finish without delivering its receipt. Check for unused images on the host before retrying. If the daemon stalled or the check was interrupted, inspect `docker ps -a --filter label=org.simwren.stage-check`. The label value is the bundle digest. Confirm the container ID and that the check has ended before removing a leftover container. A missing receipt never indicates successful activation.
 
+## Manage releases on a prepared host
+
+Use one dedicated Linux account and one local Docker engine. Install the matching helper, enable Docker at boot and install util-linux for `flock`. Keep the account's home directory on persistent local storage. Reserve loopback ports 19101 through 19103 and leave enough resources for three games and one transient check. Each container has one CPU, 256 MiB of memory and 96 processes or threads. Leave additional headroom for the system, the bundle and Docker builds. These fixed limits apply to game containers. They do not cap the build daemon.
+
+These are operator commands on the server. PROJECT is the stable project UUID from the trusted project configuration. HOST is its lowercase DNS hostname. SHA256 and the input file follow [SSH protocol 1](#ssh-protocol-1). The SSH account is trusted to act for all projects. IDs prevent accidental reassignment and are not credentials.
+
+<!-- guide: privileged -->
+```sh
+simwren-host release 1 "$PROJECT" "$HOST" "$SHA256" < bundle
+simwren-host status 1 "$PROJECT" "$HOST"
+simwren-host drain 1 "$PROJECT" "$HOST"
+simwren-host open 1 "$PROJECT" "$HOST"
+```
+
+The helper locks `~/.local/state/simwren` for a host operation. A competing request returns `busy`. Each project can hold one release with up to four rooms. A different owner gets `owner`. A repeat release gets `exists`. A full host returns `capacity` before building. Stopped releases keep their slots. Each game has a separate bridge network. Docker labels record the project, hostname and bundle digest. Docker also retains the container ID, image and loopback binding. Preserve these containers and their admission directories. Removing them manually can lose ownership or prevent recovery.
+
+The helper emits JSON. A successful release reports the container, image, release digest, configured HTTPS URL and loopback port. Status and admission commands include room counts and the draining flag. The URL identifies the intended origin. The helper does not configure DNS, certificates or a proxy. Protocol errors exit 2. Other failures exit 1 with a next step.
+
+Use the helper for admission changes. It records drain before telling the game to stop accepting new rooms. It records open only after the running game accepts the change. Docker restarts running releases after reboot unless explicitly stopped. Before listening, each game reads the admission file from its read-only mount. A missing file prevents startup. A reboot loses in-memory matches, invitations and seat tokens even when the address stays the same. Check status before admitting new players.
+
 ## Start from a clean checkout
 
 Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.

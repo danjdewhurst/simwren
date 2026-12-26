@@ -435,6 +435,8 @@
     "dist/src/project.d.ts",
     "dist/src/trace-file.js",
     "dist/src/trace-file.d.ts",
+    "dist/src/cli/releases.js",
+    "dist/src/cli/releases.d.ts",
     "dist/src/cli/bundle.js",
     "dist/src/cli/bundle.d.ts",
     "dist/src/cli/host-helper.js",

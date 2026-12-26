@@ -103,6 +103,7 @@ esac`,
         encoding: "utf8",
         env: {
           ...process.env,
+          HOME: root,
           REMOTE: remote,
           FAULT: fault,
           DOCKER_HOST: fault === "host" ? "tcp://example.invalid:2375" : "",

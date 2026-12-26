@@ -68,6 +68,7 @@ const internal = [
     "create",
     "network",
     "project",
+    "releases",
     "screenshot",
     "screenshot-host",
     "target",
