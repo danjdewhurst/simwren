@@ -4,7 +4,6 @@ import { EventEmitter, once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { Worker } from "node:worker_threads";
 import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import type { RoomSnapshot } from "../src/room.ts";
@@ -15,7 +14,7 @@ import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
 import { type Command, createTideCall, type Deal, type View } from "../examples/tide-call/game.ts";
 import { rulesRevision } from "../examples/tide-call/revision.ts";
-import { closePeers, peer } from "./room-peer.ts";
+import { closePeers, peer, threadPeer } from "./room-peer.ts";
 import { directory, poll } from "./save-fixtures.ts";
 
 const counter: Game<number[], number> = {
@@ -554,26 +553,10 @@ test("a stalled host reads a late pong before it drops the player", bounded, asy
   const a = peer<number[]>(url, { type: "create" });
   await a.until(f => f.phase === "waiting");
   const [own] = host.sockets.clients;
-  // The guest runs on its own thread, so it answers while the host stalls.
-  const answers = new Int32Array(new SharedArrayBuffer(4));
-  const guest = new Worker(
-    `const { WebSocket } = require("ws");
-    const { parentPort, workerData } = require("node:worker_threads");
-    const socket = new WebSocket(workerData.url);
-    // The socket has written its pong before this event.
-    socket.on("ping", () => {
-      Atomics.add(workerData.answers, 0, 1);
-      Atomics.notify(workerData.answers, 0);
-    });
-    socket.on("open", () => socket.send(JSON.stringify({ type: "join", invite: workerData.invite })));
-    socket.once("message", data => {
-      socket.send('{"type":"ready"}');
-      parentPort.postMessage(JSON.parse(data).token);
-    });`,
-    { eval: true, workerData: { url, invite: a.seat.invite, answers } },
-  );
-  t.after(() => guest.terminate());
-  const [token] = await once(guest, "message", { signal: t.signal });
+  assert(a.seat.invite);
+  // The guest answers while the host stalls.
+  const guest = threadPeer(t, url, { type: "join", invite: a.seat.invite });
+  const { token } = await guest.first;
   const { epoch } = await a.until(f => f.phase === "playing");
   const socket = [...host.sockets.clients].find(client => client !== own);
   assert(socket);
@@ -582,7 +565,7 @@ test("a stalled host reads a late pong before it drops the player", bounded, asy
     ping();
     // Stall after the socket reads of this turn, so the deadline passes before the pong is read.
     setImmediate(() => {
-      Atomics.wait(answers, 0, 0, 5000);
+      guest.stall();
       t.mock.timers.tick(2000);
     });
   });
@@ -594,6 +577,27 @@ test("a stalled host reads a late pong before it drops the player", bounded, asy
   await a.until(f => f.state[0] === 1);
   assert.equal(a.frame.epoch, epoch);
   assert.equal(socket.readyState, WebSocket.OPEN);
+});
+
+test("a stalled host reads a late pong before its heartbeat drops the player", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const host = createRoomHost({ ...counter, slots: 1, initial: () => [0] }, {}, { heartbeatMs: 1000 });
+  const player = threadPeer(t, await serve(t, host), { type: "create" });
+  await player.first;
+  await poll(() => host.rooms.list()[0]?.phase === "playing");
+  const [socket] = host.sockets.clients;
+  assert(socket);
+  const answered = once(socket, "pong", { signal: t.signal });
+  const lost = once(socket, "close").then(() => assert.fail("The host dropped a responsive player."));
+  t.mock.timers.tick(1000);
+  // Stall after the socket reads of this turn. The next heartbeat is then due before the pong is read.
+  setImmediate(() => {
+    player.stall();
+    t.mock.timers.tick(1000);
+  });
+  await Promise.race([answered, lost]);
+  assert.equal(socket.readyState, WebSocket.OPEN);
+  assert.equal(host.rooms.list()[0]?.phase, "playing");
 });
 
 test("a wrong, retired or unconfirmed token never checks a connection", bounded, async t => {

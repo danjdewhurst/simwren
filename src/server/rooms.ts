@@ -1066,8 +1066,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
     // A waiting or paused match has no step that would free a closing seat.
     for (const room of rooms.values()) room.vacate();
     for (const socket of sockets.clients) {
-      if (pendingPong.has(socket)) socket.terminate();
-      else if (socket.readyState === WebSocket.OPEN) {
+      if (pendingPong.has(socket)) {
+        // After a stall, a pong can still be unread. Read the sockets once before the decision.
+        setImmediate(() => {
+          if (pendingPong.has(socket)) socket.terminate();
+        });
+      } else if (socket.readyState === WebSocket.OPEN) {
         pendingPong.add(socket);
         socket.ping();
       }
