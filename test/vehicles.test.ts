@@ -160,3 +160,15 @@ test("a zero spring never multiplies an overflowing depth", () => {
   const next = boat.step({ ...full, y: -Number.MAX_VALUE }, players, [null, null]);
   assert(Number.isFinite(next.verticalSpeed) && Number.isFinite(next.y));
 });
+
+test("a world that returns negative zero never puts it in the state", () => {
+  const zero = { surface: () => -0, exitHeight: () => -0 };
+  const plane = createVehicle({ ...car, kind: "aircraft", lift: 0.1 }, zero);
+  let state = plane.initial({ x: -0, y: -0, z: -0 });
+  assert.deepEqual(state, JSON.parse(JSON.stringify(state)));
+  for (const input of [seat(0), drive, exit]) {
+    state = plane.step(state, [here], [input]);
+    assert.deepEqual(state, JSON.parse(JSON.stringify(state)));
+  }
+  assert.deepEqual(state.exits[0]?.position.y, 0);
+});
