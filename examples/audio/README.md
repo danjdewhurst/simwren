@@ -53,7 +53,7 @@ soundButton.onclick = () => {
   void audio.music(scene);
 };
 moveButton.onclick = () => {
-  if (soundChosen) void audio.unlock();
+  if (soundChosen && audio.status !== "running") void audio.unlock();
   room.send(move);
 };
 

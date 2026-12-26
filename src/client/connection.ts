@@ -1,7 +1,10 @@
 import type { Snapshot } from "../game.ts";
 import type { Practice, PracticeBots } from "../room.ts";
 
-/** Receive this slot's snapshots and send commands to the room on the current origin. */
+/**
+ * Receive this slot's snapshots and send commands to the room on the current origin. Each snapshot calls `draw`, also
+ * while the promise of an earlier draw is pending. After a wait, paint only if no newer snapshot arrived.
+ */
 export function connect<View, Input>(
   draw: (snapshot: Snapshot<View>) => void,
   closed: (reason: "full" | "disconnected") => void,

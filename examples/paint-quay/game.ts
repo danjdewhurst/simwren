@@ -6,7 +6,11 @@ export type Point = { x: number; y: number };
 export type Painter = Point & { active: boolean };
 /** One line of a result. `gone` means that a new player has taken the seat since the round ended. */
 export type Standing = { slot: number; score: number; place: number; gone: boolean };
-/** Every player sees everything except the random position, which would give away the next paint pot. */
+/**
+ * Every player sees everything except the random position. That stops only a direct read. A modified client can
+ * compute the position from the pots it has seen, because `simwren/random` is predictable. Foggy Pane shows how to
+ * keep a real secret.
+ */
 export type View = {
   /** One character for each tile, row by row: the slot that painted it, or a dot. */
   owners: string;

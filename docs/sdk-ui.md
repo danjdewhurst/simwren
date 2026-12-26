@@ -38,6 +38,22 @@ A private room can send only changes. The view stays the same, and `room.onCriti
 
 If the draw callback throws or its promise rejects, the SDK closes the connection. It then passes the original error to `reportError()`, or to `console.error()` in a browser without it. Check the browser console for the message, file and line. `simwren dev` also [shows them](dev.md#reload-after-an-edit) on the page and in stderr. For a malformed snapshot, the console never shows the contents.
 
+If the draw callback returns a promise, a single room still calls it for each new snapshot. Slow draws can then overlap: an older one can paint last, or after `closed`. A private room runs one draw at a time and goes on with the latest snapshot, so test a slow draw in `dev`. Load assets before you connect, or let only the latest snapshot paint after the load:
+
+<!-- guide: fragment -->
+```ts
+const images = loadImages(); // One promise for the page, not one for each draw.
+let latest: Snapshot<View> | undefined;
+const room = connect<View, Move>(async snapshot => {
+  latest = snapshot;
+  const art = await images;
+  if (latest === snapshot) paint(art, snapshot);
+}, reason => {
+  latest = undefined;
+  showClosed(reason);
+});
+```
+
 **Scores.** Create `scoreboard(root, status, names?)` once with two separate elements. Call its return value with a snapshot and a `MatchDisplay`. Supply one numeric score per slot in absolute order. Names default to Player 1, Player 2 and so on. To show the [names from a private room](rooms.md#player-names), pass `names: snapshot.names` in the `MatchDisplay`. A `null` entry uses the fixed or default name. The helper creates a `.player[data-slot]` row with a name span and a score in `strong`. It marks the local name with “(you)” and writes all labels as text. It reuses the rows until the slot count changes.
 
 The live status shows a wait if a slot is vacant. Otherwise it shows the result, turn or active play, in that order. `winner` accepts a zero-based slot, `"all"` for a shared win or `"draw"`. Omit `winner` or use `null` during play. Omit `turn` or use `null` for simultaneous play. An optional `message` overrides automatic status text. Invalid slots and mismatched list lengths throw `RangeError`.

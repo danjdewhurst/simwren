@@ -18,7 +18,11 @@ A standalone version 1 level becomes a project with start ID `level-1`. Mixed fo
 
 ## Studio levels
 
-The optional `Level.appearance` field uses the exported `Appearance` type. Supply all five fields. Defaults are `{ sun: "west", shadows: "standard", fog: "clear", particles: "none", reduced: false }`. Other choices are east, north or south for sun, low or off for shadows, mist or dusk for fog and snow or fireflies for particles. Reduced effects disable shadows and particles. Studio checks the browser motion preference at scene load. The simulation ignores these settings. Older editors drop them on save.
+The optional `appearance` field uses the exported `Appearance` type. Supply all five fields. Defaults are `{ sun: "west", shadows: "standard", fog: "clear", particles: "none", reduced: false }`. Other choices are east, north or south for sun, low or off for shadows, mist or dusk for fog and snow or fireflies for particles. Reduced effects disable shadows and particles. Studio checks the browser motion preference at scene load. The simulation ignores these settings. Older editors drop them on save.
+
+The optional `environment` field adds a calendar with days, seasons, weather and wind. It holds the six integers of the [environment module](sdk-rules.md#environment): `ticksPerDay`, `daysPerSeason`, `weatherTicks`, `seed`, `westWind` and `eastWind`.
+
+The optional `npc` field adds one [computer-controlled explorer](#studio-npcs).
 
 The optional `simwren/level3d` module works in Node.js and the browser without Three.js. For example, load a Studio export in Node.js and inspect the player starts.
 
@@ -68,6 +72,55 @@ Any of the four momentum fields enables [momentum and stacking](https://github.c
 `compileLevel` returns transformed static boxes in placement order. Studio uses the placement metadata to replace these boxes with gameplay contacts at runtime. Its snapshots include player participation and per-object positions, vertical speeds and activation flags. Use matching Studio client and host versions.
 
 `importOBJ(text, id, color)` returns one `Asset` for the library. Supply at most 524,288 characters of OBJ text with Y up. Use three coordinates per `v` and convex `f` faces with positive or relative negative position indices. The importer splits each face into a fan of triangles and skips empty ones, so a face can have a vertex on a straight edge. A face with no area throws. The importer ignores materials, UVs and normals, and fetches no files. It scales the longest horizontal side to 1 m and clamps each dimension to the allowed range. Invalid geometry or metadata throws `TypeError` or `RangeError`.
+
+## Studio NPCs
+
+A level can have one `npc`. The match host moves it. This example patrols between its start and two waypoints, and follows a red player that it sees or remembers.
+
+<!-- guide: data -->
+```json
+{
+  "x": 8, "z": 10, "behaviour": "tree",
+  "waypoints": [{ "x": 5, "z": 5 }, { "x": 12, "z": 5 }],
+  "tree": {
+    "sight": 8, "hearing": 4, "memory": 30, "budget": 4,
+    "factions": ["red", "blue"], "red": -2, "blue": 2,
+    "branches": [
+      { "sense": "sight", "attitude": "hostile", "action": "follow", "change": 0 },
+      { "sense": "memory", "attitude": "hostile", "action": "follow", "change": 0 }
+    ]
+  }
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `x`, `z` | Start cell. X is 1–19 and Z is 1–15. Use a slope of at most 0.75 outside every object. |
+| `behaviour` | `idle` stays at the start. `patrol` walks through the waypoints and back to the start. `chase` follows the nearest player. `tree` uses the behaviour tree. |
+| `waypoints` | 0–16 cells in patrol order. The array is required, also when it is empty. |
+| `tree` | Required for `tree`. Other behaviours keep it but do not use it. |
+
+For a level that ends when the NPC catches a player, set `"behaviour": "chase"` and add a `{"caught": true}` [rule](#custom-studio-rules). An idle NPC also catches a player who walks into it.
+
+All numbers in a tree are integers. Supply every field.
+
+| Tree field | Value |
+| --- | --- |
+| `sight`, `hearing` | Range of each sense in metres, 0–25. Zero turns the sense off. Obstacles block sight. The NPC hears only players that move, also through obstacles. |
+| `memory` | Further ticks to remember the last position of a player, 0–200. |
+| `budget` | Branch checks for each tick, 1–8. The NPC waits if the checks run out before the last branch. |
+| `factions` | Two values, `red` or `blue`: one for player 1, then one for player 2. |
+| `red`, `blue` | First score of a player of that faction, −10 to 10. A negative score is hostile, zero is neutral and a positive score is friendly. |
+| `branches` | 1–8 branches in order of priority. Each tick runs the first one that matches. If none matches, the NPC patrols. |
+
+| Branch field | Value |
+| --- | --- |
+| `sense` | `sight`, `hearing` or `memory`. A `memory` branch matches only a player that the NPC no longer sees or hears. |
+| `attitude` | `any`, `hostile`, `neutral` or `friendly`. The score of the player must match. |
+| `action` | `follow` the nearest matching player, `wait` or `patrol`. |
+| `change` | Added to the score of that player after each match, −10 to 10. Scores stay from −10 to 10. |
+
+A new match, a retry or a return to the level resets the NPC, its memory and the scores. See the [Studio guide](https://github.com/danjdewhurst/simwren/blob/main/examples/studio/README.md#npc-routes) for routes, doors and the editor.
 
 ## Studio quests
 

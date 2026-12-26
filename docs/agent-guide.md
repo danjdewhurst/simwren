@@ -11,7 +11,7 @@ For a specific [SDK version](reference.md#use-the-sdk), local archive or minimal
 - In `simwren.ts`, set a new game ID, rules revision, one bot per slot, `done` and a tick budget. Return a small public result from `report`. Keep a deterministic setup for bots and replay. The default live room assigns slots and starts fresh after a join or departure. The starter uses a separate live match ID.
 - In `client.ts`, render snapshots from `connect`. Each snapshot has `slot`, `connected`, `state`, `tick` and `ack`. `send` returns the command's sequence or `false`. See [prediction](prediction.md) for real-time movement. Send choices to the server. Treat every client as untrusted. Use type-only imports for types. To predict with the rules, import the [game module](dev.md#game-modules-in-the-browser) that holds them. Each player can read an imported module. Edit `index.html` for markup and styles. For the responsive layout, replace `draw`, keep the text in `#count` up to date and use the server snapshot for both scores. See [browser UI](sdk-ui.md#browser-ui) for controls, canvas and scoreboards.
 - For images, sprite sheets, fonts and audio, declare each file in `assets.json` and load it by name with `openAssets()` from `simwren/assets`. Keep files out of the rules. See [game assets](sdk-media.md#game-assets).
-- For music and sound effects, pass those assets to `createAudio()` from `simwren/audio`. Keep sound off until the player turns it on, then call `unlock()` from input handlers. Change the track when the scene changes and give mute and volume controls. Without sound files, use `bindSound()` from the same module for a sound button and tones. See [music and sound effects](sdk-media.md#music-and-sound-effects).
+- For music and sound effects, pass those assets to `createAudio()` from `simwren/audio`. Keep sound off until the player turns it on, then call `unlock()` from input handlers while `audio.status` is not `running`. Change the track when the scene changes and give mute and volume controls. Without sound files, use `bindSound()` from the same module for a sound button and tones. See [music and sound effects](sdk-media.md#music-and-sound-effects).
 
 ## Choose the live room rules
 
@@ -20,7 +20,36 @@ Check the installed `Rules` declaration for these optional fields. Older private
 - Set `requireFullRoom: true` beside `slots` to ignore commands and pause steps until all players connect. Test with one real socket before the second joins. A disabled button cannot enforce the rule on the server.
 - Set `inputPolicy: "first"` to keep each player's first valid command for that tick. To lock a choice for longer, store it in state and reject later attempts in `legal` until the round ends. Keep the default for movement that allows a new destination.
 
-For several independent matches, follow the [local room setup](rooms.md#play-locally). The private host always waits for every slot. If a player disconnects, it drops uncommitted moves and pauses the clock. Test a reload after a committed move. Draw the full state for that slot even if the player has no legal moves. Keep the two live host methods in sync if you customize the initial state. Forward the supplied options to `createRoomHost`.
+For several independent matches, follow the [local room setup](rooms.md#play-locally). By default the private host waits for every slot. To start with one player and let others join later, pass an [open co-op roster](rooms.md#open-co-op-roster). If a player disconnects from the default host, it drops uncommitted moves and pauses the clock. Test a reload after a committed move. Draw the full state for that slot even if the player has no legal moves. Keep the two live host methods in sync if you customize the initial state. Forward the supplied options to `createRoomHost`.
+
+### Give each live match a random start
+
+Every live room starts from `initial()`. If `initial()` is repeatable, each room of every deployment deals the same cards, and a player can learn the hidden cards of the next match. A `start(seed)` setting changes only `sweep` and `--seed`. No check reports this, so replace `initial()` for both live host methods in `simwren.ts`:
+
+<!-- guide: fragment -->
+```ts
+import { randomInt } from "node:crypto";
+import { defineProject, type Project } from "simwren/project";
+import { createHost, createRoomHost } from "simwren/server";
+import { game, type Move, type State } from "./game.ts";
+
+const start = (seed: number): State => ({ ...game.initial(), random: seed }); // Deal from the seed here.
+const project = defineProject(game, {
+  // ...the settings above
+  start,
+});
+
+const live = { ...game, initial: () => start(randomInt(2 ** 32)) };
+export default {
+  ...project,
+  createHost: files => createHost(live, files),
+  createRoomHost: (files, options) => createRoomHost(live, files, options),
+} satisfies Project<State, Move>;
+```
+
+Bots, replay and `check` still use the fixed start. In the starter, keep `match: randomUUID()` in the live state too. Keep the seed out of each player's view. The spread works only for a plain game object. For a class, pass an instance whose own `initial()` returns the random start.
+
+If your rules start the next round themselves, deal it with [`createRandom(state.random)`](sdk-rules.md#repeatable-randomness). A call to `game.initial()` in the rules returns the fixed start again. Open two private rooms and check that the starts differ.
 
 ## Prove the result
 
@@ -38,7 +67,7 @@ npm run --silent dev -- --port 0 --json
 
 Keep the temporary directory and inspection output private. Use a new file for each recording. Inspect tick 0 for the initial state. To find when a value changed, use `inspect FILE --path '$.lights'` with a [path from the state](sdk-cli.md#local-cli) instead of one tick at a time. Open `/simwren-dev/seats` on the reported port to [see and play every seat on one page](dev.md#show-every-seat-on-one-page), for example in one screenshot. If the client stores player values in the browser, open the root page in two separate browser contexts instead. Try a wrong move. Finish a match. For a quick look in one browser, add `--bots` and [the bots play the other seats](dev.md#play-against-the-projects-bots). Check agreement on the result and reset after a disconnect. Stop the server with Ctrl+C.
 
-Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules). If the start of a match is random, add `start(seed)` and [sweep many seeds](sdk-projects.md#sweep-many-seeds).
+Then run `./node_modules/.bin/simwren fuzz --json` to send missed, repeated and altered commands to the rules. Add an `invariant` in `simwren.ts` for facts that must hold in every match. See [fuzz the rules](sdk-projects.md#fuzz-the-rules). If the start of a match is random, add `start(seed)` and [sweep many seeds](sdk-projects.md#sweep-many-seeds). Live rooms do not use `start`, so also [give each live match a random start](#give-each-live-match-a-random-start).
 
 See [reload after an edit](dev.md#reload-after-an-edit) for build status and [capture a player's view](dev.md#capture-a-players-view) for screenshots, including any tick of a recorded match. Keep private traces and screenshots out of commits.
 

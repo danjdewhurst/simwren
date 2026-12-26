@@ -124,7 +124,7 @@ cd game
 node start.mjs
 ```
 
-Open the root page on local port 3185. Use WASD, arrows, touch or the left stick of a gamepad. Open a second tab for the other player. The server runs the same rules as **Join host**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
+Open the root page on local port 3185. Use WASD, arrows, touch or the left stick of a gamepad. Open a second tab for the other player. The server runs the same rules as **Join hosted match**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
 
 For private invites and seat recovery, [deploy the archive with local Docker](../../docs/deploy.md#deploy-a-studio-export).
 
