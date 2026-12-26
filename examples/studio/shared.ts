@@ -17,23 +17,47 @@ type Action = { action: "edit" | "undo" | "redo"; project?: Project; id: string 
 
 class PermanentError extends Error {}
 
+/** Time without progress before a request fails. */
+const idle = 5000;
+/** The slowest upload to wait for, in bytes per millisecond. Fetch does not report upload progress. */
+const slowest = 32;
+
 export async function join(token: string, el: (id: string) => HTMLElement) {
   async function request(base?: string, selection?: Selection, action?: Action) {
-    const response = await fetch("/sync", {
-      method: "POST",
-      headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
-      body: JSON.stringify({ base, selection, ...action }),
-      signal: AbortSignal.timeout(5000),
-    });
-    if (!response.ok) {
-      if (response.status >= 500 || [408, 429].includes(response.status)) throw new Error("Host unavailable");
-      throw new PermanentError(
-        response.status === 403 || response.status === 401
-          ? "Access denied · Save project and check your invitation"
-          : "Sync rejected (" + response.status + ") · Save project and check the host",
-      );
+    const body = new TextEncoder().encode(JSON.stringify({ base, selection, ...action }));
+    const controller = new AbortController();
+    const abort = () =>
+      controller.abort(new Error("The Studio host did not answer in time. Check the connection and reload."));
+    let timer = setTimeout(abort, idle + body.length / slowest);
+    try {
+      const response = await fetch("/sync", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+        body,
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        if (response.status >= 500 || [408, 429].includes(response.status))
+          throw new Error("Host unavailable");
+        throw new PermanentError(
+          response.status === 403 || response.status === 401
+            ? "Access denied · Save project and check your invitation"
+            : "Sync rejected (" + response.status + ") · Save project and check the host",
+        );
+      }
+      // A large project can take longer than the limit. Fail only if the reply stops.
+      const reader = response.body?.getReader();
+      const decoder = new TextDecoder();
+      let text = "";
+      for (let part = await reader?.read(); part?.value; part = await reader?.read()) {
+        clearTimeout(timer);
+        timer = setTimeout(abort, idle);
+        text += decoder.decode(part.value, { stream: true });
+      }
+      return JSON.parse(text) as Snapshot;
+    } finally {
+      clearTimeout(timer);
     }
-    return (await response.json()) as Snapshot;
   }
   let state = await request();
   const viewer = state.role === "viewer";
@@ -133,10 +157,8 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
           const snapshot = await request(base, selection(), action);
           backoff = 0;
           if (pending !== conflict) return;
-          // The host also returns the project for an accepted edit, but the editor has that one.
-          const accepted = action?.action === "edit" && !snapshot.conflict && !snapshot.superseded;
           // Tell the editor also if a conflict or an open field holds the new project back.
-          if (snapshot.project && !accepted) arrive();
+          if (snapshot.project) arrive();
           if (snapshot.blocked) warning = "History overlaps a later edit. No changes applied.";
           if (conflict) {
             if (snapshot.project) conflict = snapshot;
