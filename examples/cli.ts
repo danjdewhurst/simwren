@@ -1,9 +1,10 @@
-import { verifyCommand } from "../src/cli/verify.ts";
 import { deployCommand, hostCommand } from "../deploy/cli.ts";
 import { runCli } from "../src/cli/cli.ts";
 import { matchCommands } from "../src/cli/commands.ts";
 import { createCommand } from "../src/cli/create.ts";
 import { roomsCommand } from "../src/cli/project.ts";
+import { targetCommand } from "../src/cli/target.ts";
+import { verifyCommand } from "../src/cli/verify.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { watchPlaytest } from "../src/testing/runner.ts";
 
@@ -95,6 +96,7 @@ await runCli(process.argv.slice(2), [
   createCommand,
   ...commands,
   rooms,
+  targetCommand,
   deployCommand("examples"),
   hostCommand,
   verifyCommand,

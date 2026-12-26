@@ -73,6 +73,8 @@ A project from an earlier SDK keeps its own `index.html` and `export.mjs`. To ge
 
 ## Run a trusted game project
 
+Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
+
 In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
 
 <!-- guide: project -->

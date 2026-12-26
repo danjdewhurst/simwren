@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { setImmediate, setTimeout as delay } from "node:timers/promises";
+import { setTimeout as delay, setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 export type CommandResult =
@@ -12,6 +12,8 @@ export interface Command {
   help: string;
   /** Name of the single required positional argument, if any. */
   argument?: string;
+  /** Positional actions that also accept --help after their name. */
+  actions?: readonly string[];
   /** Each option takes one non-empty value. */
   options?: readonly string[];
   /** Each flag takes no value. A given flag appears in `options` with the value "true". */
@@ -168,6 +170,10 @@ function dispatch(
         ? optionProblem(word, ` for ${name}`, ["json"])
         : `Unexpected arguments after ${name}.`,
     );
+  if (rest.length === 2 && helpForms.has(rest[1] ?? "")) {
+    const target = commands.find(item => item.name === name && item.actions?.includes(rest[0] ?? ""));
+    if (target) return { ok: true, help: target.help };
+  }
   const wantsHelp = rest.length === 1 && helpForms.has(rest[0] ?? "");
   if (helpForms.has(name) || (name === "help" && !wantsHelp)) {
     const [topic] = rest;
