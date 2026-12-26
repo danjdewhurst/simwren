@@ -33,6 +33,8 @@ if (process.argv[1] === import.meta.filename) {
   const files = index === undefined ? shards().flat() : shards()[Number(index) - 1];
   if (!files?.length) throw Error("Expected a valid CI shard number");
   console.log(files.join("\n"));
+  // The suite runs the native compiler many times at once. More threads for each run only cost CPU time.
+  process.env.GOMAXPROCS ??= "2";
   // Tests start many Node processes. Let them share compiled code for this run only, because each
   // run adds files under new temporary paths.
   if (!process.env.NODE_COMPILE_CACHE) {

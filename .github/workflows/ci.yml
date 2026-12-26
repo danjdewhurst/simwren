@@ -55,7 +55,7 @@ jobs:
             npm ci --prefer-offline --no-fund
           fi
           node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
-          GOMAXPROCS=2 node test/ci-shard.ts ${{ matrix.shard }}
+          node test/ci-shard.ts ${{ matrix.shard }}
       - if: matrix.shard == 5
         run: |
           npm run lint
