@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import test from "node:test";
 import { config, entry } from "./project-fixture.ts";
 import { holdTimers, host, revision, skipCompile, useCompiler } from "./watch-fixture.ts";
 
-const checkout = process.cwd();
 /** The host compares its inputs this long after the watcher starts. */
 const startChecks = [200, 2000];
 
@@ -114,27 +113,31 @@ test("an edit of a TypeScript file outside the build does not reset the match", 
 });
 
 test("a new JSON input gets a full checked build before import", { timeout: 30000 }, async t => {
-  const { write, until, loaded, file } = await host(t, {}, ({ write }) => {
-    write(
-      "tsconfig.json",
-      JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, resolveJsonModule: true } }),
+  const { write, until, loaded } = await host(t, {}, project => {
+    project.write("level.json", '{"name":"safe"}');
+    // The JSON changes after the compiler reads it but before it reports its file list.
+    useCompiler(
+      project,
+      `
+      import { existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { resolve } from "node:path";
+      const safe = readFileSync("level.json", "utf8") === '{"name":"safe"}';
+      if (!existsSync("updated")) {
+        writeFileSync("updated", "");
+        writeFileSync("level.json", '{"name":42}');
+      }
+      for (const name of ["client", "game", "simwren"]) {
+        console.log(resolve(name + ".ts"));
+        if (safe) console.log("TSFILE: " + resolve("dist", name + ".js"));
+      }
+      console.log(resolve("level.json"));
+      if (!safe) {
+        console.log("simwren.ts(3,3): error TS2322: Type 'number' is not assignable to type 'string'.");
+        process.exitCode = 1;
+      }
+    `,
     );
-    write("level.json", '{"name":"safe"}');
   });
-  // Change the newly imported JSON after tsc reads it but before it reports its file list.
-  useCompiler(
-    { file, write },
-    `
-    import { spawnSync } from "node:child_process";
-    import { existsSync, writeFileSync } from "node:fs";
-    const result = spawnSync(process.execPath, [${JSON.stringify(resolve(checkout, "node_modules/typescript/bin/tsc"))}, ...process.argv.slice(2)], { stdio: "inherit" });
-    if (!existsSync("updated")) {
-      writeFileSync("updated", "");
-      writeFileSync("level.json", '{"name":42}');
-    }
-    process.exitCode = result.status;
-  `,
-  );
   write(
     "simwren.ts",
     `import level from "./level.json" with { type: "json" };\n${entry.replace('rulesRevision: "1"', "rulesRevision: level.name")}`,

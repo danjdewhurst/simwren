@@ -1,5 +1,9 @@
-import { mkdirSync, rmSync } from "node:fs";
+import childProcess from "node:child_process";
+import { EventEmitter } from "node:events";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { resolve } from "node:path";
+import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
 import type { TestContext } from "node:test";
 import { assetFailure } from "../src/cli/project.ts";
@@ -22,13 +26,34 @@ export function useCompiler({ file, write }: Fixture, source: string) {
   write("node_modules/typescript/bin/tsc", source);
 }
 
+const usualFiles = `import { resolve } from "node:path";
+for (const name of ["client", "game", "simwren"])
+  console.log(resolve(name + ".ts") + "\\nTSFILE: " + resolve("dist", name + ".js"));`;
 /** Report the usual files without a check, for tests of what follows a build. Node runs the sources. */
 export function skipCompile(project: Fixture) {
-  const files = sources.flatMap(name => [
-    project.file(name),
-    `TSFILE: ${project.file(`dist/${name.replace(".ts", ".js")}`)}`,
-  ]);
-  useCompiler(project, `console.log(${JSON.stringify(files.join("\n"))});`);
+  useCompiler(project, usualFiles);
+}
+
+/** Give a host in this process the result of `skipCompile` without a new process for each build. */
+function answerSkipped(t: TestContext) {
+  const { spawn } = childProcess;
+  const answer = (command: string, args: string[], options: childProcess.SpawnOptions) => {
+    if (args[0] !== "node_modules/typescript/bin/tsc" || readFileSync(args[0], "utf8") !== usualFiles)
+      return spawn(command, args, options);
+    const files = sources.flatMap(name => [
+      resolve(name),
+      `TSFILE: ${resolve("dist", name.replace(".ts", ".js"))}`,
+    ]);
+    const child = Object.assign(new EventEmitter(), { stdout: Readable.from([files.join("\n")]) });
+    child.stdout.once("end", () => child.emit("close", 0));
+    return child;
+  };
+  const spawning = t.mock.method(childProcess, "spawn", answer as typeof spawn);
+  syncBuiltinESMExports();
+  t.after(() => {
+    spawning.mock.restore();
+    syncBuiltinESMExports();
+  });
 }
 
 /**
@@ -87,6 +112,7 @@ export async function host(
 ) {
   const project = fixture(t);
   prepare?.(project);
+  answerSkipped(t);
   process.chdir(project.cwd);
   t.after(() => process.chdir(start));
   mkdirSync("dist");
