@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdirSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { join, resolve } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { maxStaleBuilds } from "../src/dev.ts";
@@ -204,6 +204,37 @@ test("a new JSON input gets a full checked build before import", { timeout: 3000
   assert.equal(result.build.ok, false);
   assert.equal(result.build.code, "build");
   assert.deepEqual(loaded, ["1"]);
+});
+
+test("a declared asset rebuilds through a directory link and with other letter case", {
+  timeout: 60000,
+}, async t => {
+  const { write, file, until, watch, cwd } = await host(t, {}, project => {
+    skipCompile(project);
+    mkdirSync(project.file("media"));
+    symlinkSync("media", project.file("art"), "junction");
+    project.write("media/hero.png", "first");
+    project.write(
+      "assets.json",
+      JSON.stringify({ version: 1, assets: [{ name: "hero", type: "image", file: "art/hero.png" }] }),
+    );
+  });
+  const hero = async () => (await fetch(`http://127.0.0.1:${watch.port}/assets/hero`)).text();
+  write("media/hero.png", "second");
+  const linked = await until(status => status.generation === 2);
+  assert(linked.changed.includes("media/hero.png"), linked.changed.join());
+  assert.equal(await hero(), "second");
+  // A case-sensitive disk has no such file.
+  if (!existsSync(join(cwd, "MEDIA"))) return;
+  write(
+    "assets.json",
+    JSON.stringify({ version: 1, assets: [{ name: "hero", type: "image", file: "media/Hero.png" }] }),
+  );
+  await until(status => status.generation === 3);
+  write("media/hero.png", "third");
+  await until(status => status.generation === 4);
+  assert.equal(await hero(), "third");
+  assert(existsSync(file("media/hero.png")));
 });
 
 test("a changed, deleted or newly declared asset rebuilds and the room serves its new bytes", {
