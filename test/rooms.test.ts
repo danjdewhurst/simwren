@@ -1263,8 +1263,9 @@ async function waitingHost(
   t: TestContext,
   options: RoomOptions<number[], number, number> = {},
   game: Game<number[], number> = counter,
+  apis: ("setTimeout" | "setInterval")[] = ["setTimeout"],
 ) {
-  t.mock.timers.enable({ apis: ["setTimeout"] });
+  t.mock.timers.enable({ apis });
   // Whole milliseconds, so the sum of two steps meets a deadline exactly.
   let now = Math.ceil(performance.now());
   let step = 0;
@@ -1644,6 +1645,36 @@ test("the first seat of an open roster can remove a player", bounded, async t =>
   await again.until(f => f.connected[2] === false);
   assert.deepEqual([late, guestInvites], [[], []]);
   assert.equal(rooms.list()[0]?.phase, "playing");
+});
+
+test("the end of a reservation drops the commands of the previous epoch", bounded, async t => {
+  for (const ending of ["removal", "expiry"]) {
+    await t.test(ending, async t => {
+      const { room, advance, drop, create, connect, join } = await waitingHost(
+        t,
+        { roster: state => [...state], heartbeatMs: 1_000_000 },
+        { ...table, tickMs: 100_000, inputPolicy: "first" },
+        ["setTimeout", "setInterval"],
+      );
+      const { a, invite } = await create();
+      const b = await join(invite);
+      const c = connect({ type: "join", invite, name: "Cy" });
+      await c.until(() => true);
+      await drop(c);
+      const { epoch } = await b.until(f => f.connected[2] === false);
+      advance(59_999);
+      b.send(1);
+      await b.flush();
+      if (ending === "expiry") advance(1);
+      else a.socket.send(JSON.stringify({ type: "remove", slot: 2, epoch }));
+      await b.until(f => f.epoch > epoch);
+      b.send(2);
+      await b.flush();
+      assert.equal(room()?.tick, 0);
+      advance(100_000 - (ending === "expiry" ? 60_000 : 59_999));
+      assert.deepEqual((await b.until(f => f.tick === 1)).state, [0, 2, 0, 0]);
+    });
+  }
 });
 
 test("a room with fixed seats ignores a request to remove a player", bounded, async t => {
