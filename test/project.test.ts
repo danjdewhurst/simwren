@@ -893,6 +893,60 @@ test("a playtest keeps stepping after the end but records only the match", () =>
   assert.deepEqual([invalid.result, invalid.tick], [undefined, 3]);
 });
 
+test("a playtest replays with another clock and restores the clock", () => {
+  const { Date: before } = globalThis;
+  const now = performance.now;
+  const clocks: [string, () => unknown][] = [
+    ["Date.now", () => Math.floor(Date.now() / 1000)],
+    // UTC, because summer time can move the first read by another hour.
+    ["new Date", () => new Date().getUTCHours() >= 12],
+    ["month", () => new Date().getMonth()],
+    ["year", () => new Date().getFullYear()],
+    ["Date()", () => Date().slice(0, 3)],
+    ["performance.now", () => Math.floor(performance.now() / 60_000)],
+  ];
+  for (const [name, read] of clocks) {
+    const start: Game<{ n: number; at: unknown }, number> = {
+      slots: 1,
+      tickMs: 100,
+      initial: () => ({ n: 0, at: read() }),
+      accepts: game.accepts,
+      step: state => ({ ...state, n: state.n + 1 }),
+    };
+    const options = { ...settings, done: ({ n }: { n: number }) => n === 2 };
+    assert.deepEqual(
+      defineProject(start, options).playtest().summary.divergence,
+      { tick: 0, path: "$.at" },
+      name,
+    );
+    const step: typeof start = {
+      ...start,
+      initial: () => ({ n: 0, at: null }),
+      step: state => ({ n: state.n + 1, at: read() }),
+    };
+    const { summary } = defineProject(step, options).playtest();
+    assert.deepEqual(summary.divergence, { tick: 1, path: "$.at" }, name);
+    const fuzz = defineProject(step, options).fuzz({ runs: 1 });
+    assert(!fuzz.ok && fuzz.code === "repeatability", name);
+    assert.equal(fuzz.tick, 1);
+  }
+  // Other uses of Date keep their results.
+  const fixed: Game<number, number> = {
+    ...game,
+    step(state, inputs) {
+      assert.equal(new Date(5).getTime() + Date.UTC(1970, 0), 5);
+      assert(new Date(5) instanceof Date);
+      return game.step(state, inputs);
+    },
+  };
+  assert(defineProject(fixed, settings).playtest().summary.ok);
+  const thrower = defineProject({ ...game, step: () => assert.fail() }, settings);
+  assert.throws(() => thrower.playtest());
+  assert.equal(globalThis.Date, before);
+  assert.equal(performance.now, now);
+  assert.equal(Object.hasOwn(performance, "now"), false);
+});
+
 test("the tools call cadence.urgent on the ticks that a live room does", () => {
   const seen = new Set<number>();
   function cadence(urgent: (state: number) => boolean) {

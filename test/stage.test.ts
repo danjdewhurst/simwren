@@ -64,6 +64,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/src/server/sqlite-rooms.js",
       "dist/src/server/sqlite.js",
       "dist/src/server/world.js",
+      "dist/src/testing/clock.js",
       "dist/src/testing/explore.js",
       "dist/src/testing/fuzz.js",
       "dist/src/testing/regression.js",

@@ -42,6 +42,8 @@ export type ReplayResult = {
 export interface Divergence {
   tick: number;
   path?: string;
+  /** The replay agreed, but this step gave another result when it ran again after later ticks. */
+  repeated?: true;
 }
 
 /** @internal Read the first difference of a failed replay without its values, which can be private. */
@@ -53,11 +55,36 @@ export function divergenceOf(result: ReplayResult): Divergence | undefined {
 /** @internal Older projects do not name the difference. */
 export function divergenceReason(divergence?: Divergence) {
   if (!divergence) return "The game state changed on replay";
-  const { tick, path } = divergence;
+  const { tick, path, repeated } = divergence;
+  if (repeated) return `Step ${tick} gave another value when it ran again after later ticks, at ${path}`;
   if (path === undefined) return `The replay refused a recorded command at tick ${tick}`;
   return tick === 0
     ? `initial() gave another state on replay, at ${path}`
     : `The replay gave another value at tick ${tick}, ${path}`;
+}
+
+const maxSamples = 8;
+
+/** @internal Choose steps to run again out of order, from the last sample back to the first step. Zero-based. */
+export function sampledTicks(steps: number) {
+  const count = Math.min(steps, maxSamples);
+  return Array.from({ length: count }, (_, index) => Math.floor(((count - 1 - index) * steps) / count));
+}
+
+/** @internal Run some recorded steps again out of order. A variable that holds the last command changes a result. */
+export function repeatSteps<State, Input>(
+  game: Rules<State, Input>,
+  { initialState, steps }: Trace<State, Input>,
+): Divergence | undefined {
+  for (const index of sampledTicks(steps.length)) {
+    const { inputs, expectedState } = steps[index] as Trace<State, Input>["steps"][number];
+    // A recorded state can be null, so only the first step starts from the initial state.
+    const before = index === 0 ? initialState : (steps[index - 1]?.expectedState as State);
+    const state = game.step(structuredClone(before), structuredClone(inputs));
+    const difference = sameJson(expectedState, state) ? undefined : firstDifference(expectedState, state);
+    if (difference) return { tick: index + 1, path: difference.path, repeated: true };
+  }
+  return undefined;
 }
 
 function isContainer(value: unknown): value is Record<string, unknown> {

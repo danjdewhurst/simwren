@@ -193,7 +193,7 @@ export function replayChanged(divergence?: Divergence) {
     ...failure(
       "repeatability",
       `${divergenceReason(divergence)}.`,
-      "Check the initial state and rules for nondeterminism.",
+      "Check the initial state and rules for clocks, random values and variables outside the state.",
     ),
     // A project supplies this object. Copy only the fields that cannot hold game state.
     ...(divergence && { tick: divergence.tick, path: divergence.path }),
@@ -205,7 +205,6 @@ function recordFailure(
   file: string,
   failed: ReturnType<typeof failure> & { tick?: number },
   trace: Trace | undefined,
-  seed: string | undefined,
 ) {
   if (!trace) return { ...failed, traceRecorded: false };
   const error = writeTrace(file, trace, "--record-failure");
@@ -219,15 +218,13 @@ function recordFailure(
   }
   // The trace of a refused, thrown or mutated tick ends one step earlier.
   const last = Math.min(failed.tick ?? Infinity, trace.steps.length);
+  // Never suggest replay for `repeatability`. It uses the real clock and a new process, so it can pass.
   const inspect = `Inspect the private trace with inspect FILE --tick ${last}.`;
-  const compare = `Compare the private trace with replay FILE${seed === undefined ? "" : ` --seed ${seed}`}.`;
   return {
     ...failed,
     traceRecorded: true,
     nextStep:
-      failed.code === "budget" || failed.code === "assertion"
-        ? inspect
-        : `${failed.nextStep} ${failed.code === "repeatability" ? compare : inspect}`,
+      failed.code === "budget" || failed.code === "assertion" ? inspect : `${failed.nextStep} ${inspect}`,
   };
 }
 
@@ -274,7 +271,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
         }
         const destination = options.get("record-failure");
         const fail = (failed: Parameters<typeof recordFailure>[1], trace?: Trace) =>
-          destination ? recordFailure(destination, failed, trace, local ? seed : undefined) : failed;
+          destination ? recordFailure(destination, failed, trace) : failed;
         let match: Playtest;
         let thrown: ThrownMatch | undefined;
         try {

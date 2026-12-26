@@ -103,7 +103,7 @@ const internal = [
     "sqlite",
     "world",
   ].map(name => "server/" + name),
-  ...["explore", "fuzz", "regression", "replay", "runner", "sweep", "timeline", "trace"].map(
+  ...["clock", "explore", "fuzz", "regression", "replay", "runner", "sweep", "timeline", "trace"].map(
     name => "testing/" + name,
   ),
 ];

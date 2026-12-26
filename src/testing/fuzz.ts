@@ -1,7 +1,8 @@
 import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
 import { oversize } from "../limits.ts";
 import { createRandom } from "../random.ts";
-import { firstDifference } from "./replay.ts";
+import { movableClock } from "./clock.ts";
+import { firstDifference, sampledTicks } from "./replay.ts";
 import { type BotMatch, doneAtStart, findMutation, restTicks, skipsSnapshot, viewDefect } from "./runner.ts";
 import { createTraceRecorder, type Trace, TraceValidationError, validateJson } from "./trace.ts";
 
@@ -52,6 +53,7 @@ export type FuzzResult<State, Input> = { gameId: string; seed: number } & (
       foundAt: number;
       /**
        * Completed steps of the failing match. An invariant, view or done failure includes the step that caused it.
+       * If a repeat after the end of the match failed, the trace holds the whole match.
        * Null if there is no valid initial state.
        */
       trace: Trace<State, Input> | null;
@@ -158,6 +160,7 @@ export function fuzzGame<State, Input, View>(
     view: () => State | View,
     list: () => readonly unknown[],
   ) => unknown;
+  let clock: ReturnType<typeof movableClock>;
 
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
@@ -246,7 +249,8 @@ export function fuzzGame<State, Input, View>(
     }
     if (opening === undefined) return { failure, frames, states, played, ended };
     let state = JSON.parse(opening) as State;
-    // The object that the rules returned for this state. A later step must not write to it, as a reused buffer does.
+    // The object that the rules returned for this state, as a live room holds it. A later step must not write to it,
+    // as a reused buffer does.
     let returned = intact(openingState, opening) ? { value: openingState, text: opening } : undefined;
     for (;;) {
       const current = state;
@@ -342,8 +346,8 @@ export function fuzzGame<State, Input, View>(
       if (failure) break;
       const text = JSON.stringify(inputs);
       frame = JSON.parse(text) as Frame;
-      const earlier = returned;
-      const kept = () => !earlier || unchanged(earlier.value, earlier.text, "step", "earlier state");
+      const live = returned ?? { value: current, text: before };
+      const kept = () => live.value === current || unchanged(live.value, live.text, "step", "earlier state");
       const next = guard("step", current, before, () => game.step(current, inputs));
       if (!next) break;
       if (!unchanged(inputs, text, "step", "inputs")) break;
@@ -351,25 +355,64 @@ export function fuzzGame<State, Input, View>(
       if (!storable(next.value, "step")) break;
       // Rules can return data that they share between rounds or calls. A copy keeps a later edit out of it.
       const result = JSON.stringify(next.value);
-      // A second call must agree. Hidden counters, clocks and Math.random fail here.
+      // A second call must agree. It gets the object that the rules returned and another clock. Counters, clocks,
+      // Math.random and a state that JSON does not keep fail here.
+      const held = live.value as State;
       const repeated = JSON.parse(text) as (Input | null)[];
-      const again = guard("step", current, before, () => game.step(current, repeated));
+      const again = guard("step", held, live.text, () => clock.later(() => game.step(held, repeated)));
       if (!again || !unchanged(repeated, text, "step", "inputs")) break;
       if (!kept() || !storable(again.value, "step")) break;
       // Equal text is the usual case and costs less than a full comparison. Key order alone is not a difference.
-      const difference =
-        JSON.stringify(again.value) === result ? undefined : firstDifference(JSON.parse(result), again.value);
+      const second = JSON.stringify(again.value);
+      const difference = second === result ? undefined : firstDifference(JSON.parse(result), again.value);
       if (difference) {
-        fail(
-          "repeatability",
-          "step",
-          `step gave two results for the same state and inputs at ${difference.path}`,
-        );
+        const retry = (from: State) => {
+          try {
+            return JSON.stringify(game.step(from, JSON.parse(text)));
+          } catch {
+            return undefined;
+          }
+        };
+        // Only a state that holds one object in two places keeps both results apart.
+        if (held !== current && retry(held) === second && retry(JSON.parse(before)) === result)
+          fail(
+            "state",
+            "step",
+            `step gave another result for the state that the rules returned than for its JSON copy at ${difference.path}. The state holds one object in two places`,
+          );
+        else
+          fail(
+            "repeatability",
+            "step",
+            `step gave two results for the same state and inputs at ${difference.path}`,
+          );
         break;
       }
-      returned = { value: next.value, text: result };
+      returned = { value: again.value, text: second };
       state = JSON.parse(result) as State;
       played.push(text);
+    }
+    // Earlier ticks must still agree after later ones. A variable that holds the last command fails here.
+    for (const index of failure ? [] : sampledTicks(played.length)) {
+      const before = states[index] as string;
+      const text = played[index] as string;
+      const from = JSON.parse(before) as State;
+      tick = index + 1;
+      frame = JSON.parse(text) as Frame;
+      const next = guard("step", from, before, () => game.step(from, JSON.parse(text)));
+      if (!next || !storable(next.value, "step")) break;
+      const expected = states[tick] as string;
+      const difference =
+        JSON.stringify(next.value) === expected
+          ? undefined
+          : firstDifference(JSON.parse(expected), next.value);
+      if (!difference) continue;
+      fail(
+        "repeatability",
+        "step",
+        `step gave another result when it ran again after later ticks at ${difference.path}`,
+      );
+      break;
     }
     return { failure, frames, states, played, ended };
   }
@@ -453,45 +496,53 @@ export function fuzzGame<State, Input, View>(
     return best;
   }
 
-  let ticks = 0;
-  let finished = 0;
-  for (let run = 1; run <= runs; run++) {
-    const result = disturbed(seeds.integer(4294967296));
-    ticks += result.ended ?? result.played.length;
-    if (result.ended !== undefined) finished++;
-    if (!result.failure) continue;
-    // Shorter matches replay recorded commands and never call `commands`, so they cannot repeat its defect.
-    const { failure, states, played } =
-      result.failure.source === "commands"
-        ? { ...result, failure: result.failure }
-        : shrink(result, result.failure);
-    let trace: Trace<State, Input> | null = null;
-    const [initial, ...expected] = states.map(text => JSON.parse(text) as State);
-    if (initial !== undefined) {
-      const recorder = createTraceRecorder<State, Input>(identity.gameId, identity.rulesRevision, initial);
-      for (const [index, state] of expected.entries())
-        recorder.record(JSON.parse(played[index] as string) as (Input | null)[], state);
-      trace = recorder.snapshot();
+  function search(): FuzzResult<State, Input> {
+    let ticks = 0;
+    let finished = 0;
+    for (let run = 1; run <= runs; run++) {
+      const result = disturbed(seeds.integer(4294967296));
+      ticks += result.ended ?? result.played.length;
+      if (result.ended !== undefined) finished++;
+      if (!result.failure) continue;
+      // Shorter matches replay recorded commands and never call `commands`, so they cannot repeat its defect.
+      const { failure, states, played } =
+        result.failure.source === "commands"
+          ? { ...result, failure: result.failure }
+          : shrink(result, result.failure);
+      let trace: Trace<State, Input> | null = null;
+      const [initial, ...expected] = states.map(text => JSON.parse(text) as State);
+      if (initial !== undefined) {
+        const recorder = createTraceRecorder<State, Input>(identity.gameId, identity.rulesRevision, initial);
+        for (const [index, state] of expected.entries())
+          recorder.record(JSON.parse(played[index] as string) as (Input | null)[], state);
+        trace = recorder.snapshot();
+      }
+      return {
+        ok: false,
+        gameId: identity.gameId,
+        seed,
+        run,
+        foundAt: result.failure.tick,
+        trace,
+        ...failure,
+      };
     }
     return {
-      ok: false,
+      ok: true,
       gameId: identity.gameId,
       seed,
-      run,
-      foundAt: result.failure.tick,
-      trace,
-      ...failure,
+      runs,
+      ticks,
+      finished,
+      // A command can be the text "__proto__". fromEntries keeps it as an ordinary key.
+      ...(commands ? { commands: Object.fromEntries(counts) } : {}),
+      ...(truncated ? { commandsTruncated: true as const } : {}),
     };
   }
-  return {
-    ok: true,
-    gameId: identity.gameId,
-    seed,
-    runs,
-    ticks,
-    finished,
-    // A command can be the text "__proto__". fromEntries keeps it as an ordinary key.
-    ...(commands ? { commands: Object.fromEntries(counts) } : {}),
-    ...(truncated ? { commandsTruncated: true as const } : {}),
-  };
+  clock = movableClock();
+  try {
+    return search();
+  } finally {
+    clock.restore();
+  }
 }

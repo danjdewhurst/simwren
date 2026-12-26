@@ -2,7 +2,8 @@ import { type Game, type PrivateGame, playerView, type Snapshot } from "./game.t
 import { createRandom } from "./random.ts";
 import { type RoomOptions, roomSettings } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
-import { type Divergence, divergenceOf, replayTrace, retestFrames } from "./testing/replay.ts";
+import { movableClock } from "./testing/clock.ts";
+import { type Divergence, divergenceOf, repeatSteps, replayTrace, retestFrames } from "./testing/replay.ts";
 import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
 import {
   type BotMatch,
@@ -207,6 +208,17 @@ function createProject<State, Input, View>(
         });
     return createProject(rules, settings, { gameId, rulesRevision }, original);
   }
+  /** Replay with other clock values, then repeat some steps out of order, as a host with several rooms does. */
+  function replayElsewhere(trace: Trace<State, Input>) {
+    const clock = movableClock();
+    try {
+      return clock.later(
+        () => divergenceOf(replayTrace(game, trace, rulesRevision)) ?? repeatSteps(game, trace),
+      );
+    } finally {
+      clock.restore();
+    }
+  }
   return Object.freeze<DefinedProject<State, Input>>({
     gameId,
     rulesRevision,
@@ -230,7 +242,7 @@ function createProject<State, Input, View>(
         const trace = recorder.snapshot();
         // A mutation can also break a shared initial state, so a replay proves nothing.
         const mutated = !result.ok && result.code === "mutation";
-        const divergence = mutated ? undefined : divergenceOf(replayTrace(game, trace, rulesRevision));
+        const divergence = mutated ? undefined : replayElsewhere(trace);
         const repeatable = !mutated && !divergence;
         const summary = {
           ok: result.ok && repeatable,
