@@ -31,6 +31,53 @@ export function skipCompile(project: Fixture) {
   useCompiler(project, `console.log(${JSON.stringify(files.join("\n"))});`);
 }
 
+/**
+ * Stand in for the type check with one rule: a number constant must not hold text. The result reads the
+ * sources like TypeScript, for tests of what the host does with a failed build.
+ */
+export function checkNumbers(project: Fixture) {
+  useCompiler(
+    project,
+    `
+    import { globSync, readFileSync } from "node:fs";
+    import { resolve } from "node:path";
+    for (const file of globSync("*.ts")) {
+      console.log(resolve(file));
+      const wrong = /: number = ["']/.test(readFileSync(file, "utf8"));
+      if (wrong) process.exitCode = 1;
+      console.log(wrong ? file + "(1,7): error TS2322: Wrong type." : "TSFILE: " + resolve("dist", file.replace(".ts", ".js")));
+    }
+  `,
+  );
+}
+
+/**
+ * Hold back each timer of the host with one of these delays. `run` fires the waiting ones at once, so a test
+ * neither waits for them nor races them.
+ */
+export function holdTimers(t: TestContext, ...delays: number[]) {
+  const waiting = new Map<unknown, () => void>();
+  const { setTimeout, clearTimeout } = globalThis;
+  t.mock.method(globalThis, "setTimeout", (run: () => void, ms?: number, ...args: []) => {
+    const held = ms !== undefined && delays.includes(ms);
+    const timer = setTimeout(held ? () => {} : run, held ? 0 : ms, ...args);
+    if (held) waiting.set(timer, run);
+    return timer;
+  });
+  t.mock.method(globalThis, "clearTimeout", (timer?: NodeJS.Timeout) => {
+    waiting.delete(timer);
+    clearTimeout(timer);
+  });
+  return {
+    waiting: () => waiting.size,
+    run() {
+      const due = [...waiting.values()];
+      waiting.clear();
+      for (const run of due) run();
+    },
+  };
+}
+
 // The first build is not under test, so the host starts with its file list and an empty client.
 // The host changes the process directory. Keep tests in each file sequential.
 export async function host(
