@@ -121,7 +121,8 @@ export async function clientImports(
     ["dist/client.js", "index.html"].map(file => readFile(file).catch(() => undefined)),
   );
   const modules = new Map<string, Uint8Array>();
-  if (!client) return { modules, warnings: [] };
+  // An empty client imports nothing.
+  if (!client?.length) return { modules, warnings: [] };
   const mapped = html && mappedNames(html.toString("utf8"));
   const compiled = new Set(emitted.map(file => resolve(file)));
   const warnings = new Set<string>();
