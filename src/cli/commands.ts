@@ -305,7 +305,7 @@ export function matchCommands(defaultGame: MatchOperations, ...others: MatchOper
     {
       name: "replay",
       help: local
-        ? "replay FILE [--seed N] [--json]\n    Check the game ID and replay from the project’s initial state, or from the seed of the recorded match."
+        ? "replay FILE [--seed N] [--json]\n    Check the game ID and replay with the recorded seed when present. Supply --seed for older seeded traces."
         : "replay FILE [--json]\n    Use the recorded gameId and any recorded seed.",
       argument: "a trace file",
       ...(local ? { options: ["seed"] } : {}),

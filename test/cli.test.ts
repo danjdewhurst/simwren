@@ -788,21 +788,56 @@ test("sweep names the seed that fails, and --seed repeats it in playtest, replay
   assert.equal((await run(["replay", path, "--seed", "3"])).result.ticks, 1);
   assert.equal((await run(["retest", path, "--seed", "3"], 1)).result.reason, "seed three");
 
-  const lost = (await run(["replay", path], 1)).result;
+  assert.equal((await run(["replay", path])).result.ticks, 1);
+  assert.equal((await run(["retest", path], 1)).result.reason, "seed three");
+  for (const command of ["replay", "retest"]) {
+    const conflict = (await run([command, path, "--seed", "4"], 2)).result;
+    assert.equal(conflict.code, "usage");
+    assert.match(conflict.nextStep, /Omit --seed/);
+  }
+
+  const trace = JSON.parse(readFileSync(path, "utf8"));
+  assert.equal(trace.projectSeed, 3);
+  write("simwren.ts", passing.replace("seed * 10", "seed * 20"));
+  assert.match((await run(["replay", path], 1)).result.nextStep, /start\(3\)/);
+  assert.match((await run(["retest", path])).result.note, /start\(3\)/);
+  write("simwren.ts", failing);
+
+  const legacy = file("legacy.json");
+  writeFileSync(legacy, JSON.stringify({ ...trace, projectSeed: undefined }));
+  const lost = (await run(["replay", legacy], 1)).result;
   assert.deepEqual([lost.code, lost.tick, lost.path], ["initial", 0, "$.hidden"]);
   assert.match(lost.nextStep, /run replay FILE --seed N with that seed/);
   assert.match(
-    (await run(["replay", path, "--seed", "4"], 1)).result.nextStep,
+    (await run(["replay", legacy, "--seed", "4"], 1)).result.nextStep,
     /Check that --seed 4 is the seed/,
   );
   // The wrong start passes the assertion, so the result must say that it covers another match.
-  assert.match((await run(["retest", path])).result.note, /run retest FILE --seed N with that seed/);
-  const wrong = (await run(["retest", path, "--require-done"], 1)).result;
+  assert.match((await run(["retest", legacy])).result.note, /run retest FILE --seed N with that seed/);
+  const wrong = (await run(["retest", legacy, "--require-done"], 1)).result;
   assert.equal(wrong.code, "incomplete");
   assert.match(wrong.nextStep, /another state\. .*--seed N .*Inspect the original trace/);
 
   write("simwren.ts", passing);
   assert.deepEqual((await run(["retest", path, "--seed", "3"])).result, { ok: true, ticks: 1 });
+  assert.deepEqual((await run(["retest", path])).result, { ok: true, ticks: 1 });
+  for (const seed of [0, 4294967295]) {
+    const success = file(`success-${seed}.json`);
+    await run(["playtest", "--seed", String(seed), "--record", success]);
+    assert.equal(JSON.parse(readFileSync(success, "utf8")).projectSeed, seed);
+    await run(["replay", success]);
+  }
+  writeFileSync(legacy, JSON.stringify({ ...trace, restored: true }));
+  assert.equal((await run(["replay", legacy], 1)).result.path, "$.projectSeed");
+  for (const projectSeed of [-1, 2 ** 32, 1.5, "3", null]) {
+    writeFileSync(legacy, JSON.stringify({ ...trace, projectSeed }));
+    assert.equal((await run(["replay", legacy], 1)).result.path, "$.projectSeed");
+  }
+  write("simwren.ts", seeded('() => { throw new Error("broken check"); }'));
+  const thrown = file("thrown.json");
+  await run(["playtest", "--seed", "3", "--record-failure", thrown], 1);
+  assert.equal(JSON.parse(readFileSync(thrown, "utf8")).projectSeed, 3);
+  write("simwren.ts", passing);
   assert.equal((await run(["playtest", "--seed", "3"])).result.seed, 3);
   assert.equal("seed" in (await run(["playtest"])).result, false);
   const passed = (await run(["sweep", "--runs=2", "--seed=4294967294"])).result;
