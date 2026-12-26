@@ -12,6 +12,6 @@ A fresh agent received a brief for a two-player game with nine fireflies. Take o
 
 ## Repeatable CI trial
 
-Run **Private publishing** on a fresh GitHub-hosted Ubuntu worker. The [setup script](../../test/publishing.sh) installs the SDK, sets two loopback names, creates disposable SSH keys and test TLS, then publishes a solo RPG and Last Light. The [browser scenario](../../test/publishing.ts) checks anonymous denial, a solo move, two seats and a reload. It interrupts a helper during a drain, checks contention and recovery, sends verification to the wrong game and checks rollback. It then updates the game with the original link and checks a fresh match and removal after restart.
+Run **Private publishing** on a fresh GitHub-hosted Ubuntu worker. The [setup script](../../test/publishing.sh) installs the SDK, sets two loopback names, creates disposable SSH keys and test TLS, then publishes a solo RPG and Last Light. The [browser scenario](../../test/publishing.ts) checks anonymous denial, a solo move, two seats and a reload. It interrupts a helper during a drain, checks that a concurrent removal is refused, verifies recovery, changes the proxy Host header to the solo hostname and checks rollback. It then updates the game with the original link and checks a fresh match and removal after restart.
 
 The job restarts Docker and the gate. A full worker reboot would terminate the job. Use the [separate VM reboot procedure](safe-updates.md#reboot) to test a changed boot ID and interrupted switch. Never run the job on a shared host.
