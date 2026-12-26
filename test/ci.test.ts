@@ -15,7 +15,7 @@ import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 test("every CI job runs on a fresh hosted worker", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   const routes = [...yaml.matchAll(/^ +runs-on: (.*)$/gm)].map(([, label]) => label);
-  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04", "ubuntu-24.04"]);
+  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04-arm", "ubuntu-24.04", "ubuntu-24.04"]);
 });
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {
@@ -49,7 +49,9 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
   const job = yaml.split("\n  browser:\n")[1]?.split(/\n {2}\w+:/)[0];
   assert(job);
   assert.match(job, /^ {4}runs-on: ubuntu-24\.04$/m);
-  assert.match(job, /persist-credentials: false/);
+  // The checkout step fetches a public URL and stores no credentials.
+  assert.match(job, /^ {6}- \*checkout$/m);
+  assert.doesNotMatch(yaml, /actions\/checkout|github\.token|secrets\./);
   assert.match(job, /^ {4}timeout-minutes: 5$/m);
   assert.match(job, /^ {6}- run: node test\/browser-smoke\.ts\n {8}timeout-minutes: 2$/m);
   assert.match(
@@ -112,19 +114,10 @@ test("the CI matrix runs every test file once per Node version", () => {
   );
   assert.match(yaml, /^ +node: \[24, 26\]$/m);
   assert.match(yaml, /node test\/ci-shard\.ts \$\{\{ matrix.shard \}\}/);
-  assert.match(yaml, /node build\.mjs .*matrix\.shard != 1 && '--shard' \|\| ''/);
-  const checks = yaml.match(/^ {6}- if: matrix\.shard == (\d+)\n {8}run: \|\n((?: {10}.+\n)+)/m);
-  assert(checks?.[2]);
-  // Only this shard installs Biome.
-  assert.equal(checks[1], "5");
-  assert.deepEqual(checks[2].trim().split(/\n +/), [
-    "npm run lint",
-    "npm run format:check",
-    "npm run --silent playtest",
-    "node docs/benchmark/effort/analyze.mjs",
-    "node docs/benchmark/layout/analyze.mjs",
-    "node docs/benchmark/reuse/analyze.mjs",
-  ]);
+  assert.match(yaml, /^ {10}node build\.mjs --shard$/m);
+  // The guide tests need the screenshots.
+  assert.match(yaml, /^ {6}SCREENSHOTS: \$\{\{ matrix\.shard == 1 \}\}$/m);
+  for (const name of ["guides", "guides-checkout"]) assert(groups[0]?.includes(name), name);
   assert(jobs.every(files => files.length > 0));
   // A renamed or deleted file must not leave a stale scheduling hint.
   for (const name of groups.flat()) assert(existsSync(`test/${name}.test.ts`), name);
@@ -165,12 +158,24 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   assert.match(result.stdout, /unfinished/);
 });
 
-test("only the lint shard uses the full install", () => {
+test("one CI job installs with npm, checks all types and runs every static check", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
-  assert.match(
-    yaml,
-    /if \[\[ "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+node test\/ci-install\.ts @biomejs\s+else\s+npm ci --prefer-offline --no-fund\n/,
-  );
+  const job = yaml.split("\n  static:\n")[1]?.split(/\n {2}\w+:/)[0];
+  const steps = job?.split("\n    steps:\n")[1]?.trim().split(/\n */);
+  assert.deepEqual(steps, [
+    "- *checkout",
+    "- run: npm ci --prefer-offline --no-fund",
+    "- run: |",
+    "npm run build &",
+    "build=$!",
+    "npm run lint",
+    "npm run format:check",
+    "npm run --silent playtest",
+    "node docs/benchmark/effort/analyze.mjs",
+    "node docs/benchmark/layout/analyze.mjs",
+    "node docs/benchmark/reuse/analyze.mjs",
+    'wait "$build"',
+  ]);
 });
 
 test("fresh runners install the exact locked packages for their platform", {
