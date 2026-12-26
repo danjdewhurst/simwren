@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import test from "node:test";
+import { Worker } from "node:worker_threads";
 import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import { aim } from "../examples/lantern-yard/aim.ts";
 import { courier } from "../examples/lantern-yard/bot.ts";
@@ -15,6 +17,7 @@ import {
 } from "../examples/lantern-yard/timing.ts";
 import { simulate } from "../src/game.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
+import type { Result } from "./lantern-yard-duel.ts";
 
 function body<T>(value: T | undefined): T {
   assert.ok(value);
@@ -30,6 +33,11 @@ function run(state: State, inputs: (Move | null)[], ticks: number) {
   for (let tick = 0; tick < ticks; tick++) next = game.step(next, inputs);
   return next;
 }
+// The physics of these duels takes half of the time, so they run on a second thread beside the other tests.
+const seeds = Array.from({ length: 16 }, (_, seed) => seed);
+const worker = new Worker(new URL("./lantern-yard-duel.ts", import.meta.url), { workerData: seeds });
+const duels = once(worker, "message") as Promise<[Result[]]>;
+
 /** A duel after the countdown. */
 const duel = run(game.initial(), [idle, idle], startTicks);
 const solo = run(game.initial(), [idle, null], startTicks);
@@ -483,46 +491,6 @@ test("a throw turns to a target within 15 degrees and 10 m, but does not lead it
   assert(Math.abs(Math.hypot(aim(from, [at(14, 5)]).x, aim(from, [at(14, 5)]).z) - 12) < 1e-9);
 });
 
-/** Two bots play both sides. The match must end, and nobody may stand in one place against their will. */
-function match(seed: number, rounds = 2) {
-  const bots = [courier(0, seed), courier(1, seed)];
-  let state = game.initial();
-  const results: { winner: number | null; hits: number; seconds: number; side: number }[] = [];
-  for (let tick = 0; results.length < rounds; tick++) {
-    assert(tick < rounds * 2 * roundTicks, `Seed ${seed} does not end`);
-    const before = state.view.restIn;
-    state = game.step(
-      state,
-      bots.map((bot, slot) => bot(game.view(state, slot), tick)),
-    );
-    const { winner, restIn, scores, clock, round } = state.view;
-    if (before || !restIn) continue;
-    results.push({
-      winner,
-      hits: scores.reduce((a, b) => a + b),
-      seconds: ((roundTicks - clock) * tickMs) / 1000,
-      side: ((winner ?? 0) + round) % 2,
-    });
-  }
-  return { state, results };
-}
-
-test("bots finish every duel with a hit every few seconds, and no seat or side wins too often", {
-  timeout: 240_000,
-}, t => {
-  const results = Array.from({ length: 16 }, (_, seed) => match(seed).results).flat();
-  const times = results.map(({ seconds }) => seconds).sort((a, b) => a - b);
-  const hits = results.reduce((sum, result) => sum + result.hits, 0);
-  const pace = times.reduce((a, b) => a + b) / hits;
-  const seat = results.filter(({ winner }) => winner === 0).length;
-  const side = results.filter(result => result.side === 0).length;
-  t.diagnostic(`${results.length} duels: median ${times[16]} s, longest ${times.at(-1)} s`);
-  t.diagnostic(`a hit every ${pace.toFixed(1)} s, Coral won ${seat}, the right side won ${side}`);
-  assert(pace > 1.5 && pace < 8, `A hit every ${pace} s`);
-  // An even game leaves this range in about 1 of 1000 sets of 32 duels.
-  for (const wins of [seat, side]) assert(wins >= 7 && wins <= 25, `${wins} of 32`);
-});
-
 test("after a wild round each courier still crosses the yard and throws", {
   timeout: 240_000,
 }, t => {
@@ -617,4 +585,21 @@ test("a full duel replays from JSON, a solo bot finishes, and fuzz finds no brok
   assert(result.ok && summary.repeatable, JSON.stringify(summary));
   const fuzz = project.fuzz({ runs: 12 });
   assert(fuzz.ok, JSON.stringify({ ...fuzz, trace: undefined }));
+});
+
+test("bots finish every duel with a hit every few seconds, and no seat or side wins too often", {
+  timeout: 240_000,
+}, async t => {
+  const [results] = await duels;
+  assert.equal(results.length, 32);
+  const times = results.map(({ seconds }) => seconds).sort((a, b) => a - b);
+  const hits = results.reduce((sum, result) => sum + result.hits, 0);
+  const pace = times.reduce((a, b) => a + b) / hits;
+  const seat = results.filter(({ winner }) => winner === 0).length;
+  const side = results.filter(result => result.side === 0).length;
+  t.diagnostic(`${results.length} duels: median ${times[16]} s, longest ${times.at(-1)} s`);
+  t.diagnostic(`a hit every ${pace.toFixed(1)} s, Coral won ${seat}, the right side won ${side}`);
+  assert(pace > 1.5 && pace < 8, `A hit every ${pace} s`);
+  // An even game leaves this range in about 1 of 1000 sets of 32 duels.
+  for (const wins of [seat, side]) assert(wins >= 7 && wins <= 25, `${wins} of 32`);
 });
