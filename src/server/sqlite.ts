@@ -42,6 +42,23 @@ export function createSqliteSaveStore(path: string): SaveStore & { close(): Prom
   }
 }
 
+/** Both kinds of room storage keep the exclusive lock until the host closes the database. */
+export function sqliteRoomStatements(database: ReturnType<typeof openPrivateDatabase>) {
+  database.exec(`PRAGMA locking_mode=EXCLUSIVE;
+    BEGIN EXCLUSIVE;
+    CREATE TABLE IF NOT EXISTS simwren_rooms (id TEXT PRIMARY KEY, data TEXT NOT NULL);
+    COMMIT;`);
+  const load = database.prepare(
+    "SELECT CASE WHEN length(CAST(id AS BLOB)) <= 36 THEN id END AS id, CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END AS data FROM simwren_rooms",
+  );
+  return {
+    /** An oversized ID or record has the value null. */
+    load: () => load.iterate(maxSaveBytes),
+    put: database.prepare("INSERT OR REPLACE INTO simwren_rooms(id, data) VALUES (?, ?)"),
+    remove: database.prepare("DELETE FROM simwren_rooms WHERE id = ?"),
+  };
+}
+
 /** Keep all statements synchronous so a room can include saves in its transaction. */
 export function sqliteSaveStatements(database: ReturnType<typeof openPrivateDatabase>) {
   function check(gameId: string, key: string) {

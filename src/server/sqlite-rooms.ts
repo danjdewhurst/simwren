@@ -1,25 +1,17 @@
 import type { RoomDatabase } from "./room-db.ts";
 import { maxSaveBytes, SaveError } from "./saves.ts";
-import { openPrivateDatabase, sqliteSaveStatements } from "./sqlite.ts";
+import { openPrivateDatabase, sqliteRoomStatements, sqliteSaveStatements } from "./sqlite.ts";
 
 /** Retain the exclusive lock across transactions until the room host closes. */
 export function openSqliteRooms(path: string): RoomDatabase {
   const db = openPrivateDatabase(path);
   try {
-    db.exec(`PRAGMA locking_mode=EXCLUSIVE;
-      BEGIN EXCLUSIVE;
-      CREATE TABLE IF NOT EXISTS simwren_rooms (id TEXT PRIMARY KEY, data TEXT NOT NULL);`);
+    const { load, put, remove } = sqliteRoomStatements(db);
     const profiles = sqliteSaveStatements(db);
-    db.exec("COMMIT");
-    const load = db.prepare(
-      "SELECT CASE WHEN length(CAST(id AS BLOB)) <= 36 THEN id END AS id, CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END AS data FROM simwren_rooms",
-    );
-    const remove = db.prepare("DELETE FROM simwren_rooms WHERE id = ?");
-    const put = db.prepare("INSERT OR REPLACE INTO simwren_rooms(id, data) VALUES (?, ?)");
     return {
       async load(limit = 1024) {
         const rooms = [];
-        for (const { id, data } of load.iterate(maxSaveBytes)) {
+        for (const { id, data } of load()) {
           if (typeof id !== "string" || typeof data !== "string") throw new Error("Invalid room record.");
           if (rooms.length >= limit) throw new Error("Increase maxRooms to load all checkpoints.");
           rooms.push({ id, data });

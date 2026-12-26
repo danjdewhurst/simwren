@@ -199,7 +199,7 @@ For an existing HTTP server, use `attachRooms(server, game, options)` instead of
 | `verifyScore(before, after, slot)` | absent | Optional predicate for a point or win in a two-seat verification room. |
 | `capture(initial, roomId, start)` | absent | Optional server-only factory for synchronous `record(inputs, state)` and `finish()` hooks. `start.restored` is true when `initial` holds restored saved progress. |
 | `saves` | absent | Optional [player progress](#save-player-progress) adapter. |
-| `recovery` | absent | Optional [SQLite room recovery](#recover-private-matches). Choose either this or `saves`. |
+| `recovery` | absent | Optional [SQLite room recovery](#recover-private-matches). Choose either this or `saves`. See [what to keep](#choose-what-to-keep). |
 
 Use positive integer millisecond durations up to 2147483647 for the timers and `game.tickMs`. The optional [snapshot cadence](#snapshot-cadence) also permits fractional tick durations. The private host supports 1–64 player slots. Unless you opt into an [open co-op roster](#open-co-op-roster), it requires the full roster, regardless of `requireFullRoom`. It uses the game's input policy, validation, normalization and per-slot projection. The host calls the capture factory once per ordinary match. Reconnects add no steps to a paused trace. A capture failure discards that capture and play continues.
 
@@ -240,6 +240,19 @@ The world folder holds format 1 JSON files with 64-digit stems. The all-zero jou
 3. For changed rules, raise `schema` and supply a pure `migrate(oldSchema, oldState)`. Validate the old shape and throw for unknown schemas. The host checks the result and publishes a new revision with empty history. Repair a damaged checkpoint with the old build first. Downgrades and unknown journal versions fail closed.
 4. For journal damage, an older rollback or a failed upgrade, stop all hosts. Preserve the damaged directory separately. Restore the complete verified backup with its matching build and private permissions. Discard queued requests and require fresh sessions before reopening admissions because a restored backup can reuse revisions. Changes since that backup are lost. Never combine files from different backups.
 
+### Choose what to keep
+
+A room keeps everything in memory by default. Most games need no storage, because a player can reconnect to a running host without it. Choose a storage mode by what a restart of the host must not lose.
+
+| Keep after a restart | Use | Storage |
+| --- | --- | --- |
+| Nothing | `createRoomHost` | Memory |
+| Each player's progress, but not the match | [`saves`](#save-player-progress) | Files, SQLite, PostgreSQL or your own store |
+| The match, but no player progress | [`recovery`](#recover-private-matches) | One SQLite file. Each write blocks the host until it ends. |
+| The match and each player's progress | [`createPersistentRoomHost`](#save-players-and-matches-together) | One SQLite file or one PostgreSQL schema. The room waits for each write. |
+
+Do not combine these modes. `createRoomHost` rejects `saves` together with `recovery`. With [`simwren deploy --data`](deploy.md#keep-player-saves), use only `saves`. An [open co-op roster](#open-co-op-roster) supports none of these modes.
+
 ### Recover private matches
 
 Use `createRoomHost` or `attachRooms` with a dedicated SQLite file in an existing private local directory. For a game with a nonnegative integer state, add this option to the host:
@@ -261,7 +274,7 @@ Recovery starts when all players are connected together for the first time. Unus
 
 Downtime counts toward each deadline. For connected players the window starts at the last checkpoint, so choose `reconnectMs` well above the tick interval and expected restart time. Keep the system clock accurate. Leave, operator closure, expiry and a game failure (code 1011) remove the record. A stored match could fail in the same way after each restart. The host reserves space for token rotation within the record limit. A failed checkpoint closes the affected sockets with 1012, pauses new rooms and retains the last committed tick. The host log names the room, the tick and the cause. Fix the cause and restart the host. During a storage outage, clients with saved seats receive retryable responses until the saved deadline. A failed deletion can leave an old record on disk. Inspect the database before restart after an error. Never restore an old backup with live seats. It could revive retired tokens.
 
-Use the following host when a game needs both features. The synchronous `createRoomHost` and `attachRooms` APIs still reject two independent stores.
+Use the [following host](#save-players-and-matches-together) when a game needs both features. The synchronous `createRoomHost` and `attachRooms` APIs still reject two independent stores.
 
 ### Save players and matches together
 
