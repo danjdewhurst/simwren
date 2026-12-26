@@ -59,6 +59,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { inspect } from "node:util";
+import { capture } from "./cli-process.ts";
 
 test("standalone levels do not count as project saves and stalled frames do not erase successes", async () => {
   const scene = projectLevel(fixture("rename"));
@@ -93,29 +94,30 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   assert.equal(JSON.parse(result.stdout).version, version);
   assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
   assert(!result.stdout.includes("sensitiveMarker"));
-  writeFileSync(file, "sensitiveMarker{");
-  const malformed = run("sessions", file);
-  assert.equal(malformed.status, 1);
-  assert.equal(malformed.stdout, "");
-  assert.match(malformed.stderr, /Expected valid session JSON/);
-  assert(!malformed.stderr.includes("sensitiveMarker"));
   // The runner reads its arguments on import, so each check needs a new copy of the module.
   const { argv } = process;
   t.after(() => {
     process.argv = argv;
   });
   process.argv = [process.execPath, "run.ts", "sessions", file];
-  for (const [index, input] of [
-    JSON.stringify({ ...valid, version: version - 1 }),
-    JSON.stringify({ ...valid, cohort: "other" }),
-    JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
-  ].entries()) {
+  const envelope = /^Error: Expected 1–500 version 2 sessions/;
+  for (const [index, [input, message]] of (
+    [
+      ["sensitiveMarker{", /Expected valid session JSON/],
+      [JSON.stringify({ ...valid, version: version - 1 }), envelope],
+      [JSON.stringify({ ...valid, cohort: "other" }), envelope],
+      [JSON.stringify({ ...valid, rows: Array(501).fill({}) }), envelope],
+    ] as const
+  ).entries()) {
     writeFileSync(file, input);
-    await assert.rejects(import(`./study/run.ts?check=${index}`), error => {
-      // An uncaught error prints this text.
-      const text = inspect(error);
-      assert.match(text, /^Error: Expected 1–500 version 2 sessions/);
-      return !text.includes("sensitiveMarker");
-    });
+    const { stdout } = await capture(() =>
+      assert.rejects(import(`./study/run.ts?check=${index}`), error => {
+        // An uncaught error prints this text.
+        const text = inspect(error);
+        assert.match(text, message);
+        return !text.includes("sensitiveMarker");
+      }),
+    );
+    assert.equal(stdout, "");
   }
 });
