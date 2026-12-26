@@ -58,6 +58,23 @@ The host lock covers staging, waiting and verification. Other management request
 
 The update request adds the expected digest, wait and bundle byte count after the new digest. The client sends the 64 grant characters followed by the bundle on SSH stdin and keeps it open until the reply. Never put the grant in a command line. Use matching gate and helper builds. Give the gate access to the same Docker engine. Keep the gate running at boot. It retries recovery under the host lock every two seconds while an update is pending. Status also attempts recovery. If recovery fails, check Docker and the admission directories. A result with `committed: true` means the new release won but admission or cleanup needs attention. For a stopped game, restart the retained container and check status. Use the operator open command if it is still draining. Retry with the same files and receipt. If Docker stalls during container creation and the helper dies, a stopped candidate can appear after cleanup. Compare the full container ID with the route and check the project, hostname, digest and port before removing a confirmed unused candidate. Preserve `~/.local/state/simwren/pending.json` until recovery finishes. Completed switches record both digests and image IDs in `history/PROJECT` under the same state directory. Docker can retain unused images. History does not preserve live rooms across a reboot.
 
+## Remove a private game
+
+Compare the release in your private receipt with `simwren status --target friends --json`. Compare its hostname with `simwren.publish.json`. This command permanently removes the selected game from the host. It needs no interactive prompt.
+
+<!-- guide: privileged -->
+```sh
+simwren unpublish --target friends --confirm "$HOME/current.json" --json
+```
+
+Use `--help` for syntax. Give the path to the receipt, never the link itself. The host checks the project, hostname, release digest and private grant. A receipt from a previous publication cannot remove a new one with the same game files and a new grant. Missing confirmation exits 2. An operational error exits 1. For `active`, wait for all waiting, playing and paused rooms to close. Removal checks again after closing admission. It does not disconnect an active match.
+
+Success exits 0 and reports `ok`, `removed` and the release digest. The private link and existing sessions stop working. The host removes the route, game container, private bridge and admission marker. It keeps build images, release history, separate data volumes and the local target configuration. Delete private copies of the obsolete link and receipt once removal is confirmed. Publishing again issues a new grant.
+
+Removal requires a routed, responsive game. For `unavailable`, check Docker and restore the game control socket before retrying. For `unrouted`, a revoked link cannot confirm removal. Have the operator check the retained container, verify ownership and issue a fresh private route and matching receipt. Never restore a leaked grant.
+
+The helper uses the same host lock and pending journal as updates. If interrupted before the removal decision, it restores the previous admission setting. After the decision, it finishes removal. The gate or the next host operation runs recovery. If the SSH response is lost, retry with the same receipt. An already absent game returns success. Status returns `missing` after removal. If `recovery: true` accompanies a refusal, check status. Have the operator run `open` if the game was previously open and is still draining. For `committed: true`, check Docker and retry cleanup with the same receipt. The helper receives `unpublish 1 PROJECT HOST SHA256 confirm` with the grant on stdin.
+
 ## Stage a standalone candidate
 
 Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy, util-linux `flock` and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.

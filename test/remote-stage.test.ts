@@ -57,6 +57,14 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
     join(root, "ssh"),
     `for cmd do :; done
 case "$cmd" in
+ *"exec simwren-host unpublish"*)
+   case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
+   [ "$(cat)" = "${"d".repeat(64)}" ] || exit 98
+   hash=\${cmd% confirm};hash=\${hash##* }
+   if [ "$FAULT" = recovery ];then printf '{"ok":false,"code":"recovery","committed":true,"release":"%s"}' "$hash";exit 1;fi
+   if [ "$FAULT" = active ];then echo '{"ok":false,"code":"active","playing":1,"total":1,"paused":0,"waiting":0,"recovery":true}';exit 1;fi
+   if [ "$FAULT" = stale ];then hash="${"b".repeat(64)}";fi
+   printf '{"ok":true,"removed":true,"release":"%s","url":"https://game.example.test","secret":"ignored"}' "$hash";exit 0;;
  *"exec simwren-host status"*)
    echo '{"ok":true,"release":"${"c".repeat(64)}","url":"https://game.example.test","routed":true,"draining":false,"total":3,"waiting":1,"playing":2,"paused":0,"secret":"redacted"}'; exit 0;;
  *"exec simwren-host update"*)
@@ -123,7 +131,7 @@ esac`,
         "--import",
         join(root, "dns.mjs"),
         resolve("dist/src/cli/bin.js"),
-        ...(["publish", "status"].includes(args[0] ?? "") ? [] : ["target"]),
+        ...(["publish", "status", "unpublish"].includes(args[0] ?? "") ? [] : ["target"]),
         ...args,
         "--json",
       ],
@@ -172,6 +180,17 @@ esac`,
   assert.equal(run([...update, "--wait", "301"], 2).code, "usage");
   assert.equal(run(update, 1).code, "receipt");
   writeFileSync(receipt, JSON.stringify(live));
+  const remove = ["unpublish", "--target", "test"];
+  assert.equal(run(remove, 2).code, "usage");
+  assert.equal(run([...remove, "--confirm", "missing"], 1).code, "receipt");
+  const confirmed = [...remove, "--confirm", receipt];
+  assert.deepEqual(run(confirmed), { ok: true, removed: true, release: live.release });
+  assert.equal(run(confirmed, 1, "stale").code, "transfer");
+  assert.equal(run(confirmed, 1, "recovery").committed, true);
+  const active = run(confirmed, 1, "active");
+  assert.equal(active.recovery, true);
+  assert.equal(active.playing, 1);
+  assert.match(active.nextStep, /open/);
   const busy = run([...update, "--wait", "300"], 1);
   assert.equal(busy.code, "active");
   assert.deepEqual([busy.waiting, busy.playing, busy.paused, busy.total], [1, 1, 1, 3]);

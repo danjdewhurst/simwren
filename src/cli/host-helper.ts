@@ -167,7 +167,7 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
@@ -204,18 +204,7 @@ else {
           "Check the registered project, host and release.",
         );
       if (!route || route.project !== project || route.hash !== hash) return mismatch();
-      let grant = "";
-      const timer = setTimeout(() => process.stdin.destroy(new Error()), 5000);
-      try {
-        for await (const chunk of process.stdin) {
-          grant += chunk.toString();
-          if (grant.length > 65) break;
-        }
-      } catch {
-        grant = "";
-      } finally {
-        clearTimeout(timer);
-      }
+      const grant = await readGrant();
       if (!/^[0-9a-f]{64}\n?$/.test(grant) || digest(Buffer.from(grant.trim())) !== route.grant)
         return failure("access", "Invalid grant.", "Supply the current grant on stdin.");
       const signal = AbortSignal.timeout(90000);
@@ -237,6 +226,14 @@ else {
       );
       return readRoute(host)?.generation !== route.generation ? mismatch() : result;
     }
+    if (action === "unpublish") {
+      if (args.length !== 6 || args[5] !== "confirm")
+        return failure("protocol", "Confirmation required.", "Use simwren unpublish --help.");
+      const grant = await readGrant();
+      if (!/^[0-9a-f]{64}\n?$/.test(grant))
+        return failure("access", "Invalid grant.", "Supply the current grant on stdin.");
+      return release(args, hash => stage(hash, true), undefined, digest(Buffer.from(grant.trim())));
+    }
     if (action === "update") {
       const size = Number(args[7]);
       if (!Number.isSafeInteger(size) || size < 1 || size > maxTransfer || String(size) !== args[7])
@@ -257,4 +254,20 @@ else {
   if (action === "update") process.stdin.destroy();
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = result.code === "protocol" ? 2 : 1;
+}
+
+async function readGrant() {
+  let grant = "";
+  const timer = setTimeout(() => process.stdin.destroy(new Error()), 5000);
+  try {
+    for await (const chunk of process.stdin) {
+      grant += chunk.toString();
+      if (grant.length > 65) break;
+    }
+  } catch {
+    grant = "";
+  } finally {
+    clearTimeout(timer);
+  }
+  return grant;
 }

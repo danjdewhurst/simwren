@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  rmdirSync,
   writeFileSync,
 } from "node:fs";
 import { get } from "node:http";
@@ -93,29 +94,40 @@ export async function release(
   args: string[],
   stage: (hash: string) => Promise<CommandResult>,
   upload?: { secret: string; controller: AbortController },
+  confirmation?: string,
 ): Promise<CommandResult> {
   const [action, version, project, host, hash = "", grant = ""] = args;
   const creating = action === "release" || action === "publish";
   const routing = action === "route" || action === "unroute";
-  if (
-    version !== "1" ||
-    !project ||
-    !projectIdPattern.test(project) ||
-    !hostname(host) ||
-    (action === "update"
-      ? !upload ||
-        args.length !== 8 ||
-        !hashPattern.test(hash) ||
-        !hashPattern.test(grant) ||
-        !/^(0|[1-9][0-9]{0,2})$/.test(args[6] ?? "") ||
-        Number(args[6]) > 300
-      : creating || routing
-        ? args.length !== (action === "route" ? 6 : 5) ||
-          !hashPattern.test(hash) ||
-          (action === "route" && !hashPattern.test(grant))
-        : args.length !== 4 || !action || !isAction(action))
-  )
-    return problem("protocol", "Invalid release request.", "Run simwren-host --help.");
+  const protocol = () => problem("protocol", "Invalid release request.", "Run simwren-host --help.");
+  if (version !== "1" || !project || !projectIdPattern.test(project) || !hostname(host)) return protocol();
+  if (action === "unpublish") {
+    if (
+      args.length !== 6 ||
+      grant !== "confirm" ||
+      !hashPattern.test(hash) ||
+      !confirmation ||
+      !hashPattern.test(confirmation)
+    )
+      return protocol();
+  } else if (action === "update") {
+    if (
+      !upload ||
+      args.length !== 8 ||
+      !hashPattern.test(hash) ||
+      !hashPattern.test(grant) ||
+      !/^(0|[1-9][0-9]{0,2})$/.test(args[6] ?? "") ||
+      Number(args[6]) > 300
+    )
+      return protocol();
+  } else if (creating || routing) {
+    if (
+      args.length !== (action === "route" ? 6 : 5) ||
+      !hashPattern.test(hash) ||
+      (action === "route" && !hashPattern.test(grant))
+    )
+      return protocol();
+  } else if (args.length !== 4 || !action || !isAction(action)) return protocol();
   const url = "https://" + host;
   const folder = join(state, "routes");
   const file = join(folder, host);
@@ -201,6 +213,76 @@ export async function release(
         "A route has no matching container.",
         "Check the registered route and use unroute before retrying.",
       );
+    if (action === "unpublish") {
+      const removed = { ok: true as const, removed: true, url, release: hash };
+      if (current && !previous)
+        return problem(
+          "unrouted",
+          "No live route to verify.",
+          "Ask the operator to check the revoked route and retained container.",
+        );
+      if (!current && !previous && !existsSync(file) && !records.some(r => r.project === project))
+        return removed;
+      if (
+        !current ||
+        !previous ||
+        current.hash !== hash ||
+        previous.hash !== hash ||
+        previous.project !== project ||
+        previous.container !== current.container ||
+        previous.port !== current.port ||
+        previous.grant !== confirmation ||
+        records.some(
+          r =>
+            r.container !== current.container &&
+            (r.host === host || r.project === project || r.port === current.port),
+        )
+      )
+        return conflict();
+      const status = await manage(current.container, "status");
+      if (!status.ok)
+        return problem(
+          "unavailable",
+          "Cannot confirm room counts.",
+          "Check that the container is running and the control socket responds.",
+        );
+      if (status.total) return active(status);
+      const network = await docker(["inspect", "--format", "{{.HostConfig.NetworkMode}}", current.container]);
+      if (!networkPattern.test(network)) return conflict();
+      const tx: Removal = {
+        kind: "remove",
+        old: previous,
+        network,
+        wasDraining: status.draining,
+        committed: false,
+      };
+      save(journal, tx);
+      const result = await (async () => {
+        admission(directoryFor(current), "drain");
+        const counts = await manage(current.container, "drain");
+        if (!counts.ok) return counts;
+        if (counts.total) return active(counts);
+        // Recovery must finish a committed removal, even if SSH disconnects.
+        save(journal, { ...tx, committed: true });
+        return removed;
+      })().catch(() => problem("recovery", "Removal interrupted.", "Check status before retrying."));
+      if (await recover(docker).catch(() => false)) return result;
+      if (!result.ok)
+        return {
+          ...result,
+          recovery: true,
+          nextStep: "Check status and use open if admission did not recover.",
+        };
+      return {
+        ...problem(
+          "recovery",
+          "Removal committed. Cleanup needs attention.",
+          "Check Docker and retry with the same receipt.",
+        ),
+        committed: true,
+        release: hash,
+      };
+    }
     if (action === "update" && upload) {
       if (
         !current ||
@@ -402,6 +484,8 @@ const active = (counts: { waiting: number; playing: number; paused: number; tota
 });
 
 type Engine = Awaited<ReturnType<typeof localEngine>>;
+type Removal = { kind: "remove"; old: Route; network: string; wasDraining: boolean; committed: boolean };
+const networkPattern = /^simwren-[a-f0-9-]{36}$/;
 type Pending = {
   old: Route;
   oldNetwork: string;
@@ -429,7 +513,8 @@ function save(file: string, value: unknown) {
 
 async function recover(docker: Engine) {
   if (!existsSync(journal)) return true;
-  const tx: Pending = JSON.parse(readFileSync(journal, "utf8"));
+  const tx: Pending | Removal = JSON.parse(readFileSync(journal, "utf8"));
+  if ("kind" in tx) return recoverRemoval(docker, tx);
   const { old, next, committed } = tx;
   const keep = committed ? next : old;
   if (
@@ -464,17 +549,10 @@ async function recover(docker: Engine) {
   // control endpoint must not strand the losing container or lock all projects.
   let opened = true;
   if (next) {
-    const directory = directoryFor(keep);
-    if (existsSync(directory)) admission(directory, "open");
-    for (const wait of [0, 250, 750]) {
-      if (wait) await delay(wait);
-      opened = (await manage(keep.container, "open")).ok;
-      if (opened) break;
-    }
-    if (!opened) console.error("Check admission and restart or open the retained game:", keep.host);
+    opened = await reopen(keep);
   }
   const network = committed ? tx.oldNetwork : tx.network;
-  if (!/^simwren-[a-f0-9-]{36}$/.test(network)) throw new Error();
+  if (!networkPattern.test(network)) throw new Error();
   const dropped = committed ? old : next;
   // A killed helper may have created the candidate without recording its ID.
   const findDropped = () =>
@@ -533,7 +611,7 @@ export function watchRecovery() {
         return { ok: true };
       });
     } catch {
-      if (!reported) console.error("Update recovery pending. Check Docker and host state.");
+      if (!reported) console.error("Release recovery pending. Check Docker and host state.");
       reported = true;
     } finally {
       running = false;
@@ -558,7 +636,7 @@ async function update(
   const [oldNetwork, oldImage] = (
     await docker(["inspect", "--format", "{{.HostConfig.NetworkMode}} {{.Image}}", old.container])
   ).split(" ");
-  if (!oldNetwork || !/^simwren-[a-f0-9-]{36}$/.test(oldNetwork) || !oldImage) throw new Error();
+  if (!oldNetwork || !networkPattern.test(oldNetwork) || !oldImage) throw new Error();
   const network = "simwren-" + randomUUID();
   const tx: Pending = { old, oldNetwork, oldImage, network, port, hash, generation: randomUUID(), image };
   const directory = slotDir(port);
@@ -647,4 +725,72 @@ async function update(
     save(journal, tx);
     return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
   }
+}
+
+async function reopen(keep: Route) {
+  let opened = false;
+  const directory = directoryFor(keep);
+  if (existsSync(directory)) admission(directory, "open");
+  for (const wait of [0, 250, 750]) {
+    if (wait) await delay(wait);
+    opened = (await manage(keep.container, "open")).ok;
+    if (opened) break;
+  }
+  if (!opened) console.error("Check admission and restart or open the retained game:", keep.host);
+  return opened;
+}
+
+async function recoverRemoval(docker: Engine, tx: Removal) {
+  const { old, network } = tx;
+  if (
+    tx.kind !== "remove" ||
+    typeof tx.committed !== "boolean" ||
+    typeof tx.wasDraining !== "boolean" ||
+    !hostname(old.host) ||
+    !validRoute(old, old.host) ||
+    !networkPattern.test(network)
+  )
+    throw new Error();
+  let recovered = true;
+  if (!tx.committed) {
+    if (!tx.wasDraining) recovered = await reopen(old);
+  } else {
+    const folder = join(state, "routes");
+    const revoked = await exclusive(async () => {
+      const file = join(folder, old.host);
+      if (existsSync(file)) {
+        if (readRoute(old.host)?.generation !== old.generation) throw new Error();
+        rmSync(file);
+        syncDirectory(folder);
+      }
+      return { ok: true };
+    }, folder);
+    if (!revoked.ok) throw new Error();
+    const ids = await docker(["ps", "-aq", "--no-trunc", "--filter", "id=" + old.container]);
+    if (ids) {
+      if (ids !== old.container) throw new Error();
+      await docker(["rm", "--force", old.container]);
+    }
+    const networks = await docker([
+      "network",
+      "ls",
+      "--format",
+      "{{.Name}}",
+      "--filter",
+      "label=org.simwren.hostname=" + old.host,
+    ]);
+    if (networks.split("\n").includes(network)) await docker(["network", "rm", network]);
+    const directory = directoryFor(old);
+    if (existsSync(directory)) {
+      for (const name of ["admission", "next"]) rmSync(join(directory, name), { force: true });
+      try {
+        rmdirSync(directory);
+      } catch (e) {
+        if ((e as NodeJS.ErrnoException).code !== "ENOTEMPTY") throw e;
+      }
+    }
+  }
+  rmSync(journal);
+  syncDirectory(state);
+  return recovered;
 }
