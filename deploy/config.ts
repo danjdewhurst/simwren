@@ -48,9 +48,11 @@ export function listenAddress(port = "8080", host = "127.0.0.1") {
 }
 
 /** No forwarded headers. A TLS proxy preserves the public Host and browser Origin. */
-export function accessPolicy(origin?: string) {
+export function accessPolicy(origin?: string, release?: string) {
   const publicHost = origin && new URL(origin).host;
   return (request: IncomingMessage) => {
+    const expected = request.headers["x-simwren-release"];
+    if (expected !== undefined && expected !== release) return false;
     const { host, origin: source } = request.headers;
     if (request.method !== "GET" && request.method !== "HEAD") return false;
     // A platform probe can use any Host. The answer is constant and reveals no state.

@@ -70,6 +70,8 @@ export function createArgs(options: Deployment, image: string, name: string, cid
           "type=bind,readonly,src=" + options.release.admission + ",dst=/run/simwren",
           "--env",
           "SIMWREN_MANAGED=1",
+          "--env",
+          "SIMWREN_RELEASE=" + options.release.projectId + "." + options.release.hash,
         ]
       : []),
     "--publish",
