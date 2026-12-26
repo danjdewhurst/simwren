@@ -189,6 +189,49 @@ test("an exported game shows its client only a copy of the player view", async t
   ]);
 });
 
+test("the arcade page keeps the presses after a restart while old frames arrive", async t => {
+  const { target, run } = await platformer(t);
+  const { status, stderr } = run();
+  assert.equal(status, 0, stderr);
+  const [client = ""] =
+    /data:text\/javascript;base64,[\w+/=]+(?="><\/script>)/.exec(readFileSync(target, "utf8")) ?? [];
+  // The page needs only these parts of the DOM. The drawing calls do nothing.
+  const pen = new Proxy({}, { get: () => () => pen, set: () => true });
+  const element = () => ({ append() {}, focus() {}, click() {}, getContext: () => pen, disabled: false });
+  const reset = { ...element(), onclick() {}, click: () => reset.onclick() };
+  let press = (_: object) => {};
+  const page = {
+    sent: [] as string[],
+    render: (_: object) => {},
+    querySelector: (name: string) => (name === "#reset" ? reset : element()),
+    createElement: element,
+    addEventListener: (_: string, listener: typeof press) => (press = listener),
+  };
+  Object.assign(globalThis, { document: page });
+  t.after(() => Reflect.deleteProperty(globalThis, "document"));
+  const stub = `data:text/javascript,${encodeURIComponent(
+    "export const connect = render => { document.render = render; return { send: move => document.sent.push(move) }; };",
+  )}`;
+  await load(client, { "simwren/client": stub });
+  const show = (result: string, ack: number) =>
+    page.render({ state: { result, gaps: [], x: 0, air: 0, direction: 1 }, ack });
+  const type = (keys: string) => {
+    for (const key of keys) press({ key });
+  };
+  show("lost", 0);
+  type("rd");
+  // The room sent this frame before it handled the restart.
+  show("lost", 0);
+  assert.deepEqual(page.sent, ["reset"]);
+  show("play", 1);
+  assert.deepEqual(page.sent, ["reset", "right"]);
+  // A press that waits when the match ends stays out of the next match.
+  type("d");
+  show("lost", 2);
+  show("play", 2);
+  assert.deepEqual(page.sent, ["reset", "right"]);
+});
+
 test("an export refuses each unsupported import and keeps the previous file", async t => {
   const { cwd, target, run, add, restore } = await platformer(t);
   mkdirSync(join(cwd, "dist"));
