@@ -826,3 +826,102 @@ test("a private game lists commands from the view of each player", () => {
   assert(seen.length > 0 && seen.every(view => !Object.hasOwn(view as object, "hands")));
   assert(Object.values(cards.commands).some(({ accepted }) => accepted > 0));
 });
+
+test("fuzz plays on after the end without the invariant and leaves those ticks out of its totals", () => {
+  const words = ["moon", "tide"];
+  let restarts = 0;
+  const rounds: Game<{ round: number }, "next" | "restart"> = {
+    slots: 1,
+    tickMs: 100,
+    initial: () => ({ round: 0 }),
+    accepts: (value): value is "next" | "restart" => value === "next" || value === "restart",
+    legal: ({ round }, _, move) => (move === "restart") === (round === 2),
+    step(state, [move]) {
+      if (move === "restart") restarts++;
+      return move === "restart" ? { round: 0 } : move ? { round: state.round + 1 } : state;
+    },
+  };
+  const options = {
+    gameId: "rounds",
+    rulesRevision: "1",
+    bots: [() => "next" as const],
+    maxTicks: 2,
+    done: ({ round }: { round: number }) => round === 2,
+    invariant: (_: unknown, tick: number) => (tick > 2 ? "The match is over" : undefined),
+    commands: () => ["next", "restart"] as const,
+  };
+  const sound = defineProject(rounds, options).fuzz();
+  assert(sound.ok && sound.finished > 0 && sound.ticks <= 200, JSON.stringify(sound));
+  assert(restarts > 0 && (sound.commands?.restart?.accepted ?? 0) > 0);
+
+  const crash = defineProject(
+    {
+      ...rounds,
+      step(state, inputs) {
+        if (!words[state.round]?.length) throw new Error("No word");
+        return rounds.step(state, inputs);
+      },
+    },
+    options,
+  ).fuzz();
+  assert(!crash.ok);
+  // The end is at tick 2, and the room steps again at once.
+  assert.deepEqual([crash.reason, crash.tick], ["step threw: No word", 3]);
+  assert.equal(crash.trace?.steps.length, 2);
+
+  // Such a trace can hold steps after the end. A retest plays them and leaves the invariant out there too.
+  type Count = { n: number };
+  const count = (fails: (n: number) => boolean, invariant?: (state: Count) => string | undefined) =>
+    defineProject<Count, number>(
+      {
+        slots: 1,
+        tickMs: 100,
+        initial: () => ({ n: 0 }),
+        accepts: (value): value is number => value === 1,
+        step({ n }) {
+          if (fails(n)) throw new Error("No step");
+          return { n: n + 1 };
+        },
+      },
+      {
+        gameId: "count",
+        rulesRevision: "1",
+        bots: [() => 1],
+        maxTicks: 5,
+        done: ({ n }) => n === 3,
+        invariant: invariant ?? (({ n }) => (n > 3 ? "Played past the end" : undefined)),
+      },
+    );
+  const late = count(n => n === 5).fuzz();
+  assert(!late.ok && late.tick === 6 && late.trace?.steps.length === 5);
+  const { trace } = late;
+  const fixed = count(() => false);
+  assert(fixed.fuzz().ok);
+  assert.deepEqual(fixed.retestInvariant(trace), { ok: true, ticks: 5 });
+  assert.throws(() => count(n => n === 4).retestInvariant(trace), /No step/);
+  // The state that ends the match still counts.
+  const final = count(
+    () => false,
+    ({ n }) => (n === 3 ? "Bad end" : undefined),
+  ).retestInvariant(trace);
+  assert(!final.ok && final.code === "assertion" && final.tick === 3);
+
+  // The list describes the match, so it can fail after the end but not before it.
+  const lists: (() => unknown)[] = [() => assert.fail("No hand"), () => undefined, () => [NaN]];
+  for (const list of lists) {
+    let failed = 0;
+    const listAt = (end: number) =>
+      defineProject(rounds, {
+        ...options,
+        commands({ round }) {
+          if (round !== end) return ["next"];
+          failed++;
+          return list() as "next"[];
+        },
+      }).fuzz();
+    const over = listAt(2);
+    assert(over.ok && failed > 0, JSON.stringify(over));
+    const early = listAt(1);
+    assert(!early.ok && early.source === "commands");
+  }
+});

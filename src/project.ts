@@ -80,6 +80,7 @@ export interface Project<State = unknown, Input = unknown> {
   retestCompletion?(trace: unknown): RetestResult<ReturnType<typeof incomplete>>;
   /**
    * Retest with the invariant but not the check. Use it for a fuzz trace, which leaves the route of the bots.
+   * The invariant stops with the match, but the retest plays any recorded steps after the end.
    * `requireDone` also requires the match to finish within the recorded inputs. Older projects lack it.
    */
   retestInvariant?(
@@ -250,10 +251,19 @@ function createProject<State, Input, View>(
     retest: trace => retest(trace, check, assertionsPassed),
     retestCompletion: trace => retest(trace, check, incomplete, done),
     // Without an invariant both report the missing callback, even when done alone could end the match.
-    retestInvariant: (trace, { requireDone = false } = {}) =>
-      invariant && requireDone
-        ? retest(trace, invariant, incomplete, done)
-        : retest(trace, invariant, assertionsPassed),
+    retestInvariant(trace, { requireDone = false } = {}) {
+      if (!invariant) return retest(trace, undefined, assertionsPassed);
+      if (requireDone) return retest(trace, invariant, incomplete, done);
+      // A fuzz trace can go on after the end. As in fuzz, only the rules must hold there.
+      let ended = false;
+      const running = (state: State, tick: number) => {
+        if (ended) return undefined;
+        const reason = invariant(state, tick);
+        ended = reason === undefined && done(state);
+        return reason;
+      };
+      return retest(trace, running, assertionsPassed);
+    },
     fuzz: options =>
       fuzzGame(
         game,

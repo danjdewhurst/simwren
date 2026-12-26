@@ -80,16 +80,23 @@ A served module can import only the SDK modules in the import map. If `game.ts` 
 {"ok":true,"gameId":"consumer","ticks":1,"repeatable":true,"report":{"complete":true}}
 ```
 
-`check` and `playtest` also fail with code `mutation` if a callback changes the existing state or if `accepts`, `legal` or `step` changes an input. The state comparison covers `check`, `done`, `view`, `accepts`, `legal`, `step` and the bots. For example, `state.score++` inside `step` changes the state that the live host still compares for saves and scores. Copy the data before you change it. `target` is `state` or `inputs`, and `path` names the first changed field. If only the order of object keys changes, `path` is the root.
+`check` and `playtest` also fail with code `mutation` if a callback changes the existing state or if `accepts`, `legal` or `step` changes an input. The state comparison covers `check`, `done`, `view`, `cadence.urgent`, `accepts`, `legal`, `step` and the bots. For example, `state.score++` inside `step` changes the state that the live host still compares for saves and scores. Copy the data before you change it. `target` is `state` or `inputs`, and `path` names the first changed field. If only the order of object keys changes, `path` is the root.
 
 <!-- guide: output -->
 ```json
 {"ok":false,"code":"mutation","reason":"Tick 1: step changed the existing state at $.score.","nextStep":"Copy the data before you change it.","tick":1,"target":"state","path":"$.score"}
 ```
 
+Both commands also check what a live room needs:
+
+- Each slot's `view` runs for every state, including the last. A view with data that JSON drops or changes, such as a `Map` or `NaN`, fails with code `assertion`. For an object with a `toJSON` method, this applies to the value that the method returns. An undefined field is fine.
+- A bot command of more than 2048 bytes of JSON text fails with code `input`.
+- A live room keeps stepping after the end. After `done`, the match runs 10 more ticks without commands. A rule or view that fails there reports a `tick` after the end. The summary and the trace leave these ticks out, and `check` and `invariant` do not run.
+- `done` must return false for the initial state, unless `maxTicks` is 0. Otherwise no rule runs, and the command fails with code `config`.
+
 If private rooms cannot host the game, for example because `tickMs` is a fraction, the result still passes and adds a `note` with the setting.
 
-The check covers only the code that the bots reach. It does not detect changes to data outside the state and inputs, such as module variables or a separate view object. It also misses an edit that leaves the same JSON text, for example `null` to `NaN`. Each comparison serializes the state, so a large state or many slots make both commands slower.
+The check covers only the code that the bots reach. The comparison does not detect changes to data outside the state and inputs, such as module variables or a separate view object. It also misses an edit that leaves the same JSON text, for example `null` to `NaN`. Each comparison serializes the state, so a large state or many slots make both commands slower.
 
 Each command that builds the project also reads the static imports of `dist/client.js` and of each game module that it reaches. If the default page cannot load one, stderr gives the import and the fix. The usual causes are an SDK module that is absent from the import map, or a module that needs the server. Without the fix the page stays at its first text. Under `dev`, a [page error](#reload-after-an-edit) also appears.
 

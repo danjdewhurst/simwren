@@ -1,6 +1,7 @@
 import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
+import { oversize } from "../limits.ts";
 import { firstDifference } from "./replay.ts";
-import { type Trace, TraceValidationError, validateJson } from "./trace.ts";
+import { fieldPath, type Trace, TraceValidationError, validateJson } from "./trace.ts";
 
 export interface BotMatch<State, Input, View> {
   /** One bot per slot. Tick 1 chooses the first frame. Null means no new command. */
@@ -37,6 +38,8 @@ export type RunResult<State> = { state: State; ticks: number } & (
       command: string;
     }
 );
+
+type Failed = Mutation | { ok: false; code: "assertion"; tick: number; reason: string };
 
 /** Project playtests also detect edits to existing data. */
 export type ProjectResult<State> = RunResult<State> | ({ state: State; ticks: number } & Mutation);
@@ -100,6 +103,8 @@ export function findMutation(
   return { ok: false, code: "mutation", tick, reason: `${source} changed ${label} at ${path}`, target, path };
 }
 
+/** @internal */
+export const doneAtStart = "done returned true before the first step, so no rule ran";
 const maxCommandText = 200;
 const lossyTypes = new Set(["bigint", "symbol", "undefined"]);
 
@@ -122,16 +127,82 @@ function commandText(command: unknown) {
     : text;
 }
 
+/** @internal A live room keeps stepping after the end of a match, so project checks also run these ticks. */
+export const restTicks = 10;
+
+interface Lost {
+  /** Path from the value that was searched, for example `.hand[0]`. */
+  at: string;
+  reason: string;
+}
+
+/** Call toJSON as JSON.stringify does. A Date, for example, chooses its own JSON text. */
+function serialized(value: unknown, key: string): unknown {
+  return value !== null &&
+    typeof value === "object" &&
+    "toJSON" in value &&
+    typeof value.toJSON === "function"
+    ? value.toJSON(key)
+    : value;
+}
+
+/** Find data that JSON drops or changes. An undefined field and the sign of -0 make no difference to a client. */
+function findLost(value: unknown, ancestors: Set<object>): Lost | undefined {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return;
+  if (typeof value === "number")
+    return Number.isFinite(value) ? undefined : { at: "", reason: `JSON changes ${value} to null` };
+  if (typeof value !== "object") return { at: "", reason: `JSON cannot store the type ${typeof value}` };
+  if (ancestors.has(value)) return { at: "", reason: "remove the circular reference" };
+  ancestors.add(value);
+  if (Array.isArray(value)) {
+    // Count, because a method such as forEach skips a hole.
+    for (let index = 0; index < value.length; index++) {
+      const lost = findLost(serialized(value[index], String(index)), ancestors);
+      if (lost) return { at: `[${index}]${lost.at}`, reason: lost.reason };
+    }
+  } else {
+    const prototype = Object.getPrototypeOf(value);
+    const keys = Object.keys(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      // A Map has no fields of its own. A class instance keeps its fields.
+      if (!keys.length || ArrayBuffer.isView(value))
+        return {
+          at: "",
+          reason: `JSON does not keep the data of a ${prototype.constructor?.name ?? "class"}`,
+        };
+    }
+    for (const key of keys) {
+      const child = serialized((value as Record<string, unknown>)[key], key);
+      if (child === undefined) continue;
+      const lost = findLost(child, ancestors);
+      if (lost) return { at: fieldPath("", key, false) + lost.at, reason: lost.reason };
+    }
+  }
+  ancestors.delete(value);
+}
+
+/** @internal Return a reason if a browser would not receive the view as the rules returned it. A toJSON can throw. */
+export function viewDefect(view: unknown, slot: number) {
+  const lost = findLost(serialized(view, "state"), new Set());
+  return lost && `The view for slot ${slot} is not JSON at $${lost.at}: ${lost.reason}`;
+}
+
+/** @internal A live room asks for an urgent snapshot only on the ticks that the cadence skips. */
+export function skipsSnapshot({ cadence }: Pick<Game<never, never>, "cadence">, tick: number) {
+  return cadence?.urgent !== undefined && tick > 0 && tick % cadence.every !== 0;
+}
+
 /**
  * @internal Share the exact initial state with a project recorder.
- * With detectMutations, compare the state and inputs around each callback. This needs JSON states.
+ * With strict, check everything that a live room needs. This needs JSON states. Compare the state and inputs around
+ * each callback, project every state for every slot, limit the size of a command and run some ticks after the end.
  * onTick receives the tick of the callbacks that run next, so a caller can place an error that one throws.
  */
 export function runFromState<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   match: BotMatch<State, Input, State | View>,
   initialState: State,
-  detectMutations = false,
+  strict = false,
   onTick?: (tick: number) => void,
 ): ProjectResult<State> {
   const { maxTicks } = match;
@@ -159,9 +230,50 @@ export function runFromState<State, Input, View>(
     };
   }
 
+  let views: unknown[] = [];
+  /** Use a new state as a live room does before it sends a snapshot. */
+  function show(current: State, tick: number, before: string): Failed | undefined {
+    if (skipsSnapshot(game, tick)) {
+      game.cadence?.urgent?.(current);
+      const mutation = findMutation("state", before, current, tick, "cadence.urgent");
+      if (mutation) return mutation;
+    }
+    views = [];
+    for (let slot = 0; game.view && slot < game.slots; slot++) {
+      const view = game.view(current, slot);
+      const reason = viewDefect(view, slot);
+      const mutation = findMutation("state", before, current, tick, `view for slot ${slot}`);
+      if (mutation) return mutation;
+      if (reason) return { ok: false, code: "assertion", tick, reason };
+      views.push(view);
+    }
+    return undefined;
+  }
+
+  /** Step on without commands after the end. These ticks are not part of the match, so check does not run. */
+  function rest(): Failed | undefined {
+    let current = state;
+    for (let tick = ticks + 1; tick <= ticks + restTicks; tick++) {
+      onTick?.(tick);
+      const before = JSON.stringify(current);
+      const inputs = Array<Input | null>(game.slots).fill(null);
+      const frame = JSON.stringify(inputs);
+      const next = game.step(current, inputs);
+      const mutation =
+        findMutation("state", before, current, tick, "step") ??
+        findMutation("inputs", frame, inputs, tick, "step");
+      if (mutation) return mutation;
+      validateJson(next, `$.steps[${tick - 1}].expectedState`);
+      current = next;
+      const failed = show(current, tick, JSON.stringify(current));
+      if (failed) return failed;
+    }
+    return undefined;
+  }
+
   for (;;) {
     onTick?.(ticks);
-    const before = detectMutations ? JSON.stringify(state) : undefined;
+    const before = strict ? JSON.stringify(state) : undefined;
     const changed = (tick: number, source: string) =>
       before === undefined ? undefined : findMutation("state", before, state, tick, source);
 
@@ -169,10 +281,18 @@ export function runFromState<State, Input, View>(
     let mutation = match.check && changed(ticks, "check");
     if (mutation) return { ...mutation, state, ticks };
     if (reason !== undefined) return { ok: false, state, ticks, tick: ticks, code: "assertion", reason };
+    const failed = before === undefined ? undefined : show(state, ticks, before);
+    if (failed) return { ...failed, state, ticks };
     const complete = match.done(state);
     mutation = changed(ticks, "done");
     if (mutation) return { ...mutation, state, ticks };
-    if (complete) return { ok: true, state, ticks };
+    if (complete) {
+      // Zero only checks the initial state.
+      if (!strict || maxTicks === 0) return { ok: true, state, ticks };
+      const failed =
+        ticks === 0 ? ({ ok: false, code: "config", tick: 0, reason: doneAtStart } as const) : rest();
+      return failed ? { ...failed, state, ticks } : { ok: true, state, ticks };
+    }
     if (ticks === maxTicks) {
       return {
         ok: false,
@@ -190,13 +310,11 @@ export function runFromState<State, Input, View>(
     const texts: string[] = [];
     const invalid: unknown[] = [];
     for (const [slot, bot] of bots.entries()) {
-      const view = playerView(game, state, slot);
-      mutation = game.view && changed(tick, `view for slot ${slot}`);
-      if (mutation) return { ...mutation, state, ticks };
+      const view = (strict && game.view ? views[slot] : playerView(game, state, slot)) as State | View;
       let input = bot(view, tick);
       mutation = changed(tick, `bot in slot ${slot}`);
       if (mutation) return { ...mutation, state, ticks };
-      if (detectMutations && input !== null) {
+      if (strict && input !== null) {
         try {
           validateJson(input, `$.steps[${ticks}].inputs[${slot}]`);
           // A live command is a separate decoded message. Bots must not share their objects with the rules.
@@ -214,29 +332,51 @@ export function runFromState<State, Input, View>(
       const input = inputs[slot] as Input | null;
       if (input === null) continue;
       const text = texts[slot];
-      const accepted = acceptsCommand(game, state, slot, input);
       const source = `accepts or legal for slot ${slot}`;
-      mutation =
+      const edit = (command: Input, before: string | undefined) =>
         changed(tick, source) ??
-        (text === undefined ? undefined : findMutation("inputs", text, input, tick, source, `$[${slot}]`));
-      if (mutation) return { ...mutation, state, ticks };
-      if (!accepted) {
-        const command = commandText(input);
-        return {
-          ok: false,
-          state,
-          ticks,
-          tick,
-          code: "input",
-          reason: `Check the invalid command from bot in slot ${slot}: ${command}`,
-          slot,
-          command,
-        };
+        (before === undefined
+          ? undefined
+          : findMutation("inputs", before, command, tick, source, `$[${slot}]`));
+      const refuse = (describe: (command: string) => string) => {
+        // The rules can have normalized the decoded copy itself, so show the command as the bot sent it.
+        const command = commandText(text === undefined ? input : JSON.parse(text));
+        const reason = describe(command);
+        return { ok: false, state, ticks, tick, code: "input", reason, slot, command } as const;
+      };
+      // Follow the match queue: a live room checks the raw command first and stores the normalized one.
+      let command: Input = input;
+      let canonical = text;
+      let accepted = true;
+      if (game.normalizeInput) {
+        accepted = game.accepts(input);
+        mutation = edit(input, text);
+        if (mutation) return { ...mutation, state, ticks };
+        if (accepted) {
+          // The rules can edit a decoded command. Without strict, this is still the bot's own object.
+          command = game.normalizeInput(text === undefined ? structuredClone(input) : input);
+          if (text !== undefined) {
+            try {
+              validateJson(command, `$.steps[${ticks}].inputs[${slot}]`);
+              canonical = JSON.stringify(command);
+            } catch (error) {
+              invalid.push(error);
+              canonical = undefined;
+            }
+          }
+        }
       }
+      accepted &&= acceptsCommand(game, state, slot, command);
+      mutation = edit(command, canonical);
+      if (mutation) return { ...mutation, state, ticks };
+      if (!accepted) return refuse(sent => `Check the invalid command from bot in slot ${slot}: ${sent}`);
+      const size = text && oversize(text);
+      if (size) return refuse(() => `The command from bot in slot ${slot} ${size}`);
+      inputs[slot] = command;
     }
     // Report a rejected command first. A trace cannot store an accepted one that is not JSON.
     if (invalid.length) throw invalid[0];
-    const frame = detectMutations ? JSON.stringify(inputs) : undefined;
+    const frame = strict ? JSON.stringify(inputs) : undefined;
     const next = game.step(state, inputs);
     mutation =
       changed(tick, "step") ??
