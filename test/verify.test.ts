@@ -13,10 +13,12 @@ import { createTideCallRooms } from "../examples/tide-call/serve.ts";
 import type { View } from "../examples/tide-call/game.ts";
 import { createSeedDashRooms } from "../examples/seed-dash/serve.ts";
 import { game, type Field } from "../examples/seed-dash/game.ts";
+import type { PrivateGame } from "../src/game.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { invokeHere, parseResult } from "./cli-process.ts";
 import { peer } from "./room-peer.ts";
+import { poll } from "./save-fixtures.ts";
 
 const bounded = { timeout: 10000 };
 async function serve(t: TestContext, host = createSeedDashRooms({}, health)) {
@@ -133,6 +135,58 @@ test("a score hook failure ends only its verification match", bounded, async t =
   const invite = normal.seat.invite;
   assert(invite);
   await peer(url, { type: "join", invite }).until(f => f.tick > 0);
+});
+
+test("a verification of an open partial game tells the rules about each player", bounded, async t => {
+  interface Crew {
+    here: boolean[];
+    score: number[];
+    steps: number;
+  }
+  const crew: PrivateGame<Crew, number, { entities: unknown[]; critical: string[]; score: number[] }> = {
+    slots: 2,
+    tickMs: 20,
+    initial: () => ({ here: [false, false], score: [0, 0], steps: 0 }),
+    accepts: (x): x is number => x === 1,
+    legal: (state, slot) => state.here[slot] === true,
+    step: (state, inputs) => ({
+      ...state,
+      score: state.score.map((n, i) => n + (inputs[i] ?? 0)),
+      steps: state.steps + 1,
+    }),
+    view: (state, slot) => ({
+      entities: [],
+      critical: state.steps === 1 ? ["seat " + slot] : [],
+      score: state.score,
+    }),
+  };
+  const { rooms, url } = await serve(
+    t,
+    createRoomHost(crew, health, {
+      partial: true,
+      roster: (state, slot, change) => ({ ...state, here: state.here.with(slot, change !== "disconnected") }),
+      verifyScore: (before, after, slot) => (after.score[slot] ?? 0) > (before.score[slot] ?? 0),
+    }),
+  );
+  const run = rooms.verify();
+  assert(run.ok);
+  const join = { type: "join", invite: run.invite } as const;
+  const a = peer(url, join);
+  const alone = await a.until(f => f.phase === "waiting");
+  // A verification match still waits for both seats. The invite time belongs to an open roster.
+  assert.deepEqual([alone.tick, alone.rosterV1], [0, undefined]);
+  const b = peer(url, join);
+  await Promise.all([a, b].map(p => p.until(f => f.phase === "playing" && f.tick > 0)));
+  assert("retained" in a.frame && Array.isArray(a.frame.retained));
+  assert.deepEqual(a.frame.retained, [{ tick: 1, events: ["seat 0"] }]);
+  for (const player of [a, b]) player.send(1);
+  await poll(() => run.progress().players.every(player => player.moved && player.scored));
+  b.socket.terminate();
+  await a.until(f => f.phase === "paused");
+  const back = peer(url, { type: "resume", token: b.seat.token });
+  await back.until(() => true);
+  assert.equal(run.progress().players[1]?.resumed, true);
+  run.close();
 });
 
 test("the private control channel isolates operators and expires an abandoned run", {

@@ -267,6 +267,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
   }
 
   function openRoom({ roomId, match, score, progress, saved } = prepareMatch()): Room {
+    // A verification room waits for both seats. The rules still learn of each change through options.roster.
     const roster = score ? undefined : options.roster;
     let started = false;
     let invite = invitation(invites);
@@ -275,7 +276,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       { length: slots },
       (): Player<Progress> => ({ socket: null, token: "", deadline: Infinity, sequence: 0 }),
     );
-    const streams = options.partial && !score ? players.map(() => partialStream()) : undefined;
+    const streams = options.partial ? players.map(() => partialStream()) : undefined;
     let epoch = saved ? saved.epoch + 1 : 0;
     const journal = score ? undefined : recovery;
     const atomic = score ? undefined : combined;
@@ -622,11 +623,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
 
     function rosterChanged(event: RoomEvent) {
-      if (roster && event.type !== "closed") {
+      const transition = options.roster;
+      if (transition && event.type !== "closed") {
         // Retain private events for resume only. A replacement owns a new journal.
         if (streams && event.type === "joined") streams[event.slot] = partialStream();
         started = true;
-        match.clear(event.slot, (state, slot) => roster(state, slot, event.type, match.tick));
+        match.clear(event.slot, (state, slot) => transition(state, slot, event.type, match.tick));
       }
       if (!journal) report(event);
       match.clear();
