@@ -126,7 +126,8 @@ const unseeded = {
 };
 
 /** Load the project and start its matches from the recorded seed or an explicit --seed. */
-async function loadSeeded(value: string | undefined, recorded?: number) {
+async function loadSeeded(value: string | undefined, trace?: Trace, current?: Project) {
+  const recorded = trace?.projectSeed;
   const seed = wholeNumber("seed", value, seedRange, recorded);
   if (!seed.ok) return seed;
   if (recorded !== undefined && seed.value !== recorded)
@@ -136,7 +137,14 @@ async function loadSeeded(value: string | undefined, recorded?: number) {
       reason: `--seed conflicts with the recorded seed ${recorded}.`,
       nextStep: "Omit --seed to use the recorded start.",
     };
-  const project = await loadProject();
+  const project = current ?? (await loadProject());
+  if (trace && project.gameId !== trace.gameId)
+    return {
+      ok: false as const,
+      code: "unknown-game",
+      reason: "The trace belongs to another game.",
+      nextStep: "Run the command in the original game directory.",
+    };
   if (seed.value === undefined) return { ok: true as const, project };
   if (!project.seeded) return unseeded;
   return { ok: true as const, project: project.seeded(seed.value), seed: seed.value };
@@ -175,10 +183,7 @@ export function projectCommands() {
       });
       return { ...match, trace: { ...match.trace, projectSeed: seed }, summary: { ...match.summary, seed } };
     },
-    async replay(trace, value) {
-      const loaded = await loadSeeded(value, trace.projectSeed);
-      return loaded.ok ? replayProject(loaded.project, trace, value) : loaded;
-    },
+    replay: replayProject,
   });
   const commands = [...matches, retest, sweep, fuzz, dev, roomsCommand(), check];
   return commands.map(command => ({ ...command, failure: projectFailure }));
@@ -195,16 +200,9 @@ const retest: Command = {
     if (!data.ok) return data;
     try {
       const value = options.get("seed");
-      const loaded = await loadSeeded(value, data.trace.projectSeed);
+      const loaded = await loadSeeded(value, data.trace);
       if (!loaded.ok) return loaded;
       const { project } = loaded;
-      if (project.gameId !== data.trace.gameId)
-        return {
-          ok: false,
-          code: "unknown-game",
-          reason: "The trace belongs to another game.",
-          nextStep: "Run retest in the original game directory.",
-        };
       const requireDone = options.has("require-done");
       const invariantOnly = options.has("invariant");
       const result = invariantOnly
@@ -335,15 +333,10 @@ const fuzz: Command = {
   },
 };
 
-function replayProject(project: Project, trace: Trace, seed?: string) {
-  if (trace.gameId !== project.gameId) {
-    return {
-      ok: false as const,
-      code: "unknown-game",
-      reason: "The trace belongs to another game.",
-      nextStep: "Run replay in the original game directory.",
-    };
-  }
+async function replayProject(trace: Trace, seed?: string, current?: Project) {
+  const loaded = await loadSeeded(seed, trace, current);
+  if (!loaded.ok) return loaded;
+  const { project } = loaded;
   const result = project.replay(trace);
   if (!project.seeded || result.ok || result.code !== "initial") return result;
   return {
@@ -538,7 +531,7 @@ async function serve(
           overlay: !options.has("no-overlay"),
           async replay(project, trace) {
             try {
-              return describeReplay(await replayProject(project, trace));
+              return describeReplay(await replayProject(trace, undefined, project));
             } catch (error) {
               return projectFailure(error);
             }

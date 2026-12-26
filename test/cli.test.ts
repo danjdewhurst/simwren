@@ -798,6 +798,12 @@ test("sweep names the seed that fails, and --seed repeats it in playtest, replay
 
   const trace = JSON.parse(readFileSync(path, "utf8"));
   assert.equal(trace.projectSeed, 3);
+  write("simwren.ts", entry);
+  for (const command of ["replay", "retest"])
+    assert.equal((await run([command, path], 1)).result.code, "config");
+  write("simwren.ts", entry.replace("consumer", "another-game"));
+  for (const command of ["replay", "retest"])
+    assert.equal((await run([command, path], 1)).result.code, "unknown-game");
   write("simwren.ts", passing.replace("seed * 10", "seed * 20"));
   assert.match((await run(["replay", path], 1)).result.nextStep, /start\(3\)/);
   assert.match((await run(["retest", path])).result.note, /start\(3\)/);
