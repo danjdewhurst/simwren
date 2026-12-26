@@ -6,7 +6,7 @@ import { formatBytes, heavyTraffic, trafficMeter, trafficText } from "../src/dev
 import type { PrivateGame } from "../src/game.ts";
 import { createHost } from "../src/server/host.ts";
 import { canReportTraffic, fillSeats, observeSteps } from "../src/server.ts";
-import { host } from "./watch-fixture.ts";
+import { host, skipCompile } from "./watch-fixture.ts";
 
 /** Join a room and keep the size of each message. `text` counts UTF-8 bytes, not characters. */
 async function join(t: TestContext, port: number) {
@@ -155,9 +155,9 @@ export default { ...project, createHost: ${createHost} } as unknown as typeof pr
 test("status has the traffic of each connected player, or none for a host that does not report it", {
   timeout: 90000,
 }, async t => {
-  const { watch, write, until } = await host(t, {}, ({ write }) => {
-    write("simwren.ts", project("project.createHost"));
-    write("client.ts", "export {};\n");
+  const { watch, write, until } = await host(t, {}, fixture => {
+    skipCompile(fixture);
+    fixture.write("simwren.ts", project("project.createHost"));
   });
   const traffic = () => watch.status().simulation.traffic;
   assert.deepEqual(traffic(), []);
