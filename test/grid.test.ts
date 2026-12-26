@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import { initial, type Point } from "../examples/burrowbound/game.ts";
 import { columns, game, rows } from "../examples/seed-dash/game.ts";
 import { firstHit, slide } from "../src/physics.ts";
+import { createRandom } from "../src/random.ts";
 
 const p = (x: number, y: number) => ({ x, y });
 const edge = (x: number, y: number) => x < 0 || y < 0 || x >= columns || y >= rows;
@@ -211,4 +213,26 @@ test("seeded decimal walks stay within the corner tolerance and never freeze", (
     }
   }
   assert.ok(tangent > 1000);
+});
+
+test("seeded walks and rays keep their recorded results", () => {
+  const { integer, pick } = createRandom(36);
+  const hash = createHash("sha256");
+  for (let trial = 0; trial < 60; trial++) {
+    const r = pick([0.1, 0.3, 0.45, 0.72, 1.3]);
+    const origin = pick([-12, 0, 500]);
+    const tiles = new Set(
+      Array.from({ length: 70 }, () => `${origin + integer(24)},${origin + integer(24)}`),
+    );
+    const solid = (x: number, y: number) => tiles.has(`${x},${y}`);
+    let pos = p(origin + integer(240) / 10, origin + integer(240) / 10);
+    for (let leg = 0; leg < 40; leg++) {
+      const d = p(pick([-0.1, 0, 0.1, 0.25]), pick([-0.25, -0.1, 0, 0.1]));
+      const hit = firstHit(pos, p(pos.x + d.x * 40, pos.y + d.y * 40), solid);
+      for (let i = 0; i < 8; i++) pos = slide(pos, d, r, solid);
+      hash.update(JSON.stringify([pos, hit]));
+    }
+  }
+  // Games store these results in traces. A new hash is a breaking change, so use "!" and write upgrade steps.
+  assert.equal(hash.digest("hex").slice(0, 16), "2908b672be4760af");
 });
