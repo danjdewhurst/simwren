@@ -10,14 +10,14 @@ const count = 8;
 // Seconds on a CI runner, from the list at the end of each log. They only balance the jobs.
 // A file without a value counts as one second, so new files need no edit here.
 export const seconds: Record<string, number> = {
-  "lantern-yard-bots": 9,
+  "lantern-yard-bots": 13,
   "dev-check": 8,
   package: 8,
   rooms: 7,
   stage: 7,
   "watch-build": 7,
-  "guides-checkout": 6,
-  "package-export": 6,
+  "guides-checkout": 8,
+  "package-export": 4,
   "castle-crash": 5,
   "castle-crash-shots": 5,
   create: 5,
@@ -25,7 +25,7 @@ export const seconds: Record<string, number> = {
   "dev-keep": 5,
   "dev-watch": 5,
   "foggy-pane": 5,
-  guides: 5,
+  guides: 6,
   "lantern-leap-bots": 5,
   "paint-quay": 5,
   "save-failures": 5,
@@ -68,8 +68,8 @@ export function shards() {
   const jobs = Array.from({ length: count }, () => ({ work: 0, files: [] as string[] }));
   for (const file of suite()) {
     const least = jobs.reduce((a, b) => (b.work < a.work ? b : a));
-    // The guide tests need the screenshots, which CI fetches only for shard 1.
-    const job = (file.startsWith("test/guides") && jobs[0]) || least;
+    // The guide tests need the screenshots, which CI fetches only for the last job.
+    const job = (file.startsWith("test/guides") && jobs.at(-1)) || least;
     job.work += cost(file);
     job.files.push(file);
   }
@@ -100,7 +100,8 @@ if (process.argv[1] === import.meta.filename) {
       console.log(`${seconds.toFixed(1).padStart(6)} s ${file}`);
   });
   // Explicit file order starts the longest tests first. The CLI sorts paths.
-  run({ files, concurrency: availableParallelism() })
+  // Many files spend part of their time in waits for a process or a timer, so run more files than cores.
+  run({ files, concurrency: Math.ceil(availableParallelism() * 1.5) })
     .on("test:summary", ({ success, file, duration_ms }) => {
       if (!success) process.exitCode = 1;
       if (file) times.push([duration_ms / 1000, relative(".", file)]);

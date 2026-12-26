@@ -116,8 +116,8 @@ test("the CI matrix runs every test file once per Node version", () => {
   assert.match(yaml, /node test\/ci-shard\.ts \$\{\{ matrix.shard \}\}/);
   assert.match(yaml, /^ {10}node build\.mjs --shard$/m);
   // The guide tests need the screenshots.
-  assert.match(yaml, /^ {6}SCREENSHOTS: \$\{\{ matrix\.shard == 1 \}\}$/m);
-  for (const name of ["guides", "guides-checkout"]) assert(jobs[0]?.includes(`test/${name}.test.ts`), name);
+  assert.match(yaml, /^ {6}SCREENSHOTS: \$\{\{ matrix\.shard == 8 \}\}$/m);
+  for (const name of ["guides", "guides-checkout"]) assert(jobs[7]?.includes(`test/${name}.test.ts`), name);
   assert(jobs.every(files => files.length > 0));
   // A renamed or deleted file must not leave a stale weight.
   for (const name of Object.keys(seconds)) assert(existsSync(`test/${name}.test.ts`), name);

@@ -16,7 +16,7 @@ Use this command between edits. It skips the format check, other tests and the s
 
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.
 
-Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version splits the test files across parallel shards. Each shard builds the checkout with `node build.mjs --shard`, which emits the same SDK and examples without library checks or test output. Node runs the tests from source. Shard 1 runs the guide tests, so it also fetches the screenshots.
+Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version splits the test files across parallel shards. Each shard builds the checkout with `node build.mjs --shard`, which emits the same SDK and examples without library checks or test output. Node runs the tests from source. The last shard runs the guide tests, so it also fetches the screenshots.
 
 The **Types, lint and data** job runs everything that does not depend on the Node version: the full TypeScript check, lint, format check, standalone playtest and benchmark data checks. It installs with `npm ci`. The other jobs use [a faster installer](../test/ci-install.ts) for fresh hosted runners. It downloads the packages of `package-lock.json` for the platform in parallel, checks each SHA-512 integrity and omits Biome. It runs no install scripts.
 
