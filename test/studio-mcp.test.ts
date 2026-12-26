@@ -55,11 +55,15 @@ async function client(t: TestContext, file: string, ...flags: string[]) {
   t.after(() => clearTimeout(deadline));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;
-  async function request(method: string, params: unknown = {}) {
-    child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
+  const send = (text: string) => child.stdin.write(text);
+  async function read(request = "this request") {
     const { value } = await lines.next();
-    assert(value, `The MCP server ended or took more than 60 seconds before its response to ${method}.`);
-    const response = JSON.parse(value);
+    assert(value, `The MCP server ended or took more than 60 seconds before its response to ${request}.`);
+    return JSON.parse(value);
+  }
+  async function request(method: string, params: unknown = {}) {
+    send(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
+    const response = await read(method);
     assert.equal(response.id, id);
     return response;
   }
@@ -73,7 +77,7 @@ async function client(t: TestContext, file: string, ...flags: string[]) {
   const list = await request("tools/list");
   const call = async (name: string, args: unknown = {}) =>
     (await request("tools/call", { name, arguments: args })).result;
-  return { call, request, names: list.result.tools.map((tool: { name: string }) => tool.name) };
+  return { call, request, send, read, names: list.result.tools.map((tool: { name: string }) => tool.name) };
 }
 
 /** The writable tools without a server process. Results have the shape that the server sends. */
@@ -125,6 +129,30 @@ test("Studio MCP previews, commits, verifies and undoes a move", async t => {
   assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
   assert.equal(readFileSync(file, "utf8"), original);
   assert.equal((await call("commit", args)).isError, true);
+});
+
+test("an oversized request gets an error and keeps the undo record", { timeout: 60_000 }, async t => {
+  const file = fixture(t);
+  const { call, send, read } = await client(t, file, "--write");
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const { preview } = (await call("preview_move", { ...move, revision })).structuredContent;
+  const next = (await call("commit", { revision, preview })).structuredContent.revision;
+  // The largest valid line still gets an answer. One more byte is too many.
+  const ping = (bytes: number) => {
+    const text = '{"jsonrpc":"2.0","id":"big","method":"ping"}';
+    return text + " ".repeat(bytes - text.length) + "\n";
+  };
+  send(ping(65536));
+  assert.equal((await read()).id, "big");
+  for (const bytes of [65537, 200_000]) {
+    send(ping(bytes));
+    const { id, error } = await read();
+    assert.equal(id, null);
+    assert.equal(error.code, -32600);
+    assert.match(error.message, /64 KiB/);
+  }
+  assert.equal((await call("undo", { revision: next })).structuredContent.revision, revision);
+  assert.equal(readFileSync(file, "utf8"), original);
 });
 
 test("Studio MCP rejects malformed arguments and defaults to read-only", async t => {
@@ -207,7 +235,6 @@ test("Studio MCP rejects malformed transport and invalid exports without edits",
   assert.deepEqual([parse.error.code, early.error.code], [-32700, -32600]);
   // The requested protocol revision needs batches, so the server offers another one.
   assert.equal(ready.result.protocolVersion, "2025-11-25");
-  assert.equal(run("a".repeat(65537)).status, 1);
   assert.equal(run("", "--write", "other.json").status, 1);
   for (const data of ["{", "{}", Buffer.from([255]), " ".repeat(4 * 1024 * 1024 + 1)]) {
     writeFileSync(file, data);

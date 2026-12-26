@@ -23,7 +23,7 @@ From a fresh checkout, run `npm ci` and `npm run build`, then use `node dist/exa
 
 ## Session
 
-Initialize with MCP 2025-11-25, 2025-06-18 or 2024-11-05, then send `notifications/initialized`. Use `tools/list` for schemas. Requests have a 64 KiB line limit. Close stdin to exit. Each successful tool result includes a SHA-256 revision of the source bytes, in structured content and as JSON text. Unknown tools return JSON-RPC error `-32602`. Tool execution failures set `isError`. Reinspect after any conflict.
+Initialize with MCP 2025-11-25, 2025-06-18 or 2024-11-05, then send `notifications/initialized`. Use `tools/list` for schemas. Requests have a 64 KiB line limit. A longer line gets JSON-RPC error `-32600` with a null `id`, and the session continues. Close stdin to exit. Each successful tool result includes a SHA-256 revision of the source bytes, in structured content and as JSON text. Unknown tools return JSON-RPC error `-32602`. Tool execution failures set `isError`. Reinspect after any conflict.
 
 - `list_scenes` returns the start ID and scene IDs, names and object counts. A standalone level uses `level-1`.
 - `list_assets` returns the shared library with colours and dimensions in metres. It omits model data.

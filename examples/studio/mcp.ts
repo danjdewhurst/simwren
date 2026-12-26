@@ -91,19 +91,26 @@ async function main() {
   process.chdir(dirname(target));
   if (process.cwd() !== dirname(target)) throw new Error("Project directory changed.");
   const respond = protocol(session(basename(target), flag === "--write"));
+  async function send(response: ReturnType<typeof respond>) {
+    if (response && !process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...response }) + "\n"))
+      await once(process.stdout, "drain");
+  }
   const line = Buffer.alloc(65536);
   let size = 0;
+  let skip = false;
   for await (const chunk of process.stdin) {
     for (const byte of chunk) {
-      if (byte !== 10) {
-        if (size === line.length) throw new Error("Request exceeds 64 KiB.");
-        line[size++] = byte;
-        continue;
+      if (byte === 10) {
+        if (!skip) await send(respond(line.subarray(0, size)));
+        size = 0;
+        skip = false;
+      } else if (size < line.length) line[size++] = byte;
+      else if (!skip) {
+        // Keep the session, because it holds the open preview and the undo record.
+        skip = true;
+        const message = "Request exceeds 64 KiB. Send less in one request, for example fewer fields.";
+        await send({ id: null, error: { code: -32600, message } });
       }
-      const response = respond(line.subarray(0, size));
-      size = 0;
-      if (response && !process.stdout.write(JSON.stringify({ jsonrpc: "2.0", ...response }) + "\n"))
-        await once(process.stdout, "drain");
     }
   }
 }
