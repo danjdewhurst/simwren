@@ -29,12 +29,24 @@ function advance(state: State, ticks: number) {
   return state;
 }
 
-/** Fire for the player whose turn it is and wait for the landing. */
+/** The start of a round for each starter. */
+const starts = [initial(0, 0), initial(0, 1)] as const;
+const landings = new Map<State, Map<string, State>>();
+
+/** Fire for the player whose turn it is and wait for the landing. Tests share the result of an equal shot. */
 function shoot(state: State, shot: Partial<Move>) {
   const { match, round, turn } = state.view;
   const command = { ...move, ...shot, match, round, turn };
-  const inputs = turn % 2 === 0 ? [command, null] : [null, command];
-  const landed = advance(game.step(state, inputs), 99);
+  const known = landings.get(state) ?? new Map<string, State>();
+  landings.set(state, known);
+  const key = JSON.stringify(command);
+  let landed = known.get(key);
+  if (!landed) {
+    const straight = state === starts[0] && command.aim === 0 && command.power === move.power;
+    const inputs = turn % 2 === 0 ? [command, null] : [null, command];
+    landed = straight ? flight(command.weapon)(99) : advance(game.step(state, inputs), 99);
+    known.set(key, landed);
+  }
   assert.equal(landed.view.elapsed, 0);
   return landed;
 }
@@ -47,7 +59,7 @@ const flights = new Map<number, State[]>();
 function flight(weapon: number) {
   let states = flights.get(weapon);
   if (!states) {
-    let state = game.step(game.initial(), [{ ...move, weapon }, null]);
+    let state = game.step(starts[0], [{ ...move, weapon }, null]);
     states = [state];
     while (states.length < 100) {
       state = game.step(state, [null, null]);
@@ -131,18 +143,18 @@ test("no first shot up to power 80 sinks a Castle Crash crown, for both starters
     [2, 10, [65, 76, 80]],
     [3, 0, [65, 72, 76, 80]],
   ] as const;
-  for (const round of [0, 1])
+  for (const round of [0, 1] as const)
     for (const [weapon, aim, powers] of shots)
       for (const power of powers) {
-        const { view } = shoot(initial(0, round), { weapon, aim, power });
+        const { view } = shoot(starts[round], { weapon, aim, power });
         assert.equal(sunk(view.bodies, 1 - round), false, `round ${round}, weapon ${weapon}, power ${power}`);
         assert.equal(view.winner, null);
       }
 });
 
 test("both Castle Crash starters can win in a few shots at normal power", () => {
-  for (const round of [0, 1]) {
-    let state = initial(0, round);
+  for (const round of [0, 1] as const) {
+    let state: State = starts[round];
     for (const shot of [{ weapon: 1 }, { weapon: 3, power: 75 }, { weapon: 3, power: 75 }]) {
       state = shoot(shoot(state, shot), miss);
       if (state.view.winner !== null) break;
@@ -152,8 +164,8 @@ test("both Castle Crash starters can win in a few shots at normal power", () => 
 });
 
 test("a sunk Castle Crash crown gives one last shot, and equal hits make a draw", () => {
-  for (const round of [0, 1]) {
-    const hit = shoot(initial(0, round), sink);
+  for (const round of [0, 1] as const) {
+    const hit = shoot(starts[round], sink);
     assert.equal(sunk(hit.view.bodies, 1 - round), true);
     assert.equal(hit.view.winner, null);
     assert.equal(lastShot(hit.view), true);
@@ -167,7 +179,7 @@ test("a sunk Castle Crash crown gives one last shot, and equal hits make a draw"
     assert.equal(draw.view.winner, 2);
     assert.equal(lastShot(draw.view), false);
     // The second player already had the same number of shots, so their hit ends the round.
-    assert.equal(shoot(shoot(initial(0, round), miss), sink).view.winner, 1 - round);
+    assert.equal(shoot(shoot(starts[round], miss), sink).view.winner, 1 - round);
   }
 });
 
@@ -198,7 +210,7 @@ test("Castle Crash decides a round only when the shot lands", () => {
 });
 
 test("Castle Crash starters alternate and either player can start the next round", () => {
-  const end = shoot(shoot(game.initial(), miss), sink);
+  const end = shoot(shoot(starts[0], miss), sink);
   assert.equal(end.view.winner, 1);
   const reset = { ...move, turn: end.view.turn };
   for (const inputs of [
@@ -376,7 +388,7 @@ test("Castle Crash sends a landing, a win and a rematch on a skipped tick, once 
     assert.equal(due(5, state), true);
   }
   once(flight(0)(99));
-  const win = shoot(shoot(game.initial(), miss), sink);
+  const win = shoot(shoot(starts[0], miss), sink);
   assert.equal(win.view.winner, 1);
   once(win);
   once(game.step(win, [{ ...move, turn: win.view.turn }, null]));
