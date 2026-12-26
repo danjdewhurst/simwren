@@ -248,13 +248,14 @@ export function fuzzGame<State, Input, View>(
       }
     }
     if (opening === undefined) return { failure, frames, states, played, ended };
-    let state = JSON.parse(opening) as State;
+    // The JSON text of the state. A state that validateJson accepts keeps its text when JSON decodes and encodes it.
+    let before = opening;
+    let state = JSON.parse(before) as State;
     // The object that the rules returned for this state, as a live room holds it. A later step must not write to it,
     // as a reused buffer does.
     let returned = intact(openingState, opening) ? { value: openingState, text: opening } : undefined;
     for (;;) {
       const current = state;
-      const before = JSON.stringify(current);
       states.push(before);
       // The invariant describes the match, so it does not have to hold after the end.
       if (ended === undefined) {
@@ -389,6 +390,7 @@ export function fuzzGame<State, Input, View>(
         break;
       }
       returned = { value: again.value, text: second };
+      before = result;
       state = JSON.parse(result) as State;
       played.push(text);
     }
