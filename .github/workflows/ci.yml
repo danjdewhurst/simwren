@@ -50,7 +50,7 @@ jobs:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
         run: |
           if [[ "${{ matrix.shard }}" != 5 ]]; then
-            bash test/ci-install.sh
+            node test/ci-install.ts @biomejs
           else
             npm ci --prefer-offline --no-fund
           fi
@@ -77,7 +77,7 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: bash test/ci-install.sh
+      - run: node test/ci-install.ts @biomejs
       - name: Build and install Chrome in parallel
         run: |
           ./node_modules/.bin/playwright-core install --only-shell chromium &
