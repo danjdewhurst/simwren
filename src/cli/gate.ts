@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { createServer, request, type IncomingMessage } from "node:http";
+import { createServer, request, type IncomingMessage, type ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { readRoute, type Route } from "./releases.ts";
 
@@ -27,7 +27,11 @@ enter();
 </script></body>`;
 
 type Session = { generation: string; expires: number };
-type Game = { sessions: Map<string, Session>; sockets: Map<Duplex, Session> };
+type Game = {
+  downloads: Map<ServerResponse, Session>;
+  sessions: Map<string, Session>;
+  sockets: Map<Duplex, Session>;
+};
 
 // Only the local TLS proxy connects here. Forward an allowlist, never the gate cookie or grant.
 export function gateway(lookup = readRoute) {
@@ -36,14 +40,15 @@ export function gateway(lookup = readRoute) {
     const expired = (s: Session) => s.generation !== route?.generation || s.expires <= Date.now();
     for (const [id, s] of game.sessions) if (expired(s)) game.sessions.delete(id);
     for (const [socket, s] of game.sockets) if (expired(s)) socket.destroy();
-    if (!game.sessions.size && !game.sockets.size) games.delete(host);
+    for (const [res, s] of game.downloads) if (expired(s)) res.destroy();
+    if (!game.sessions.size && !game.sockets.size && !game.downloads.size) games.delete(host);
   }
   function access(req: IncomingMessage) {
     const { host, origin, cookie } = req.headers;
     if (!host || (origin !== undefined && origin !== "https://" + host)) return;
     const route = lookup(host);
     if (!route) return;
-    const game: Game = games.get(host) ?? { sessions: new Map(), sockets: new Map() };
+    const game: Game = games.get(host) ?? { sessions: new Map(), sockets: new Map(), downloads: new Map() };
     sweep(host, game, route);
     const id = cookie?.match(/(?:^|; *)__Host-simwren=([0-9a-f]{64})(?:;|$)/)?.[1];
     const session = id && game.sessions.get(id);
@@ -105,6 +110,9 @@ export function gateway(lookup = readRoute) {
       req.url === "/play"
     )
       return end(403);
+    if (game.downloads.size >= 64) return end(429);
+    game.downloads.set(res, session);
+    res.setTimeout(120_000, () => res.destroy());
     const upstream = request(
       {
         host: "127.0.0.1",
@@ -127,9 +135,14 @@ export function gateway(lookup = readRoute) {
         response.on("error", () => res.destroy()).pipe(res);
       },
     );
-    upstream.once("timeout", () => upstream.destroy(new Error("Idle game server")));
+    upstream.on("timeout", () => {
+      if (!res.writableNeedDrain) upstream.destroy(new Error("Idle game server"));
+    });
     upstream.on("error", () => (res.headersSent ? res.destroy() : end(502))).end();
-    res.once("close", () => upstream.destroy());
+    res.once("close", () => {
+      game.downloads.delete(res);
+      upstream.destroy();
+    });
   });
   server.on("upgrade", (req, socket, head) => {
     const auth = access(req);

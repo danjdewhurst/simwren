@@ -110,9 +110,9 @@ Share `https://HOST/enter#GRANT` privately. Substitute the hostname and original
 
 The gate uses `no-store` so browsers do not retain private assets in their HTTP cache. Reloading downloads the assets again.
 
-Each hostname admits 32 sessions and 32 simultaneous game sockets. Sessions expire after 12 hours or a gate restart. An existing session can reuse the link. New admissions over the limit return 429. The gate accepts at most 256 simultaneous connections. Keep the proxy stable as described in the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/two-games.md).
+Each hostname admits 32 sessions, 64 concurrent asset requests and 32 simultaneous game sockets. Sessions expire after 12 hours or a gate restart. An existing session can reuse the link. New admissions over the limit return 429. The gate accepts at most 256 simultaneous connections. Keep the proxy stable as described in the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/two-games.md).
 
-The helper checks Docker ownership, the recorded loopback port and a matching response from the release before atomically replacing the route. Each successful route command invalidates that game's sessions. To revoke the old link, use a fresh grant or remove the route. Do not switch an occupied game. The gate checks live sockets every 250 ms. For immediate revocation use `unroute`. It works during builds and Docker outages. If a simultaneous route change returns `busy`, check the active route and retry. Removing a route does not remove its container. Remove the route before freeing a port.
+The helper checks Docker ownership, the recorded loopback port and a matching response from the release before atomically replacing the route. Each successful route command invalidates that game's sessions. To revoke the old link, use a fresh grant or remove the route. Do not switch an occupied game. The gate checks live sockets and downloads every 250 ms. A missing route does not cancel a pending first activation. For immediate revocation use `unroute`. It works during builds and Docker outages. If a simultaneous route change returns `busy`, check the active route and retry. Removing a route does not remove its container. Remove the route before freeing a port.
 
 <!-- guide: privileged -->
 ```sh
