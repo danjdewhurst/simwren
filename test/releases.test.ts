@@ -507,3 +507,120 @@ esac`,
     }
   }
 });
+
+test("unpublish requires the current owner and grant and recovers a partial removal", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const state = join(home, ".local/state/simwren"),
+    folder = join(state, "routes"),
+    dir = join(state, host);
+  mkdirSync(folder, { recursive: true });
+  mkdirSync(dir);
+  const grant = "f".repeat(64),
+    network = "simwren-" + project;
+  const route = {
+    host,
+    project,
+    hash,
+    port: 19101,
+    container: id,
+    generation: project,
+    grant: digest(Buffer.from(grant)),
+  };
+  writeFileSync(join(folder, host), JSON.stringify(route));
+  writeFileSync(join(folder, "other.test"), "neighbour");
+  writeFileSync(join(dir, "save"), "preserve");
+  writeFileSync(join(dir, "admission"), "open");
+  writeFileSync(
+    join(home, "docker"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+ps) if [ ! -e "$HOME/removed" ];then echo ${id};fi;;
+container) case "$4" in *private-host*)echo 1;;*)echo '${line}';;esac;;
+exec)
+  test "$2" = "${id}"
+  d=false; n=0
+  if [ "$MODE" = unavailable ];then exit 1;fi
+  if [ "$MODE" = reopen ] && [ "$5" = open ];then exit 1;fi
+  if [ "$5" = drain ];then d=true; if [ "$MODE" = race ] || [ "$MODE" = reopen ];then n=1;fi;fi
+  if [ "$MODE" = active ];then n=1;fi
+  echo "{\\"draining\\":$d,\\"waiting\\":0,\\"paused\\":0,\\"playing\\":$n}";;
+inspect) echo ${network};;
+rm) test "$3" = "${id}";test ! -e "$HOME/.local/state/simwren/routes/${host}";touch "$HOME/removed";;
+network) if [ "$2" = ls ];then echo ${network};else test "$3" = "${network}";test "$MODE" != fail;touch "$HOME/cleaned";fi;;
+*)exit 1;;
+esac`,
+    { mode: 0o700 },
+  );
+  function run(mode: string, owner = project, input = grant) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        resolve("dist/src/cli/host-helper.js"),
+        mode === "status" ? "status" : "unpublish",
+        "1",
+        owner,
+        host,
+        ...(mode === "status" ? [] : mode === "no-confirm" ? [hash] : [hash, "confirm"]),
+      ],
+      {
+        encoding: "utf8",
+        input,
+        env: {
+          HOME: home,
+          PATH: home + ":" + process.env.PATH,
+          DOCKER_HOST: "unix:///fixture.sock",
+          MODE: mode,
+        },
+      },
+    );
+    assert.ifError(child.error);
+    assert.ok(!child.stdout.includes(grant));
+    return JSON.parse(child.stdout);
+  }
+  assert.equal(run("no-confirm").code, "protocol");
+  assert.equal(run("wrong", "2" + project.slice(1)).code, "owner");
+  assert.equal(run("wrong", project, "a".repeat(64)).code, "conflict");
+  assert.equal(run("unavailable").code, "unavailable");
+  rmSync(join(folder, host));
+  assert.equal(run("revoked").code, "unrouted");
+  writeFileSync(join(folder, host), JSON.stringify(route));
+  for (const wasDraining of [true, false]) {
+    writeFileSync(join(dir, "admission"), "drain");
+    writeFileSync(
+      join(state, "pending.json"),
+      JSON.stringify({ kind: "remove", old: route, network, committed: false, wasDraining }),
+    );
+    assert.equal(run("status").routed, true);
+    assert.equal(readFileSync(join(dir, "admission"), "utf8"), wasDraining ? "drain" : "open");
+  }
+  for (const mode of ["active", "race", "reopen"]) {
+    const result = run(mode);
+    assert.equal(result.code, "active");
+    assert.equal(result.playing, 1);
+    if (mode === "reopen") assert.equal(result.recovery, true);
+    assert.equal(readFileSync(join(dir, "admission"), "utf8"), "open");
+    assert.ok(existsSync(join(folder, host)));
+    assert.ok(!existsSync(join(home, "removed")));
+  }
+  const slot = join(state, "slots", "19101");
+  mkdirSync(slot, { recursive: true });
+  writeFileSync(join(slot, "admission"), "open");
+  const failed = run("fail");
+  assert.equal(failed.ok, false);
+  assert.equal(failed.committed, true);
+  assert.equal(failed.release, hash);
+  assert.ok(existsSync(join(state, "pending.json")));
+  assert.ok(existsSync(join(home, "removed")));
+  assert.ok(!existsSync(join(folder, host)));
+  assert.equal(run("retry").removed, true);
+  assert.equal(run("retry").removed, true);
+  assert.ok(!existsSync(join(state, "pending.json")));
+  assert.ok(existsSync(join(home, "cleaned")));
+  assert.ok(!existsSync(slot));
+  assert.equal(run("status").code, "missing");
+  assert.equal(readFileSync(join(folder, "other.test"), "utf8"), "neighbour");
+  assert.equal(readFileSync(join(dir, "save"), "utf8"), "preserve");
+});

@@ -75,7 +75,7 @@ A project from an earlier SDK keeps its own `index.html` and `export.mjs`. To ge
 
 Use [target stage](deploy.md#stage-a-standalone-candidate) to build an inactive image over SSH.
 
-Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link.
+Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link. Use [unpublish --confirm](deploy.md#remove-a-private-game) with the current receipt to remove the game.
 
 Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
 

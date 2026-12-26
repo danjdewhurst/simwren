@@ -106,14 +106,21 @@ export const targetCommand: Command = {
     ["add", "doctor", "stage"].includes(argument) ? runTarget(argument, options) : usage(),
 };
 
-export function publishingCommand(name: "publish" | "status"): Command {
+export function publishingCommand(name: "publish" | "status" | "unpublish"): Command {
   return {
     name,
-    options: name === "publish" ? ["target", "update", "wait"] : ["target"],
+    options:
+      name === "publish"
+        ? ["target", "update", "wait"]
+        : name === "unpublish"
+          ? ["target", "confirm"]
+          : ["target"],
     help:
       name === "publish"
         ? "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret."
-        : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
+        : name === "unpublish"
+          ? "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private."
+          : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
     run({ options }) {
       let target = options.get("target");
       if (name === "status" && !target) {
@@ -128,8 +135,14 @@ export function publishingCommand(name: "publish" | "status"): Command {
       }
       if (!target || !namePattern.test(target))
         return failure("usage", "Choose a registered target.", "Use simwren " + name + " --target NAME.");
-      const file = options.get("update"),
+      const file = options.get(name === "unpublish" ? "confirm" : "update"),
         wait = options.get("wait") ?? "0";
+      if (name === "unpublish" && !file)
+        return failure(
+          "usage",
+          "Removal needs explicit confirmation.",
+          "Use --confirm RECEIPT with the current private publish result.",
+        );
       if ((!file && options.has("wait")) || !/^(0|[1-9][0-9]{0,2})$/.test(wait) || Number(wait) > 300)
         return failure("usage", "Invalid update wait.", "Use --update RECEIPT with --wait 0 to 300.");
       return runTarget(name, new Map([["name", target]]), file ? { file, wait: Number(wait) } : undefined);
@@ -147,7 +160,8 @@ async function runTarget(
   if (
     (add && (!options.has("ssh") || !options.has("address"))) ||
     !namePattern.test(name) ||
-    (!add && (!["doctor", "stage", "publish", "status"].includes(argument) || options.size !== 1))
+    (!add &&
+      (!["doctor", "stage", "publish", "status", "unpublish"].includes(argument) || options.size !== 1))
   )
     return usage();
   const file = directory + "/" + name + ".json";
@@ -256,7 +270,7 @@ async function runTarget(
         "The game hostname does not resolve exclusively to the target address.",
         "Check private DNS and the registered IPv4 address from this client.",
       );
-    if (argument === "publish" || argument === "status") {
+    if (argument === "publish" || argument === "status" || argument === "unpublish") {
       if (!project || typeof project.projectId !== "string") throw new Error();
       const target: GameTarget = { project: project.projectId, host };
       if (update) {
@@ -280,12 +294,17 @@ async function runTarget(
         )
           return failure(
             "receipt",
-            "Invalid update receipt.",
+            "Invalid publish receipt.",
             "Use the saved JSON result for this hostname.",
           );
+        const secret = receipt.url.slice(prefix.length);
+        if (argument === "unpublish") {
+          target.remove = { secret, expected: receipt.release };
+          return live(alias, address, target);
+        }
         target.update = {
           wait: update.wait,
-          secret: receipt.url.slice(prefix.length),
+          secret,
           expected: receipt.release,
         };
       }
@@ -305,6 +324,7 @@ async function runTarget(
 type GameTarget = {
   project: string;
   host: string;
+  remove?: { secret: string; expected: string };
   update?: { wait: number; secret: string; expected: string };
 };
 
@@ -316,7 +336,8 @@ async function live(
 ): Promise<CommandResult> {
   const { host, project } = target;
   const u = target.update;
-  const action = u ? "update" : publish ? "publish" : "status";
+  const remove = target.remove;
+  const action = remove ? "unpublish" : u ? "update" : publish ? "publish" : "status";
   const cmd = `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`;
   const response =
     u && publish
@@ -326,7 +347,9 @@ async function live(
           Buffer.concat([Buffer.from(u.secret), publish.body]),
           u.wait,
         )
-      : targetSsh(alias, cmd, publish?.body, publish ? 660000 : 60000);
+      : remove
+        ? targetSsh(alias, cmd + " " + remove.expected + " confirm", Buffer.from(remove.secret), 120000)
+        : targetSsh(alias, cmd, publish?.body, publish ? 660000 : 60000);
   const uncertain = () =>
     failure(
       "transfer",
@@ -355,7 +378,12 @@ async function live(
         cancelled: "Check status and retry the update.",
         draining: "Reopen admission before updating.",
         recovery: "Check Docker and retry status to complete recovery.",
-        owner: "Choose an unused hostname for this project.",
+        owner: remove
+          ? "Run from the project that published this hostname."
+          : "Choose an unused hostname for this project.",
+        unrouted: "Ask the operator to check the retained container. A revoked grant cannot confirm removal.",
+        unavailable:
+          "Check the game container and its control socket. Restore service before retrying removal.",
         saves: "Use a stateless game or local deploy with a data volume.",
         missing: "Check the project and target. Publish the game first.",
         busy: "Wait for the active operation and retry.",
@@ -367,11 +395,19 @@ async function live(
         host: "Check Docker access and the prepared host.",
       };
       const code = result.code;
-      if (u && code === "recovery" && result.committed === true && result.release === publish?.hash)
+      const admissionHint = "Check status. Ask the operator to run open if admission did not recover.";
+      if (
+        (u || remove) &&
+        code === "recovery" &&
+        result.committed === true &&
+        result.release === (remove?.expected ?? publish?.hash)
+      )
         return {
           ...failure(
             "recovery",
-            "Update committed. Admission or cleanup needs attention.",
+            remove
+              ? "Removal committed. Cleanup needs attention."
+              : "Update committed. Admission or cleanup needs attention.",
             "Check status and retry with the same receipt.",
           ),
           committed: true,
@@ -385,10 +421,12 @@ async function live(
         )
           return uncertain();
         return {
-          ...failure("active", "The game still has rooms.", "Wait for rooms to close or use --wait SECONDS."),
-          ...(result.recovery === true
-            ? { recovery: true, nextStep: "Check status and admission before retrying." }
-            : {}),
+          ...failure(
+            "active",
+            "The game still has rooms.",
+            remove ? "Retry after all rooms close." : "Wait for rooms to close or use --wait SECONDS.",
+          ),
+          ...(result.recovery === true ? { recovery: true, nextStep: admissionHint } : {}),
           waiting,
           paused,
           playing,
@@ -396,14 +434,14 @@ async function live(
         };
       }
       const verificationCodes = ["access", "page", "asset", "socket", "control", "route"];
-      if (u && result.recovery === true) {
+      if ((u || remove) && result.recovery === true) {
         const known =
           typeof code === "string" && (Object.hasOwn(hints, code) || verificationCodes.includes(code));
         return {
           ...failure(
             known ? code : "recovery",
-            "Update failed. Check recovery.",
-            "Check status and admission before retrying.",
+            remove ? "Removal failed. Check recovery." : "Update failed. Check recovery.",
+            admissionHint,
           ),
           recovery: true,
         };
@@ -440,6 +478,11 @@ async function live(
       !/^[a-f0-9]{64}$/.test(result.release)
     )
       return uncertain();
+    if (remove) {
+      if (result.release !== remove.expected || result.removed !== true || result.url !== "https://" + host)
+        return uncertain();
+      return { ok: true, removed: true, release: result.release };
+    }
     if (publish) {
       const prefix = "https://" + host + "/enter#";
       if (
