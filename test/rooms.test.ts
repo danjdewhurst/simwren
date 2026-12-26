@@ -909,6 +909,22 @@ test("denied sockets cannot occupy the admission budget", bounded, async t => {
   await pair(url);
 });
 
+test("the host limits admitted sockets and accepts another after one leaves", bounded, async t => {
+  const host = createRoomHost(counter, {}, { maxRooms: 1 });
+  const url = await serve(t, host);
+  // One room with two seats, and 16 sockets that have not sent a request yet.
+  const admitted = Array.from({ length: 18 }, () => new WebSocket(url));
+  t.after(() => {
+    for (const socket of admitted) socket.terminate();
+  });
+  await Promise.all(admitted.map(socket => once(socket, "open")));
+  assert.equal(await peer(url, { type: "create" }).closed, 4010);
+  assert(admitted.every(socket => socket.readyState === WebSocket.OPEN));
+  admitted[0]?.close();
+  await poll(() => host.sockets.clients.size === 17);
+  await peer(url, { type: "create" }).until(f => f.phase === "waiting");
+});
+
 test("the invite deadline starts before creator confirmation", bounded, async t => {
   const { url, rooms, advance } = await waitingHost(t, { maxRooms: 1, inviteMs: 150 });
   const socket = new WebSocket(url);
@@ -1260,13 +1276,15 @@ test("a flood drops its own connection and leaves other rooms in play", bounded,
   // A burst below the budget keeps its seat.
   for (let i = 0; i < 9000; i++) a.send(1);
   await a.until(f => f.ack === 9000);
-  let pongs = 0;
-  a.socket.on("message", bytes => {
-    if (JSON.parse(bytes.toString()).type === "pong") pongs++;
-  });
+  // Watch the host's end of the connection. The client can see the drop much later.
+  const [remote] = host.sockets.clients;
+  assert(remote);
+  const sent = t.mock.method(remote, "send");
+  const dropped = once(remote, "close", { signal: t.signal });
   for (let i = 0; i < 30000; i++) a.socket.send('{"type":"ping"}');
-  assert.equal(await a.closed, 1006);
-  assert(pongs <= 50, `${pongs} pongs`);
+  assert.equal((await dropped)[0], 1006);
+  const pongs = sent.mock.calls.filter(call => call.arguments[0] === '{"type":"pong"}').length;
+  assert(pongs > 0 && pongs <= 50, `${pongs} pongs`);
   await b.until(f => f.phase === "paused");
   const { tick } = other.a.frame;
   await other.a.until(f => f.tick > tick + 5);

@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
+import type { Game } from "../src/game.ts";
 import { openRecovery, fingerprint } from "../src/server/recovery.ts";
 import { encodeSave, maxSaveBytes } from "../src/server/saves.ts";
 import { randomUUID } from "node:crypto";
@@ -15,8 +16,13 @@ import { closePeers, peer } from "./room-peer.ts";
 import { game, recovery } from "./recovery-host.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
 
-async function serve(t: TestContext, path: string, options: RoomOptions<number, number> = {}) {
-  const host = createRoomHost(game, {}, { recovery: recovery(path), verifyScore: () => false, ...options });
+async function serve(
+  t: TestContext,
+  path: string,
+  options: RoomOptions<number, number> = {},
+  rules: Game<number, number> = game,
+) {
+  const host = createRoomHost(rules, {}, { recovery: recovery(path), verifyScore: () => false, ...options });
   const listener = await listenHost(host, 0, "127.0.0.1");
   let stopped: Promise<void> | undefined;
   const stop = () => (stopped ??= listener.close());
@@ -113,6 +119,55 @@ test("recovery rejects incompatible records and counts downtime toward expiry", 
   await next.stop();
   clock.mock.restore();
   assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+test("a restored seat keeps only the rest of its reconnect time", bounded, async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let now = Math.ceil(performance.now());
+  let wall = Date.now();
+  t.mock.method(performance, "now", () => now);
+  t.mock.method(Date, "now", () => wall);
+  const path = directory();
+  const host = await serve(t, path);
+  await pair(host.url);
+  await host.stop();
+  wall += 59_000;
+  const next = await serve(t, path);
+  assert.equal(next.rooms.list()[0]?.phase, "paused");
+  for (const [ms, count] of [
+    [999, 1],
+    [1, 0],
+  ] as const) {
+    now += ms;
+    t.mock.timers.tick(ms);
+    assert.equal(next.rooms.list().length, count);
+  }
+});
+
+test("a game failure removes the record, so a restart cannot repeat it", bounded, async t => {
+  const path = directory();
+  const rules = {
+    ...game,
+    step(value: number, frame: readonly (number | null)[]) {
+      if (value === 1 && frame[0]) throw new Error("rule bug");
+      return game.step(value, frame);
+    },
+  };
+  const host = await serve(t, path, {}, rules);
+  const { a } = await pair(host.url);
+  const records = () => {
+    const db = new DatabaseSync(path);
+    try {
+      return db.prepare("SELECT id FROM simwren_rooms").all().length;
+    } finally {
+      db.close();
+    }
+  };
+  a.send(1);
+  assert.equal(await a.closed, 1011);
+  assert(!host.rooms.draining);
+  await host.stop();
+  assert.equal(records(), 0);
 });
 
 test("incomplete invitations and verification sessions stay ephemeral", bounded, async t => {
@@ -223,9 +278,18 @@ test("a failed checkpoint keeps the previous tick and pauses new rooms", bounded
   db.exec("CREATE TRIGGER refuse BEFORE INSERT ON simwren_rooms BEGIN SELECT RAISE(ABORT,'failed'); END");
   db.close();
   const next = await serve(t, path);
-  t.mock.method(console, "error", () => {});
+  const errors = t.mock.method(console, "error", () => {});
+  const tick = next.rooms.list()[0]?.tick;
   assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 1012);
+  assert.deepEqual(
+    errors.mock.calls.map(call => String(call.arguments[0]).split(". ")[0]),
+    [`Room storage failed to write tick ${tick} of room ${a.frame.roomId}: failed (ERR_SQLITE_ERROR)`],
+  );
   assert(next.rooms.draining);
+  // An operator cannot open the host again before a restart.
+  next.rooms.setDraining(false);
+  assert(next.rooms.draining);
+  assert.equal(await peer(next.url, { type: "create" }).closed, 4011);
   assert.equal(await peer(next.url, { type: "resume", token: a.seat.token }).closed, 1012);
   assert.equal(await peer(next.url, { type: "resume", token: "invalid" }).closed, 4003);
   await next.stop();
@@ -254,6 +318,11 @@ test("a checkpoint reserves space for every provisional credential before public
       seats: [0, 1].map(slot => ({ token: fingerprint(String(slot)), expires: Date.now() + 60000 })),
     };
     const overhead = Buffer.byteLength(encodeSave(gameId, fingerprint(roomId), record, 2));
+    record.state = "x".repeat(maxSaveBytes);
+    // The host logs this text, so it must name the room and not a player save.
+    assert.throws(() => store.write(record), {
+      message: "Room record exceeds 1 MiB. Reduce the room state.",
+    });
     record.state = "x".repeat(maxSaveBytes - overhead - 40);
     assert.throws(() => store.write(record), /seat rotation/);
     record.state = record.state.slice(200);
@@ -308,11 +377,17 @@ test("capture and the close event stop at the last committed tick", bounded, asy
       if (event.type === "closed") closedTick = event.tick;
     },
   });
-  t.mock.method(console, "error", () => {});
+  const errors = t.mock.method(console, "error", () => {});
   const { a } = await pair(host.url);
   a.send(1);
   assert.equal(await a.closed, 1012);
   assert.equal(closedTick, recorded);
+  // The refused step is the one after the last committed tick.
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(
+    String(errors.mock.calls[0]?.arguments[0]),
+    new RegExp(`write tick ${recorded + 1} of room ${a.frame.roomId}: Game rejected room checkpoint\\. `),
+  );
   await host.stop();
   assert.equal((await serve(t, path)).rooms.list()[0]?.tick, recorded);
 });

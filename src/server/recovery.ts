@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { encodeSave, isSaveGameId, maxSaveBytes, readSave } from "./saves.ts";
+import { encodeSave, isSaveGameId, maxSaveBytes, readSave, SaveError } from "./saves.ts";
 import { openPrivateDatabase } from "./sqlite.ts";
 
 export interface RoomRecovery<State> {
@@ -128,7 +128,15 @@ export function checkpointCodec<State>(
   }
   function encode(record: Checkpoint<State>) {
     if (!valid(record)) throw new Error("Game rejected room checkpoint.");
-    const text = encodeSave(gameId, fingerprint(record.roomId), record, 2);
+    let text: string;
+    try {
+      text = encodeSave(gameId, fingerprint(record.roomId), record, 2);
+    } catch (error) {
+      // The save format blames player progress. Here the room state is too large.
+      if (error instanceof SaveError && error.code === "size")
+        throw new Error("Room record exceeds 1 MiB. Reduce the room state.");
+      throw error;
+    }
     // Leave room for all provisional SHA-256 hashes and wider counters on resume.
     const reserve = record.seats.reduce(
       (bytes, seat) => bytes + (seat.replacement ? 0 : 81) + 16 - String(seat.expires).length,
