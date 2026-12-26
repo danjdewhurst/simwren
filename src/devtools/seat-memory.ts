@@ -9,7 +9,8 @@ export const reserveMs = 3000;
 const maxKeys = 64;
 
 /**
- * Give the tab a random key and add it to the room connection. This classic script runs before the game.
+ * Give the tab a random key and add it to the room connection, after the number of the build that the page is from.
+ * This classic script runs before the game.
  * The key is in `sessionStorage` only while the page unloads, so a duplicated tab does not copy it.
  * The key of a frame of the seats page is its name, which has the slot, and the id of that page. The frame tells that page about a draw, a full room and focus.
  * The first room socket of a page is its player. Each further one, such as a practice bot, gets a mark after the key.
@@ -29,7 +30,8 @@ addEventListener("pagehide",()=>{try{sessionStorage.setItem(item,key)}catch{}})}
 WebSocket=new Proxy(WebSocket,{construct(target,args,self){let room=false,extra=false;
 try{const url=new URL(args[0],document.baseURI);
 if(url.host===location.host&&url.pathname==="/play"){extra=player?.readyState<2;
-url.search+=(url.search?"&":"?")+"simwren-tab="+key+(extra?".extra":"");args=[url,...args.slice(1)];room=true}}catch{}
+const build=document.querySelector("script[data-simwren-generation]")?.dataset.simwrenGeneration;
+url.search+=(url.search?"&":"?")+(build?"simwren-build="+build+"&":"")+"simwren-tab="+key+(extra?".extra":"");args=[url,...args.slice(1)];room=true}}catch{}
 const socket=Reflect.construct(target,args,self);
 if(room&&!extra)player=socket;
 if(frame&&room)socket.addEventListener("close",event=>{if(event.code===4001)tell("full")});
@@ -45,7 +47,7 @@ export interface SeatedTabs {
 
 /** Remember the seat of each browser tab, so a new room gives it back. The rules and bots never get the keys. */
 export function seatMemory(now: () => number = () => performance.now()) {
-  const keys = new WeakMap<IncomingMessage, { key: string; extra: boolean }>();
+  const keys = new WeakMap<IncomingMessage, { key: string; extra: boolean; build: number | undefined }>();
   /** The last slot of each key, oldest first. */
   const last = new Map<string, number>();
   /** The connections of the current room with a key, oldest first. */
@@ -81,18 +83,23 @@ export function seatMemory(now: () => number = () => performance.now()) {
 
   return {
     choose,
-    /** Take the key and the mark out of the URL, so the room of a custom host gets the URL that the game asked for. */
+    /** Take the build, the key and the mark out of the URL, so the room of a custom host gets the URL that the game asked for. */
     readKey(request: IncomingMessage) {
-      const match = /[?&]simwren-tab=([\w-]{1,64})(\.extra)?$/.exec(request.url ?? "");
+      const match = /[?&](?:simwren-build=(\d{1,9})&)?simwren-tab=([\w-]{1,64})(\.extra)?$/.exec(
+        request.url ?? "",
+      );
       if (!match) return;
       request.url = request.url?.slice(0, match.index);
-      keys.set(request, { key: match[1] as string, extra: match[2] !== undefined });
+      const [, build, key = "", extra] = match;
+      keys.set(request, { key, extra: extra !== undefined, build: build ? Number(build) : undefined });
     },
     /** The key of a player connection, if its page sent one. A practice bot is not the player. */
     keyOf(request: IncomingMessage) {
       const tab = keys.get(request);
       return tab?.extra ? undefined : tab?.key;
     },
+    /** The build of the page that opened the connection. A page that loads slowly can be from an earlier one. */
+    buildOf: (request: IncomingMessage) => keys.get(request)?.build,
     /**
      * A new room replaces the current one. Keep the seats of the connected tabs. The seat of a practice
      * bot does not wait, and neither does that of an old page that still closes. A tab that still loads keeps its time.

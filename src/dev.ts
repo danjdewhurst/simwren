@@ -144,7 +144,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   let current: Server | undefined;
   const keepMatch = options.keepMatch === true && options.overlay !== false;
   const seats = options.overlay === false ? undefined : seatMemory();
-  const keeper = keepMatch && seats ? matchKeeper(seats.keyOf, matchChanged, options.keepWaitMs) : undefined;
+  const keeper = keepMatch && seats ? matchKeeper(seats, matchChanged, options.keepWaitMs) : undefined;
   const devtools = createDevTools({
     slots: () => current && slotsOf(current),
     reportsTraffic: () => current !== undefined && canReportTraffic(current),
@@ -308,7 +308,7 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       current = created.server;
       const tabs = seats?.reserve();
       // Read the old match before its players leave.
-      const reason = tabs && keeper?.move(old.server, created.server, tabs);
+      const reason = tabs && keeper?.move(old.server, created.server, tabs, generation);
       retire(old, 1012, "Reloading");
       lag = newLag();
       return () => {

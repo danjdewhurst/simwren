@@ -287,6 +287,9 @@ test("the memory forgets the oldest of many keys and keeps the query of the game
     ["/play?simwren-tab=a%20b", "/play?simwren-tab=a%20b"],
     ["/play?room=1&simwren-tab=abc.extra", "/play?room=1"],
     ["/play?simwren-tab=abc.other", "/play?simwren-tab=abc.other"],
+    ["/play?room=1&simwren-build=12&simwren-tab=abc", "/play?room=1"],
+    ["/play?simwren-build=12&simwren-tab=abc.extra", "/play"],
+    ["/play?simwren-build=x&simwren-tab=abc", "/play?simwren-build=x"],
   ]) {
     const request = { url } as IncomingMessage;
     memory.readKey(request);
