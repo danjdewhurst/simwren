@@ -35,6 +35,7 @@ test("host release inventory requires the recorded loopback slot", () => {
     "127.0.0.1:19101:8080",
     "private",
     "org.simwren.owner=" + project,
+    "SIMWREN_RELEASE=" + project + "." + hash,
     "type=bind,readonly,src=/state/game,dst=/run/simwren",
   ])
     assert.ok(args.includes(value), value);
@@ -167,4 +168,38 @@ test("a stalled release upload frees the host lock", { skip: process.platform !=
   );
   const output = await text(child.stdout);
   assert.equal(JSON.parse(output).code, "transfer");
+});
+
+test("unroute checks identity and revokes during a build without Docker", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const state = join(home, ".local/state/simwren");
+  const folder = join(state, "routes");
+  mkdirSync(folder, { recursive: true });
+  const path = join(folder, host);
+  const route = {
+    project,
+    host,
+    hash,
+    container: id,
+    port: 19101,
+    grant: "b".repeat(64),
+    generation: project,
+  };
+  const revoke = (owner = project, digest = hash) => {
+    const child = spawnSync(
+      "flock",
+      [state, process.execPath, resolve("dist/src/cli/host-helper.js"), "unroute", "1", owner, host, digest],
+      { encoding: "utf8", env: { HOME: home, PATH: process.env.PATH, DOCKER_HOST: "tcp://invalid" } },
+    );
+    return JSON.parse(child.stdout);
+  };
+  writeFileSync(path, JSON.stringify({ ...route, port: 80 }));
+  assert.equal(revoke().code, "missing");
+  writeFileSync(path, JSON.stringify(route));
+  assert.equal(revoke("2" + project.slice(1)).code, "owner");
+  assert.equal(revoke(project, "d".repeat(64)).code, "missing");
+  assert.equal(revoke().routed, false);
+  assert.equal(revoke().code, "missing");
 });

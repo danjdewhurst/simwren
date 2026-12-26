@@ -85,7 +85,10 @@ test("private game routes protect HTTP and upgrades, limit sessions and revoke l
   assert.equal((await get("/enter", "", secret, "https://b.games.test", "b.games.test")).code, 404);
   const login = await get("/enter", "", secret);
   assert.equal(login.code, 204);
-  assert.match(login.cookie, /^__Host-simwren=[a-f0-9]{64}; Secure; HttpOnly; SameSite=Strict; Path=\/$/);
+  assert.match(
+    login.cookie,
+    /^__Host-simwren=[a-f0-9]{64}; Secure; HttpOnly; SameSite=Lax; Max-Age=43200; Path=\/$/,
+  );
   const [cookie] = login.cookie.split(";");
   assert.ok(cookie);
   assert.equal(forwarded, 0);

@@ -94,6 +94,8 @@ https://game.games.test {
 }
 ```
 
+Build images with the matching SDK. Containers created before release identity support must be drained and recreated before routing.
+
 Use a fresh random grant per game. Keep the original in private storage. The helper accepts only the SHA-256 digest of the 64 lowercase hex characters with no newline. Use the project, hostname and bundle digest from the registered release. These commands assume a new private working directory on the server.
 
 <!-- guide: privileged -->
@@ -106,16 +108,18 @@ simwren-host route 1 "$PROJECT" "$HOST" "$SHA256" "$GRANT_DIGEST"
 
 Share `https://HOST/enter#GRANT` privately. Substitute the hostname and original grant. Never put the link in logs, command arguments, issues or screenshots. The entry page clears the fragment, exchanges the grant in a same-origin POST and redirects to the game. Each new browser needs this link before using a room invite. Only the entry page and exchange are public on an active route. The gate strips credentials before forwarding assets and /play.
 
-Each hostname admits 32 sessions and 32 simultaneous game sockets. Sessions expire after 12 hours or a gate restart. An existing session can reuse the link. New admissions over the limit return 429. The gate accepts at most 256 simultaneous connections. Keep the proxy stable as described in the [two-game trial](trials/two-games.md).
+The gate uses `no-store` so browsers do not retain private assets in their HTTP cache. Reloading downloads the assets again.
 
-The helper checks Docker ownership, the recorded loopback port and a matching response from the release before atomically replacing the route. Each successful route command invalidates that game's sessions. To revoke the old link, use a fresh grant or remove the route. Do not switch an occupied game. The gate checks live sockets every 250 ms. Removing a route does not remove its container. Remove the route before freeing a port.
+Each hostname admits 32 sessions and 32 simultaneous game sockets. Sessions expire after 12 hours or a gate restart. An existing session can reuse the link. New admissions over the limit return 429. The gate accepts at most 256 simultaneous connections. Keep the proxy stable as described in the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/two-games.md).
+
+The helper checks Docker ownership, the recorded loopback port and a matching response from the release before atomically replacing the route. Each successful route command invalidates that game's sessions. To revoke the old link, use a fresh grant or remove the route. Do not switch an occupied game. The gate checks live sockets every 250 ms. For immediate revocation use `unroute`. It works during builds and Docker outages. If a simultaneous route change returns `busy`, check the active route and retry. Removing a route does not remove its container. Remove the route before freeing a port.
 
 <!-- guide: privileged -->
 ```sh
 simwren-host unroute 1 "$PROJECT" "$HOST" "$SHA256"
 ```
 
-Use `--help` for syntax. Invalid syntax exits 2. Host and route failures exit 1 with JSON guidance. A successful change exits 0 and reports the URL, release and routed flag without the grant. Verify through HTTPS separately. See the [private routing checks](trials/private-routes.md).
+Use `--help` for syntax. Invalid syntax exits 2. Host and route failures exit 1 with JSON guidance. A successful change exits 0 and reports the URL, release and routed flag without the grant. Verify through HTTPS separately. See the [private routing checks](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/private-routes.md).
 
 ## Start from a clean checkout
 

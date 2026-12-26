@@ -11,14 +11,19 @@ main{max-width:26rem;margin:15vh auto;padding:2rem}
 small{font-weight:700;color:#306a59;letter-spacing:.1em}
 h1{font-size:1.8rem;line-height:1.2;margin:.6rem 0}
 </style>
-<main hidden><small>SIMWREN</small><h1>Can’t open this game</h1>Ask the host for a current private link.</main>
+<main hidden><small>SIMWREN</small><h1>Can’t open this game</h1><span>Ask the host for a current private link.</span></main>
 <script>
-const grant=location.hash.slice(1);
-history.replaceState(null,"","/enter");
-fetch("/enter",{method:"POST",body:grant}).then(r=>{
-  if(!r.ok) throw Error();
-  location.replace("/");
-}).catch(()=>document.querySelector("main").hidden=false);
+async function enter(){
+  const grant=location.hash.slice(1);
+  history.replaceState(null,"","/enter");
+  const status=await fetch("/enter",{method:"POST",body:grant}).then(r=>r.status,()=>0);
+  if(status===204) return location.replace("/");
+  document.querySelector("span").textContent=status===429?"This game is full. Try the link later.":
+    status===403||status===404?"Ask the host for a current private link.":"Try opening the link again.";
+  document.querySelector("main").hidden=false;
+}
+addEventListener("hashchange",enter);
+enter();
 </script></body>`;
 
 type Session = { generation: string; expires: number };
@@ -87,7 +92,10 @@ export function gateway(lookup = readRoute) {
       const id = randomBytes(32).toString("hex");
       current.sessions.set(id, { generation: route.generation, expires: Date.now() + 43200000 });
       games.set(route.host, current);
-      res.setHeader("Set-Cookie", "__Host-simwren=" + id + "; Secure; HttpOnly; SameSite=Strict; Path=/");
+      res.setHeader(
+        "Set-Cookie",
+        "__Host-simwren=" + id + "; Secure; HttpOnly; SameSite=Lax; Max-Age=43200; Path=/",
+      );
       return end(204);
     }
     if (
@@ -104,7 +112,7 @@ export function gateway(lookup = readRoute) {
         path: req.url,
         method: req.method,
         headers: { ...headers, "accept-encoding": req.headers["accept-encoding"] ?? "identity" },
-        signal: AbortSignal.timeout(30000),
+        timeout: 30_000,
       },
       response => {
         if (response.headers["x-simwren-release"] !== headers["x-simwren-release"]) {
@@ -119,6 +127,7 @@ export function gateway(lookup = readRoute) {
         response.on("error", () => res.destroy()).pipe(res);
       },
     );
+    upstream.once("timeout", () => upstream.destroy(new Error("Idle game server")));
     upstream.on("error", () => (res.headersSent ? res.destroy() : end(502))).end();
     res.once("close", () => upstream.destroy());
   });
