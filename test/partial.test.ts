@@ -38,6 +38,63 @@ test("sleep, movement, exit, deletion and re-entry reconstruct in projection ord
   assert.throws(() => decode({ version: 2 }));
   assert.equal(stream.encode(frame(10, Array(4097).fill(a)), 0), false);
 });
+test("a caller can read the fields of its own entities without a cast", () => {
+  const packet = parse(partialStream().encode(frame(1, [{ id: 7, x: 2 }]), 0));
+  // The compiler checks this line. The declared entities must stay any[], because custom clients rely on it.
+  const ids: number[] | undefined = partialDecoder(() => {})(packet)?.state.entities.map(entity => entity.id);
+  assert.deepEqual(ids, [7]);
+});
+test("the entity order travels only when it changes, and in every full view", () => {
+  const stream = partialStream();
+  const decode = partialDecoder(() => {});
+  const [a, b, c] = [1, 2, 3].map(id => ({ id, x: 0 }));
+  assert(a && b && c);
+  let tick = 0;
+  function send(entities: { id: number; x: number }[]) {
+    const packet = parse(stream.encode(frame(++tick, entities), 0));
+    assert.deepEqual(decode(packet)?.state, { entities });
+    return packet.order;
+  }
+  assert.deepEqual(send([a, b, c]), [1, 2, 3]);
+  assert.equal(send([a, { ...b, x: 5 }, c]), undefined);
+  // The same entities in another order.
+  assert.deepEqual(send([c, a, b]), [3, 1, 2]);
+  assert.equal(send([c, { ...a, x: 1 }, b]), undefined);
+  assert.deepEqual(send([c, b]), [3, 2]);
+  // One entity takes the place of another.
+  assert.deepEqual(send([c, a]), [3, 1]);
+  assert.equal(send([c, a]), undefined);
+  // The client lost its baseline.
+  stream.resync();
+  assert.deepEqual(send([c, a]), [3, 1]);
+  // The host kept its entity list through the congestion, but the next view is full.
+  assert.equal(stream.encode(frame(++tick, [c, a]), 65537), undefined);
+  assert.deepEqual(send([c, a]), [3, 1]);
+
+  // Without an order the entities must stay the same, and a full view must name them.
+  const base = parse(stream.encode(frame(++tick, [c, a]), 0));
+  assert(!("order" in base));
+  for (const packet of [
+    { ...base, base: null, changed: [c, a] },
+    { ...base, removed: [1] },
+    { ...base, changed: [b] },
+    { ...base, removed: [1], changed: [b] },
+    { ...base, order: null },
+  ])
+    assert.throws(() => decode(packet), /Invalid (partial snapshot|entity order)/);
+  assert.deepEqual(decode(base)?.state, { entities: [c, a] });
+});
+
+test("one moved entity costs the same in a small and a large view", () => {
+  const cost = (count: number) => {
+    const stream = partialStream();
+    const entities = Array.from({ length: count }, (_, id) => ({ id, x: 0 }));
+    stream.encode(frame(1, entities), 0);
+    return parse(stream.encode(frame(2, [{ id: 0, x: 1 }, ...entities.slice(1)]), 0));
+  };
+  assert.deepEqual(cost(4000), cost(2));
+});
+
 test("omissions, backlog and resume restore full state and deduplicate events", () => {
   const stream = partialStream();
   const seen: number[] = [];

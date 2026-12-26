@@ -1348,7 +1348,11 @@ export function partialStream() {
         next.set(id, json);
         if (base === null || baseline.get(id) !== json) changed.push(entity);
       }
-      const removed = base === null ? [] : [...baseline.keys()].filter(id => !next.has(id));
+      const known = [...baseline.keys()];
+      const order = [...next.keys()];
+      const removed = base === null ? [] : known.filter(id => !next.has(id));
+      const ordered =
+        base !== null && known.length === order.length && order.every((id, i) => id === known[i]);
       const message = {
         ...header,
         type: "partial",
@@ -1357,7 +1361,8 @@ export function partialStream() {
         fields,
         changed,
         removed,
-        order: [...next.keys()],
+        // The IDs can outweigh the changes, so send them only when the client needs them.
+        ...(ordered ? {} : { order }),
         retained,
       };
       baseline = next;

@@ -346,8 +346,21 @@ export function partialDecoder(onEvents: (tick: number, events: readonly unknown
   let entityBytes = 0;
   const encoder = new TextEncoder();
   const size = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
-  return (message: Record<string, unknown>) => {
-    const { version, base, fields, changed, removed, order, retained, ...header } = message;
+  return (
+    message: Record<string, unknown>,
+    // biome-ignore lint/suspicious/noExplicitAny: The public type lets a caller read the fields of its own entities.
+  ): { type: string; state: { entities: any[] } } | null | undefined => {
+    const {
+      version,
+      base,
+      fields,
+      changed,
+      removed,
+      // The host leaves out an order that did not change. A full view always has one.
+      order = base === null ? undefined : [...entities.keys()],
+      retained,
+      ...header
+    } = message;
     if (
       version !== 1 ||
       !Array.isArray(retained) ||
@@ -433,7 +446,8 @@ export function partialDecoder(onEvents: (tick: number, events: readonly unknown
     tick = header.tick;
     epoch = header.epoch;
     entityBytes = bytes;
-    entities = next;
-    return { ...header, type: "snapshot", state: { ...fields, entities: order.map(id => next.get(id)) } };
+    // Hold the entities in projection order, because the next update can omit it.
+    entities = new Map(order.map(id => [id, next.get(id)]));
+    return { ...header, type: "snapshot", state: { ...fields, entities: [...entities.values()] } };
   };
 }
