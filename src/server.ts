@@ -188,6 +188,12 @@ export function admitSocket(server: Server, socket: WebSocket, request: Incoming
 }
 
 /**
+ * @internal The most fragments of one message. An empty fragment never counts against the message budget. The longest
+ * message has 2048 bytes, and browsers send that in one piece.
+ */
+export const maxFragments = 8;
+
+/**
  * @internal Drop a connection that floods the host, because its reads would hold back every tick timer in the process.
  * Call this before admission. One seat can send a full batch and a snapshot receipt in each step. The budget is four
  * times that, with a floor of 2000 messages a second. An idle connection saves up eight seconds of it, so a seat can
@@ -227,7 +233,7 @@ export function attachRoom<State, Input, View = State>(
   policy?: ChatPolicy<State>,
 ) {
   const cadence = roomTimer(game);
-  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024 });
+  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024, maxFragments });
   const players = Array<WebSocket | null>(game.slots).fill(null);
   let chatRevision = 0;
   const chat = policy && createChat(policy, players);

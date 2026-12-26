@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { admitSocket } from "./server.ts";
+import { admitSocket, limitMessages, maxFragments } from "./server.ts";
 import type { RoomCapture } from "./server/match.ts";
 
 export interface SpectatorOptions<State> {
@@ -34,6 +34,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
     server,
     path: "/watch",
     maxPayload: 1024,
+    maxFragments,
     // Bound denied upgrades that have not completed their close handshake.
     verifyClient: (): boolean => sockets.clients.size < limit + 8,
   });
@@ -89,6 +90,8 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   }
 
   sockets.on("connection", (socket, request) => {
+    // A denied viewer can keep sending until its close ends. One request a second gets the lowest budget.
+    limitMessages(socket, { tickMs: 1000 });
     socket.on("pong", () => pending.delete(socket));
     if (!admitSocket(server, socket, request)) return;
     const deny = () => socket.close(1008, "Spectator access denied");

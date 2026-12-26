@@ -3,7 +3,7 @@ import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
-import { admitSocket, limitMessages } from "../server.ts";
+import { admitSocket, limitMessages, maxFragments } from "../server.ts";
 import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
 import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
@@ -183,7 +183,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     throw new Error("Use createPersistentRoomHost to commit player saves and room recovery together.");
   const recovery = combined ?? (options.recovery && openRecovery(options.recovery, slots, maxRooms));
   const profiles = saves && createProfiles(saves);
-  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048 });
+  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048, maxFragments });
   interface Room {
     roomId: string;
     invite: string;
