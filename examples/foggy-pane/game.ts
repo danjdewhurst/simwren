@@ -19,7 +19,10 @@ import { plurals, words } from "./words.ts";
 
 export const turnTicks = 600;
 export const revealTicks = 60;
-/** The turn ends without points when the drawer is away for this long. */
+/**
+ * The turn ends without points when the drawer is away for this long. It waits this long for a guesser too,
+ * so a reload does not end it.
+ */
 export const awayTicks = 100;
 /** Time between two guesses of one player, so a program cannot try the whole word list. */
 export const guessTicks = 10;
@@ -38,6 +41,8 @@ export type Player = {
   /** The commands of this player that counted in this turn. */
   sent: number;
   wait: number;
+  /** Ticks since this player lost the connection, up to `awayTicks`. */
+  away: number;
 };
 type Public = {
   phase: "lobby" | "draw" | "reveal" | "final";
@@ -141,6 +146,8 @@ const fresh = (active: boolean, score = 0): Player => ({
   found: false,
   sent: 0,
   wait: 0,
+  // The turn does not wait for an empty seat or for a player who is away when it starts.
+  away: active ? 0 : awayTicks,
 });
 const count = (state: State) => state.players.filter(({ active }) => active).length;
 
@@ -239,7 +246,11 @@ export const pointsAt = (clock: number) => 50 + Math.ceil((50 * clock) / turnTic
 export const drawerPoints = 25;
 
 function play(state: State, inputs: readonly (Move | null)[]): State {
-  const players = state.players.map(player => ({ ...player, wait: Math.max(0, player.wait - 1) }));
+  const players = state.players.map(player => ({
+    ...player,
+    wait: Math.max(0, player.wait - 1),
+    away: player.active ? 0 : Math.min(awayTicks, player.away + 1),
+  }));
   let { strokes, guesses } = state;
   const log = [...state.log];
   inputs.forEach((input, slot) => {
@@ -269,7 +280,7 @@ function play(state: State, inputs: readonly (Move | null)[]): State {
     clock: state.clock - 1,
     away: here ? 0 : state.away + 1,
   };
-  const guessers = players.filter(({ active }, slot) => active && slot !== state.drawer);
+  const guessers = players.filter(({ away }, slot) => away < awayTicks && slot !== state.drawer);
   if (guessers.length && guessers.every(({ found }) => found)) return endTurn(next, "all");
   if (next.away >= awayTicks) return endTurn(next, "away");
   return next.clock ? next : endTurn(next, "time");

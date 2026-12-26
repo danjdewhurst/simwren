@@ -136,7 +136,7 @@ function message({ state, slot, connected, rosterV1 }: Frame) {
     return `${here} players are here. Anyone can start.${here < slots ? invite : ""}`;
   }
   if (state.phase === "reveal") {
-    if (state.ending === "all") return "Everyone found the word!";
+    if (state.ending === "all") return "Everyone here found the word!";
     if (state.ending === "time") return "Time is up.";
     return "The drawer left, so this turn gives no points.";
   }

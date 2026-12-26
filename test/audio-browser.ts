@@ -459,6 +459,70 @@ export async function checkAudio(browser: Browser, url: string) {
   }
 }
 
+/** Retry sound works after a failed asset list, and a note about a clip goes when it no longer applies. */
+async function checkRecovery(browser: Browser, url: string) {
+  const errors: string[] = [];
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 } });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10_000);
+  page.on("pageerror", error => errors.push(error.message));
+  const note = page.locator("#sound-note");
+  const failed = (clip: string) =>
+    note.getByText(`Cannot play “${clip}”. The game continues without it.`).waitFor();
+  const retry = page.getByRole("button", { name: "Retry sound" });
+  const lose = (path: string) => page.route(path, route => route.abort(), { times: 1 });
+  // Drive the snapshots directly, so the check needs no second player.
+  await page.route("**/simwren-client.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `export function connect(draw) {
+        window.show = (lights, winner = null) =>
+          draw({ slot: 0, connected: [true, true], state: { match: 1, turn: 0, lights, winner } });
+        return { send() {} };
+      }`,
+    }),
+  );
+  const show = (lights: number, winner: number | null = null) =>
+    page.evaluate(`window.show(${lights}, ${winner})`);
+  try {
+    await lose("**/simwren-assets.json");
+    const lost = page.waitForEvent("requestfailed");
+    await page.goto(url);
+    await lost;
+    await show(11);
+    await page.getByRole("button", { name: "Sound on" }).click();
+    await note.getByText("Music: theme.").waitFor();
+    assert.equal(await page.locator("#sound-on").isHidden(), true);
+
+    // The chime fails once. The next move loads and plays it.
+    await lose("**/assets/chime");
+    await show(10);
+    await failed("chime");
+    await retry.waitFor();
+    await show(9);
+    await note.getByText("Music: theme.").waitFor();
+    assert.equal(await page.locator("#sound-on").isHidden(), true);
+
+    // The theme fails at the next visit. A chime that plays does not hide that, and the finale ends it.
+    await page.reload();
+    await lose("**/assets/theme");
+    await show(9);
+    await failed("theme");
+    await lose("**/assets/chime");
+    await show(8);
+    await failed("chime");
+    await show(7);
+    await failed("theme");
+    await retry.waitFor();
+    await show(0, 0);
+    await note.getByText("Music: finale.").waitFor();
+    assert.equal(await page.locator("#sound-on").isHidden(), true);
+    assert.deepEqual(errors, []);
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkPreferences(browser: Browser, url: string) {
   const context = await browser.newContext({ reducedMotion: "reduce", hasTouch: true });
   try {
@@ -619,8 +683,10 @@ export async function audioGame() {
         once(lines, "line", { signal: AbortSignal.timeout(45000) }),
         exited.then(() => assert.fail(stderr)),
       ]);
-      await checkPreferences(browser, `http://127.0.0.1:${JSON.parse(line).port}/`);
-      await checkAudio(browser, `http://127.0.0.1:${JSON.parse(line).port}/`);
+      const url = `http://127.0.0.1:${JSON.parse(line).port}/`;
+      await checkPreferences(browser, url);
+      await checkRecovery(browser, url);
+      await checkAudio(browser, url);
     } finally {
       child.kill("SIGTERM");
       await exited;

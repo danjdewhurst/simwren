@@ -206,7 +206,9 @@ export function createWindow(canvas: HTMLCanvasElement) {
       if (!changed && !ghost && strokes === shown) return;
       const { width, height } = canvas;
       if (changed || strokes !== shown) {
-        if (shown?.length && !strokes.length && !still && !changed) {
+        // New ink ends the fade, or the old fog would hide it.
+        if (strokes.length) ghost = undefined;
+        else if (shown?.length && !still && !changed) {
           const old = layer(width, height);
           old.ctx.drawImage(fog.canvas, 0, 0);
           ghost = { canvas: old.canvas, since: now };

@@ -2,7 +2,7 @@
 
 From the repository root, run `npm ci`, then `npm run build`. Serve the checkout locally with `python3 -m http.server 8080 --bind 127.0.0.1`. Open the path `/examples/marketplace/` on that server. Use a secure context for Web Crypto. Library changes require site storage and Web Locks. Other tabs share a lock per pack. For a shared HTTPS site, publish only this directory's HTML and the compiled modules under `dist/examples/marketplace/` at the same relative paths.
 
-Search for **model**. Select **Version 1** on Amber Peak and open **Preview & SHA-256**. Check the file, author, licence, exact target runtime and site storage permission. Choose **Install**, select **Version 2**, then **Update**. Select version 1 again for **Roll back**. **Remove** clears this pack only. The library stores one archive per ID in local storage for this browser origin. Unknown copies block replacement until explicit removal. Site data deletion also clears the library.
+Search for **model**. Select **Version 1** on Amber Peak and open **Preview & SHA-256**. Check the file, author, licence and site storage permission. Choose **Install**, select **Version 2**, then **Update**. Select version 1 again for **Roll back**. **Remove** clears this pack only. The library stores one archive per ID in local storage for this browser origin. Unknown copies block replacement until explicit removal. Site data deletion also clears the library.
 
 **Save file** verifies the installed archive again and downloads its payload. Import the OBJ into Studio, pass the template JSON to `parseLevel` or pass the calendar JSON to `parseCalendar`. Scripts stay plain text with a final `.txt` extension. Review code before manual use. Retain the project [MIT notice](../../LICENSE) with redistributed samples.
 
@@ -14,6 +14,6 @@ The bundled catalogue and application are trusted together. A pack is one JSON s
 
 ## Tests
 
-Run `node --test test/marketplace.test.ts` for validation and the engine readers. After a build, run `CHROME_PATH=/path/to/chrome node test/marketplace-browser.ts` for the narrow browser workflow. It uses local fixtures and never submits a report.
+Run `node --test test/marketplace.test.ts` for validation and the engine readers. The catalogue names no target version. This test reads every pack with the engine of the same checkout instead. After a build, run `CHROME_PATH=/path/to/chrome node test/marketplace-browser.ts` for the narrow browser workflow. It uses local fixtures and never submits a report.
 
 [Before](../../docs/assets/market-before.png) and [After](../../docs/assets/market-after.png) show the same route in headless Chrome at 1240 × 850 with empty storage. The route returned HTTP 404 before this example existed.

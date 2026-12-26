@@ -788,8 +788,9 @@ test("the latency report compares the baseline with prediction under each profil
       assert(player.shownAgeMs < 0, name);
       assert(player.opponentErrorTiles.mean > 0, name);
       assert(player.responseMs.p95 < baseline.responseMs.p95 / 4, name);
-      // The rules ignore taps while a round ends, and a quick second tap replaces the first.
-      assert(player.shown >= player.taps * 0.85, name);
+      // The rules ignore taps while a round ends. Every other tap must show.
+      assert(player.counted >= player.taps * 0.85, name);
+      assert(player.shown >= player.counted, name);
       assert.equal(player.settledError, 0, name);
       assert.equal(baseline.errorTiles.max, 0, name);
     }
@@ -801,12 +802,30 @@ test("the latency report compares the baseline with prediction under each profil
   const again = measure(profiles.mobile, "predict", { durationMs: 30_000 });
   assert.deepEqual({ ...again, meetsTargets: meetsTargets(again) }, report.profiles[1]?.runs[2]);
   // A run too short for any tap still reports finite numbers.
-  for (const player of measure(profiles.lan, "predict", { durationMs: 500 }).players) {
+  const empty = measure(profiles.lan, "predict", { durationMs: 500 });
+  assert.equal(meetsTargets(empty), false, "a run without taps cannot meet the response target");
+  for (const player of empty.players) {
     assert.equal(player.taps, 0);
     assert.deepEqual(player.responseMs, { p50: 0, p95: 0, max: 0 });
     assert.deepEqual(player.stepTiles, { mean: 0, p95: 0, max: 0 });
     assert.equal(player.snapshotJumpTiles.max, 0);
   }
+});
+
+test("the latency report counts taps that never show as missed responses", () => {
+  // A resend of three seconds holds back the snapshots, so the display cannot answer some taps.
+  const run = measure({ ...profiles.lan, loss: 0.02, retransmitMs: 3000 }, "predict", { durationMs: 20_000 });
+  const [player] = run.players;
+  assert(player);
+  assert(player.shown < player.counted * 0.95, JSON.stringify(player));
+  // Every other target is met, and the taps that did show were quick.
+  assert(player.responseMs.p95 <= targets.responseP95Ms);
+  for (const { errorTiles, settledError, stepTiles } of run.players) {
+    assert(errorTiles.mean <= targets.errorMeanTiles);
+    assert(settledError <= targets.settledErrorTiles);
+    assert(stepTiles.p95 <= targets.stepP95Tiles);
+  }
+  assert.equal(meetsTargets(run), false);
 });
 
 test("long resend stalls delay some predictions, but the display still settles on the room's state", () => {

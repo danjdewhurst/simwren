@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { readFile } from "node:fs/promises";
 import { createInterface } from "node:readline";
@@ -89,6 +90,10 @@ test("eight bots play a whole round and every tick replays", () => {
   assert.equal(result.state.turn, slots);
   assert(result.state.result.every(({ score }) => score > 0));
   assert(project.replay(JSON.parse(JSON.stringify(trace))).ok);
+  // If this hash changes, an old trace no longer replays. Raise the revision, so the report names the cause.
+  const states = JSON.stringify([trace.initialState, trace.steps.map(step => step.expectedState)]);
+  const sha256 = createHash("sha256").update(states).digest("hex").slice(0, 16);
+  assert.deepEqual([project.rulesRevision, sha256], ["2", "3abc37e6de547825"]);
 });
 
 test("altered commands and idle players keep every invariant", () => {
@@ -389,6 +394,23 @@ test("the turn ends without points when the drawer stays away", () => {
   assert.deepEqual([state.drawer, state.word], [1, "hot dog"]);
 });
 
+test("the turn waits a short time for a guesser who drops, and not for one who stays away", () => {
+  const state = change(step(begin(), { 1: { guess: "lighthouse" } }), 2, "disconnected");
+  // A reload that takes one tick changes nothing for the player.
+  const back = change(step(state), 2, "resumed");
+  assert.equal(step(back).phase, "draw");
+  const found = step(back, { 2: { guess: "lighthouse" } });
+  assert.deepEqual([found.phase, found.ending], ["reveal", "all"]);
+  const left = wait(state, awayTicks - 1);
+  assert.equal(left.phase, "draw");
+  const ended = step(left);
+  assert.deepEqual([ended.phase, ended.ending], ["reveal", "all"]);
+  // The next turn starts without this player, so it does not wait.
+  const next = wait(ended, revealTicks);
+  assert.deepEqual([next.phase, next.drawer], ["draw", 1]);
+  assert.equal(step(next, { 0: { guess: "hot dog" } }).phase, "reveal");
+});
+
 test("a new player guesses at once, draws in the next round and never sees the word of a lost drawer", () => {
   let state = change(begin(), 3, "joined");
   assert.deepEqual([state.phase, state.order, state.players[3]?.active], ["draw", [1, 2], true]);
@@ -405,7 +427,7 @@ test("a new player guesses at once, draws in the next round and never sees the w
   assert.deepEqual(change(away, 1, "resumed"), state);
   const heir = change(change(state, 3, "disconnected"), 3, "joined");
   assert.deepEqual([heir.players[3]?.found, heir.log.length], [false, 0]);
-  let next = wait(step(away, { 2: { guess: "lighthouse" } }), revealTicks);
+  let next = wait(step(wait(away, awayTicks), { 2: { guess: "lighthouse" } }), revealTicks);
   assert.deepEqual([next.drawer, next.order], [2, [1]]);
   next = wait(change(next, 1, "resumed"), turnTicks + revealTicks);
   assert.deepEqual([next.drawer, next.order], [1, []]);

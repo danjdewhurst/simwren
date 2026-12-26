@@ -115,6 +115,8 @@ document.querySelectorAll("nav button").forEach((button, i) => {
   if (delta) button.addEventListener("click", () => step(delta));
 });
 addEventListener("keydown", e => {
+  // The browser uses these for its own shortcuts, such as Alt+Left to go back.
+  if (e.altKey || e.ctrlKey || e.metaKey) return;
   const delta = arrows[e.key];
   if (delta && e.composedPath()[0] === e.target) {
     e.preventDefault();

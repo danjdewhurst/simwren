@@ -196,6 +196,15 @@ try {
     wide,
   );
   await steady.close();
+  // Without WebGL 2 the page says what it needs.
+  const plain = await browser.newPage();
+  await plain.addInitScript(() => {
+    HTMLCanvasElement.prototype.getContext = () => null;
+  });
+  await plain.goto(url);
+  await plain.getByText("Castle Crash requires WebGL 2.").waitFor();
+  assert(await plain.locator("#fire").isDisabled());
+  await plain.close();
   // In a private room the lobby adds the bot, and each new room starts a new match.
   const rooms = createCastleRooms();
   rooms.server.listen(0, "127.0.0.1");
@@ -221,7 +230,31 @@ try {
       await host.getByRole("button", { name: "End match" }).click();
       await host.getByRole("button", { name: "End for everyone" }).click();
     }
-    await host.getByRole("button", { name: "Create room" }).waitFor();
+    // A reload draws the same castle. This shot drops the top of a keep to the height where side towers have roofs.
+    const picture = () =>
+      host.screenshot({
+        style: "* { visibility: hidden !important } canvas { visibility: visible !important }",
+      });
+    await host.setViewportSize({ width: 640, height: 480 });
+    await host.getByRole("button", { name: "Create room" }).click();
+    const code = await host.getByRole("textbox", { name: "Invite code" }).inputValue();
+    const friend = await browser.newPage({ viewport: { width: 320, height: 240 } });
+    await friend.goto(host.url());
+    await friend.locator("#invite").fill(code);
+    await friend.getByRole("button", { name: "Join room" }).click();
+    await host.locator("#fire:enabled").waitFor();
+    await host.getByRole("button", { name: "Wrecker", exact: true }).click();
+    await host.locator("#power").fill("75");
+    await host.locator("#fire").click();
+    await host.getByText("Shot 1 in flight").waitFor();
+    await host.getByText("Rival’s turn").waitFor({ timeout: 120_000 });
+    const before = await picture();
+    await host.reload();
+    await host.getByText("Rival’s turn").waitFor();
+    // The aim dots follow the controls, which start again after a reload.
+    await host.locator("#power").fill("75");
+    assert(before.equals(await picture()), "A reload changed the castle");
+    await friend.close();
     await host.close();
   } finally {
     await rooms.rooms.stop();

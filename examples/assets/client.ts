@@ -1,4 +1,4 @@
-import { openAssets } from "simwren/assets";
+import { openAssets, type SpriteSheet } from "simwren/assets";
 import { connect } from "simwren/client";
 import type { Move, State } from "./game.ts";
 
@@ -17,27 +17,28 @@ const two = element<HTMLButtonElement>("#two");
 const restart = element<HTMLButtonElement>("#restart");
 if (!ctx) throw new Error("Canvas 2D is unavailable.");
 
-// Load every declared asset by name before the first draw. The audio context starts after a tap.
-const sound = new AudioContext();
-const assets = await openAssets();
-const [wren, lamps, chime] = await Promise.all([
-  assets.image("wren"),
-  assets.sheet("lamps"),
-  assets.audio("chime", sound),
-  assets.font("star"),
-]);
-// Release images, the font and decoded audio when the page closes. Keep them when the browser
-// stores the page in its back-forward cache, because the same page can return without a reload.
-addEventListener("pagehide", event => {
-  if (event.persisted) return;
-  assets.release();
-  void sound.close();
-});
+// The browser starts the sound after a tap. A browser without Web Audio plays the game without it.
+let sound: AudioContext | undefined;
+try {
+  sound = new AudioContext();
+} catch (error) {
+  console.warn("Last Light has no sound.", error);
+}
+let wren: ImageBitmap | undefined;
+let lamps: SpriteSheet | undefined;
+let chime: AudioBuffer | undefined;
+// #status is a live region, so write it only when its words change.
+let message = "Connecting…";
+let notice = "";
+function showStatus() {
+  const text = notice ? `${message} · ${notice}` : message;
+  if (status.textContent !== text) status.textContent = text;
+}
 
 function draw(state: State, frame: number) {
   ctx?.clearRect(0, 0, canvas.width, canvas.height);
-  ctx?.drawImage(wren, 8, 8, 64, 64);
-  for (let i = 0; i < state.lights; i++) {
+  if (wren) ctx?.drawImage(wren, 8, 8, 64, 64);
+  for (let i = 0; lamps && i < state.lights; i++) {
     const { x, y, width, height } = lamps.frame((i + frame) % lamps.count);
     ctx?.drawImage(lamps.image, x, y, width, height, 88 + i * 36, 24, 32, 32);
   }
@@ -45,12 +46,14 @@ function draw(state: State, frame: number) {
 }
 
 function play() {
+  if (!sound || !chime) return;
   const source = sound.createBufferSource();
   source.buffer = chime;
   source.connect(sound.destination);
   source.start();
 }
 
+// Connect first, so a slow or failed asset never stops the game. The text shows everything that the art shows.
 let latest: State | undefined;
 const room = connect<State, Move>(
   ({ slot, connected, state }) => {
@@ -61,9 +64,8 @@ const room = connect<State, Move>(
     const canTake = ready && playing && slot === state.turn;
     const result = state.winner === slot ? "You won!" : "Your rival won.";
     const turn = canTake ? "Your turn" : "Rival’s turn";
-    const message = ready ? (playing ? turn : result) : "Open a second tab to play.";
-    const label = `Player ${slot + 1} · ${message}`;
-    if (status.textContent !== label) status.textContent = label;
+    message = `Player ${slot + 1} · ${ready ? (playing ? turn : result) : "Open a second tab to play."}`;
+    showStatus();
     draw(state, state.step);
     one.disabled = !canTake;
     two.disabled = !canTake || state.lights < 2;
@@ -71,13 +73,47 @@ const room = connect<State, Move>(
     restart.disabled = !ready || playing;
   },
   reason => {
-    status.textContent = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
+    message = reason === "full" ? "Room full" : "Disconnected. Reload to join.";
+    showStatus();
     one.disabled = two.disabled = restart.disabled = true;
   },
 );
 
+// Load every declared asset by name. If one fails, the game still uses the others.
+async function load() {
+  const assets = await openAssets();
+  // Release images, the font and decoded audio when the page closes. Keep them when the browser
+  // stores the page in its back-forward cache, because the same page can return without a reload.
+  addEventListener("pagehide", event => {
+    if (event.persisted) return;
+    assets.release();
+    void sound?.close();
+  });
+  const results = await Promise.allSettled([
+    assets.image("wren").then(image => {
+      wren = image;
+    }),
+    assets.sheet("lamps").then(sheet => {
+      lamps = sheet;
+    }),
+    assets.font("star"),
+    sound &&
+      assets.audio("chime", sound).then(clip => {
+        chime = clip;
+      }),
+  ]);
+  if (latest) draw(latest, latest.step);
+  const failure = results.find(result => result.status === "rejected");
+  if (failure) throw failure.reason;
+}
+load().catch((error: unknown) => {
+  console.warn("Last Light cannot load every asset.", error);
+  notice = "Some art or sound did not load. The game continues without it.";
+  showStatus();
+});
+
 function send(take: Move["take"]) {
-  void sound.resume();
+  void sound?.resume();
   if (latest) room.send({ match: latest.match, step: latest.step, take });
 }
 one.onclick = () => send(1);

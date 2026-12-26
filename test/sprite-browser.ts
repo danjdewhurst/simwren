@@ -537,6 +537,7 @@ export async function burrowWalk(browser: Browser) {
     await until(() => state !== undefined, "no snapshot");
     return {
       ...opened,
+      place,
       level: () => state?.world.level,
       until,
       reach: (ready: (x: number) => boolean) =>
@@ -552,7 +553,7 @@ export async function burrowWalk(browser: Browser) {
     };
   }
   try {
-    const { page, errors, reach, rest } = await start(await listen(server));
+    const { page, errors, place, reach, rest } = await start(await listen(server));
     await page.keyboard.down("ArrowRight");
     await reach(x => x >= 5);
     await page.keyboard.up("ArrowRight");
@@ -619,6 +620,29 @@ export async function burrowWalk(browser: Browser) {
     await page.mouse.down();
     await reach(x => x <= turn - 3);
     await page.mouse.up();
+    await rest();
+    assert.deepEqual(errors, []);
+
+    // A thumb that drifts on a held button keeps the walk and does not scroll the page.
+    const rightBox = await right.boundingBox();
+    assert(rightBox);
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+    await page.evaluate(() => {
+      const { dataset } = document.body;
+      document.addEventListener("pointercancel", () => (dataset.cancelled = "yes"), true);
+    });
+    const thumb = (type: "touchStart" | "touchMove" | "touchEnd", drift = 0) =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x: rightBox.x + 8 + drift, y: rightBox.y + 8 + drift }],
+      });
+    await thumb("touchStart");
+    for (let drift = 2; drift <= 30; drift += 2) await thumb("touchMove", drift);
+    const begin = place()?.x ?? 0;
+    await reach(x => x >= begin + 3);
+    assert.equal(await page.evaluate(() => document.body.dataset.cancelled), undefined);
+    await thumb("touchEnd");
     await rest();
     assert.deepEqual(errors, []);
 

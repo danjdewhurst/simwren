@@ -8,7 +8,7 @@ Run `npm ci` in a fresh Simwren checkout, then `npm run start:foggy-pane`. Open 
 
 - Three players must be here. Any of them can press **Start**. Each player who is here then draws one word.
 - Draw with a finger, a pen or a mouse. **Hand** (B) wipes a wide line, **Undo** (Z) removes the last line and **Breathe** (C) fogs the whole pane again. A pane holds 3000 points in 500 strokes, and a full one takes no more ink.
-- A turn takes 60 seconds. It ends early when everyone has found the word. A correct guess gives 100 points at the start and 50 at the end. The drawer gets 25 points for each player who finds the word.
+- A turn takes 60 seconds. It ends early when everyone has found the word. It waits ten seconds for a guesser who loses the connection. A correct guess gives 100 points at the start and 50 at the end. The drawer gets 25 points for each player who finds the word.
 - Case, spaces, accents, an article and a plural do not matter. A guess with one wrong letter, or with the word inside it, shows only as **very close**. The others cannot read it.
 - Friends can join at any time in the first hour of a room. They guess at once and draw in the next round.
 - If the drawer is away for ten seconds, the turn ends without points. A lost player keeps the seat, the points and the turn to draw for 60 seconds.

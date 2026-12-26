@@ -54,13 +54,22 @@ function save() {
 }
 
 // Join before the asset list arrives. Sound is optional: if the list fails, each clip reports a problem.
-const list = openAssets();
-list.catch(() => undefined);
+// Ask for a failed list again with the next clip, so Retry sound can recover.
+let list: Promise<Assets> | undefined;
+function openList() {
+  list ??= openAssets().catch(error => {
+    list = undefined;
+    throw error;
+  });
+  return list;
+}
+openList().catch(() => undefined);
 const assets: Pick<Assets, "audio"> = {
-  audio: (name, context) => list.then(all => all.audio(name, context)),
+  audio: (name, context) => openList().then(all => all.audio(name, context)),
 };
 
-let problem: AudioProblem | null = null;
+// The open problem of each clip, latest last. Blocked sound has no clip and uses null.
+const problems = new Map<string | null, AudioProblem>();
 let fresh = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let audio: ReturnType<typeof createAudio>;
@@ -68,7 +77,7 @@ let generation = 0;
 function startAudio() {
   const current = ++generation;
   void audio?.close();
-  problem = null;
+  problems.clear();
   fresh = false;
   clearTimeout(timer);
   timer = undefined;
@@ -80,7 +89,8 @@ function startAudio() {
       if (generation !== current) return;
       // Keep technical details out of the live region.
       if (next.code === "unavailable") console.warn(next.message, next.cause);
-      problem = next;
+      problems.delete(next.asset);
+      problems.set(next.asset, next);
       fresh = true;
       queueMicrotask(showSound);
     },
@@ -92,6 +102,7 @@ function startAudio() {
 
 function noteText() {
   const state = audio.status;
+  const problem = [...problems.values()].at(-1);
   if (state === "unavailable") return "Sound is unavailable. The game continues without it.";
   if (state === "closed") return "Sound is off.";
   if (!choice.on) return "Sound is off. Select Sound on to play music and effects.";
@@ -105,14 +116,13 @@ function noteText() {
 function showSound() {
   const state = audio.status;
   const running = state === "running";
-  // A problem stays until sound runs or the failed track plays, or until the next input.
-  if (problem?.code === "blocked" ? running : problem?.asset != null && problem.asset === audio.playing) {
-    problem = null;
-  }
+  // A problem ends when sound runs or the failed track plays. Retry sound also clears it.
+  if (running) problems.delete(null);
+  if (audio.playing) problems.delete(audio.playing);
   const active = document.activeElement;
   const inside = active instanceof HTMLElement && panel.contains(active);
   panel.disabled = !profile || state === "unavailable";
-  const hide = state === "unavailable" || state === "closed" || (choice.on && running && !problem);
+  const hide = state === "unavailable" || state === "closed" || (choice.on && running && !problems.size);
   // A hidden or disabled control loses focus to the page. Keep the keyboard user in the sound controls,
   // or in the game controls when the sound controls are disabled.
   if (panel.disabled && inside) {
@@ -136,6 +146,13 @@ function showSound() {
     }, 100);
   } else if (!timer && note.textContent !== text) note.textContent = text;
 }
+function clearProblem(asset: string) {
+  if (problems.delete(asset)) showSound();
+}
+async function playEffect(name: string) {
+  // A clip that failed before can load now. Its problem is then over.
+  if (await audio.effect(name)) clearProblem(name);
+}
 panel.disabled = true;
 const settings = element("details");
 settings.inert = true;
@@ -148,13 +165,13 @@ let latest: State | undefined;
 // failed clip again, so only Sound on and Retry sound do that while sound runs.
 function wakeSound() {
   if (!choice.on || audio.status === "running") return;
-  problem = null;
+  problems.clear();
   void audio.unlock();
 }
 soundOn.onclick = () => {
   choice.on = true;
   save();
-  problem = null;
+  problems.clear();
   void audio.unlock();
   void audio.music(scene);
   showSound();
@@ -213,10 +230,13 @@ const room = connect<State, Move>(
       showCue();
     }
     // Sound follows the snapshot: one track per scene and a chime for each move.
-    scene = state.winner === null ? "theme" : "finale";
+    const next = state.winner === null ? "theme" : "finale";
+    // The game no longer needs the old track, so its problem is over too.
+    if (scene && scene !== next) clearProblem(scene);
+    scene = next;
     if (latest && (latest.match !== state.match || latest.winner !== state.winner)) audio.stopEffects();
     if (choice.on) {
-      if (moved) void audio.effect("chime");
+      if (moved) void playEffect("chime");
       void audio.music(scene);
     }
     latest = state;
