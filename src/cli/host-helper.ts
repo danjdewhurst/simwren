@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { gateway } from "./gate.ts";
 import { verificationHost, localEngine, imageId, containerId } from "../../deploy/docker.ts";
-import { readRoute, exclusive, release } from "./releases.ts";
+import { readRoute, exclusive, release, watchRecovery } from "./releases.ts";
 import { sdkVersion } from "./cli.ts";
 import { copyFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -32,24 +32,34 @@ if(persistent===undefined)process.exit(1);
 writeSync(1,persistent?"persistent":"stateless");
 process.exit();
 `;
-async function receive(hash: string, app: string, locked: boolean) {
+type Upload = { size: number; secret: string; controller: AbortController };
+async function receive(hash: string, app: string, locked: boolean, upload?: Upload) {
   const chunks: Buffer[] = [];
   let length = 0;
   const deadline = locked
     ? setTimeout(() => process.stdin.destroy(new Error("Transfer timed out")), 60_000)
     : undefined;
   try {
-    for await (const chunk of process.stdin) {
+    for await (const chunk of process.stdin.iterator({ destroyOnReturn: false })) {
       length += chunk.length;
-      if (length > maxTransfer) return invalid();
+      if (length > (upload ? upload.size + 64 : maxTransfer)) return invalid();
       chunks.push(chunk);
+      if (upload && length === upload.size + 64) break;
     }
   } catch {
     return interrupted();
   } finally {
     clearTimeout(deadline);
   }
-  const body = Buffer.concat(chunks);
+  let body = Buffer.concat(chunks);
+  if (upload) {
+    if (length !== upload.size + 64) return interrupted();
+    upload.secret = body.subarray(0, 64).toString();
+    body = body.subarray(64);
+    const cancel = () => upload.controller.abort();
+    process.stdin.once("end", cancel).once("error", cancel).once("data", cancel).resume();
+    if (process.stdin.readableEnded) cancel();
+  }
   if (digest(body) !== hash) return interrupted();
   chunks.length = 0;
   try {
@@ -65,10 +75,10 @@ async function receive(hash: string, app: string, locked: boolean) {
   }
 }
 
-async function stage(hash: string, locked = false) {
+async function stage(hash: string, locked = false, upload?: Upload) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-stage-"));
   try {
-    const rejected = await receive(hash, join(cwd, "app"), locked);
+    const rejected = await receive(hash, join(cwd, "app"), locked, upload);
     if (rejected) return rejected;
     const build = () => checkCandidate(cwd, hash);
     return await (locked ? build() : exclusive(build));
@@ -157,11 +167,12 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
     if (action === "gate" && version === "1" && args.length === 2) {
+      watchRecovery();
       const server = gateway();
       await new Promise<void>((resolve, reject) =>
         server.once("error", reject).listen(19100, "127.0.0.1", resolve),
@@ -226,6 +237,15 @@ else {
       );
       return readRoute(host)?.generation !== route.generation ? mismatch() : result;
     }
+    if (action === "update") {
+      const size = Number(args[7]);
+      if (!Number.isSafeInteger(size) || size < 1 || size > maxTransfer || String(size) !== args[7])
+        return failure("protocol", "Invalid size.", "Use simwren publish --help.");
+      const upload = { size, secret: "", controller: new AbortController() };
+      for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"])
+        process.on(signal, () => upload.controller.abort());
+      return release(args, hash => stage(hash, true, upload), upload);
+    }
     if (action !== "stage") return release(args, hash => stage(hash, true));
     if (version !== "1" || !hash || !/^[0-9a-f]{64}$/.test(hash) || args.length !== 3)
       return failure("protocol", "Unsupported stage request.", "Use simwren-host stage 1 SHA256.");
@@ -234,6 +254,7 @@ else {
   const result = await run().catch(() =>
     failure("host", "Host operation failed.", "Check Docker, flock, helper installation and host state."),
   );
+  if (action === "update") process.stdin.destroy();
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = result.code === "protocol" ? 2 : 1;
 }

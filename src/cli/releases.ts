@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
+  existsSync,
   chmodSync,
   closeSync,
   fsyncSync,
@@ -13,7 +14,8 @@ import {
 } from "node:fs";
 import { get } from "node:http";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { dirname, join } from "node:path";
 import { digest } from "./bundle.ts";
 import { containerId, deploy, localEngine, manage, verificationHost } from "../../deploy/docker.ts";
 import { hostname, projectIdPattern } from "./target.ts";
@@ -47,7 +49,7 @@ export async function exclusive(
 }
 
 type RecordEntry = { container: string; project: string; host: string; hash: string; port: number };
-const slots = [19101, 19102, 19103];
+const slots = [19101, 19102, 19103, 19104];
 const hashPattern = /^[a-f0-9]{64}$/;
 export function inventory(text: string): RecordEntry[] {
   if (!text) return [];
@@ -90,6 +92,7 @@ function syncDirectory(directory: string) {
 export async function release(
   args: string[],
   stage: (hash: string) => Promise<CommandResult>,
+  upload?: { secret: string; controller: AbortController },
 ): Promise<CommandResult> {
   const [action, version, project, host, hash = "", grant = ""] = args;
   const creating = action === "release" || action === "publish";
@@ -99,11 +102,18 @@ export async function release(
     !project ||
     !projectIdPattern.test(project) ||
     !hostname(host) ||
-    (creating || routing
-      ? args.length !== (action === "route" ? 6 : 5) ||
+    (action === "update"
+      ? !upload ||
+        args.length !== 8 ||
         !hashPattern.test(hash) ||
-        (action === "route" && !hashPattern.test(grant))
-      : args.length !== 4 || !action || !isAction(action))
+        !hashPattern.test(grant) ||
+        !/^(0|[1-9][0-9]{0,2})$/.test(args[6] ?? "") ||
+        Number(args[6]) > 300
+      : creating || routing
+        ? args.length !== (action === "route" ? 6 : 5) ||
+          !hashPattern.test(hash) ||
+          (action === "route" && !hashPattern.test(grant))
+        : args.length !== 4 || !action || !isAction(action))
   )
     return problem("protocol", "Invalid release request.", "Run simwren-host --help.");
   const url = "https://" + host;
@@ -126,8 +136,13 @@ export async function release(
       return { ok: true, url, release: hash, routed: false };
     }, folder);
   return exclusive(async () => {
-    const previous = readRoute(host);
     const docker = await localEngine(new AbortController().signal, "SIGKILL");
+    try {
+      await recover(docker);
+    } catch {
+      return problem("recovery", "Pending release cleanup failed.", "Check Docker and retry status.");
+    }
+    const previous = readRoute(host);
     // Docker retains labels and fixed bindings even for stopped containers.
     const ids = await docker(["ps", "-aq", "--no-trunc", "--filter", "label=org.simwren.release"]);
     const records = ids
@@ -181,13 +196,54 @@ export async function release(
         "A route has no matching container.",
         "Check the registered route and use unroute before retrying.",
       );
+    if (action === "update" && upload) {
+      if (
+        !current ||
+        !previous ||
+        previous.container !== current.container ||
+        previous.hash !== current.hash ||
+        previous.port !== current.port ||
+        previous.project !== project ||
+        (current.hash !== grant && current.hash !== hash)
+      )
+        return conflict();
+      const port = slots.find(p => !records.some(r => r.port === p));
+      if (!port) return problem("capacity", "No candidate slot.", "Check release inventory.");
+      const status = await manage(current.container, "status");
+      if (!status.ok) return status;
+      if (status.draining) return problem("draining", "Game is draining.", "Check admission.");
+      if (current.hash !== hash && status.total && args[6] === "0") return active(status);
+      const built = await stage(hash);
+      if (!built.ok || typeof built.image !== "string") return built;
+      const {
+        secret,
+        controller: { signal },
+      } = upload;
+      if (!hashPattern.test(secret) || digest(Buffer.from(secret)) !== previous.grant) return conflict();
+      signal.throwIfAborted();
+      if (current.hash === hash) {
+        const target = await verificationHost(current.container, signal);
+        const { verifyRelease } = await import("../../deploy/verify.ts");
+        const verified = await verifyRelease(
+          target,
+          url,
+          project + "." + hash,
+          secret,
+          AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+        );
+        if (!verified.ok) return verified;
+        if (readRoute(host)?.generation !== previous.generation) return conflict();
+        return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
+      }
+      return update(docker, previous, port, hash, built.image, secret, Number(args[6]), signal);
+    }
     if (!creating) {
       if (!current || !isAction(action))
         return problem("missing", "No matching release.", "Check the project and hostname.");
-      if (action === "drain") admission(join(state, current.host), "drain");
+      if (action === "drain") admission(directoryFor(current), "drain");
       const result = await manage(current.container, action);
       if (!result.ok) return result;
-      if (action === "open") admission(join(state, current.host), "open");
+      if (action === "open") admission(directoryFor(current), "open");
       const routed =
         previous?.container === current.container &&
         previous.hash === current.hash &&
@@ -199,10 +255,12 @@ export async function release(
     if (previous || records.some(r => r.project === project))
       return problem("exists", "Project already has a release.", "Check status before updating.");
     const port = slots.find(p => !records.some(r => r.port === p));
-    if (!port)
+    if (!port || records.length >= 3)
       return problem("capacity", "All three game slots are occupied.", "Free a game slot before publishing.");
     const built = await stage(hash);
     if (!built.ok || typeof built.image !== "string") return built;
+    // A previously removed release may have used this port for an update.
+    rmSync(slotDir(port), { recursive: true, force: true });
     const directory = join(state, host);
     // A killed helper can leave a marker before Docker records the release.
     mkdirSync(directory, { recursive: true, mode: 0o755 });
@@ -289,20 +347,22 @@ export async function release(
 }
 
 export type Route = RecordEntry & { grant: string; generation: string };
+function validRoute(route: Route, host: string) {
+  return (
+    route.host === host &&
+    projectIdPattern.test(route.project) &&
+    hashPattern.test(route.hash) &&
+    hashPattern.test(route.grant) &&
+    projectIdPattern.test(route.generation) &&
+    slots.includes(route.port) &&
+    containerId.test(route.container)
+  );
+}
 export function readRoute(host: string): Route | undefined {
   if (!hostname(host)) return;
   try {
     const route = JSON.parse(readFileSync(join(state, "routes", host), "utf8"));
-    if (
-      route.host === host &&
-      projectIdPattern.test(route.project) &&
-      hashPattern.test(route.hash) &&
-      hashPattern.test(route.grant) &&
-      projectIdPattern.test(route.generation) &&
-      slots.includes(route.port) &&
-      containerId.test(route.container)
-    )
-      return route;
+    if (validRoute(route, host)) return route;
   } catch {
     // Missing or unreadable routes never admit traffic.
   }
@@ -325,4 +385,257 @@ function ready(entry: RecordEntry) {
       },
     ).on("error", () => resolve(false));
   });
+}
+
+const conflict = () => problem("conflict", "Release or receipt changed.", "Check status.");
+const active = (counts: { waiting: number; playing: number; paused: number; total: number }) => ({
+  ...problem("active", "Game has active rooms.", "Retry when empty."),
+  waiting: counts.waiting,
+  playing: counts.playing,
+  paused: counts.paused,
+  total: counts.total,
+});
+
+type Engine = Awaited<ReturnType<typeof localEngine>>;
+type Pending = {
+  old: Route;
+  oldNetwork: string;
+  network: string;
+  port: number;
+  hash: string;
+  generation: string;
+  next?: Route;
+  committed?: boolean;
+  image: string;
+  oldImage: string;
+};
+const journal = join(state, "pending.json");
+const slotDir = (port: number) => join(state, "slots", String(port));
+function directoryFor(entry: RecordEntry) {
+  const slot = slotDir(entry.port);
+  return existsSync(slot) ? slot : join(state, entry.host);
+}
+function save(file: string, value: unknown) {
+  const temp = file + ".tmp";
+  writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flush: true });
+  renameSync(temp, file);
+  syncDirectory(dirname(file));
+}
+
+async function recover(docker: Engine) {
+  if (!existsSync(journal)) return true;
+  const tx: Pending = JSON.parse(readFileSync(journal, "utf8"));
+  const { old, next, committed } = tx;
+  const keep = committed ? next : old;
+  if (
+    !keep ||
+    !hostname(old.host) ||
+    !validRoute(old, old.host) ||
+    !projectIdPattern.test(tx.generation) ||
+    !hashPattern.test(tx.hash) ||
+    tx.hash === old.hash ||
+    (next &&
+      (!validRoute(next, old.host) ||
+        next.project !== old.project ||
+        next.port !== tx.port ||
+        next.hash !== tx.hash ||
+        next.generation !== tx.generation ||
+        next.grant !== old.grant ||
+        next.container === old.container)) ||
+    !slots.includes(tx.port) ||
+    old.port === tx.port
+  )
+    throw new Error();
+  const folder = join(state, "routes");
+  if (!committed && next) {
+    const restored = await exclusive(async () => {
+      // A concurrent emergency revocation always wins.
+      if (readRoute(old.host)?.generation === next.generation) save(join(folder, old.host), old);
+      return { ok: true };
+    }, folder);
+    if (!restored.ok) throw new Error();
+  }
+  // Persist first so even a stopped game reopens on its next start. A broken
+  // control endpoint must not strand the losing container or lock all projects.
+  let opened = true;
+  if (next) {
+    const directory = directoryFor(keep);
+    if (existsSync(directory)) admission(directory, "open");
+    opened = (await manage(keep.container, "open")).ok;
+    if (!opened) console.error("Check admission and restart or open the retained game:", keep.host);
+  }
+  const network = committed ? tx.oldNetwork : tx.network;
+  if (!/^simwren-[a-f0-9-]{36}$/.test(network)) throw new Error();
+  const dropped = committed ? old : next;
+  // A killed helper may have created the candidate without recording its ID.
+  const findDropped = () =>
+    docker([
+      "ps",
+      "-aq",
+      "--no-trunc",
+      "--filter",
+      "label=org.simwren.owner=" + old.project,
+      "--filter",
+      "label=org.simwren.hostname=" + old.host,
+      "--filter",
+      "label=org.simwren.release=" + (committed ? old.hash : tx.hash),
+    ]);
+  let ids = await findDropped();
+  if (!ids && !next) {
+    // Docker create may still be finishing after its parent died.
+    await delay(1000);
+    ids = await findDropped();
+  }
+  if (ids) {
+    if (!containerId.test(ids) || ids === keep.container || (dropped && ids !== dropped.container))
+      throw new Error();
+    await docker(["rm", "--force", ids]);
+  }
+  if ((await docker(["network", "ls", "--format", "{{.Name}}"])).split("\n").includes(network))
+    await docker(["network", "rm", network]);
+  rmSync(committed ? directoryFor(old) : slotDir(tx.port), { recursive: true, force: true });
+  if (committed) {
+    const folder = join(state, "history", old.project);
+    mkdirSync(folder, { recursive: true, mode: 0o700 });
+    syncDirectory(state);
+    syncDirectory(dirname(folder));
+    save(join(folder, tx.generation), {
+      from: old.hash,
+      to: tx.hash,
+      previousImage: tx.oldImage,
+      image: tx.image,
+    });
+  }
+  rmSync(journal);
+  syncDirectory(state);
+  return opened;
+}
+
+export function watchRecovery() {
+  let running = false,
+    reported = false;
+  const attempt = async () => {
+    if (running || !existsSync(journal)) return;
+    running = true;
+    try {
+      await exclusive(async () => {
+        await recover(await localEngine(new AbortController().signal, "SIGKILL"));
+        reported = false;
+        return { ok: true };
+      });
+    } catch {
+      if (!reported) console.error("Update recovery pending. Check Docker and host state.");
+      reported = true;
+    } finally {
+      running = false;
+    }
+  };
+  void attempt();
+  setInterval(attempt, 2000).unref();
+}
+
+async function update(
+  docker: Engine,
+  old: Route,
+  port: number,
+  hash: string,
+  image: string,
+  secret: string,
+  wait: number,
+  signal: AbortSignal,
+): Promise<CommandResult> {
+  const url = "https://" + old.host;
+
+  const [oldNetwork, oldImage] = (
+    await docker(["inspect", "--format", "{{.HostConfig.NetworkMode}} {{.Image}}", old.container])
+  ).split(" ");
+  if (!oldNetwork || !/^simwren-[a-f0-9-]{36}$/.test(oldNetwork) || !oldImage) throw new Error();
+  const network = "simwren-" + randomUUID();
+  const tx: Pending = { old, oldNetwork, oldImage, network, port, hash, generation: randomUUID(), image };
+  const directory = slotDir(port);
+  save(journal, tx);
+  const result = await switchRelease().catch(() =>
+    signal.aborted
+      ? problem("cancelled", "Update cancelled.", "Check status.")
+      : problem("route", "Switch failed.", "Check the active release."),
+  );
+  const recovered = await recover(docker).catch(() => false);
+  if (recovered) return result;
+  const hint = "Check status and admission, then retry with the same receipt.";
+  if (!result.ok) return { ...result, recovery: true, nextStep: hint };
+  return {
+    ...problem("recovery", "Update committed. Admission or cleanup needs attention.", hint),
+    committed: true,
+    release: hash,
+  };
+
+  async function switchRelease(): Promise<CommandResult> {
+    signal.throwIfAborted();
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
+    chmodSync(directory, 0o755);
+    admission(directory, "drain");
+    await docker([
+      "network",
+      "create",
+      "--label",
+      "org.simwren.hostname=" + old.host,
+      "--driver",
+      "bridge",
+      "--opt",
+      "com.docker.network.bridge.enable_icc=false",
+      network,
+    ]);
+    const started = await deploy(
+      {
+        game: "project",
+        image,
+        origin: url,
+        port,
+        maxRooms: 4,
+        release: { hostname: old.host, projectId: old.project, hash, network, admission: directory },
+      },
+      signal,
+    );
+    if (!started.ok) return started;
+    const next: Route = { ...old, port, hash, container: started.container, generation: tx.generation };
+    const target = await verificationHost(next.container, signal);
+    if (target.port !== port || !(await ready(next))) throw new Error();
+    signal.throwIfAborted();
+    tx.next = next;
+    save(journal, tx);
+    admission(directoryFor(old), "drain");
+    const deadline = performance.now() + wait * 1000;
+    let counts = await manage(old.container, "drain");
+    while (counts.ok && counts.total) {
+      signal.throwIfAborted();
+      if (performance.now() >= deadline) return active(counts);
+      await delay(Math.min(2000, deadline - performance.now()), undefined, { signal });
+      counts = await manage(old.container, "status");
+    }
+    if (!counts.ok || !counts.draining) throw new Error();
+    const switched = await exclusive(
+      async () => {
+        signal.throwIfAborted();
+        if (readRoute(old.host)?.generation !== old.generation) throw new Error();
+        save(join(state, "routes", old.host), next);
+        return { ok: true };
+      },
+      join(state, "routes"),
+    );
+    if (!switched.ok) return switched;
+    const { verifyRelease } = await import("../../deploy/verify.ts");
+    const verified = await verifyRelease(
+      target,
+      url,
+      old.project + "." + hash,
+      secret,
+      AbortSignal.any([signal, AbortSignal.timeout(90000)]),
+    );
+    if (!verified.ok) return verified;
+    signal.throwIfAborted();
+    if (readRoute(old.host)?.generation !== next.generation) throw new Error();
+    tx.committed = true;
+    save(journal, tx);
+    return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
+  }
 }

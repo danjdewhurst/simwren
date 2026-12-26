@@ -17,6 +17,8 @@ export function bundle(app: string) {
     if (size > 80 * 1024 * 1024) throw new Error();
     files.push([relative(app, path).split(sep).join("/"), data.toString("base64")]);
   }
+  // A retry must identify the same release regardless of filesystem enumeration order.
+  files.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const body = Buffer.from(JSON.stringify(files));
   if (body.length > maxTransfer) throw new Error();
   return { body, hash: digest(body) };
