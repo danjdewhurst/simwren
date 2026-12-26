@@ -84,6 +84,12 @@ function enter(level: number, before?: State): State {
   };
 }
 
+/** Move one runner during play. After a fall it waits first. */
+export function advance(course: Course, player: Player, input: Move | null): Player {
+  if (!player.wait) return run(course, player, input);
+  return { ...player, hold: input ?? player.hold, wait: player.wait - 1 };
+}
+
 /**
  * Move one runner. The browser predicts with it too. It decides no fall, spark, lantern or level.
  * During a result a runner only keeps the last command and stands still.
@@ -91,8 +97,7 @@ function enter(level: number, before?: State): State {
 export function move(state: State, slot: number, input: Move | null): Player {
   const player = state.players[slot] as Player;
   if (state.over) return { ...player, hold: input ?? player.hold, vx: 0, vy: 0 };
-  if (!player.wait) return run(courseOf(state), player, input);
-  return { ...player, hold: input ?? player.hold, wait: player.wait - 1 };
+  return advance(courseOf(state), player, input);
 }
 
 /** The runner fell into the sea or touches thorns or a thornback. The boxes of the dangers are small. */
