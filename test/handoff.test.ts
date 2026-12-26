@@ -1,11 +1,22 @@
 import { existsSync } from "node:fs";
 import assert from "node:assert/strict";
+import childProcess, { type ForkOptions } from "node:child_process";
+import { syncBuiltinESMExports } from "node:module";
 import test, { type TestContext } from "node:test";
 import { startCandidate } from "../examples/host/demo.ts";
 import { reconcile, takeOver, type Ticket } from "../examples/host/handoff.ts";
 import { rewards, rewardsHost } from "./recovery-host.ts";
 import { closePeers, peer } from "./room-peer.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
+
+// A candidate starts with an empty environment, so it compiled every module again. Share the cache of this run.
+const { fork } = childProcess;
+const { NODE_COMPILE_CACHE } = process.env;
+Object.assign(childProcess, {
+  fork: (worker: URL, args: string[], options: ForkOptions) =>
+    fork(worker, args, { ...options, env: { ...options.env, NODE_COMPILE_CACHE } }),
+});
+syncBuiltinESMExports();
 
 async function setup(t: TestContext, revision?: string) {
   const path = directory();

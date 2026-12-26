@@ -461,8 +461,10 @@ function project(t: TestContext) {
 }
 
 test("the installed CLI runs each project command in its own process", t => {
-  const { run, write, file } = packedProject(t);
+  const { run, write, file, stubCompiler } = packedProject(t);
   const path = file("refused.json");
+  // Node runs the source of the rules, so check needs no compiled code here. The check tests use the real compiler.
+  stubCompiler();
   // The entry also logs on import, so each parsed result proves that stdout holds only JSON.
   const playing = packedEntry
     .replace("state.hidden === 1,", "state.hidden === 4,")
