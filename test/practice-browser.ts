@@ -499,6 +499,27 @@ const recovery: Record<string, (browser: Browser) => Promise<void>> = {
     });
   },
 
+  async refused(browser) {
+    const room = host({}, { ...game, slots: 2 });
+    const accepts = room.sockets.shouldHandle;
+    await serve(browser, room, async openPage => {
+      const a = await openPage();
+      await button(a, "Create room").click();
+      const solo = button(a, "Play with a bot");
+      await solo.waitFor();
+      room.sockets.shouldHandle = () => false;
+      await solo.click();
+      await lobby(a).getByText("The bot could not join.").waitFor();
+      // The player can try again from the same view.
+      if (process.env.SIMWREN_SHOTS)
+        await a.screenshot({ path: `${process.env.SIMWREN_SHOTS}/bot-refused.png` });
+      assert.equal(await solo.isEnabled(), true, "A refused bot must leave the button on");
+      room.sockets.shouldHandle = accepts;
+      await solo.click();
+      await roomButton(a).waitFor();
+    });
+  },
+
   async reserved(browser) {
     for (const name of ["Bo", ""]) {
       const room = host(open, { ...game, slots: 2 });

@@ -122,6 +122,24 @@ async function endMatch(page: Page) {
 }
 
 const checks: Record<string, (browser: Browser) => Promise<void>> = {
+  /** A cleanup that throws reaches the author, and the next room still draws. */
+  async closedError(browser) {
+    await serve(browser, host(openRoster), async open => {
+      const a = await open();
+      await set(a, { broken: true });
+      for (const rooms of [1, 2]) {
+        await button(a, "Create room").click();
+        await roomButton(a).waitFor();
+        const { draws } = await log(a);
+        await a.waitForFunction(draws => (window as unknown as Tools).log.draws > draws, draws);
+        await endMatch(a);
+        await says(a, "A player ended the match.");
+        await a.waitForFunction(rooms => (window as unknown as Tools).log.closed === rooms, rooms);
+        assert.deepEqual((await log(a)).errors, Array(rooms).fill("Missing score element"));
+      }
+    });
+  },
+
   /** The connection drops before the host reads the confirmation of a new seat. */
   async unconfirmedSeat(browser) {
     const room = host();
@@ -247,6 +265,48 @@ const checks: Record<string, (browser: Browser) => Promise<void>> = {
     });
   },
 
+  /** The invite ends while the creator of an open roster has a view open. */
+  async inviteExpiry(browser) {
+    const room = host({ ...openRoster, inviteMs: 4000 });
+    await serve(browser, room, async open => {
+      const a = await open();
+      const b = await open();
+      async function begin() {
+        await button(a, "Create room").click();
+        await roomButton(a).click();
+        return code(a);
+      }
+      const ended = () => a.waitForTimeout(5000);
+      const close = async () => {
+        for (const { roomId } of room.rooms.list()) room.rooms.close(roomId);
+        await says(a, "A player ended the match.");
+      };
+      await begin();
+      await button(a, "Copy code").waitFor({ state: "detached" });
+      await heading(a, "Private room").waitFor();
+      await close();
+
+      await begin();
+      await button(a, "End match").click();
+      await button(a, "End for everyone").focus();
+      await ended();
+      assert.equal(await focused(a), "End for everyone");
+      await heading(a, "End this match?").waitFor();
+      await close();
+
+      await join(b, await begin());
+      await button(a, "Players").click();
+      await button(a, "Remove Player 2").click();
+      await says(a, "They lose the seat, and you get a new invite.");
+      await says(a, "They lose the seat.");
+      await lobby(a)
+        .getByText(/^They lose the seat\.$/)
+        .waitFor();
+      await button(a, "Remove player").click();
+      await says(b, "The host removed you from this room.");
+    });
+  },
+
   /** A frame that waits behind a slow draw must not reopen a match that the player ended. */
   async slowDraw(browser) {
     await serve(browser, host(), async open => {
@@ -365,7 +425,7 @@ const checks: Record<string, (browser: Browser) => Promise<void>> = {
   },
 };
 
-/** Check lost connections in the lobby. */
+/** Check lost connections and open views in the lobby. */
 export async function lobbyRecovery(browser: Browser) {
   for (const check of Object.values(checks)) await check(browser);
 }
