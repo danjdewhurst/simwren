@@ -113,10 +113,10 @@ export async function runBalance(moduleUrl: URL, config: BalanceConfig, workers 
   workers = Math.min(workers, pairs);
   let shards: Shard[];
   try {
-    const entry = new URL(
-      import.meta.url.endsWith(".ts") ? "./balance-worker.ts" : "./balance-worker.js",
-      import.meta.url,
-    );
+    // The deploy stage checks this reference only if the name is a literal.
+    const entry = import.meta.url.endsWith(".ts")
+      ? new URL("./balance-worker.ts", import.meta.url)
+      : new URL("./balance-worker.js", import.meta.url);
     shards = await Promise.all(
       Array.from({ length: workers }, async (_, index) => {
         const job: Job = { moduleUrl: moduleUrl.href, config: snapshot, index, workers };

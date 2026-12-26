@@ -42,6 +42,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/deploy/probe.js",
       "dist/deploy/project.js",
       "dist/deploy/runtime.js",
+      "dist/src/balance-worker.js",
       "dist/src/client/lobby.js",
       "dist/src/gltf.js",
       "dist/src/level3d-core.js",
@@ -98,6 +99,7 @@ function fakeSdk(t: TestContext, files: Record<string, string>, exports: unknown
     "package.json": JSON.stringify({ name: "simwren", type: "module", exports }),
     "dist/deploy/project.js": "",
     "dist/deploy/control.js": "",
+    "dist/src/balance-worker.js": "",
     "dist/src/client/lobby.js": "",
     "dist/src/game.js": "",
     ...files,
@@ -142,6 +144,7 @@ test("deploy staging rejects a relative module reference that the import walk ca
   assert.deepEqual(await runtimeFiles(sdk), [
     "dist/deploy/control.js",
     "dist/deploy/project.js",
+    "dist/src/balance-worker.js",
     "dist/src/client/lobby.js",
     "dist/src/game.js",
     "dist/src/level.js",
@@ -170,6 +173,7 @@ test("deploy staging follows only import statements in either quote style", asyn
   assert.deepEqual(await runtimeFiles(sdk), [
     "dist/deploy/control.js",
     "dist/deploy/project.js",
+    "dist/src/balance-worker.js",
     "dist/src/client/lobby.js",
     "dist/src/effect.js",
     "dist/src/game.js",
