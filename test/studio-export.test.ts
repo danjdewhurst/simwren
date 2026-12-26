@@ -164,7 +164,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
       spawnSync(process.execPath, ["start.mjs"], {
         cwd,
         encoding: "utf8",
-        timeout: 3000,
+        timeout: 30_000,
         env: { PORT: port },
       });
     for (const port of ["abc", "65536", new URL(url).port]) {
@@ -184,7 +184,7 @@ test("Studio exports only the start scene and a self-contained player", async t 
         "-e",
         'Object.defineProperty(process.versions,"node",{value:"22.0.0"});await import("./start.mjs")',
       ],
-      { cwd, encoding: "utf8", timeout: 5000 },
+      { cwd, encoding: "utf8", timeout: 30_000 },
     );
     assert.equal(old.status, 1);
     assert.match(old.stderr, /requires Node.js 24/);

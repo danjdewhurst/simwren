@@ -36,6 +36,9 @@ export async function appearance({ open }: StudioFixture) {
       clear.call(gl, mask);
     };
     const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    // Playtest resizes the canvas. Studio draws once for that, after the animation frame.
+    // Observers run in the order of their creation, so this one runs after the one of Studio.
+    await new Promise(resolve => new ResizeObserver(resolve).observe(gl.canvas as HTMLCanvasElement));
     try {
       await frame();
       const frames = [];
