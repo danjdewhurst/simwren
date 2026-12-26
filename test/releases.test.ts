@@ -379,7 +379,9 @@ esac`,
             PHASE: phase,
             KEEP: keep.container,
             DROP: drop.container,
-            ROW: [keep.container, project, host, keep.hash, "127.0.0.1:" + keep.port].join(" "),
+            ROW:
+              (committed ? line + "\n" : "") +
+              [keep.container, project, host, keep.hash, "127.0.0.1:" + keep.port].join(" "),
           },
         },
       );

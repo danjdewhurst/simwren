@@ -156,9 +156,14 @@ export async function release(
           ]),
         )
       : [];
-    const current = records.find(
-      r => r.host === host && (!routing || (r.hash === hash && r.project === project)),
-    );
+    // A delayed Docker create can leave an unstarted duplicate. Prefer the live route.
+    const routedRecord =
+      !routing && previous
+        ? records.find(r => r.host === host && r.container === previous.container)
+        : undefined;
+    const current =
+      routedRecord ??
+      records.find(r => r.host === host && (!routing || (r.hash === hash && r.project === project)));
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
     async function install(entry: RecordEntry, digest: string, generation: string) {
@@ -461,7 +466,11 @@ async function recover(docker: Engine) {
   if (next) {
     const directory = directoryFor(keep);
     if (existsSync(directory)) admission(directory, "open");
-    opened = (await manage(keep.container, "open")).ok;
+    for (const wait of [0, 250, 750]) {
+      if (wait) await delay(wait);
+      opened = (await manage(keep.container, "open")).ok;
+      if (opened) break;
+    }
     if (!opened) console.error("Check admission and restart or open the retained game:", keep.host);
   }
   const network = committed ? tx.oldNetwork : tx.network;

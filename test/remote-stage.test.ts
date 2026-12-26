@@ -62,6 +62,7 @@ case "$cmd" in
  *"exec simwren-host update"*)
    case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
    [ "$(head -c 64)" = "${"d".repeat(64)}" ] || exit 98
+   if [ "$FAULT" = probe ];then echo '{"ok":false,"code":"asset","cleanup":false}';exit 1;fi
    echo '{"ok":false,"code":"active","waiting":1,"playing":1,"paused":1,"total":3,"secret":"redacted"}'; exit 1;;
  *"exec simwren-host publish"*)
    case "$FAULT" in
@@ -175,6 +176,10 @@ esac`,
   assert.equal(busy.code, "active");
   assert.deepEqual([busy.waiting, busy.playing, busy.paused, busy.total], [1, 1, 1, 3]);
   assert.equal(busy.secret, undefined);
+  const probe = run(update, 1, "probe");
+  assert.equal(probe.code, "asset");
+  assert.equal(probe.cleanup, false);
+  assert.match(probe.nextStep, /two minutes/);
   assert.deepEqual(run(["status"]), {
     ok: true,
     release: "c".repeat(64),
