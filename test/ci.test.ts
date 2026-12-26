@@ -135,11 +135,11 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   mkdirSync(join(cwd, "test"));
   writeFileSync(join(cwd, "test/fixture.test.ts"), 'throw Error("fixture failed");');
-  const run = (index: string) =>
+  const run = (index: string, memoryLimit?: string) =>
     spawnSync(process.execPath, [join(import.meta.dirname, "ci-shard.ts"), index], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined },
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined, GOMEMLIMIT: memoryLimit },
     });
   const failed = run("1");
   assert.equal(failed.status, 1);
@@ -149,13 +149,15 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
     join(cwd, "test/fixture.test.ts"),
     `
     import test from "node:test";
-    test("pass", () => {});
+    test("pass", () => console.log("limit", process.env.GOMEMLIMIT));
     test.todo("unfinished", () => { throw Error("expected"); });
   `,
   );
   const result = run("1");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /unfinished/);
+  assert.match(result.stdout, /limit 1GiB/);
+  assert.match(run("1", "512MiB").stdout, /limit 512MiB/);
 });
 
 test("one CI job installs with npm, checks all types and runs every static check", () => {
