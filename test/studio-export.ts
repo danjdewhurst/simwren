@@ -9,11 +9,12 @@ export async function withGame(
   archive: string,
   check: (url: string, cwd: string) => Promise<void>,
   profile = false,
+  entry = "start.mjs",
 ) {
   const cwd = mkdtempSync(join(tmpdir(), "studio-game-"));
   try {
     execFileSync("tar", ["-xf", archive], { cwd });
-    const child = spawn(process.execPath, ["start.mjs"], {
+    const child = spawn(process.execPath, [entry], {
       cwd,
       env: { PORT: "0", SIMWREN_PROFILE: profile ? "1" : "0" },
       stdio: ["ignore", "pipe", "inherit"],
@@ -21,7 +22,7 @@ export async function withGame(
     const exit = once(child, "exit");
     try {
       const [line] = await once(child.stdout, "data", { signal: AbortSignal.timeout(10000) });
-      const port = /ready on port (\d+)/.exec(String(line))?.[1];
+      const port = /ready.*port\D+(\d+)/.exec(String(line))?.[1];
       assert(port);
       await check("http://127.0.0.1:" + port, cwd);
     } finally {
