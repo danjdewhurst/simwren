@@ -4,6 +4,16 @@ Release Please prepares entries from commit messages. Dates refer to release pre
 
 ## [0.3.1](https://github.com/danjdewhurst/simwren/compare/v0.3.0...v0.3.1) (2026-12-25)
 
+### Upgrade
+
+This patch has five changes that the [version policy](docs/release.md#version-policy) calls breaking. They needed a minor release. If one of them affects your game, follow these steps from 0.3.0.
+
+- **Circle movement.** `slide` from `simwren/physics` moves a circle back to exact contact with a wall. A 0.3.0 trace of a game that calls `slide` can stop with `divergence`, although the rules are the same. Change `rulesRevision` and record the trace again.
+- **Player names.** A room message can have the new field `names`. A custom client from `simwren/rooms` 0.3.0 closes with code 4002 when a player gives a name. Build the client again with 0.3.1, restart the host and reload the open tabs.
+- **Leave an open roster.** `leave` from a guest now frees only the seat of that guest, and the match continues. Only the first seat can end the match for everyone.
+- **Removed players.** `RoomClose` has the new member `"removed"`, for close code 4014. Add a case to each `switch` that must handle every member.
+- **Level rules.** `handler.on` in the `Rules` type of `simwren/level3d` can be an event without a cell. Check `"x" in handler.on` before you read the cell. A 0.3.0 host refuses a level with the new events.
+
 
 ### Features
 

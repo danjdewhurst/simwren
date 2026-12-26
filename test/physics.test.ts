@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import test from "node:test";
 import {
   type Body,
@@ -347,6 +348,21 @@ test("seeded crowds never depend on the order of the bodies", () => {
     }
   }
   assert.ok(contacts.x > 1000 && contacts.y > 1000, JSON.stringify(contacts));
+});
+
+test("a seeded crowd keeps its recorded results", () => {
+  const { integer } = createRandom(36);
+  let bodies = Array.from({ length: 24 }, (_, i) =>
+    crate((i % 6) * 14 + integer(4096) / 1024, 12 * Math.floor(i / 6) + 40, integer(8192) / 1024 - 4),
+  );
+  const hash = createHash("sha256");
+  for (let tick = 0; tick < 120; tick++) {
+    const result = stepBodies(bodies, { gravity: 0.5, solids: [floor, wall(-20), wall(100)] });
+    hash.update(JSON.stringify(result));
+    bodies = result.bodies;
+  }
+  // Games store these results in traces. A new hash is a breaking change, so use "!" and write upgrade steps.
+  assert.equal(hash.digest("hex").slice(0, 16), "b4a359ec5dc56961");
 });
 
 test("rows and stacks of any length separate in one step", () => {
