@@ -37,7 +37,10 @@ export interface Snapshot<View> {
   state: View;
   /** Steps in the current match. Hosts from this SDK version always send it. */
   tick?: number;
-  /** Sequence of this connection's latest command that the room handled: applied, replaced or rejected. 0 before the first. */
+  /**
+   * Sequence of this connection's latest command that the room handled: applied, replaced or rejected. 0 before the
+   * first. A single-room host that sends it must also send a snapshot at least every 30 seconds.
+   */
   ack?: number;
   /** Present only on single-room hosts with chat. Changes on each join or leave. */
   chatRevision?: number;

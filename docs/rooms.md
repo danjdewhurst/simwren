@@ -8,6 +8,8 @@ If a game callback throws during play, `attachRoom` stops the timer, clears queu
 
 `attachRoom` pings each player every 15 seconds. A player who has not answered by the next check loses the connection and the seat, as with a normal disconnect. A lost network connection therefore frees the seat within about 30 seconds. A player who starts to close the connection loses the seat at the next tick, even if the network never confirms the end. Browsers and the `ws` package answer pings automatically. A custom client must answer them too.
 
+The page finds a lost connection too. `attachRoom` repeats the last snapshot of a connection that got none for 15 to 30 seconds, for example in a room that waits or has a long tick. After 45 seconds without a snapshot, `connect()` closes the connection and calls `closed("disconnected")`. This limit applies only if the latest snapshot has the optional `ack` field, which `attachRoom` always sends. A custom host for the `simwren/client` page that sends `ack` must therefore send each player a snapshot at least every 30 seconds. A custom host without `ack` can stay silent for longer, but its page cannot find a lost connection.
+
 ## Play locally
 
 From a checkout with dependencies installed, build once and choose an example.

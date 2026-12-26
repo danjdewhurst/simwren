@@ -27,6 +27,31 @@ export function connect<View, Input>(
     for (const bot of seats) bot.close();
     seats.clear();
   }
+  let ended = false;
+  function finish(reason: "full" | "disconnected") {
+    if (ended) return;
+    ended = true;
+    clearTimeout(silence);
+    stopBots();
+    closed(reason);
+  }
+  /**
+   * The network can fail without a close event. A host that sends `ack` repeats the last snapshot of a quiet room at
+   * least every 30 seconds. Another host can stay silent for longer, so set no limit there. A page that slept can run
+   * a late timer before it reads its messages, so wait once more.
+   */
+  let silence: ReturnType<typeof setTimeout> | undefined;
+  function listen({ ack }: Snapshot<unknown>) {
+    clearTimeout(silence);
+    if (ack === undefined) return;
+    silence = setTimeout(() => {
+      silence = setTimeout(() => {
+        // The other side cannot answer the close, so do not wait for it.
+        socket.close();
+        finish("disconnected");
+      }, 10_000);
+    }, 35_000);
+  }
   socket.onmessage = async event => {
     if (socket.readyState !== WebSocket.OPEN) return;
     if (chat && event.data instanceof ArrayBuffer) return chat(event.data);
@@ -34,6 +59,7 @@ export function connect<View, Input>(
       observe("rx", event.data);
       const frame: unknown = JSON.parse(event.data);
       if (!isSnapshot(frame)) throw new Error("Invalid snapshot");
+      listen(frame);
       // The paired host owns the game-specific view type.
       revision = frame.chatRevision;
       vacant = !frame.connected.every(Boolean);
@@ -56,10 +82,7 @@ export function connect<View, Input>(
       socket.close(4002, "Invalid snapshot");
     }
   };
-  socket.onclose = event => {
-    stopBots();
-    closed(event.code === 4001 ? "full" : "disconnected");
-  };
+  socket.onclose = event => finish(event.code === 4001 ? "full" : "disconnected");
   return {
     /** Return the command's sequence on this connection, from 1, or false if the socket is closed. */
     send(command: Input): number | false {

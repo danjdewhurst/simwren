@@ -280,9 +280,27 @@ export function attachRoom<State, Input, View = State>(
         tick: match.tick,
         ack: persistent.has(server) ? applied[slot] : handled[slot],
       };
-      const text = encode(frame);
-      player.send(text);
-      watcher()?.published?.(slot, Buffer.byteLength(text));
+      send(player, slot, encode(frame));
+    });
+  }
+
+  /** The last snapshot of each connection. `quiet` is true if none left since the last liveness check. */
+  const sent = new WeakMap<WebSocket, { text: string; quiet: boolean }>();
+  function send(player: WebSocket, slot: number, text: string) {
+    sent.set(player, { text, quiet: false });
+    player.send(text);
+    watcher()?.published?.(slot, Buffer.byteLength(text));
+  }
+  /**
+   * A page cannot see a ping, and a room that waits or has a slow cadence can send nothing for minutes. Repeat the
+   * last snapshot there, so the page can tell a quiet room from a lost connection.
+   */
+  function repeat() {
+    players.forEach((player, slot) => {
+      const last = player && sent.get(player);
+      if (!last) return;
+      if (last.quiet && isOpen(player) && !player.bufferedAmount) send(player, slot, last.text);
+      last.quiet = true;
     });
   }
 
@@ -468,6 +486,7 @@ export function attachRoom<State, Input, View = State>(
 
   // This timer outlives a game failure, so silent peers cannot hold their sockets open.
   const liveness = setInterval(() => {
+    repeat();
     for (const socket of sockets.clients) {
       if (pendingPong.has(socket)) {
         // After a stall, a pong can still be unread. Read the sockets once before the decision.
