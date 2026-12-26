@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { startControl } from "./control.ts";
 import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
@@ -56,6 +57,9 @@ export async function runImage(
   try {
     await probe(await create(config, () => {}), config);
     const host = await create(config, event => log({ ...event }));
+    // Fail closed before the listener opens, including on Docker restart.
+    if (process.env.SIMWREN_MANAGED === "1")
+      host.rooms.setDraining(readFileSync("/run/simwren/admission", "utf8") !== "open");
     host.server.maxConnections = host.rooms.capacity + 64;
     host.server.headersTimeout = 10_000;
     host.server.requestTimeout = 15_000;

@@ -29,6 +29,7 @@ export interface Deployment extends Settings {
   image?: string;
   /** The Docker volume for player saves, mounted at /app/data. */
   data?: string;
+  release?: { projectId: string; hostname: string; hash: string; network: string; admission: string };
 }
 
 export function createArgs(options: Deployment, image: string, name: string, cidFile: string) {
@@ -54,6 +55,23 @@ export function createArgs(options: Deployment, image: string, name: string, cid
     "--log-driver=local",
     "--log-opt=max-size=4m",
     "--log-opt=max-file=3",
+    ...(options.release
+      ? [
+          "--restart=unless-stopped",
+          "--network",
+          options.release.network,
+          "--label",
+          "org.simwren.owner=" + options.release.projectId,
+          "--label",
+          "org.simwren.hostname=" + options.release.hostname,
+          "--label",
+          "org.simwren.release=" + options.release.hash,
+          "--mount",
+          "type=bind,readonly,src=" + options.release.admission + ",dst=/run/simwren",
+          "--env",
+          "SIMWREN_MANAGED=1",
+        ]
+      : []),
     "--publish",
     "127.0.0.1:" + (options.port || "") + ":8080",
     "--env",
