@@ -7,7 +7,7 @@ import { courses } from "../examples/lantern-leap/levels.ts";
 import { type Move, size } from "../examples/lantern-leap/motion.ts";
 import { createLeapHost, createLeapRooms } from "../examples/lantern-leap/serve.ts";
 import type { Snapshot } from "../src/game.ts";
-import { launchChrome } from "./chrome.ts";
+import { chosenParts, launchChrome } from "./chrome.ts";
 import { fakeGamepad } from "./input-browser.ts";
 
 declare global {
@@ -28,7 +28,6 @@ const sizes = { desk: [1280, 720], phone: [390, 844], side: [844, 390] } as cons
 const touch = { hasTouch: true, isMobile: true };
 const screen = ([width, height]: readonly [number, number]) => ({ viewport: { width, height } });
 
-const browser = await launchChrome();
 const errors: string[] = [];
 
 /** The host is often busy, so wait for a state and give it a long time. */
@@ -594,11 +593,12 @@ const parts: Record<string, () => Promise<void>> = {
     }),
 };
 
+const chosen = chosenParts(Object.keys(parts));
+const browser = await launchChrome();
 try {
-  const only = process.argv.slice(2);
-  for (const [name, run] of Object.entries(parts)) if (!only.length || only.includes(name)) await run();
+  for (const name of chosen) await parts[name]?.();
   assert.deepEqual(errors, []);
-  console.log("Lantern Leap browser check passed");
+  console.log(`Lantern Leap browser check passed: ${chosen.join(", ")}`);
 } finally {
   await browser.close();
 }
