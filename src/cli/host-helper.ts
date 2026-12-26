@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { gateway } from "./gate.ts";
-import { localEngine, imageId, containerId } from "../../deploy/docker.ts";
-import { exclusive, release } from "./releases.ts";
+import { verificationHost, localEngine, imageId, containerId } from "../../deploy/docker.ts";
+import { readRoute, exclusive, release } from "./releases.ts";
 import { sdkVersion } from "./cli.ts";
 import { copyFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -157,7 +157,7 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
@@ -167,6 +167,64 @@ else {
         server.once("error", reject).listen(19100, "127.0.0.1", resolve),
       );
       return { ok: true as const, port: 19100 };
+    }
+    if (action === "check") {
+      const [, , project, host, hash] = args;
+      const { projectIdPattern, hostname } = await import("./target.ts");
+      if (
+        version !== "1" ||
+        args.length !== 5 ||
+        !project ||
+        !projectIdPattern.test(project) ||
+        !hostname(host) ||
+        !hash ||
+        !/^[a-f0-9]{64}$/.test(hash)
+      )
+        return failure(
+          "protocol",
+          "Invalid route check.",
+          "Use simwren-host check 1 PROJECT HOST SHA256 < grant.",
+        );
+      const route = readRoute(host);
+      const mismatch = () =>
+        failure(
+          "route",
+          "The selected route is missing or changed.",
+          "Check the registered project, host and release.",
+        );
+      if (!route || route.project !== project || route.hash !== hash) return mismatch();
+      let grant = "";
+      const timer = setTimeout(() => process.stdin.destroy(new Error()), 5000);
+      try {
+        for await (const chunk of process.stdin) {
+          grant += chunk.toString();
+          if (grant.length > 65) break;
+        }
+      } catch {
+        grant = "";
+      } finally {
+        clearTimeout(timer);
+      }
+      if (!/^[0-9a-f]{64}\n?$/.test(grant) || digest(Buffer.from(grant.trim())) !== route.grant)
+        return failure("access", "Invalid grant.", "Supply the current grant on stdin.");
+      const signal = AbortSignal.timeout(90000);
+      const target = await verificationHost(route.container, signal).catch(() => undefined);
+      if (!target)
+        return failure(
+          "host",
+          "Cannot confirm the selected container.",
+          "Check Docker access, image health and the loopback binding.",
+        );
+      if (target.port !== route.port) return mismatch();
+      const { verifyRelease } = await import("../../deploy/verify.ts");
+      const result = await verifyRelease(
+        target,
+        "https://" + host,
+        project + "." + hash,
+        grant.trim(),
+        signal,
+      );
+      return result.ok && readRoute(host)?.generation !== route.generation ? mismatch() : result;
     }
     if (action !== "stage") return release(args, hash => stage(hash, true));
     if (version !== "1" || !hash || !/^[0-9a-f]{64}$/.test(hash) || args.length !== 3)

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocket } from "ws";
 import type { VerificationPlayer as Player } from "../src/server/rooms.ts";
@@ -123,9 +124,13 @@ async function checkAsset(origin: string, [path, mime]: (typeof assets)[number],
   }
 }
 
-async function checkSocket(origin: string, probe: string, signal: AbortSignal) {
+async function checkSocket(origin: string, probe: string, signal: AbortSignal, cookie?: string) {
   // Exercise the proxy's upgrade route without creating a player or consuming an invite.
-  const socket = new WebSocket(origin.replace(/^http/, "ws") + "/play", { origin, maxPayload: 2048 });
+  const socket = new WebSocket(origin.replace(/^http/, "ws") + "/play", {
+    origin,
+    maxPayload: 2048,
+    headers: cookie ? { cookie } : {},
+  });
   const abort = () => socket.terminate();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -254,4 +259,127 @@ export async function verifyPlayers(
   }
   const result = await run().catch(() => fail(signal.aborted ? "cancelled" : stage));
   return (await cleanup()) ? result : fail("cleanup");
+}
+
+const routeHints = {
+  control: "Check Docker access, the selected container and matching SDK versions.",
+  access: "Check the private certificate, grant and gateway session limit.",
+  page: "Check the HTTPS origin and page routing.",
+  asset: "Check the candidate assets and disable stale proxy caches.",
+  socket: "Check /play upgrades, Origin and the active container.",
+  cleanup: "Retry after the probe and temporary gate session expire within two minutes.",
+};
+
+/** Check the actual public bytes and have the selected process witness the socket ping. */
+export async function verifyRelease(
+  host: Host,
+  origin: string,
+  release: string,
+  grant: string,
+  signal: AbortSignal,
+) {
+  let stage: keyof typeof routeHints = "control";
+  let cookie = "",
+    started = false;
+  const failure = () => ({
+    ok: false as const,
+    code: stage,
+    reason: signal.aborted ? "Route check timed out." : "Route verification failed.",
+    nextStep: routeHints[stage],
+  });
+  let count = 0;
+  try {
+    const manifest = await host.request("route-assets", signal);
+    if (
+      !object(manifest) ||
+      manifest.origin !== origin ||
+      manifest.release !== release ||
+      !Array.isArray(manifest.assets)
+    )
+      throw new Error();
+    stage = "access";
+    const login = await fetch(origin + "/enter", {
+      method: "POST",
+      headers: { origin, "x-simwren-check": "1" },
+      body: grant,
+      redirect: "error",
+      signal,
+    });
+    await login.body?.cancel();
+    cookie = login.headers.get("set-cookie")?.match(/^(__Host-simwren=[a-f0-9]{64});/)?.[1] ?? "";
+    if (login.status !== 204 || !cookie) throw new Error();
+    const seen = new Set<string>();
+    for (const entry of manifest.assets) {
+      stage = "asset";
+      if (!Array.isArray(entry) || entry.length !== 4) throw new Error();
+      const [path, mime, etag, length] = entry;
+      if (
+        typeof path !== "string" ||
+        !path.startsWith("/") ||
+        new URL(origin + path).href !== origin + path ||
+        !Number.isSafeInteger(Number(length))
+      )
+        throw new Error();
+      stage = path === "/" ? "page" : "asset";
+      const res = await fetch(origin + path, { headers: { cookie }, redirect: "error", signal });
+      try {
+        if (
+          res.status !== 200 ||
+          res.headers.get("content-type") !== mime ||
+          res.headers.get("x-simwren-release") !== release ||
+          !res.body
+        )
+          throw new Error();
+        const digest = createHash("sha256");
+        let bytes = 0;
+        for await (const chunk of res.body) {
+          bytes += chunk.byteLength;
+          if (bytes > Number(length)) throw new Error();
+          digest.update(chunk);
+        }
+        if (bytes !== Number(length) || '"' + digest.digest("base64url") + '"' !== etag) throw new Error();
+        seen.add(path);
+      } finally {
+        if (!res.bodyUsed) await res.body?.cancel();
+      }
+    }
+    stage = "asset";
+    if (!seen.has("/") || !seen.has("/client.js")) throw new Error();
+    stage = "socket";
+    started = true;
+    const start = await host.request("route-start", signal);
+    if (!object(start) || typeof start.probe !== "string" || !/^[a-f0-9]{32}$/.test(start.probe))
+      throw new Error();
+    await checkSocket(origin, start.probe, AbortSignal.any([signal, AbortSignal.timeout(8000)]), cookie);
+    const reply = await host.request("route-read", signal);
+    if (!object(reply) || reply.routed !== true) throw new Error();
+    count = seen.size;
+  } catch {
+    count = 0;
+  }
+
+  let clean = true;
+  if (started) {
+    const end = await host.request("route-stop").catch(() => undefined);
+    clean = object(end) && end.stopped === true;
+  }
+  if (cookie) {
+    try {
+      const end = await fetch(origin + "/leave", {
+        method: "POST",
+        headers: { origin, cookie },
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+      });
+      await end.body?.cancel();
+      if (end.status !== 204) clean = false;
+    } catch {
+      clean = false;
+    }
+  }
+  if (!clean) {
+    stage = "cleanup";
+    return failure();
+  }
+  return count ? { ok: true as const, release: release.split(".")[1], assets: count } : failure();
 }

@@ -68,6 +68,11 @@ export function gateway(lookup = readRoute) {
     const auth = access(req);
     if (!auth) return end(404);
     const { route, game, session, headers } = auth;
+    if (req.url === "/leave" && req.method === "POST" && headers.origin && auth.id && session) {
+      session.expires = 0;
+      sweep(route.host, game, route);
+      return end(204);
+    }
     if (req.url === "/enter") {
       if (req.method === "GET") {
         res
@@ -95,7 +100,10 @@ export function gateway(lookup = readRoute) {
       }
       if (current.sessions.size >= 32) return end(429);
       const id = randomBytes(32).toString("hex");
-      current.sessions.set(id, { generation: route.generation, expires: Date.now() + 43200000 });
+      current.sessions.set(id, {
+        generation: route.generation,
+        expires: Date.now() + (req.headers["x-simwren-check"] === "1" ? 120000 : 43200000),
+      });
       games.set(route.host, current);
       res.setHeader(
         "Set-Cookie",
@@ -127,6 +135,7 @@ export function gateway(lookup = readRoute) {
           response.destroy();
           return end(502);
         }
+        res.setHeader("X-Simwren-Release", headers["x-simwren-release"]);
         for (const key of ["content-type", "content-length", "content-encoding", "x-content-type-options"]) {
           const value = response.headers[key];
           if (value) res.setHeader(key, value);
