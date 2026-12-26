@@ -249,15 +249,23 @@ export async function journey({ open, port, serve, closeHost }: StudioFixture) {
         parent.position.set(20, 10, 0);
         parent.scale.setScalar(2);
         parent.add(model.group);
-        model.update(0);
-        const start = model.group.getObjectByProperty("isSkinnedMesh", true).boundingSphere.center.y;
-        model.update(0.5);
         const mesh = model.group.getObjectByProperty("isSkinnedMesh", true);
+        const ray = new Raycaster(new Vector3(19.5, 11, 4), new Vector3(0, 0, -1));
+        // The ray also measures the bounds of the current pose. The renderer keeps the matrices up to date.
+        const hits = () => {
+          parent.updateMatrixWorld(true);
+          return ray.intersectObject(model.group).length;
+        };
+        model.update(0);
+        hits();
+        const start = mesh.boundingSphere.center.y;
+        model.update(0.5);
+        const found = hits();
         return [
           model.group.getObjectByName("Joint").position.y,
           mesh.material.map.image.width,
           mesh.boundingSphere.center.y - start,
-          new Raycaster(new Vector3(19.5, 11, 4), new Vector3(0, 0, -1)).intersectObject(model.group).length,
+          found,
         ];
       } finally {
         model.dispose();

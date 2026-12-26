@@ -57,6 +57,12 @@ export async function load(data: string) {
   }
 }
 
+/** Measure the current pose only when a pointer needs it. The measurement moves every vertex on the main thread. */
+function raycastPose(this: T.SkinnedMesh, ...args: Parameters<T.SkinnedMesh["raycast"]>) {
+  this.computeBoundingSphere();
+  T.SkinnedMesh.prototype.raycast.apply(this, args);
+}
+
 // Placements share geometry, materials and textures. Each clone owns its skeleton and mixer.
 const resources = new Map<string, { users: number; ready: ReturnType<typeof load> }>();
 export function createModel(asset: Asset) {
@@ -67,22 +73,27 @@ export function createModel(asset: Asset) {
   resources.set(data, shared);
   const group = new T.Group();
   let disposed = false;
-  const skins: T.SkinnedMesh[] = [];
   let rig: ReturnType<typeof character>;
   let mixer: T.AnimationMixer | undefined;
   const ready = shared.ready
     .then(({ model, size, base, motions }) => {
       if (disposed) return;
       const scene = clone(model.scene);
+      const clip = model.animations[0];
       scene.traverse(node => {
-        if (node instanceof T.SkinnedMesh) skins.push(node);
+        // Without a clip the pose stays the same, and Three.js keeps its first measurement.
+        if (!clip || !(node instanceof T.SkinnedMesh)) return;
+        // Bounds from an earlier pose would hide a visible model, so always draw it.
+        node.frustumCulled = false;
+        node.raycast = raycastPose;
       });
       const offset = new T.Group();
       offset.position.copy(base).negate();
       offset.add(scene);
       group.scale.set(asset.width / (size.x || 1), asset.height / (size.y || 1), asset.depth / (size.z || 1));
       group.add(offset);
-      const clip = model.animations[0];
+      // A pointer can measure the model before the first frame brings the matrices up to date.
+      group.updateMatrixWorld(true);
       if (clip) {
         mixer = new T.AnimationMixer(scene);
         rig = character(scene, model.animations, mixer, base.y, size.y, motions);
@@ -110,13 +121,6 @@ export function createModel(asset: Asset) {
       if (!mixer) return;
       if (rig) rig.update(seconds, speed, reach, ragdoll);
       else mixer.update(seconds);
-      // SkinnedMesh refreshes its inverse bind matrix in updateMatrixWorld.
-      group.updateWorldMatrix(true, false);
-      group.updateMatrixWorld(true);
-      for (const mesh of skins) {
-        mesh.computeBoundingSphere();
-        if (mesh.boundingBox) mesh.computeBoundingBox();
-      }
     },
     dispose() {
       if (disposed) return;
