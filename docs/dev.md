@@ -87,6 +87,8 @@ A served module can import only the SDK modules in the import map. If `game.ts` 
 {"ok":false,"code":"mutation","reason":"Tick 1: step changed the existing state at $.score.","nextStep":"Copy the data before you change it.","tick":1,"target":"state","path":"$.score"}
 ```
 
+If private rooms cannot host the game, for example because `tickMs` is a fraction, the result still passes and adds a `note` with the setting.
+
 The check covers only the code that the bots reach. It does not detect changes to data outside the state and inputs, such as module variables or a separate view object. It also misses an edit that leaves the same JSON text, for example `null` to `NaN`. Each comparison serializes the state, so a large state or many slots make both commands slower.
 
 Each command that builds the project also reads the static imports of `dist/client.js` and of each game module that it reaches. If the default page cannot load one, stderr gives the import and the fix. The usual causes are an SDK module that is absent from the import map, or a module that needs the server. Without the fix the page stays at its first text. Under `dev`, a [page error](#reload-after-an-edit) also appears.
@@ -300,7 +302,7 @@ If the import of `simwren.ts` waits on a promise that nothing can settle, the co
 | 2 | `usage` | Check the arguments with `--help`. |
 | 1 | `build` | Correct the error at `file`, `line` and `column`. `message` gives the compiler text. Without a position, check the project files, compiler diagnostics on stderr, dependencies and output paths. |
 | 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. A `tick` names where a playtest threw. |
-| 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. |
+| 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. From `rooms`, `config` names a game setting that [private rooms](rooms.md#use-the-sdk) refuse. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
 | 1 | `repeatability` | The rules gave another result for the same inputs. Check the rules that write the field at `path` in the reported `tick`. At tick 0, check `initial()`. Look for clocks, unseeded randomness and variables outside the state. The result never includes the values. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. For `dev --bots`, provide [one bot per slot](#play-against-the-projects-bots). |
