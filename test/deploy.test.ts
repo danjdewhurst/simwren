@@ -25,7 +25,7 @@ import { listenHost } from "../src/server/listen.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
 import { createSqliteSaveStore } from "../src/server/sqlite.ts";
-import { capture, commandHere, invokeHere, parseResult } from "./cli-process.ts";
+import { capture, commandHere, invokeHere, parseResult, withEnv } from "./cli-process.ts";
 import { assertNoDevRoutes } from "./dev-routes.ts";
 import { peer } from "./room-peer.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
@@ -33,18 +33,6 @@ import { pair, score } from "./save-peers.ts";
 
 // A test must never start Docker even if validation regresses.
 const noEngine = { DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" };
-
-/** Run a step with other environment variables. An undefined value removes one. */
-async function withEnv<Result>(env: NodeJS.ProcessEnv, step: () => Promise<Result>) {
-  const set = (values: NodeJS.ProcessEnv) => {
-    for (const [name, value] of Object.entries(values))
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-  };
-  const before = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
-  set(env);
-  return step().finally(() => set(before));
-}
 
 /** Check a command that fails before it needs an engine. */
 async function refuse(args: string[]) {

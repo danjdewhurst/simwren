@@ -54,6 +54,18 @@ export function command(args: string[], status = 0, preload?: string) {
   return parseResult(invoke([...args, "--json"], preload), status);
 }
 
+/** Run a step with other environment variables. An undefined value removes one. */
+export async function withEnv<Result>(env: NodeJS.ProcessEnv, step: () => Promise<Result>) {
+  const set = (values: NodeJS.ProcessEnv) => {
+    for (const [name, value] of Object.entries(values))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  };
+  const before = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+  set(env);
+  return step().finally(() => set(before));
+}
+
 /** Collect what the CLI writes in this process. Calls must not overlap. */
 export async function capture(run: () => Promise<unknown>): Promise<Output> {
   const output = { stdout: "", stderr: "" };
