@@ -40,7 +40,7 @@ test("staging rejects incompatible, interrupted and malformed input before invok
 });
 
 test("a fresh client transfers the staged runtime and verifies the candidate receipt", {
-  skip: process.platform === "win32",
+  skip: process.platform === "win32" || spawnSync("flock", ["--version"]).status !== 0,
 }, async t => {
   const root = workspace(t);
   const cwd = join(root, "game");

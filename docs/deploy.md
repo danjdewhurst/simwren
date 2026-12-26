@@ -26,7 +26,7 @@ Both actions accept `--help`. With `--json`, read one result from stdout. Succes
 
 ## Stage a standalone candidate
 
-Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.
+Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy, util-linux `flock` and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.
 
 Build the SDK with `npm ci` and `npm run build`, then run `npm pack`. Install the same archive on the client and server. On the server, put the archive outside the game directory. Set ARCHIVE to its absolute path. Use the SSH account's private npm prefix and put its bin directory on the non-interactive PATH.
 
@@ -52,6 +52,8 @@ The client invokes `simwren-host stage 1 SHA256` with a lowercase SHA-256 digest
 Success returns exit 0 and one JSON object with `ok`, `protocol`, `hash` and the full `image` ID. The client verifies the receipt before reporting success. The helper returns 2 for invalid syntax, an unsupported protocol or a mismatched SDK version. The client reports a remote protocol error with exit 1. Transfer, bundle, build, saves and startup errors return 1 with `code`, `reason` and `nextStep`. A rejected image can be shared by another release. Startup and saves failures include its ID for manual cleanup. The client allows 11 minutes overall for the SSH upload, build and check. If the connection drops after transfer, the build may finish without delivering its receipt. Check for unused images on the host before retrying. If the daemon stalled or the check was interrupted, inspect `docker ps -a --filter label=org.simwren.stage-check`. The label value is the bundle digest. Confirm the container ID and that the check has ended before removing a leftover container. A missing receipt never indicates successful activation.
 
 ## Manage releases on a prepared host
+
+Complete each release upload within 60 seconds. After an interrupted release, check for unused Docker networks labelled `org.simwren.hostname` before retrying.
 
 Use one dedicated Linux account and one local Docker engine. Install the matching helper, enable Docker at boot and install util-linux for `flock`. Keep the account's home directory on persistent local storage. Reserve loopback ports 19101 through 19103 and leave enough resources for three games and one transient check. Each container has one CPU, 256 MiB of memory and 96 processes or threads. Leave additional headroom for the system, the bundle and Docker builds. These fixed limits apply to game containers. They do not cap the build daemon.
 

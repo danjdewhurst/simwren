@@ -31,9 +31,12 @@ if(persistent===undefined)process.exit(1);
 writeSync(1,persistent?"persistent":"stateless");
 process.exit();
 `;
-async function receive(hash: string, app: string) {
+async function receive(hash: string, app: string, locked: boolean) {
   const chunks: Buffer[] = [];
   let length = 0;
+  const deadline = locked
+    ? setTimeout(() => process.stdin.destroy(new Error("Transfer timed out")), 60_000)
+    : undefined;
   try {
     for await (const chunk of process.stdin) {
       length += chunk.length;
@@ -42,6 +45,8 @@ async function receive(hash: string, app: string) {
     }
   } catch {
     return interrupted();
+  } finally {
+    clearTimeout(deadline);
   }
   const body = Buffer.concat(chunks);
   if (digest(body) !== hash) return interrupted();
@@ -62,7 +67,7 @@ async function receive(hash: string, app: string) {
 async function stage(hash: string, locked = false) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-stage-"));
   try {
-    const rejected = await receive(hash, join(cwd, "app"));
+    const rejected = await receive(hash, join(cwd, "app"), locked);
     if (rejected) return rejected;
     const build = () => checkCandidate(cwd, hash);
     return await (locked ? build() : exclusive(build));
