@@ -19,13 +19,13 @@ test("PostgreSQL preserves exact text and binds values separately", async () => 
       calls.push(values);
       assert.ok(!sql.includes(profile) && !sql.includes(save));
       if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
-      return { rows: calls.length === 5 ? [{ save_text: save }] : [], rowCount: 1 };
+      return { rows: calls.length === 6 ? [{ save_text: save }] : [], rowCount: 1 };
     },
   });
   assert.equal(await store.read(game, profile), undefined);
   await store.write(game, profile, save);
   assert.equal(await store.read(game, profile), save);
-  assert.deepEqual(calls, [[], [game, profile], [], [game, profile, save, "1"], [game, profile]]);
+  assert.deepEqual(calls, [[], [], [game, profile], [], [game, profile, save, "1"], [game, profile]]);
 });
 
 test("PostgreSQL refuses invalid keys, oversized text and corrupt rows", async () => {
@@ -34,13 +34,13 @@ test("PostgreSQL refuses invalid keys, oversized text and corrupt rows", async (
   const store = await createPostgresSaveStore({
     async query() {
       calls++;
-      return { rows: [{ save_text: calls === 2 ? oversized : null }], rowCount: 0 };
+      return { rows: [{ save_text: calls === 3 ? oversized : null }], rowCount: 0 };
     },
   });
   await assert.rejects(store.read("../", profile), RangeError);
   await assert.rejects(store.write(game, "secret", save), RangeError);
   await assert.rejects(store.write(game, profile, oversized), { code: "size" });
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   await assert.rejects(store.read(game, profile), { code: "size" });
   await assert.rejects(store.read(game, profile), { code: "corrupt" });
   await assert.rejects(store.write(game, profile, save), /did not confirm/);
@@ -63,6 +63,49 @@ test("PostgreSQL surfaces setup, read and write failures", async () => {
   await assert.rejects(store.write(game, profile, save), { cause: failure });
 });
 
+test("PostgreSQL without table creation starts offline and raises the sequence before the first write", async () => {
+  const failure = new Error("connect ECONNREFUSED");
+  const queries: string[] = [];
+  let online = false;
+  const store = await createPostgresSaveStore(
+    {
+      async query(sql) {
+        queries.push(sql.slice(0, 14));
+        if (!online) throw failure;
+        return { rows: [{ revision: "1" }], rowCount: 1 };
+      },
+    },
+    { createTable: false },
+  );
+  assert.deepEqual(queries, []);
+  await assert.rejects(store.write(game, profile, save), { cause: failure });
+  assert.deepEqual(queries, ["SELECT setval("]);
+  online = true;
+  queries.length = 0;
+  await store.write(game, profile, save);
+  assert.equal(queries[0], "SELECT setval(");
+  // Later writes need no check.
+  await store.write(game, profile, save);
+  assert.equal(queries.filter(sql => sql === "SELECT setval(").length, 1);
+  assert.equal(queries.length, 5);
+});
+
+test("a first PostgreSQL query without an answer blocks only its own write", bounded, async () => {
+  let queries = 0;
+  const store = await createPostgresSaveStore(
+    {
+      async query() {
+        if (++queries === 1) await new Promise(() => {});
+        return { rows: [{ revision: "1" }], rowCount: 1 };
+      },
+    },
+    { createTable: false },
+  );
+  void store.write(game, profile, save);
+  await store.write(game, "b".repeat(64), save);
+  assert.equal(queries, 4);
+});
+
 test("PostgreSQL retries only a table creation that another host wins", async () => {
   for (const code of ["23505", "42P07", "42710"]) {
     const queries: string[] = [];
@@ -74,7 +117,7 @@ test("PostgreSQL retries only a table creation that another host wins", async ()
       },
     });
     assert.match(queries[1] ?? "", /^CREATE TABLE/);
-    assert.equal(queries.length, 2);
+    assert.equal(queries.length, 3);
   }
   const queries: string[] = [];
   const failure = Object.assign(new Error("permission denied for schema public"), { code: "42501" });
@@ -174,11 +217,138 @@ test("hosts that start together on a new PostgreSQL schema all create their stor
   }
 });
 
+test("a PostgreSQL table copy without its sequence value still accepts new progress", {
+  skip: !connectionString,
+}, async () => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const client = new Client({ connectionString });
+  // The adapter must also find a sequence whose schema name needs quotes.
+  const schema = `"Simwren Copy ${process.pid}"`;
+  const role = `simwren_runtime_${process.pid}`;
+  const sequence = async () =>
+    (await client.query("SELECT last_value::text AS value FROM simwren_saves_revision_seq")).rows[0].value;
+  await client.connect();
+  try {
+    await client.query(`CREATE SCHEMA ${schema}`);
+    try {
+      await client.query(`SET search_path TO ${schema}`);
+      await createPostgresSaveStore(client);
+      for (const revision of ["1", "50"]) {
+        // As COPY or a data-only restore of this table does, insert the revision and leave the sequence.
+        await client.query("TRUNCATE simwren_saves RESTART IDENTITY");
+        await client.query("INSERT INTO simwren_saves VALUES ($1, $2, $3, 'old')", [game, profile, revision]);
+        const store = await createPostgresSaveStore(client, { createTable: false });
+        await store.write(game, profile, save);
+        assert.equal(await sequence(), String(Number(revision) + 1));
+        assert.equal(await store.read(game, profile), save);
+      }
+      // Another host can share the table, so a later start never moves the sequence back.
+      await client.query("SELECT setval('simwren_saves_revision_seq', 90)");
+      await createPostgresSaveStore(client);
+      assert.equal(await sequence(), "91");
+
+      await client.query(`CREATE ROLE ${role}`);
+      try {
+        await client.query(`GRANT USAGE ON SCHEMA ${schema} TO ${role}`);
+        await client.query(`GRANT SELECT, INSERT, UPDATE ON simwren_saves TO ${role}`);
+        await client.query(`GRANT USAGE ON SEQUENCE simwren_saves_revision_seq TO ${role}`);
+        await client.query(`SET ROLE ${role}`);
+        const store = await createPostgresSaveStore(client, { createTable: false });
+        await store.write(game, profile, save);
+        await client.query("RESET ROLE");
+        // A repaired sequence can hold its next value before the first use.
+        await client.query("UPDATE simwren_saves SET revision = 150");
+        await client.query("SELECT setval('simwren_saves_revision_seq', 151, false)");
+        await client.query(`SET ROLE ${role}`);
+        const repaired = await createPostgresSaveStore(client, { createTable: false });
+        await repaired.write(game, profile, "repaired");
+        assert.equal(await repaired.read(game, profile), "repaired");
+        await client.query("RESET ROLE");
+        await client.query("UPDATE simwren_saves SET revision = 200");
+        await client.query(`SET ROLE ${role}`);
+        const behind = await createPostgresSaveStore(client, { createTable: false });
+        await assert.rejects(
+          behind.write(game, profile, save),
+          (error: unknown) =>
+            error instanceof Error &&
+            /simwren_saves_revision_seq is behind .* setval .* UPDATE on the sequence/.test(
+              String(error.cause),
+            ),
+        );
+        // UPDATE alone lets a role change the sequence but not read its value.
+        await client.query("RESET ROLE");
+        await client.query(`REVOKE USAGE ON SEQUENCE simwren_saves_revision_seq FROM ${role}`);
+        await client.query(`GRANT UPDATE ON SEQUENCE simwren_saves_revision_seq TO ${role}`);
+        for (const [before, after] of [
+          ["190", "201"],
+          ["500", "502"],
+        ]) {
+          await client.query("SELECT setval('simwren_saves_revision_seq', $1)", [before]);
+          await client.query(`SET ROLE ${role}`);
+          const raised = await createPostgresSaveStore(client, { createTable: false });
+          await raised.write(game, profile, save);
+          await client.query("RESET ROLE");
+          assert.equal(await sequence(), after);
+        }
+      } finally {
+        await client.query("RESET ROLE");
+        await client.query(`DROP OWNED BY ${role}`);
+        await client.query(`DROP ROLE ${role}`);
+      }
+    } finally {
+      await client.query(`DROP SCHEMA ${schema} CASCADE`);
+    }
+  } finally {
+    await client.end();
+  }
+});
+
+test("a slow host that starts on a copied PostgreSQL table cannot undo the revisions of a faster one", {
+  ...bounded,
+  skip: !connectionString,
+}, async () => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const schema = `simwren_race_${process.pid}`;
+  // Only the slow host finds the setval below, which waits before it calls the built-in one.
+  const slow = new Client({ connectionString, options: `-c search_path=${schema},${schema}_slow` });
+  const fast = new Client({ connectionString, options: `-c search_path=${schema}` });
+  try {
+    await slow.connect();
+    await fast.connect();
+    await slow.query(`CREATE SCHEMA ${schema}; CREATE SCHEMA ${schema}_slow`);
+    try {
+      await createPostgresSaveStore(fast);
+      await fast.query("TRUNCATE simwren_saves RESTART IDENTITY");
+      await fast.query("INSERT INTO simwren_saves VALUES ($1, $2, 50, 'old')", [game, profile]);
+      await slow.query(`CREATE FUNCTION ${schema}_slow.setval(name text, value bigint) RETURNS bigint LANGUAGE sql
+        AS 'SELECT pg_sleep(1); SELECT pg_catalog.setval(name::regclass, value)'`);
+      const started = createPostgresSaveStore(slow);
+      for (;;) {
+        const { rows } = await fast.query(
+          "SELECT 1 FROM pg_stat_activity WHERE pid = $1 AND wait_event = 'PgSleep'",
+          [slow.processID],
+        );
+        if (rows.length) break;
+      }
+      const store = await createPostgresSaveStore(fast, { createTable: false });
+      await store.write(game, profile, "first");
+      await started;
+      await store.write(game, profile, "second");
+      assert.equal(await store.read(game, profile), "second");
+    } finally {
+      await slow.query(`DROP SCHEMA ${schema}, ${schema}_slow CASCADE`);
+    }
+  } finally {
+    await Promise.all([slow.end(), fast.end()]);
+  }
+});
+
 test("a lost PostgreSQL reply invalidates the previous cached score", bounded, async t => {
   const writes: number[] = [];
   const store = await createPostgresSaveStore(
     {
       async query(sql, values) {
+        if (sql.startsWith("SELECT setval")) return { rows: [], rowCount: 0 };
         if (sql.startsWith("SELECT nextval"))
           return { rows: [{ revision: String(writes.length + 1) }], rowCount: 1 };
         assert(sql.startsWith("INSERT"));
@@ -213,6 +383,7 @@ test("release retries newer progress after an in-flight write loses its reply", 
   const store = await createPostgresSaveStore(
     {
       async query(sql, values) {
+        if (sql.startsWith("SELECT setval")) return { rows: [], rowCount: 0 };
         if (sql.startsWith("SELECT nextval"))
           return { rows: [{ revision: String(writes.length + 1) }], rowCount: 1 };
         const text = values?.[2];

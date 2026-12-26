@@ -28,6 +28,15 @@ const createTable = `CREATE TABLE IF NOT EXISTS simwren_saves (
     PRIMARY KEY (game_id, profile_id)
   )`;
 
+// A table copy or filtered restore can leave the sequence behind its rows. Each write would then
+// lose to the stored revision. Never lower the sequence, because other hosts can share the table.
+// Reserve a revision to learn the position, as a write does. pg_sequences hides it from some roles.
+// Lock out other hosts between that check and setval, or a slow one could undo the revisions of a faster one.
+// CASE takes the lock before nextval. The lock ends with the statement.
+const raiseSequence = `SELECT setval(name, newest)
+  FROM (SELECT pg_get_serial_sequence('simwren_saves', 'revision') AS name, max(revision) AS newest FROM simwren_saves) AS saves
+  WHERE CASE WHEN pg_advisory_xact_lock(hashtextextended(name, 0)) IS NOT NULL THEN newest > nextval(name) END`;
+
 /**
  * Create simwren_saves in the current schema. Supply a pg Client or Pool in
  * autocommit mode. The caller owns it and must drain it after the host stops.
@@ -37,6 +46,22 @@ export async function createPostgresSaveStore(
   client: PostgresClient,
   options: { createTable?: boolean } = {},
 ): Promise<SaveStore> {
+  let raised = false;
+  /** Raise the sequence until one check succeeds. Writes never share a pending check, because it may get no answer. */
+  async function raise() {
+    if (raised) return;
+    try {
+      await client.query(raiseSequence);
+    } catch (cause) {
+      if (sqlState(cause) !== "42501") throw cause;
+      throw new Error(
+        "The sequence simwren_saves_revision_seq is behind the revisions in simwren_saves, or the role cannot read the table or use the sequence. After a table restore, run setval on the sequence with max(revision) as its owner, or grant the role SELECT on the table and UPDATE on the sequence.",
+        { cause },
+      );
+    }
+    raised = true;
+  }
+  // Without table creation, the host can start before the database answers. The first write then raises the sequence.
   if (options.createTable !== false) {
     try {
       await client.query(createTable);
@@ -45,6 +70,7 @@ export async function createPostgresSaveStore(
       if (!["23505", "42P07", "42710"].includes(String(sqlState(error)))) throw error;
       await client.query(createTable);
     }
+    await raise();
   }
   return {
     async read(gameId, key) {
@@ -65,6 +91,7 @@ export async function createPostgresSaveStore(
       checkKey(gameId, key);
       checkText(text);
       try {
+        await raise();
         // Allocate before dispatch so a delayed query cannot overwrite a later retry.
         const { rows } = await client.query(
           "SELECT nextval(pg_get_serial_sequence('simwren_saves', 'revision'))::text AS revision",
