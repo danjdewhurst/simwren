@@ -279,7 +279,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     const atomic = score ? undefined : combined;
     /** False until every seat has a live connection at the same time. Other kinds of room skip that wait. */
     let filled = !!(saved || roster || score);
-    /** Until then a guest seat can go to a new player, unless the state or a stored record already holds its owner. */
+    /** Until then a guest seat can go to a new player. A host with saves or recovery keeps each seat for its owner. */
     const releasable = () => !filled && !progress && !journal;
     let committed = saved?.seats;
     let attempted: Checkpoint<State>["seats"] | undefined;
@@ -318,7 +318,8 @@ export function attachManagedRooms<State, Input, View, Progress>(
       transactions.add(task);
     }
     function checkpoint(done: () => void = () => {}, next: { state: State; tick: number } = match) {
-      if (!journal || !players.every(player => player.token)) return done();
+      // An incomplete match never writes a record. An absent creator would lose the rest of the invite time.
+      if (!journal || !filled || !players.every(player => player.token)) return done();
       const wall = Date.now();
       const now = performance.now();
       try {
