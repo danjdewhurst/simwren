@@ -167,7 +167,7 @@ Set **Scale** and choose **Apply to object** to resize a single instance and its
 
 Select **Playtest** in Sunrise Grove. Walk onto the blue S1 pad west of the first gem. The D1 crate disappears and L1 rises. Leave the pad and return to reverse the switch. Push the loose crate near the starts after it lands.
 
-A change under **Transform** or **Behaviour** is saved when you choose **Apply to object**, select another cell or tool, or start a playtest. If the change is invalid, Studio says why and stays on the object. Repeat the action to discard the change.
+A change under **Transform** or **Behaviour** is saved when you choose **Apply to object**, select another cell or tool, download the project, or start a playtest. If the change is invalid, Studio says why and stays on the object. Repeat the action to discard the change.
 
 To build a new puzzle, place a crate and choose **Pressure trigger** under **Behaviour**. Set channel 2 and choose **Apply to object**. Give a second crate the **Door** behaviour on channel 2. Place a **Dynamic body** next to the trigger. Push the body onto T2 in Playtest to hold D2 open. The **Scene logic** list selects each device by role, channel and coordinates.
 

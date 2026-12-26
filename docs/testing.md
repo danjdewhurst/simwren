@@ -253,7 +253,7 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | [rejoin](../test/studio-browser/rejoin.ts) | Finish a browser export with keyboard and touch controls, then rejoin after a dropped connection. In a private room, leave the tab while the room waits, with the room options open and during play. |
 | [assets](../test/studio-browser/assets.ts) | Review, approve and undo generated models. |
 | [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. Check the pictures between two ticks, the direction of the explorer, reduced motion and a still view that draws nothing. |
-| [coop](../test/studio-browser/coop.ts) | Playtest a draft with both players on one computer: keys, short taps, gamepad, on-screen buttons, panels, the tick of a fired rule and a level that needs two. Keep an Inspector change that the author did not apply. |
+| [coop](../test/studio-browser/coop.ts) | Playtest a draft with both players on one computer: keys, short taps, gamepad, on-screen buttons, panels, the tick of a fired rule and a level that needs two. Keep an Inspector change that the author did not apply, also in a download. |
 | [quests](../test/studio-browser/quests.ts) | Check branches, rewards and seat replacement. |
 | [journey](../test/studio-browser/journey.ts) | Edit a project, export and reopen it, play solo, replace the host and join with two clients. |
 

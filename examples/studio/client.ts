@@ -223,9 +223,12 @@ async function start() {
    * or undefined if the change is invalid. The next attempt then discards it.
    */
   let refused = false;
+  // The button that warned about the open change. The change itself can still be valid.
+  let warned = "";
   let failure: unknown;
   el("instance").addEventListener("input", () => {
     refused = false;
+    warned = "";
     // A file or hosted project that still loads must not replace the open fields.
     session.invalidate();
   });
@@ -246,9 +249,9 @@ async function start() {
     notice(el("notice").textContent + " Fix it, or repeat the action to discard the change.", true);
   }
   /** Undo and the project buttons would save a change only to replace it, so warn once and then discard. */
-  function mayDiscard() {
-    if (shared?.viewer || !pending() || refused) return true;
-    refused = true;
+  function mayDiscard(id: string) {
+    if (shared?.viewer || !pending() || refused || warned === id) return true;
+    warned = id;
     notice("The object change is not applied. Apply it, or repeat the action to discard it.", true);
     return false;
   }
@@ -258,8 +261,11 @@ async function start() {
       event => {
         // Shared history answers later, so do not wait for the new project.
         viewport.cancel();
-        if ((id === "undo" || id === "redo") && !session.replacesFields(id)) return;
-        if (!mayDiscard()) event.stopImmediatePropagation();
+        const step = id === "undo" || id === "redo";
+        if (step && !session.replacesFields(id)) return;
+        if (!mayDiscard(id)) event.stopImmediatePropagation();
+        // An open field would hold back the answer of the host.
+        else if (shared && step) refresh();
       },
       { capture: true },
     );
@@ -525,6 +531,7 @@ async function start() {
   });
   function refresh() {
     inspectorDirty = refused = false;
+    warned = "";
     typing = undefined;
     showUsage();
     showAppearance(session.level.appearance, session.level.environment);
@@ -812,40 +819,53 @@ async function start() {
   el("out").onclick = () => viewport.zoom(-1);
   el("left").onclick = () => viewport.rotate(-1);
   el("right").onclick = () => viewport.rotate(1);
+  /**
+   * A download has the work on screen. Return a function that adds what happened to it to the notice,
+   * or undefined if the open object change is invalid.
+   */
+  function beforeDownload() {
+    const saved = keepObject();
+    // The host can refuse every edit. The author must still get a file.
+    const held = saved === undefined && failure instanceof SubmitError;
+    if (saved === undefined && !held) return;
+    if (refused) refresh();
+    const gaps = held ? " · The open object change is not included" : "";
+    return (text: string) => notice((saved ?? "") + text + gaps, !!gaps);
+  }
   el("exportGame").onclick = async () => {
+    const report = beforeDownload();
+    if (!report) return;
     const project = session.workspace.project;
     try {
       const response = await fetch("/runtime.tar");
       if (!response.ok) throw new Error("Cannot load the game runtime. Rebuild and restart Studio.");
       download("game.tar", archive(await response.arrayBuffer(), project));
+      report("Extract game.tar and run node start.mjs · See README.md");
     } catch (error) {
       fail(error);
     }
   };
-  el("export").onclick = () => {
+  function downloadJSON(filename: string, read: () => unknown) {
+    const report = beforeDownload();
+    if (!report) return;
     try {
-      download("level.json", exportStandalone(session.workspace));
+      download(filename, new Blob([JSON.stringify(read())], { type: "application/json" }));
+      report("Exported " + filename + " · npm run start:studio -- " + filename);
+      return true;
     } catch (error) {
       fail(error);
     }
-  };
+  }
+  el("export").onclick = () => downloadJSON("level.json", () => exportStandalone(session.workspace));
   el("saveProject").onclick = () => {
-    try {
-      download("project.json", session.workspace.project);
-      session.saveCopy();
-    } catch (error) {
-      fail(error);
-    }
+    if (downloadJSON("project.json", () => session.workspace.project)) session.saveCopy();
   };
-  function download(filename: string, data: unknown) {
-    const blob = data instanceof Blob ? data : new Blob([JSON.stringify(data)], { type: "application/json" });
+  function download(filename: string, blob: Blob) {
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-    if (data instanceof Blob) notice("Extract game.tar and run node start.mjs · See README.md");
-    else notice("Exported " + filename + " · npm run start:studio -- " + filename);
   }
   for (const [id, fileId] of [
     ["open", "json"],
