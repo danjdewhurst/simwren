@@ -1,7 +1,8 @@
 import { WebSocket } from "ws";
 import assert from "node:assert/strict";
-import { EventEmitter, once } from "node:events";
+import { EventEmitter, on, once } from "node:events";
 import { readdirSync, readFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { type Game, type PrivateGame, projectInterest } from "../src/game.ts";
@@ -9,7 +10,7 @@ import { createRoomHost } from "../src/server/host.ts";
 import type { RoomSnapshot } from "../src/room.ts";
 import type { RoomOptions } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
-import { requireLocalHost } from "../src/server.ts";
+import { attachRoom, requireLocalHost } from "../src/server.ts";
 import { replayTrace } from "../src/testing/replay.ts";
 import { createTraceRecorder, type Trace } from "../src/testing/trace.ts";
 import { type Command, createTideCall, type Deal, type View } from "../examples/tide-call/game.ts";
@@ -1186,6 +1187,80 @@ test("an expired invite cancels an unconfirmed guest without ending open play", 
   assert.equal(await peer(url, { type: "join", invite }).closed, 4001);
   a.send(1);
   assert.deepEqual((await a.until(f => f.state[0] === 1)).connected, [true, false]);
+});
+
+test("both hosts encode a public state once per update", bounded, async t => {
+  const encoded: number[] = [];
+  const tracked = (n: number) => ({
+    n,
+    toJSON() {
+      encoded[n] = (encoded[n] ?? 0) + 1;
+      return { n, price: "$&" };
+    },
+  });
+  const game: Game<{ n: number }, never> = {
+    slots: 3,
+    tickMs: 20,
+    requireFullRoom: true,
+    initial: () => tracked(0),
+    accepts: (_): _ is never => false,
+    step: state => tracked(state.n + 1),
+  };
+  function check(frames: { slot: number; tick?: number; state: unknown }[]) {
+    for (const [slot, frame] of frames.entries()) {
+      assert.equal(frame.slot, slot);
+      assert.deepEqual(frame.state, { n: frame.tick, price: "$&" });
+    }
+    // Roster changes send the first state again.
+    assert.deepEqual(encoded.slice(1, 5), [1, 1, 1, 1]);
+    encoded.length = 0;
+  }
+
+  const a = peer<unknown>(await serve(t, createRoomHost(game, {})), { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  const { invite } = a.seat;
+  assert(invite);
+  const guests = [1, 2].map(() => peer<unknown>(a.socket.url, { type: "join", invite }));
+  const slots = await Promise.all([a, ...guests].map(p => p.until(f => f.tick >= 5)));
+  a.socket.send('{"type":"leave"}');
+  assert.equal(await a.closed, 4004);
+  check(slots.sort((x, y) => x.slot - y.slot));
+
+  const server = createServer();
+  const sockets = attachRoom(server, game);
+  t.after(() => {
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening", { signal: t.signal });
+  const address = server.address();
+  assert(address && typeof address === "object");
+  const url = "ws://127.0.0.1:" + address.port + "/play";
+  const frames = await Promise.all(
+    [0, 1, 2].map(async () => {
+      const socket = new WebSocket(url);
+      for await (const [data] of on(socket, "message", { signal: t.signal })) {
+        const frame = JSON.parse(String(data));
+        if (frame.tick >= 5) return frame;
+      }
+    }),
+  );
+  check(frames.sort((x, y) => x.slot - y.slot));
+});
+
+test("a private view can reuse one object for every seat", bounded, async t => {
+  const view = { slot: -1 };
+  const reused = {
+    ...counter,
+    view: (_: number[], slot: number) => {
+      view.slot = slot;
+      return view;
+    },
+  };
+  const seats = await pair<typeof view>(await serve(t, createRoomHost(reused, {})));
+  assert.deepEqual([seats.a.frame.state.slot, seats.b.frame.state.slot], [0, 1]);
 });
 
 test("partial rooms isolate congested peers and never expose another projection", bounded, async t => {

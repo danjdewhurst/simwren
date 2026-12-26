@@ -4,7 +4,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket, limitMessages } from "../server.ts";
-import { decode, roomTimer, createMatch, type RoomCapture } from "./match.ts";
+import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
 import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
@@ -583,6 +583,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         !periodic && players.some(player => player.name)
           ? players.map(player => player.name ?? null)
           : undefined;
+      const encode = snapshotEncoder(game);
       players.forEach(({ socket }, slot) => {
         if (!socket || (socket.readyState !== WebSocket.OPEN && !(atomic && periodic))) return;
         // A pause can be the last frame for a minute. Recover a slow peer instead of losing that transition.
@@ -604,7 +605,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
           ...(names ? { names } : {}),
         };
         if (!stream) {
-          socket.send(JSON.stringify(frame));
+          socket.send(encode(frame));
           return;
         }
         const data = stream.encode(
