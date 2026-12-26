@@ -1,41 +1,89 @@
 import { availableParallelism, tmpdir } from "node:os";
 import { globSync, mkdtempSync, rmSync } from "node:fs";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 
-// Spread long integration tests across workers. Names are scheduling hints only.
-// Discover the suite on every run so new files never need a matrix edit.
-// The guide tests need the screenshots, which CI fetches only for shard 1.
-export const groups = [
-  ["guides", "guides-checkout", "rooms", "castle-crash", "create"],
-  ["watch-build", "dev", "stage", "handoff", "dev-build"],
-  ["dev-host", "client-modules", "dev-reload"],
-  ["package", "dev-check", "dev-bots", "cli", "package-templates"],
-  ["package-export", "paint-quay", "lantern-yard"],
-];
+/** The number of CI jobs for each Node version. Keep it equal to the matrix in the workflow. */
+const count = 8;
 
+// Seconds on a CI runner, from the list at the end of each log. They only balance the jobs.
+// A file without a value counts as one second, so new files need no edit here.
+export const seconds: Record<string, number> = {
+  "lantern-yard": 19,
+  "castle-crash": 10,
+  "dev-check": 8,
+  package: 8,
+  rooms: 7,
+  stage: 7,
+  "watch-build": 7,
+  "guides-checkout": 6,
+  "package-export": 6,
+  create: 5,
+  dev: 5,
+  "dev-keep": 5,
+  "dev-watch": 5,
+  "foggy-pane": 5,
+  guides: 5,
+  "lantern-leap-bots": 5,
+  "paint-quay": 5,
+  "save-failures": 5,
+  "dev-host": 4,
+  "foggy-pane-fuzz": 4,
+  "watch-inputs": 4,
+  cli: 3,
+  "client-modules": 3,
+  deploy: 3,
+  "dev-bots": 3,
+  "dev-lag": 3,
+  "dev-reload": 3,
+  harbour: 3,
+  persistent: 3,
+  sqlite: 3,
+  "dev-build": 2,
+  "dev-keep-rules": 2,
+  handoff: 2,
+  host: 2,
+  "lantern-leap": 2,
+  "package-templates": 2,
+  recovery: 2,
+  "sqlite-rooms": 2,
+  "studio-export": 2,
+  "studio-shared": 2,
+  sweep: 2,
+  verify: 2,
+};
+const cost = (file: string) => seconds[basename(file, ".test.ts")] ?? 1;
+
+/** Every test file, with the longest first. */
+function suite() {
+  const files = globSync(["test/*.test.ts", "docs/benchmark/{effort,layout,reuse}/*.test.mjs"]);
+  return files.sort().sort((a, b) => cost(b) - cost(a));
+}
+
+/** Give each file to the job with the least work. */
 export function shards() {
-  const files = new Set(globSync("test/*.test.ts").sort());
-  const jobs = groups.map(group =>
-    group.map(name => `test/${name}.test.ts`).filter(file => files.delete(file)),
-  );
-  const rest = [...files];
-  jobs.forEach((job, index) => {
-    if (index === 1) job.push(...globSync("docs/benchmark/{effort,layout,reuse}/*.test.mjs").sort());
-    job.push(...rest.filter((_, i) => i % jobs.length === index));
-  });
-  return jobs;
+  const jobs = Array.from({ length: count }, () => ({ work: 0, files: [] as string[] }));
+  for (const file of suite()) {
+    const least = jobs.reduce((a, b) => (b.work < a.work ? b : a));
+    // The guide tests need the screenshots, which CI fetches only for shard 1.
+    const job = (file.startsWith("test/guides") && jobs[0]) || least;
+    job.work += cost(file);
+    job.files.push(file);
+  }
+  return jobs.map(({ files }) => files);
 }
 
 // Without a number, run every shard's files in one go.
 if (process.argv[1] === import.meta.filename) {
   const [, , index] = process.argv;
-  const files = index === undefined ? shards().flat() : shards()[Number(index) - 1];
+  const files = index === undefined ? suite() : shards()[Number(index) - 1];
   if (!files?.length) throw Error("Expected a valid CI shard number");
   console.log(files.join("\n"));
   // The suite runs the native compiler many times at once. More threads for each run only cost CPU time.
   process.env.GOMAXPROCS ??= "2";
+  // Each run is short, so it ends before a collection of its memory pays off.
+  process.env.GOGC ??= "off";
   // Tests start many Node processes. Let them share compiled code for this run only, because each
   // run adds files under new temporary paths.
   if (!process.env.NODE_COMPILE_CACHE) {
