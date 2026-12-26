@@ -14,6 +14,8 @@ export interface Trace<State = unknown, Input = unknown> {
   readonly gameId: string;
   readonly rulesRevision: string;
   readonly restored?: true;
+  /** Start selected by the local playtest CLI. Independent of the fuzz disturbance seed. */
+  readonly projectSeed?: number;
   readonly initialState: State;
   readonly steps: readonly TraceStep<State, Input>[];
 }
@@ -144,6 +146,13 @@ export function validateTrace(value: unknown): asserts value is Trace {
   const restored = dataField(value, "restored", "$.restored");
   if (restored !== undefined && restored !== true) {
     throw new TraceValidationError("$.restored", "use true or omit the field");
+  }
+  const seed = dataField(value, "projectSeed", "$.projectSeed");
+  if (seed !== undefined) {
+    if (restored) throw new TraceValidationError("$.projectSeed", "omit for restored matches");
+    if (typeof seed !== "number" || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff) {
+      throw new TraceValidationError("$.projectSeed", "expected an unsigned 32-bit integer");
+    }
   }
   validateJson(dataField(value, "initialState", "$.initialState"), "$.initialState");
   const steps = dataField(value, "steps", "$.steps");

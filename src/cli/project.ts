@@ -125,18 +125,26 @@ const unseeded = {
   nextStep: "Add a start(seed) callback to the project settings.",
 };
 
-/** Load the project and start its matches from --seed, if given. */
-async function loadSeeded(value: string | undefined) {
-  const seed = wholeNumber("seed", value, seedRange, undefined);
+/** Load the project and start its matches from the recorded seed or an explicit --seed. */
+async function loadSeeded(value: string | undefined, recorded?: number) {
+  const seed = wholeNumber("seed", value, seedRange, recorded);
   if (!seed.ok) return seed;
+  if (recorded !== undefined && seed.value !== recorded)
+    return {
+      ok: false as const,
+      code: "usage",
+      reason: `--seed conflicts with the recorded seed ${recorded}.`,
+      nextStep: "Omit --seed to use the recorded start.",
+    };
   const project = await loadProject();
   if (seed.value === undefined) return { ok: true as const, project };
   if (!project.seeded) return unseeded;
   return { ok: true as const, project: project.seeded(seed.value), seed: seed.value };
 }
 
-/** A trace holds no seed. Say how to supply it if the match started from another state. */
-function seedHint(command: string, seed?: string) {
+/** Older traces may require an explicit seed. */
+function seedHint(command: string, seed?: string, recorded?: number) {
+  if (recorded !== undefined) return `Check how start(${recorded}) changed since recording.`;
   return seed === undefined
     ? `If the match had a seed, run ${command} FILE --seed N with that seed.`
     : `Check that --seed ${seed} is the seed of the recorded match.`;
@@ -160,12 +168,15 @@ export function projectCommands() {
     async playtest(value, onThrow) {
       const loaded = await loadSeeded(value);
       if (!loaded.ok) return loaded;
-      const match = watchPlaytest(loaded.project, onThrow);
-      const { seed } = loaded;
-      return seed === undefined ? match : { ...match, summary: { ...match.summary, seed } };
+      const { seed, project } = loaded;
+      if (seed === undefined) return watchPlaytest(project, onThrow);
+      const match = watchPlaytest(project, thrown => {
+        onThrow?.({ tick: thrown.tick, trace: () => ({ ...thrown.trace(), projectSeed: seed }) });
+      });
+      return { ...match, trace: { ...match.trace, projectSeed: seed }, summary: { ...match.summary, seed } };
     },
     async replay(trace, value) {
-      const loaded = await loadSeeded(value);
+      const loaded = await loadSeeded(value, trace.projectSeed);
       return loaded.ok ? replayProject(loaded.project, trace, value) : loaded;
     },
   });
@@ -175,7 +186,7 @@ export function projectCommands() {
 
 const retest: Command = {
   name: "retest",
-  help: "retest FILE [--seed N] [--invariant] [--require-done] [--json]\n    Check assertions from tick zero. Repeat the --seed of the recorded match. --invariant skips the project check, for a trace from fuzz. --require-done also requires completion within the recorded inputs.",
+  help: "retest FILE [--seed N] [--invariant] [--require-done] [--json]\n    Check assertions from tick zero. Use the recorded seed automatically. Supply --seed for older seeded traces. --invariant skips the project check, for a trace from fuzz. --require-done also requires completion within the recorded inputs.",
   argument: "a trace file",
   options: ["seed"],
   flags: ["invariant", "require-done"],
@@ -184,7 +195,7 @@ const retest: Command = {
     if (!data.ok) return data;
     try {
       const value = options.get("seed");
-      const loaded = await loadSeeded(value);
+      const loaded = await loadSeeded(value, data.trace.projectSeed);
       if (!loaded.ok) return loaded;
       const { project } = loaded;
       if (project.gameId !== data.trace.gameId)
@@ -211,7 +222,7 @@ const retest: Command = {
         project.seeded &&
         (result.ok || result.code !== "config") &&
         !project.replay({ ...data.trace, steps: [] }).ok &&
-        `The recorded match started from another state. ${seedHint("retest", value)}`;
+        `The recorded match started from another state. ${seedHint("retest", value, data.trace.projectSeed)}`;
       if (result.ok) return moved ? { ...result, note: moved } : result;
       return {
         ...result,
@@ -338,7 +349,7 @@ function replayProject(project: Project, trace: Trace, seed?: string) {
   return {
     ...result,
     reason: `Replay differs at tick 0, ${result.path}.`,
-    nextStep: `${seedHint("replay", seed)} Otherwise, run inspect on the same trace with --tick 0.`,
+    nextStep: `${seedHint("replay", seed, trace.projectSeed)} Otherwise, run inspect on the same trace with --tick 0.`,
   };
 }
 

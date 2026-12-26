@@ -98,7 +98,7 @@ export interface Project<State = unknown, Input = unknown> {
   /**
    * The same project with every match started from `start(seed)`, including each round and room of its hosts.
    * A rule that restarts with `this.initial()` keeps the seed too, if the game is a plain object.
-   * Present only with a `start` setting. A trace does not store the seed, so replay and retest it with the same seed.
+   * Present only with a `start` setting. Use the same seeded project for SDK replay and retest.
    */
   seeded?(seed: number): Project<State, Input>;
   /** Play the bots on consecutive seeds and summarize the results. Present only with a `start` setting. */
