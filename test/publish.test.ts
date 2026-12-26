@@ -1,8 +1,8 @@
 import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -119,12 +119,13 @@ case "$2" in
   */ci.yml/runs\\?branch=main\\&event=push\\&head_sha="$GITHUB_SHA"\\&status=success) echo "$CI_SHA";;
   */releases/latest) echo "$LATEST";;
   */commits/refs/tags/"$TAG") echo "$TAG_SHA";;
+  */issues\\?state=closed\\&labels=autorelease%3A%20pending) echo "$PENDING";;
   *) exit 2;;
 esac
 `,
     { mode: 0o755 },
   );
-  function run(changes = {}, mode = "verify") {
+  function target(changes: object, mode: string) {
     return spawnSync("bash", ["test/release-target.sh", mode], {
       env: {
         ...process.env,
@@ -139,10 +140,13 @@ esac
         LATEST: "v0.2.10",
         TAG: "v0.2.10",
         TAG_SHA: sha,
+        PENDING: "[]",
         ...changes,
       },
-    }).status;
+      encoding: "utf8",
+    });
   }
+  const run = (changes = {}, mode = "verify") => target(changes, mode).status;
   assert.equal(run(), 0);
   // One accepted record would leave exactly one match, so one run covers every wrong pull request.
   const wrong = [
@@ -168,7 +172,15 @@ esac
     assert.notEqual(run(change), 0, JSON.stringify(change));
   }
   assert.notEqual(run({ MERGE: "[]" }, "prepare"), 0);
-  assert.equal(run({ MERGE: "[]", GITHUB_EVENT_NAME: "workflow_run" }, "prepare"), 0);
+  const later = { MERGE: "[]", GITHUB_EVENT_NAME: "workflow_run" };
+  // Release Please opens no release PR while a merged one still has the pending label.
+  const untagged = JSON.stringify([{ number: 34, pull_request: { merged_at: "2026-12-20" } }]);
+  const blocked = target({ ...later, PENDING: untagged }, "prepare");
+  assert.notEqual(blocked.status, 0);
+  assert.match(blocked.stderr, /release PR #34 .*Recover an untagged release merge.*docs\/release\.md/);
+  assert.match(readFileSync("docs/release.md", "utf8"), /^### Recover an untagged release merge$/m);
+  const unmerged = JSON.stringify([{ number: 34, pull_request: { merged_at: null } }]);
+  assert.equal(run({ ...later, PENDING: unmerged }, "prepare"), 0);
   assert.equal(readFileSync(join(dir, "output"), "utf8"), "release=false\n");
 });
 
@@ -182,4 +194,71 @@ test("only the tested archive can reach npm", t => {
   assert.equal(testedIntegrity(file), digest);
   writeFileSync(file, "changed");
   assert.throws(() => testedIntegrity(file), /Archive differs/);
+});
+
+test("a failed registry read after the upload does not fail the publication", t => {
+  const dir = mkdtempSync(join(tmpdir(), "release-poll-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { version } = JSON.parse(readFileSync("package.json", "utf8"));
+  const sha = "a".repeat(40);
+  mkdirSync(join(dir, "package"));
+  writeFileSync(
+    join(dir, "package/package.json"),
+    JSON.stringify({ name: "simwren", version, gitHead: sha }),
+  );
+  const file = join(dir, "simwren.tgz");
+  execFileSync("tar", ["-czf", file, "-C", dir, "package"]);
+  const integrity = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
+  writeFileSync(join(dir, "integrity"), integrity);
+  writeFileSync(join(dir, "git"), `#!/bin/sh\necho ${sha}\n`, { mode: 0o755 });
+  // This replaces the release-target.sh check, which has its own test.
+  writeFileSync(join(dir, "bash"), "#!/bin/sh\n", { mode: 0o755 });
+  writeFileSync(join(dir, "npm"), `#!/bin/sh\necho "$1" >> "${join(dir, "uploads")}"\n`, { mode: 0o755 });
+  const before = registry("0.0.1");
+  const after = (gitHead: string) => registry(version, { [version]: { gitHead, dist: { integrity } } });
+  // Each reply answers one registry read. The polls wait for no time.
+  function publish(replies: object[]) {
+    writeFileSync(join(dir, "uploads"), "");
+    const preload = `
+      import timers from "node:timers/promises";
+      import { syncBuiltinESMExports } from "node:module";
+      timers.setTimeout = async () => {};
+      syncBuiltinESMExports();
+      const replies = ${JSON.stringify(replies)};
+      globalThis.fetch = async () => {
+        const reply = replies.shift();
+        if (reply.drop) throw TypeError("fetch failed");
+        return Response.json(reply.body ?? {}, { status: reply.status ?? 200 });
+      };`;
+    const child = spawnSync(
+      process.execPath,
+      ["--import", "data:text/javascript," + encodeURIComponent(preload), "test/publish.ts", version, file],
+      {
+        env: {
+          ...process.env,
+          PATH: dir + ":" + process.env.PATH,
+          GITHUB_ACTIONS: "true",
+          GITHUB_SHA: sha,
+        },
+        encoding: "utf8",
+      },
+    );
+    return { ...child, uploads: readFileSync(join(dir, "uploads"), "utf8") };
+  }
+  const live = publish([
+    { body: before },
+    { status: 503 },
+    { drop: true },
+    { body: before },
+    { body: after(sha) },
+  ]);
+  assert.equal(live.status, 0, live.stderr);
+  assert.equal(live.uploads, "publish\n");
+  // A read before the upload still stops it, and a wrong commit still fails.
+  const early = publish([{ status: 503 }]);
+  assert.notEqual(early.status, 0);
+  assert.equal(early.uploads, "");
+  const wrong = publish([{ body: before }, { status: 503 }, { body: after("other") }]);
+  assert.notEqual(wrong.status, 0);
+  assert.match(wrong.stderr, /Different commit already published/);
 });

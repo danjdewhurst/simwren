@@ -16,6 +16,16 @@ pr=$(gh api "$repo/commits/$sha/pulls" | node -e '
 ')
 if ! [[ "$pr" =~ ^[0-9]+$ ]]; then
   if [[ "$1" == prepare && "$GITHUB_EVENT_NAME" == workflow_run ]]; then
+    # Release Please stops without an error while a merged release PR keeps its pending label.
+    pending=$(gh api "$repo/issues?state=closed&labels=autorelease%3A%20pending" | node -e '
+      const issues = JSON.parse(require("node:fs").readFileSync(0,"utf8"));
+      console.log(issues.filter(i => i.pull_request?.merged_at).map(i => "#" + i.number).join(" "));
+    ')
+    if [[ -n "$pending" ]]; then
+      echo "Merged release PR $pending still has the label \"autorelease: pending\", so no new release PR can open." \
+        "Follow \"Recover an untagged release merge\" in docs/release.md, then rerun this workflow." >&2
+      exit 1
+    fi
     echo "release=false" >> "$GITHUB_OUTPUT"
     exit 0
   fi

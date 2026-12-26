@@ -83,8 +83,9 @@ async function publish(version: string) {
   // The public registry can lag a successful upload by several minutes. Never retry the write.
   for (let attempt = 0; attempt < 30; attempt++) {
     await delay(10000);
-    const after = await metadata();
-    if (!after.versions[version] || after["dist-tags"].latest !== version) continue;
+    // The upload succeeded, so a failed read must not fail the job. A mismatch below still does.
+    const after = await metadata().catch((error: unknown) => console.warn("Registry read failed.", error));
+    if (!after?.versions[version] || after["dist-tags"].latest !== version) continue;
     assert.equal(shouldPublish(release, after), false);
     assert.deepEqual(after["dist-tags"], { ...before["dist-tags"], latest: version });
     return;

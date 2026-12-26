@@ -86,3 +86,35 @@ jobs:
           wait "$browser"
       - run: node test/browser-smoke.ts
         timeout-minutes: 2
+
+  postgres:
+    name: PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    services:
+      postgres:
+        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: simwren
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: npm ci --prefer-offline --no-audit --no-fund
+      # The engine takes the client from its host, so pg stays out of the manifest.
+      - run: npm install --no-save --no-audit --no-fund pg@8.23.1
+      - run: node --test test/postgres.test.ts test/pg-rooms.test.ts test/persistent.test.ts
+        env:
+          SIMWREN_REQUIRE_POSTGRES: 1
+          SIMWREN_TEST_POSTGRES_URL: postgres://postgres:simwren@127.0.0.1:5432/postgres

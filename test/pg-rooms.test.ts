@@ -3,6 +3,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { openPgRooms, reply } from "../src/server/pg-rooms.ts";
 import { createPostgresSaveStore } from "../src/server/postgres.ts";
+import { connectionString } from "./postgres-url.ts";
 
 for (const lost of ["COMMIT", "ROLLBACK"]) {
   test(`a lost ${lost} reply stops queued PostgreSQL room operations`, async () => {
@@ -117,7 +118,6 @@ test("a slow PostgreSQL startup has no reply limit", async t => {
   assert.deepEqual(await db.load(), []);
 });
 
-const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL reserves the schema and commits the room and all profiles together", {
   skip: !connectionString,
 }, async () => {
