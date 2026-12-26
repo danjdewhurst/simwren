@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import test from "node:test";
 import { WebSocket } from "ws";
 
-import { fixture, html } from "./project-fixture.ts";
+import { fixture, html, installedCommands } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
 import { earlyScripts } from "../src/dev.ts";
 
@@ -38,7 +38,8 @@ game.step = (state, inputs) => {
 test("dev reloads saved edits, reports a compile error by file and debugs the tick 12 regression", {
   timeout: 60000,
 }, async t => {
-  const { cwd, file, bin, run, write } = fixture(t);
+  const { cwd, file, bin, write } = fixture(t);
+  const call = await installedCommands({ cwd, file });
   const baseline = readFileSync("test/fixtures/seed-dash.json", "utf8");
   const trace = file("baseline.json");
   write("game.ts", seedDash);
@@ -105,7 +106,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
       })
     ).json();
     assert.equal(seededBuild.generation, 1);
-    assert.deepEqual(seededReplay, run(["replay", seededFile]).result);
+    assert.deepEqual(seededReplay, (await call(t, "replay", {}, seededFile)).result);
 
     const opened = await (
       await fetch(`${dev}trace`, { method: "POST", headers: json, body: baseline })
@@ -186,7 +187,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     // The debugger reports the same divergence and tick as the CLI in the same directory.
     const { ran, ...replayed } = await replayTrace();
     assert.deepEqual(ran, { boot: first.boot, generation: 2, buildOk: true });
-    const cli = run(["replay", trace], 1).result;
+    const cli = (await call(t, "replay", {}, trace)).result;
     assert.deepEqual(replayed, cli);
     assert.equal(replayed.code, "divergence");
     assert.equal(replayed.tick, 12);
@@ -194,7 +195,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.equal(replayed.expected, 1);
     assert.equal(replayed.actual, 2);
     const { changes, ...inspected } = await (await fetch(`${dev}tick?trace=${opened.trace}&n=12`)).json();
-    assert.deepEqual(inspected, run(["inspect", trace, "--tick", "12"]).result);
+    assert.deepEqual(inspected, (await call(t, "inspect", { tick: "12" }, trace)).result);
     assert.deepEqual(changes, ["$.birds[0].y", "$.birds[1].y", "$.tick"]);
     const start = await (await fetch(`${dev}tick?trace=${opened.trace}&n=0`)).json();
     assert.deepEqual(start.changes, []);
