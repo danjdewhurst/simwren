@@ -1,6 +1,6 @@
 import { once } from "node:events";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 // TypeScript can run its native compiler in a second process with inherited pipes.
@@ -97,7 +97,12 @@ export async function compile(signal?: AbortSignal) {
         "--listFiles",
         "--listEmittedFiles",
       ],
-      { detached: process.platform !== "win32", stdio: ["ignore", "pipe", "pipe"] },
+      {
+        detached: process.platform !== "win32",
+        // The compiler names files by PWD. A shell can set it to a link or to another letter case.
+        env: { ...process.env, PWD: process.cwd() },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
     );
     child = compilerRun;
     // A failed spawn can omit its pipes and emit an asynchronous error.
@@ -199,6 +204,14 @@ function stripJsonComments(text: string) {
   return out.replace(/,(\s*[}\]])/g, "$1");
 }
 
+function isFile(path: string) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `tsconfig.json` and each local file in its `extends` chain, as absolute paths. A missing file stays
  * in the list, so its creation rebuilds. Package configs are dependencies and stay out.
@@ -219,7 +232,9 @@ export function configChain(file = "tsconfig.json") {
     for (const name of Array.isArray(extended) ? extended : [extended]) {
       if (typeof name !== "string" || !(/^\.\.?[\\/]/.test(name) || isAbsolute(name))) continue;
       const next = resolve(dirname(current), name);
-      queue.push(next.endsWith(".json") || existsSync(next) ? next : `${next}.json`);
+      // TypeScript reads ./config from config.json even if a config directory exists.
+      const exact = next.endsWith(".json") || isFile(next);
+      queue.push(exact ? next : `${next}.json`);
     }
   }
   return chain;
