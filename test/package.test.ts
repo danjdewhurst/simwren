@@ -348,6 +348,9 @@ function verifyCommands(directory: string) {
     assert.match(help, command);
   assert.doesNotMatch(help, /recorded gameId/);
   assert.match(run(["target", "doctor", "--help"]).help, /target doctor/);
+  assert.match(run(["publish", "--help"]).help, /publish --target/);
+  assert.match(run(["status", "--help"]).help, /status/);
+  assert.equal(run(["publish", "--target", "missing"], 1).code, "unknown-target");
   assert.equal(run(["deploy", "--game", "other"], 2).code, "usage");
   assert.equal(run(["deploy"], 1).code, "build");
   // This command loads a module only when it runs, so the help above does not prove that the package has it.

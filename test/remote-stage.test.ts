@@ -57,6 +57,16 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
     join(root, "ssh"),
     `for cmd do :; done
 case "$cmd" in
+ *"exec simwren-host status"*)
+   echo '{"ok":true,"release":"${"c".repeat(64)}","url":"https://game.example.test","routed":true,"draining":false,"total":3,"waiting":1,"playing":2,"paused":0,"secret":"redacted"}'; exit 0;;
+ *"exec simwren-host publish"*)
+   if [ "$FAULT" = success ] || [ "$FAULT" = invalid ]; then
+     cat >/dev/null
+     hash=\${cmd##* }
+     [ "$FAULT" = success ] || hash=wrong
+     printf '{"ok":true,"ready":true,"release":"%s","url":"https://game.example.test/enter#${"d".repeat(64)}"}\\n' "$hash"
+     exit 0
+   fi;;
  *"exec simwren-host stage"*)
    case "$FAULT" in
      address) exit 14;;
@@ -70,6 +80,7 @@ PATH="$REMOTE:$PATH" SSH_CONNECTION="192.0.2.1 1234 127.0.0.1 22" /bin/sh -c "$c
   script(
     join(remote, "docker"),
     `case "$1" in
+ ps) exit 0;;
  info) exit 0;;
  context) echo unix:///test.sock;;
  build)
@@ -97,7 +108,14 @@ esac`,
   function run(args: string[], status = 0, fault = "") {
     const result = spawnSync(
       process.execPath,
-      ["--import", join(root, "dns.mjs"), resolve("dist/src/cli/bin.js"), "target", ...args, "--json"],
+      [
+        "--import",
+        join(root, "dns.mjs"),
+        resolve("dist/src/cli/bin.js"),
+        ...(["publish", "status"].includes(args[0] ?? "") ? [] : ["target"]),
+        ...args,
+        "--json",
+      ],
       {
         cwd,
         encoding: "utf8",
@@ -130,6 +148,29 @@ esac`,
   const args = ["stage", "--name", "test"];
   const entry = join(cwd, "simwren.ts");
   writeFileSync(entry, 'console.log("startup log");\n' + readFileSync(entry, "utf8"));
+  const publish = ["publish", "--target", "test"];
+  assert.equal(run(["publish", "--target", "bad/name"], 2).code, "usage");
+  assert.equal(run(["publish", "--target", "absent"], 1).code, "unknown-target");
+  const live = run(publish, 0, "success");
+  assert.equal(live.ready, true);
+  assert.equal(live.url, "https://game.example.test/enter#" + "d".repeat(64));
+  assert.match(live.release, /^[a-f0-9]{64}$/);
+  assert.deepEqual(run(["status"]), {
+    ok: true,
+    release: "c".repeat(64),
+    routed: true,
+    draining: false,
+    total: 3,
+    waiting: 1,
+    playing: 2,
+    paused: 0,
+  });
+  assert.equal(run(publish, 1, "invalid").code, "transfer");
+  assert.equal(run(publish, 1, "startup").code, "startup");
+  const original = readFileSync(entry, "utf8");
+  writeFileSync(entry, "const bad: number = 'bad';\n" + original);
+  assert.equal(run(publish, 1, "success").ok, false);
+  writeFileSync(entry, original);
   const result = run(args);
   assert.equal(result.image, "sha256:" + "a".repeat(64));
   assert.match(result.hash, /^[a-f0-9]{64}$/);
@@ -164,4 +205,5 @@ esac`,
     ),
   );
   assert.equal(run(args, 1).code, "saves");
+  assert.equal(run(publish, 1).code, "saves");
 });

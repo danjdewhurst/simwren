@@ -24,6 +24,22 @@ Doctor runs read-only checks for Linux, Docker engine access, Caddy and the publ
 
 Both actions accept `--help`. With `--json`, read one result from stdout. Success returns exit 0 with `ok`, `target`, `projectId` and `hostname`. Doctor also returns `protocol`. Usage errors return 2. Other failures return 1. A registration or doctor SSH operation that exceeds 15 seconds returns `timeout`. Follow `nextStep` for the reported `code` and `reason`.
 
+## Publish a new private game
+
+Start in an installed standalone project. Register a [prepared target](#check-a-publishing-target) and have the operator start the [private gate](#serve-private-links). Both client and host must resolve the registered hostname to the private server. The host must trust its TLS certificate. Use matching SDK, helper, image and gate versions. Get approval for server changes first.
+
+<!-- guide: privileged -->
+```sh
+simwren publish --target friends --json
+simwren status --target friends --json
+```
+
+A successful publish returns one JSON object with `ok`, `url`, `release` and `ready`. **The URL contains a private grant.** Keep the result out of logs, screenshots, shared terminals and public chat. Save the full link privately and give it only to intended players. Each browser opens it before using a room invitation. If it leaks, have the operator revoke the route or rotate the grant.
+
+Publish checks the target, compiles the game and sends the staged bundle over SSH. The host rejects games with saves before deployment. It refuses an existing project or hostname. It starts a candidate, activates its private route and [checks the release](#check-a-private-release) before returning the link. A failed check removes the first route, container, bridge and admission state. Shared build images can remain. If SSH disconnects, use status before retrying. An active game may exist even if no receipt arrived. The host stores only the grant digest. If the link is lost, ask the operator to issue a fresh grant.
+
+Status reports the release digest, route registration, draining flag and waiting, playing, paused and total room counts. It omits the private link and does not repeat the HTTPS check. Omit `--target` with exactly one registered target. Both commands support `--help` and return 0 on success, 2 for usage errors and 1 for operational failures. Read `code`, `reason` and `nextStep` before retrying. See the [first publish trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/first-publish.md).
+
 ## Stage a standalone candidate
 
 Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy, util-linux `flock` and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.

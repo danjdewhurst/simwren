@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import type { Command, CommandResult } from "./cli.ts";
 
@@ -86,134 +86,254 @@ export const targetCommand: Command = {
   argument: "add, doctor or stage",
   help: syntax,
   options: ["name", "ssh", "address", "hostname"],
-  async run({ argument, options }) {
-    const name = options.get("name") ?? "";
-    const add = argument === "add";
-    if (
-      (add && (!options.has("ssh") || !options.has("address"))) ||
-      !namePattern.test(name) ||
-      (!add && ((argument !== "doctor" && argument !== "stage") || options.size !== 1))
-    )
-      return usage();
-    const file = directory + "/" + name + ".json";
-    try {
-      const project = read(projectFile);
-      const saved = read(file);
-      if (
-        project !== undefined &&
-        (!project ||
-          typeof project !== "object" ||
-          !("projectId" in project) ||
-          typeof project.projectId !== "string" ||
-          !projectIdPattern.test(project.projectId) ||
-          !("hostname" in project) ||
-          !hostname(project.hostname))
-      )
-        throw new Error();
-      if (
-        saved !== undefined &&
-        (!saved ||
-          typeof saved !== "object" ||
-          !("ssh" in saved) ||
-          typeof saved.ssh !== "string" ||
-          !aliasPattern.test(saved.ssh) ||
-          !("address" in saved) ||
-          typeof saved.address !== "string" ||
-          !isIPv4(saved.address))
-      )
-        throw new Error();
-      const host = options.get("hostname") ?? project?.hostname;
-      const alias = options.get("ssh") ?? saved?.ssh;
-      const address = options.get("address") ?? saved?.address;
-      if (!add && (!saved || !project))
-        return failure(
-          "unknown-target",
-          "Missing project or target.",
-          "Run simwren target add with the project hostname and prepared SSH alias.",
-        );
-      if (
-        !hostname(host) ||
-        typeof alias !== "string" ||
-        !aliasPattern.test(alias) ||
-        typeof address !== "string" ||
-        !isIPv4(address)
-      )
-        return usage();
-      if (
-        (project && project.hostname !== host) ||
-        (saved && (saved.ssh !== alias || saved.address !== address))
-      )
-        return failure(
-          "conflict",
-          "The hostname or target conflicts with saved configuration.",
-          "Keep the project hostname and use a new name for another SSH target.",
-        );
-      const result = targetSsh(alias, add ? identity : identity + "\n" + probe);
-      if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
-        return failure(
-          "timeout",
-          "The target check exceeded 15 seconds.",
-          "Check SSH connectivity and responsiveness of the remote Docker engine, Caddy and helper.",
-        );
-      if (result.error || result.status === 255 || (add && result.status !== 0))
-        return failure(
-          "ssh",
-          "Cannot verify the SSH connection.",
-          "Install OpenSSH and check the alias, pinned host key and non-interactive login.",
-        );
-      const output = result.stdout.trim().split(/\r?\n/);
-      const marker = output.findLastIndex(line => line.startsWith("simwren-address "));
-      if (marker < 0 || output[marker] !== "simwren-address " + address)
-        return failure(
-          "address",
-          "The SSH server address does not match the target.",
-          "Check the SSH alias and use the same IPv4 address for SSH and game DNS.",
-        );
-      if (add) {
-        const config = project ?? { projectId: randomUUID(), hostname: host };
-        mkdirSync(directory, { recursive: true, mode: 0o700 });
-        if (!project)
-          writeFileSync(projectFile, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
-        if (!saved)
-          writeFileSync(file, JSON.stringify({ ssh: alias, address }) + "\n", { flag: "wx", mode: 0o600 });
-        return { ok: true, target: name, projectId: config.projectId, hostname: host };
-      }
-      if (result.status === 10)
-        return failure("platform", "Unsupported publishing host.", "Use a prepared Linux host.");
-      if (result.status === 11)
-        return failure(
-          "docker",
-          "Docker is unavailable.",
-          "Check the host Docker engine and access for the SSH account.",
-        );
-      if (result.status === 12)
-        return failure("caddy", "Caddy is unavailable.", "Have the operator install Caddy on the host.");
-      if (result.status !== 0 || output.slice(marker + 1).join("\n") !== "simwren-host 1")
-        return failure(
-          "helper",
-          "Missing or incompatible publishing helper.",
-          "Ask the operator for simwren-host protocol 1 on the SSH account's PATH.",
-        );
-      const records = await lookup(host, { all: true }).catch(() => []);
-      if (!records.length || records.some(record => record.address !== address))
-        return failure(
-          "dns",
-          "The game hostname does not resolve exclusively to the target address.",
-          "Check private DNS and the registered IPv4 address from this client.",
-        );
-      if (argument === "stage") return stage(alias, address);
-      return { ok: true, target: name, hostname: host, projectId: project?.projectId, protocol: 1 };
-    } catch {
-      return failure(
-        "config",
-        "Cannot read or save publishing configuration.",
-        "Check simwren.publish.json and .simwren/targets for invalid data, permissions or concurrent edits.",
-      );
-    }
-  },
+  run: ({ argument, options }) =>
+    ["add", "doctor", "stage"].includes(argument) ? runTarget(argument, options) : usage(),
 };
 
-async function stage(alias: string, address: string): Promise<CommandResult> {
+export function publishingCommand(name: "publish" | "status"): Command {
+  return {
+    name,
+    options: ["target"],
+    help:
+      name === "publish"
+        ? "publish --target NAME [--json]\n    Publish a new private game. Keep the returned link secret."
+        : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
+    run({ options }) {
+      let target = options.get("target");
+      if (name === "status" && !target) {
+        try {
+          const names = readdirSync(directory).filter(
+            file => file.endsWith(".json") && namePattern.test(file.slice(0, -5)),
+          );
+          if (names.length === 1) target = names[0]?.slice(0, -5);
+        } catch {
+          /* No registered target. */
+        }
+      }
+      if (!target || !namePattern.test(target))
+        return failure("usage", "Choose a registered target.", "Use simwren " + name + " --target NAME.");
+      return runTarget(name, new Map([["name", target]]));
+    },
+  };
+}
+
+async function runTarget(argument: string, options: ReadonlyMap<string, string>): Promise<CommandResult> {
+  const name = options.get("name") ?? "";
+  const add = argument === "add";
+  if (
+    (add && (!options.has("ssh") || !options.has("address"))) ||
+    !namePattern.test(name) ||
+    (!add && (!["doctor", "stage", "publish", "status"].includes(argument) || options.size !== 1))
+  )
+    return usage();
+  const file = directory + "/" + name + ".json";
+  try {
+    const project = read(projectFile);
+    const saved = read(file);
+    if (
+      project !== undefined &&
+      (!project ||
+        typeof project !== "object" ||
+        !("projectId" in project) ||
+        typeof project.projectId !== "string" ||
+        !projectIdPattern.test(project.projectId) ||
+        !("hostname" in project) ||
+        !hostname(project.hostname))
+    )
+      throw new Error();
+    if (
+      saved !== undefined &&
+      (!saved ||
+        typeof saved !== "object" ||
+        !("ssh" in saved) ||
+        typeof saved.ssh !== "string" ||
+        !aliasPattern.test(saved.ssh) ||
+        !("address" in saved) ||
+        typeof saved.address !== "string" ||
+        !isIPv4(saved.address))
+    )
+      throw new Error();
+    const host = options.get("hostname") ?? project?.hostname;
+    const alias = options.get("ssh") ?? saved?.ssh;
+    const address = options.get("address") ?? saved?.address;
+    if (!add && (!saved || !project))
+      return failure(
+        "unknown-target",
+        "Missing project or target.",
+        "Run simwren target add with the project hostname and prepared SSH alias.",
+      );
+    if (
+      !hostname(host) ||
+      typeof alias !== "string" ||
+      !aliasPattern.test(alias) ||
+      typeof address !== "string" ||
+      !isIPv4(address)
+    )
+      return usage();
+    if (
+      (project && project.hostname !== host) ||
+      (saved && (saved.ssh !== alias || saved.address !== address))
+    )
+      return failure(
+        "conflict",
+        "The hostname or target conflicts with saved configuration.",
+        "Keep the project hostname and use a new name for another SSH target.",
+      );
+    const result = targetSsh(alias, add ? identity : identity + "\n" + probe);
+    if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+      return failure(
+        "timeout",
+        "The target check exceeded 15 seconds.",
+        "Check SSH connectivity and responsiveness of the remote Docker engine, Caddy and helper.",
+      );
+    if (result.error || result.status === 255 || (add && result.status !== 0))
+      return failure(
+        "ssh",
+        "Cannot verify the SSH connection.",
+        "Install OpenSSH and check the alias, pinned host key and non-interactive login.",
+      );
+    const output = result.stdout.trim().split(/\r?\n/);
+    const marker = output.findLastIndex(line => line.startsWith("simwren-address "));
+    if (marker < 0 || output[marker] !== "simwren-address " + address)
+      return failure(
+        "address",
+        "The SSH server address does not match the target.",
+        "Check the SSH alias and use the same IPv4 address for SSH and game DNS.",
+      );
+    if (add) {
+      const config = project ?? { projectId: randomUUID(), hostname: host };
+      mkdirSync(directory, { recursive: true, mode: 0o700 });
+      if (!project)
+        writeFileSync(projectFile, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+      if (!saved)
+        writeFileSync(file, JSON.stringify({ ssh: alias, address }) + "\n", { flag: "wx", mode: 0o600 });
+      return { ok: true, target: name, projectId: config.projectId, hostname: host };
+    }
+    if (result.status === 10)
+      return failure("platform", "Unsupported publishing host.", "Use a prepared Linux host.");
+    if (result.status === 11)
+      return failure(
+        "docker",
+        "Docker is unavailable.",
+        "Check the host Docker engine and access for the SSH account.",
+      );
+    if (result.status === 12)
+      return failure("caddy", "Caddy is unavailable.", "Have the operator install Caddy on the host.");
+    if (result.status !== 0 || output.slice(marker + 1).join("\n") !== "simwren-host 1")
+      return failure(
+        "helper",
+        "Missing or incompatible publishing helper.",
+        "Ask the operator for simwren-host protocol 1 on the SSH account's PATH.",
+      );
+    const records = await lookup(host, { all: true }).catch(() => []);
+    if (!records.length || records.some(record => record.address !== address))
+      return failure(
+        "dns",
+        "The game hostname does not resolve exclusively to the target address.",
+        "Check private DNS and the registered IPv4 address from this client.",
+      );
+    if (argument === "publish" || argument === "status") {
+      if (!project || typeof project.projectId !== "string") throw new Error();
+      const target = { project: project.projectId, host };
+      return argument === "status" ? live(alias, address, target) : stage(alias, address, target);
+    }
+    if (argument === "stage") return stage(alias, address);
+    return { ok: true, target: name, hostname: host, projectId: project?.projectId, protocol: 1 };
+  } catch {
+    return failure(
+      "config",
+      "Cannot read or save publishing configuration.",
+      "Check simwren.publish.json and .simwren/targets for invalid data, permissions or concurrent edits.",
+    );
+  }
+}
+
+type GameTarget = { project: string; host: string };
+
+function live(
+  alias: string,
+  address: string,
+  target: GameTarget,
+  publish?: { hash: string; body: Buffer },
+): CommandResult {
+  const { host, project } = target;
+  const action = publish ? "publish" : "status";
+  const response = targetSsh(
+    alias,
+    `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`,
+    publish?.body,
+  );
+  const uncertain = () =>
+    failure(
+      "transfer",
+      "Missing or invalid host receipt.",
+      "Check simwren status and SSH connectivity before retrying.",
+    );
+  if (response.status === 14)
+    return failure("address", "Target address changed.", "Check the SSH alias and registered address.");
+  if (response.error || response.status === 255) return uncertain();
+  try {
+    const result = JSON.parse(response.stdout.trim().split("\n").at(-1) ?? "");
+    if (result?.ok === false && response.status === 1) {
+      const hints: Record<string, string> = {
+        exists: "Replacement is disabled. Check simwren status.",
+        owner: "Choose an unused hostname for this project.",
+        saves: "Use a stateless game or local deploy with a data volume.",
+        missing: "Check the project and target. Publish the game first.",
+        busy: "Wait for the active operation and retry.",
+        capacity: "Free a release slot before publishing.",
+        startup: "Check game initialization and resource limits.",
+        build: "Check the Docker engine and base image.",
+        cleanup: "Have the operator inspect the failed container, route and network before retrying.",
+        protocol: "Install matching SDK and helper versions.",
+        host: "Check Docker access and the prepared host.",
+      };
+      const code = result.code;
+      if (typeof code === "string" && Object.hasOwn(hints, code))
+        return failure(code, "Host operation failed.", hints[code] as string);
+      if (["access", "page", "asset", "socket", "control", "route"].includes(code))
+        return failure(
+          code,
+          "Release verification failed at " + code + ".",
+          "Check the gate, TLS, image and proxy configuration before retrying.",
+        );
+      return uncertain();
+    }
+    if (
+      response.status !== 0 ||
+      result?.ok !== true ||
+      typeof result.release !== "string" ||
+      !/^[a-f0-9]{64}$/.test(result.release)
+    )
+      return uncertain();
+    if (publish) {
+      const prefix = "https://" + host + "/enter#";
+      if (
+        result.release !== publish.hash ||
+        result.ready !== true ||
+        typeof result.url !== "string" ||
+        !result.url.startsWith(prefix) ||
+        !/^[a-f0-9]{64}$/.test(result.url.slice(prefix.length))
+      )
+        return uncertain();
+      return { ok: true, url: result.url, release: result.release, ready: true };
+    }
+    const { release, waiting, playing, paused, total, draining, routed } = result;
+    if (
+      result.url !== "https://" + host ||
+      typeof draining !== "boolean" ||
+      typeof routed !== "boolean" ||
+      ![waiting, playing, paused, total].every(v => Number.isSafeInteger(v) && v >= 0 && v <= 4) ||
+      total !== waiting + playing + paused
+    )
+      return uncertain();
+    return { ok: true, release, routed, draining, waiting, playing, paused, total };
+  } catch {
+    return uncertain();
+  }
+}
+
+async function stage(alias: string, address: string, target?: GameTarget): Promise<CommandResult> {
   let temp: string | undefined;
   const transfer = () =>
     failure(
@@ -232,6 +352,7 @@ async function stage(alias: string, address: string): Promise<CommandResult> {
     if (!result.ok) return result;
     const { bundle } = await import("./bundle.ts");
     const { body, hash } = bundle(join(directory, "app"));
+    if (target) return live(alias, address, target, { hash, body });
     // Only the validated IPv4 address and locally computed hex digest enter the remote command.
     const response = targetSsh(
       alias,
