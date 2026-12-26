@@ -7,6 +7,29 @@ import type { Project } from "../src/project.ts";
 import { config, entry, fixture } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
 
+test("dev says once at the start that it cannot watch the project", { timeout: 30000 }, async t => {
+  const { cwd, bin, write, stubCompiler } = fixture(t);
+  stubCompiler();
+  // The project loads before the watcher starts, so it can stand in for a system without free watches.
+  write(
+    "simwren.ts",
+    `import fs from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
+fs.watch = () => { throw Object.assign(new Error("no watches left"), { code: "ENOSPC" }); };
+syncBuiltinESMExports();
+${entry}`,
+  );
+  const { child, exited, until, waitForStderr, stderr } = await startDev(t, cwd, bin);
+  try {
+    await waitForStderr(/Error: no watches left\n(?:at .*\n)?Cannot watch the project .* Raise fs\.inotify/);
+    await until(data => !data.watch.ok);
+    assert.equal(stderr().split("Cannot watch").length, 2);
+  } finally {
+    child.kill("SIGTERM");
+    assert.deepEqual(await exited, [0, null]);
+  }
+});
+
 test("dev rebuilds for build inputs only, including nested helpers, renames and new directories", {
   timeout: 60000,
 }, async t => {

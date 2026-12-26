@@ -18,7 +18,7 @@ import { AssetListError, readAssetList } from "../server/assets.ts";
 import { RoomSettingsError } from "../server/rooms.ts";
 import { type ThrownMatch, watchPlaytest } from "../testing/runner.ts";
 import type { Trace } from "../testing/trace.ts";
-import { type Command, type CommandResult, escapeControls, exitSoon } from "./cli.ts";
+import { type Command, type CommandResult, escapeControls, exitSoon, isGuarded } from "./cli.ts";
 import { chooseAddress, printQr } from "./network.ts";
 import {
   describeReplay,
@@ -169,7 +169,8 @@ export function projectCommands() {
       return loaded.ok ? replayProject(loaded.project, trace, value) : loaded;
     },
   });
-  return [...matches, retest, sweep, fuzz, dev, roomsCommand(), check];
+  const commands = [...matches, retest, sweep, fuzz, dev, roomsCommand(), check];
+  return commands.map(command => ({ ...command, failure: projectFailure }));
 }
 
 const retest: Command = {
@@ -534,6 +535,9 @@ async function serve(
               console.error(`Reloaded build ${event.generation}.`);
               return reportClient(event.client);
             }
+            // An error of project code that is due at the start fails the command, which reports it. Other failures,
+            // such as a watcher that cannot start, reach nobody else.
+            if (event.code === "project" && isGuarded()) return;
             if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
             console.error(escapeControls(`${event.reason} ${event.nextStep}`));
           },

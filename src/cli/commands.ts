@@ -5,7 +5,7 @@ import type { ThrownMatch } from "../testing/runner.ts";
 import { changedFields, traceTimeline } from "../testing/timeline.ts";
 import { type Trace, TraceValidationError, validateTrace } from "../testing/trace.ts";
 import { maxTraceBytes, publishTrace } from "../trace-file.ts";
-import { type Command, type CommandResult, escapeControls } from "./cli.ts";
+import { type Command, type CommandResult, EarlyExit, escapeControls } from "./cli.ts";
 
 interface Match {
   trace: Trace;
@@ -139,6 +139,12 @@ export function gameFailure(error: unknown, local: boolean) {
       "The project import never finished.",
       "Check top-level await in simwren.ts and its imports.",
     );
+  if (error instanceof EarlyExit)
+    return failure(
+      "game",
+      "The process ended before the command had a result.",
+      "Check simwren.ts and its imports for process.exit or for a promise that never settles.",
+    );
   const reason = error instanceof TraceValidationError ? error.message : "Cannot load or run the game.";
   return failure(
     "game",
@@ -160,7 +166,7 @@ export function printDetail(text: string) {
  */
 export function projectFailure(error: unknown) {
   // These errors already give a precise reason.
-  if (!(error instanceof ImportStalled || error instanceof TraceValidationError))
+  if (![ImportStalled, EarlyExit, TraceValidationError].some(known => error instanceof known))
     printDetail(errorDetail(error));
   return gameFailure(error, true);
 }
