@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import { get } from "node:http";
 import { tmpdir } from "node:os";
-import { dirname, join, posix, resolve } from "node:path";
+import { dirname, join, posix } from "node:path";
 import { createInterface } from "node:readline";
 import test, { type TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
@@ -27,6 +27,7 @@ import { projectModules, runtimeFiles } from "../deploy/stage.ts";
 import { capture, withEnv } from "./cli-process.ts";
 import { peer } from "./room-peer.ts";
 import { client, config, entry, fixture, game } from "./project-fixture.ts";
+import { skipTypeChecks } from "./starter-fixture.ts";
 
 test("deploy staging covers every public SDK module and its imports", async () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
@@ -239,18 +240,6 @@ function splitGame(t: TestContext) {
   write("client.ts", `import { cards } from "./rules/deck.ts";\n${client}\nvoid cards;`);
   write("notes.ts", 'export const secret = "do not copy";');
   return project;
-}
-
-/** Compile without the type checks, for a test of the later steps. The first two tests of this game check its types. */
-function emitOnly({ write, stubCompiler }: ReturnType<typeof fixture>) {
-  const compilerOptions = { noCheck: true, noResolve: true, types: [], lib: ["es5"], rootDir: "." };
-  write("emit.json", JSON.stringify({ extends: "./tsconfig.json", compilerOptions }));
-  const args = [resolve("node_modules/typescript/bin/tsc"), "--project", "emit.json"];
-  stubCompiler(
-    `import { spawnSync } from "node:child_process";
-const args = ${JSON.stringify([...args, "--listFiles", "--listEmittedFiles"])};
-process.exitCode = spawnSync(process.execPath, args, { stdio: "inherit" }).status;`,
-  );
 }
 
 /** The host settings of the test only, so a variable of the caller cannot open another address. */
@@ -553,9 +542,9 @@ test("deploy --output writes a folder that hosts private matches with plain Node
 test("deploy --output keeps a path that appears late and removes its own folder after a cancel", {
   timeout: 60_000,
 }, async t => {
-  const project = splitGame(t);
-  emitOnly(project);
-  const { cwd, file } = project;
+  const { cwd, file } = splitGame(t);
+  // The two tests above check the types of this game.
+  skipTypeChecks(cwd);
   cpSync("LICENSE", file("node_modules/simwren/LICENSE"));
   const sdk = pathToFileURL(file("node_modules/simwren/dist/")).href;
   const child = spawnSync(
@@ -609,9 +598,8 @@ test("deploy --output keeps a path that appears late and removes its own folder 
 test("deploy names an import that the image cannot contain before it needs Docker", {
   timeout: 60_000,
 }, async t => {
-  const project = splitGame(t);
-  const { cwd, write, stubCompiler } = project;
-  emitOnly(project);
+  const { cwd, write, stubCompiler } = splitGame(t);
+  skipTypeChecks(cwd);
   const deploy = await installedDeploy(cwd, noEngine);
   assert.equal((await deploy([])).code, "docker");
   // Change only one compiled module of the same build.

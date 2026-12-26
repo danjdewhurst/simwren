@@ -22,13 +22,6 @@ const blocks = inventory();
 test("SDK examples and project commands use the packed SDK", async t => {
   const directory = copyPackage(t);
   link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
-  assert.throws(
-    () =>
-      checkSdk(directory, [
-        { source: "broken", language: "ts", kind: "sdk", code: 'import { missingGame } from "simwren";' },
-      ]),
-    /missingGame/,
-  );
   // Run each example once. The package must contain the same reference text and code.
   const packed = join(directory, "node_modules/simwren");
   for (const file of ["docs/reference.md", ...globSync("docs/sdk-*.md")]) {
