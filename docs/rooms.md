@@ -119,7 +119,7 @@ room.practice(bots);
 
 - The bot runs in the creator's page and joins as a normal guest with the name Bot. It uses one seat and one connection. The invite retires as usual when the bot fills a room with fixed seats.
 - The bot function gets only the view of its own slot, and the server checks its commands. Its page belongs to the creator, so do not use a bot where that person must not learn a secret of the bot's slot.
-- The bot answers at most once for each tick. Return `null` to wait. A game that wants a slower bot keeps the time in its own function.
+- The bot gets the view and the tick of the next step, which is 1 for the first step, as in `playtest` and `dev --bots`. It answers at most once for each tick. The command can arrive a step later, because it travels like that of any player. Return `null` to wait. A game that wants a slower bot keeps the time in its own function.
 - The bot comes back after a reload or a lost connection, but only when its player has their own seat back. It stops when the player ends the match, leaves an open roster or closes the page.
 - A bot that throws stops alone, and the page reports the error. In a room with fixed seats, the match then pauses as for any lost player.
 - A host with [saves](#save-player-progress) offers no bot, because it would store progress for the bot. The page also offers none if it cannot tell, for example when it still holds a profile key from an earlier host.

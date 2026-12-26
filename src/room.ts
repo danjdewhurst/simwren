@@ -52,7 +52,10 @@ export type RoomCommand<Input> =
   | { type: "ready" }
   | { type: "ping" };
 
-/** One bot per slot, as in `defineProject`. Each gets only the view of its own slot. */
+/**
+ * One bot per slot, as in `defineProject`. Each gets only the view of its own slot and the tick of the next step,
+ * which is 1 for the first step.
+ */
 export type PracticeBots<View, Input> = readonly ((view: View, tick: number) => Input | null)[];
 
 /** The same object on a single-room host and in the lobby of a private host. */

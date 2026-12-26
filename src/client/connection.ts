@@ -119,7 +119,8 @@ export function connect<View, Input>(
             ({ slot, state, tick }) => {
               if (!seats.has(bot) || (tick !== undefined && tick === last)) return;
               last = tick;
-              const input = bots[slot]?.(state, tick ?? 0) ?? null;
+              // Like the playtest and dev, give the tick of the step that takes this command.
+              const input = bots[slot]?.(state, (tick ?? 0) + 1) ?? null;
               if (input !== null) bot.send(input);
             },
             () => seats.delete(bot),
