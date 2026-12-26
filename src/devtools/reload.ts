@@ -11,13 +11,21 @@ import type { ClientImports } from "./imports.ts";
 import type { Lag } from "./lag.ts";
 import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
 
+/** Replace the project root with ".". Leave a sibling such as "../wren-shared", which also starts with "../wren". */
+function hideRoot(text: string, root: string) {
+  const hide = (match: string, at: number) =>
+    /[\\/]$/.test(match) ||
+    !/^\.?[\p{L}\p{N}_%~+@-]/u.test(text.slice(at + match.length, at + match.length + 4))
+      ? "."
+      : match;
+  const url = pathToFileURL(root).href;
+  text = text.replaceAll(url, hide);
+  return text.replaceAll(root, hide);
+}
+
 /** Replace the project root in a message with ".", so pages and logs show relative paths. */
 export function localPaths(text: string, root = resolve(".")) {
-  const url = pathToFileURL(root).href;
-  return text
-    .replaceAll(/\?simwren-import=\d+/g, "")
-    .replaceAll(url, ".")
-    .replaceAll(root, ".");
+  return hideRoot(text.replaceAll(/\?simwren-import=\d+/g, ""), root);
 }
 
 /** Read text from a value that project code threw. Its getters and toString can throw too. */
@@ -47,6 +55,21 @@ function sourceOf(error: Error, root: string) {
   }
 }
 
+/** Whether a stack line names a project file. The SDK can throw too, but its frames are in node_modules. */
+function inProject(line: string, root: string) {
+  const local = hideRoot(line, root);
+  return local !== line && !/[\\/]node_modules[\\/]/.test(local);
+}
+
+/** The first project frame of an error. A long message comes before the frames, so read the end of the stack. */
+function projectFrame(error: Error, root: string) {
+  const stack = thrownText(() => error.stack) ?? "";
+  return stack
+    .slice(-20_000)
+    .split("\n")
+    .find(line => /^\s+at /.test(line) && inProject(line, root));
+}
+
 /** The message and first project stack frame of an import error, for stderr only. */
 export function errorDetail(thrown: unknown, root = resolve(".")) {
   const unknown = "The project threw a value without text.";
@@ -58,18 +81,13 @@ export function errorDetail(thrown: unknown, root = resolve(".")) {
   const message = thrownText(() => error.message) ?? unknown;
   const lines = [cut(`${name}: ${cut(message).split("\n").slice(0, 6).join("\n")}`)];
   const url = pathToFileURL(root).href;
-  // The SDK can throw too. Its frames under node_modules do not show the project line.
-  const project = (line: string) =>
-    (line.includes(url) || line.includes(root)) && !/[\\/]node_modules[\\/]/.test(localPaths(line, root));
   const stack = thrownText(() => error.stack) ?? "";
   const [first = ""] = stack.slice(0, 2000).split("\n");
   // For syntax that Node cannot strip, such as an enum, the stack starts with the file and line.
-  if ((first.startsWith(url) || first.startsWith(root)) && /:\d+$/.test(first) && project(first))
+  if ((first.startsWith(url) || first.startsWith(root)) && /:\d+$/.test(first) && inProject(first, root))
     lines.push(`at ${first}`);
   else {
-    // A long message comes before the frames, so read the end of the stack.
-    const frames = stack.slice(-20_000).split("\n");
-    const frame = frames.find(line => /^\s+at /.test(line) && project(line));
+    const frame = projectFrame(error, root);
     if (frame) lines.push(cut(frame.trim()));
   }
   // The compiler accepts "./deck.js" and even suggests it, but Node finds only the source.

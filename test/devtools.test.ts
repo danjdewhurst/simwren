@@ -395,6 +395,13 @@ test("messages for the page and stderr use project-relative paths", () => {
   const error = new Error("private detail");
   error.stack = `Error: private detail\n    at other (node:internal/x:1:1)\n    at ${url}/simwren.ts?simwren-import=4:2:7`;
   assert.equal(errorDetail(error, root), "Error: private detail\nat ./simwren.ts:2:7");
+  // A shared package can start with the name of the project. Its path stays, and its frame is not a project line.
+  const shared = `${pathToFileURL(resolve("/work/game-shared")).href}/rules.ts:3:1`;
+  assert.equal(localPaths(`at step (${shared})`, root), `at step (${shared})`);
+  assert.equal(localPaths(`${root}.old and ${root}. In "${root}"`, root), `${root}.old and .. In "."`);
+  const outside = new Error("shared");
+  outside.stack = `Error: shared\n    at step (${shared})\n    at rule (${url}/game.ts:4:2)`;
+  assert.equal(errorDetail(outside, root), "Error: shared\nat rule (./game.ts:4:2)");
   // A long message keeps its start and the project line.
   const long = new Error("x".repeat(5_000_000));
   long.stack = `Error: ${long.message}\n    at rule (${url}/game.ts:3:1)`;
