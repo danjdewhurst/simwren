@@ -72,6 +72,7 @@ const internal = [
     "releases",
     "screenshot",
     "screenshot-host",
+    "setup",
     "target",
     "verify",
   ].map(name => "cli/" + name),

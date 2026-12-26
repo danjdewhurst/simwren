@@ -292,7 +292,11 @@ async function runTarget(
         );
       }
       const { plan, approval, script, archive: bytes } = prepared;
-      if (!approve) return { ok: true, applied: false, plan, approval };
+      if (!approve) {
+        const check = targetSsh(alias, prepared.preflight);
+        if (check.error || check.status !== 0) return setupError(check.status);
+        return { ok: true, applied: false, plan, approval };
+      }
       if (approve !== approval)
         return failure("approval", "The setup plan changed.", "Review a new plan without --approve.");
       const installed = targetSsh(alias, script, bytes);
