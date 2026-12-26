@@ -224,7 +224,7 @@ A new match starts instead in these cases. stderr and the page show `Started a n
 - A player has no tab key, for example a script. See [keep the seat of a tab](#keep-the-seat-of-a-tab).
 - The project uses a custom host or an SDK copy that cannot keep a match, or a persistent host.
 
-A match at tick 0 starts again without a message. After the first step, each join or departure starts a new match as usual. `--keep-match` needs the overlay scripts, so it does not work with `--no-overlay`. Values outside the state, such as a counter in a module, start again. A restart of `dev` keeps nothing.
+A match at tick 0 starts again without a message. After the first step, each join or departure starts a new match as usual. `--keep-match` needs the overlay scripts, so it does not work with `--no-overlay`. Values outside the state, such as a counter in a module, start again. A restart of `dev` keeps nothing. If your `createHost` passes a [capture](capture.md#use-a-temporary-directory), it does not record a kept match, because its file must start from `initial()`. It records the next new match. Use [Debug the current match](#debug-the-current-match) for the kept one.
 
 ## Debug a replay
 

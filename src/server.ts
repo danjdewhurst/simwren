@@ -358,8 +358,8 @@ export function attachRoom<State, Input, View = State>(
     }),
     initial: () => game.initial(),
     keep(kept) {
-      // A capture starts at the first step, so it records the kept state as restored progress.
-      match = createMatch(game, startCapture, true, { state: kept.state() as State, tick: kept.tick });
+      // The capture of a single room records a match from its initial state, so it cannot record a kept one.
+      match = createMatch(game, undefined, true, { state: kept.state() as State, tick: kept.tick });
       // A tick can be longer than this wait.
       const expire = () => run("restart", () => reset(undefined, lostPlayer));
       const timer = setTimeout(expire, kept.waitMs);
