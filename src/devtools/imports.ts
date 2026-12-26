@@ -177,7 +177,8 @@ export async function clientImports(
           if (mapped || relative)
             warnings.add(`The page cannot load "${name}", which ${sourceOf(from)} imports. ${fix}`);
         };
-        if (target === name && !URL.canParse(name)) {
+        // A node: name is a valid URL, but only the server has the module.
+        if (target === name && (serverOnly(name) || !URL.canParse(name))) {
           const path = `/${name.replace("/", "-")}.js`;
           report(
             name.startsWith("simwren/") && served.includes(path)
