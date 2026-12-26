@@ -9,6 +9,8 @@ import { WebSocket } from "ws";
 import { game, type Field } from "../examples/seed-dash/game.ts";
 import type { Snapshot } from "../src/game.ts";
 import { checkRoomFailure } from "./room-failure.ts";
+import { createRoomHost } from "../src/server/host.ts";
+import { attachSpectators } from "../src/spectators.ts";
 import { attachRoom, heartbeat, limitMessages, retainMatch } from "../src/server.ts";
 
 type View = Snapshot<Field>;
@@ -325,6 +327,42 @@ test("a message flood costs only its own connection the seat", { timeout: 10000 
   assert.equal(live.readyState, WebSocket.OPEN);
   const next = connect();
   assert.equal((await until(next, () => true)).slot, 1);
+});
+
+test("empty message fragments cannot bypass the message budget", { timeout: 10000 }, async t => {
+  const feed = createServer();
+  const capture = attachSpectators(feed, {
+    limit: 1,
+    cameras: 1,
+    history: 1,
+    admit: () => [0],
+    project: () => 1,
+  });
+  capture(1);
+  const single = createServer();
+  attachRoom(single, { ...game, tickMs: 10 });
+  const rooms = createRoomHost(game, {});
+  for (const [server, path] of [
+    [feed, "/watch"],
+    [single, "/play"],
+    [rooms.server, "/play"],
+  ] as const) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const socket = new WebSocket(`ws://127.0.0.1:${address.port}${path}`);
+    t.after(() => {
+      socket.terminate();
+      server.close();
+    });
+    await once(socket, "open");
+    const closed = once(socket, "close");
+    // The first frame starts a text message and each further one continues it.
+    for (let i = 0; i < 9; i++) socket.send("", { fin: false });
+    assert.equal((await closed)[0], 1008);
+  }
+  rooms.rooms.stop();
 });
 
 test("the message budget follows the batch limit, refills and counts control frames", t => {

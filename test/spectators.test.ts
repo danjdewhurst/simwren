@@ -8,6 +8,14 @@ import { client, listen, play } from "../examples/spectators/demo.ts";
 import { attachSpectators } from "../src/spectators.ts";
 import { threadPeer } from "./room-peer.ts";
 
+/** A raw client, so a test decides which frames it sends and answers. */
+const upgrade = {
+  Connection: "Upgrade",
+  Upgrade: "websocket",
+  "Sec-WebSocket-Version": "13",
+  "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+};
+
 test("a mid-match spectator follows player two without changing either player's result", {
   timeout: 10000,
 }, async () => {
@@ -165,6 +173,34 @@ async function until(ready: () => unknown) {
   for (const limit = Date.now() + 5000; !ready(); await new Promise(resolve => setImmediate(resolve)))
     assert(Date.now() < limit, "timed out");
 }
+
+for (const token of ["denied", "guest"])
+  test(`a viewer that ignores its close and keeps sending is dropped: ${token}`, {
+    timeout: 5000,
+  }, async t => {
+    const server = createServer();
+    const url = (await listen(server)).replace("ws:", "http:") + "/watch";
+    const capture = attachSpectators<number>(server, {
+      limit: 1,
+      cameras: 1,
+      history: 1,
+      admit: req => (req.headers.authorization === "guest" ? [0] : null),
+      project: state => state,
+    });
+    t.after(() => {
+      capture.close();
+      server.close();
+    });
+    capture(1);
+    const [, socket] = await once(get(url, { headers: { ...upgrade, authorization: token } }), "upgrade");
+    // Without this limit the server would read on until its close timeout of 30 seconds.
+    const closed = new Promise(resolve => socket.once("close", resolve));
+    // The drop can reach this side as a reset.
+    socket.on("error", () => {});
+    socket.resume();
+    socket.write(Buffer.concat(Array(30000).fill(Buffer.from([0x81, 0x81, 0, 0, 0, 0, 0x30]))));
+    await closed;
+  });
 
 test("a live viewer on a slow link gets a large highlight and then the latest frame", {
   timeout: 10000,
@@ -388,14 +424,7 @@ test("cap incomplete denial handshakes before upgrade", { timeout: 5000 }, async
     server.close();
   });
   for (let i = 0; i <= 8; i++) {
-    const request = get(url, {
-      headers: {
-        Connection: "Upgrade",
-        Upgrade: "websocket",
-        "Sec-WebSocket-Version": "13",
-        "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
-      },
-    });
+    const request = get(url, { headers: upgrade });
     if (i === 8) {
       const [response] = await once(request, "response");
       assert.equal(response.statusCode, 401);
