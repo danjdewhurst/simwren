@@ -86,6 +86,8 @@ const replyMs = 2000;
 
 /** @internal These hosts read player saves but never write one. Only the deploy startup check adds a host. */
 export const discardsSaves = new WeakSet<Server>();
+/** @internal Identify hosts that cannot run as stateless publishing candidates. */
+export const hostPersistence = new WeakMap<Server, boolean>();
 
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
 const heldInputs = 64;
@@ -191,6 +193,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
   const { slots, cadence } = roomSettings(game);
   const saves = options.saves;
+  hostPersistence.set(server, Boolean(saves || options.recovery || combined));
   if (options.roster && (saves || options.recovery || options.capture))
     throw new Error("Use a roster-aware event log instead of fixed-roster saves, recovery or capture.");
   if (saves && options.recovery)

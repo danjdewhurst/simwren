@@ -61,6 +61,8 @@ const internal = [
   "trig",
   ...[
     "bin",
+    "bundle",
+    "host-helper",
     "cli",
     "commands",
     "create",

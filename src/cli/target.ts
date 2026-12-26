@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
 import type { Command, CommandResult } from "./cli.ts";
 
@@ -32,7 +34,7 @@ function failure(code: string, reason: string, nextStep: string): CommandResult 
 }
 
 const syntax =
-  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target doctor --name NAME [--json]\n    Register a private publishing target or check it without deploying.";
+  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target doctor --name NAME [--json]\n  target stage --name NAME [--json]\n    Register a target, check it or stage a standalone candidate without activation.";
 const usage = () =>
   failure(
     "usage",
@@ -40,8 +42,8 @@ const usage = () =>
     "Run simwren target --help. Use a lowercase target name, SSH alias, IPv4 address and lowercase DNS hostname.",
   );
 
-// Use a fresh, non-interactive connection. Only fixed commands reach the remote shell.
-function targetSsh(alias: string, command: string) {
+// Use a fresh, non-interactive connection. Stage interpolates only a validated IPv4 address and a hex digest.
+function targetSsh(alias: string, command: string, input?: Buffer) {
   return spawnSync(
     "ssh",
     [
@@ -60,7 +62,13 @@ function targetSsh(alias: string, command: string) {
       alias,
       command,
     ],
-    { encoding: "utf8", timeout: 15000, maxBuffer: 16384, stdio: ["ignore", "pipe", "pipe"] },
+    {
+      encoding: "utf8",
+      timeout: input ? 660000 : 15000,
+      maxBuffer: 16384,
+      input,
+      stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+    },
   );
 }
 
@@ -73,8 +81,8 @@ simwren-host version || exit 13`;
 
 export const targetCommand: Command = {
   name: "target",
-  actions: ["add", "doctor"],
-  argument: "add or doctor",
+  actions: ["add", "doctor", "stage"],
+  argument: "add, doctor or stage",
   help: syntax,
   options: ["name", "ssh", "address", "hostname"],
   async run({ argument, options }) {
@@ -83,7 +91,7 @@ export const targetCommand: Command = {
     if (
       (add && (!options.has("ssh") || !options.has("address"))) ||
       !namePattern.test(name) ||
-      (!add && (argument !== "doctor" || options.size !== 1))
+      (!add && ((argument !== "doctor" && argument !== "stage") || options.size !== 1))
     )
       return usage();
     const file = directory + "/" + name + ".json";
@@ -192,6 +200,7 @@ export const targetCommand: Command = {
           "The game hostname does not resolve exclusively to the target address.",
           "Check private DNS and the registered IPv4 address from this client.",
         );
+      if (argument === "stage") return stage(alias, address);
       return { ok: true, target: name, hostname: host, projectId: project?.projectId, protocol: 1 };
     } catch {
       return failure(
@@ -202,3 +211,64 @@ export const targetCommand: Command = {
     }
   },
 };
+
+async function stage(alias: string, address: string): Promise<CommandResult> {
+  let temp: string | undefined;
+  const transfer = () =>
+    failure(
+      "transfer",
+      "No verified candidate receipt.",
+      "Check the SSH connection and installed helper, then retry staging.",
+    );
+  try {
+    temp = mkdtempSync(join(tmpdir(), "simwren-client-"));
+    const directory = join(temp, "output");
+    const { deployCommand } = await import("../../deploy/cli.ts");
+    const result = await deployCommand("project").run({
+      argument: "",
+      options: new Map([["output", directory]]),
+    });
+    if (!result.ok) return result;
+    const { bundle } = await import("./bundle.ts");
+    const { body, hash } = bundle(join(directory, "app"));
+    // Only the validated IPv4 address and locally computed hex digest enter the remote command.
+    const response = targetSsh(
+      alias,
+      `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host stage 1 ${hash}`,
+      body,
+    );
+    if (response.error || response.status === 255) return transfer();
+    let receipt: Record<string, unknown>;
+    try {
+      receipt = JSON.parse(response.stdout.trim().split("\n").at(-1) ?? "");
+    } catch {
+      return transfer();
+    }
+    if (
+      receipt?.ok === false &&
+      typeof receipt.reason === "string" &&
+      typeof receipt.nextStep === "string" &&
+      typeof receipt.code === "string" &&
+      ["bundle", "build", "host", "saves", "startup", "transfer", "protocol"].includes(receipt.code)
+    )
+      return failure(receipt.code, receipt.reason, receipt.nextStep);
+    if (
+      response.status !== 0 ||
+      receipt?.ok !== true ||
+      receipt.protocol !== 1 ||
+      receipt.hash !== hash ||
+      typeof receipt.image !== "string" ||
+      !/^sha256:[a-f0-9]{64}$/.test(receipt.image)
+    )
+      return transfer();
+    return { ok: true, protocol: 1, image: receipt.image, hash };
+  } catch {
+    return failure(
+      "bundle",
+      "Cannot assemble the runtime bundle.",
+      "Check the temporary directory, deployment files and 80 MiB runtime limit.",
+    );
+  } finally {
+    if (temp) rmSync(temp, { recursive: true, force: true });
+  }
+}
