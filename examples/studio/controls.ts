@@ -107,9 +107,10 @@ export function secondControls(pad: ParentNode) {
   return seat({
     read() {
       if (document.querySelector("dialog[open]")) drop();
-      const sum = { x: 0, y: 0 };
-      for (const { axis, sign } of held) sum[axis] += sign;
-      const move = held.size ? sum : { ...taps };
+      const move = { ...taps };
+      // A held direction replaces the tap on its own axis only.
+      for (const { axis } of held) move[axis] = 0;
+      for (const { axis, sign } of held) move[axis] += sign;
       taps.x = taps.y = 0;
       return move;
     },

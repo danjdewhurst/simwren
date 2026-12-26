@@ -490,6 +490,7 @@ export function inspector(container: HTMLElement, rules: Rules) {
       log.length = Math.min(6, log.length);
       recent.replaceChildren(...log.map(line => node("div", line)));
     },
+    /** Call this once for each tick and once at the start. */
     draw(state: State) {
       for (const { name, value } of entries) {
         const text = String(state.custom?.variables[name]);

@@ -45,13 +45,22 @@ async function follow(page: Page) {
       [slot, from.z, sign] as const,
     );
   }
-  return { read, until, moved };
+  /** Wait until the picture of a player stands still. It follows the last step for a moment. */
+  async function rest(slot: 1 | 2) {
+    for (let last = await read(slot); ; ) {
+      await page.waitForTimeout(200);
+      const now = await read(slot);
+      if (now.x === last.x && now.z === last.z) return now;
+      last = now;
+    }
+  }
+  return { read, rest, until, moved };
 }
 
 export async function coop({ open }: StudioFixture) {
   const page = await open();
   await page.setViewportSize({ width: 900, height: 600 });
-  const { read, until, moved } = await follow(page);
+  const { read, rest, until, moved } = await follow(page);
   const unhosted = page.locator("#notHosted");
   assert(await unhosted.isHidden());
   await page.locator("#json").setInputFiles({
@@ -76,7 +85,7 @@ export async function coop({ open }: StudioFixture) {
   async function moves(slot: 1 | 2, down: () => Promise<void>, up: () => Promise<void>, sign: 1 | -1) {
     const other = slot === 1 ? 2 : 1;
     const from = await read(slot);
-    const before = await read(other);
+    const before = await rest(other);
     await down();
     await moved(slot, from, sign);
     await up();
@@ -97,6 +106,17 @@ export async function coop({ open }: StudioFixture) {
   }
   await key(1, "KeyS", 1);
   await key(2, "ArrowDown", 1);
+  // A short tap also moves player 2 during a hold on the other axis.
+  const tapped = await rest(2);
+  await page.keyboard.down("ArrowRight");
+  await page.evaluate(() => {
+    for (const type of ["keydown", "keyup"])
+      document.body.dispatchEvent(
+        new KeyboardEvent(type, { code: "ArrowUp", key: "ArrowUp", bubbles: true }),
+      );
+  });
+  await page.waitForFunction(z => JSON.parse(document.body.dataset.p2 ?? "{}").z < z - 0.1, tapped.z);
+  await page.keyboard.up("ArrowRight");
   // A gamepad belongs to player 1.
   await page.evaluate(() => {
     const pad = { index: 0, connected: true, mapping: "standard", axes: [0, 0], buttons: [] };
@@ -193,7 +213,28 @@ export async function coop({ open }: StudioFixture) {
   await page.locator("#stop").click();
 
   await inspectorChanges(page);
+  await firedTick(page);
   await page.close();
+}
+
+/** The log of fired rules counts ticks. A look at the other player's panels is not a tick. */
+async function firedTick(page: Page) {
+  const timed = structuredClone(puzzle);
+  timed.rules?.variables.push({ name: "bells", initial: 0 });
+  timed.rules?.handlers.push({ on: { seconds: 3 }, conditions: [], actions: [{ add: "bells", amount: 1 }] });
+  await page.locator("#json").setInputFiles({
+    name: "timed.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ ...timed, panels: starter })),
+  });
+  await page.locator("#notice").filter({ hasText: "Level opened" }).waitFor();
+  await page.locator("#duo").click();
+  await page.evaluate(() => {
+    for (let i = 0; i < 6; i++) document.getElementById(i % 2 ? "seat1" : "seat2")?.click();
+  });
+  // The rule fires in the tick after 60 ticks of 50 ms.
+  await page.locator("#inspector").getByText("Timer · 3 s · tick 61").waitFor();
+  await page.locator("#stop").click();
 }
 
 /** An object change that the author did not apply must not go without a message. */
