@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { globSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { bots } from "../examples/harbour/bot.ts";
+import { game } from "../examples/harbour/game.ts";
 import { atan2, cos, sin } from "../src/physics.ts";
 import { createRandom } from "../src/random.ts";
+import { createVehicle, type VehicleConfig } from "../src/vehicles.ts";
 
 const short = (text: string) => createHash("sha256").update(text).digest("hex").slice(0, 16);
 
@@ -73,4 +77,63 @@ test("the last digits are the same on every processor", () => {
     return [sin(a), cos(a), atan2(a, b)];
   });
   assert.equal(short(JSON.stringify(values)), "8c289eb4370df324");
+});
+
+test("vehicles that turn at random follow the recorded course on every processor", () => {
+  const base = { seats: 1, acceleration: 12, drag: 0.5 };
+  const kinds: VehicleConfig[] = [
+    { ...base, kind: "car", suspension: 64, traction: 0.85 },
+    { ...base, kind: "boat", buoyancy: 32 },
+    { ...base, kind: "aircraft", lift: 0.018 },
+  ];
+  const here = { x: 0, y: 0, z: 0 };
+  const hashes = kinds.map(config => {
+    const vehicle = createVehicle(config, { surface: () => 0, exitHeight: () => null });
+    const states = [];
+    for (let seed = 0; seed < 8; seed++) {
+      const { next } = createRandom(seed);
+      let state = vehicle.step(vehicle.initial(here), [here], [{ type: "seat", seat: 0 }]);
+      for (let tick = 0; tick < 1200; tick++) {
+        state = vehicle.step(state, [here], [{ type: "drive", throttle: next(), steer: next(), pitch: 0 }]);
+        states.push(state);
+      }
+    }
+    return short(JSON.stringify(states));
+  });
+  assert.deepEqual(hashes, ["b0b3966ed28fe993", "0bd74955c1836222", "0b6e551e73e6c591"]);
+});
+
+test("a Harbour Run race matches its recorded states on every processor", () => {
+  const recorded = JSON.parse(readFileSync("test/fixtures/harbour-race.json", "utf8"));
+  let state = game.initial();
+  const states = [state];
+  while (state.winner === null) {
+    assert.ok(states.length < 2000, "The race has no winner");
+    state = game.step(
+      state,
+      bots.map(bot => bot(state)),
+    );
+    states.push(state);
+  }
+  // The states show where a difference starts, and the hash covers each tick between them.
+  assert.deepEqual(
+    { states: states.filter((_, tick) => tick % 60 === 0), sha256: short(JSON.stringify(states)) },
+    recorded,
+  );
+});
+
+test("no game rule stores the result of a function that differs between processors", () => {
+  const rules = [
+    ...globSync("src/*.ts").filter(file => file !== "src/balance.ts"),
+    ...globSync("{examples,templates}/**/game.ts"),
+    "examples/lantern-yard/aim.ts",
+    "examples/studio/behaviour.ts",
+    "examples/studio/navigation.ts",
+    "examples/studio/simulation.ts",
+    "examples/vehicles/courses.ts",
+  ];
+  const unsafe = /Math\.(a?(sin|cos|tan)h?|atan2|exp|expm1|log|log2|log10|log1p|pow|cbrt)\b/;
+  for (const file of rules)
+    for (const [i, line] of readFileSync(file, "utf8").split("\n").entries())
+      if (!line.trimStart().startsWith("//")) assert.doesNotMatch(line, unsafe, `${file}:${i + 1}`);
 });

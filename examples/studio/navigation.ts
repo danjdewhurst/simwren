@@ -1,6 +1,7 @@
 import { decide, initialDecision, occludes } from "./behaviour.ts";
 import { findRoute } from "../../src/level.ts";
 import type { Cell, Level, Placement } from "../../src/level3d.ts";
+import { cos, sin } from "../../src/trig.ts";
 import { heightAt, overlaps, radius, travel, type World } from "../../src/world3d.ts";
 import type { State } from "./game.ts";
 
@@ -37,8 +38,8 @@ export function navigation(world: World, objects: Placement[], input: NPC) {
       const body = state?.objects[i];
       if (role === "door" ? body?.active : body?.broken && !joint) return [];
       const yaw = body?.yaw ?? 0,
-        c = Math.abs(Math.cos(yaw)),
-        s = Math.abs(Math.sin(yaw));
+        c = Math.abs(cos(yaw)),
+        s = Math.abs(sin(yaw));
       return [
         {
           x: body?.x ?? box.x,

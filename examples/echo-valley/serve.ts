@@ -9,7 +9,7 @@ import { game, type State, type Move } from "./game.ts";
 const files = trailFiles(
   "echo-valley",
   ["display", "sound"],
-  ["world3d", "dynamics3d", "client/spatial3d", "client/audio", "predict"],
+  ["world3d", "dynamics3d", "trig", "client/spatial3d", "client/audio", "predict"],
 );
 
 export function createValleyHost(capture?: Parameters<typeof createHost<State, Move>>[2]) {

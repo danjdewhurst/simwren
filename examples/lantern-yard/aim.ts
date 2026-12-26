@@ -1,3 +1,4 @@
+import { atan2 } from "../../src/trig.ts";
 import { tickMs } from "./timing.ts";
 
 type Spot = { x: number; y: number; z: number };
@@ -23,7 +24,7 @@ export function aim(from: Spot & { dx: number; dz: number }, targets: readonly (
     if (!target) return;
     const [x, z] = [target.x - from.x, target.z - from.z];
     const gap = Math.hypot(x, z);
-    const off = Math.abs(Math.atan2(x * from.dz - z * from.dx, x * from.dx + z * from.dz));
+    const off = Math.abs(atan2(x * from.dz - z * from.dx, x * from.dx + z * from.dz));
     if (gap < 0.1 || gap > range || off >= nearest) return;
     best = i;
     nearest = off;

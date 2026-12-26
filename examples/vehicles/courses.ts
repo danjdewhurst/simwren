@@ -1,3 +1,4 @@
+import { sin } from "../../src/trig.ts";
 import { createVehicle, type VehicleConfig, type VehicleInput } from "../../src/vehicles.ts";
 
 export const courses: VehicleConfig[] = [
@@ -9,8 +10,8 @@ export const courses: VehicleConfig[] = [
 export function course(config: VehicleConfig) {
   const vehicle = createVehicle(config, {
     surface(x) {
-      if (config.kind === "boat") return 0.3 * Math.sin(x / 3);
-      if (config.kind === "car" && x > 8 && x < 16) return 0.4 * Math.sin((Math.PI * (x - 8)) / 8);
+      if (config.kind === "boat") return 0.3 * sin(x / 3);
+      if (config.kind === "car" && x > 8 && x < 16) return 0.4 * sin((Math.PI * (x - 8)) / 8);
       return 0;
     },
     // Only the start area has a clear verge, dock or apron.

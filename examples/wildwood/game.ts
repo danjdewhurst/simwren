@@ -1,6 +1,7 @@
 import { type Character, createCharacter, type Surface, stepCharacter } from "../../src/character.ts";
 import type { Game } from "../../src/game.ts";
 import { type CommandOf, command, flag, integer } from "../../src/input.ts";
+import { atan2 } from "../../src/trig.ts";
 
 const moveShape = command({
   // World-space direction in integer hundredths.
@@ -75,7 +76,7 @@ export function move(player: Player, input: Move | null, slot: number): Player {
   const dx = next.x - player.x;
   const dz = next.z - player.z;
   const moved = dx !== 0 || dz !== 0;
-  const yaw = moved ? Math.atan2(dx, dz) : player.yaw;
+  const yaw = moved ? atan2(dx, dz) : player.yaw;
   const motion = !next.grounded ? "jump" : !moved ? "idle" : command.sprint ? "run" : "walk";
   return { ...next, lastJump, yaw, motion };
 }

@@ -1,4 +1,5 @@
 import { triggered } from "./dynamics3d.ts";
+import { cos, sin } from "./trig.ts";
 import { overlaps, radius, type Point } from "./world3d.ts";
 
 export type VehicleInput =
@@ -124,8 +125,8 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
     const thrust = (command?.throttle ?? 0) * config.acceleration * grip;
     state.speed = Math.min(100, state.speed + (thrust - config.drag * state.speed) * dt);
     state.heading += (command?.steer ?? 0) * grip * Math.min(1, state.speed / 5) * dt;
-    state.x += Math.cos(state.heading) * state.speed * dt;
-    state.z += Math.sin(state.heading) * state.speed * dt;
+    state.x += cos(state.heading) * state.speed * dt;
+    state.z += sin(state.heading) * state.speed * dt;
 
     let support = 0;
     if (config.kind === "aircraft") {
@@ -177,8 +178,8 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
         onFoot[slot] = null;
       } else if (seat >= 0 && stationary) {
         for (const side of [-2, 2]) {
-          const x = state.x - side * Math.sin(state.heading);
-          const z = state.z + side * Math.cos(state.heading);
+          const x = state.x - side * sin(state.heading);
+          const z = state.z + side * cos(state.heading);
           const y = world.exitHeight(x, z, slot, { x: state.x, y: state.y, z: state.z });
           if (y === null || !Number.isFinite(y) || Math.abs(state.y - y) > 1) continue;
           const position = { x, y: y + 0, z };

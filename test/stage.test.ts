@@ -73,6 +73,7 @@ test("deploy staging covers every public SDK module and its imports", async () =
       "dist/src/testing/sweep.js",
       "dist/src/testing/timeline.js",
       "dist/src/testing/trace.js",
+      "dist/src/trig.js",
     ],
   );
   // The image copies these files from the installed package, so npm must ship each one.
