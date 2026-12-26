@@ -308,6 +308,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       if (!velocity) return 0;
       const { body, bounce } = item;
       const from: Footprint = footprint(item);
+      const turned = from.yaw ? { ...from } : undefined;
       // After release, sweep the gate's world-axis bounds at its final yaw.
       if (from.yaw) {
         const c = Math.abs(cos(from.yaw)),
@@ -316,6 +317,15 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         delete from.yaw;
       }
       const extent = axis === "x" ? "width" : "depth";
+      /** The bounds of a turned box can cover a neighbour that the box itself does not touch. Move the box there. */
+      function meets(bounds: Footprint, other: Footprint, delta: number) {
+        if (!intersects(bounds, other)) return false;
+        if (!turned || !intersects(from, other)) return true;
+        const steps = Math.ceil(Math.abs(delta) / Math.min(0.08, turned.width / 3, turned.depth / 3));
+        for (let i = 1; i <= steps; i++)
+          if (intersects({ ...turned, [axis]: turned[axis] + (delta * i) / steps }, other)) return true;
+        return false;
+      }
       function blocked(delta: number) {
         const centre = from[axis] + delta;
         const edge = from[extent] / 2;
@@ -323,10 +333,10 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
         const sweep = { ...from, [axis]: from[axis] + delta / 2, [extent]: from[extent] + Math.abs(delta) };
         if (
           hitsNpc(sweep) ||
-          terrain.placements.some(box => intersects(sweep, box)) ||
-          obstacles.some(box => intersects(sweep, box)) ||
-          players.some((p, i) => (!solo || i === 0 || joined[i]) && intersects(sweep, feet(p))) ||
-          dynamics.some(d => blocks(item, d) && intersects(sweep, footprint(d)))
+          terrain.placements.some(box => meets(sweep, box, delta)) ||
+          obstacles.some(box => meets(sweep, box, delta)) ||
+          players.some((p, i) => (!solo || i === 0 || joined[i]) && meets(sweep, feet(p), delta)) ||
+          dynamics.some(d => blocks(item, d) && meets(sweep, footprint(d), delta))
         )
           return true;
         // Height is linear between grid lines and triangle diagonals (x + z is integral).
@@ -342,7 +352,7 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
               hinged(d) &&
               reach > d.body.y + 1e-9 &&
               top(d) > body.y + 1e-9 &&
-              intersects(target, footprint(d)),
+              meets(target, footprint(d), delta),
           )
         )
           return true;
