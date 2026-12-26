@@ -43,6 +43,48 @@ test("hinges conserve arm length, stop at the angular limit and respect swept ob
   assert.deepEqual(released.debris, []);
 });
 
+test("a gate that breaks at an angle beside its post can move away, but not through the post", () => {
+  const [crate] = momentum.assets;
+  assert(crate);
+  const game = createGame({
+    ...momentum,
+    assets: [
+      { ...crate, id: "rock", width: 0.85, depth: 0.85 },
+      { ...crate, width: 0.2, depth: 0.79 },
+    ],
+    spawns: [
+      { x: 7, z: 9 },
+      { x: 2, z: 2 },
+    ],
+    objects: [
+      { asset: "rock", x: 8, z: 8 },
+      { ...body, x: 8, z: 9, joint: "hinge", anchorX: 0, anchorZ: -1, limit: 45, mass: 4, breakImpulse: 6 },
+    ],
+  });
+  const push = [right, null];
+  let broken = game.initial();
+  for (let i = 0; i < 20 && !broken.objects[1]?.broken; i++) broken = game.step(broken, push);
+  const free = broken.objects[1];
+  assert(free?.broken && free.yaw === Math.PI / 4);
+  const walked = Array.from({ length: 40 }, () => push).reduce((s, f) => game.step(s, f), broken);
+  assert((walked.objects[1]?.x ?? 0) > free.x + 1);
+  const slide = (vx: number, vz: number) => {
+    const start = structuredClone(broken);
+    Object.assign(start.objects[1] ?? {}, { vx, vz });
+    const end = idle.reduce((s, f) => game.step(s, f), start).objects[1];
+    assert(end);
+    return { x: end.x - free.x, z: end.z - free.z };
+  };
+  assert(slide(5, 0).x > 1);
+  assert(slide(0, 5).z > 1);
+  assert(slide(5, 5).z > 1);
+  // The near face of the gate is 0.01 m from the corner of the post.
+  for (const speed of [5, 80]) {
+    const { x, z } = slide(-speed, -speed);
+    assert(x > -0.02 && x <= 0 && z > -0.02 && z <= 0, `${x}, ${z}`);
+  }
+});
+
 test("a rider compresses the spring to its stop, rises with it or overloads the cable", () => {
   const game = createGame(level(deck, post));
   const loaded = simulate(game, [[right, null], ...idle]);
