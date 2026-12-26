@@ -674,10 +674,8 @@ test("deploy --data mounts one named volume and changes no other argument", () =
   assert(args.includes("--read-only"));
 });
 
-test("deploy --data takes a volume name for a project and refuses a volume in use", {
-  skip: process.platform === "win32",
-  timeout: 60_000,
-}, async t => {
+/** Run the project CLI with a fake Docker that logs each call. `env` changes its answers. */
+async function fakeEngine(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "simwren-docker-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const server = createServer((_, res) => res.end('{"ok":true}'));
@@ -688,6 +686,7 @@ test("deploy --data takes a volume name for a project and refuses a volume in us
   assert(address && typeof address === "object");
   const image = "sha256:" + "a".repeat(64);
   const id = "b".repeat(64);
+  // After the start, the engine also lists the new container and any one that LATE names.
   await writeFile(
     join(dir, "docker"),
     `#!/bin/sh
@@ -695,52 +694,86 @@ echo "$*" >> "$PATH/log"
 if [ "$1" = --config ]; then shift 2; fi
 case "$1" in
   info) echo local ;;
-  image) echo project-v1 ;;
-  ps) [ "$PS" != fail ] || exit 1; printf "$PS" ;;
-  create|start) echo ${id} ;;
-  inspect) echo running healthy ;;
+  image) echo "\${IMAGE-project-v1}" ;;
+  container) echo "\${CONTAINER-1}" ;;
+  ps)
+    [ "$PS" != fail ] || exit 1
+    if [ -f "$PATH/started" ]; then printf "${id.slice(0, 12)}\\n$LATE"; else printf "$PS"; fi ;;
+  create)
+    while [ "$1" != --cidfile ]; do shift; done
+    echo ${id} > "$2"; echo ${id} ;;
+  start) : > "$PATH/started"; echo ${id} ;;
+  inspect) echo "\${STATE-running healthy}" ;;
   port) echo 127.0.0.1:${address.port} ;;
+  logs) printf "$LOG" >&2 ;;
+  exec) echo '{"draining":false,"waiting":0,"playing":0,"paused":0}' ;;
+  rm) ;;
   *) exit 2 ;;
 esac
 `,
     { mode: 0o700 },
   );
-  async function run(args: string[], ps = "") {
+  async function run(args: string[], env: Record<string, string> = {}) {
     await writeFile(join(dir, "log"), "");
+    await rm(join(dir, "started"), { force: true });
     // The fake health route runs in this process, so do not block it.
-    const child = spawn(
-      process.execPath,
-      [resolve("src/cli/bin.ts"), "deploy", "--image", image, ...args, "--json"],
-      { cwd: dir, env: { PATH: dir, DOCKER_HOST: "unix:///fake.sock", PS: ps } },
-    );
+    const child = spawn(process.execPath, [resolve("src/cli/bin.ts"), ...args, "--json"], {
+      cwd: dir,
+      env: { PATH: dir, DOCKER_HOST: "unix:///fake.sock", ...env },
+    });
     let stdout = "";
+    let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
+    child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
     const [status] = await once(child, "close", { signal: t.signal });
-    return { status, result: JSON.parse(stdout), log: await readFile(join(dir, "log"), "utf8") };
+    return {
+      status,
+      stdout,
+      stderr,
+      result: JSON.parse(stdout),
+      log: await readFile(join(dir, "log"), "utf8"),
+    };
   }
-  const started = await run(["--data", "game-saves"]);
+  const deploy = (args: string[], env?: Record<string, string>) =>
+    run(["deploy", "--image", image, ...args], env);
+  return { id, port: address.port, run, deploy };
+}
+
+test("deploy --data takes a volume name for a project and refuses a volume in use", {
+  skip: process.platform === "win32",
+  timeout: 60_000,
+}, async t => {
+  const { id, deploy } = await fakeEngine(t);
+  const started = await deploy(["--data", "game-saves"]);
   assert.equal(started.status, 0);
   assert.equal(started.result.data, "game-saves");
   assert.match(started.log, /^ps --quiet --filter volume=game-saves$/m);
   assert.match(started.log, /^--config .* --mount type=volume,src=game-saves,dst=\/app\/data sha256:/m);
 
-  const busy = await run(["--data", "game-saves"], "0123456789ab\\nba9876543210");
+  const busy = await deploy(["--data", "game-saves"], { PS: "0123456789ab\\nba9876543210" });
   assert.equal(busy.status, 1);
   assert.equal(busy.result.code, "data");
   assert.match(busy.result.reason, /running container uses the volume game-saves/);
   assert.match(busy.result.nextStep, /stop 0123456789ab, ba9876543210, then/);
   // An engine that cannot answer does not prove that the volume is free.
-  const unknown = await run(["--data", "game-saves"], "fail");
+  const unknown = await deploy(["--data", "game-saves"], { PS: "fail" });
   assert.equal(unknown.result.code, "data");
   for (const { log } of [busy, unknown]) assert.doesNotMatch(log, / create |^start|^rm/m);
 
-  const plain = await run([]);
+  // Another deploy command passed the same check and started its container first.
+  const raced = await deploy(["--data", "game-saves"], { LATE: "0123456789ab" });
+  assert.equal(raced.status, 1);
+  assert.equal(raced.result.code, "data");
+  assert.match(raced.result.nextStep, /stop 0123456789ab, then/);
+  assert(raced.log.endsWith(`rm --force ${id}\n`), raced.log);
+
+  const plain = await deploy([]);
   assert.equal(plain.status, 0);
   assert(!("data" in plain.result));
   assert.doesNotMatch(plain.log, /^ps|--mount/m);
 
   for (const name of ["/srv/saves", "./data", "../data", "a", "-saves", "a,readonly", "a:b", "a b", "é1"]) {
-    const { status, result, log } = await run(["--data=" + name]);
+    const { status, result, log } = await deploy(["--data=" + name]);
     assert.deepEqual([status, result.code, log], [2, "usage", ""], name);
   }
   // Only a project image takes a volume, so the checkout refuses the option.
