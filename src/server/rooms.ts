@@ -8,7 +8,7 @@ import { admitSocket, limitMessages, maxFragments } from "../server.ts";
 import { checkBatch, decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
 import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
-import { isProfileKey, type SaveOptions } from "./saves.ts";
+import { isProfileKey, publishedSaves, type SaveOptions } from "./saves.ts";
 
 export interface RoomOptions<State, Input, Progress = unknown> {
   /** Start with one player. Apply each seat transition before its first projection. */
@@ -87,7 +87,7 @@ const replyMs = 2000;
 /** @internal These hosts read player saves but never write one. Only the deploy startup check adds a host. */
 export const discardsSaves = new WeakSet<Server>();
 /** @internal Identify hosts that cannot run as stateless publishing candidates. */
-export const hostPersistence = new WeakMap<Server, boolean>();
+export const hostPersistence = new WeakMap<Server, boolean | (() => Promise<void>)>();
 
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
 const heldInputs = 64;
@@ -193,7 +193,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
   const { slots, cadence } = roomSettings(game);
   const saves = options.saves;
-  hostPersistence.set(server, Boolean(saves || options.recovery || combined));
+  hostPersistence.set(
+    server,
+    combined || options.recovery ? true : saves ? (publishedSaves(saves) ?? true) : false,
+  );
   if (options.roster && (saves || options.recovery || options.capture))
     throw new Error("Use a roster-aware event log instead of fixed-roster saves, recovery or capture.");
   if (saves && options.recovery)

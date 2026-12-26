@@ -403,7 +403,7 @@ async function live(
         docker: "Check the Docker engine and Unix socket.",
         image: "Check the staged image and matching SDK.",
         start: "Check the assigned port and container limits.",
-        health: "Check game initialization, player views and image health.",
+        health: "Check game initialization, player views, retained save compatibility and image health.",
         bundle: "Rebuild the project with matching SDK versions.",
         transfer: "Check the bundle transfer and SSH connection.",
         stale: "Ask the operator to check and unroute the orphaned route.",
@@ -418,7 +418,8 @@ async function live(
         unrouted: "Ask the operator to check the retained container. A revoked grant cannot confirm removal.",
         unavailable:
           "Check the game container and its control socket. Restore service before retrying removal.",
-        saves: "Use a stateless game or local deploy with a data volume.",
+        saves: "Check the project, retained volume and local save compatibility. Keep the original game ID.",
+        data: "Check exclusive access to the managed save volume.",
         missing: "Check the project and target. Publish the game first.",
         busy: "Wait for the active operation and retry.",
         capacity: "Free a release slot before publishing.",

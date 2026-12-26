@@ -49,13 +49,20 @@ export async function exclusive(
   }
 }
 
-type RecordEntry = { container: string; project: string; host: string; hash: string; port: number };
+type RecordEntry = {
+  container: string;
+  project: string;
+  host: string;
+  hash: string;
+  port: number;
+  volume?: string;
+};
 const slots = [19101, 19102, 19103, 19104];
 const hashPattern = /^[a-f0-9]{64}$/;
 export function inventory(text: string): RecordEntry[] {
   if (!text) return [];
   return text.split("\n").map(line => {
-    const [container, project, host, hash, binding] = line.split(" ");
+    const [container, project, host, hash, binding, volume] = line.split(" ");
     const port = Number(binding?.split(":")[1]);
     if (
       !container ||
@@ -69,7 +76,7 @@ export function inventory(text: string): RecordEntry[] {
       binding !== "127.0.0.1:" + port
     )
       throw new Error();
-    return { container, project, host, hash, port };
+    return { container, project, host, hash, port, ...(volume ? { volume } : {}) };
   });
 }
 
@@ -163,7 +170,7 @@ export async function release(
             "container",
             "inspect",
             "--format",
-            '{{.Id}} {{index .Config.Labels "org.simwren.owner"}} {{index .Config.Labels "org.simwren.hostname"}} {{index .Config.Labels "org.simwren.release"}} {{with index (index .HostConfig.PortBindings "8080/tcp") 0}}{{.HostIp}}:{{.HostPort}}{{end}}',
+            '{{.Id}} {{index .Config.Labels "org.simwren.owner"}} {{index .Config.Labels "org.simwren.hostname"}} {{index .Config.Labels "org.simwren.release"}} {{with index (index .HostConfig.PortBindings "8080/tcp") 0}}{{.HostIp}}:{{.HostPort}}{{end}}{{range .Mounts}}{{if eq .Destination "/app/data"}} {{.Name}}{{end}}{{end}}',
             ...ids.split("\n"),
           ]),
         )
@@ -322,7 +329,15 @@ export async function release(
         if (readRoute(host)?.generation !== previous.generation) return conflict();
         return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
       }
-      return update(docker, previous, port, hash, built.image, secret, Number(args[6]), signal);
+      let head: SaveHead | undefined;
+      try {
+        head = saveHead(project, host);
+      } catch {
+        return saveFailure();
+      }
+      if (Boolean(head) !== Boolean(built.localSaves) || current.volume !== head?.volume)
+        return saveFailure();
+      return update(docker, previous, port, hash, built.image, secret, Number(args[6]), signal, head?.volume);
     }
     if (!creating) {
       if (!current || !isAction(action))
@@ -346,6 +361,16 @@ export async function release(
       return problem("capacity", "All three game slots are occupied.", "Free a game slot before publishing.");
     const built = await stage(hash);
     if (!built.ok || typeof built.image !== "string") return built;
+    let data: string | undefined;
+    try {
+      const head = saveHead(project, host);
+      if (head && !built.localSaves) return saveFailure();
+      if (built.localSaves) {
+        data = await forkSaves(docker, project, built.image, head?.volume);
+      }
+    } catch {
+      return saveFailure();
+    }
     // A previously removed release may have used this port for an update.
     rmSync(slotDir(port), { recursive: true, force: true });
     const directory = join(state, host);
@@ -370,6 +395,7 @@ export async function release(
       {
         game: "project",
         image: built.image,
+        data,
         origin: url,
         port,
         maxRooms: 4,
@@ -377,6 +403,7 @@ export async function release(
       },
       new AbortController().signal,
     );
+    if (result.ok && data) remember(project, host, data);
     if (result.ok && action === "release")
       return { ok: true, url, release: hash, port, container: result.container, image: built.image };
     let failed: CommandResult = result;
@@ -392,8 +419,9 @@ export async function release(
           const { verifyRelease } = await import("../../deploy/verify.ts");
           failed = await verifyRelease(target, url, project + "." + hash, secret, AbortSignal.timeout(90000));
           if (failed.ok) {
-            if (readRoute(host)?.generation === generation)
+            if (readRoute(host)?.generation === generation) {
               return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
+            }
             failed = problem(
               "route",
               "The route changed during verification.",
@@ -484,6 +512,97 @@ const active = (counts: { waiting: number; playing: number; paused: number; tota
 });
 
 type Engine = Awaited<ReturnType<typeof localEngine>>;
+// Never migrate the only copy. Keep the previous volume unmodified through the switch
+// and retain every generation for operator-controlled backup and deletion.
+type SaveHead = { host: string; volume: string };
+const heads = join(state, "saves");
+const saveFailure = () =>
+  problem(
+    "saves",
+    "Cannot attach compatible player saves.",
+    "Check the project, hostname, volume ownership and save compatibility.",
+  );
+function saveHead(project: string, host: string): SaveHead | undefined {
+  const file = join(heads, project);
+  if (!existsSync(file)) return;
+  const head = JSON.parse(readFileSync(file, "utf8"));
+  if (head.host !== host || !validVolume(project, head.volume)) throw new Error();
+  return head;
+}
+function validVolume(project: string, volume: string) {
+  const prefix = "simwren-" + project + "-";
+  return (
+    typeof volume === "string" &&
+    volume.startsWith(prefix) &&
+    projectIdPattern.test(volume.slice(prefix.length))
+  );
+}
+function remember(project: string, host: string, volume: string) {
+  if (!validVolume(project, volume)) throw new Error();
+  mkdirSync(heads, { recursive: true, mode: 0o700 });
+  syncDirectory(state);
+  save(join(heads, project), { host, volume });
+}
+
+async function forkSaves(docker: Engine, project: string, image: string, previous?: string) {
+  const volume = "simwren-" + project + "-" + randomUUID();
+  if (previous) {
+    if (
+      !validVolume(project, previous) ||
+      (await docker(["volume", "inspect", "--format", '{{index .Labels "org.simwren.saves"}}', previous])) !==
+        project ||
+      (await docker(["ps", "-q", "--filter", "volume=" + previous]))
+    )
+      throw new Error();
+  }
+  await docker(["volume", "create", "--label", "org.simwren.saves=" + project, volume]);
+  if (previous) {
+    await docker(
+      [
+        "run",
+        "--rm",
+        "--pull=never",
+        "--network=none",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=256m",
+        "--pids-limit=64",
+        "--mount",
+        "type=volume,readonly,src=" + previous + ",dst=/backup",
+        "--mount",
+        "type=volume,src=" + volume + ",dst=/app/data",
+        image,
+        "node",
+        "-e",
+        `
+const fs=require("node:fs");
+for(const item of fs.readdirSync("/backup",{withFileTypes:true})){
+  if(item.name.startsWith(".lock") && item.isFile())continue;
+  if(!item.isDirectory())throw Error();
+  const source="/backup/"+item.name, dest="data/"+item.name;
+  fs.mkdirSync(dest,{mode:0o700});
+  for(const file of fs.readdirSync(source,{withFileTypes:true})){
+    if(!file.isFile())throw Error();
+    const target=dest+"/"+file.name;
+    fs.copyFileSync(source+"/"+file.name,target,fs.constants.COPYFILE_EXCL);
+    flush(target);
+  }
+  flush(dest);
+}
+flush("data");
+function flush(path){
+  const fd=fs.openSync(path,"r");
+  fs.fsyncSync(fd);
+  fs.closeSync(fd);
+}`,
+      ],
+      120000,
+    );
+  }
+  return volume;
+}
+
 type Removal = { kind: "remove"; old: Route; network: string; wasDraining: boolean; committed: boolean };
 const networkPattern = /^simwren-[a-f0-9-]{36}$/;
 type Pending = {
@@ -497,6 +616,7 @@ type Pending = {
   committed?: boolean;
   image: string;
   oldImage: string;
+  saves?: { previous: string; candidate?: string };
 };
 const journal = join(state, "pending.json");
 const slotDir = (port: number) => join(state, "slots", String(port));
@@ -548,7 +668,7 @@ async function recover(docker: Engine) {
   // Persist first so even a stopped game reopens on its next start. A broken
   // control endpoint must not strand the losing container or lock all projects.
   let opened = true;
-  if (next) {
+  if (next && !tx.saves) {
     opened = await reopen(keep);
   }
   const network = committed ? tx.oldNetwork : tx.network;
@@ -577,6 +697,18 @@ async function recover(docker: Engine) {
     if (!containerId.test(ids) || ids === keep.container || (dropped && ids !== dropped.container))
       throw new Error();
     await docker(["rm", "--force", ids]);
+  }
+  if (tx.saves) {
+    if (committed) {
+      if (!tx.saves.candidate) throw new Error();
+      remember(old.project, old.host, tx.saves.candidate);
+    } else {
+      if (saveHead(old.project, old.host)?.volume !== tx.saves.previous) throw new Error();
+      if ((await docker(["inspect", "--format", "{{.State.Running}}", old.container])) !== "true")
+        await docker(["start", old.container], 30000);
+      await verificationHost(old.container, AbortSignal.timeout(45000));
+    }
+    if (!(await reopen(keep))) throw new Error();
   }
   if ((await docker(["network", "ls", "--format", "{{.Name}}"])).split("\n").includes(network))
     await docker(["network", "rm", network]);
@@ -630,6 +762,7 @@ async function update(
   secret: string,
   wait: number,
   signal: AbortSignal,
+  previousVolume?: string,
 ): Promise<CommandResult> {
   const url = "https://" + old.host;
 
@@ -656,6 +789,19 @@ async function update(
     release: hash,
   };
 
+  async function drain() {
+    admission(directoryFor(old), "drain");
+    const deadline = performance.now() + wait * 1000;
+    let counts = await manage(old.container, "drain");
+    while (counts.ok && counts.total) {
+      signal.throwIfAborted();
+      if (performance.now() >= deadline) return active(counts);
+      await delay(Math.min(2000, deadline - performance.now()), undefined, { signal });
+      counts = await manage(old.container, "status");
+    }
+    if (!counts.ok || !counts.draining) throw new Error();
+  }
+
   async function switchRelease(): Promise<CommandResult> {
     signal.throwIfAborted();
     mkdirSync(directory, { recursive: true, mode: 0o755 });
@@ -672,10 +818,27 @@ async function update(
       "com.docker.network.bridge.enable_icc=false",
       network,
     ]);
+    if (previousVolume) {
+      tx.saves = { previous: previousVolume };
+      save(journal, tx);
+      const blocked = await drain();
+      if (blocked) return blocked;
+      signal.throwIfAborted();
+      await docker(["stop", "--time", "30", old.container], 45000);
+      signal.throwIfAborted();
+      try {
+        tx.saves.candidate = await forkSaves(docker, old.project, image, previousVolume);
+      } catch {
+        return saveFailure();
+      }
+      save(journal, tx);
+      signal.throwIfAborted();
+    }
     const started = await deploy(
       {
         game: "project",
         image,
+        data: tx.saves?.candidate,
         origin: url,
         port,
         maxRooms: 4,
@@ -690,16 +853,10 @@ async function update(
     signal.throwIfAborted();
     tx.next = next;
     save(journal, tx);
-    admission(directoryFor(old), "drain");
-    const deadline = performance.now() + wait * 1000;
-    let counts = await manage(old.container, "drain");
-    while (counts.ok && counts.total) {
-      signal.throwIfAborted();
-      if (performance.now() >= deadline) return active(counts);
-      await delay(Math.min(2000, deadline - performance.now()), undefined, { signal });
-      counts = await manage(old.container, "status");
+    if (!tx.saves) {
+      const blocked = await drain();
+      if (blocked) return blocked;
     }
-    if (!counts.ok || !counts.draining) throw new Error();
     const switched = await exclusive(
       async () => {
         signal.throwIfAborted();

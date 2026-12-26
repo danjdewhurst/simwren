@@ -22,6 +22,7 @@ import {
   createProfileKey,
   encodeSave,
   profileId,
+  publishedSaves,
   SaveError,
 } from "../src/server/saves.ts";
 import { tally, tallySaves } from "./save-game.ts";
@@ -285,4 +286,30 @@ test("the local store refuses new profiles above its limit and keeps existing on
   await again.write("tally", second, encodeSave("tally", second, { points: 3 }));
   assert.deepEqual(saveFiles(join(path, "tally")).sort(), [first + ".json", second + ".json"].sort());
   assert.throws(() => createLocalSaveStore(path, { maxProfiles: 0 }), RangeError);
+});
+
+test("managed startup checks every retained profile against the candidate", async t => {
+  const cwd = process.cwd();
+  const path = directory();
+  mkdirSync(path);
+  process.chdir(path);
+  t.after(() => process.chdir(cwd));
+  const store = createLocalSaveStore("data");
+  t.after(() => store.close());
+  const options = tallySaves(store);
+  assert.equal(publishedSaves(tallySaves(createLocalSaveStore("other"))), undefined);
+  const validate = publishedSaves(options);
+  assert.ok(validate);
+  const a = "a".repeat(64),
+    b = "b".repeat(64);
+  await store.write("tally", a, encodeSave("tally", a, { points: 1 }));
+  await store.write("tally", b, encodeSave("tally", b, { points: 2 }, 2));
+  await validate();
+  const renamed = publishedSaves({ ...options, gameId: "other" });
+  assert.ok(renamed);
+  await assert.rejects(renamed());
+  await store.write("tally", b, encodeSave("tally", b, { points: -1 }));
+  await assert.rejects(validate(), SaveError);
+  await store.write("tally", b, "{");
+  await assert.rejects(validate(), SaveError);
 });

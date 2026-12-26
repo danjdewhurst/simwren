@@ -256,4 +256,13 @@ esac`,
   );
   assert.equal(run(args, 1).code, "saves");
   assert.equal(run(publish, 1).code, "saves");
+  writeFileSync(
+    entry,
+    'import {createLocalSaveStore} from "simwren/server";\n' +
+      readFileSync(entry, "utf8").replace(
+        "{read: async () => undefined, write: async () => {}}",
+        "createLocalSaveStore('data')",
+      ),
+  );
+  assert.equal(run(args).ok, true);
 });
