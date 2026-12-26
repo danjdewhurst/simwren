@@ -89,7 +89,16 @@ test("an export embeds its imports and does not write through a link to the prev
 import { missing } from "./missing.ts";
 */
 // A comment about import(name) is not an import.
-export const sound = [tone, () => [import("simwren/input"), import("simwren/random")]];`,
+/** @type {import("./game.ts").State} */
+/* Import only types; import (lazily) is not supported */
+export const text = "Press import (I)"; // import(x)
+export const open = "import(/*";
+export const sound = [tone, () => [import("simwren/input"), import(
+  // Load it late. import("./missing.ts")
+  /* It has
+     a seed. */
+  "simwren/random"
+)]];`,
   );
   // This value must not end the import map element early.
   const html = join(cwd, "index.html");
@@ -123,7 +132,10 @@ export const sound = [tone, () => [import("simwren/input"), import("simwren/rand
     'import { art } from "./rules/art.ts";\nexport { physicsUnit } from "simwren/physics";\nexport const extra = () => art;\n',
   );
   add("game.ts", 'export { art } from "./rules/art.ts";');
-  add("client.ts", 'import { game } from "./game.ts";\nexport { art } from "./rules/art.ts";\nvoid game;');
+  add(
+    "client.ts",
+    'import { game } from "./game.ts";\nexport { art } from "./rules/art.ts";\nexport const text = [game, "from \'./game.js\'"];',
+  );
   const split = run();
   assert.equal(split.status, 0, split.stderr);
   assert.deepEqual(Object.keys(importMap()).sort(), [
