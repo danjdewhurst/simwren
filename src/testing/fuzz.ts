@@ -97,7 +97,7 @@ function tamper(command: unknown, random: ReturnType<typeof createRandom>) {
   if (typeof value === "number" && random.integer(2)) owner[key] = value + random.pick([-1, 1]);
   else if (owner !== root && !Array.isArray(owner) && random.integer(4) === 0) delete owner[key];
   else owner[key] = structuredClone(random.pick(oddValues));
-  // The room decodes JSON, so rules never receive -0 or an infinite number.
+  // The room changes -0 to 0 and ignores a command with a number too large for JSON, so rules never receive these.
   return JSON.parse(JSON.stringify(root.command)) as unknown;
 }
 

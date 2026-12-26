@@ -7,24 +7,24 @@ import {
   type Snapshot,
 } from "../game.ts";
 
-/** Decode text from a client. JSON.parse keeps the sign of -0, but a trace or another JSON copy would lose it. */
+/**
+ * Decode text from a client, so the rules get only values that a trace or another JSON copy keeps. JSON.parse keeps
+ * the sign of -0 and turns a large number such as 1e999 into Infinity. Throw on that number, as on invalid JSON.
+ */
 export function decode(text: string): unknown {
-  const value: unknown = JSON.parse(text);
-  // A walk costs far less than a JSON.parse reviver, and most commands have no minus sign.
-  return text.includes("-") ? unsign(value) : value;
+  const root = { value: JSON.parse(text) as unknown };
+  clean(root);
+  return root.value;
 }
 
-function unsign(value: unknown): unknown {
-  if (value === 0) return 0;
-  if (value !== null && typeof value === "object") {
-    const parent = value as Record<string, unknown>;
-    for (const key of Object.keys(parent)) {
-      const child = parent[key];
-      if (Object.is(child, -0)) parent[key] = 0;
-      else if (typeof child === "object") unsign(child);
-    }
+// A walk costs far less than a JSON.parse reviver.
+function clean(parent: Record<string, unknown>) {
+  for (const key of Object.keys(parent)) {
+    const child = parent[key];
+    if (child === 0) parent[key] = 0;
+    else if (typeof child === "number" && !Number.isFinite(child)) throw new SyntaxError("Number too large.");
+    else if (child !== null && typeof child === "object") clean(child as Record<string, unknown>);
   }
-  return value;
 }
 
 /** Encode the snapshots of one publication. Without a view every seat gets the same state, so encode it once. */
