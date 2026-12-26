@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { text } from "node:stream/consumers";
 import test from "node:test";
 import { workspace } from "./starter-fixture.ts";
 import { inventory } from "../src/cli/releases.ts";
@@ -102,4 +103,68 @@ esac`,
     assert.equal(invoke(action).draining, action === "drain");
     assert.equal(readFileSync(join(dir, "admission"), "utf8"), action);
   }
+});
+
+test("retry after interruption preserves admission and deploy errors if cleanup fails", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const dir = join(home, ".local/state/simwren", host);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(join(dir, "admission"), "drain");
+  writeFileSync(
+    join(home, "docker"),
+    `#!/bin/sh
+case "$1" in
+ps|info) exit 0;;
+network) [ "$2" = create ];;
+image) exit 1;;
+*) exit 1;;
+esac`,
+    { mode: 0o700 },
+  );
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+ import {release} from "./src/cli/releases.ts";
+ process.umask(0o077);
+ console.log(JSON.stringify(await release(["release","1","${project}","${host}","${hash}"],async()=>({ok:true,image:"sha256:${id}"}))));
+ `,
+    ],
+    {
+      encoding: "utf8",
+      env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  const result = JSON.parse(child.stdout);
+  assert.equal(result.code, "image");
+  assert.match(result.nextStep, /network simwren-/);
+  assert.equal(readFileSync(join(dir, "admission"), "utf8"), "open");
+  assert.equal(statSync(dir).mode & 0o777, 0o755);
+  assert.equal(statSync(join(dir, "admission")).mode & 0o777, 0o644);
+});
+
+test("a stalled release upload frees the host lock", { skip: process.platform !== "linux" }, async t => {
+  const home = workspace(t);
+  writeFileSync(join(home, "docker"), "#!/bin/sh\nexit 0", { mode: 0o700 });
+  const timer = join(home, "deadline.mjs");
+  writeFileSync(
+    timer,
+    `const schedule=globalThis.setTimeout;
+ globalThis.setTimeout=(fn,ms,...args)=>schedule(fn,ms===60000?10:ms,...args);`,
+  );
+  const child = spawn(
+    process.execPath,
+    ["--import", timer, resolve("dist/src/cli/host-helper.js"), "release", "1", project, host, hash],
+    {
+      timeout: 5000,
+      env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
+    },
+  );
+  const output = await text(child.stdout);
+  assert.equal(JSON.parse(output).code, "transfer");
 });

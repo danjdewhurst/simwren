@@ -1,6 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { closeSync, fsyncSync, mkdirSync, openSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  closeSync,
+  fsyncSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { containerId, deploy, localEngine, manage } from "../../deploy/docker.ts";
@@ -58,6 +67,7 @@ export function inventory(text: string): RecordEntry[] {
 function admission(directory: string, mode: "open" | "drain") {
   const temp = join(directory, "next");
   writeFileSync(temp, mode, { mode: 0o644, flush: true });
+  chmodSync(temp, 0o644);
   renameSync(temp, join(directory, "admission"));
   const fd = openSync(directory, "r");
   try {
@@ -118,41 +128,45 @@ export async function release(
     const built = await stage(hash);
     if (!built.ok || typeof built.image !== "string") return built;
     const directory = join(state, host);
-    mkdirSync(directory, { mode: 0o755 });
+    // A killed helper can leave a marker before Docker records the release.
+    mkdirSync(directory, { recursive: true, mode: 0o755 });
+    chmodSync(directory, 0o755);
     const network = "simwren-" + randomUUID();
-    let created = false,
-      keep = false;
-    try {
-      admission(directory, "open");
-      await docker([
-        "network",
-        "create",
-        "--driver",
-        "bridge",
-        "--opt",
-        "com.docker.network.bridge.enable_icc=false",
-        network,
-      ]);
-      created = true;
-      const result = await deploy(
-        {
-          game: "project",
-          image: built.image,
-          origin: url,
-          port,
-          maxRooms: 4,
-          release: { hostname: host, projectId: project, hash, network, admission: directory },
-        },
-        new AbortController().signal,
-      );
-      if (!result.ok) return result;
-      keep = true;
-      return { ok: true, url, release: hash, port, container: result.container, image: built.image };
-    } finally {
-      if (!keep) {
-        if (created) await docker(["network", "rm", network]);
+    admission(directory, "open");
+    await docker([
+      "network",
+      "create",
+      "--label",
+      "org.simwren.hostname=" + host,
+      "--driver",
+      "bridge",
+      "--opt",
+      "com.docker.network.bridge.enable_icc=false",
+      network,
+    ]);
+
+    const result = await deploy(
+      {
+        game: "project",
+        image: built.image,
+        origin: url,
+        port,
+        maxRooms: 4,
+        release: { hostname: host, projectId: project, hash, network, admission: directory },
+      },
+      new AbortController().signal,
+    );
+    if (!result.ok) {
+      try {
+        const remaining = await docker(["ps", "-aq", "--filter", "label=org.simwren.hostname=" + host]);
+        if (remaining) throw new Error();
+        await docker(["network", "rm", network]);
         rmSync(directory, { recursive: true, force: true });
+      } catch {
+        result.nextStep += " Check the candidate and network " + network + " before retrying.";
       }
+      return result;
     }
+    return { ok: true, url, release: hash, port, container: result.container, image: built.image };
   });
 }
