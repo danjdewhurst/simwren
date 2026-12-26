@@ -158,7 +158,8 @@ test("rooms --address serves only the selected address", {
   skip: process.platform !== "linux",
   timeout: 60_000,
 }, async t => {
-  const { cwd, bin } = fixture(t);
+  const { cwd, bin, stubCompiler } = fixture(t);
+  stubCompiler();
   // The example host already has the loopback mark when the command adds the address.
   for (const [directory, args] of [
     [cwd, [bin, "rooms"]],
