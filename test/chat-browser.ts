@@ -27,7 +27,16 @@ try {
       media.getUserMedia = async options => {
         document.body.dataset.request = "yes";
         if (!allowed) throw new DOMException("Denied", "NotAllowedError");
-        const stream = await get(options);
+        let stream = await get(options);
+        if (document.body.dataset.tone) {
+          for (const track of stream.getTracks()) track.stop();
+          const context = new AudioContext();
+          const tone = new OscillatorNode(context, { frequency: 500 });
+          const output = context.createMediaStreamDestination();
+          tone.connect(output);
+          tone.start();
+          stream = output.stream;
+        }
         const track = stream.getTracks()[0];
         if (track) Object.defineProperty(window, "track", { configurable: true, value: track });
         if (document.body.dataset.defer) {
@@ -38,9 +47,15 @@ try {
         }
         return stream;
       };
+      const heard: number[] = [];
+      Object.assign(window, { heard });
       const start = AudioBufferSourceNode.prototype.start;
       AudioBufferSourceNode.prototype.start = function (...args) {
-        if (this.buffer?.getChannelData(0).some(value => value !== 0)) document.body.dataset.heard = "yes";
+        const samples = this.buffer?.getChannelData(0) ?? [];
+        if (samples.some(value => value !== 0)) {
+          document.body.dataset.heard = "yes";
+          heard.push(...samples);
+        }
         start.apply(this, args);
       };
       // Count the microphone processors that the audio thread still calls. Their own code stays unchanged.
@@ -65,7 +80,15 @@ try {
           }
         });`;
       const { AudioContext } = window;
+      const device = new AudioContext();
+      const rate = device.sampleRate;
+      void device.close();
       window.AudioContext = class extends AudioContext {
+        // Firefox refuses a microphone in a context with another sample rate.
+        createMediaStreamSource(stream: MediaStream) {
+          if (this.sampleRate !== rate) throw new DOMException("Other sample rate", "NotSupportedError");
+          return super.createMediaStreamSource(stream);
+        }
         constructor(options?: AudioContextOptions) {
           super(options);
           const worklet = this.audioWorklet;
@@ -135,6 +158,26 @@ try {
   await a.mouse.up();
   const ended = () => a.waitForFunction(() => Reflect.get(window, "track").readyState === "ended");
   await ended();
+  // The worklet converts the rate of the device to 16 kHz, so the pitch must stay.
+  await a.evaluate(() => {
+    document.body.dataset.tone = "yes";
+  });
+  await b.evaluate(() => Reflect.get(window, "heard").splice(0));
+  await a.mouse.down();
+  await a.getByText("Mic live").waitFor();
+  await b.waitForFunction(() => Reflect.get(window, "heard").length > 16000);
+  await a.mouse.up();
+  await ended();
+  const pitch = await b.evaluate(() => {
+    // Skip the start, which can still hold the end of the last recording.
+    const samples: number[] = Reflect.get(window, "heard").slice(3200);
+    const rises = samples.filter((value, i) => value >= 0 && (samples[i - 1] ?? 0) < 0).length;
+    return (rises * 16000) / samples.length;
+  });
+  assert(Math.abs(pitch - 500) < 15, `A 500 Hz tone arrived at ${pitch} Hz`);
+  await a.evaluate(() => {
+    delete document.body.dataset.tone;
+  });
   await a.evaluate(() => {
     document.body.dataset.defer = "yes";
   });

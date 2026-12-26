@@ -1,5 +1,7 @@
+import { createVoice } from "../src/client/voice.ts";
 import { createChat } from "../src/server/chat.ts";
 import assert from "node:assert/strict";
+import { resolveObjectURL } from "node:buffer";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import test from "node:test";
@@ -206,3 +208,97 @@ test("a third seat change cannot undo a block between existing peers", () => {
   say();
   assert.equal(packets.length, 1);
 });
+
+for (const rate of [48000, 44100, 16000, 8000])
+  test(`the microphone of a ${rate} Hz device sends 16 kHz voice`, async t => {
+    type Packetizer = { port: { onmessage?: () => void }; process: (inputs: number[][][]) => boolean };
+    let Processor: (new () => Packetizer) | undefined;
+    let sent: (data: ArrayBuffer) => void = () => {};
+    class FakeContext {
+      sampleRate: number;
+      audioWorklet = {
+        async addModule(url: string) {
+          const code = await resolveObjectURL(url)?.text();
+          class Base {
+            port = { postMessage: (data: ArrayBuffer) => sent(data) };
+          }
+          const register = (_: string, made: typeof Processor) => {
+            Processor = made;
+          };
+          new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", code ?? "")(
+            Base,
+            register,
+            rate,
+          );
+        },
+      };
+      constructor(options?: { sampleRate: number }) {
+        this.sampleRate = options?.sampleRate ?? rate;
+      }
+      async resume() {}
+      async close() {}
+      createMediaStreamSource() {
+        // Firefox refuses a stream with another rate than the context.
+        if (this.sampleRate !== rate) throw new DOMException("Other sample rate", "NotSupportedError");
+        return { connect() {}, disconnect() {} };
+      }
+    }
+    class FakeNode {
+      port = { close() {}, postMessage() {}, onmessage: (_: { data: ArrayBuffer }) => {} };
+      constructor() {
+        sent = data => this.port.onmessage({ data });
+      }
+      disconnect() {}
+    }
+    const mediaDevices = { getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }) };
+    for (const [name, value] of Object.entries({
+      AudioContext: FakeContext,
+      AudioWorkletNode: FakeNode,
+      navigator: { mediaDevices },
+    })) {
+      const before = Object.getOwnPropertyDescriptor(globalThis, name);
+      Object.defineProperty(globalThis, name, { configurable: true, value });
+      t.after(() => {
+        if (before) Object.defineProperty(globalThis, name, before);
+        else Reflect.deleteProperty(globalThis, name);
+      });
+    }
+    const frames: Buffer[] = [];
+    const states: string[] = [];
+    const voice = createVoice(
+      frame => frames.push(Buffer.from(frame, "base64")),
+      state => states.push(state),
+    );
+    await voice.start();
+    assert.equal(states.at(-1), "Mic live");
+    assert(Processor);
+    const Made = Processor;
+    // One second of a tone, in the blocks of a browser.
+    const record = (frequency: number) => {
+      frames.length = 0;
+      const processor = new Made();
+      const wave = Array.from({ length: rate }, (_, i) => Math.sin((2 * Math.PI * frequency * i) / rate) / 2);
+      for (let i = 0; i < rate; i += 128) processor.process([[wave.slice(i, i + 128)]]);
+      const bytes = Buffer.concat(frames);
+      // Skip the first frame, where the tone starts with a click.
+      return Array.from({ length: bytes.length / 2 }, (_, i) => bytes.readInt16LE(i * 2) / 32767).slice(320);
+    };
+    const samples = record(500);
+    assert(frames.length === 49 || frames.length === 50, `${frames.length} frames`);
+    assert(frames.every(frame => frame.length === 640));
+    const rises = samples.filter((value, i) => value >= 0 && (samples[i - 1] ?? 0) < 0).length;
+    assert(Math.abs(rises - (frames.length - 1) * 10) <= 1, `${rises} waves in ${frames.length} frames`);
+    const peak = (tone: number[]) => Math.max(...tone);
+    assert(Math.abs(peak(samples) - 0.5) < 0.01, `The peak is ${peak(samples)}`);
+    // 16 kHz voice cannot hold a tone above 8 kHz. Without a filter it returns as another, audible tone.
+    if (rate > 20_000)
+      for (const frequency of [9000, 10_000, 12_000, 15_000]) {
+        const alias = peak(record(frequency));
+        assert(alias < 0.005, `A ${frequency} Hz tone leaves the peak ${alias}`);
+      }
+    if (rate > 10_000) {
+      const speech = peak(record(5000));
+      assert(speech > 0.45, `A 5 kHz tone has the peak ${speech}`);
+    }
+    voice.close();
+  });
