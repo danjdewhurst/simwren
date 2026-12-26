@@ -336,3 +336,50 @@ test("hosts of a seeded project start each round and room from its seed", { time
   }
   assert.equal(rooms.size, 2);
 });
+
+test("a seeded project keeps values that plain rules store on themselves", () => {
+  type Cached = Game<Climb, number> & { table?: Map<number, number>; count?: number };
+  const lazy: Cached = {
+    ...game,
+    step(this: Cached, state, [input]) {
+      if (!this.table) this.table = new Map([[1, 1]]);
+      return { ...state, height: state.height + (this.table.get(input ?? 0) ?? 0) };
+    },
+  };
+  const cached = defineProject(lazy, settings);
+  assert(cached.sweep?.({ runs: 3 }).ok);
+  assert(cached.seeded?.(2).playtest().summary.ok);
+
+  // A counter on the rules is hidden state, with a seed or without one.
+  const counter = (): Cached => ({
+    ...game,
+    step(this: Cached, state, [input]) {
+      this.count = (this.count ?? 0) + 1;
+      return { ...state, height: state.height + (input ?? 0) + (this.count > 1 ? 1 : 0) };
+    },
+  });
+  assert.equal(defineProject(counter(), settings).playtest().summary.repeatable, false);
+  const report = defineProject(counter(), settings).sweep?.({ runs: 3 });
+  assert(report && !report.ok);
+  assert.equal(report.failures[0]?.code, "repeatability");
+});
+
+test("a value that rules keep from their start stays with its seed", () => {
+  type Dealt = Game<Climb, number> & { deck?: number };
+  const dealt: Dealt = {
+    ...game,
+    step(this: Dealt, state, [input]) {
+      this.deck ??= this.initial().seed;
+      return { seed: this.deck, height: state.height + (input ?? 0) };
+    },
+  };
+  const project = defineProject(dealt, { ...settings, report: ({ seed }) => ({ seed }) });
+  const { seeded, sweep } = project;
+  assert(seeded && sweep);
+  // Neither a match without a seed nor one with another seed can leave its value behind.
+  assert.deepEqual(project.playtest().summary.report, { seed: 0 });
+  assert.deepEqual(seeded(7).playtest().summary.report, { seed: 7 });
+  assert.deepEqual(seeded(8).seeded?.(9).playtest().summary.report, { seed: 9 });
+  assert.deepEqual(sweep({ runs: 3 }).report, { seed: { min: 1, mean: 2, max: 3 } });
+  assert.deepEqual(project.playtest().summary.report, { seed: 0 });
+});
