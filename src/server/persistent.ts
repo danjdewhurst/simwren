@@ -57,13 +57,28 @@ export async function createPersistentRoomHost<State, Input, View = State, Progr
         throw new Error("Use a room transaction.");
       },
     };
+    /** The save text that the last commit left for each seat of a room. This host is the only writer. */
+    const stored = new Map<string, string[]>();
     const journal = {
       restored,
       async write(record: Checkpoint<State>) {
         const data = codec.encode(record);
-        await db.commit(record.roomId, data, gameId, rows(record));
+        const current = rows(record);
+        const last = stored.get(record.roomId);
+        // Forget it during the commit, because a failure can leave either text.
+        stored.delete(record.roomId);
+        // The text names its profile, so equal text is the same save.
+        const changed = current.filter(({ text }, slot) => text !== last?.[slot]);
+        await db.commit(record.roomId, data, gameId, changed);
+        stored.set(
+          record.roomId,
+          current.map(({ text }) => text),
+        );
       },
-      remove: (id: string) => db.remove(id),
+      remove(id: string) {
+        stored.delete(id);
+        return db.remove(id);
+      },
       close: () => db.close(),
     };
     return {
