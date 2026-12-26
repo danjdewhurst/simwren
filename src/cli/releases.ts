@@ -28,9 +28,12 @@ const problem = (code: string, reason: string, nextStep: string) => ({
 });
 
 // One Linux service account. The parent keeps the open file description locked until the operation ends.
-export async function exclusive(run: () => Promise<CommandResult>): Promise<CommandResult> {
-  mkdirSync(state, { recursive: true, mode: 0o700 });
-  const fd = openSync(state, "r");
+export async function exclusive(
+  run: () => Promise<CommandResult>,
+  directory = state,
+): Promise<CommandResult> {
+  mkdirSync(directory, { recursive: true, mode: 0o700 });
+  const fd = openSync(directory, "r");
   try {
     const lock = spawnSync("flock", ["-n", "-E", "75", "3"], { stdio: ["ignore", "ignore", "ignore", fd] });
     if (lock.status === 75)
@@ -101,7 +104,23 @@ export async function release(
       : args.length !== 4 || !action || !isAction(action))
   )
     return problem("protocol", "Invalid release request.", "Run simwren-host --help.");
+  const url = "https://" + host;
+  const folder = join(state, "routes");
+  const file = join(folder, host);
+  // Emergency revocation must work during a build or a Docker outage.
+  if (action === "unroute")
+    return exclusive(async () => {
+      const previous = readRoute(host);
+      if (!previous || previous.hash !== hash)
+        return problem("missing", "No matching route.", "Check the active release.");
+      if (previous.project !== project)
+        return problem("owner", "Route belongs to another project.", "Check the registered project.");
+      rmSync(file);
+      syncDirectory(folder);
+      return { ok: true, url, release: hash, routed: false };
+    }, folder);
   return exclusive(async () => {
+    const previous = routing ? readRoute(host) : undefined;
     const docker = await localEngine(new AbortController().signal, "SIGKILL");
     // Docker retains labels and fixed bindings even for stopped containers.
     const ids = await docker(["ps", "-aq", "--no-trunc", "--filter", "label=org.simwren.release"]);
@@ -121,34 +140,31 @@ export async function release(
     );
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
-    const url = "https://" + host;
     if (routing) {
-      const folder = join(state, "routes");
-      const file = join(folder, host);
-      const previous = readRoute(host);
       if (previous && previous.project !== project)
         return problem("owner", "Route belongs to another project.", "Check the registered project.");
-      if (action === "unroute") {
-        if (!previous || previous.hash !== hash)
-          return problem("missing", "No matching route.", "Check the active release.");
-        rmSync(file);
-      } else {
-        if (!current || !(await ready(current)))
+      if (!current || !(await ready(current)))
+        return problem(
+          "route",
+          "Release unavailable or mismatched.",
+          "Check ownership, digest, matching image version and game startup.",
+        );
+      return exclusive(async () => {
+        if (readRoute(host)?.generation !== previous?.generation)
           return problem(
-            "route",
-            "Release unavailable or mismatched.",
-            "Check ownership, digest and game startup.",
+            "busy",
+            "The route changed during verification.",
+            "Confirm the current route before retrying.",
           );
-        mkdirSync(folder, { recursive: true, mode: 0o700 });
         const temp = join(folder, "next");
         writeFileSync(temp, JSON.stringify({ ...current, grant, generation: randomUUID() }), {
           mode: 0o600,
           flush: true,
         });
         renameSync(temp, file);
-      }
-      syncDirectory(folder);
-      return { ok: true, url, release: hash, routed: action === "route" };
+        syncDirectory(folder);
+        return { ok: true, url, release: hash, routed: true };
+      }, folder);
     }
     if (action !== "release") {
       if (!current || !isAction(action))
