@@ -96,14 +96,17 @@ ${entry}`,
       assert.equal(nested.attempt, 2);
       assert.equal(await rules(), "1-1-one");
 
-      // Two builds proved that the output of TypeScript starts no build. The rest is about the watcher, so a
-      // stand-in lists the same files.
+      // The first two builds ran TypeScript. The rest is about the watcher, so a stand-in lists the same files. Like
+      // TypeScript, it writes the output again in each build, and that must still start no build.
       useCompiler(
         { file, write },
-        `import { globSync } from "node:fs";
+        `import { globSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 for (const name of globSync("{.,rules,levels}/*.ts")) console.log(resolve(name));
-for (const name of globSync("{dist,types}/**/*.{js,ts}")) console.log("TSFILE: " + resolve(name));`,
+for (const name of globSync("{dist,types}/**/*.{js,ts}")) {
+  writeFileSync(name, readFileSync(name));
+  console.log("TSFILE: " + resolve(name));
+}`,
       );
 
       // A rename save replaces the file in one step.
