@@ -198,16 +198,19 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
     ]);
     if (label !== (project ? "project-v1" : "examples-v1")) throw new Error();
 
-    if (options.data) {
+    const engine = docker;
+    async function checkVolume(own?: string) {
+      if (!options.data) return;
       stage = "data";
       nextStep = "Check the local Docker engine.";
-      const users = await docker(["ps", "--quiet", "--filter", "volume=" + options.data]);
-      if (users) {
-        reason = `A running container uses the volume ${options.data}. Two hosts must not write the same saves.`;
-        nextStep = `Drain and stop ${users.split(/\s+/).join(", ")}, then retry.`;
-        throw new Error();
-      }
+      const running = await engine(["ps", "--quiet", "--filter", "volume=" + options.data]);
+      const users = running.split(/\s+/).filter(id => id && !own?.startsWith(id));
+      if (!users.length) return;
+      reason = `A running container uses the volume ${options.data}. Two hosts must not write the same saves.`;
+      nextStep = `Drain and stop ${users.join(", ")}, then retry.`;
+      throw new Error();
     }
+    await checkVolume();
 
     stage = "start";
     nextStep = "Check Docker resource limits and choose an unused port or --port 0.";
@@ -218,6 +221,8 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
     const container = await docker(["--config", temp, ...createArgs(options, image, name, cidFile)]);
     if (!containerId.test(container)) throw new Error();
     await docker(["start", container], 30_000, signal);
+    // Two deploy commands can pass the first check together. The one that starts last then finds the other here.
+    await checkVolume(container);
     stage = "health";
     nextStep =
       "Check the game assets, access policy and image health check. Keep the previous instance live.";
