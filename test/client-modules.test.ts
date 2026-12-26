@@ -162,6 +162,11 @@ test("the client walk warns only about names that the page and its import map ca
     missing("ui"),
     missing("client"),
   ]);
+  // A node: name is a valid URL, but no page can load it.
+  const [builtin, ...others] = await load(html, "node:fs");
+  assert.match(builtin ?? "", /cannot load "node:fs", which client\.ts imports\. .*Remove the import/);
+  assert.deepEqual(others, []);
+  assert.deepEqual(await load(map('{"imports":{"node:fs":"/assets/fs.js"}}'), "node:fs"), []);
   // The check cannot judge these maps.
   for (const page of [
     map('{"imports":'),
