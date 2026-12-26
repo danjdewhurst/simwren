@@ -96,7 +96,7 @@ function select(args: string[]) {
       return;
     }
     if (!matches.length) usage(`No test paths contain ${JSON.stringify(filter)}.`);
-    return matches.map(({ file }) => file);
+    return matches.map(({ file }) => file).sort((a, b) => cost(b) - cost(a));
   }
   if (args.length !== 1) usage("Unexpected arguments.");
   const files = shards()[Number(mode) - 1];
@@ -134,8 +134,10 @@ function runTests(files: string[]) {
       console.log(`${seconds.toFixed(1).padStart(6)} s ${file}`);
     if (failed.size) {
       const paths = [...failed].sort();
-      if (paths.every(path => /^[\w./-]+$/.test(path))) console.log("Rerun: node --test", ...paths);
-      else console.log("Failed test files:", JSON.stringify(paths));
+      if (paths.every(path => /^[\w./-]+$/.test(path))) {
+        const cap = limit === undefined ? "" : " --test-concurrency=" + concurrency;
+        console.log("Rerun: node --test" + cap, ...paths);
+      } else console.log("Failed test files:", JSON.stringify(paths));
     }
   });
   // Explicit file order starts the longest tests first. The CLI sorts paths.

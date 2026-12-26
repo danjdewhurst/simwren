@@ -20,7 +20,7 @@ From the checkout root, use `node test/ci-shard.ts --list` to get a JSON array o
 2. Run `npm run build` after source edits to refresh compiled assets.
 3. Run `node test/ci-shard.ts --match replay` to execute the same selection. Both commands use a case-sensitive literal substring of the checkout-relative path with forward slashes. An empty result gives `[]` for a list. A missing, empty or unmatched run filter exits with status 2.
 
-For a failed run, look for the `Rerun: node --test …` line below the timings. It lists failed files once each. Run it from the same checkout with the same build. For failures that depend on parallel work or the runner environment, repeat the original command.
+For a failed run, look for the `Rerun: node --test …` line below the timings. It lists failed files once each and preserves an explicit concurrency limit. Paths with shell punctuation or spaces appear as a JSON list instead. Run it from the same checkout with the same build. The direct retry does not set the runner’s compiler limits or cache. Repeat the original command for failures that depend on its environment or scheduling.
 
 On a busy machine, use `SIMWREN_TEST_CONCURRENCY=2 npm run check` to run at most two test files at once. This positive integer also applies to a shard or a filtered run. It does not limit processes started inside a test. The default remains 1.5 times Node’s available parallelism, rounded up.
 

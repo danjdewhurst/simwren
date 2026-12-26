@@ -139,7 +139,12 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
     spawnSync(process.execPath, [join(import.meta.dirname, "ci-shard.ts"), index], {
       cwd,
       encoding: "utf8",
-      env: { ...process.env, NODE_TEST_CONTEXT: undefined, GOMEMLIMIT: memoryLimit },
+      env: {
+        ...process.env,
+        NODE_TEST_CONTEXT: undefined,
+        SIMWREN_TEST_CONCURRENCY: undefined,
+        GOMEMLIMIT: memoryLimit,
+      },
     });
   const failed = run("1");
   assert.equal(failed.status, 1);
@@ -196,9 +201,17 @@ test("list and run the same subset without silently accepting an empty run", t =
     join(cwd, "test/a.test.ts"),
     'import test from "node:test"; test("bad", () => { throw Error("bad"); });',
   );
+  // Guide tests always go to shard 8 but should start before cheap files in a focused run.
+  writeFileSync(join(cwd, "test/guides.test.ts"), 'console.log("guide");');
   const both = run("--match", ".test.ts");
+  assert.ok(both.stdout.startsWith("test/guides.test.ts\n"), both.stdout);
   assert.equal(both.status, 1);
-  assert.match(both.stdout, /Rerun: node --test test\/a.test.ts test\/b.test.ts/);
+  assert.match(both.stdout, /Rerun: node --test --test-concurrency=1 test\/a.test.ts test\/b.test.ts/);
+  writeFileSync(join(cwd, "test/with spaces.test.ts"), 'throw Error("fixture");');
+  const spaced = run("--match", "with spaces");
+  assert.equal(spaced.status, 1);
+  assert.ok(spaced.stdout.includes('Failed test files: ["test/with spaces.test.ts"]'));
+  assert.doesNotMatch(spaced.stdout, /Rerun:/);
   concurrency = "0";
   const invalidLimit = run();
   assert.equal(invalidLimit.status, 2);
