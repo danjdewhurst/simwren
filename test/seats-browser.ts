@@ -253,6 +253,49 @@ export async function seatFailures(browser: Browser) {
         .locator("[data-simwren-dev] .panel .kept")
         .filter({ hasText: "changed from 2 to 1" })
         .waitFor();
+      await page.locator("[data-simwren-dev] .pill").click();
+      // Two saves in a row start a new match for the same reason. A closed message does not hide the next one.
+      const single = read("simwren.ts");
+      const other = single.replace("match: randomUUID()", "match: randomUUID(), extra: 1");
+      assert.notEqual(other, single);
+      for (const text of [other, single]) {
+        const count = frame(page, 0).locator("#count");
+        await count.filter({ hasText: "11 lights" }).waitFor();
+        await frame(page, 0).locator("#one").click();
+        await count.filter({ hasText: "10 lights" }).waitFor();
+        const match = await save("simwren.ts", text);
+        assert.deepEqual(match, { kept: false, reason: "$.extra changed in the initial state" });
+        await notice.getByRole("button", { name: "Hide this message" }).click();
+        await notice.waitFor({ state: "hidden" });
+      }
+    },
+    async crowd({ context, url, write, read, until }) {
+      write(
+        "client.ts",
+        `${read("client.ts")}
+const practice = room.practice(Array(9).fill(() => null));
+Object.assign(globalThis, { bot: () => practice.start() });`,
+      );
+      write("simwren.ts", read("simwren.ts").replace("{ ...game, initial", "{ ...game, slots: 9, initial"));
+      await until(({ slots, building, build }) => slots === 9 && !building && build.ok);
+      const page = await context.newPage();
+      await page.goto(`${url}simwren-dev/seats`);
+      for (let slot = 0; slot < 8; slot++) await shows(page, slot, `Player ${slot + 1}`);
+      // The room refuses the bot, because a frame can hold only its own seat. The player stays.
+      const refused = page
+        .waitForEvent("websocket", socket => socket.url().endsWith(".extra"))
+        .then(socket => socket.waitForEvent("close"));
+      const player = page.frame("simwren-seat-0");
+      let loads = 0;
+      page.on("framenavigated", loaded => {
+        if (loaded === player) loads++;
+      });
+      assert.equal(await player?.evaluate("bot()"), true);
+      await refused;
+      // The page would load the frame of a full room again after half a second.
+      await page.waitForTimeout(1500);
+      assert.equal(loads, 0);
+      assert.equal(await page.locator("figure .note").first().innerText(), "");
     },
     async practice({ context, url, write, read, until }) {
       const bot = (slot: number) =>
@@ -443,8 +486,17 @@ addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
     pages: ["--keep-match"],
   };
   const only = process.env.SIMWREN_SEAT_CHECK;
-  for (const [name, check] of Object.entries(checks))
-    if (!only || only === name) await withStarter(browser, flags[name] ?? [], check);
+  requireName(only, Object.keys(checks));
+  for (const [name, check] of Object.entries(checks)) {
+    if (only && only !== name) continue;
+    await withStarter(browser, flags[name] ?? [], check);
+    console.log(`Passed on the seats page: ${name}.`);
+  }
+}
+
+/** A check that does not exist must not pass. */
+function requireName(name: string | undefined, names: string[]) {
+  if (name && !names.includes(name)) throw new Error(`Unknown check: ${name}. Choose ${names.join(", ")}.`);
 }
 
 /** Each player sees only their own hand. The client sends the first card. */
@@ -620,6 +672,14 @@ export async function seatsPage(browser: Browser, screenshots?: string) {
     write("simwren.ts", project);
     await until(({ slots, building }) => slots === 2 && !building);
     await phone.setViewportSize({ width: 390, height: 844 });
+    // This browser blocks site data.
+    await phone.addInitScript(() =>
+      Object.defineProperty(window, "sessionStorage", {
+        get() {
+          throw new DOMException("Access is denied.", "SecurityError");
+        },
+      }),
+    );
     await phone.goto(`${url}simwren-dev/seats`);
     await Promise.all([shows(phone, 0, "Your turn"), shows(phone, 1, "Rival")]);
     assert.equal(await phone.getByLabel("Frame size").inputValue(), "phone");
@@ -650,21 +710,20 @@ export async function seatsPage(browser: Browser, screenshots?: string) {
 }
 
 if (import.meta.main) {
+  const checks: Record<string, () => Promise<void>> = {
+    memory: () => seatMemory(browser),
+    failures: () => seatFailures(browser),
+    page: () => seatsPage(browser, process.env.SIMWREN_SCREENSHOTS),
+  };
+  // Name one check to run it alone. SIMWREN_SEAT_CHECK names one part of failures.
+  const only = process.argv[2];
+  requireName(only, Object.keys(checks));
   const browser = await launchChrome();
   try {
-    // Name one check to run it alone.
-    const only = process.argv[2];
-    if (!only || only === "memory") {
-      await seatMemory(browser);
-      console.log("Two tabs kept their seats in ten reloads.");
-    }
-    if (!only || only === "failures") {
-      await seatFailures(browser);
-      console.log("The seats page handled a busy host, a page policy and page errors.");
-    }
-    if (!only || only === "page") {
-      await seatsPage(browser, process.env.SIMWREN_SCREENSHOTS);
-      console.log("The seats page showed and played every seat.");
+    for (const [name, check] of Object.entries(checks)) {
+      if (only && only !== name) continue;
+      await check();
+      console.log(`Passed: ${name}.`);
     }
   } finally {
     await browser.close();
