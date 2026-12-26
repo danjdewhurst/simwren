@@ -9,7 +9,7 @@ import { game } from "./game.ts";
 
 const capture = () => (process.env.SIMWREN_CAPTURE === "1" ? createCapture() : undefined);
 
-/** A returning player keeps the score of the current round. A win resets it to zero. */
+/** A returning player keeps the score of the current round. A finished round starts again at zero. */
 type Progress = { score: number };
 
 export function seedDashSaves(path = ".simwren/saves"): SaveOptions<Field, Progress> {
@@ -17,18 +17,21 @@ export function seedDashSaves(path = ".simwren/saves"): SaveOptions<Field, Progr
     store: createLocalSaveStore(path),
     gameId: "seed-dash",
     progress: (state, slot) => ({ score: state.birds[slot]?.score ?? 0 }),
-    // Accept only a score below the goal, so a restore never starts with a winner.
+    // A round can end at the goal or above it, so accept those scores too.
     accepts: (value): value is Progress =>
       !!value &&
       typeof value === "object" &&
       Object.keys(value).join() === "score" &&
       Number.isSafeInteger((value as Progress).score) &&
-      (value as Progress).score >= 0 &&
-      (value as Progress).score < goal,
-    restore: (state, slot, saved) => ({
-      ...state,
-      birds: state.birds.map((bird, index) => (index === slot ? { ...bird, score: saved.score } : bird)),
-    }),
+      (value as Progress).score >= 0,
+    restore: (state, slot, saved) => {
+      // A restore never starts with a winner.
+      const score = saved.score < goal ? saved.score : 0;
+      return {
+        ...state,
+        birds: state.birds.map((bird, index) => (index === slot ? { ...bird, score } : bird)),
+      };
+    },
   };
 }
 
