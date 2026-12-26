@@ -65,9 +65,9 @@ try {
     await client.evaluate(async () => {
       const path = "/three.module.js";
       const { SkinnedMesh } = await import(path);
-      const compute = SkinnedMesh.prototype.computeBoundingSphere;
-      SkinnedMesh.prototype.computeBoundingSphere = function () {
-        compute.call(this);
+      const update = SkinnedMesh.prototype.updateMatrixWorld;
+      SkinnedMesh.prototype.updateMatrixWorld = function (force: boolean) {
+        update.call(this, force);
         if (this.name === "Robot") {
           const { dataset } = document.body;
           dataset.y = String(this.skeleton.bones[0].position.y);

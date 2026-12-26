@@ -62,6 +62,56 @@ test("Studio blends the skin and face, solves a hand target and recovers indepen
     b.dispose();
   }
 });
+test("an animated model measures its pose for a pointer, not for each frame", async t => {
+  const model = createModel(asset);
+  t.after(() => model.dispose());
+  await model.ready;
+  const mesh = model.group.getObjectByName("Robot");
+  assert(mesh instanceof T.SkinnedMesh);
+  const measure = t.mock.method(T.SkinnedMesh.prototype, "computeBoundingSphere");
+  const hits = (y: number) => {
+    // The renderer does this on each frame.
+    model.group.updateMatrixWorld(true);
+    const ray = new T.Raycaster(new T.Vector3(0, y, 20), new T.Vector3(0, 0, -1));
+    return ray.intersectObject(model.group).length > 0;
+  };
+  assert(hits(1.5));
+  assert(!hits(51.5));
+  measure.mock.resetCalls();
+  model.update(1 / 60);
+  assert.equal(measure.mock.callCount(), 0);
+  // A pose can leave the bounds that an earlier pointer measured.
+  const hips = model.group.getObjectByName("Hips");
+  assert(hips);
+  hips.position.y += 50 / model.group.scale.y;
+  assert(hits(51.5));
+  assert(!hits(1.5));
+  assert.equal(mesh.frustumCulled, false);
+});
+test("a rigged model without a clip measures its pose once", async t => {
+  const data = JSON.parse(Buffer.from(asset.gltf, "base64").toString());
+  delete data.animations;
+  // Many tools export the rig below a scaled node.
+  const [scene] = data.scenes;
+  scene.nodes = [data.nodes.push({ scale: [0.01, 0.01, 0.01], children: scene.nodes }) - 1];
+  const model = createModel({ ...asset, gltf: Buffer.from(JSON.stringify(data)).toString("base64") });
+  t.after(() => model.dispose());
+  await model.ready;
+  const measure = t.mock.method(T.SkinnedMesh.prototype, "computeBoundingSphere");
+  const hits = (x: number) => {
+    const ray = new T.Raycaster(new T.Vector3(x, 1.5, 20), new T.Vector3(0, 0, -1));
+    return ray.intersectObject(model.group).length > 0;
+  };
+  // A pointer can look for the model before its first frame.
+  model.group.position.x = 12;
+  hits(12);
+  model.group.updateMatrixWorld(true);
+  assert(hits(12));
+  assert(!hits(0));
+  model.update(1 / 60);
+  assert(hits(12));
+  assert(measure.mock.callCount() <= 1, `Measured ${measure.mock.callCount()} times`);
+});
 test("Studio skips missing bones and incompatible tracks", async () => {
   const { model } = await load(asset.gltf);
   try {
