@@ -19,6 +19,7 @@ echo login-banner
 if [ "$STATUS" = 255 ]; then exit 255; fi
 for command do :; done
 case "$command" in
+  *checkPort*mkdir*) cat >/dev/null; exit "$SETUP_EXIT";;
   *checkPort*) exit "$SETUP_EXIT";;
 esac
 PATH="$PWD" /bin/sh -c "$command"
