@@ -9,6 +9,7 @@ import { fork } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
+import { reply } from "../src/server/pg-rooms.ts";
 import { type Database, start } from "./persistent-child.ts";
 import { closePeers, peer } from "./room-peer.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
@@ -115,6 +116,45 @@ test("expiry releases the saved profiles and verification leaves them untouched"
   assert.deepEqual(reopened.rooms.list(), []);
   const again = await pair(reopened.url, a.profile, b.profile);
   assert.deepEqual(again.a.frame.state.points, [2, 1]);
+});
+
+test("a silent PostgreSQL connection closes every match and lets the host stop", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (text: string) => errors.push(text));
+  let silent = false;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => {
+    release = resolve;
+  });
+  const host = await start({
+    client: {
+      async query(sql) {
+        if (silent) await gate;
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  // Without a limit this test fails, and its host must still stop.
+  t.after(() => {
+    release();
+    return Promise.allSettled([host.rooms.draining || host.close(), closePeers()]);
+  });
+  const address = url(host.port);
+  const users = [await pair(address), await pair(address)].flatMap(({ a, b }) => [a, b]);
+  t.mock.property(reply, "ms", 50);
+  silent = true;
+  assert.deepEqual(await Promise.all(users.map(user => user.closed)), [1012, 1012, 1012, 1012]);
+  assert(host.rooms.draining);
+  assert.deepEqual(host.rooms.list(), []);
+  assert.match(errors[0] ?? "", /^PostgreSQL did not answer/);
+  // Either result of the last commit can be durable, so only a restart decides.
+  for (const { seat } of users) {
+    assert.equal(await peer(address, { type: "resume", token: seat.token }).closed, 1012);
+    assert.equal(await peer(address, { type: "create", profile: seat.profile }).closed, 4011);
+  }
+  await assert.rejects(host.close(), /did not answer/);
 });
 
 const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;

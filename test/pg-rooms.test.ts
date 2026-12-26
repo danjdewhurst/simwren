@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
-import { openPgRooms } from "../src/server/pg-rooms.ts";
+import { openPgRooms, reply } from "../src/server/pg-rooms.ts";
 import { createPostgresSaveStore } from "../src/server/postgres.ts";
 
 for (const lost of ["COMMIT", "ROLLBACK"]) {
@@ -67,6 +67,54 @@ test("a confirmed rollback of a room removal keeps the PostgreSQL room database 
   const remove = "DELETE FROM simwren_rooms WHERE id = $1";
   assert.deepEqual(queries.slice(from), ["BEGIN", remove, "ROLLBACK", "BEGIN", remove, "COMMIT"]);
   await db.close();
+});
+
+for (const lost of ["SELECT save_text", "BEGIN", "INSERT", "COMMIT", "SELECT pg_advisory_unlock"]) {
+  test(`a missing reply to ${lost} ends every PostgreSQL room operation within the limit`, {
+    timeout: 5000,
+  }, async t => {
+    t.mock.property(reply, "ms", 20);
+    const errors: string[] = [];
+    t.mock.method(console, "error", (text: string) => errors.push(text));
+    const queries: string[] = [];
+    let answer = () => {};
+    const db = await openPgRooms({
+      async query(sql) {
+        queries.push(sql);
+        if (sql.startsWith(lost))
+          await new Promise<void>(resolve => {
+            answer = resolve;
+          });
+        return { rows: sql.startsWith("SELECT CASE") ? [] : [{ ok: true, save_text: "" }], rowCount: 1 };
+      },
+    });
+    await db.load();
+    const results = await Promise.allSettled([
+      db.read("game", "a".repeat(64)),
+      db.commit("a", "one", "game", []),
+      db.remove("b"),
+    ]);
+    await assert.rejects(db.close(), /did not answer within 20 ms\. End the client/);
+    assert.equal(results[2].status, lost === "SELECT pg_advisory_unlock" ? "fulfilled" : "rejected");
+    assert.deepEqual(errors, [
+      "PostgreSQL did not answer within 20 ms. End the client and restart the host.",
+    ]);
+    // A late reply must not let the stopped transaction continue.
+    answer();
+    await new Promise(resolve => setImmediate(resolve));
+    assert(queries.at(-1)?.startsWith(lost));
+  });
+}
+
+test("a slow PostgreSQL startup has no reply limit", async t => {
+  t.mock.property(reply, "ms", 1);
+  const db = await openPgRooms({
+    async query(sql) {
+      await new Promise(resolve => setTimeout(resolve, 10));
+      return { rows: sql.startsWith("SELECT CASE") ? [] : [{ ok: true }], rowCount: 1 };
+    },
+  });
+  assert.deepEqual(await db.load(), []);
 });
 
 const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
