@@ -2,7 +2,7 @@
 
 Historical prototype for [the private routing experiment](two-games.md). Use only on an approved, isolated, disposable host with synthetic data. The fixture trusts local files, keeps sessions in memory and lacks production request and resource limits. The probe changes routes, forces a reload and revokes access. Use a dedicated Caddy process. Never point it at a shared service.
 
-Use a fresh private directory named `trial428` under the remote user's home. Place the Caddyfile there and use absolute certificate paths. For each NAME in the runbook, run the following inside the directory after creating a private `gate` subdirectory. Keep the private keys on the VM.
+Use a fresh private directory named `trial428` under the remote user's home. Place the Caddyfile there and use absolute certificate paths. For each distinct NAME in the runbook, run the following inside the directory after creating a private `gate` subdirectory. Keep the private keys on the VM.
 
 <!-- guide: privileged -->
 ```sh
@@ -27,7 +27,7 @@ XDG_CONFIG_HOME=$PWD/conf XDG_DATA_HOME=$PWD/data caddy start --config Caddyfile
 ## Access service
 
 <!-- guide: fragment -->
-```js
+```text
 const http = require("http"),
   net = require("net"),
   fs = require("fs"),
@@ -107,14 +107,14 @@ server.listen(18200, "127.0.0.1");
 
 ## Browser probe
 
-Copy only the public `pins` file to a private scratch directory under the local checkout. Save the second listing there as `run.mjs`. Use a fresh SSH alias named `trial-host` for the approved VM and the SSH forward from the runbook. Set CHROMIUM to the executable path. Run `node run.mjs` there. Compare the printed observations to the runbook. The probe does not assert the results. The listings retain the experimental logic with formatting, local path, SSH alias and error reporting changes. Delete the scratch directory and stop `gate428` during cleanup.
+Copy only the public `pins` file to a private scratch directory under the local checkout. Save the second listing there as `run.mjs`. Use a fresh SSH alias named `trial-host` for the approved VM and the SSH forward from the runbook. Set CHROMIUM to the executable path. Run `node run.mjs` there. Compare the printed observations to the runbook. The probe does not assert the results. The listings retain the experimental logic with formatting, local path, SSH alias, working directory check and error reporting changes. Delete the scratch directory and stop `gate428` during cleanup.
 
 <!-- guide: fragment -->
-```js
+```text
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
-const ssh = c => execFileSync("ssh", ["trial-host", "cd trial428; " + c], { encoding: "utf8" }).trim();
+const ssh = c => execFileSync("ssh", ["trial-host", "cd trial428 || exit 1; " + c], { encoding: "utf8" }).trim();
 const pins = fs.readFileSync("pins", "utf8").trim().split("\n").join(",");
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM,
@@ -220,3 +220,5 @@ try {
   await browser.close();
 }
 ```
+
+The recorded Chromium run returned the expected HTTP statuses. A browser that substitutes its own error page for an empty response can interrupt the probe or change the origin of the next socket attempt. Treat the socket check after navigation as evidence only that the connection failed. Check revocation separately using the live sockets and retries from the original game pages before navigation.
