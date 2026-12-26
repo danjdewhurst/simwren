@@ -51,7 +51,7 @@ export type DevStatus = {
   watching: boolean;
   watch: Build;
   build: Build;
-  /** The room of the current generation. It fails when a game callback throws. */
+  /** The room of the current generation. It fails when a game callback or other project code throws. */
   room: Build;
   /** The first error that a page reported for this build. */
   client?: Build;
@@ -234,6 +234,7 @@ const titles = new Map([
   ["build", "Build failed"],
   ["watch", "Watching stopped"],
   ["room", "Match stopped"],
+  ["project", "Project error"],
 ]);
 
 /** The seats page shows at most this many frames. */
