@@ -68,9 +68,10 @@ test("the manifest describes a public release that matches the changelog", () =>
   assert.equal(lock.version, manifest.version);
   assert.equal(lock.packages[""].version, manifest.version);
 
-  // Both compiled commands need a Node shebang in the archive.
+  // All compiled commands need a Node shebang in the archive.
   assert.deepEqual(manifest.bin, {
     simwren: "dist/src/cli/bin.js",
+    "simwren-host": "dist/src/cli/host-helper.js",
     "simwren-studio-mcp": "dist/examples/studio/mcp.js",
   });
   for (const file of Object.values(manifest.bin) as string[]) {

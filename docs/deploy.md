@@ -20,9 +20,36 @@ Replace the examples with your own values. Use a trusted OpenSSH alias with a ve
 
 The first registration requires an explicit lowercase DNS hostname. Keep `simwren.publish.json` with the project across edits. It holds that hostname and a generated project ID. Treat these values as private if they identify a private deployment. Keep `.simwren/targets/` local. Each named record contains only the SSH alias and expected IPv4 address. Repeat registration with the same settings to reuse them. You can omit the saved hostname. A conflicting hostname, alias or address fails without replacement.
 
-Doctor runs read-only checks for Linux, Docker engine access, Caddy and the publishing helper. The SSH account needs a POSIX shell and `simwren-host version` must print `simwren-host 1`. The helper is a prerequisite and is not bundled with this command. The operator must provide a dedicated host with local Docker access, private DNS, trusted individual TLS certificates and a revocable gate protecting pages, assets and WebSockets. Use a stable proxy with prepared names. The client resolver must return only the registered IPv4 address for this hostname. Doctor does not verify live TLS, admission rules or a deployed release.
+Doctor runs read-only checks for Linux, Docker engine access, Caddy and the publishing helper. The SSH account needs a POSIX shell and `simwren-host version` must print `simwren-host 1`. Install the matching [host helper](#stage-a-standalone-candidate) on the prepared host. The operator must provide a dedicated host with local Docker access, private DNS, trusted individual TLS certificates and a revocable gate protecting pages, assets and WebSockets. Use a stable proxy with prepared names. The client resolver must return only the registered IPv4 address for this hostname. Doctor does not verify live TLS, admission rules or a deployed release.
 
-Both actions accept `--help`. With `--json`, read one result from stdout. Success returns exit 0 with `ok`, `target`, `projectId` and `hostname`. Doctor also returns `protocol`. Usage errors return 2. Other failures return 1. An SSH operation that exceeds 15 seconds returns `timeout`. Follow `nextStep` for the reported `code` and `reason`.
+Both actions accept `--help`. With `--json`, read one result from stdout. Success returns exit 0 with `ok`, `target`, `projectId` and `hostname`. Doctor also returns `protocol`. Usage errors return 2. Other failures return 1. A registration or doctor SSH operation that exceeds 15 seconds returns `timeout`. Follow `nextStep` for the reported `code` and `reason`.
+
+## Stage a standalone candidate
+
+Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.
+
+Build the SDK with `npm ci` and `npm run build`, then run `npm pack`. Install the same archive on the client and server. On the server, put the archive outside the game directory. Set ARCHIVE to its absolute path. Use the SSH account's private npm prefix and put its bin directory on the non-interactive PATH.
+
+<!-- guide: privileged -->
+```sh
+npm install --global --prefix "$HOME/.local" "$ARCHIVE"
+simwren-host version
+```
+
+Expect `simwren-host 1`. From the standalone game directory on the client, [register the target](#check-a-publishing-target) and run the following. The client needs OpenSSH and the SDK. Docker runs only on the server.
+
+<!-- guide: privileged -->
+```sh
+./node_modules/.bin/simwren target stage --name friends --json
+```
+
+The command runs doctor first. It then builds a fresh `deploy --output` folder and transfers only its app tree. Review your compiled code and declared assets for embedded secrets. The helper supplies its own Dockerfile. It builds an untagged image and starts a disposable check without networking, published ports or a live data volume. It rejects player saves and match recovery. It does not activate the image or modify routes. Keep the returned image ID for later use. Remove an unused candidate with `docker image rm "$IMAGE"` only after confirming no other deployment needs it.
+
+### SSH protocol 1
+
+The client invokes `simwren-host stage 1 SHA256` with a lowercase SHA-256 digest of the exact stdin bytes. Stdin is one UTF-8 JSON array of pairs. Each pair contains an app-relative slash path and standard padded base64 file contents. EOF ends the transfer. The client allows 80 MiB of runtime files. The helper accepts up to 112 MiB encoded and 8192 files. Both ends use the same SDK build. The helper verifies the digest before unpacking into a new private directory. It rejects duplicate paths, parent traversal and data directory contents.
+
+Success returns exit 0 and one JSON object with `ok`, `protocol`, `hash` and the full `image` ID. The client verifies the receipt before reporting success. Invalid helper syntax returns 2. Transfer, bundle, build, saves and startup errors return 1 with `code`, `reason` and `nextStep`. If the connection drops after transfer, the build may finish without delivering its receipt. Check for unused images on the host before retrying. A missing receipt never indicates successful activation.
 
 ## Start from a clean checkout
 

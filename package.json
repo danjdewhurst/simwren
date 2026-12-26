@@ -435,6 +435,10 @@
     "dist/src/project.d.ts",
     "dist/src/trace-file.js",
     "dist/src/trace-file.d.ts",
+    "dist/src/cli/bundle.js",
+    "dist/src/cli/bundle.d.ts",
+    "dist/src/cli/host-helper.js",
+    "dist/src/cli/host-helper.d.ts",
     "dist/src/cli/target.js",
     "dist/src/cli/target.d.ts",
     "dist/src/cli/verify.js",
@@ -590,6 +594,7 @@
   ],
   "bin": {
     "simwren": "dist/src/cli/bin.js",
+    "simwren-host": "dist/src/cli/host-helper.js",
     "simwren-studio-mcp": "dist/examples/studio/mcp.js"
   }
 }
