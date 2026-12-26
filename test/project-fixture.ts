@@ -185,6 +185,8 @@ export async function installedCommands({ cwd, file }: Pick<ReturnType<typeof fi
     } finally {
       for (const { mock } of consoles) mock.restore();
       process.chdir(home);
+      // A host that starts by mistake would keep this process alive after the test fails.
+      process.emit("SIGTERM");
     }
   };
 }
