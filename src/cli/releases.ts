@@ -112,7 +112,11 @@ export async function release(
     return exclusive(async () => {
       const previous = readRoute(host);
       if (!previous || previous.hash !== hash)
-        return problem("missing", "No matching route.", "Check the active release.");
+        return problem(
+          "missing",
+          "No matching route.",
+          "A pending route may still activate. Check again after it finishes.",
+        );
       if (previous.project !== project)
         return problem("owner", "Route belongs to another project.", "Check the registered project.");
       rmSync(file);

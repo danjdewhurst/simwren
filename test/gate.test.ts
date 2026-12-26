@@ -32,7 +32,8 @@ test("private game routes protect HTTP and upgrades, limit sessions and revoke l
     assert.equal(req.headers.authorization, undefined);
     forwarded++;
     res.setHeader("x-simwren-release", release);
-    res.end("asset");
+    if (req.url === "/stream") res.write("partial");
+    else res.end("asset");
   });
   const sockets = new WebSocketServer({ server: game });
   sockets.on("connection", (s, req) => {
@@ -110,9 +111,16 @@ test("private game routes protect HTTP and upgrades, limit sessions and revoke l
   assert.equal((await get("/enter", "", secret)).code, 429);
   assert.equal((await get("/enter", cookie, secret)).code, 204);
   assert.equal((await get("/", cookie)).code, 200);
+  const transfer = request({ host: "127.0.0.1", port, path: "/stream", headers: { host, cookie } });
+  const response = once(transfer, "response");
+  transfer.end();
+  const [stream] = await response;
+  await once(stream, "data");
+  const interrupted = new Promise<void>(resolve => stream.once("close", resolve));
   const closed = once(client, "close");
   route.generation = randomUUID();
-  await closed;
+  await Promise.all([closed, interrupted]);
+  assert.equal(stream.complete, false);
   assert.equal((await get("/", cookie)).code, 403);
   assert.equal((await get("/enter", "", secret)).code, 204);
   active = false;
