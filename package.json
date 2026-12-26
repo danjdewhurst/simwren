@@ -574,6 +574,8 @@
     "dist/src/spectators.js",
     "dist/src/spectators.d.ts",
     "docs/spectators.md",
+    "dist/src/trig.js",
+    "dist/src/trig.d.ts",
     "dist/src/vehicles.js",
     "dist/src/vehicles.d.ts",
     "docs/vehicles.md",

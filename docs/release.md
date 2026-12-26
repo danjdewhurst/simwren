@@ -23,7 +23,7 @@ These changes are breaking:
 - **Wire format.** Any change to a room message, including a new field. The `simwren/rooms` client rejects a `seat` or frame message with a field that it does not know, and hosts accept only the exact admission shapes. A changed close code is also breaking. See the [room guide](rooms.md#wire-messages).
 - **Trace and save formats.** A new `version` of the trace or save file, or a read that rejects a file that the previous version accepted.
 - **Project files.** A change to the shape of `simwren.ts` that the CLI loads, or to the `assets.json` format, that makes a valid project fail or behave differently.
-- **Deterministic results.** A change to `simulate`, `simwren/physics`, `simwren/level` or replay that gives a different state for the same rules and inputs. A recorded trace would then fail to replay. The [physics tests](https://github.com/danjdewhurst/simwren/blob/main/test/physics.test.ts) and the [grid tests](https://github.com/danjdewhurst/simwren/blob/main/test/grid.test.ts) pin hashes of seeded results. A changed hash there is a breaking change.
+- **Deterministic results.** A change to `simulate`, `simwren/physics`, `simwren/level` or replay that gives a different state for the same rules and inputs. A recorded trace would then fail to replay. The [physics tests](https://github.com/danjdewhurst/simwren/blob/main/test/physics.test.ts), the [grid tests](https://github.com/danjdewhurst/simwren/blob/main/test/grid.test.ts) and the [maths tests](https://github.com/danjdewhurst/simwren/blob/main/test/trig.test.ts) pin hashes of seeded results. A changed hash there is a breaking change.
 - **Runtime support.** Dropping a supported Node.js version.
 
 Self-hosting is an alpha. `simwren deploy`, `simwren host` and `simwren verify`, the Docker image, the control protocol between the CLI and the container, and the health and HTTP routes other than the room messages on `/play` have no 0.x compatibility promise. Any minor release can change them, and the changelog then says how. Use the CLI and the container from the same package version.
@@ -298,7 +298,7 @@ The SDK inventory test compares these rows with the package manifest and emitted
 | `simwren/matchmaking` | experimental | PublicLobby, RatedPlayer, createMatchmaker |
 | `simwren/model3d` | experimental | animateCharacter, loadModel |
 | `simwren/package.json` | internal | default |
-| `simwren/physics` | stable | Body, BodyContact, Box, PhysicsOptions, PhysicsStep, Sides, firstHit, overlaps, physicsLimit, physicsUnit, slide, snap, spatial, stepBodies |
+| `simwren/physics` | stable | Body, BodyContact, Box, PhysicsOptions, PhysicsStep, Sides, atan2, cos, firstHit, overlaps, physicsLimit, physicsUnit, sin, slide, snap, spatial, stepBodies |
 | `simwren/plugins` | experimental | Plugin, PluginError, PluginRequest, enablePlugin |
 | `simwren/predict` | experimental | PredictionOptions, PredictionStats, createPredictor |
 | `simwren/project` | stable | Project, defineProject |

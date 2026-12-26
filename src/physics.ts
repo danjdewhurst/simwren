@@ -1,5 +1,7 @@
 import { projectInterest } from "./game.ts";
 
+export { atan2, cos, sin } from "./trig.ts";
+
 /**
  * Deterministic movement and collisions for axis-aligned boxes. See docs/physics.md.
  *
