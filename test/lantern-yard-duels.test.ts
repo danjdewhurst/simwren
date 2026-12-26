@@ -7,11 +7,14 @@ import type { Result } from "./lantern-yard-duel.ts";
 test("bots finish every duel with a hit every few seconds, and no seat or side wins too often", {
   timeout: 240_000,
 }, async t => {
+  const workers: Worker[] = [];
+  t.after(() => Promise.all(workers.map(worker => worker.terminate())));
   // The physics takes nearly all of the time, so it runs on four threads.
   const parts = await Promise.all(
     [0, 4, 8, 12].map(async first => {
       const workerData = [0, 1, 2, 3].map(offset => first + offset);
       const worker = new Worker(new URL("./lantern-yard-duel.ts", import.meta.url), { workerData });
+      workers.push(worker);
       const [results] = (await once(worker, "message")) as [Result[]];
       return results;
     }),
