@@ -443,6 +443,8 @@
     "dist/src/cli/bundle.d.ts",
     "dist/src/cli/host-helper.js",
     "dist/src/cli/host-helper.d.ts",
+    "dist/src/cli/setup.js",
+    "dist/src/cli/setup.d.ts",
     "dist/src/cli/target.js",
     "dist/src/cli/target.d.ts",
     "dist/src/cli/verify.js",
