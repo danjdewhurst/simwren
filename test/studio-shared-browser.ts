@@ -11,7 +11,7 @@ const members = ["Ada", "Bo", "Cy"].map((name, i) => ({
   role: i === 2 ? "viewer" : "editor",
   token: name.repeat(16),
 }));
-const { server, sockets } = createStudioHost(undefined, members);
+let { server, sockets } = createStudioHost(undefined, members);
 const browser = await launchChrome({
   args: ["--enable-unsafe-swiftshader"],
 });
@@ -30,6 +30,163 @@ try {
     await page.locator("#notice").filter({ hasText: "Ready" }).waitFor();
     return page;
   }
+
+  /** Two authors work at the same time, and the host restarts below them. */
+  async function together() {
+    await Promise.all(browser.contexts().map(context => context.close()));
+    const a = await open(0),
+      b = await open(1),
+      v = await open(2);
+    async function rename(p: Page, name: string) {
+      await p.locator("#name").fill(name);
+      await p.locator("#name").blur();
+    }
+    const named = (p: Page, name: string) =>
+      p.waitForFunction(name => (document.querySelector("#name") as HTMLInputElement).value === name, name);
+    const pressed = (p: Page) => p.locator('[data-tool][aria-pressed="true"]').getAttribute("data-tool");
+    const help = (p: Page) => p.locator("#help").innerText();
+
+    // An edit from another author keeps the tool and the selection.
+    for (const tool of ["asset:pine", "erase", "raise"]) {
+      await b.locator('[data-tool="' + tool + '"]').click();
+      await rename(a, "While " + tool);
+      await named(b, "While " + tool);
+      assert.equal(await pressed(b), tool);
+    }
+    const crate = (p: Page) => p.locator("#logic button").first();
+    await crate(b).click();
+    const cell = await b.locator("#selection").innerText();
+    await b.locator("#duplicate").click();
+    await rename(a, "While Bo copies");
+    await named(b, "While Bo copies");
+    assert.match(await help(b), /destination for the copy/);
+    assert.equal(await b.locator("#selection").innerText(), cell);
+    // The source of the copy goes, so the copy ends.
+    await a.locator('[data-tool="asset:crate"]').click();
+    await a.locator("canvas").click();
+    await b.locator('[data-tool="select"]').click();
+    await b.waitForFunction(() => document.querySelector("#sync")?.textContent?.includes("by Ada"));
+    await b.locator("canvas").click();
+    await b.locator("#selection").filter({ hasText: "crate" }).waitFor();
+    await b.locator("#duplicate").click();
+    await a.locator('[data-tool="erase"]').click();
+    await a.locator("canvas").click();
+    await b.locator("#help").filter({ hasText: "Select or drag an item" }).waitFor();
+    assert.equal(await b.locator("#selection").innerText(), "Terrain");
+
+    // A field with its old value again does not hold back Bo's work.
+    const scale = a.locator("#scale");
+    await crate(a).click();
+    const before = await scale.inputValue();
+    await scale.fill("0.5");
+    await scale.fill(before);
+    await scale.blur();
+    await rename(b, "Bo's work");
+    await named(a, "Bo's work");
+    // A real change does. Studio says so in the strip and with the download.
+    await scale.fill("0.5");
+    await rename(b, "Bo's next work");
+    await status(a, "Changes from Bo are waiting");
+    if (process.env.STUDIO_SCREENSHOT)
+      await a.screenshot({ path: process.env.STUDIO_SCREENSHOT.replace(/(\.\w+)?$/, "-waiting$1") });
+    const file = await save(a);
+    assert.equal(file.levels[0]?.name, "Bo's work");
+    assert(file.levels[0]?.objects.some(o => o.scale === 0.5));
+    await a.locator("#notice").filter({ hasText: "Changes from Bo are not included" }).waitFor();
+    await status(a, "Conflict with Bo");
+    // The choice would replace the map under a playtest.
+    await a.locator("#test").click();
+    assert(await a.locator("#latest").isHidden());
+    await a.locator("#stop").click();
+    await a.locator("#latest").click();
+    await status(a, "Last edit by Bo");
+
+    // Undo with an open field warns first. The next edit is then no conflict with the author's own Undo.
+    await rename(a, "Ada's work");
+    await status(b, "Last edit by Ada");
+    await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
+    await crate(a).click();
+    await scale.fill("0.75");
+    await a.locator("#undo").click();
+    await a.locator("#notice").filter({ hasText: "The object change is not applied" }).waitFor();
+    await a.waitForTimeout(800);
+    assert.equal(await b.locator("#name").inputValue(), "Ada's work");
+    await a.locator("#undo").click();
+    await named(a, "Bo's next work");
+    assert.equal(await scale.inputValue(), before);
+    await scale.fill("0.75");
+    await a.locator("#saveObject").click();
+    await a.waitForFunction(() => !(document.querySelector("#undo") as HTMLButtonElement).disabled);
+    await status(a, "Last edit by Ada");
+    assert(await a.locator("#latest").isHidden());
+
+    // The author's own Undo can also wait for an open field. The download says so.
+    let answer!: () => void;
+    const answered = new Promise<void>(resolve => {
+      answer = resolve;
+    });
+    await a.route("**/sync", async route => {
+      if (route.request().postDataJSON().action === "undo") await answered;
+      await route.continue();
+    });
+    await a.locator("#undo").click();
+    await scale.fill("0.5");
+    answer();
+    await status(a, "Your Undo or Redo is waiting");
+    const own = await save(a);
+    assert(own.levels[0]?.objects.some(o => o.scale === 0.5));
+    await a.locator("#notice").filter({ hasText: "Your Undo or Redo is not included" }).waitFor();
+    await a.unrouteAll({ behavior: "wait" });
+    await a.locator("#latest").click();
+    await status(a, "Last edit by Ada");
+
+    // A refused edit explains itself, and the fields show the project again.
+    await a.locator('[data-tool="npc"]').click();
+    await a.locator("canvas").click();
+    await v.locator("#npcPanel").waitFor();
+    await v.locator("#behaviour").selectOption("chase");
+    const refused = v.locator("#notice").filter({ hasText: "Viewer access only" });
+    await refused.waitFor();
+    assert.equal(await v.locator("#behaviour").inputValue(), "patrol");
+    await v.locator('[data-tool="select"]').click();
+    await v.locator("canvas").click();
+    await refused.waitFor({ state: "detached" });
+    await a.locator("#model").setInputFiles({
+      name: "tent.obj",
+      mimeType: "text/plain",
+      buffer: Buffer.from("v 0 0 0\nv 1 0 0\nv 0 1 1\nf 1 2 3"),
+    });
+    await v.locator('[data-tool="asset:tent"]').click();
+    await v.locator("#remove").click();
+    await refused.waitFor();
+
+    // The open tabs have the only copies after the host stops. A new host must not replace them.
+    await rename(a, "An hour of work");
+    await Promise.all([b, v].map(p => named(p, "An hour of work")));
+    const work = await save(a);
+    const stopped = once(server, "close");
+    sockets.close();
+    server.close();
+    server.closeAllConnections();
+    await stopped;
+    await status(a, "Offline");
+    ({ server, sockets } = createStudioHost(undefined, members));
+    server.listen(port, "127.0.0.1");
+    await once(server, "listening");
+    await Promise.all([a, b, v].map(p => status(p, "The host restarted without your version")));
+    assert.deepEqual(await save(b), work);
+    assert(await v.locator("#latest").isVisible());
+    assert(await v.locator("#replace").isHidden());
+    if (process.env.STUDIO_SCREENSHOT)
+      await a.screenshot({ path: process.env.STUDIO_SCREENSHOT.replace(/(\.\w+)?$/, "-restart$1") });
+    a.once("dialog", dialog => void dialog.accept());
+    await a.locator("#replace").click();
+    // The other tabs hold the same copy, so they have nothing to decide.
+    await Promise.all([a, b, v].map(p => status(p, "Last edit by Ada")));
+    for (const p of [a, b, v]) assert(await p.locator("#latest").isHidden());
+    assert.deepEqual(await save(v), work);
+  }
+
   const a = await open(0),
     b = await open(1),
     v = await open(2);
@@ -203,7 +360,7 @@ try {
   await b.waitForTimeout(1200);
   await b.locator("#name").fill("Bo's Grove");
   await b.locator("#name").blur();
-  await status(a, "Last edit by Bo");
+  await status(a, "Changes from Bo are waiting");
   assert.equal(await a.locator("#role").inputValue(), "lift");
   assert.equal(await a.locator("#elevation").inputValue(), "3");
   await a.locator("#saveObject").click();
@@ -233,6 +390,8 @@ try {
   await a.waitForFunction(text => document.querySelector("#selection")?.textContent !== text, cell);
   await a.context().setOffline(false);
   await a.waitForFunction(() => !(document.querySelector("#redo") as HTMLButtonElement).disabled);
+  // Bo must see the undone copy first. An older revision would cause a conflict below.
+  await b.waitForFunction(() => document.querySelectorAll("#levels button").length === 1);
   await a.locator("#redo").click();
   await b.locator("#levels button").nth(1).waitFor();
   await a.waitForFunction(() => document.querySelectorAll("#levels button").length === 2);
@@ -242,7 +401,9 @@ try {
   await a.locator("#arrival").selectOption("1");
   await b.locator("#name").fill("Remote change");
   await b.locator("#name").blur();
-  await status(a, "Last edit by Bo");
+  await status(a, "Changes from Bo are waiting");
+  assert.notEqual((await save(a)).levels[0]?.name, "Remote change");
+  await a.locator("#notice").filter({ hasText: "Changes from Bo are not included" }).waitFor();
   assert.equal(await a.locator("#condition").inputValue(), "touch");
   assert.equal(await a.locator("#arrival").inputValue(), "1");
   const attempts: number[] = [];
@@ -255,10 +416,16 @@ try {
   await b.locator("#name").blur();
   await status(b, "Access denied");
   assert.equal((await save(b)).levels[0]?.name, "Local copy");
+  // The host takes no edit now, but the author still gets a file.
+  await b.locator("#logic button").first().click();
+  await b.locator("#scale").fill("0.5");
+  assert.equal((await save(b)).levels[0]?.name, "Local copy");
+  await b.locator("#notice").filter({ hasText: "The open object change is not included" }).waitFor();
   await b.waitForTimeout(1300);
   assert.equal(attempts.length, 3);
   assert((attempts[1] ?? 0) - (attempts[0] ?? 0) >= 900);
   assert((attempts[2] ?? 0) - (attempts[1] ?? 0) >= 1900);
+  await together();
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

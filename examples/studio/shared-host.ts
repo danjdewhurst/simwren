@@ -141,6 +141,8 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
   let project = initial,
     revision = randomUUID(),
     owner = "Host";
+  // A client that sees another value holds a project that this process never had.
+  const session = randomUUID();
   // Attribute the current placement, independent of subsequent edits elsewhere.
   const cellKey = (level: string, x: number, z: number) => JSON.stringify([level, x, z]);
   function objects(value: Project) {
@@ -254,6 +256,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
         JSON.stringify({
           name: member.name,
           role: member.role,
+          session,
           revision,
           owner,
           people,
