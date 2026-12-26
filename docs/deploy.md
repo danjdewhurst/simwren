@@ -204,7 +204,7 @@ sudo chown -R my-game: /srv/my-game/app/data
 sudo chmod -R u=rwX,go= /srv/my-game/app/data
 ```
 
-If the store cannot open, the start fails and says so. [Use SQLite, and keep the same public origin](#keep-player-saves), as in a container.
+If the store cannot open or its SQLite file is read-only, the start fails and says so. [Use SQLite, and keep the same public origin](#keep-player-saves), as in a container.
 
 Each `--output` folder starts with an empty `data`. To update a game, stop the old process and make a backup of its `data`. Move `data` to the new folder, set the owners and modes again as above, and start the new process. Never run two processes on the same `data`.
 

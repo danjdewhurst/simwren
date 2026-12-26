@@ -22,6 +22,7 @@ import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
+import { createSqliteSaveStore } from "../src/server/sqlite.ts";
 import { commandHere, invokeHere, parseResult } from "./cli-process.ts";
 import { assertNoDevRoutes } from "./dev-routes.ts";
 import { peer } from "./room-peer.ts";
@@ -407,15 +408,19 @@ test("the image names the save store only when that store cannot open", {
 }, async t => {
   const root = await saveFolder(t);
   await mkdir(join(root, "data"), { mode: 0o500 });
+  await createSqliteSaveStore(join(root, "existing")).close();
+  await chmod(join(root, "existing"), 0o400);
   const asset = join(root, "client.js");
   await writeFile(asset, "", { mode: 0 });
   const unreadable = { ...probeFiles, "/client.js": ["text/javascript", asset] };
   // The local store opens at the first player. The SQLite store opens with the host, as the assets do.
   const neutral =
     /The host cannot open or write a file\..*Check the game assets\. If the game has player saves/;
-  for (const [store, files, message] of [
+  for (const [store, files, message, path = "data/saves"] of [
     ["createLocalSaveStore", probeFiles, /The player save store cannot open\./],
     ["createSqliteSaveStore", probeFiles, neutral],
+    // The host can read this file but not write to it.
+    ["createSqliteSaveStore", probeFiles, neutral, "existing"],
     ["createLocalSaveStore", unreadable, neutral],
   ] as const) {
     const child = spawnSync(
@@ -431,7 +436,7 @@ test("the image names the save store only when that store cannot open", {
          }));`,
       ],
       {
-        env: { ...process.env, SIMWREN_GAME: "project", SAVE_PATH: join(root, "data/saves") },
+        env: { ...process.env, SIMWREN_GAME: "project", SAVE_PATH: join(root, path) },
         encoding: "utf8",
         timeout: 30_000,
       },

@@ -1,6 +1,7 @@
 import { lstatSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { isSaveGameId, maxSaveBytes, SaveError, type SaveStore } from "./saves.ts";
 
 /** Use a file in a trusted directory. SQLite creates its journal beside the database. */
@@ -17,20 +18,77 @@ export function openPrivateDatabase(path: string) {
   return new DatabaseSync(file);
 }
 
+/** A save load can wait for one write and one read, so both must fit in the host's five-second limit. */
+const lockedMs = 2000;
+
+/** The primary SQLite result code. Node reports the extended code. */
+function primaryCode(error: unknown) {
+  return error instanceof Error && "errcode" in error ? Number(error.errcode) & 0xff : undefined;
+}
+
+/** Another process can lock the file for a moment. Try again without a pause in the matches. */
+async function retryLocked<T>(work: () => T): Promise<T> {
+  const deadline = performance.now() + lockedMs;
+  for (;;) {
+    try {
+      return work();
+    } catch (error) {
+      // 5 is SQLITE_BUSY.
+      if (primaryCode(error) !== 5 || performance.now() >= deadline) throw error;
+    }
+    await delay(50);
+  }
+}
+
+/** An existing file opens without write access. Change the file and roll back, so the start fails instead. */
+function checkWritable(database: ReturnType<typeof openPrivateDatabase>) {
+  try {
+    database.exec("BEGIN IMMEDIATE; CREATE TABLE simwren_write_check (x); ROLLBACK");
+  } catch (cause) {
+    if (database.isTransaction) database.exec("ROLLBACK");
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    throw Object.assign(
+      new Error(
+        `Cannot write player saves to SQLite: ${reason}. Check that the host can write the file and its folder.`,
+        { cause },
+      ),
+      // 8 is SQLITE_READONLY. Use the code that a refused file write has.
+      primaryCode(cause) === 8 ? { code: "EACCES" } : {},
+    );
+  }
+}
+
 /**
- * Open a SQLite database in an existing directory. Each write commits in one synchronous
- * statement. Use one host per database because profile claims belong to the host.
+ * Open a SQLite database in an existing directory. Throw if the host cannot write to it.
+ * Each write commits in one synchronous transaction. A read or write waits up to two seconds
+ * while another process locks the file. Use one host per database because profile claims
+ * belong to the host.
  */
 export function createSqliteSaveStore(path: string): SaveStore & { close(): Promise<void> } {
   const database = openPrivateDatabase(path);
   try {
+    // Block for a short lock only here. No match runs yet.
+    database.exec(`PRAGMA busy_timeout = ${lockedMs}`);
     const saves = sqliteSaveStatements(database);
+    checkWritable(database);
+    database.exec("PRAGMA busy_timeout = 0");
     return {
-      async read(gameId, key) {
-        return saves.read(gameId, key);
+      read(gameId, key) {
+        return retryLocked(() => saves.read(gameId, key));
       },
-      async write(gameId, key, text) {
-        saves.write(gameId, key, text);
+      write(gameId, key, text) {
+        return retryLocked(() => {
+          if (!database.isOpen) throw new Error("The save store is closed.");
+          // Take the full lock first, so a try against a locked file costs no disk flush.
+          database.exec("BEGIN EXCLUSIVE");
+          try {
+            saves.write(gameId, key, text);
+            database.exec("COMMIT");
+          } catch (error) {
+            if (database.isTransaction) database.exec("ROLLBACK");
+            throw error;
+          }
+        });
       },
       async close() {
         if (database.isOpen) database.close();
