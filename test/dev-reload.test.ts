@@ -18,6 +18,7 @@ export default defineProject(game, {
   gameId: "seed-dash",
   rulesRevision: "1",
   bots: [state => state.seed, (state, tick) => (tick % 3 === 1 ? state.seed : null)],
+  start: seed => ({ ...game.initial(), tick: seed }),
   maxTicks: 500,
   done: state => state.winner !== null,
 });
@@ -86,6 +87,26 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     assert.equal(first.slots, 2);
     await waitForStderr(new RegExp(`Every seat on one page: ${dev}seats\n`));
     const json = { "Content-Type": "application/json" };
+    const seeded = JSON.parse(baseline);
+    seeded.projectSeed = 3;
+    seeded.initialState.tick = 3;
+    seeded.steps = [];
+    const seededBody = JSON.stringify(seeded);
+    const seededFile = file("seeded.json");
+    writeFileSync(seededFile, seededBody);
+    const uploaded = await (
+      await fetch(`${dev}trace`, { method: "POST", headers: json, body: seededBody })
+    ).json();
+    const { ran: seededBuild, ...seededReplay } = await (
+      await fetch(`${dev}replay`, {
+        method: "POST",
+        headers: json,
+        body: JSON.stringify({ trace: uploaded.trace }),
+      })
+    ).json();
+    assert.equal(seededBuild.generation, 1);
+    assert.deepEqual(seededReplay, run(["replay", seededFile]).result);
+
     const opened = await (
       await fetch(`${dev}trace`, { method: "POST", headers: json, body: baseline })
     ).json();
