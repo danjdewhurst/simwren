@@ -16,9 +16,11 @@ Use this command between edits. It skips the format check, other tests and the s
 
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.
 
-Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version has five parallel jobs. Each job installs dependencies, builds the checkout and runs its share of the tests. Shard 1 checks the full TypeScript project. Other jobs use `node build.mjs --shard` to emit the same SDK and examples without duplicate library checks or test output. Node runs the tests from source. Shard 2 also runs the benchmark tests. Shard 5 runs lint, format check, standalone playtest and data checks. It uses the full npm install. The other jobs use [a temporary manifest](../test/ci-install.sh) that omits Biome. They keep the original lockfile and leave the checkout manifests intact for package tests.
+Run `npm ci` once per clean checkout and `npm run check` before handoff. The [CI workflow](../.github/workflows/ci.yml) runs the full suite on both Node.js 24 and 26 for pull requests and pushes to main. Each version splits the test files across parallel shards. Each shard builds the checkout with `node build.mjs --shard`, which emits the same SDK and examples without library checks or test output. Node runs the tests from source. Shard 1 runs the guide tests, so it also fetches the screenshots. Shard 2 also runs the benchmark tests.
 
-After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with a number from 1 to 5 or omit it to run every file, as `npm test` does. Rebalance the list when one job takes much longer than the others. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that each Node version assigns each file to one shard. Synthetic socket tests scale server and client delays to one fifth, except that the Chord probe still waits 650 ms for a stale command. The study evaluator uses the original delays. Each run uses a temporary Node compile cache for child processes.
+The **Types, lint and data** job runs everything that does not depend on the Node version: the full TypeScript check, lint, format check, standalone playtest and benchmark data checks. It installs with `npm ci`. The other jobs use [a faster installer](../test/ci-install.ts) for fresh hosted runners. It downloads the packages of `package-lock.json` for the platform in parallel, checks each SHA-512 integrity and omits Biome. It runs no install scripts.
+
+After a build, use `node test/ci-shard.ts 1` to reproduce the first job’s tests. Replace 1 with another shard number or omit it to run every file, as `npm test` does. Each run ends with its longest files. Rebalance the list when one job takes much longer than the others. The [shard list](../test/ci-shard.ts) assigns long tests first and distributes all other files in sorted order across the jobs. New files automatically enter the suite. The [matrix test](../test/ci.test.ts) checks that each Node version assigns each file to one shard. Synthetic socket tests scale server and client delays to one fifth, except that the Chord probe still waits 650 ms for a stale command. The study evaluator uses the original delays. Each run uses a temporary Node compile cache for child processes and limits the native TypeScript compiler to two threads. Set `GOMAXPROCS` to change the limit.
 
 A separate [browser smoke test](#browser-smoke-test) checks Last Light in Chrome. CI also runs regression tests and verifies the recorded data for the [author time](benchmark/effort/protocol.md#record-format), [starter layout](benchmark/layout/README.md) and [reuse prompt](benchmark/reuse/README.md) studies. These checks use synthetic inputs and local sockets. They need no browser or author sessions.
 
@@ -32,17 +34,17 @@ SIMWREN_TEST_POSTGRES_URL=postgres://postgres:simwren@127.0.0.1:5432/postgres no
 docker stop simwren-postgres
 ```
 
-A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. All Node jobs, PostgreSQL and Last Light (Chrome) must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and does not persist checkout credentials.
+A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. All test shards, Types, lint and data, PostgreSQL and Last Light (Chrome) must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and fetches the public repository without credentials.
 
 ### CI runners
 
-All jobs use fresh GitHub-hosted runners: `ubuntu-24.04-arm` for the Node shards and `ubuntu-24.04` for the browser and PostgreSQL jobs. The shared `gh-runner` host took two to three times as long for the same shard.
+All jobs use fresh GitHub-hosted runners: `ubuntu-24.04-arm` for the shards and static checks and `ubuntu-24.04` for the browser and PostgreSQL jobs. The shared `gh-runner` host took two to three times as long for the same shard.
 
 Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors`. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
 CI no longer routes jobs to the two persistent `simwren-trusted` workers on `gh-runner`, which stay registered. They have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and a three-CPU quota. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
 
-To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and all 12 job results. For a PR, replace PR_NUMBER with its number. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
+To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and every job result. For a PR, replace PR_NUMBER with its number. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
 <!-- guide: privileged -->
 ```sh
@@ -51,7 +53,7 @@ gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .
 gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .labels, .started_at, .completed_at, .conclusion]'
 ```
 
-To use the persistent workers again, restore the route, the self-hosted checkout step, the full install on those workers and the matching tests together from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm all 12 jobs on a fresh run.
+To use the persistent workers again, restore the route, the self-hosted checkout step, the full install on those workers and the matching tests together from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm every job on a fresh run.
 
 | Command | What it verifies |
 | --- | --- |
