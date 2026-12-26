@@ -521,6 +521,8 @@ test("a storage failure names the room, the tick and the database cause", bounde
   const errors = t.mock.method(console, "error", () => {});
   const { a } = await pair(host.url);
   refuse = true;
+  // The host writes a save only after its progress changed.
+  a.send(1);
   assert.equal(await a.closed, 1012);
   assert.equal(errors.mock.callCount(), 1);
   assert.match(
@@ -581,6 +583,39 @@ test("mixed save versions survive full checkpoints and seat recovery", bounded, 
   } finally {
     await store.close();
   }
+});
+
+test("a persistent room writes only the player saves that changed", bounded, async t => {
+  let ticks = 0;
+  const written: number[] = [];
+  let removed = false;
+  const host = await serve(t, {
+    client: {
+      async query(sql, values) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql.startsWith("INSERT INTO simwren_rooms")) ticks++;
+        if (sql.startsWith("INSERT INTO simwren_saves"))
+          written.push(JSON.parse(values?.[2] ?? "").progress.points);
+        if (sql.startsWith("DELETE")) removed = true;
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  const { a, b } = await pair(host.url);
+  await a.until(frame => frame.tick >= 5);
+  assert(ticks >= 5);
+  assert.deepEqual(written, [0, 0]);
+  await score(b, 1);
+  await b.until(frame => frame.tick >= 10);
+  assert.deepEqual(written, [0, 0, 1]);
+  // The next match cannot rely on what an earlier match wrote.
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await b.closed;
+  assert(removed);
+  const next = await pair(host.url);
+  await next.a.until(frame => frame.tick >= 2);
+  assert.deepEqual(written, [0, 0, 1, 0, 0]);
 });
 
 test("automatic shutdown handles a failed unlock and explicit stop still rejects", bounded, async t => {
