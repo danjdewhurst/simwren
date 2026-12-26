@@ -1,6 +1,6 @@
 {
   "name": "simwren",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "description": "A browser multiplayer engine with a shared, headless simulation for agents.",
   "license": "MIT",
   "author": "Daniel Dewhurst",
