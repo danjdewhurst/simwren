@@ -275,8 +275,6 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
         "--strict",
         "--types",
         "node",
-        "--skipLibCheck",
-        "false",
         ...args,
       ],
       { ...options, cwd: directory },
@@ -291,14 +289,22 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     entries.map((name, i) => `import type * as entry${i} from "${posix.join("simwren", name)}";`).join("\n"),
   );
   assert(!existsSync(join(directory, "node_modules/three")));
-  compile("main.ts", "simwren.ts", "entries.ts");
+  // The checkout build compiles with the same target and types, so it has checked the default library.
+  compile("main.ts", "simwren.ts", "entries.ts", "--skipLibCheck", "false", "--skipDefaultLibCheck");
   execFileSync(process.execPath, ["main.js"], { ...options, cwd: directory });
   verifyCommands(directory);
   verifyStaging(directory);
 
-  // Add the renderer last. The first compile has already checked the default libraries.
+  // Add the renderer last. The checkout build has checked all declarations of three, which take most of a full
+  // check. A copy as a .ts file still checks each packed declaration that uses them.
   link(directory, resolve("node_modules/three"), resolve("node_modules/@types/three"));
-  compile("scene.ts", "--skipDefaultLibCheck");
+  const declarations = renderer.map(name => {
+    const file = join(directory, "node_modules/simwren", manifest.exports[name].types);
+    const copy = file.replace(/\.d\.ts$/, "-declarations.ts");
+    copyFileSync(file, copy);
+    return copy;
+  });
+  compile("scene.ts", ...declarations, "--skipLibCheck");
   execFileSync(process.execPath, ["scene.js"], { ...options, cwd: directory });
 });
 

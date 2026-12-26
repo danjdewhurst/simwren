@@ -35,8 +35,8 @@ test("packaged templates compile, play and export", async t => {
     assert.equal(readFileSync(join(directory, genre, "tsconfig.json"), "utf8"), config, genre);
     linkStarter(join(directory, genre));
   }
-  // One program checks every template and the package declarations with the unchanged project options. The package
-  // test checks the default library with the same target and types.
+  // One program checks every template and the package declarations with the unchanged project options. The checkout
+  // build has checked the default library with the same target and types.
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
