@@ -53,6 +53,7 @@ const internal = [
   "dev",
   "gltf",
   "level3d-core",
+  "limits",
   "room",
   "rules3d",
   "server",

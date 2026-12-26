@@ -2,6 +2,7 @@ import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { type Game, playerView, type PrivateGame, type Rules } from "./game.ts";
+import { maxCommandBytes } from "./limits.ts";
 import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
@@ -236,7 +237,7 @@ export function attachRoom<State, Input, View = State>(
   policy?: ChatPolicy<State>,
 ) {
   const cadence = roomTimer(game);
-  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 1024, maxFragments });
+  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: maxCommandBytes, maxFragments });
   const players = Array<WebSocket | null>(game.slots).fill(null);
   let chatRevision = 0;
   const chat = policy && createChat(policy, players);

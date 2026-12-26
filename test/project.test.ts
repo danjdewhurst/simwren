@@ -1,9 +1,14 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import test from "node:test";
 import type { Game, PrivateGame } from "../src/game.ts";
+import { WebSocket } from "ws";
+import { maxCommandBytes } from "../src/limits.ts";
 import { defineProject } from "../src/project.ts";
+import { listenHost } from "../src/server/listen.ts";
 import { watchPlaytest } from "../src/testing/runner.ts";
 import { TraceValidationError } from "../src/testing/trace.ts";
+import { peer } from "./room-peer.ts";
 
 const game: Game<number, number> = {
   slots: 1,
@@ -566,4 +571,61 @@ test("a refused command that has no JSON text still gives a result", () => {
     assert.deepEqual([result.slot, result.command], [0, text]);
     assert.equal(result.reason, `Check the invalid command from bot in slot 0: ${text}`);
   }
+});
+
+// Each letter takes two bytes, so the limit counts bytes and not characters.
+const plan = (bytes: number) => "é".repeat((bytes - 2) / 2);
+const largest = plan(maxCommandBytes);
+const over = plan(maxCommandBytes + 2);
+const plans: Game<number, string> = {
+  slots: 1,
+  tickMs: 10,
+  initial: () => 0,
+  accepts: (input): input is string => typeof input === "string" && !input.startsWith("no"),
+  step: (state, [input]) => (input ? input.length : state),
+};
+function planner(command: string, more = {}) {
+  return defineProject(plans, { ...settings, bots: [() => command], done: state => state > 0, ...more });
+}
+
+test("both live hosts accept the largest command and close the connection after a larger one", {
+  timeout: 10_000,
+}, async t => {
+  const single = await listenHost(planner("a").createHost({}), 0, "127.0.0.1");
+  t.after(single.close);
+  const socket = new WebSocket(`ws://127.0.0.1:${single.port}/play`);
+  t.after(() => socket.terminate());
+  socket.on("error", () => {});
+  await once(socket, "message", { signal: t.signal });
+  socket.send(JSON.stringify(largest));
+  for (;;) {
+    const [data] = await once(socket, "message", { signal: t.signal });
+    if (JSON.parse(data.toString()).state === largest.length) break;
+  }
+  socket.send(JSON.stringify(over));
+  assert.equal((await once(socket, "close", { signal: t.signal }))[0], 1009);
+
+  const rooms = planner("a").createRoomHost?.({});
+  assert(rooms);
+  const host = await listenHost(rooms, 0, "127.0.0.1");
+  t.after(host.close);
+  const player = peer<number>(`ws://127.0.0.1:${host.port}/play`, { type: "create" });
+  t.after(() => player.socket.terminate());
+  await player.until(({ phase }) => phase === "playing");
+  // The longest sequence leaves the least space.
+  player.send(largest, undefined, Number.MAX_SAFE_INTEGER);
+  assert.equal((await player.until(({ state }) => state > 0)).state, largest.length);
+  player.send(over, undefined, Number.MAX_SAFE_INTEGER);
+  assert.equal(await player.closed, 1009);
+
+  // The limit counts the command as JSON text, so escapes on the wire do not matter.
+  const ascii = peer<number>(`ws://127.0.0.1:${host.port}/play`, { type: "create" });
+  t.after(() => ascii.socket.terminate());
+  const { epoch } = await ascii.until(({ phase }) => phase === "playing");
+  ascii.socket.send(`{"type":"input","epoch":${epoch},"sequence":1,"input":"${"\\u0078".repeat(340)}"}`);
+  assert.equal((await ascii.until(({ state }) => state > 0)).state, 340);
+  ascii.send("x".repeat(maxCommandBytes - 2), epoch, 2);
+  assert.equal((await ascii.until(({ state }) => state > 340)).state, maxCommandBytes - 2);
+  ascii.send("x".repeat(maxCommandBytes), epoch, 3);
+  assert.equal(await ascii.closed, 1009);
 });

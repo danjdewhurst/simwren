@@ -452,7 +452,7 @@ Here `showInvite`, `render` and `showStatus` belong to the game. Save the latest
 
 ### Wire messages
 
-Use text JSON on `/play` without a query. The host allows five seconds for admission and limits incoming messages to 2048 bytes. The first message has one of these exact shapes.
+Use text JSON on `/play` without a query. The host allows five seconds for admission and limits incoming messages to 2176 bytes. The `input` of a command can have 2048 bytes of JSON text. A larger message or command closes the connection with code 1009. The first message has one of these exact shapes.
 
 <!-- guide: fragment -->
 ```ts

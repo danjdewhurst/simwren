@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame } from "../game.ts";
+import { maxCommandBytes, maxRoomMessageBytes } from "../limits.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket, limitMessages, maxFragments } from "../server.ts";
 import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
@@ -183,7 +184,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
     throw new Error("Use createPersistentRoomHost to commit player saves and room recovery together.");
   const recovery = combined ?? (options.recovery && openRecovery(options.recovery, slots, maxRooms));
   const profiles = saves && createProfiles(saves);
-  const sockets = new WebSocketServer({ server, path: "/play", maxPayload: 2048, maxFragments });
+  const sockets = new WebSocketServer({
+    server,
+    path: "/play",
+    maxPayload: maxRoomMessageBytes,
+    maxFragments,
+  });
   interface Room {
     roomId: string;
     invite: string;
@@ -947,6 +953,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
         }
         if (message.type !== "input" || fields !== 4 || !("input" in message) || message.epoch !== epoch)
           return;
+        // The envelope can leave space for a larger command. Most messages are too short to need this count.
+        if (
+          (data as Buffer).length > maxCommandBytes &&
+          Buffer.byteLength(JSON.stringify(message.input)) > maxCommandBytes
+        )
+          return socket.close(1009, "Command too large");
         const sequence = message.sequence;
         if (
           typeof sequence !== "number" ||

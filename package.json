@@ -344,6 +344,8 @@
     "dist/src/game.d.ts",
     "dist/src/client/voice.js",
     "dist/src/client/voice.d.ts",
+    "dist/src/limits.js",
+    "dist/src/limits.d.ts",
     "dist/src/server.js",
     "dist/src/server.d.ts",
     "dist/src/room.js",
