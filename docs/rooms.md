@@ -278,7 +278,7 @@ Use the [following host](#save-players-and-matches-together) when a game needs b
 
 ### Save players and matches together
 
-Use `await createPersistentRoomHost(game, files, options)` from `simwren/server`. It opens a single database for the room and all its player saves. For a two-player game with one nonnegative integer score per slot, use these options.
+Use `await createPersistentRoomHost(game, files, options)` from `simwren/server`. It opens a single database for the room and all its player saves. A SQLite file needs an existing private directory. For a two-player game with one nonnegative integer score per slot, use these options.
 
 <!-- guide: fragment -->
 ```ts
@@ -379,7 +379,9 @@ After a crash, a store can replace a lock only if it confirms that its owner pro
 
 Any client can present a new profile key, so clients can add files to the directory. Each file holds up to 1 MiB. The store refuses a new profile when the directory already holds `maxProfiles` saves, 10000 by default. It counts the files again before a refusal, at most once a second, so removed saves free places without a restart. The host logs that refusal and stops saves for that seat. Existing profiles still save. Choose a limit that fits your disk, keep the directory on its own volume if you can and delete files you no longer need.
 
-For SQLite, replace the local store in the example with `createSqliteSaveStore("./private/players.sqlite")` from `simwren/server`. Node loads its built-in SQLite module on first use. Use a trusted local directory and a private file (Unix mode 0600). Each write runs synchronously. Use one host per file.
+For SQLite, replace the local store in the example with `createSqliteSaveStore("./private/players.sqlite")` from `simwren/server`. Node loads its built-in SQLite module on first use. Use an existing trusted local directory and a private file (Unix mode 0600). The store does not create the directory. It throws at the start if the host cannot write to the file. Each write runs synchronously. Use one host per file.
+
+Keep other tools away from the live file. A backup, a database browser or a shell can lock it, even if it only reads. The store tries again for two seconds without a pause in the matches. After that the write fails, and a load closes with 4013. An open transaction in a shell blocks all saves until it ends, so players can lose progress. Stop the host before you copy or inspect the file.
 
 For PostgreSQL, install `pg` in your host project. Pass a connected client or pool in autocommit mode to `await createPostgresSaveStore(pool)` from `simwren/server`. The adapter creates `simwren_saves` in the current schema. Use a trusted schema, UTF-8 and a consistent search path. Grant table creation at setup. For a runtime role with schema usage, sequence usage on `simwren_saves_revision_seq` and table read, insert and update grants, pass `{ createTable: false }` as the second argument after setup. The caller owns the connection. Await `rooms.stop()` and drain the pool with `await pool.end()` before a replacement host takes ownership. Multiple hosts can share the database if each game and profile pair has one writer. Route each profile to one host. Concurrent writes to the same profile replace each other.
 
