@@ -388,6 +388,14 @@ test("the tsconfig extends chain lists local files, missing ones too, and skips 
     join(cwd, "config/base.json"),
     join(cwd, "config/strict.json"),
   ]);
+  // A directory of the same name does not hide the file. An exact file name needs no .json.
+  writeFileSync(join(cwd, "tsconfig.json"), '{ "extends": ["./config", "./plain"] }');
+  writeFileSync(join(cwd, "plain"), "{}");
+  assert.deepEqual(configChain(join(cwd, "tsconfig.json")), [
+    join(cwd, "tsconfig.json"),
+    join(cwd, "config.json"),
+    join(cwd, "plain"),
+  ]);
 });
 
 test("messages for the page and stderr use project-relative paths", () => {

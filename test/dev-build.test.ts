@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 
 import { projectCommands } from "../src/cli/project.ts";
 import { buildProject } from "../src/dev.ts";
-import { config, entry, fixture } from "./project-fixture.ts";
+import { config, entry, fixture, game } from "./project-fixture.ts";
 
 test("check and dev refuse stale builds and keep compiler output off stdout", t => {
   const { run, write, file } = fixture(t);
@@ -66,6 +68,32 @@ test("a build names the source, output, file or compiler that it needs", async t
   }
   rmSync(file("node_modules/typescript"));
   assert.match((await refused()).nextStep, /typescript@7/);
+});
+
+test("check accepts a game directory entered through a link or in another letter case", t => {
+  const { cwd, bin, write } = fixture(t);
+  const link = `${cwd} link`;
+  symlinkSync(cwd, link, "junction");
+  t.after(() => rmSync(link, { force: true }));
+  const other = join(dirname(cwd), basename(cwd).toUpperCase());
+  const check = (directory: string) => {
+    // A shell sets PWD to the path that the author typed.
+    const child = spawnSync(process.execPath, [bin, "check", "--json"], {
+      cwd: directory,
+      env: { ...process.env, PWD: directory },
+      encoding: "utf8",
+      timeout: 45_000,
+    });
+    assert.ifError(child.error);
+    return JSON.parse(child.stdout);
+  };
+  for (const directory of [link, ...(existsSync(other) ? [other] : [])]) {
+    write("game.ts", game);
+    assert.equal(check(directory).ok, true, directory);
+    // Error positions stay relative to the game directory.
+    write("game.ts", `${game}\nconst wrong: number = "text";\n`);
+    assert.equal(check(directory).file, "game.ts", directory);
+  }
 });
 
 test("dev refuses an invalid port and check takes none", async t => {
