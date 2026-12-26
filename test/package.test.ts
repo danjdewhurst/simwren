@@ -320,7 +320,13 @@ function verifyCommands(directory: string) {
   assert.deepEqual(JSON.parse(ping), { jsonrpc: "2.0", id: 1, result: {} });
   const bin = join(directory, "node_modules/.bin/simwren");
   const run = (args: string[], status = 0) => {
-    const child = spawnSync(bin, [...args, "--json"], { cwd: directory, encoding: "utf8", timeout: 30_000 });
+    const child = spawnSync(bin, [...args, "--json"], {
+      cwd: directory,
+      // A test must never use Docker.
+      env: { ...process.env, DOCKER_HOST: "tcp://example.invalid:2375" },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
     assert.ifError(child.error);
     assert.equal(child.status, status, child.stderr);
     const result = JSON.parse(child.stdout);
@@ -342,6 +348,8 @@ function verifyCommands(directory: string) {
   assert.doesNotMatch(help, /recorded gameId/);
   assert.equal(run(["deploy", "--game", "other"], 2).code, "usage");
   assert.equal(run(["deploy"], 1).code, "build");
+  // This command loads a module only when it runs, so the help above does not prove that the package has it.
+  assert.equal(run(["verify", "a".repeat(64)], 1).code, "host");
   const starter = join(directory, "new game");
   assert.equal(run(["create", starter, "--layout", "responsive"]).directory, realpathSync(starter));
   assert.match(readFileSync(join(starter, "index.html"), "utf8"), /<canvas/);
