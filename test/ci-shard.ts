@@ -6,10 +6,11 @@ import { spec } from "node:test/reporters";
 
 // Spread long integration tests across workers. Names are scheduling hints only.
 // Discover the suite on every run so new files never need a matrix edit.
+// The guide tests need the screenshots, which CI fetches only for shard 1.
 export const groups = [
-  ["rooms", "castle-crash", "create"],
+  ["guides", "guides-checkout", "rooms", "castle-crash", "create"],
   ["watch-build", "dev", "stage", "handoff", "dev-build"],
-  ["dev-host", "guides-checkout", "guides", "client-modules", "dev-reload"],
+  ["dev-host", "client-modules", "dev-reload"],
   ["package", "dev-check", "dev-bots", "cli", "package-templates"],
   ["package-export", "paint-quay", "lantern-yard"],
 ];

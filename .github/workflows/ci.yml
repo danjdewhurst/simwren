@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
-  check:
-    name: Check (Node ${{ matrix.node }}, shard ${{ matrix.shard }})
+  test:
+    name: Test (Node ${{ matrix.node }}, shard ${{ matrix.shard }})
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     strategy:
@@ -23,60 +23,71 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5]
         node: [24, 26]
+    env:
+      NODE_VERSION: ${{ matrix.node }}
+      # The guide tests in shard 1 check links to the screenshots. No other job reads them.
+      SCREENSHOTS: ${{ matrix.shard == 1 }}
     steps:
-      # Fresh public runners need only the event commit and the preinstalled Node binary.
-      - id: hosted
+      # Fetch only the event commit and use the preinstalled Node.
+      - &checkout
+        name: Check out the commit and select Node
         run: |
           git init -q
-          origin="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
-          git fetch -q --no-tags --depth=1 "$origin" "$GITHUB_SHA" ||
-            git fetch -q --no-tags --depth=1 "$origin" "$GITHUB_SHA"
-          git checkout -q --detach "$GITHUB_SHA"
-          for bin in "$RUNNER_TOOL_CACHE"/node/${{ matrix.node }}.*/arm64/bin; do
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          if [[ "$SCREENSHOTS" != true ]]; then
+            git config remote.origin.promisor true
+            git config remote.origin.partialCloneFilter blob:none
+            git sparse-checkout set --no-cone '/*' '!/docs/assets/*.png'
+          fi
+          checkout() {
+            git fetch -q --no-tags --depth=1 origin "$GITHUB_SHA" && git checkout -q --detach "$GITHUB_SHA"
+          }
+          checkout || checkout
+          for bin in "$RUNNER_TOOL_CACHE/node/$NODE_VERSION".*/*/bin; do
             if [[ -x "$bin/node" && -x "$bin/npm" ]]; then
               echo "$bin" >> "$GITHUB_PATH"
-              echo "ready=true" >> "$GITHUB_OUTPUT"
               "$bin/node" --version
-              break
+              exit
             fi
           done
-      - if: steps.hosted.outputs.ready != 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: ${{ matrix.node }}
-          package-manager-cache: false
-      - name: Install, build and test
-        env:
-          NODE_COMPILE_CACHE: ${{ runner.temp }}/node-compile-cache
+          # The runner image has no such version.
+          npm install --silent --prefix "$RUNNER_TEMP/node" "node@$NODE_VERSION"
+          echo "$RUNNER_TEMP/node/node_modules/node/bin" >> "$GITHUB_PATH"
+      - name: Install and build
         run: |
-          if [[ "${{ matrix.shard }}" != 5 ]]; then
-            node test/ci-install.ts @biomejs
-          else
-            npm ci --prefer-offline --no-fund
-          fi
-          node build.mjs ${{ matrix.shard != 1 && '--shard' || '' }}
-          node test/ci-shard.ts ${{ matrix.shard }}
-      - if: matrix.shard == 5
-        run: |
+          node test/ci-install.ts @biomejs
+          node build.mjs --shard
+      - run: node test/ci-shard.ts ${{ matrix.shard }}
+
+  # These results do not depend on the Node version. This job installs with npm, as contributors do.
+  static:
+    name: Types, lint and data
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    env:
+      NODE_VERSION: 24
+    steps:
+      - *checkout
+      - run: npm ci --prefer-offline --no-fund
+      - run: |
+          npm run build &
+          build=$!
           npm run lint
           npm run format:check
           npm run --silent playtest
           node docs/benchmark/effort/analyze.mjs
           node docs/benchmark/layout/analyze.mjs
           node docs/benchmark/reuse/analyze.mjs
+          wait "$build"
 
   browser:
     name: Last Light (Chrome)
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      NODE_VERSION: 24
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
+      - *checkout
       - run: node test/ci-install.ts @biomejs
       - name: Build and install Chrome in parallel
         run: |
@@ -91,6 +102,8 @@ jobs:
     name: PostgreSQL
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    env:
+      NODE_VERSION: 24
     services:
       postgres:
         image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
@@ -104,14 +117,8 @@ jobs:
           --health-timeout 5s
           --health-retries 15
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-          package-manager-cache: false
-      - run: npm ci --prefer-offline --no-audit --no-fund
+      - *checkout
+      - run: node test/ci-install.ts @biomejs
       # The engine takes the client from its host, so pg stays out of the manifest.
       - run: npm install --no-save --no-audit --no-fund pg@8.23.1
       - run: node --test test/postgres.test.ts test/pg-rooms.test.ts test/persistent.test.ts
