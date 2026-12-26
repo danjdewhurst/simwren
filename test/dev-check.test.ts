@@ -260,6 +260,25 @@ test("every command that loads the project names an error at its top level", asy
   }
 });
 
+test("check notes a game that private rooms refuse, and rooms names the setting", async t => {
+  write("game.ts", game.replace(/tickMs: \d+/, "tickMs: 0"));
+  const reason = "Private rooms cannot host this game. Use an integer from 1 to 2147483647 for tickMs.";
+  const { result } = run(["check"]);
+  assert.equal(result.note, reason);
+  assert.deepEqual((await call(t, "rooms", { port: "0" })).result, {
+    ok: false,
+    code: "config",
+    reason,
+    nextStep: "Change the setting in the game.",
+  });
+
+  write("game.ts", game.replace(/tickMs: \d+/, "$&, batch: { limit: 65, select: () => null }"));
+  const batch = "Private rooms cannot host this game. Use batch.limit from 1 to 64 without inputPolicy.";
+  assert.equal(run(["check"]).result.note, batch);
+  const rooms = (await call(t, "rooms", { port: "0" })).result;
+  assert.deepEqual([rooms.code, rooms.reason], ["config", batch]);
+});
+
 test("an import of a compiled name tells the author to use the .ts file", t => {
   const { run, write } = fixture(t);
   write("deck.ts", "export const cards: number = 52;\n");

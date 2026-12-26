@@ -15,6 +15,7 @@ import { type Lag, maxLagMs } from "../devtools/lag.ts";
 import type { Project } from "../project.ts";
 import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
+import { RoomSettingsError } from "../server/rooms.ts";
 import { type ThrownMatch, watchPlaytest } from "../testing/runner.ts";
 import type { Trace } from "../testing/trace.ts";
 import { type Command, type CommandResult, escapeControls, exitSoon } from "./cli.ts";
@@ -141,8 +142,15 @@ function seedHint(command: string, seed?: string) {
     : `Check that --seed ${seed} is the seed of the recorded match.`;
 }
 
-/** Report bots that cannot fill the seats. Other errors use the asset report. */
+/** Report bots that cannot fill the seats and settings that no room can run. Other errors use the asset report. */
 function hostFailure(error: unknown) {
+  if (error instanceof RoomSettingsError)
+    return {
+      ok: false as const,
+      code: "config",
+      reason: `Private rooms cannot host this game. ${error.message}`,
+      nextStep: "Change the setting in the game.",
+    };
   if (!(error instanceof SeatBotsError)) return assetFailure(error);
   return { ok: false as const, code: error.code, reason: error.message, nextStep: error.nextStep };
 }

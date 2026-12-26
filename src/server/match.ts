@@ -44,6 +44,18 @@ export interface RoomCapture<State, Input> {
   finish(): void;
 }
 
+/** Check the settings that a match needs before its first state. */
+export function checkBatch<Input>({
+  batch,
+  inputPolicy,
+}: Pick<Rules<unknown, Input>, "batch" | "inputPolicy">) {
+  if (
+    batch &&
+    (inputPolicy !== undefined || !Number.isInteger(batch.limit) || batch.limit < 1 || batch.limit > 64)
+  )
+    throw new RangeError("Use batch.limit from 1 to 64 without inputPolicy.");
+}
+
 /**
  * One simulation per roster. Transports choose when to start, pause or replace it.
  * With deferCapture, capture starts at the first step or at finish, so it records restored progress.
@@ -58,11 +70,7 @@ export function createMatch<State, Input, View>(
   const pending = Array<Input | null>(game.slots).fill(null);
   const batch = game.batch;
   const batchLimit = batch?.limit;
-  if (
-    batch &&
-    (game.inputPolicy !== undefined || !Number.isInteger(batch.limit) || batch.limit < 1 || batch.limit > 64)
-  )
-    throw new RangeError("Use batch.limit from 1 to 64 without inputPolicy.");
+  checkBatch(game);
   const queues = batch
     ? Array.from({ length: game.slots }, () => ({ attempts: 0, inputs: [] as Input[] }))
     : undefined;

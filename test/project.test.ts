@@ -629,3 +629,25 @@ test("both live hosts accept the largest command and close the connection after 
   ascii.send("x".repeat(maxCommandBytes), epoch, 3);
   assert.equal(await ascii.closed, 1009);
 });
+
+test("a playtest notes settings that private rooms refuse and still passes", () => {
+  const cases: [Partial<Game<number, number>>, RegExp][] = [
+    [{ tickMs: 1000 / 30 }, /for tickMs\.$/],
+    [{ tickMs: 0 }, /for tickMs\.$/],
+    [{ slots: 65 }, /from 1 to 64 for slots\.$/],
+    [{ cadence: { every: 0 } }, /cadence\.every/],
+    [{ batch: { limit: 65, select: () => null } }, /batch\.limit from 1 to 64/],
+    [{ batch: { limit: 8, select: () => null }, inputPolicy: "first" }, /without inputPolicy\.$/],
+  ];
+  for (const [change, reason] of cases) {
+    const rules = { ...game, ...change };
+    const project = defineProject(rules, { ...settings, bots: Array(rules.slots).fill(() => 1) });
+    const { summary } = project.playtest();
+    assert(summary.ok);
+    assert.match(summary.note ?? "", /^Private rooms cannot host this game\. /);
+    assert.match(summary.note ?? "", reason);
+    assert.throws(() => project.createRoomHost?.({}), reason);
+  }
+  const fractional = { ...game, tickMs: 1000 / 30, cadence: { every: 2 } };
+  assert.equal("note" in defineProject(fractional, settings).playtest().summary, false);
+});

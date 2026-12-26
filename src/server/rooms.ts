@@ -1,11 +1,11 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import type { Game, PrivateGame } from "../game.ts";
+import type { Game, PrivateGame, Rules } from "../game.ts";
 import { maxCommandBytes, maxRoomMessageBytes } from "../limits.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket, limitMessages, maxFragments } from "../server.ts";
-import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
+import { checkBatch, decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
 import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
@@ -130,6 +130,21 @@ function limit(value: number, name: string, max = 2_147_483_647) {
   return value;
 }
 
+/** @internal The game has settings that no private room can run. */
+export class RoomSettingsError extends RangeError {}
+
+/** @internal Check the game settings that a private host needs. A project check calls this too. */
+export function roomSettings<State, Input>(game: Rules<State, Input>) {
+  try {
+    checkBatch(game);
+    const slots = limit(game.slots, "slots", 64);
+    if (!game.cadence) limit(game.tickMs, "tickMs");
+    return { slots, cadence: roomTimer(game) };
+  } catch (cause) {
+    throw new RoomSettingsError(cause instanceof Error ? cause.message : String(cause), { cause });
+  }
+}
+
 function invitation(used: { has(code: string): boolean }) {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code: string;
@@ -174,9 +189,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
   const inviteMs = limit(options.inviteMs ?? 300_000, "inviteMs");
   const reconnectMs = limit(options.reconnectMs ?? 60_000, "reconnectMs");
   const heartbeatMs = limit(options.heartbeatMs ?? 15_000, "heartbeatMs");
-  const slots = limit(game.slots, "slots", 64);
-  if (!game.cadence) limit(game.tickMs, "tickMs");
-  const cadence = roomTimer(game);
+  const { slots, cadence } = roomSettings(game);
   const saves = options.saves;
   if (options.roster && (saves || options.recovery || options.capture))
     throw new Error("Use a roster-aware event log instead of fixed-roster saves, recovery or capture.");

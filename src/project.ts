@@ -1,6 +1,6 @@
 import { type Game, type PrivateGame, playerView, type Snapshot } from "./game.ts";
 import { createRandom } from "./random.ts";
-import type { RoomOptions } from "./server/rooms.ts";
+import { type RoomOptions, roomSettings } from "./server/rooms.ts";
 import { createHost, createRoomHost } from "./server/host.ts";
 import { type Divergence, divergenceOf, replayTrace, retestFrames } from "./testing/replay.ts";
 import { type FuzzOptions, type FuzzResult, fuzzGame } from "./testing/fuzz.ts";
@@ -68,6 +68,8 @@ export interface Project<State = unknown, Input = unknown> {
       repeatable: boolean;
       /** The first tick and field that differed on replay. */
       divergence?: Divergence;
+      /** Why private rooms cannot host this game. The match itself can still pass. */
+      note?: string;
       report?: Record<string, unknown>;
     };
   };
@@ -177,6 +179,13 @@ function createProject<State, Input, View>(
     if (trace.gameId !== gameId) throw new RangeError("Select a project with the recorded gameId.");
     return retestFrames(game, trace, assertion, onEnd, done);
   }
+  let note: string | undefined;
+  try {
+    roomSettings(game);
+  } catch (error) {
+    // A single room can still run most of these games.
+    note = `Private rooms cannot host this game. ${(error as Error).message}`;
+  }
   const done = settings.done.bind(settings);
   const start = settings.start?.bind(settings);
   function seeded(seed: number) {
@@ -228,6 +237,7 @@ function createProject<State, Input, View>(
           ticks: result.ticks,
           repeatable,
           ...(divergence ? { divergence } : {}),
+          ...(note === undefined ? {} : { note }),
           ...(result.ok && settings.report ? { report: settings.report(result.state) } : {}),
         };
         validateJson(summary, "$.summary");
