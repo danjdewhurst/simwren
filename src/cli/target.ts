@@ -408,6 +408,15 @@ async function live(
           recovery: true,
         };
       }
+      if (u && (code === "cleanup" || (result.cleanup === false && verificationCodes.includes(code))))
+        return {
+          ...failure(
+            code,
+            "Release verification failed at " + code + ".",
+            "Check the gate and proxy. The temporary gate session expires within two minutes.",
+          ),
+          cleanup: false,
+        };
       if (result.cleanup === false)
         return {
           ...failure("cleanup", "Host cleanup was incomplete.", hints.cleanup as string),
