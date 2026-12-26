@@ -53,6 +53,8 @@ function recordedFrame(project: Project, { gameId, state, tick, slot }: Recorded
   }
 }
 
+// Project code can also throw later, for example in a timer. The parent sees only that the worker stopped.
+process.on("uncaughtExceptionMonitor", error => printDetail(errorDetail(error)));
 // One worker owns the host, including any project timers, until capture finishes.
 const build = await importProject();
 // The command can see the exit of a worker before its last message. Stay alive until it stops this worker, so a
@@ -72,10 +74,7 @@ else {
   } catch (error) {
     // An asset file can change after the parent checked the list.
     const failure = assetFailure(error);
-    if (!failure) {
-      printDetail(errorDetail(error));
-      throw error;
-    }
+    if (!failure) throw error;
     parentPort?.postMessage(failure);
   }
 }

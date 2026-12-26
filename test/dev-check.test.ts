@@ -360,6 +360,24 @@ test("a host that the project cannot create names the error before the general f
   assert(failed.stderr.includes(`:1:34)\n${failed.result.reason}`), failed.stderr);
 });
 
+test("screenshot names an error that stops its host later", t => {
+  const { run, write, file, stubCompiler } = fixture(t);
+  stubCompiler();
+  // This browser opens a page that never loads, so only the host can end the capture.
+  mkdirSync(file("node_modules/playwright-core"));
+  write("node_modules/playwright-core/package.json", '{"main":"index.js"}');
+  write(
+    "node_modules/playwright-core/index.js",
+    "exports.chromium = { launch: async () => ({ newContext: () => new Promise(() => {}), close: async () => {} }) };",
+  );
+  for (const late of ["setTimeout(() => broken(), 200);", "void (async () => broken())();"]) {
+    write("simwren.ts", `${broken}${entry}\n${late}`);
+    const failed = run(["screenshot", "view.png"], 1);
+    assert.equal(failed.result.code, "screenshot", late);
+    assertDetail(failed);
+  }
+});
+
 test("a thrown value of any kind keeps the result, and a precise reason adds no detail", async t => {
   for (const [value, shown] of [
     ['"plain text"', "plain text"],
