@@ -114,6 +114,8 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       "Supply saves.gameId with 1–64 letters, digits, dots, hyphens or underscores and a store with read and write.",
     );
   }
+  // Call it as a method, as a persistent commit does, because it can read `this`.
+  const accepts = (value: unknown): value is Progress => saves.accepts(value);
   const writers = new Map<string, Writer<Progress>>();
   // Match the host's 16 extra admission sockets, but count work that outlives a socket too.
   const maxLoads = 16;
@@ -270,7 +272,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
         if (!waiting()) return;
         if (text === undefined) profile = { id, writable: true, generation };
         else {
-          const { progress, version } = readSave(text, saves.gameId, id, saves.accepts);
+          const { progress, version } = readSave(text, saves.gameId, id, accepts);
           profile = { id, version, saved: { progress }, writable: true, generation };
         }
       } catch (error) {
@@ -302,7 +304,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
    */
   function restorable(profile: SeatProfile<Progress>, text: string) {
     try {
-      checkProgress(savedProgress(text), saves.accepts);
+      checkProgress(savedProgress(text), accepts);
       return true;
     } catch (error) {
       if (!profile.refused) {
