@@ -154,7 +154,8 @@ const comments = /\/\*[\s\S]*?\*\/|^[ \t]*\/\/.*$/gm;
 
 /**
  * List the compiled SDK modules that the image can load: each public entry in package.json exports, the image
- * entry points, the lobby script that the host serves by URL, and every module they import by a relative path.
+ * entry points, the lobby script that the host serves by URL, the worker that simwren/balance starts by URL, and
+ * every module they import by a relative path.
  * A staged module can import only these modules, Node built-ins and ws. A dynamic import or import.meta.resolve
  * can also name a public entry by its package name. A relative module in import(), import.meta.resolve() or
  * new URL(..., import.meta.url) must be staged. A new URL() with another base must name a staged file name.
@@ -163,7 +164,12 @@ export async function runtimeFiles(sdk: string) {
   const { name: pkg, exports } = JSON.parse(await readFile(join(sdk, "package.json"), "utf8"));
   if (!exports || typeof exports !== "object" || Array.isArray(exports))
     throw new StageImportError("package.json exports must map each public entry to an object.");
-  const files = ["dist/deploy/project.js", "dist/deploy/control.js", "dist/src/client/lobby.js"];
+  const files = [
+    "dist/deploy/project.js",
+    "dist/deploy/control.js",
+    "dist/src/client/lobby.js",
+    "dist/src/balance-worker.js",
+  ];
   for (const [name, entry] of Object.entries(exports as Record<string, { import?: unknown } | null>)) {
     // package.json is staged whole, and a null entry blocks a subpath.
     if (name === "./package.json" || entry === null) continue;

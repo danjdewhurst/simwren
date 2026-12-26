@@ -416,23 +416,37 @@ function verifyStaging(directory: string) {
   const app = join(mkdtempSync(join(tmpdir(), "simwren closure ")), "app");
   cpSync(join(root, "app"), app, { recursive: true });
   const { exports } = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
-  const closure = spawnSync(
-    process.execPath,
+  // A load alone does not start the worker of simwren/balance, so run one short match.
+  const balance = `
+    const { runBalance } = await import("simwren/balance");
+    const match = \`export const createMatch = () => ({
+      game: { slots: 2, initial: () => 0, accepts: () => true, step: n => n + 1 },
+      bots: [() => null, () => null],
+      done: n => n === 1,
+      outcome: () => ({ winner: null, objective: true }),
+    });\`;
+    await runBalance(new URL("data:text/javascript," + encodeURIComponent(match)), {
+      gameId: "closure", rulesRevision: "1", firstSeed: 0, pairs: 1, maxTicks: 2, variants: ["one"], strategies: ["a", "b"],
+    });`;
+  // A worker refuses the --input-type flag of its parent, so run a file.
+  writeFileSync(
+    join(app, "closure.mjs"),
     [
-      "--input-type=module",
-      "-e",
-      [
-        ...Object.entries(exports)
-          .filter(([name, entry]) => name !== "./package.json" && entry !== null)
-          .map(([name]) => posix.join("simwren", name)),
-        "./dist/deploy/control.js",
-        "./dist/deploy/project.js",
-      ]
-        .map(specifier => `await import(${JSON.stringify(specifier)});`)
-        .join("\n"),
-    ],
-    { cwd: app, encoding: "utf8", timeout: 30_000 },
+      ...Object.entries(exports)
+        .filter(([name, entry]) => name !== "./package.json" && entry !== null)
+        .map(([name]) => posix.join("simwren", name)),
+      "./dist/deploy/control.js",
+      "./dist/deploy/project.js",
+    ]
+      .map(specifier => `await import(${JSON.stringify(specifier)});`)
+      .concat(balance)
+      .join("\n"),
   );
+  const closure = spawnSync(process.execPath, ["closure.mjs"], {
+    cwd: app,
+    encoding: "utf8",
+    timeout: 30_000,
+  });
   rmSync(dirname(app), { recursive: true, force: true });
   assert.equal(closure.status, 0, closure.stderr);
   assert.deepEqual(
