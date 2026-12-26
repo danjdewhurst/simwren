@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
+import { deployCommand, hostCommand } from "../deploy/cli.ts";
 import { settings, startFailures } from "../deploy/config.ts";
 import { control, startControl } from "../deploy/control.ts";
 import { createArgs } from "../deploy/docker.ts";
@@ -16,6 +17,7 @@ import { probe } from "../deploy/probe.ts";
 import { health, hostOptions } from "../deploy/runtime.ts";
 import { createAlphaHost } from "../deploy/serve.ts";
 import { game } from "../examples/seed-dash/game.ts";
+import { runCli } from "../src/cli/cli.ts";
 import { defineProject } from "../src/project.ts";
 import { roomClientFiles } from "../src/server/client-files.ts";
 import { createRoomHost } from "../src/server/host.ts";
@@ -23,7 +25,7 @@ import { listenHost } from "../src/server/listen.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { createLocalSaveStore } from "../src/server/saves.ts";
 import { createSqliteSaveStore } from "../src/server/sqlite.ts";
-import { commandHere, invokeHere, parseResult } from "./cli-process.ts";
+import { capture, commandHere, invokeHere, parseResult } from "./cli-process.ts";
 import { assertNoDevRoutes } from "./dev-routes.ts";
 import { peer } from "./room-peer.ts";
 import { type Tally, tally, tallySaves } from "./save-game.ts";
@@ -32,15 +34,21 @@ import { pair, score } from "./save-peers.ts";
 // A test must never start Docker even if validation regresses.
 const noEngine = { DOCKER_HOST: "tcp://example.invalid:2375", PATH: "" };
 
+/** Run a step with other environment variables. An undefined value removes one. */
+async function withEnv<Result>(env: NodeJS.ProcessEnv, step: () => Promise<Result>) {
+  const set = (values: NodeJS.ProcessEnv) => {
+    for (const [name, value] of Object.entries(values))
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+  };
+  const before = Object.fromEntries(Object.keys(env).map(name => [name, process.env[name]]));
+  set(env);
+  return step().finally(() => set(before));
+}
+
 /** Check a command that fails before it needs an engine. */
 async function refuse(args: string[]) {
-  const { PATH, DOCKER_HOST } = process.env;
-  Object.assign(process.env, noEngine);
-  const output = await invokeHere([...args, "--json"]).finally(() => {
-    process.env.PATH = PATH;
-    if (DOCKER_HOST === undefined) delete process.env.DOCKER_HOST;
-    else process.env.DOCKER_HOST = DOCKER_HOST;
-  });
+  const output = await withEnv(noEngine, () => invokeHere([...args, "--json"]));
   parseResult(output, 2);
   assert(!JSON.stringify(output).includes("secret"));
 }
@@ -713,38 +721,57 @@ esac
 `,
     { mode: 0o700 },
   );
-  async function run(args: string[], env: Record<string, string> = {}) {
+  const reset = async () => {
     await writeFile(join(dir, "log"), "");
     await rm(join(dir, "started"), { force: true });
+  };
+  const answer = async (child: { status: number | null; stdout: string; stderr: string }) => ({
+    ...child,
+    result: JSON.parse(child.stdout),
+    log: await readFile(join(dir, "log"), "utf8"),
+  });
+  /** Run the installed command in a new process. */
+  async function launch(args: string[], env: Record<string, string> = {}) {
+    await reset();
     // The fake health route runs in this process, so do not block it.
     const child = spawn(process.execPath, [resolve("src/cli/bin.ts"), ...args, "--json"], {
       cwd: dir,
-      env: { PATH: dir, DOCKER_HOST: "unix:///fake.sock", ...env },
+      env: {
+        NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE,
+        PATH: dir,
+        DOCKER_HOST: "unix:///fake.sock",
+        ...env,
+      },
     });
     let stdout = "";
     let stderr = "";
     child.stdout.setEncoding("utf8").on("data", (text: string) => (stdout += text));
     child.stderr.setEncoding("utf8").on("data", (text: string) => (stderr += text));
     const [status] = await once(child, "close", { signal: t.signal });
-    return {
-      status,
-      stdout,
-      stderr,
-      result: JSON.parse(stdout),
-      log: await readFile(join(dir, "log"), "utf8"),
-    };
+    return answer({ status, stdout, stderr });
   }
-  const deploy = (args: string[], env?: Record<string, string>) =>
-    run(["deploy", "--image", image, ...args], env);
-  return { id, port: address.port, run, deploy };
+  /** Run the same command in this process. */
+  async function run(args: string[], env: Record<string, string> = {}) {
+    await reset();
+    const engine = { PATH: dir, DOCKER_HOST: "unix:///fake.sock", ...env };
+    const command = () => runCli([...args, "--json"], [deployCommand("project"), hostCommand], "simwren");
+    return answer(
+      await withEnv({ DOCKER_CONTEXT: undefined, BUILDX_BUILDER: undefined, ...engine }, () =>
+        capture(command),
+      ),
+    );
+  }
+  const deployArgs = (args: string[]) => ["deploy", "--image", image, ...args];
+  const deploy = (args: string[], env?: Record<string, string>) => run(deployArgs(args), env);
+  return { id, port: address.port, launch, run, deploy, deployArgs };
 }
 
 test("deploy --data takes a volume name for a project and refuses a volume in use", {
   skip: process.platform === "win32",
   timeout: 60_000,
 }, async t => {
-  const { id, deploy } = await fakeEngine(t);
-  const started = await deploy(["--data", "game-saves"]);
+  const { id, deploy, deployArgs, launch } = await fakeEngine(t);
+  const started = await launch(deployArgs(["--data", "game-saves"]));
   assert.equal(started.status, 0);
   assert.equal(started.result.data, "game-saves");
   assert.match(started.log, /^ps --quiet --filter volume=game-saves$/m);
@@ -784,7 +811,7 @@ test("deploy and host use only a local engine and the images, ports and containe
   skip: process.platform === "win32",
   timeout: 60_000,
 }, async t => {
-  const { id, port, run, deploy } = await fakeEngine(t);
+  const { id, port, launch, run, deploy } = await fakeEngine(t);
   const remote = { DOCKER_HOST: "tcp://127.0.0.1:2375" };
   for (const { result, log } of [await deploy([], remote), await run(["host", id], remote)]) {
     assert(["docker", "host"].includes(result.code), result.code);
@@ -800,7 +827,7 @@ test("deploy and host use only a local engine and the images, ports and containe
   assert.equal(moved.result.code, "health");
   assert(moved.log.endsWith(`rm --force ${id}\n`), moved.log);
 
-  assert.equal((await run(["host", id])).result.total, 0);
+  assert.equal((await launch(["host", id])).result.total, 0);
   const foreign = await run(["host", id, "--action", "drain"], { CONTAINER: "" });
   assert.equal(foreign.result.code, "host");
   assert.doesNotMatch(foreign.log, /^exec/m);
@@ -810,10 +837,10 @@ test("a failed deployment reports the log of its container before it removes it"
   skip: process.platform === "win32",
   timeout: 60_000,
 }, async t => {
-  const { id, deploy } = await fakeEngine(t);
+  const { id, deploy, deployArgs, launch } = await fakeEngine(t);
   const old = Array.from({ length: 60 }, (_, i) => `old line ${i}`).join("\\n");
   const LOG = `${old}\\n${startFailures.saves}\\nError: private game detail\\n`;
-  const failed = await deploy([], { STATE: "exited unhealthy", LOG });
+  const failed = await launch(deployArgs([]), { STATE: "exited unhealthy", LOG });
   assert.equal(failed.status, 1);
   assert.equal(failed.result.code, "health");
   assert.equal(failed.result.reason, startFailures.saves);
