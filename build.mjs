@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 // Hosts cache assets at startup. Never expose TypeScript's intermediate browser entries,
@@ -35,6 +36,23 @@ try {
     bundle: true,
     format: "esm",
     target: "es2023",
+  });
+  // Players download Three.js before the first frame, and the package has no minified files.
+  const three = dirname(fileURLToPath(import.meta.resolve("three")));
+  const addons = [
+    "exporters/GLTFExporter",
+    "loaders/GLTFLoader",
+    "utils/BufferGeometryUtils",
+    "utils/SkeletonUtils",
+  ];
+  await build({
+    entryPoints: Object.fromEntries([
+      ...["three.core", "three.module"].map(name => [name, join(three, name + ".js")]),
+      ...addons.map(name => ["addons/" + name, join(three, "../examples/jsm", name + ".js")]),
+    ]),
+    outdir: join(stage, "three"),
+    target: "es2023",
+    minify: true,
   });
 
   if (cancelled) throw new Error("Checkout build cancelled.");

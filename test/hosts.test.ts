@@ -8,6 +8,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { text } from "node:stream/consumers";
 import { test, type TestContext } from "node:test";
+import { gzipSync } from "node:zlib";
 import { WebSocket } from "ws";
 import { game } from "../examples/seed-dash/game.ts";
 import { createSeedDashHost } from "../examples/seed-dash/serve.ts";
@@ -15,6 +16,12 @@ import type { View } from "../examples/tide-call/game.ts";
 import { createTideCallHost } from "../examples/tide-call/serve.ts";
 import { createBurrowHost } from "../examples/burrow/serve.ts";
 import { createBurrowboundHost } from "../examples/burrowbound/serve.ts";
+import { createCastleHost } from "../examples/castle-crash/serve.ts";
+import { createValleyHost } from "../examples/echo-valley/serve.ts";
+import { createHarbourHost } from "../examples/harbour/serve.ts";
+import { createYardHost } from "../examples/lantern-yard/serve.ts";
+import { createStudioHost } from "../examples/studio/serve.ts";
+import { createWildwoodHost } from "../examples/wildwood/serve.ts";
 import type { Snapshot } from "../src/game.ts";
 import type { createHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
@@ -33,6 +40,30 @@ async function start(t: TestContext, { server, sockets }: ReturnType<typeof crea
   assert(address && typeof address === "object");
   return "127.0.0.1:" + address.port;
 }
+
+test("each 3D page loads a small Three.js that keeps its licence notice", async t => {
+  const hosts = {
+    castle: createCastleHost,
+    harbour: createHarbourHost,
+    studio: createStudioHost,
+    valley: createValleyHost,
+    wildwood: createWildwoodHost,
+    yard: createYardHost,
+  };
+  for (const [name, create] of Object.entries(hosts)) {
+    const address = await start(t, create());
+    let bytes = 0;
+    for (const file of ["three.core.js", "three.module.js"]) {
+      const response = await fetch(`http://${address}/${file}`);
+      assert.equal(response.status, 200, name);
+      const code = await response.text();
+      assert.match(code, /@license\s+\* Copyright [\d-]+ Three\.js Authors/, name);
+      bytes += gzipSync(code).length;
+    }
+    // The readable files of Three.js 0.187.0 need 422 KB.
+    assert(bytes < 220_000, `${name}: ${bytes} bytes after gzip`);
+  }
+});
 
 test("an example names a used port or a missing file in one line", { timeout: 30000 }, async t => {
   const used = createServer().listen(0, "127.0.0.1");

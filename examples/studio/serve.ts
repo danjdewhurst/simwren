@@ -84,12 +84,9 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
     "client/ui/movement",
   ])
     files[`/src/${name}.js`] = ["text/javascript", `dist/src/${name}.js`];
-  for (const name of threeFiles) files[`/${name}`] = ["text/javascript", fileURLToPath(new URL(name, three))];
+  for (const name of threeFiles) files[`/${name}`] = ["text/javascript", `dist/three/${name}`];
   for (const name of [...addons, "exporters/GLTFExporter"])
-    files[`/addons/${name}.js`] = [
-      "text/javascript",
-      fileURLToPath(import.meta.resolve(`three/addons/${name}.js`)),
-    ];
+    files[`/addons/${name}.js`] = ["text/javascript", `dist/three/addons/${name}.js`];
   const game = hostedPlayerGame(project, process.env.SIMWREN_PROFILE === "1");
   if (process.env.SIMWREN_PROFILE === "1")
     files["/"] = [

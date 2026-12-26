@@ -13,7 +13,7 @@ export function sceneFiles(name: string, modules: string[], sdk: string[]) {
   for (const module of [...sdk, "client/connection", "client/ui", "client/follow3d"])
     files["/src/" + module + ".js"] = ["text/javascript", "dist/src/" + module + ".js"];
   for (const module of ["three.module.js", "three.core.js"])
-    files["/" + module] = ["text/javascript", fileURLToPath(new URL(module, three))];
+    files["/" + module] = ["text/javascript", "dist/three/" + module];
   return files;
 }
 
@@ -28,9 +28,6 @@ export function trailFiles(name: string, extra: string[], sdk: string[]) {
   files["/press-counter.js"] = ["text/javascript", "dist/examples/press-counter.js"];
   files["/fox.glb"] = ["model/gltf-binary", "examples/wildwood/fox.glb"];
   for (const module of ["loaders/GLTFLoader", "utils/BufferGeometryUtils", "utils/SkeletonUtils"])
-    files["/addons/" + module + ".js"] = [
-      "text/javascript",
-      fileURLToPath(new URL("../examples/jsm/" + module + ".js", three)),
-    ];
+    files["/addons/" + module + ".js"] = ["text/javascript", "dist/three/addons/" + module + ".js"];
   return files;
 }
