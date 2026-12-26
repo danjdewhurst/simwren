@@ -2,6 +2,34 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.4.1](https://github.com/danjdewhurst/simwren/compare/v0.4.0...v0.4.1) (2026-12-26)
+
+
+### Features
+
+* **cli:** publish a new private game and report live room counts ([0de1b07](https://github.com/danjdewhurst/simwren/commit/0de1b070202ea3f6b3571a7d42df96c87c9da34a))
+* **cli:** register publishing targets and check prepared hosts ([1775182](https://github.com/danjdewhurst/simwren/commit/177518233d5734749a7c0ce308bb16b78c50990d))
+* **cli:** stage standalone candidates through a versioned SSH helper ([d59c0c9](https://github.com/danjdewhurst/simwren/commit/d59c0c99851efc8d27b4081d19d70b04fd82f442))
+* **cli:** unpublish an empty private game with its current receipt ([b314d4e](https://github.com/danjdewhurst/simwren/commit/b314d4e82b9a7e4eee93ab2d6fe2942b34ab2219))
+* **host:** enforce release ownership and restore admission after reboot ([c71d0a2](https://github.com/danjdewhurst/simwren/commit/c71d0a296e4ebed2f93abebfbf4a632414e7f7f2))
+* **host:** serve private game links through a stable gateway ([07ba116](https://github.com/danjdewhurst/simwren/commit/07ba116243cd0d9da88cdceb1994e5dc77adee1f))
+* **host:** switch empty private games and recover interrupted updates ([cecab2f](https://github.com/danjdewhurst/simwren/commit/cecab2fcefcb5f1eddeba036b95939aecf265f2a))
+* **host:** verify private releases without starting a match ([982b116](https://github.com/danjdewhurst/simwren/commit/982b1162cc8629d224763dde67c7f431d4024265))
+
+
+### Bug Fixes
+
+* **cli:** bound candidate checks and validate local staging results ([3a8a42f](https://github.com/danjdewhurst/simwren/commit/3a8a42f6cd85038aeb6559fd34d053265989257f))
+* **cli:** identify interrupted staging checks by bundle digest ([ac80ee8](https://github.com/danjdewhurst/simwren/commit/ac80ee8ef89b9be65be6ee97b2129bd40b7397b0))
+* **cli:** match the SSH server to the registered game address ([b1eec1a](https://github.com/danjdewhurst/simwren/commit/b1eec1a7be9d8903a7dd3675e1af2c9c8b00995c))
+* **cli:** report host refusals and incomplete publication cleanup ([6179f10](https://github.com/danjdewhurst/simwren/commit/6179f10657b87f8dc0fca37d8088f179a3b2770d))
+* **host:** bound release uploads and recover interrupted candidates ([8211862](https://github.com/danjdewhurst/simwren/commit/82118626667b037b1284d65f160ea8b6f6efeba0))
+* **host:** decouple revocation from builds and preserve browser invites ([b24251c](https://github.com/danjdewhurst/simwren/commit/b24251c11013c6aa0939fb57eebf69221cbdc02c))
+* **host:** preserve update errors and retry reopening the routed game ([45b9c05](https://github.com/danjdewhurst/simwren/commit/45b9c05c876eb6f7753642ee7c1edd08e5f02cbe))
+* **host:** preserve verification failures and isolate probe contention ([df7796d](https://github.com/danjdewhurst/simwren/commit/df7796d62de9c87b54ec935d32d20112f1ff074c))
+* **host:** stop active asset transfers when game access ends ([4b59b0a](https://github.com/danjdewhurst/simwren/commit/4b59b0a9e949d0ac58076e7a01e1befa0f24b898))
+* **test:** preserve retry concurrency and schedule long matches first ([cc7d91a](https://github.com/danjdewhurst/simwren/commit/cc7d91a7f037fa03a9161b587889017fc653e698))
+
 ## [0.4.0](https://github.com/danjdewhurst/simwren/compare/v0.3.1...v0.4.0) (2026-12-26)
 
 
