@@ -140,6 +140,17 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   );
 });
 
+/**
+ * Run the timers of this process ten times as fast as real time. Each turn first reads the sockets and then passes
+ * 10 ms. A busy machine makes the turns slower but passes no extra time, so it cannot expire a limit.
+ */
+function fastClock(t: TestContext) {
+  const { setInterval, clearInterval } = globalThis;
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const clock = setInterval(() => t.mock.timers.tick(10), 1);
+  return () => clearInterval(clock);
+}
+
 /** Forward each direction at a fixed rate, like a home connection. */
 async function slowLink(port: number, bytesPerSecond: number) {
   const link = createServer(client => {
@@ -171,6 +182,7 @@ const renamed = (project: Project, name: string) =>
 
 /** Join as member A with only the page parts that the client uses. */
 async function openTab(t: TestContext, port: number, busy = () => false) {
+  const stopClock = fastClock(t);
   const nodes = new Map<string, Record<string, unknown>>();
   const el = (id: string) => {
     if (!nodes.has(id)) nodes.set(id, {});
@@ -199,6 +211,7 @@ async function openTab(t: TestContext, port: number, busy = () => false) {
     while (!el("sync").textContent?.startsWith("Access denied"))
       await new Promise(resolve => setTimeout(resolve, 50));
     Object.assign(globalThis, { document: undefined, window: undefined, fetch });
+    stopClock();
   });
   function edit(name: string) {
     local = renamed(local, name);
