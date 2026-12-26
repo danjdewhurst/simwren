@@ -27,6 +27,18 @@ function unsign(value: unknown): unknown {
   return value;
 }
 
+/** Encode the snapshots of one publication. Without a view every seat gets the same state, so encode it once. */
+export function snapshotEncoder(game: Pick<Rules<never, unknown>, "view">) {
+  let shared: string | undefined;
+  return (snapshot: Snapshot<unknown>) => {
+    if (game.view) return JSON.stringify(snapshot);
+    shared ??= `"state":${JSON.stringify(snapshot.state)}`;
+    // Keep the field order. A function also stops replace() from reading a $ in the state as a pattern.
+    const text = shared;
+    return JSON.stringify({ ...snapshot, state: 0 }).replace('"state":0', () => text);
+  };
+}
+
 export interface RoomCapture<State, Input> {
   record(inputs: readonly (Input | null)[], state: State): void;
   finish(): void;

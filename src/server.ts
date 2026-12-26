@@ -2,7 +2,7 @@ import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { type Game, playerView, type PrivateGame, type Rules } from "./game.ts";
-import { decode, roomTimer, createMatch, type RoomCapture } from "./server/match.ts";
+import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
 // Resolve the same key even if a local SDK link loads two module instances.
@@ -261,6 +261,7 @@ export function attachRoom<State, Input, View = State>(
     if (advanced && !cadence.due(match.tick, match.state)) return;
     const filled = !!bots();
     const connected = players.map(player => (player ? !game.requireFullRoom || isOpen(player) : filled));
+    const encode = snapshotEncoder(game);
     players.forEach((player, slot) => {
       if (player?.readyState !== WebSocket.OPEN) return;
       if (player.bufferedAmount > 65536) {
@@ -273,7 +274,7 @@ export function attachRoom<State, Input, View = State>(
         tick: match.tick,
         ack: persistent.has(server) ? applied[slot] : handled[slot],
       };
-      const text = JSON.stringify(frame);
+      const text = encode(frame);
       player.send(text);
       watcher()?.published?.(slot, Buffer.byteLength(text));
     });
