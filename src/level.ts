@@ -150,10 +150,13 @@ export function parseLevel(value: unknown): Level {
   for (let y = 0; y < rows.length; y++) {
     const row: unknown = rows[y];
     if (typeof row !== "string") throw new LevelError("format", `$.tiles[${y}]`, "Expected a string");
-    if (width < 0) width = row.length;
-    if (row.length === 0 || row.length > 1024 || row.length !== width) {
-      throw new LevelError("format", `$.tiles[${y}]`, `Expected ${width > 0 ? width : "1–1024"} tiles`);
+    if (width < 0) {
+      if (row.length === 0 || row.length > 1024) {
+        throw new LevelError("format", `$.tiles[${y}]`, "Expected 1–1024 tiles");
+      }
+      width = row.length;
     }
+    if (row.length !== width) throw new LevelError("format", `$.tiles[${y}]`, `Expected ${width} tiles`);
     // Legend keys are single ASCII characters, so any other code unit is an unknown tile.
     for (let x = 0; x < row.length; x++) {
       if (!Object.hasOwn(legend, row[x] as string)) {

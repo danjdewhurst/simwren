@@ -8,6 +8,7 @@ import { playerGame, type PlayerCommand } from "../examples/studio/player-game.t
 import { crossroads, sample } from "../examples/studio/sample.ts";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { simulate } from "../src/game.ts";
+import { parseLevel } from "../src/level3d.ts";
 import { parseProject } from "../src/project3d.ts";
 import { decodeSave, encodeSave } from "../src/server/saves.ts";
 
@@ -26,6 +27,8 @@ test("quest editor rejects unreachable paths, missing references and duplicate c
     const quest = structuredClone(crossroads);
     Object.assign(quest.branches[0] ?? {}, patch);
     assert.throws(() => parseProject({ ...sample, quest }), message);
+    // The level parser promises a TypeError or RangeError without a project around it.
+    assert.throws(() => parseLevel({ ...puzzle, quest }), { name: "TypeError", message });
   }
 });
 
