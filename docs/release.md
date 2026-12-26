@@ -32,7 +32,7 @@ The starter that `simwren create` writes depends on `^VERSION` of the installed 
 
 ## Supported Node.js versions
 
-Simwren supports Node.js 24 and 26 with npm. CI runs `npm run check` on both versions, and each release is verified on both. `engines` accepts Node.js 24 or later. Other versions can work, but they are not tested. A release that drops a version is a breaking release.
+Simwren supports Node.js 24 and 26 with npm. CI runs the full test suite on both versions, and each release is verified on both. `engines` accepts Node.js 24 or later. Other versions can work, but they are not tested. A release that drops a version is a breaking release.
 
 ## Upgrade a game
 
