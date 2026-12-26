@@ -248,7 +248,8 @@ async function privateDirectory(path: string, create: boolean) {
 const localRoots = new WeakMap<SaveStore, string>();
 
 export function publishedSaves<State, Progress>(options: SaveOptions<State, Progress>) {
-  const { store, gameId, accepts } = options;
+  const { store, gameId } = options;
+  const accepts = (value: unknown): value is Progress => options.accepts(value);
   const root = localRoots.get(store);
   if (root !== resolve("data")) return;
   return async () => {

@@ -298,7 +298,13 @@ test("managed startup checks every retained profile against the candidate", asyn
   t.after(() => store.close());
   const options = tallySaves(store);
   assert.equal(publishedSaves(tallySaves(createLocalSaveStore("other"))), undefined);
-  const validate = publishedSaves(options);
+  const bound = {
+    ...options,
+    accepts(value: unknown): value is { points: number } {
+      return this.gameId === "tally" && options.accepts(value);
+    },
+  };
+  const validate = publishedSaves(bound);
   assert.ok(validate);
   const a = "a".repeat(64),
     b = "b".repeat(64);

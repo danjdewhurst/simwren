@@ -418,7 +418,8 @@ async function live(
         unrouted: "Ask the operator to check the retained container. A revoked grant cannot confirm removal.",
         unavailable:
           "Check the game container and its control socket. Restore service before retrying removal.",
-        saves: "Check the project, retained volume and local save compatibility. Keep the original game ID.",
+        saves:
+          "Check the project, local store and retained volume. To add saves, unpublish first. To drop saves, use a new project and hostname.",
         data: "Check exclusive access to the managed save volume.",
         missing: "Check the project and target. Publish the game first.",
         busy: "Wait for the active operation and retry.",

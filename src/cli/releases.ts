@@ -185,6 +185,13 @@ export async function release(
       records.find(r => r.host === host && (!routing || (r.hash === hash && r.project === project)));
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
+    if (current && (routing || action === "unpublish" || action === "update")) {
+      try {
+        if (saveHead(project, host)?.volume !== current.volume) return saveFailure();
+      } catch {
+        return saveFailure();
+      }
+    }
     async function install(entry: RecordEntry, digest: string, generation: string) {
       return exclusive(async () => {
         if (readRoute(entry.host)?.generation !== previous?.generation)
@@ -258,7 +265,7 @@ export async function release(
       if (!networkPattern.test(network)) return conflict();
       const tx: Removal = {
         kind: "remove",
-        old: previous,
+        old: current.volume ? { ...previous, volume: current.volume } : previous,
         network,
         wasDraining: status.draining,
         committed: false,
@@ -329,15 +336,18 @@ export async function release(
         if (readRoute(host)?.generation !== previous.generation) return conflict();
         return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
       }
-      let head: SaveHead | undefined;
-      try {
-        head = saveHead(project, host);
-      } catch {
-        return saveFailure();
-      }
-      if (Boolean(head) !== Boolean(built.localSaves) || current.volume !== head?.volume)
-        return saveFailure();
-      return update(docker, previous, port, hash, built.image, secret, Number(args[6]), signal, head?.volume);
+      if (Boolean(current.volume) !== Boolean(built.localSaves)) return saveFailure();
+      return update(
+        docker,
+        previous,
+        port,
+        hash,
+        built.image,
+        secret,
+        Number(args[6]),
+        signal,
+        current.volume,
+      );
     }
     if (!creating) {
       if (!current || !isAction(action))
@@ -391,6 +401,7 @@ export async function release(
       network,
     ]);
 
+    if (data) save(join(directory, "validate"), true);
     const result = await deploy(
       {
         game: "project",
@@ -403,7 +414,11 @@ export async function release(
       },
       new AbortController().signal,
     );
-    if (result.ok && data) remember(project, host, data);
+    if (result.ok && data) {
+      rmSync(join(directory, "validate"));
+      syncDirectory(directory);
+      if (action === "release") remember(project, host, data);
+    }
     if (result.ok && action === "release")
       return { ok: true, url, release: hash, port, container: result.container, image: built.image };
     let failed: CommandResult = result;
@@ -420,6 +435,7 @@ export async function release(
           failed = await verifyRelease(target, url, project + "." + hash, secret, AbortSignal.timeout(90000));
           if (failed.ok) {
             if (readRoute(host)?.generation === generation) {
+              if (data) remember(project, host, data);
               return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
             }
             failed = problem(
@@ -557,25 +573,30 @@ async function forkSaves(docker: Engine, project: string, image: string, previou
   }
   await docker(["volume", "create", "--label", "org.simwren.saves=" + project, volume]);
   if (previous) {
-    await docker(
-      [
-        "run",
-        "--rm",
-        "--pull=never",
-        "--network=none",
-        "--read-only",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--memory=256m",
-        "--pids-limit=64",
-        "--mount",
-        "type=volume,readonly,src=" + previous + ",dst=/backup",
-        "--mount",
-        "type=volume,src=" + volume + ",dst=/app/data",
-        image,
-        "node",
-        "-e",
-        `
+    const copier = "simwren-copy-" + randomUUID();
+    try {
+      await docker(
+        [
+          "run",
+          "--name",
+          copier,
+          "--cpus=1",
+          "--rm",
+          "--pull=never",
+          "--network=none",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=256m",
+          "--pids-limit=64",
+          "--mount",
+          "type=volume,readonly,src=" + previous + ",dst=/backup",
+          "--mount",
+          "type=volume,src=" + volume + ",dst=/app/data",
+          image,
+          "node",
+          "-e",
+          `
 const fs=require("node:fs");
 for(const item of fs.readdirSync("/backup",{withFileTypes:true})){
   if(item.name.startsWith(".lock") && item.isFile())continue;
@@ -596,9 +617,13 @@ function flush(path){
   fs.fsyncSync(fd);
   fs.closeSync(fd);
 }`,
-      ],
-      120000,
-    );
+        ],
+        120000,
+      );
+    } catch (error) {
+      await docker(["rm", "--force", copier]).catch(() => {});
+      throw error;
+    }
   }
   return volume;
 }
@@ -704,11 +729,17 @@ async function recover(docker: Engine) {
       remember(old.project, old.host, tx.saves.candidate);
     } else {
       if (saveHead(old.project, old.host)?.volume !== tx.saves.previous) throw new Error();
-      if ((await docker(["inspect", "--format", "{{.State.Running}}", old.container])) !== "true")
-        await docker(["start", old.container], 30000);
-      await verificationHost(old.container, AbortSignal.timeout(45000));
+      try {
+        if ((await docker(["inspect", "--format", "{{.State.Running}}", old.container])) !== "true")
+          await docker(["start", old.container], 30000);
+        await verificationHost(old.container, AbortSignal.timeout(45000));
+      } catch {
+        // The losing writer is gone. Leave a broken winner for its operator
+        // without blocking unrelated projects behind this host-wide journal.
+        opened = false;
+      }
     }
-    if (!(await reopen(keep))) throw new Error();
+    opened = (await reopen(keep)) && opened;
   }
   if ((await docker(["network", "ls", "--format", "{{.Name}}"])).split("\n").includes(network))
     await docker(["network", "rm", network]);
@@ -834,6 +865,7 @@ async function update(
       save(journal, tx);
       signal.throwIfAborted();
     }
+    if (tx.saves) save(join(directory, "validate"), true);
     const started = await deploy(
       {
         game: "project",
@@ -847,6 +879,10 @@ async function update(
       signal,
     );
     if (!started.ok) return started;
+    if (tx.saves) {
+      rmSync(join(directory, "validate"));
+      syncDirectory(directory);
+    }
     const next: Route = { ...old, port, hash, container: started.container, generation: tx.generation };
     const target = await verificationHost(next.container, signal);
     if (target.port !== port || !(await ready(next))) throw new Error();
@@ -926,6 +962,7 @@ async function recoverRemoval(docker: Engine, tx: Removal) {
     const ids = await docker(["ps", "-aq", "--no-trunc", "--filter", "id=" + old.container]);
     if (ids) {
       if (ids !== old.container) throw new Error();
+      if (old.volume) await docker(["stop", "--time", "30", old.container], 45000);
       await docker(["rm", "--force", old.container]);
     }
     const networks = await docker([

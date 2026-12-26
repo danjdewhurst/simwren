@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from "node:child_process";
+import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -117,6 +117,22 @@ async function scenario() {
       const next = publish("--update", receipt);
       expect(next.release !== first.release, "updated saved game");
       await end(await match(next.url, 10, player));
+      step = "restart a writer killed with a live lock";
+      const docker = (...args: string[]) =>
+        execFileSync("docker", args, { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+      const writer = docker(
+        "ps",
+        "--no-trunc",
+        "-q",
+        "--filter",
+        "label=org.simwren.hostname=pair.games.test",
+      );
+      expect(/^[a-f0-9]{64}$/.test(writer), "one live writer");
+      docker("exec", writer, "test", "-s", "/app/data/.lock");
+      docker("kill", writer);
+      docker("start", writer);
+      await until(() => docker("inspect", "--format", "{{.State.Health.Status}}", writer) === "healthy");
+      expect(cli("pair", "status").release === next.release, "writer restarted");
       step = "restore original writer after incompatible startup";
       writeFileSync(entry, source.replace('typeof v==="number"', 'typeof v==="number" && v===11'));
       expect(cli("pair", ...update).code === "health", "rejected incompatible saves");

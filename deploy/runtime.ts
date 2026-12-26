@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { startControl } from "./control.ts";
 import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
@@ -55,26 +55,29 @@ export async function runImage(
     return;
   }
   try {
+    const managed = process.env.SIMWREN_MANAGED === "1";
+    const local = managed && process.env.SIMWREN_LOCAL_SAVES === "1";
+    // The helper gives this container an exclusive volume. On Docker restart the
+    // previous Node process is gone but its PID can be reused inside the namespace.
+    if (local && existsSync("data/.lock") && readFileSync("data/.lock", "utf8") === process.pid + "\n")
+      unlinkSync("data/.lock");
     const candidate = await create(config, () => {});
-    if (process.env.SIMWREN_MANAGED === "1") {
+    if (managed) {
       const validate = hostPersistence.get(candidate.server);
-      if (process.env.SIMWREN_LOCAL_SAVES === "1") {
+      if (local) {
         if (typeof validate !== "function") throw new SaveStoreError();
-        await validate().catch(() => {
-          throw new SaveStoreError();
-        });
+        if (existsSync("/run/simwren/validate"))
+          await validate().catch(() => {
+            throw new SaveStoreError();
+          });
       } else if (validate !== false) throw new SaveStoreError();
     }
     await probe(candidate, config);
     if (process.env.SIMWREN_PROBE_ONLY === "1") return;
     const host = await create(config, event => log({ ...event }));
     // Fail closed before the listener opens, including on Docker restart.
-    if (process.env.SIMWREN_MANAGED === "1")
-      host.rooms.setDraining(readFileSync("/run/simwren/admission", "utf8") !== "open");
-    if (
-      process.env.SIMWREN_MANAGED === "1" &&
-      typeof hostPersistence.get(host.server) !== typeof hostPersistence.get(candidate.server)
-    )
+    if (managed) host.rooms.setDraining(readFileSync("/run/simwren/admission", "utf8") !== "open");
+    if (managed && typeof hostPersistence.get(host.server) !== typeof hostPersistence.get(candidate.server))
       throw new SaveStoreError();
     const release = process.env.SIMWREN_RELEASE;
     if (release)
