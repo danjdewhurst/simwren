@@ -281,7 +281,17 @@ test("an expired match from a host without combined saves does not block startup
   db.close();
 });
 
-for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", "split-last", "resume"])
+for (const mode of [
+  "shutdown",
+  "leave",
+  "expiry",
+  "backlog",
+  "batch",
+  "split",
+  "split-last",
+  "resume",
+  "large",
+])
   test("slow commit during " + mode, bounded, async t => {
     let now = 0;
     const split = mode.startsWith("split");
@@ -362,6 +372,14 @@ for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", 
         const third = await a.until(f => f.tick === 3);
         assert.equal(third.ack, 2);
         assert.equal(third.state.points[0], 2);
+        return;
+      }
+      if (mode === "large") {
+        // The envelope has space for this command of 2050 bytes, but the limit is 2048.
+        a.send("é".repeat(1024));
+        assert.equal(await a.closed, 1009);
+        unblock();
+        await b.until(f => f.phase === "paused");
         return;
       }
       if (mode === "batch") {

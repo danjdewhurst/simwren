@@ -29,6 +29,7 @@
 !dist/src/client/rooms.js
 !dist/src/client/ui.js
 !dist/src/game.js
+!dist/src/limits.js
 !dist/src/input.js
 !dist/src/predict.js
 !dist/src/server.js

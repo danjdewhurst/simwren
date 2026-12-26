@@ -50,6 +50,7 @@ export function runtime() {
     "src/client/lobby",
     "src/client/rooms",
     "src/game",
+    "src/limits",
     "src/server",
     "src/server/host",
     "src/server/listen",
