@@ -497,6 +497,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       }
       if (socket) return rosterChanged({ ...info(), type: "disconnected", slot });
       // The game already knows that this player is absent.
+      match.clear();
       epoch++;
       publish();
     }
@@ -518,6 +519,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         if (!players.some(player => player.token)) close(4003, "Room expired");
         else if (named) {
           // The other players must drop the old name before anyone else has the seat.
+          match.clear();
           epoch++;
           run(publish);
         }
