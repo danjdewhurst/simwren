@@ -1,7 +1,7 @@
-import type { IncomingMessage, Server } from "node:http";
+import type { Server } from "node:http";
 import { matchOf, slotsOf } from "../server.ts";
 import { fieldPath, TraceValidationError, validateJson } from "../testing/trace.ts";
-import type { SeatedTabs } from "./seat-memory.ts";
+import type { SeatedTabs, seatMemory } from "./seat-memory.ts";
 
 /** The match waits this long for the tabs of its players. */
 export const keepWaitMs = 5000;
@@ -43,7 +43,7 @@ function plain(state: unknown) {
 
 /** Continue a match in the room that replaces its room. */
 export function matchKeeper(
-  keyOf: (request: IncomingMessage) => string | undefined,
+  { keyOf, buildOf }: Pick<ReturnType<typeof seatMemory>, "keyOf" | "buildOf">,
   changed: (change: MatchChange) => void,
   waitMs = keepWaitMs,
 ) {
@@ -71,8 +71,8 @@ export function matchKeeper(
     }
   }
 
-  /** Return a reason to start a new match, or undefined. */
-  function move(from: Server, to: Server, tabs: SeatedTabs): string | undefined {
+  /** Return a reason to start a new match, or undefined. `build` is the number of the new build. */
+  function move(from: Server, to: Server, tabs: SeatedTabs, build: number): string | undefined {
     const last = read(from, tabs);
     pending = undefined;
     if (last === undefined || typeof last === "string") return last;
@@ -96,7 +96,8 @@ export function matchKeeper(
       slots: [...checkpoint.players.keys()],
       returns(slot, request) {
         const key = keyOf(request);
-        return key !== undefined && checkpoint.players.get(slot) === key;
+        if (key === undefined || checkpoint.players.get(slot) !== key) return false;
+        return (buildOf(request) ?? build) === build || "outdated";
       },
       waitMs,
       settled(reason, error) {

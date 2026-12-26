@@ -137,8 +137,11 @@ export interface KeptMatch {
   /** The match waits for these players. */
   readonly slots: readonly number[];
   readonly waitMs: number;
-  /** True only for the player who had this slot. Another player must not see the view of the slot. */
-  returns(slot: number, request: IncomingMessage): boolean;
+  /**
+   * False unless the player had this slot. Another player must not see the view of the slot. `outdated` is a page of
+   * an earlier build. It reloads soon, so the match goes on waiting for this player.
+   */
+  returns(slot: number, request: IncomingMessage): boolean | "outdated";
   /** The match took its first step, or a new match replaced it for a reason. */
   settled(reason?: string, error?: unknown): void;
 }
@@ -243,6 +246,8 @@ export function attachRoom<State, Input, View = State>(
   let match = createMatch(game);
   /** A kept match waits for its players and then for its first step. */
   let hold: { kept: KeptMatch; until: number; waiting: boolean; timer: NodeJS.Timeout } | undefined;
+  /** Pages of an earlier build that joined a kept match. */
+  const outdated = new WeakSet<WebSocket>();
   /** End the hold and its timer. */
   function release() {
     const kept = hold?.kept;
@@ -334,8 +339,14 @@ export function attachRoom<State, Input, View = State>(
     if (!hold?.waiting) return reset(slot);
     // The timer can be late.
     if (performance.now() >= hold.until) return reset(slot, lostPlayer);
-    if (!hold.kept.returns(slot, request)) return reset(slot, "another player joined");
-    hold.waiting = !hold.kept.slots.every(slot => isOpen(players[slot] ?? null));
+    const back = hold.kept.returns(slot, request);
+    if (!back) return reset(slot, "another player joined");
+    const joined = players[slot];
+    if (joined && back === "outdated") outdated.add(joined);
+    hold.waiting = !hold.kept.slots.every(slot => {
+      const player = players[slot];
+      return player && isOpen(player) && !outdated.has(player);
+    });
     // The next player to join would replace the match, so it could never go on.
     if (!hold.waiting && waiting()) return reset(slot, "the new rules wait for more players");
     chat?.reset(slot, ++chatRevision);

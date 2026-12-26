@@ -274,8 +274,11 @@ Object.assign(globalThis, {
       );
       const page = await context.newPage();
       const marks: boolean[] = [];
+      const builds: number[] = [];
       page.on("websocket", socket => {
-        if (socket.url().includes("/play")) marks.push(/simwren-tab=\w+\.extra$/.test(socket.url()));
+        if (!socket.url().includes("/play")) return;
+        marks.push(/simwren-tab=\w+\.extra$/.test(socket.url()));
+        builds.push(Number(/simwren-build=(\d+)&simwren-tab=/.exec(socket.url())?.[1]));
       });
       await page.goto(url);
       await status(page, "Player 1");
@@ -306,6 +309,8 @@ Object.assign(globalThis, {
       await page.evaluate("again()");
       await again;
       assert.deepEqual(marks, [false, true, false, true, false, true, false, false]);
+      // Each socket names the build of its page.
+      assert.deepEqual(builds, [...Array(6).fill(generation), generation + 1, generation + 1]);
     },
     async pages({ context, url, write, until }) {
       for (const [name, text] of Object.entries(privateGame)) write(name, text);

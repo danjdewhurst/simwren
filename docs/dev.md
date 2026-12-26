@@ -195,7 +195,7 @@ Use `--no-watch` to build once and serve without a watcher. Use `--no-overlay` t
 
 Each tab keeps its seat when the host starts a new room, so two tabs do not swap players after a save. The seats of the connected tabs wait three seconds for their pages. During that time, a new tab gets a seat that does not wait, or the message for a full room. After that time, a tab gets its last seat if it is free, else the lowest free seat.
 
-- An inline script gives each tab a random key and adds it to the `/play` address as `simwren-tab`. The host removes it before the room gets the request, so the rules never see it. The page can read it in `socket.url`, and the browser console can show it when a connection fails. The key only selects a seat on this host. It is not a password.
+- An inline script gives each tab a random key and adds it to the `/play` address as `simwren-tab`, after the build number of the page as `simwren-build`. The host removes both before the room gets the request, so the rules never see them. The page can read it in `socket.url`, and the browser console can show it when a connection fails. The key only selects a seat on this host. It is not a password.
 - A copy of a tab gets its own key and seat. Two connections with one key never share a seat.
 - A [practice bot](sdk-ui.md#browser-ui) connects from the page of its player, so it has the same key with `.extra` after it. The host removes both. The page returns to its own seat. The seat of the bot does not wait, and the bot does not come back after a reload.
 - If an edit removes the slot of a tab, the tab takes a free seat and stays there. Without a free seat it gets the message for a full room, and its old seat after a later edit adds the slot again.
@@ -211,7 +211,7 @@ Add `--keep-match` to go on with the same match after a save, for example to tun
 ./node_modules/.bin/simwren dev --keep-match
 ```
 
-The new room starts from a copy of the last state and tick, for an edit of the page, the client or the rules. It takes no step until the tab of each player is back. Each tab gets its own seat and only the view of that seat. stderr and the page then show `Kept the match at tick N.` Select **Restart match** there or in the details to start again.
+The new room starts from a copy of the last state and tick, for an edit of the page, the client or the rules. It takes no step until the tab of each player is back with the page of the new build. You can save again while a page still loads. Each tab gets its own seat and only the view of that seat. stderr and the page then show `Kept the match at tick N.` Select **Restart match** there or in the details to start again.
 
 A new match starts instead in these cases. stderr and the page show `Started a new match:` and the reason.
 

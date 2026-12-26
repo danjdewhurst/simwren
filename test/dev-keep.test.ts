@@ -126,9 +126,12 @@ async function start(t: TestContext, options: Partial<WatchOptions> = {}) {
     generation++;
     await until(status => status.generation === generation);
   }
-  /** Join like a page of one tab. Every frame must have the card of its own slot. */
-  function tab(key?: string) {
-    const socket = new WebSocket(`ws://127.0.0.1:${watch.port}/play${key ? `?simwren-tab=${key}` : ""}`);
+  /** Join like a page of one tab from the given build. Every frame must have the card of its own slot. */
+  function tab(key?: string, build?: number) {
+    const from = build === undefined ? "" : `simwren-build=${build}&`;
+    const socket = new WebSocket(
+      `ws://127.0.0.1:${watch.port}/play${key ? `?${from}simwren-tab=${key}` : ""}`,
+    );
     t.after(() => socket.terminate());
     const closed = once(socket, "close");
     const frames: Frame[] = [];
@@ -360,6 +363,32 @@ test("a second save during the wait keeps the same match", { timeout: 60000 }, a
   const [a2, b2] = [tab("a"), tab("b")];
   assert.deepEqual([(await a2.frame()).tick, (await b2.frame()).state.count], [tick, 5]);
   assert.deepEqual(await changed(({ kept }) => kept), { kept: true, tick });
+  assert.equal(notes.length, 1);
+});
+
+test("a page of an earlier build does not end the wait, so the match survives its reload", {
+  timeout: 60000,
+}, async t => {
+  const { save, tab, changed, watch, notes } = await start(t);
+  const first = tab("a", 1);
+  await first.frame();
+  first.socket.send("5");
+  await first.frame(({ state }) => state.count === 5);
+  await save("index.html", "<p>1</p>");
+  // The page of this build loads slowly. The next save replaces the room before the page connects.
+  await save("index.html", "<p>2</p>");
+  const old = tab("a", 2);
+  const held = await old.frame();
+  assert.deepEqual([held.slot, held.state.count], [0, 5]);
+  await new Promise(resolve => setTimeout(resolve, 300));
+  assert.equal(old.frames.length, 1);
+  assert.equal(watch.status().match, undefined);
+  // The page then learns about the new build and reloads.
+  old.socket.close();
+  await old.closed;
+  const next = tab("a", 3);
+  assert.deepEqual([(await next.frame()).tick, (await next.frame()).tick], [held.tick, held.tick + 1]);
+  assert.deepEqual(await changed(() => true), { kept: true, tick: held.tick });
   assert.equal(notes.length, 1);
 });
 
