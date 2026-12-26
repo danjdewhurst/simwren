@@ -364,9 +364,11 @@ export function createDevTools(options: {
       );
     }
     const { match, gameId, rulesRevision } = live;
-    if (!match && !room.ok) {
-      const cause = [room.reason, room.message].filter(Boolean).join(" ");
-      return failure("room", `The match did not start. ${cause}`, room.nextStep ?? "");
+    // An error outside a game callback does not stop the match.
+    const failed = room.ok || room.code === "project" ? undefined : room;
+    if (!match && failed) {
+      const cause = [failed.reason, failed.message].filter(Boolean).join(" ");
+      return failure("room", `The match did not start. ${cause}`, failed.nextStep ?? "");
     }
     if (!match) {
       return failure("recording", "No match has started.", "Open the game page and play, then try again.");
@@ -388,7 +390,7 @@ export function createDevTools(options: {
       startTick: match.startTick,
       ...(match.keptTick === undefined ? {} : { keptTick: match.keptTick }),
       ...(match.stopped === undefined ? {} : { stopped: match.stopped }),
-      ...(room.ok ? {} : { failed: { reason: room.reason, message: room.message } }),
+      ...(failed && { failed: { reason: failed.reason, message: failed.message } }),
     };
   }
 
@@ -622,7 +624,7 @@ export function createDevTools(options: {
       build = next;
       publish();
     },
-    /** A game callback threw, so the current room stopped. The next build that works starts a new room. */
+    /** A game callback threw, so the current room stopped, or other project code threw. The next build that works clears it. */
     roomFailed(next: Build) {
       room = next;
       publish();

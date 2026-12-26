@@ -472,6 +472,7 @@ async function serve(
     };
   }
   let address: string | undefined;
+  let stopping = false;
   try {
     const selected = options.get("address");
     if (selected !== undefined) {
@@ -540,6 +541,8 @@ async function serve(
             // An error of project code that is due at the start fails the command, which reports it. Other failures,
             // such as a watcher that cannot start, reach nobody else.
             if (event.code === "project" && isGuarded()) return;
+            // Project code can still fail after a stop, for example in its final save. A script must see that.
+            if (event.code === "project" && stopping) process.exitCode = 1;
             if ("diagnostics" in event && event.diagnostics) printDetail(event.diagnostics);
             console.error(escapeControls(`${event.reason} ${event.nextStep}`));
           },
@@ -550,6 +553,7 @@ async function serve(
       }
     }
     const stop = async () => {
+      stopping = true;
       process.off("SIGINT", stop);
       process.off("SIGTERM", stop);
       try {

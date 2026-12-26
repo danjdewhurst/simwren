@@ -48,6 +48,7 @@ function scriptFiles(): Record<string, [string, string]> {
 }
 
 const noModules: ClientModules = new Map();
+const maxLateErrors = 20;
 
 function browserFiles(modules: ClientModules): Parameters<Project["createHost"]>[0] {
   return {
@@ -196,6 +197,10 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
   /** Each room has its own delays, so a replaced room can close at once. */
   const newLag = () => (options.lag?.lag ? createLag(options.lag) : undefined);
   let lag = newLag();
+  /** Errors that project code threw outside a callback since the last reload, so stderr shows each one once. */
+  const lateErrors = new Set<string>();
+  /** All of them since the start. A timer of an earlier build can repeat its error after each reload. */
+  const seenErrors = new Set<string>();
   const refuse = (socket: Duplex) => {
     socket.end("HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n");
     socket.destroy();
@@ -311,9 +316,27 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
       const reason = tabs && keeper?.move(old.server, created.server, tabs, generation);
       retire(old, 1012, "Reloading");
       lag = newLag();
+      lateErrors.clear();
       return () => {
         if (reason) matchChanged({ kept: false, reason });
       };
+    },
+    (error, running) => {
+      const message = errorDetail(error);
+      const live = running && !stopping;
+      const failure = {
+        ok: false as const,
+        code: "project",
+        reason: `Project code threw an error outside a game callback.${running ? "" : " It can belong to another build."}`,
+        nextStep: `Handle the error or await the promise, then ${watching && live ? "save" : "restart dev"}.`,
+      };
+      // A stopped match matters more.
+      if (live && devtools.status().room.ok) devtools.roomFailed({ ...failure, message });
+      // A timer can throw again and again, also after a stop.
+      if ((live ? lateErrors : seenErrors).has(message) || lateErrors.size >= maxLateErrors) return;
+      lateErrors.add(message);
+      seenErrors.add(message);
+      options.report({ ...failure, diagnostics: message });
     },
   );
   let stopping: Promise<void> | undefined;
@@ -334,6 +357,8 @@ export async function startWatchHost(initial: Project, port: number, options: Wa
 
   async function shutdown() {
     const compiler = stopReload();
+    // Many earlier errors must not hide a new one, such as a failed final save.
+    lateErrors.clear();
     devtools.close();
     const done = front.listening ? once(front, "close") : Promise.resolve();
     front.close();

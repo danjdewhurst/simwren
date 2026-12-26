@@ -77,6 +77,16 @@ function projectFrame(error: Error, root: string) {
     .find(line => /^\s+at /.test(line) && inProject(line, root));
 }
 
+/**
+ * The import key of the project copy that threw an error, or undefined if no frame names a project
+ * file. It is 0 without a key: in a file of the first import and in each CommonJS file.
+ */
+function throwingCopy(thrown: unknown) {
+  if (thrownText(() => thrown instanceof Error) !== "true") return;
+  const frame = projectFrame(thrown as Error, resolve("."));
+  return frame && Number(/simwren-import=(\d+)/.exec(frame)?.[1] ?? 0);
+}
+
 /** The message and first project stack frame of an import error, for stderr only. */
 export function errorDetail(thrown: unknown, root = resolve(".")) {
   const unknown = "The project threw a value without text.";
@@ -233,6 +243,9 @@ function watchFailure(error: unknown): Failure {
   };
 }
 
+/** It stays after a stop, because timers of the project can throw until the process exits. The next host replaces it. */
+let errorHandler: ((error: unknown) => void) | undefined;
+
 /** Own the watcher, debounce timer and current build. Only publish a checked, fresh project. */
 export function startReload(
   options: WatchOptions,
@@ -241,14 +254,23 @@ export function startReload(
   readClient: (emitted: readonly string[]) => Promise<ClientImports>,
   /** Swap the room. The result runs after the report of the reload. */
   replace: (next: Project, generation: number, client: ClientModules) => () => void,
+  /**
+   * Project code threw outside a game callback, for example in a timer. `running` is false if the
+   * code can belong to another copy than the one that the room runs.
+   */
+  threw: (error: unknown, running: boolean) => void,
 ) {
   const controller = new AbortController();
   let compiler: ReturnType<typeof compile> | undefined;
-  let cancelLoad: (() => void) | undefined;
+  let cancelLoad: ((error: unknown) => void) | undefined;
   const loadTimeoutMs = options.loadTimeoutMs ?? 10000;
   let generation = 1;
   let attempt = 1;
   let imports = 1;
+  /** The import key of the project copy that the room runs. */
+  let running = 1;
+  /** The first error that the project threw during its load without failing the import. */
+  let loading: { thrown?: { error: unknown } } | undefined;
   let closed = false;
   let sources = options.inputs ?? [];
   let emitted = new Set(options.emitted ?? []);
@@ -380,12 +402,13 @@ export function startReload(
       if (closed || stale()) return;
       // Read the client imports while the project loads. This never rejects.
       const reading = readClient(build.emitted);
+      loading = {};
       // Node caches failed imports too, so every attempt needs a new key.
       let timeout: NodeJS.Timeout | undefined;
       try {
         next = await Promise.race([
           new Promise<never>((_, reject) => {
-            cancelLoad = () => reject(new Error("Host closed."));
+            cancelLoad = reject;
             timeout = setTimeout(() => reject(new LoadTimeout()), loadTimeoutMs);
           }),
           options.load(++imports),
@@ -396,6 +419,7 @@ export function startReload(
       }
       client = await reading;
       if (closed || stale()) return;
+      if (loading.thrown) throw loading.thrown.error;
       if (next === current()) {
         return fail({
           ok: false,
@@ -418,8 +442,11 @@ export function startReload(
         });
       }
       return fail(keepsRunning(options.describe(error)), errorDetail(error));
+    } finally {
+      loading = undefined;
     }
     generation++;
+    running = imports;
     failing = false;
     for (const [file, sign] of before)
       if (sign !== "none" && isTypeScript(file) && !inputs.has(file)) unread.add(file);
@@ -539,12 +566,35 @@ export function startReload(
   const checks = watcher ? startChecksMs.map(ms => setTimeout(check, ms)) : [];
   if (watcher) checkFirstBuild(options.startedAt ?? Number.POSITIVE_INFINITY);
 
+  /** Keep the host alive after an error in project code that no import or callback caught. */
+  function uncaught(error: unknown) {
+    const copy = throwingCopy(error);
+    const live = copy === running || (copy === 0 && running === 1);
+    // Project code can still fail after a stop, for example in its final save.
+    if (closed && copy !== undefined) return threw(error, live);
+    // A file or network error can lack a project frame. During a load, the project most likely caused it.
+    if (loading && (copy === undefined || copy === imports)) {
+      loading.thrown ??= { error };
+      cancelLoad?.(error);
+    } else if (copy !== undefined) threw(error, live);
+    else if (process.listenerCount("uncaughtException") === 1) {
+      // Not from the project. Let Node print it and exit as usual.
+      process.off("uncaughtException", uncaught);
+      process.nextTick(() => {
+        throw error;
+      });
+    }
+  }
+  if (errorHandler) process.off("uncaughtException", errorHandler);
+  errorHandler = uncaught;
+  process.on("uncaughtException", uncaught);
+
   return function stop() {
     closed = true;
     watcher?.close();
     for (const pause of [timer, ...checks]) clearTimeout(pause);
     controller.abort();
-    cancelLoad?.();
+    cancelLoad?.(new Error("Host closed."));
     return compiler;
   };
 }
