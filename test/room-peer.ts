@@ -1,4 +1,6 @@
 import { once } from "node:events";
+import type { TestContext } from "node:test";
+import { Worker } from "node:worker_threads";
 import { WebSocket } from "ws";
 import type { Admission, RoomSnapshot, Seat } from "../src/room.ts";
 
@@ -65,5 +67,33 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
     send(input: unknown, epoch = latest?.epoch, serial = ++sequence) {
       socket.send(JSON.stringify({ type: "input", input, epoch, sequence: serial }));
     },
+  };
+}
+
+/** A client on its own thread. It confirms its seat and answers a ping even while the host stalls. */
+export function threadPeer(t: TestContext, url: string, request?: Admission) {
+  const answers = new Int32Array(new SharedArrayBuffer(4));
+  const worker = new Worker(
+    `const { WebSocket } = require("ws");
+    const { parentPort, workerData } = require("node:worker_threads");
+    const { url, request, answers } = workerData;
+    const socket = new WebSocket(url);
+    // The socket has written its pong before this event.
+    socket.on("ping", () => {
+      Atomics.add(answers, 0, 1);
+      Atomics.notify(answers, 0);
+    });
+    if (request) socket.on("open", () => socket.send(JSON.stringify(request)));
+    socket.once("message", data => {
+      if (request) socket.send('{"type":"ready"}');
+      parentPort.postMessage(JSON.parse(data));
+    });`,
+    { eval: true, workerData: { url, request, answers } },
+  );
+  t.after(() => worker.terminate());
+  return {
+    first: once(worker, "message", { signal: t.signal }).then(([frame]) => frame),
+    /** Block this thread until the client has answered its first ping. */
+    stall: () => Atomics.wait(answers, 0, 0, 5000),
   };
 }

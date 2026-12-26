@@ -42,8 +42,12 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   const pending = new WeakSet<WebSocket>();
   const heartbeat = setInterval(() => {
     for (const socket of sockets.clients) {
-      if (pending.has(socket)) socket.terminate();
-      else if (socket.readyState === WebSocket.OPEN) {
+      if (pending.has(socket)) {
+        // After a stall, a pong can still be unread. Read the sockets once before the decision.
+        setImmediate(() => {
+          if (pending.has(socket)) socket.terminate();
+        });
+      } else if (socket.readyState === WebSocket.OPEN) {
         pending.add(socket);
         socket.ping();
       }

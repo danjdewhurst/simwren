@@ -6,6 +6,7 @@ import type { Socket } from "node:net";
 import test from "node:test";
 import { client, listen, play } from "../examples/spectators/demo.ts";
 import { attachSpectators } from "../src/spectators.ts";
+import { threadPeer } from "./room-peer.ts";
 
 test("a mid-match spectator follows player two without changing either player's result", {
   timeout: 10000,
@@ -334,6 +335,42 @@ test("a paused spectator without pong releases the final slot", { timeout: 5000 
   replacement.send({ type: "seek", tick: 0 });
   assert.equal((await replacement.read()).type, "replay");
   replacement.socket.terminate();
+});
+
+test("a stalled host reads a late pong before its heartbeat drops a spectator", {
+  timeout: 5000,
+}, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const server = createServer();
+  const url = (await listen(server)) + "/watch";
+  const feed = attachSpectators(server, {
+    limit: 1,
+    cameras: 1,
+    history: 3,
+    heartbeatMs: 1000,
+    admit: () => [0],
+    project: () => 1,
+  });
+  t.after(() => {
+    feed.close();
+    server.close();
+  });
+  const ping = t.mock.method(WebSocket.prototype, "ping");
+  feed(1).finish();
+  const viewer = threadPeer(t, url);
+  await viewer.first;
+  t.mock.timers.tick(1000);
+  const socket: unknown = ping.mock.calls[0]?.this;
+  assert(socket instanceof WebSocket);
+  const answered = once(socket, "pong");
+  const lost = once(socket, "close").then(() => assert.fail("The host dropped a responsive spectator."));
+  // Stall after the socket reads of this turn. The next heartbeat is then due before the pong is read.
+  setImmediate(() => {
+    viewer.stall();
+    t.mock.timers.tick(1000);
+  });
+  await Promise.race([answered, lost]);
+  assert.equal(socket.readyState, WebSocket.OPEN);
 });
 
 test("cap incomplete denial handshakes before upgrade", { timeout: 5000 }, async t => {
