@@ -12,7 +12,7 @@ export async function sourceKey(project: Project) {
   }
 }
 
-export function readDraft(raw: string, key: string): Workspace & { exported: boolean } {
+export function readDraft(raw: string, key: string): Workspace & { exported: boolean; saved?: number } {
   const data = JSON.parse(raw);
   if (
     data?.version !== 1 ||
@@ -23,11 +23,32 @@ export function readDraft(raw: string, key: string): Workspace & { exported: boo
     throw new Error("Invalid Studio draft");
   const project = parseProject(data.project);
   if (!project.levels.some(level => level.id === data.active)) throw new Error("Unknown draft level");
-  return { project, active: data.active, exported: data.exported };
+  const { active, exported, saved } = data;
+  // Drafts from older versions have no time.
+  return { project, active, exported, ...(Number.isSafeInteger(saved) && { saved }) };
+}
+
+/** Remove another stored draft, unless a tab wrote a new revision after this one was read. */
+export async function discardStored(key: string, raw: string) {
+  return navigator.locks.request(key, () => {
+    if (localStorage.getItem(key) !== raw) return false;
+    localStorage.removeItem(key);
+    return true;
+  });
+}
+
+/** Every draft of this browser profile and origin, including the ones of other source files. */
+export function storedDrafts() {
+  try {
+    return Object.keys(localStorage).filter(key => /^simwren\.studio\.[a-f0-9]{64}$/.test(key));
+  } catch {
+    return [];
+  }
 }
 
 type View = (message: string, recover: boolean, discard: boolean) => void;
 const unavailable = "Autosave failed · Use Save project";
+const full = "Autosave failed · Browser storage is full · Use Save project";
 const conflict = "Draft changed in another tab · Save project before reload";
 
 // A reopened source supersedes any queued request from its previous session in this tab.
@@ -40,14 +61,17 @@ export function openDraft(key: string, view: View) {
   let downloaded = false;
   let expected: string | null = null;
   let pending: Workspace | undefined;
+  // The project in the stored draft, once this tab wrote or recovered it.
+  let stored: Project | undefined;
   let paused = true;
   let generation = 0;
+  let failed: (() => void) | undefined;
   function show(message: string, recover = false, discard = false) {
     view(message, recover, discard);
   }
   function changed() {
     paused = true;
-    pending = undefined;
+    pending = stored = failed = undefined;
     generation++;
     show(conflict);
   }
@@ -83,6 +107,7 @@ export function openDraft(key: string, view: View) {
     const token = ++generation;
     const request = Symbol();
     queued.set(key, request);
+    failed = undefined;
     show(next ? "Saving draft…" : "Discarding draft…");
     void navigator.locks
       .request(key, () => {
@@ -96,38 +121,50 @@ export function openDraft(key: string, view: View) {
             project: next.project,
             active: next.active,
             exported,
+            saved: Date.now(),
           });
           localStorage.setItem(key, raw);
           expected = raw;
+          stored = next.project;
           show(exported ? "Download copy saved locally" : "Draft saved locally");
         } else {
           localStorage.removeItem(key);
           downloaded = false;
           expected = null;
-          pending = undefined;
+          pending = stored = undefined;
           paused = false;
           show("Draft discarded · Autosave ready");
           discarded?.();
         }
       })
-      .catch(() => {
-        if (token === generation && queued.get(key) === request) show(unavailable, !!pending, !next);
+      .catch(error => {
+        if (token !== generation || queued.get(key) !== request) return;
+        if (next) failed = () => write(next, exported);
+        const quota = error instanceof DOMException && error.name === "QuotaExceededError";
+        const others = storedDrafts().some(other => other !== key);
+        show(quota ? full + (others ? " or discard other drafts" : "") : unavailable, !!pending, !next);
       })
       .finally(() => {
         if (queued.get(key) === request) queued.delete(key);
       });
   }
+  /** Compare the work only. Another active level leads to the same draft. */
+  const matchesPending = (project: Project) =>
+    !!pending && JSON.stringify(pending.project) === JSON.stringify(project);
   return {
     key,
     hasDraft: () => expected !== null,
-    matchesPending: (next: Workspace) =>
-      pending?.active === next.active && JSON.stringify(pending.project) === JSON.stringify(next.project),
+    matchesPending,
+    /** True if a reload can bring this work back from the stored draft. */
+    holds: (project: Project) => project === stored || matchesPending(project),
     check,
     save(next: Workspace, exported = false) {
       if (paused) return;
       downloaded = exported;
       write(next, downloaded);
     },
+    /** Repeat the last save if it failed. */
+    retry: () => failed?.(),
     select(next: Workspace) {
       if (!paused) write(next, downloaded);
     },
@@ -135,6 +172,7 @@ export function openDraft(key: string, view: View) {
       if (!pending || !paused || !check()) return;
       const next = pending;
       pending = undefined;
+      stored = next.project;
       paused = false;
       show("Local draft recovered");
       return next;
