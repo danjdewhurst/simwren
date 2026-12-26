@@ -127,3 +127,15 @@ jobs:
           SIMWREN_TEST_POSTGRES_URL: postgres://postgres:simwren@127.0.0.1:5432/postgres
       - if: failure()
         run: cat "$RUNNER_TEMP/postgres.log"
+
+  publishing:
+    name: Private publishing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      NODE_VERSION: 24
+    steps:
+      - *checkout
+      - run: bash test/publishing.sh
+        env:
+          SIMWREN_WORKER: ${{ runner.environment }}

@@ -80,3 +80,32 @@ Follow [deploy a standalone game](deploy.md#deploy-a-standalone-game) on a local
 For a host without Docker, write a folder with `deploy --output DIRECTORY` and [run it with Node.js](deploy.md#run-without-docker). The `host` and `verify` commands need a container.
 
 Set up a private HTTPS route and [verify a game on two devices](deploy.md#verify-a-game-on-two-devices) before you invite players. Keep the invitation private. Test a two-player turn and a reload.
+
+## Publish to a prepared private host
+
+Get permission to deploy this game. Ask the operator for a [prepared target](deploy.md#check-a-publishing-target) with a pinned SSH alias, private DNS, trusted HTTPS and the matching helper and gate. Register it once. Keep the project ID and hostname across edits. Use a trusted standalone game without player saves. Run the checks above before publishing.
+
+With the installed CLI and a target named `friends`, run each line separately. Stop on any failure. Use a private directory outside the game and retain the receipt for the life of the deployment.
+
+<!-- guide: privileged -->
+```sh
+umask 077
+receipts=$(mktemp -d "$HOME/simwren.XXXXXXXX")
+simwren target doctor --name friends --json
+simwren publish --target friends --json > "$receipts/first.json"
+simwren status --target friends --json
+```
+
+Require `ok` and `ready` in the receipt. Compare its release with the routed release in status. Deliver the full `url` only to the intended players through a private channel. Never include it in logs, commits or screenshots. Each player opens the link first. One creates a room and shares the invitation privately with the other. Play a turn, reload and check the seat and state. End the match for everyone before replacing it.
+
+After an edit, repeat the local checks. Use a fresh output file for every attempt. Never redirect over the input receipt.
+
+<!-- guide: privileged -->
+```sh
+simwren publish --target friends --update "$receipts/first.json" --wait 60 --json > "$receipts/second.json"
+simwren status --target friends --json
+```
+
+Keep the new receipt on success. Reopen the same link to start a new match. If the command fails, check `code`, `nextStep` and status. A failed check before commit normally restores the old release. After a lost update response, retry with the same inputs and a fresh output path. Ask the operator for help if the route is missing, recovery fails or the first receipt was lost. See [update recovery](deploy.md#update-a-private-game).
+
+For [approved removal](deploy.md#remove-a-private-game), verify the hostname, current release and zero rooms. After the successful update above, run `simwren unpublish --target friends --confirm "$receipts/second.json" --json`. Expect `removed` and then `missing` from status. Delete the obsolete private receipts.

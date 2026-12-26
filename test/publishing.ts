@@ -1,0 +1,139 @@
+import { execFile, spawnSync } from "node:child_process";
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import type { Page } from "playwright-core";
+import { launchChrome } from "./chrome.ts";
+
+// test/publishing.sh prepares a private, disposable worker. Never log a receipt or a browser error.
+const root = process.env.TRIAL;
+if (!root || process.env.SIMWREN_WORKER !== "github-hosted") throw Error("Use test/publishing.sh");
+const file = (name: string) => join(root, name);
+const journal = file("host/.local/state/simwren/pending.json");
+const receipt = file("pair.json");
+const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
+const pair = read(receipt);
+const update = ["publish", "--target", "trial", "--update", receipt];
+let step = "startup";
+function expect(ok: unknown, label: string) {
+  if (!ok) throw Error(label);
+  console.log(label);
+}
+function cli(game: string, ...args: string[]) {
+  const child = spawnSync("simwren", [...args, "--json"], {
+    cwd: file(game),
+    encoding: "utf8",
+    timeout: 300000,
+  });
+  const response = JSON.parse(child.stdout);
+  if (child.status !== (response.ok ? 0 : 1)) throw Error();
+  return response;
+}
+async function until(test: () => boolean) {
+  const deadline = performance.now() + 90000;
+  while (!test()) {
+    if (performance.now() >= deadline) throw Error();
+    await delay(250);
+  }
+}
+async function end(page: Page) {
+  await page.getByRole("button", { name: "Room options" }).click();
+  await page.getByText("End match", { exact: true }).click();
+  await page.getByText("End for everyone", { exact: true }).click();
+  await page.getByText("Create room", { exact: true }).waitFor();
+}
+async function scenario() {
+  const browser = await launchChrome({ chromiumSandbox: true });
+  async function enter(url: string) {
+    const page = await browser.newPage({ ignoreHTTPSErrors: true });
+    page.setDefaultTimeout(10000);
+    await page.goto(url);
+    await page.waitForURL(new URL(url).origin + "/");
+    return page;
+  }
+  async function match() {
+    const a = await enter(pair.url),
+      b = await enter(pair.url);
+    await a.getByText("Create room", { exact: true }).click();
+    await b.locator("#invite").fill(await a.getByLabel("Invite code", { exact: true }).inputValue());
+    await b.locator("#join").click();
+    await a.locator("#one:enabled").click();
+    await b.locator("#one:enabled").waitFor();
+    await b.reload();
+    await b.locator("#one:enabled").waitFor();
+    expect((await b.locator("#count").textContent()) === "10 lights left", "multiplayer resumed");
+    return a;
+  }
+  try {
+    if (process.argv[2] === "recover") {
+      step = "daemon recovery";
+      await until(() => ["pair", "solo"].every(name => cli(name, "status").routed));
+      await end(await match());
+      for (const name of ["pair", "solo"]) {
+        expect(
+          cli(name, "unpublish", "--target", "trial", "--confirm", file(name + ".json")).removed,
+          "removed " + name,
+        );
+        expect(cli(name, "status").code === "missing", "absent " + name);
+      }
+      return;
+    }
+    step = "private access and solo play";
+    expect((await fetch(new URL("/", pair.url))).status === 403, "anonymous access denied");
+    const solo = await enter(read(file("solo.json")).url);
+    await solo.getByText("Create room", { exact: true }).click();
+    await solo.getByText(/HP 9/).waitFor();
+    await solo.keyboard.press("d");
+    await solo.getByText(/Tonics 0/).waitFor();
+    await end(solo);
+    step = "busy match";
+    const a = await match();
+    appendFileSync(file("pair/index.html"), "\n<!-- update -->");
+    expect(cli("pair", ...update).playing === 1, "occupied release refused");
+    step = "interrupt during drain";
+    const interrupted = new Promise<number | null>(resolve => {
+      const child = execFile("simwren", [...update, "--wait", "90", "--json"], {
+        cwd: file("pair"),
+        timeout: 180000,
+      });
+      child.once("close", code => resolve(code));
+    });
+    await until(
+      () =>
+        existsSync(journal) &&
+        read(journal).next &&
+        readFileSync(file("host/.local/state/simwren/pair.games.test/admission"), "utf8") === "drain",
+    );
+    expect(cli("pair", "status").code === "busy", "host lock held");
+    const pid = Number(readFileSync(file("updater"), "utf8"));
+    if (!readFileSync("/proc/" + pid + "/cmdline", "utf8").includes("simwren-host")) throw Error();
+    process.kill(pid, "SIGKILL");
+    expect((await interrupted) === 1, "no success after interruption");
+    await until(() => !existsSync(journal));
+    const restored = cli("pair", "status");
+    expect(
+      restored.release === pair.release && restored.playing === 1 && !restored.draining,
+      "old room retained",
+    );
+    await end(a);
+    step = "wrong upstream";
+    writeFileSync(file("wrong"), "");
+    const failed = cli("pair", ...update);
+    rmSync(file("wrong"));
+    expect(
+      failed.code === "access" && cli("pair", "status").release === pair.release,
+      "wrong route rolled back",
+    );
+    await end(await match());
+    step = "repeat publish";
+    const next = cli("pair", ...update);
+    expect(next.ready && next.url === pair.url && next.release !== pair.release, "same link, new release");
+    writeFileSync(receipt, JSON.stringify(next));
+  } finally {
+    await browser.close();
+  }
+}
+await scenario().catch(() => {
+  console.error("Publishing trial failed during " + step);
+  process.exitCode = 1;
+});
