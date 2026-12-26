@@ -76,6 +76,7 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
     "project3d",
     "gltf",
     "world3d",
+    "trig",
     "predict",
     "client/connection",
     "client/ui/controls",

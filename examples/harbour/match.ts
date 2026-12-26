@@ -4,7 +4,7 @@ import { game, goal, harbour, hull, type Move, rocks } from "./game.ts";
 
 export const project = defineProject(game, {
   gameId: "harbour-run",
-  rulesRevision: "1",
+  rulesRevision: "2",
   bots,
   maxTicks: 1200,
   done: state => state.winner !== null,

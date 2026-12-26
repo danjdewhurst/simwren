@@ -1,4 +1,5 @@
 import type { Game } from "../../src/game.ts";
+import { atan2, cos, sin } from "../../src/trig.ts";
 import { createVehicle, type VehicleInput, type VehicleState } from "../../src/vehicles.ts";
 
 export type Move = { throttle: number; steer: number };
@@ -59,7 +60,7 @@ export function litBuoy({ round, scores, winner }: State) {
 
 /** The waterline. Low swells that depend only on the position, so a replay needs no clock. */
 export function swell(x: number, z: number) {
-  return 0.13 * Math.sin(x / 4.5 + z / 9) + 0.1 * Math.sin(z / 3.7 - x / 11);
+  return 0.13 * sin(x / 4.5 + z / 9) + 0.1 * sin(z / 3.7 - x / 11);
 }
 
 const buoyancy = 32;
@@ -118,20 +119,20 @@ function obstacle({ x, z }: Boat): Spot | undefined {
 const glancing = 0.7;
 /** The bow turns this far after a harder contact, so the captain can sail away and does not hit the same quay again. */
 const swing = 0.35;
-const facing = ({ heading }: Boat, to: Spot) => Math.cos(heading) * to.x + Math.sin(heading) * to.z;
+const facing = ({ heading }: Boat, to: Spot) => cos(heading) * to.x + sin(heading) * to.z;
 
 /** Go back to the position before the contact, then rebound or slide off. `other` is the boat on that side. */
 function bump(boat: Boat, before: Boat, to: Spot, other?: Boat): Boat {
   const { x, y, z } = before;
   const next = { ...boat, x, y, z, bumps: boat.bumps + 1 };
   const along = facing(boat, to);
-  const across = Math.sin(boat.heading) * to.x - Math.cos(boat.heading) * to.z;
+  const across = sin(boat.heading) * to.x - cos(boat.heading) * to.z;
   // Turn away from the contact. After a contact straight ahead, turn to the side that the captain chose.
   const side = Math.sign(Math.abs(across) < 0.2 ? boat.move.steer : across) || 1;
   if (Math.abs(along) < glancing) {
     if (along <= 0 || boat.speed <= 0) return next;
     // Point just past the tangent, or a curved quay would stop the boat again on each tick.
-    const turn = side * (Math.asin(along) + 0.1);
+    const turn = side * (atan2(along, Math.sqrt(1 - along * along)) + 0.1);
     return { ...next, heading: boat.heading + turn, speed: boat.speed * Math.sqrt(1 - along * along) };
   }
   const speed = boat.speed * along;

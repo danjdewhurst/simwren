@@ -1,5 +1,6 @@
 import { anchorCell } from "../../src/level3d-core.ts";
 import type { Cell, Placement } from "../../src/level3d.ts";
+import { cos, sin } from "../../src/trig.ts";
 import { type Box, heightAt, overlaps, type Point, radius, travel, type World } from "../../src/world3d.ts";
 import type { Move, State } from "./game.ts";
 
@@ -31,8 +32,8 @@ function intersects(a: Footprint, b: Footprint) {
       [b, a],
     ] as const) {
       const angle = first.yaw ?? 0,
-        c = Math.cos(angle),
-        s = Math.sin(angle);
+        c = cos(angle),
+        s = sin(angle);
       const x = Math.abs(c * dx - s * dz) - first.width / 2;
       const z = Math.abs(s * dx + c * dz) - first.depth / 2;
       if (second.round) {
@@ -70,8 +71,8 @@ function intersects(a: Footprint, b: Footprint) {
         return false;
       }
       const relative = angle - (second.yaw ?? 0),
-        u = Math.abs(Math.cos(relative)),
-        v = Math.abs(Math.sin(relative));
+        u = Math.abs(cos(relative)),
+        v = Math.abs(sin(relative));
       if (
         x >= (u * second.width + v * second.depth) / 2 - 1e-9 ||
         z >= (v * second.width + u * second.depth) / 2 - 1e-9
@@ -173,8 +174,8 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
     // Match the conservative axis-aligned clearance used by the route search.
     function hitsNpc(body: Footprint) {
       if (!next.npc) return false;
-      const c = Math.abs(Math.cos(body.yaw ?? 0)),
-        s = Math.abs(Math.sin(body.yaw ?? 0));
+      const c = Math.abs(cos(body.yaw ?? 0)),
+        s = Math.abs(sin(body.yaw ?? 0));
       return intersects(
         {
           x: body.x,
@@ -270,8 +271,8 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       let impact = Math.abs(start + dt * speed) > limit;
       for (let i = 1; i <= steps; i++) {
         const yaw = start + ((end - start) * i) / steps,
-          c = Math.cos(yaw),
-          s = Math.sin(yaw);
+          c = cos(yaw),
+          s = sin(yaw);
         const x = anchor.x + c * dx + s * dz,
           z = anchor.z + c * dz - s * dx;
         const pose = { ...box, x, z, yaw };
@@ -309,8 +310,8 @@ export function simulation(world: World, objects: Placement[], solo: boolean) {
       const from: Footprint = footprint(item);
       // After release, sweep the gate's world-axis bounds at its final yaw.
       if (from.yaw) {
-        const c = Math.abs(Math.cos(from.yaw)),
-          s = Math.abs(Math.sin(from.yaw));
+        const c = Math.abs(cos(from.yaw)),
+          s = Math.abs(sin(from.yaw));
         [from.width, from.depth] = [c * from.width + s * from.depth, s * from.width + c * from.depth];
         delete from.yaw;
       }

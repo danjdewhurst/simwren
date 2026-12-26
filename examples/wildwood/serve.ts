@@ -6,7 +6,7 @@ import type { RoomOptions } from "../../src/server/rooms.ts";
 import { runHost } from "../host.ts";
 import { game, type State, type Move } from "./game.ts";
 
-const files = trailFiles("wildwood", ["prediction"], ["input", "predict", "client/camera3d"]);
+const files = trailFiles("wildwood", ["prediction"], ["input", "trig", "predict", "client/camera3d"]);
 
 export function createWildwoodHost(capture?: Parameters<typeof createHost<State, Move>>[2]) {
   const host = createHost(game, files, capture);

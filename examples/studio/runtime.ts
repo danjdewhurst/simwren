@@ -72,6 +72,7 @@ export function runtime() {
     "src/rules3d",
     "src/environment",
     "src/world3d",
+    "src/trig",
     "src/gltf",
     "src/predict",
     ...[

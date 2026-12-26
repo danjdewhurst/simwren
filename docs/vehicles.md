@@ -33,7 +33,7 @@ The host must feed disconnects explicitly. Pass a null position for at least one
 
 ## Motion and limits
 
-All parameters are required. Set 1–32 whole seats, acceleration 0–100 m/s² and linear drag 0.1–10 per second. Positive drag lets an abandoned vehicle coast below the boarding speed. Use positive zero for neutral controls because JSON loses the sign of negative zero. Throttle spans 0–1. Steer and pitch span −1 to 1. Heading starts along +X in radians and turns toward +Z for positive steer. Y points up. Forward speed caps at 100 m/s and vertical speed at ±50 m/s. Gravity is 9.81 m/s². Supply a finite `surface(x, z)` height over the whole course.
+All parameters are required. Set 1–32 whole seats, acceleration 0–100 m/s² and linear drag 0.1–10 per second. Positive drag lets an abandoned vehicle coast below the boarding speed. Use positive zero for neutral controls because JSON loses the sign of negative zero. Throttle spans 0–1. Steer and pitch span −1 to 1. Heading starts along +X in radians and turns toward +Z for positive steer. Y points up. Forward speed caps at 100 m/s and vertical speed at ±50 m/s. Gravity is 9.81 m/s². Supply a finite `surface(x, z)` height over the whole course. The same steps give the same state on every computer. If a surface needs a wave, use [`sin` from `simwren/physics`](sdk-rules.md#angles-and-directions), not `Math.sin`.
 
 | Kind | Parameters | Model |
 | --- | --- | --- |

@@ -9,7 +9,7 @@ import { game, type Move, type State } from "./game.ts";
 const files = sceneFiles(
   "harbour",
   ["client", "scene", "town", "game", "prediction"],
-  ["vehicles", "dynamics3d", "world3d", "predict"],
+  ["vehicles", "trig", "dynamics3d", "world3d", "predict"],
 );
 files["/player-names.js"] = ["text/javascript", "dist/examples/player-names.js"];
 

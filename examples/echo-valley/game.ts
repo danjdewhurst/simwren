@@ -1,5 +1,6 @@
 import { carry, pushOnTrack, shuttle, triggered } from "../../src/dynamics3d.ts";
 import type { Game } from "../../src/game.ts";
+import { atan2 } from "../../src/trig.ts";
 import {
   type Box,
   defineWorld,
@@ -163,7 +164,7 @@ export const game: Game<State, Move> = {
       const moved = next.x !== player.x || next.z !== player.z;
       return {
         ...next,
-        yaw: moved ? Math.atan2(next.x - player.x, next.z - player.z) : player.yaw,
+        yaw: moved ? atan2(next.x - player.x, next.z - player.z) : player.yaw,
         motion: moved ? (sprint ? "run" : "walk") : "idle",
       };
     });
