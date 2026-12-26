@@ -8,8 +8,8 @@ import { projectCommands } from "../src/cli/project.ts";
 import { buildProject } from "../src/dev.ts";
 import { commandHere, config, entry, linkedFixture as fixture, game } from "./project-fixture.ts";
 
-test("check and dev refuse stale builds and keep compiler output off stdout", t => {
-  const { run, write, file } = fixture(t);
+test("check and dev refuse stale builds and keep compiler output off stdout", async t => {
+  const { start, write, file } = fixture(t);
   mkdirSync(file("dist"));
   write("dist/client.js", "stale");
   write(
@@ -19,8 +19,9 @@ test("check and dev refuse stale builds and keep compiler output off stdout", t 
     }),
   );
   write("client.ts", "export function fail(x) { return x; }");
-  for (const command of [["check"], ["dev", "--port", "0"]]) {
-    const { result, stderr } = run(command, 1);
+  // Both fail before they write any output, so they can run at the same time.
+  const refused = [["check"], ["dev", "--port", "0"]].map(command => start(command, 1));
+  for (const { result, stderr } of await Promise.all(refused)) {
     assert.equal(result.code, "build");
     assert.match(stderr, /client.ts.*TS7006/);
     assert.doesNotMatch(stderr, /project loaded/);
