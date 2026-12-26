@@ -2,6 +2,133 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.4.0](https://github.com/danjdewhurst/simwren/compare/v0.3.1...v0.4.0) (2026-12-26)
+
+
+### ⚠ BREAKING CHANGES
+
+* **rooms:** createPersistentRoomHost now passes progress to accepts() as a load reads it from JSON. If accepts() refuses that copy, a stored match stops the start of the host and a running match ends with close code 1012. Before you upgrade, check that accepts() takes the result of  JSON.parse(JSON.stringify(progress)) for each value that progress() returns. Most games need no change.
+* **host:** Both live hosts now close a connection with code 1009 if JSON.stringify writes the command with more than 2048 bytes of UTF-8 text, also if the message itself is shorter. This affects only custom clients that write numbers in a shorter form, such as 1e20. Measure JSON.stringify(input) and send less data. The SDK client needs no change.
+* **predict:** receive() of createPredictor in simwren/predict returns a boolean instead of nothing. A game that ignores the result needs no change. In TypeScript, an own object with the type of the predictor must also return a boolean, and a function with the return type void cannot return the result of receive().
+* In simwren/combat, cover blocks a melee swing only if it touches the straight line from the attacker's center to the contact point. The contact point must be in front of the attacker, or the attacker's center must be inside the target. Narrow cover beside the line no longer stops a swing, and a swing no longer hits a fighter beside or behind the attacker. Recorded matches with melee weapons can replay with different hits. Change rulesRevision and record these traces again. Hitscan and projectile weapons keep their results.
+* In simwren/world3d, travel moves a player along or down an uncovered slope steeper than maxSlope when the player already stands on it, and keeps a player on the highest reachable box when a taller box closes over the same place. Traces with either situation can replay with different positions, also in Studio games. Change rulesRevision and record these traces again.
+* In simwren/world3d, travel and defineWorld accept a gradient that exceeds maxSlope by at most 1e-9. A trace that recorded a player stopped on such a slope can replay with a different position. Change rulesRevision and record the trace again. Set maxSlope just below the gradient if the slope must stay closed.
+* **layout:** generateLayout from simwren/layout and environmentAt from simwren/environment give other results for the same seed. A saved level keeps its geometry. Generate again only if you want the new layout. A trace of a game with a calendar can stop with "divergence", so change rulesRevision and record it again. A server that lists its browser files one by one and serves dist/src/layout.js must also serve dist/src/random.js.
+* **vehicles:** The last digits of positions from simwren/vehicles change, so an old trace of a game with vehicles can stop with "divergence". Change rulesRevision and record your reference traces again. If your surface callback uses Math.sin, import sin from simwren/physics instead. A server that lists its browser files one by one and serves dist/src/vehicles.js must also serve dist/src/trig.js.
+* **physics:** slide() from simwren/physics can return another position for a contact within about one tile of the map origin, at any radius, and for a circle with a radius above 0.707 tiles in a diagonal move. If a tile stops more than half of that move but the straight path is clear, the circle now goes straight. An old trace can then stop with "divergence". If your game calls slide(), replay a reference trace after the upgrade. If it diverges, change rulesRevision and record it again.
+* **dev:** simwren dev now stays open after project code rejects a promise or throws in a timer, if the stack of the error has a line of the project. An error without such a line still ends dev, except during the import. If a script restarts dev after an error, let it also read the error from stderr. If project code throws a new error after you stop dev, dev prints it and exits 1. Await and handle the last work of the project, such as a final save.
+* **cli:** simwren check, playtest, sweep, fuzz and other commands that load a project now exit 1 if project code rejects a promise without a handler, throws in a timer or calls process.exit(0) before the result. Handle or await each promise in the project, and do not end the process from it. A script that relied on exit 0 in these cases must fix the project.
+* **balance:** runBalance from simwren/balance now stops with an error if rules, views or bots edit the shared state or inputs in the matches of the first seed. It does not look for such edits on later seeds. Return fresh state, and copy an array before you sort it. On every seed, it also refuses NaN, -0 and other values that JSON cannot keep. Add 0 to a result that can be -0.
+* **testing:** simwren check, playtest, sweep and fuzz can now exit 1 with code "repeatability" or "mutation" for rules that passed before. Use the tick in the state instead of a clock such as Date.now(). Keep every value that step() needs in the state, not in a module variable. Copy an object before you change it, also if the state holds it in two places.
+* **testing:** simwren check, playtest, sweep and fuzz can now exit 1 for a game that passed before. The result names the tick and the reason. Make step and view work for at least 10 ticks after done returns true. Return false from done for the initial state, or set maxTicks to 0. Return only JSON data from view, without a Map, NaN or an undefined list item. Keep each command within 2048 bytes of JSON text. Bot commands now go through normalizeInput first, so record reference traces again if it changes them. simwren retest --invariant no longer runs the invariant after done returns true. If a trace goes on after the end, check those steps in a test of your own.
+* **cli:** simwren rooms --json now reports code "config" instead of "host" when the game has a setting that private rooms refuse, such as a fractional tickMs or more than 64 slots. If a script reads the code, accept "config" for this case. The exit code stays 1.
+* **client:** Bots for room.practice() now get the tick of the next step, which is 1 for the first step. Before, they got the tick of the snapshot, which is one lower. If a bot adds 1 to the tick to correct this, remove that. Bots that do not read the tick need no change.
+* **client:** connect() from simwren/client now closes a connection that sent a snapshot with `ack` and then sent no snapshot for 45 seconds. This affects only a custom single-room host that sends `ack`. Make that host repeat the last snapshot to each quiet player at least every 30 seconds, or leave out `ack`. SDK hosts need no change.
+* **server:** createPersistentRoomHost with a PostgreSQL client now stops its matches with close code 1012 if a reply takes more than 15 seconds after startup. rooms.stop() then rejects. Set the statement and lock timeouts of the database below 15 seconds, so that a slow query fails alone. After this error, end the client and restart the host. Clients can then resume.
+* **rooms:** A `partial` room message can now lack `order`. This affects only hosts with `partial: true`. Let every match finish before you upgrade such a host, also matches that recovery or a persistent host keeps. A page that stays open during the upgrade runs the old client, loses its connection and cannot return to its seat. Pages that load after the upgrade need no change. If you bundle `partialDecoder` or wrote your own decoder, upgrade the client before the host. An own decoder must keep its last entity order when `order` is absent. The new `partialDecoder` still reads messages from older hosts.
+
+### Features
+
+* **lobby:** let players copy and restore their progress key ([60299fc](https://github.com/danjdewhurst/simwren/commit/60299fcce06a042ff22d354296245400356d1d5c))
+* **physics:** add sin, cos and atan2 that give the same digits everywhere ([48d8971](https://github.com/danjdewhurst/simwren/commit/48d8971f1f67fd80d59ecea8b3c83cb37199815b))
+* **predict:** report from receive when the view starts again ([e322b3e](https://github.com/danjdewhurst/simwren/commit/e322b3e2bb8407b143ef2edd647c44dec9dace83))
+
+
+### Bug Fixes
+
+* **assets:** name the allowed characters when a file path fails ([6a46a40](https://github.com/danjdewhurst/simwren/commit/6a46a405351da8a7b0c0457bc5d9be02fa82f8db))
+* **audio:** recover a sound button after the browser stops sound ([54ad3b2](https://github.com/danjdewhurst/simwren/commit/54ad3b20a2450a360172cd3673746614a44b525d))
+* **balance:** reject corrupt states and in-place edits of the match ([ca40b95](https://github.com/danjdewhurst/simwren/commit/ca40b956a5eec2cc04ee71177c81959d142f44ab))
+* **client:** give practice bots the tick of the next step ([b1ee7e2](https://github.com/danjdewhurst/simwren/commit/b1ee7e224d093ccdc1bbb83a20808712d519a647))
+* **client:** join from browsers that need a ws: or wss: address ([5081a5f](https://github.com/danjdewhurst/simwren/commit/5081a5fd01fd95d6f6af0474abb5553c224490db))
+* **client:** report a connection that fails without a close ([2921d4c](https://github.com/danjdewhurst/simwren/commit/2921d4c3dc34a7337da36538f7d55a1e3bbe5bbd))
+* **cli:** fail a command if project code rejects or exits early ([2d0751c](https://github.com/danjdewhurst/simwren/commit/2d0751c57b7452ebde815620a11b243f36d9af47))
+* **cli:** name the game setting that private rooms refuse ([5d7211a](https://github.com/danjdewhurst/simwren/commit/5d7211a65ef4ae3ae8c0a3ed0a01eb8d9716e3b8))
+* **cli:** say in retest that a refused command can be the fix ([c43e80e](https://github.com/danjdewhurst/simwren/commit/c43e80e09a3f76ce3850399e2d7804760fa7d6d5))
+* **cli:** show a late project error when screenshot fails ([d067ddc](https://github.com/danjdewhurst/simwren/commit/d067ddc636023a078293c9131bd6acadbb1adcb0))
+* **deploy:** include the balance worker in a deployed game ([ad1f4d5](https://github.com/danjdewhurst/simwren/commit/ad1f4d5d223e30cf810c1dacb10afffc36a1fd52))
+* **deploy:** include the Tide Call bot and verify private play on two devices ([0ebe2b3](https://github.com/danjdewhurst/simwren/commit/0ebe2b311e2d0467e5e148511522d8a636dba9cc))
+* **deploy:** keep two deploys at once from sharing player saves ([9fc7e8f](https://github.com/danjdewhurst/simwren/commit/9fc7e8f5ac82770129231b81a3387eaae8c0275c))
+* **deploy:** report why a deployment fails ([2c61f59](https://github.com/danjdewhurst/simwren/commit/2c61f591b1985d7520606c169bd32d09d12e4e91))
+* **dev:** build games entered through a link such as /tmp on macOS ([4f66d03](https://github.com/danjdewhurst/simwren/commit/4f66d037bf7291e35f6f6c32bc251bc1981400f7))
+* **dev:** build the last saved change, also if its event is lost ([7178b87](https://github.com/danjdewhurst/simwren/commit/7178b8788eaa97d298be559ae843e180325547dc))
+* **dev:** keep a project's capture away from a kept match ([c0791fb](https://github.com/danjdewhurst/simwren/commit/c0791fb159be42d713b01c06e3775e53d4683635))
+* **dev:** keep every frame of the seats page in its match ([ea8b781](https://github.com/danjdewhurst/simwren/commit/ea8b781ff9f02be8dc20e01da870830ed17ebd91))
+* **dev:** keep running after a promise or timer of the project fails ([df29165](https://github.com/danjdewhurst/simwren/commit/df29165e03b717a9d79509bea013b61c219cd98f))
+* **dev:** keep the match when you save again during a reload ([e713404](https://github.com/danjdewhurst/simwren/commit/e7134041d6961f97b3be13a270205845cf7ce182))
+* **dev:** keep the path of a shared package in error messages ([af04a46](https://github.com/danjdewhurst/simwren/commit/af04a46fd628cbaed35321a261e6754e308e2976))
+* **dev:** mark a replay result as stale after dev restarts ([6040e15](https://github.com/danjdewhurst/simwren/commit/6040e151fa1c911ba557a25583ef82651e8b1f63))
+* **dev:** name the right line for an error in an index.html script ([a5f34b6](https://github.com/danjdewhurst/simwren/commit/a5f34b69f27dfd0f8804bb4bb7ea201d09112004))
+* **dev:** rebuild for assets behind a directory link ([3c6e614](https://github.com/danjdewhurst/simwren/commit/3c6e6145026c99031775db5e7c78fd189b035762))
+* **dev:** warn when client.ts imports a node: module ([fe5c189](https://github.com/danjdewhurst/simwren/commit/fe5c189f0f6579242b08f15edfd42984c8dadbd4))
+* **examples:** correct nine small faults in the example games ([ee2da10](https://github.com/danjdewhurst/simwren/commit/ee2da10591b21e15b38778620188888675e093e7))
+* **examples:** refuse websites that point their own name at a local host ([5c1e12e](https://github.com/danjdewhurst/simwren/commit/5c1e12e03b369833f0d6a3d4fbec8cf3cb6c0a66))
+* **examples:** stop the foxes while a private match is paused ([ca01ce1](https://github.com/danjdewhurst/simwren/commit/ca01ce1f5b0499cf2c02ee516c9f52ab6cf3132a))
+* free 3D players that a moved or closed box left stuck ([56826b2](https://github.com/danjdewhurst/simwren/commit/56826b2f3f22ab412cc00f742704fe4c2c865b10))
+* give correct errors for wide levels and bad quest branches ([7d57936](https://github.com/danjdewhurst/simwren/commit/7d57936d46a09ddd66cfca67761e6a7830f40d35))
+* **host:** accept commands of up to 2048 bytes in every live room ([d78e991](https://github.com/danjdewhurst/simwren/commit/d78e9913117c51c44433517bfd7e121f4801d9d7))
+* **host:** count a command the same way in both live hosts ([b5045ef](https://github.com/danjdewhurst/simwren/commit/b5045effcf69ecf039688d96e98901023a6ff6ad))
+* **lantern-leap:** show the partner at the start of a new level at once ([bf3a281](https://github.com/danjdewhurst/simwren/commit/bf3a281c00754dba389ec58a62860c1f32da8b72))
+* **layout:** give nearby seeds different layouts and forecasts ([59b35d0](https://github.com/danjdewhurst/simwren/commit/59b35d09e5142a6a0696d573efa9e63c443acbe9))
+* let melee swings hit next to walls and on floors ([64188e0](https://github.com/danjdewhurst/simwren/commit/64188e02ef9f867e22d4fcb9dd66c7c7a8f450dd))
+* let players walk 3D slopes exactly at the slope limit ([2dbd3db](https://github.com/danjdewhurst/simwren/commit/2dbd3db73ee01f344f09d7806674ebadcb8f83ad))
+* **lobby:** keep open views usable and the next room playable ([6932b65](https://github.com/danjdewhurst/simwren/commit/6932b651d12b2d4c44a898f6b3751c91e509a357))
+* **lobby:** keep the seat, the invite and the buttons after a drop ([dcfb562](https://github.com/danjdewhurst/simwren/commit/dcfb562679ee9f535644776510a1fcd972702986))
+* **physics:** free circles that a corner holds without a reason ([61d4bcf](https://github.com/danjdewhurst/simwren/commit/61d4bcf79c159b59f3bc3e394f12ae2972e7e352))
+* **predict:** follow a host that ticks slower than the game asks ([f5cf4f3](https://github.com/danjdewhurst/simwren/commit/f5cf4f3b51fdca2e23ed50b1f02dd49015df841d))
+* **predict:** recover at once after a stall that holds several commands ([5745260](https://github.com/danjdewhurst/simwren/commit/5745260e2f5ff0db05eed49e30d528511b867d6f))
+* **project:** keep values that rules store on themselves with a seed ([2a2e204](https://github.com/danjdewhurst/simwren/commit/2a2e20479d1e3aee8c4125408fb0ad447c1bb9f4))
+* **rooms:** drop old commands when a reserved seat ends ([6a974a8](https://github.com/danjdewhurst/simwren/commit/6a974a8b5e666b85d28de172967123afce5c6ee2))
+* **rooms:** keep players and spectators after a host stall ([4e238de](https://github.com/danjdewhurst/simwren/commit/4e238de3f48f2c377134b42f00e79500aed93b97))
+* **rooms:** keep the invite time of a match that never started ([04f7327](https://github.com/danjdewhurst/simwren/commit/04f7327b9af5e9cd1281faa4a7903b09be3981cf))
+* **rooms:** let open-roster and partial games pass verification ([fd597d5](https://github.com/danjdewhurst/simwren/commit/fd597d5bc3215e1546aef805a8b4230019fceffc))
+* **rooms:** log why room storage failed ([cdd13cb](https://github.com/danjdewhurst/simwren/commit/cdd13cb5ca433edb866ba05426392a0d3bc141e1))
+* **rooms:** notice a half-closed player in a waiting or paused match ([5e4e39d](https://github.com/danjdewhurst/simwren/commit/5e4e39df73494f65015e647523bcb97573a27a6d))
+* **rooms:** refuse a persistent save that a later load cannot use ([ef52d20](https://github.com/danjdewhurst/simwren/commit/ef52d201f2101bff296f86d9c5a90ace3bcb56a5))
+* **rooms:** report callback errors and wait for a slow first save ([0d3cd05](https://github.com/danjdewhurst/simwren/commit/0d3cd05b9e8ce1d376b77e29cb075f0f5d33bf9f))
+* **saves:** finish more final saves at shutdown and report lost ones ([9adfa98](https://github.com/danjdewhurst/simwren/commit/9adfa988b07180a9000bd1d8ac219744438369bc))
+* **saves:** keep players and saves safe when accepts() refuses progress ([2a2691f](https://github.com/danjdewhurst/simwren/commit/2a2691fc1cf351b6f986497a5b8a1684b3b3317c))
+* **saves:** retry a locked SQLite file and refuse a read-only one ([9354aab](https://github.com/danjdewhurst/simwren/commit/9354aab040a76f51b2751babb9aa67ac9f74c7b9))
+* **saves:** save the latest progress after a failed or lost write ([42272f0](https://github.com/danjdewhurst/simwren/commit/42272f05bc634b0b63be5e5ade84f9cf82bcf77d))
+* **seed-dash:** let players save again after they leave a won round ([8101084](https://github.com/danjdewhurst/simwren/commit/810108447c16241db9536541ccbfcd95f01972f6))
+* **server:** drop clients that flood a match host or a spectator feed ([bfcaafc](https://github.com/danjdewhurst/simwren/commit/bfcaafc2f9c13f0d35072df7ec1539e970543a26))
+* **server:** end matches when PostgreSQL stops answering ([d070252](https://github.com/danjdewhurst/simwren/commit/d07025290aef7f82ed77504556e971bb9d40fb03))
+* **server:** ignore a command with a number too large for JSON ([94fdf94](https://github.com/danjdewhurst/simwren/commit/94fdf94d094a4ec2af57d2a35548521111f6380e))
+* **server:** keep shared worlds writable and rollbacks smooth ([676017d](https://github.com/danjdewhurst/simwren/commit/676017da6b4f1ac066d2b790b7f5b68129dca373))
+* **server:** let PostgreSQL hosts start together on a new schema ([5a61ce0](https://github.com/danjdewhurst/simwren/commit/5a61ce084cbaf02aa63c1329d20e9adaa20e009a))
+* **server:** save new progress after a PostgreSQL table copy ([bb7699a](https://github.com/danjdewhurst/simwren/commit/bb7699a2459fdbcef28fb48f9b941afc5643d4ac))
+* **server:** start new rules when a saved match has expired ([1f0cdbe](https://github.com/danjdewhurst/simwren/commit/1f0cdbecfa30601dad0d14bfa5a9284021deb87e))
+* **studio:** correct tap input and rule ticks for two players ([6009598](https://github.com/danjdewhurst/simwren/commit/6009598616d2d331d13bc737e57b60f7369fbb61))
+* **studio:** free a gate that breaks beside its post ([66cb218](https://github.com/danjdewhurst/simwren/commit/66cb218dd7f047848d48baa75e11b857111696b8))
+* **studio:** include the open object change in every download ([8fb20c9](https://github.com/danjdewhurst/simwren/commit/8fb20c9ce51657b64d3c4ebcdbb145ecd74d1004))
+* **studio:** keep every stored draft safe and within reach ([824b479](https://github.com/danjdewhurst/simwren/commit/824b47925fc3eca442d9581b65db8cad2e1ec163))
+* **studio:** keep open model and exit changes after a download ([deb5456](https://github.com/danjdewhurst/simwren/commit/deb54566cb1061183940174f8d9a46a991cbfe66))
+* **studio:** keep the MCP session after a request over 64 KiB ([a76dfdb](https://github.com/danjdewhurst/simwren/commit/a76dfdb5126693f218c623554521850bc63c41c7))
+* **studio:** keep the room invite usable after a tab switch ([84e70d8](https://github.com/danjdewhurst/simwren/commit/84e70d8ce676e072274ceae507c9f0734c4553d8))
+* **studio:** protect shared work and tools from remote updates ([23da4c6](https://github.com/danjdewhurst/simwren/commit/23da4c61906b395cb613f0391cc9095367422235))
+* **studio:** sync large shared projects over slow links ([2681f2f](https://github.com/danjdewhurst/simwren/commit/2681f2f2e54b91febc3748487a4a3ab624cbaa80))
+* **templates:** export a game whose text mentions import() ([aa162ba](https://github.com/danjdewhurst/simwren/commit/aa162bae50bc008277c615cc6756aa34632b692e))
+* **templates:** give an exported game the same view as a live one ([ac7f6ec](https://github.com/danjdewhurst/simwren/commit/ac7f6ec471505d83a27b405c8d84cc3d1259e103))
+* **templates:** keep quick presses after a restart on a slow connection ([0e36e55](https://github.com/danjdewhurst/simwren/commit/0e36e55f4ccd771925208f481cbe546a691e40b2))
+* **testing:** find clocks and hidden variables in rules reliably ([d0f4872](https://github.com/danjdewhurst/simwren/commit/d0f4872bf066d1857deb24e7aac3a5ff8fc08eca))
+* **testing:** keep the right fixture state for rules that edit in place ([473d891](https://github.com/danjdewhurst/simwren/commit/473d891850e6ea4a8699f318edd5cbec1b2ec406))
+* **testing:** make check and fuzz find faults that close a live room ([3a97330](https://github.com/danjdewhurst/simwren/commit/3a97330c7080f6c71633e6c21dafc836200bbb03))
+* **vehicles:** keep negative zero out of the vehicle state ([6a790af](https://github.com/danjdewhurst/simwren/commit/6a790af50b61eceff6b55e1abc971e0addb0f9b0))
+* **vehicles:** replay a vehicle trace on every processor ([f47ec54](https://github.com/danjdewhurst/simwren/commit/f47ec54096b9264a8c5683c7b8d8dd0c950ed793))
+* **voice:** let the browser choose the microphone sample rate ([93e42cc](https://github.com/danjdewhurst/simwren/commit/93e42cc89e3dfacf427a6f44143daaacb5cc382d))
+
+
+### Performance Improvements
+
+* halve the Three.js download of 3D examples and Studio games ([a92f91a](https://github.com/danjdewhurst/simwren/commit/a92f91a3fb373ad422973756c3f5d2d38cbd89b6))
+* remove and restore large constructions in linear time ([0c0d0bc](https://github.com/danjdewhurst/simwren/commit/0c0d0bc5990e58586d0ee4c1888b08b2ac6b575d))
+* **rooms:** send a snapshot receipt only for critical events ([ab02c92](https://github.com/danjdewhurst/simwren/commit/ab02c924f2a570b95557657bbeee720841b45231))
+* **rooms:** send entity IDs in partial snapshots only on a change ([4f12046](https://github.com/danjdewhurst/simwren/commit/4f12046ca8b33049f311117fce9e081c0c6850e7))
+* **rooms:** skip unchanged player saves in persistent rooms ([d42d5e6](https://github.com/danjdewhurst/simwren/commit/d42d5e642d705dcf43b545938bcbc1668af898f3))
+* **server:** encode a public state once for all players ([8e52f0a](https://github.com/danjdewhurst/simwren/commit/8e52f0a4b1226351d7af660cecf7d4c32b39f2c4))
+* **spectators:** send one shared message to all viewers of a camera ([f8ee2df](https://github.com/danjdewhurst/simwren/commit/f8ee2df04bad66ec34963bb94a503d59a6f28d84))
+* **studio:** stop measuring animated models on every frame ([bb7a082](https://github.com/danjdewhurst/simwren/commit/bb7a08214c552d001fbfa86df909553025b4cb10))
+
 ## [0.3.1](https://github.com/danjdewhurst/simwren/compare/v0.3.0...v0.3.1) (2026-12-25)
 
 ### Upgrade
