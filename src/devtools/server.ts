@@ -542,7 +542,7 @@ export function createDevTools(options: {
       if (body === undefined) return;
       const trace = openTrace(res, isContainer(body.value) ? body.value.trace : undefined);
       if (!trace) return;
-      const ran = { generation, buildOk: build.ok };
+      const ran = { boot, generation, buildOk: build.ok };
       const result = await options.replay(trace.trace());
       // The CLI note explains saved progress. A live match only starts from its recorded state.
       if (trace.startTick !== undefined) delete result.note;

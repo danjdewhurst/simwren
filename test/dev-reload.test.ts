@@ -105,7 +105,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
       ticks: 51,
       recordedRulesRevision: "1",
       rulesRevision: "1",
-      ran: { generation: 1, buildOk: true },
+      ran: { boot: first.boot, generation: 1, buildOk: true },
     });
 
     // Simulation timing comes from the room on the server.
@@ -164,7 +164,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
 
     // The debugger reports the same divergence and tick as the CLI in the same directory.
     const { ran, ...replayed } = await replayTrace();
-    assert.deepEqual(ran, { generation: 2, buildOk: true });
+    assert.deepEqual(ran, { boot: first.boot, generation: 2, buildOk: true });
     const cli = run(["replay", trace], 1).result;
     assert.deepEqual(replayed, cli);
     assert.equal(replayed.code, "divergence");
@@ -189,7 +189,7 @@ connect<unknown, unknown>(snapshot => { document.body.textContent = JSON.stringi
     await waitForStderr(/Error: private detail\nat \.\/simwren\.ts:1:7/);
     // The replay uses the last successful build and says so.
     const during = await replayTrace();
-    assert.deepEqual(during.ran, { generation: 2, buildOk: false });
+    assert.deepEqual(during.ran, { boot: first.boot, generation: 2, buildOk: false });
     write("simwren.ts", seedDashProject.replace('rulesRevision: "1"', 'rulesRevision: "2"'));
     // A reload also names an import that the page cannot load.
     write("client.ts", `${client}\nexport { createRandom } from "simwren/random";\n`);
