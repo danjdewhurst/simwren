@@ -10,7 +10,7 @@ import { changedShape } from "../src/devtools/keep-match.ts";
 import { liveNotes, matchText } from "../src/devtools/model.ts";
 import { startDev } from "./dev-process.ts";
 import { fixture } from "./project-fixture.ts";
-import { host } from "./watch-fixture.ts";
+import { host, skipCompile } from "./watch-fixture.ts";
 
 test("two initial states have one shape if their keys and JSON types agree", () => {
   const state = { a: 1, list: [{ x: 0 }], none: null };
@@ -113,9 +113,9 @@ async function start(t: TestContext, options: Partial<WatchOptions> = {}) {
       replay: async (current, trace) => ({ ...current.replay(trace) }),
       ...options,
     },
-    ({ write }) => {
-      write("simwren.ts", project());
-      write("client.ts", "export {};\n");
+    fixture => {
+      skipCompile(fixture);
+      fixture.write("simwren.ts", project());
     },
   );
   const { watch, write, until } = fixed;
