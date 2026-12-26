@@ -1,4 +1,6 @@
 import {
+  access,
+  constants,
   copyFile,
   lstat,
   mkdir,
@@ -33,12 +35,7 @@ export async function stageProject(temp: string, modules: ProjectModules, client
   const app = join(context, "app");
   const sdk = sdkRoot();
   const ws = dirname(createRequire(import.meta.url).resolve("ws/package.json"));
-  async function copy(source: string, target: string) {
-    if (!(await lstat(source)).isFile()) throw new Error("Expected a regular image input.");
-    await mkdir(dirname(target), { recursive: true });
-    await copyFile(source, target);
-  }
-  await copy(join(sdk, "docker/Dockerfile"), join(context, "Dockerfile"));
+  await copyInput(join(sdk, "docker/Dockerfile"), join(context, "Dockerfile"));
   for (const file of [
     "package.json",
     "LICENSE",
@@ -46,7 +43,7 @@ export async function stageProject(temp: string, modules: ProjectModules, client
     "deploy/health.json",
     ...(await runtimeFiles(sdk)),
   ]) {
-    await copy(join(sdk, file), join(app, file));
+    await copyInput(join(sdk, file), join(app, file));
   }
   for (const file of [
     "package.json",
@@ -55,13 +52,14 @@ export async function stageProject(temp: string, modules: ProjectModules, client
     "wrapper.mjs",
     ...(await readdir(join(ws, "lib"))).filter(name => /^[\w-]+\.js$/.test(name)).map(name => "lib/" + name),
   ]) {
-    await copy(join(ws, file), join(app, "node_modules/ws", file));
+    await copyInput(join(ws, file), join(app, "node_modules/ws", file));
   }
   // Docker copies the owner and mode of this folder to a new volume, so only the Node user can read player saves.
   await mkdir(join(app, "data"), { recursive: true, mode: 0o700 });
   // The SDK package at the image root resolves the game's bare simwren imports.
-  await copy("index.html", join(app, "dist/live/index.html"));
-  await copy("dist/client.js", join(app, "dist/live/client.js"));
+  const restore = "Restore the file, or replace a symbolic link with it, then retry.";
+  await copyInput("index.html", join(app, "dist/live/index.html"), restore);
+  await copyInput("dist/client.js", join(app, "dist/live/client.js"), restore);
   // The image host serves every file in dist/browser and no other game module.
   await mkdir(join(app, "dist/browser"), { recursive: true });
   for (const [directory, files] of [
@@ -110,7 +108,7 @@ export async function outputProject(
   try {
     const context = await stageProject(temp, modules, client);
     for (const file of ["README.md", "start.mjs"])
-      await copyFile(join(sdkRoot(), "templates/host", file), join(context, "app", file));
+      await copyInput(join(sdkRoot(), "templates/host", file), join(context, "app", file));
     // Player saves can be in this folder at a later docker build.
     await writeFile(join(context, ".dockerignore"), "app/data/*\n");
     const entries = await readdir(context);
@@ -136,9 +134,30 @@ export async function outputProject(
   }
 }
 
+/** The deploy stage cannot copy an input file. The message names the file. */
+export class StageError extends Error {
+  override name = "StageError";
+  readonly nextStep: string;
+  constructor(message: string, nextStep = "Check the SDK installation.") {
+    super(message);
+    this.nextStep = nextStep;
+  }
+}
+
 /** The SDK module graph has a file or reference that the deploy stage cannot copy safely. */
-export class StageImportError extends Error {
+export class StageImportError extends StageError {
   override name = "StageImportError";
+}
+
+/** Copy a file that is not a link. An error of the target, such as a full disk, passes unchanged. */
+async function copyInput(source: string, target: string, nextStep?: string) {
+  const info = await lstat(source).catch(() => undefined);
+  if (!info?.isFile()) throw new StageError(`${source} is missing or is not a regular file.`, nextStep);
+  await access(source, constants.R_OK).catch(() => {
+    throw new StageError(`Cannot read ${source}.`, "Check the permissions of the file, then retry.");
+  });
+  await mkdir(dirname(target), { recursive: true });
+  await copyFile(source, target);
 }
 
 const sdkModule = /^dist\/(?:src|deploy)\/[\w/-]+\.js$/;
@@ -190,7 +209,10 @@ export async function runtimeFiles(sdk: string) {
   const references: [string, string, boolean][] = [];
   // The loop also visits the imports that it appends.
   for (const file of files) {
-    const source = (await readFile(join(sdk, file), "utf8")).replace(comments, "");
+    const text = await readFile(join(sdk, file), "utf8").catch(() => {
+      throw new StageImportError(`Cannot read the SDK module ${file}.`);
+    });
+    const source = text.replace(comments, "");
     for (const [, , from, , bare] of source.matchAll(staticImport)) {
       const specifier = from ?? bare ?? "";
       if (!/^\.\.?\//.test(specifier)) {

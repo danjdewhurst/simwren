@@ -308,7 +308,7 @@ For a direct Docker run, `SIMWREN_GAME`, `SIMWREN_MAX_ROOMS` and `SIMWREN_ORIGIN
 
 The image runs as the Node user. The CLI sets a read-only filesystem except for a [`--data` volume](#keep-player-saves), drops capabilities, disables privilege escalation and caps the container at one CPU, 256 MiB of memory and 96 processes or threads. It rotates local logs at 4 MiB per file with three files. The server also limits connections, rooms, pending admissions, frame sizes and the [message rate of each connection](rooms.md#wire-messages). These limits do not protect a public service against abuse. Provide access control and traffic limits at the proxy.
 
-After startup, the health endpoint returns `{"ok":true}` when the HTTP server can serve its preloaded assets. It does not measure room capacity or simulate a match. Use the two-player check before a release. The server writes one JSON object per lifecycle event. An `admission` event reports a change to the `draining` flag. `ready` reports the game and limit. `joined`, `disconnected`, `resumed` and `closed` include a room ID, phase, tick and connected slots. An admission or disconnect includes the slot. A close includes its code. `stopped` marks orderly shutdown. Logs exclude commands, views, invite codes and reconnect tokens. Treat room IDs and activity times as private operational data.
+After startup, the health endpoint returns `{"ok":true}` when the HTTP server can serve its preloaded assets. It does not measure room capacity or simulate a match. Use the two-player check before a release. The server writes one JSON object per lifecycle event. An `admission` event reports a change to the `draining` flag. `ready` reports the game and limit. `joined`, `disconnected`, `resumed` and `closed` include a room ID, phase, tick and connected slots. An admission or disconnect includes the slot. A close includes its code. `stopped` marks orderly shutdown. A host that cannot start prints the reason and an error to stderr. The error is the original one if the host stops before its test match, for example when a module of the game cannot load. It can hold private text of the game. An error in the test match itself has only a [general message](#failures). Event logs exclude commands, views, invite codes and reconnect tokens. Treat room IDs and activity times as private operational data.
 
 ## Update or roll back
 
@@ -357,17 +357,19 @@ All matches, invites and seat tokens live in memory. Only [player saves](#keep-p
 
 ## Failures
 
-Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid arguments exit 2. Operational failures exit 1. With `--json`, read `code`, `reason` and `nextStep`. Diagnostics go to stderr.
+Run `npm run --silent simwren -- deploy --help` without starting Docker. Invalid arguments exit 2. Operational failures exit 1. With `--json`, read `code`, `reason` and `nextStep`. Diagnostics go to stderr. If Docker fails, stderr has the end of its output. If the host does not become healthy, the command prints the end of the container log to stderr before it removes the container, and `reason` repeats the problem that the host reported. Keep stderr private, because the game can put private text in its errors.
+
+If stderr has only `A player could not start a private match.`, the game can have an error in `initial` or `view`. The host does not print that error. Run `simwren playtest` in the project to see it. If stderr has only `The player save store cannot open.`, check the store and its [volume](#keep-player-saves).
 
 | Code | Check |
 | --- | --- |
 | `usage` | Game name, port, room limit, HTTPS origin, full image ID, volume name and flags that `--output` does not accept |
 | `docker` | Local Unix socket, Docker access and default builder |
-| `build` | Project compiler diagnostics, missing files or an import that the image cannot contain. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
+| `build` | Project compiler diagnostics, a missing or linked file such as `index.html`, or an import that the image cannot contain. For examples, check the trusted checkout, `npm ci`, `npm run build`, Dockerfile and availability of the pinned base |
 | `assets` | The field at `path` in `assets.json`, or a missing, unreadable, linked or oversized asset file, or a declared file that changed between the check and the stage copy. See [game assets](sdk-media.md#game-assets) |
 | `image` | Local image ID and private host label |
 | `data` | A running container that uses the volume of `--data` |
-| `output` | A path of `--output` that is in use or in `dist`, a missing or read-only parent folder, or generated game files |
+| `output` | A path of `--output` that is in use or in `dist`, or a missing or read-only parent folder |
 | `start` | Port conflict, container limits and available resources |
 | `health` | Game initialization, player views, [player saves](#keep-player-saves), host options, assets, container status, port mapping and health endpoint |
 | `host` | Local Docker engine, full container ID, host status and support for admission control |

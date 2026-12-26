@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
-import { settings } from "../deploy/config.ts";
+import { settings, startFailures } from "../deploy/config.ts";
 import { control, startControl } from "../deploy/control.ts";
 import { createArgs } from "../deploy/docker.ts";
 import { probe } from "../deploy/probe.ts";
@@ -778,6 +778,45 @@ test("deploy --data takes a volume name for a project and refuses a volume in us
   }
   // Only a project image takes a volume, so the checkout refuses the option.
   await refuse(["deploy", "--data", "game-saves"]);
+});
+
+test("a failed deployment reports the log of its container before it removes it", {
+  skip: process.platform === "win32",
+  timeout: 60_000,
+}, async t => {
+  const { id, deploy } = await fakeEngine(t);
+  const old = Array.from({ length: 60 }, (_, i) => `old line ${i}`).join("\\n");
+  const LOG = `${old}\\n${startFailures.saves}\\nError: private game detail\\n`;
+  const failed = await deploy([], { STATE: "exited unhealthy", LOG });
+  assert.equal(failed.status, 1);
+  assert.equal(failed.result.code, "health");
+  assert.equal(failed.result.reason, startFailures.saves);
+  assert.match(failed.log, new RegExp(`^logs --tail 100 ${id}\nrm --force ${id}\n$`, "m"));
+  // The result can go to a public log. The game wrote the other lines, so only stderr has them.
+  assert.doesNotMatch(failed.stdout, /private game detail|old line/);
+  assert.match(failed.stderr, /^Error: private game detail$/m);
+  assert.doesNotMatch(failed.stderr, /old line 5$/m);
+  const other = await deploy([], { STATE: "exited unhealthy", LOG: "private game detail" });
+  assert.equal(other.result.reason, "Deployment failed at health.");
+  assert.match(other.stderr, /^private game detail$/m);
+});
+
+test("a host that cannot start prints the error of the game", { timeout: 30_000 }, () => {
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { runImage } from "./deploy/runtime.ts";
+       await runImage("project", () => { throw new Error("Missing deck.json"); });`,
+    ],
+    { env: { ...process.env, SIMWREN_GAME: "project" }, encoding: "utf8", timeout: 20_000 },
+  );
+  assert.equal(child.status, 1);
+  // The deploy command finds the first line in the log of a container.
+  assert.equal(child.stderr.split("\n")[0], startFailures.other);
+  assert.match(child.stderr, /^Error: Missing deck\.json$/m);
+  assert.equal(child.stdout, "");
 });
 
 test("the examples Docker image includes server and browser imports", async () => {

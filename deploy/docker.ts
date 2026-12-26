@@ -6,10 +6,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { promisify } from "node:util";
+import { printDetail } from "../src/cli/commands.ts";
 import { AssetListError } from "../src/server/assets.ts";
 import type { ClientModules } from "../src/server/client-files.ts";
-import { type ProjectModules, stageProject } from "./stage.ts";
-import type { Settings } from "./config.ts";
+import { type ProjectModules, StageError, stageProject } from "./stage.ts";
+import { type Settings, startFailures } from "./config.ts";
 
 const execute = promisify(execFile);
 export const imageId = /^sha256:[a-f0-9]{64}$/;
@@ -81,14 +82,15 @@ async function localEngine(signal: AbortSignal) {
   const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint, DOCKER_BUILDKIT: "1" };
   delete env.DOCKER_CONTEXT;
   return async (args: string[], timeout = 15_000, signal?: AbortSignal) => {
-    const { stdout } = await execute("docker", args, {
+    const { stdout, stderr } = await execute("docker", args, {
       encoding: "utf8",
       timeout,
       maxBuffer: 4 * 1024 * 1024,
       env,
       signal,
     });
-    return stdout.trim();
+    // Docker writes the errors of a container to its own stderr.
+    return (args[0] === "logs" ? stderr : stdout).trim();
   };
 }
 type Docker = Awaited<ReturnType<typeof localEngine>>;
@@ -161,6 +163,12 @@ async function findCandidate(docker: Docker, name: string, image: string) {
     break;
   }
   throw new Error("Cannot verify candidate ownership.");
+}
+
+/** Print the end of a log to stderr. It can hold private text of the game, so never put it in the result. */
+function printEnd(text = "") {
+  const end = text.trim().split("\n").slice(-40).join("\n").slice(-8000);
+  if (end) printDetail(end);
 }
 
 /**
@@ -247,10 +255,22 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
       name,
     };
   } catch (error) {
+    if (!signal.aborted) {
+      const { stdout, stderr } = error as { stdout?: string; stderr?: string };
+      printEnd(stdout);
+      printEnd(stderr);
+    }
     if (docker && candidateImage) {
       let id = (await readFile(cidFile, "utf8").catch(() => "")).trim();
       try {
         if (!containerId.test(id)) id = await findCandidate(docker, name, candidateImage);
+        if (stage === "health" && !signal.aborted) {
+          // The log goes away with the container.
+          const log = await docker(["logs", "--tail", "100", id], 5000).catch(() => "");
+          const lines = log.split("\n");
+          reason = Object.values(startFailures).find(text => lines.includes(text));
+          printEnd(log);
+        }
         await docker(["rm", "--force", id]);
       } catch {
         nextStep +=
@@ -261,6 +281,8 @@ export async function deploy(options: Deployment, signal: AbortSignal, modules?:
       const { code, reason, nextStep: assetStep, path } = error;
       return { ok: false as const, code, reason, nextStep: assetStep, ...(path ? { path } : {}) };
     }
+    if (error instanceof StageError && !signal.aborted)
+      return { ok: false as const, code: "build", reason: error.message, nextStep: error.nextStep };
     return {
       ok: false as const,
       code: stage,
