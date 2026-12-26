@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import type { Page } from "playwright-core";
 import { starter } from "../../examples/studio/sample.ts";
 import { puzzle } from "../../examples/studio/two-switch.ts";
-import { type StudioFixture, exportLevel } from "./fixture.ts";
+import { downloadFrom, type StudioFixture, exportLevel } from "./fixture.ts";
 
 /** Read the drawn explorers. Only an explorer has two boot groups inside it, and the first one is the NPC. */
 async function follow(page: Page) {
@@ -320,6 +321,48 @@ async function everyPath(page: Page) {
     await edit();
     await act();
     assert.equal(await scale(), size, name);
+  }
+
+  // A download has the change that is on screen.
+  for (const id of ["saveProject", "export", "exportGame"]) {
+    await edit();
+    const file = await downloadFrom(page, "#" + id);
+    // The archive stores its files without compression.
+    const text = await readFile(await file.path(), "utf8");
+    assert.match(text, new RegExp(`"x":8,"z":4,"asset":"[^"]+","scale":${size}[,}]`), id);
+    await notice.filter({ hasText: /^Object updated · E/ }).waitFor();
+  }
+  // An invalid change stops the download once. The second attempt discards it.
+  await door.click();
+  await page.locator("#scale").fill("9");
+  await page.locator("#saveProject").click();
+  await notice.filter({ hasText: "repeat the action to discard the change" }).waitFor();
+  assert.equal(await page.locator("#scale").inputValue(), "9");
+  await downloadFrom(page, "#saveProject");
+  await notice.filter({ hasText: "Object change discarded · Exported project.json" }).waitFor();
+  assert.equal(await page.locator("#scale").inputValue(), String(size));
+
+  // A warning from Undo does not make the next action discard a valid change.
+  const next: Record<string, () => Promise<void>> = {
+    select: () => page.locator("#logic button").first().click(),
+    tool: () => page.locator('[data-tool="erase"]').click(),
+    rules: async () => {
+      await page.locator("#rules").click();
+      await page.locator("#ruleEditor button", { hasText: "Cancel" }).click();
+    },
+    playtest: async () => {
+      await page.locator("#test").click();
+      await page.locator("#stop").click();
+    },
+  };
+  for (const [name, act] of Object.entries(next)) {
+    await edit();
+    await page.locator(name === "tool" ? "#reset" : "#undo").click();
+    await notice.filter({ hasText: "The object change is not applied" }).waitFor();
+    await act();
+    // Read the field. Chrome drops the eleventh download in one second.
+    await door.click();
+    assert.equal(await page.locator("#scale").inputValue(), String(size), name);
   }
 
   // History and the project buttons warn first. The second press discards.
