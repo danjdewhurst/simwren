@@ -83,13 +83,13 @@ try {
   const second = monitor(phone);
 
   // Short actions can finish before the slower client presents a frame.
-  async function shared(action: string, ready: (state: State) => boolean) {
+  async function shared(action: string, ready: (state: State, tick: number) => boolean) {
     const signal = AbortSignal.timeout(45000);
     for (;;) {
       assert.deepEqual(errors, []);
       for (const [tick, a] of first) {
         const b = second.get(tick);
-        if (!b || !ready(a.state)) continue;
+        if (!b || !ready(a.state, tick)) continue;
         assert.equal(a.slot, 0);
         assert.equal(b.slot, 1);
         assert.deepEqual(a.state, b.state, action);
@@ -118,6 +118,21 @@ try {
       }
     }
   }
+  /**
+   * Check that a player stops after a release. A page sends a move for each snapshot while an input is held, and one
+   * late move also gives an idle tick. So look at the moves and the states of the next ticks, never at older ones.
+   */
+  async function stopped(page: Page, action: string) {
+    latest.delete(page);
+    first.clear();
+    second.clear();
+    const slot = page === desktop ? 0 : 1;
+    const from = await shared(action, () => true);
+    await shared(action, (s, tick) => tick > from + 10 && s.players[slot]?.motion === "idle");
+    // The page has now handled those snapshots.
+    await page.evaluate(() => {});
+    assert.equal(latest.get(page), undefined, action);
+  }
   const north = ({ x, z }: Move) => x === 0 && z === -100;
   await desktop.goto(url);
   await desktop.getByText(/Solo/).waitFor();
@@ -141,7 +156,7 @@ try {
   await shared("sprint", s => s.players[0]?.motion === "run");
   await desktop.keyboard.up("Shift");
   await desktop.keyboard.down("Meta");
-  await shared("Command clears movement", s => s.players[0]?.motion === "idle");
+  await stopped(desktop, "Command clears movement");
   await desktop.keyboard.up("Meta");
   await desktop.keyboard.up("w");
   await desktop.keyboard.press("Space");
@@ -183,7 +198,7 @@ try {
   });
   await steer(phone, "walk and look with two thumbs", ({ x }) => x > 50);
   await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
-  await shared("both thumbs lift", s => s.players[1]?.motion === "idle");
+  await stopped(phone, "both thumbs lift");
 
   // The desktop page hides the touch buttons. A simulated gamepad and the keyboard alone must still play.
   await fakeGamepad(desktop);
@@ -206,13 +221,13 @@ try {
   await tilt(0, -1, 1, 0);
   await steer(desktop, "gamepad look", ({ x }) => x > 30);
   await tilt(0, 0, 0, 0);
-  await shared("gamepad stop", s => s.players[0]?.motion === "idle");
+  await stopped(desktop, "gamepad stop");
   await desktop.keyboard.down("w");
   await desktop.keyboard.down("q");
   await steer(desktop, "keyboard look", ({ x }) => x < 0);
   await desktop.keyboard.up("q");
   await desktop.keyboard.up("w");
-  await shared("keyboard stop", s => s.players[0]?.motion === "idle");
+  await stopped(desktop, "keyboard stop");
 
   const before = await scene(desktop);
   await desktop.mouse.move(550, 400);

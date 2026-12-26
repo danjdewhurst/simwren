@@ -12,9 +12,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test, { type TestContext } from "node:test";
-import { type WatchDependencies, watchProject } from "../src/dev.ts";
+import { isBuildInput, type WatchDependencies, watchProject } from "../src/dev.ts";
 
 test("the watcher does not search every watched directory for each path", t => {
   let compared = 0;
@@ -73,19 +73,25 @@ function project(t: TestContext) {
     return { watcher, errors };
   }
   /** Run a save, then wait until the watcher reports the file. Events from earlier saves do not count. */
-  async function reports(path: string, save: () => void) {
+  async function reports(path: string, save: () => void, matches = (seen: string) => seen === path) {
     // The system reports changes in order, so this file comes after every earlier save.
     // The pause keeps a new directory from getting the inode and creation time of a removed one.
     const marker = `marker ${++markers}`;
-    await arrives(marker, () => writeFileSync(marker, ""));
+    // macOS can lose the first events of a new watcher, so repeat the marker until it arrives.
+    const again = setInterval(() => writeFileSync(marker, ""), 50);
+    try {
+      await arrives(marker, () => writeFileSync(marker, ""));
+    } finally {
+      clearInterval(again);
+    }
     await new Promise(resolve => setTimeout(resolve, 20));
-    return arrives(path, save);
+    return arrives(path, save, matches);
   }
-  async function arrives(path: string, save: () => void) {
+  async function arrives(path: string, save: () => void, matches = (seen: string) => seen === path) {
     seen = [];
     save();
     const deadline = AbortSignal.timeout(5000);
-    while (!seen.includes(path)) {
+    while (!seen.some(matches)) {
       await new Promise<void>((resolve, reject) => {
         wake = resolve;
         deadline.addEventListener("abort", () =>
@@ -133,10 +139,16 @@ test("edits after a nested directory is replaced report a change", async t => {
   // A directory that moves into place brings its files. The old name stops.
   mkdirSync(join(".next", "red"), { recursive: true });
   writeFileSync(join(".next", "red", "one.ts"), "5");
-  await reports(deep, () => {
-    renameSync(directory, ".old");
-    renameSync(".next", directory);
-  });
+  // macOS reports only the directory. That is enough for a rebuild if the last build read the file.
+  const rebuilds = (path: string) => isBuildInput(path, new Set([resolve(deep)]));
+  await reports(
+    deep,
+    () => {
+      renameSync(directory, ".old");
+      renameSync(".next", directory);
+    },
+    process.platform === "darwin" ? rebuilds : undefined,
+  );
   await reports(deep, () => writeFileSync(deep, "6"));
   assert.deepEqual(errors, []);
 });

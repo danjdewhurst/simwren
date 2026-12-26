@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -52,7 +53,8 @@ for (const name of readdirSync("dist", { recursive: true }))
 
 /** A standalone game directory with the packed SDK files and offline links to dependencies. */
 export function fixture(t: { after(hook: () => void): void }) {
-  const cwd = mkdtempSync(join(tmpdir(), "simwren dev "));
+  // macOS links /var to /private/var. A process in the directory sees only the real path.
+  const cwd = realpathSync(mkdtempSync(join(tmpdir(), "simwren dev ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const file = (name: string) => join(cwd, name);
   const write = (name: string, text: string) => writeFileSync(file(name), text);

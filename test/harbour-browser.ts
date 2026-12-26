@@ -12,8 +12,8 @@ declare global {
   interface Window {
     /** Skip WebGL. Software rendering stalls the page, so each snapshot then arrives late. */
     light: boolean;
-    /** Each drawn view: the time, the round and the place of the own boat. */
-    sailed: { at: number; round: number; x: number; z: number; marked: boolean }[];
+    /** Each drawn view: the time, the round, the place of the own boat and the marker for the lit buoy. */
+    sailed: { at: number; round: number; x: number; z: number; won: boolean; marked: boolean }[];
   }
 }
 
@@ -68,7 +68,7 @@ async function open(url: string, options: BrowserContextOptions, delayMs = 0) {
             const place = window.light ? undefined : scene.draw(state, slot);
             const { x, z } = state.boats[slot];
             const marked = !!place && place.x >= 0 && place.y >= 0 && place.x <= innerWidth && place.y <= innerHeight;
-            window.sailed.push({ at, round: state.round, x, z, marked });
+            window.sailed.push({ at, round: state.round, x, z, won: state.winner !== null, marked });
             return place;
           } };
         }`,
@@ -270,11 +270,11 @@ const parts: Record<string, () => Promise<void>> = {
       await save(desk, "desk-finish");
       // Before a win, the marker always shows the way to the lit buoy.
       const { views } = await largestStep(desk, "solo");
-      const race = views.filter(({ round }) => round === 1);
-      const end = race.findLastIndex(({ marked }) => marked);
+      const race = views.filter(({ round, won }) => round === 1 && !won);
+      const lost = race.filter(({ marked }) => !marked);
       assert(
-        race.slice(0, end).every(({ marked }) => marked),
-        "The marker was lost",
+        race.length > 0 && !lost.length,
+        `The marker was lost on ${lost.length} of ${race.length} pictures`,
       );
 
       await page.getByRole("button", { name: "Replay", exact: true }).click();

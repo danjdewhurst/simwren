@@ -6,7 +6,7 @@ Use CSS pixels relative to the canvas for both touch and pointer input. Subtract
 
 Pass unique stable numeric IDs. Sort by foot depth (x+y) then ID. Split wide walls into individual tile faces. Pass the same actor object to hidden or it throws RangeError. Only later items can hide the projected foot. These scenes approximate the face with a rectangle and mark hidden birds with a dashed outline. They do not test pixel masks.
 
-Run `node --test test/isometric.test.ts`. Node 26.15.1 passed 4050 centre round trips across two widths, three densities and three zoom levels, plus boundary and overlap tests. With Playwright Chromium installed, run `node examples/trials/isometric-scenes.ts --before` and `node examples/trials/isometric-scenes.ts`. Both write to /tmp/sim291-{before,after}-{960,390}.png. Before draws all actors last. After uses depth and coverage. The viewport and scene data match within each pair. Each capture also checks Chromium pointer and touch coordinates on both sides of a tile edge in both panels. These are emulated views.
+Run `node --test test/isometric.test.ts`. Node 26.15.1 passed 1350 centre round trips across two widths and three zoom levels, plus boundary and overlap tests. With Playwright Chromium installed, run `node examples/trials/isometric-scenes.ts --before` and `node examples/trials/isometric-scenes.ts`. Both write to /tmp/sim291-{before,after}-{960,390}.png. Before draws all actors last. After uses depth and coverage. The viewport and scene data match within each pair. Each capture also checks Chromium pointer and touch coordinates on both sides of a tile edge in both panels. These are emulated views.
 
 | Viewport | Before | After |
 | --- | --- | --- |

@@ -399,9 +399,10 @@ test("create depends on the npm range only for an SDK that npm installed from a 
 // Copy the built SDK as an installed package, with links to its dependencies beside it.
 function cpSdk(sdk: string) {
   mkdirSync(sdk, { recursive: true });
-  for (const name of ["package.json", "LICENSE", "dist", "templates"])
-    cpSync(name, join(sdk, name), { recursive: true });
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+  // Copy the packed files by name. Another test can add and remove folders in dist at the same time.
+  for (const name of ["package.json", "LICENSE", ...manifest.files])
+    cpSync(name, join(sdk, name), { recursive: true });
   for (const name of Object.keys(manifest.dependencies)) {
     const link = join(sdk, "..", name);
     mkdirSync(dirname(link), { recursive: true });

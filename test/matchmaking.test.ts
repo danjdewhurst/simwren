@@ -59,6 +59,14 @@ test("whole party range, leadership and defensive copies", () => {
   const next = q.status("b");
   assert(next && q.enqueue("b", next.revision, "eu"));
   assert(!q.leave("b", rev));
+  // This party fits the lobby, so only the leader rule can refuse its second member.
+  const eligible = q.create([
+    { id: "c", skill: 120 },
+    { id: "d", skill: 120 },
+  ]);
+  assert(eligible);
+  assert(!q.enqueue("d", eligible, "eu"));
+  assert(q.enqueue("c", eligible, "eu"));
 });
 test("skip an unfillable party and prefer oldest compatible exact fit", () => {
   const { q, add } = setup(5);
@@ -80,7 +88,11 @@ test("skip an unfillable party and prefer oldest compatible exact fit", () => {
   );
   assert.equal(result.spread, 10);
   assert(!q.accept("j", id));
+  // A ready match has no deadline and keeps its players until the host finishes it.
+  q.advance(1000);
+  assert.equal(q.status("d")?.offer?.ready, true);
   assert(!q.cancel("d", q.status("d")?.revision ?? 0));
+  assert(!q.leave("d", q.status("d")?.revision ?? 0));
   assert(q.finish(id));
   assert(!q.finish(id));
 });

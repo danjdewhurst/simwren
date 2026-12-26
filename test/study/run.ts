@@ -67,6 +67,15 @@ async function trial(page: Page, url: string, task: Task, phase: Trial["phase"])
               total += performance.now() - start;
               if (++count === 30) resolve(total / count);
             };
+            // A still level draws nothing, so walk left and right.
+            const press = (type: string, code: string) =>
+              document.body.dispatchEvent(new KeyboardEvent(type, { code, key: code, bubbles: true }));
+            let code = "ArrowLeft";
+            setInterval(() => {
+              press("keyup", code);
+              code = code === "ArrowLeft" ? "ArrowRight" : "ArrowLeft";
+              press("keydown", code);
+            }, 250);
           });
         }),
         20000,

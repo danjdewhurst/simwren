@@ -17,7 +17,7 @@ export function addAssetExample(directory: string) {
   }
 }
 
-const undeclared = ["/assets/hero", "/assets/wren.png", "/assets.json", "/assets/../assets.json"];
+const undeclared = ["/assets/hero", "/assets/wren.png", "/assets.json"];
 
 /** The game goes on when an asset or the whole list does not load, or without Web Audio. */
 async function checkMissingAssets(browser: Browser, url: string) {

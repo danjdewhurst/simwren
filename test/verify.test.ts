@@ -209,6 +209,18 @@ test("the private control channel isolates operators and expires an abandoned ru
   for (const action of ["verify-route", "verify-read", "verify-stop"] as const)
     assert.deepEqual(await run(action, "b"), { code: "missing" });
   assert(!JSON.stringify(await run("verify-read")).includes(first.probe));
+  // Each request from the operator renews the lease of 20 seconds.
+  const progress = await run("verify-read");
+  assert.equal(progress.players.length, 2);
+  for (const [action, expected] of [
+    ["verify-read", progress],
+    ["verify-route", { code: "route" }],
+    ["verify-read", progress],
+  ] as const) {
+    t.mock.timers.tick(15000);
+    assert.deepEqual(await run(action), expected);
+    assert.equal(rooms.list().length, 1);
+  }
   t.mock.timers.tick(20001);
   assert.equal(rooms.list().length, 0);
   assert.deepEqual(await run("verify-read"), { code: "missing" });

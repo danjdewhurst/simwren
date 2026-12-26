@@ -780,6 +780,32 @@ test("deploy --data takes a volume name for a project and refuses a volume in us
   await refuse(["deploy", "--data", "game-saves"]);
 });
 
+test("deploy and host use only a local engine and the images, ports and containers of this CLI", {
+  skip: process.platform === "win32",
+  timeout: 60_000,
+}, async t => {
+  const { id, port, run, deploy } = await fakeEngine(t);
+  const remote = { DOCKER_HOST: "tcp://127.0.0.1:2375" };
+  for (const { result, log } of [await deploy([], remote), await run(["host", id], remote)]) {
+    assert(["docker", "host"].includes(result.code), result.code);
+    assert.equal(log, "");
+  }
+  for (const label of ["", "examples-v1"]) {
+    const { result, log } = await deploy([], { IMAGE: label });
+    assert.equal(result.code, "image", label);
+    assert.doesNotMatch(log, / create |^start/m);
+  }
+  assert.equal((await deploy(["--port", String(port)])).status, 0);
+  const moved = await deploy(["--port", "1"]);
+  assert.equal(moved.result.code, "health");
+  assert(moved.log.endsWith(`rm --force ${id}\n`), moved.log);
+
+  assert.equal((await run(["host", id])).result.total, 0);
+  const foreign = await run(["host", id, "--action", "drain"], { CONTAINER: "" });
+  assert.equal(foreign.result.code, "host");
+  assert.doesNotMatch(foreign.log, /^exec/m);
+});
+
 test("a failed deployment reports the log of its container before it removes it", {
   skip: process.platform === "win32",
   timeout: 60_000,
