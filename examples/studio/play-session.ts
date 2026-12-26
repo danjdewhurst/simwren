@@ -157,7 +157,6 @@ export function bindPlaytest(
       let state = game.initial();
       let tick = 0;
       const draw = () => {
-        live?.draw(state.world);
         const players = state.world.players.slice(0, duo ? 2 : 1);
         const view = game.view(state, panels);
         el("seats").hidden = !duo || !view.personal;
@@ -177,6 +176,7 @@ export function bindPlaytest(
         };
       });
       showSeat(0);
+      live?.draw(state.world);
       draw();
       const timer = setInterval(() => {
         const input = command();
@@ -187,6 +187,7 @@ export function bindPlaytest(
         if (checkpoint && (current !== checkpoint.level || typeof input === "string"))
           showMap(checkpoint.level);
         else if (!checkpoint && typeof input === "string") showMap(current);
+        live?.draw(state.world);
         draw();
       }, game.tickMs);
       close = () => {
