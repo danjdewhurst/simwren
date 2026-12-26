@@ -14,11 +14,9 @@ export function runtime() {
       throw new Error("Missing runtime file " + path + ". Run npm ci and npm run build.", { cause });
     }
   }
-  const three = import.meta.resolve("three");
-  for (const file of threeFiles) add(file, fileURLToPath(new URL(file, three)));
-  add("three-LICENSE", fileURLToPath(new URL("../LICENSE", three)));
-  for (const name of addons)
-    add("addons/" + name + ".js", fileURLToPath(import.meta.resolve("three/addons/" + name + ".js")));
+  for (const file of [...threeFiles, ...addons.map(name => "addons/" + name + ".js")])
+    add(file, "dist/three/" + file);
+  add("three-LICENSE", fileURLToPath(new URL("../LICENSE", import.meta.resolve("three"))));
   const ws = new URL(".", import.meta.resolve("ws"));
   for (const file of [
     "LICENSE",
