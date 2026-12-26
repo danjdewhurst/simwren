@@ -10,7 +10,7 @@ import { createRequire } from "node:module";
 import test, { type TestContext } from "node:test";
 import { type Database, start } from "./persistent-child.ts";
 import { closePeers, peer } from "./room-peer.ts";
-import { bounded, directory } from "./save-fixtures.ts";
+import { bounded, directory, poll } from "./save-fixtures.ts";
 import { type Tally, tally } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
 
@@ -444,6 +444,38 @@ test("a capture factory can end the room before its first step", bounded, async 
   await host.close();
   const next = await serve(t, database);
   assert.deepEqual(next.rooms.list(), []);
+});
+
+test("a match is stored only after both players were connected together", bounded, async t => {
+  const database = { path: directory() };
+  const rows = () => {
+    const db = new DatabaseSync(database.path);
+    try {
+      return ["simwren_rooms", "simwren_saves"].map(
+        table => db.prepare(`SELECT count(*) AS n FROM ${table}`).get()?.n,
+      );
+    } finally {
+      db.close();
+    }
+  };
+  for (const complete of [false, true]) {
+    const host = await serve(t, database);
+    const a = peer<Tally>(host.url, { type: "create" });
+    await a.until(f => f.phase === "waiting");
+    assert(a.seat.invite);
+    a.socket.terminate();
+    await poll(() => host.rooms.list()[0]?.connected[0] === false);
+    const b = peer<Tally>(host.url, { type: "join", invite: a.seat.invite });
+    const waiting = await b.until(f => f.phase === "waiting");
+    // The creator still has the rest of the invite time.
+    assert(waiting.expiresInMs && waiting.expiresInMs > 60_000);
+    if (complete) {
+      peer<Tally>(host.url, { type: "resume", token: a.seat.token });
+      await b.until(f => f.phase === "playing");
+    }
+    await host.close();
+    assert.deepEqual(rows(), complete ? [1, 2] : [0, 0]);
+  }
 });
 
 test("mixed save versions survive full checkpoints and seat recovery", bounded, async t => {

@@ -13,7 +13,7 @@ import { createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { closePeers, peer } from "./room-peer.ts";
 import { game, recovery } from "./recovery-host.ts";
-import { bounded, directory } from "./save-fixtures.ts";
+import { bounded, directory, poll } from "./save-fixtures.ts";
 
 async function serve(t: TestContext, path: string, options: RoomOptions<number, number> = {}) {
   const host = createRoomHost(game, {}, { recovery: recovery(path), verifyScore: () => false, ...options });
@@ -126,6 +126,12 @@ test("incomplete invitations and verification sessions stay ephemeral", bounded,
   await b.until(f => f.phase === "waiting");
   const c = peer(host.url, { type: "join", invite: check.invite });
   await c.until(f => f.phase === "playing");
+  // Every seat has an owner, but the players have never been connected together.
+  a.socket.terminate();
+  assert(a.seat.invite);
+  await poll(() => host.rooms.list()[0]?.connected[0] === false);
+  const d = peer(host.url, { type: "join", invite: a.seat.invite });
+  assert.deepEqual((await d.until(f => f.phase === "waiting")).connected, [false, true]);
   await host.stop();
   assert.deepEqual((await serve(t, path)).rooms.list(), []);
 });
