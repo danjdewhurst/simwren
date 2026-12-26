@@ -618,6 +618,53 @@ test("a persistent room writes only the player saves that changed", bounded, asy
   assert.deepEqual(written, [0, 0, 1, 0, 0]);
 });
 
+test("a save that a persistent host cannot use refuses the player or ends the match", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const database = { path: directory() };
+  const key = createProfileKey();
+  const id = profileId(key);
+  const store = createSqliteSaveStore(database.path);
+  await store.write("tally", id, encodeSave("tally", id, { points: -1 }));
+  await store.close();
+  const host = await serve(t, database);
+  assert.equal(await peer(host.url, { type: "create", profile: key }).closed, 4013);
+  const waiting = peer<Tally>(host.url, { type: "create" });
+  await waiting.until(frame => frame.phase === "waiting");
+  const { invite } = waiting.seat;
+  assert(invite);
+  assert.equal(await peer(host.url, { type: "join", invite, profile: key }).closed, 4013);
+  assert.equal(waiting.frame.phase, "waiting");
+  await host.close();
+
+  const db = new DatabaseSync(database.path);
+  db.prepare("UPDATE simwren_saves SET data = ?").run(Buffer.from(encodeSave("tally", id, { points: 1 })));
+  db.close();
+  errors.length = 0;
+  const failing = await serve(t, database, {}, () => {
+    throw new Error("Restore failed");
+  });
+  const a = peer<Tally>(failing.url, { type: "create" });
+  await a.until(frame => frame.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer<Tally>(failing.url, { type: "join", invite: a.seat.invite, profile: key });
+  assert.deepEqual(await Promise.all([a.closed, b.closed]), [4013, 4013]);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /Restore failed.*did not use the saved progress/);
+  await failing.close();
+
+  // Slot 1 breaks the save rules during play.
+  const broken = await serve(t, database, {
+    rules: {
+      step: (state, frame) => ({ ...tally.step(state, frame), points: frame[0] ? [-1, 0] : [0, 0] }),
+    },
+  });
+  const match = await pair(broken.url);
+  match.a.send(1);
+  assert.equal(await match.b.closed, 1012);
+  assert(broken.rooms.draining);
+});
+
 test("automatic shutdown handles a failed unlock and explicit stop still rejects", bounded, async t => {
   const errors: string[] = [];
   t.mock.method(console, "error", (text: string) => errors.push(text));

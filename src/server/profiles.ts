@@ -374,7 +374,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       // Without its progress, this seat must never overwrite the save.
       profile.writable = false;
       console.error(
-        `Could not restore saved profile ${short(profile.id)}: ${describe(error)}. The player joined without saved progress. The host will not change the save.`,
+        `Could not restore saved profile ${short(profile.id)}: ${describe(error)}. The host did not use the saved progress and will not change the save.`,
       );
     }
   }
