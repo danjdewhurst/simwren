@@ -305,6 +305,8 @@ If project code throws and stops a command, stderr first shows the error message
 
 If the import of `simwren.ts` waits on a promise that nothing can settle, the command fails with code `game`. If the project also leaves a timer or socket open, the command keeps waiting. Commands such as `check` and `playtest` exit within about two seconds of their result, even if project code left a timer or socket open.
 
+Each command that loads the project, except `screenshot`, fails with code `game` if a timer throws or a promise rejects with no handler before the result. It fails the same way if project code calls `process.exit` before the result. A command that already failed for another reason keeps its own code, and stderr also shows the later error. A later `process.exit(0)` cannot turn a failure into exit 0. The command cannot report an error that comes later, for example from a slow request. Rules must return their result directly, so never start such work in them.
+
 | Exit | Code | Action |
 | --- | --- | --- |
 | 2 | `usage` | Check the arguments with `--help`. |

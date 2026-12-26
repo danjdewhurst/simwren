@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { setImmediate, setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 export type CommandResult =
@@ -19,7 +20,15 @@ export interface Command {
     argument: string;
     options: ReadonlyMap<string, string>;
   }) => CommandResult | Promise<CommandResult>;
+  /**
+   * Set this if `run` calls project code. It describes an error outside that call, such as a rejected promise
+   * that nothing awaits, or an `EarlyExit`.
+   */
+  failure?: (error: unknown) => CommandResult;
 }
+
+/** The process ends, but the command has no result yet. */
+export class EarlyExit extends Error {}
 
 /** The dispatcher answers these itself. They get the same help forms as a command. */
 const builtIns = [
@@ -94,10 +103,48 @@ function optionProblem(
   return `Unknown option ${quoteWord(token)}${where}.${suggestion(token, known)}`;
 }
 
+let guarding = false;
+/** @internal True while an error outside a call fails the current command. Another handler must not report it too. */
+export const isGuarded = () => guarding;
+
+/** Project code can start work that nothing awaits, or end the process. Neither may look like a success. */
+async function runGuarded(
+  run: () => ReturnType<Command["run"]>,
+  failure: NonNullable<Command["failure"]>,
+  write: (result: CommandResult) => void,
+) {
+  let fail: (error: unknown) => void = () => {};
+  const failed = new Promise<unknown>(resolve => {
+    fail = resolve;
+  }).then(failure);
+  let result: CommandResult | undefined;
+  // A failure that is already known says more than the early exit.
+  const exit = () => write(result && !result.ok ? result : failure(new EarlyExit()));
+  guarding = true;
+  process.on("uncaughtException", fail);
+  process.on("unhandledRejection", fail);
+  process.on("exit", exit);
+  try {
+    result = await Promise.race([failed, (async () => run())()]);
+    // Let rejections and work that is already due finish. A zero delay runs after earlier timers with that delay,
+    // and the immediate after earlier immediates.
+    await delay(0);
+    await setImmediate();
+    // Another error cannot hide why the command failed. Stderr shows both.
+    return result.ok ? await Promise.race([failed, result]) : result;
+  } finally {
+    guarding = false;
+    process.off("uncaughtException", fail);
+    process.off("unhandledRejection", fail);
+    process.off("exit", exit);
+  }
+}
+
 function dispatch(
   args: string[],
   commands: readonly Command[],
   invocation: string,
+  write: (result: CommandResult) => void,
 ): ReturnType<Command["run"]> {
   const usage = (reason: string): CommandResult => ({
     ok: false,
@@ -178,7 +225,8 @@ function dispatch(
     }
   }
   if (command.argument && !argument) return usage(`Provide ${command.argument} for ${name}.`);
-  return command.run({ argument, options });
+  const run = () => command.run({ argument, options });
+  return command.failure ? runGuarded(run, command.failure, write) : run();
 }
 
 /**
@@ -205,15 +253,27 @@ export async function runCli(
   invocation = "npm run --silent simwren --",
 ) {
   const json = argv.includes("--json");
-  let result: CommandResult;
-  try {
-    result = await dispatch([...argv], commands, invocation);
+  const write = (result: CommandResult) => {
     if (json) process.stdout.write(JSON.stringify(result) + "\n");
     else if (result.ok) {
       // Only the version forms print a bare version. A project summary can have a field with that name.
       const version = versionForms.has(argv[0]) ? result.version : undefined;
       process.stdout.write((result.help ?? version ?? JSON.stringify(result, null, 2)) + "\n");
     }
+    if (!result.ok) {
+      console.error(escapeControls(`${result.reason} ${result.nextStep}`));
+      const code = result.code === "usage" ? 2 : 1;
+      process.exitCode = code;
+      // Project code can still call process.exit(0) before the process ends.
+      process.once("exit", () => {
+        process.exitCode ||= code;
+      });
+    }
+  };
+  let result: CommandResult;
+  try {
+    result = await dispatch([...argv], commands, invocation, write);
+    write(result);
   } catch {
     result = {
       ok: false,
@@ -221,11 +281,7 @@ export async function runCli(
       reason: "The command failed unexpectedly.",
       nextStep: "Check the command inputs and retry.",
     };
-    if (json) process.stdout.write(JSON.stringify(result) + "\n");
-  }
-  if (!result.ok) {
-    console.error(escapeControls(`${result.reason} ${result.nextStep}`));
-    process.exitCode = result.code === "usage" ? 2 : 1;
+    write(result);
   }
   // A ready host outlives its result. It ends the process itself after a stop signal.
   if (!(result.ok && result.ready)) exitSoon();

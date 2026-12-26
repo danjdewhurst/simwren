@@ -58,6 +58,7 @@ export function command(args: string[], status = 0, preload?: string) {
 export async function capture(run: () => Promise<unknown>): Promise<Output> {
   const output = { stdout: "", stderr: "" };
   const { exitCode } = process;
+  const exits = process.listeners("exit");
   const write = (stream: "stdout" | "stderr") => (text: string) => {
     output[stream] += text;
     return true;
@@ -81,6 +82,9 @@ export async function capture(run: () => Promise<unknown>): Promise<Output> {
     return { status: Number(process.exitCode ?? 0), ...output };
   } finally {
     process.exitCode = exitCode;
+    // A failed command keeps its exit status until the process ends, which here is the test runner.
+    for (const listener of process.listeners("exit"))
+      if (!exits.includes(listener)) process.off("exit", listener);
     for (const { mock } of mocks) mock.restore();
   }
 }

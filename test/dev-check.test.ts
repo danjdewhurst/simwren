@@ -279,6 +279,94 @@ test("check notes a game that private rooms refuse, and rooms names the setting"
   assert.deepEqual([rooms.code, rooms.reason], ["config", batch]);
 });
 
+test("a rejected promise that nothing awaits fails the command that ran the rules", () => {
+  write(
+    "game.ts",
+    `${broken}const log = async () => broken();\n${game.replace("s.hidden +", "(void log(), 0) + s.hidden +")}`,
+  );
+  for (const args of [["check"], ["playtest"], ["fuzz", "--runs", "3"], ["replay", "match.json"]]) {
+    const failed = run(args, 1);
+    assert.deepEqual(failed.result, failedGame, args[0]);
+    assertDetail(failed, "game.ts");
+  }
+  write("game.ts", game);
+  write("simwren.ts", `${broken}${entry}\nsetImmediate(() => broken());`);
+  for (const args of [
+    ["dev", "--port", "0"],
+    ["rooms", "--port", "0"],
+  ]) {
+    const failed = run(args, 1);
+    assert.deepEqual(failed.result, failedGame, args[0]);
+    assertDetail(failed);
+  }
+});
+
+test("project code that ends the process cannot pass a check", () => {
+  const ended = {
+    ok: false,
+    code: "game",
+    reason: "The process ended before the command had a result.",
+    nextStep: "Check simwren.ts and its imports for process.exit or for a promise that never settles.",
+  };
+  write("game.ts", game.replace("s.hidden +", "process.exit(0) + s.hidden +"));
+  for (const args of [["check"], ["playtest"], ["fuzz"], ["replay", "match.json"]])
+    assert.deepEqual(run(args, 1).result, ended, args[0]);
+  write("game.ts", `${game}\nprocess.exit(0);`);
+  for (const args of [["check"], ["dev", "--port", "0"]]) {
+    const { result, stderr } = run(args, 1);
+    assert.deepEqual(result, ended, args[0]);
+    assert.equal(stderr, `${ended.reason} ${ended.nextStep}\n`);
+  }
+});
+
+test("an error in a timer or immediate that is already due fails the command", () => {
+  for (const late of ["setTimeout(() => broken(), 0)", "setImmediate(() => broken())"]) {
+    write("game.ts", `${broken}${game.replace("s.hidden +", `(${late}, 0) + s.hidden +`)}`);
+    // One run can pass by chance, because the timer phase can come before or after the immediates.
+    for (const args of [["check"], ["playtest"], ["playtest"], ["replay", "match.json"]]) {
+      const failed = run(args, 1);
+      assert.deepEqual(failed.result, failedGame, `${args[0]} ${late}`);
+      assertDetail(failed, "game.ts");
+    }
+  }
+});
+
+test("a failed match keeps its own result and exit code despite other project errors", () => {
+  const asserted = {
+    ok: false,
+    code: "assertion",
+    reason: "Tick 1: wrong total.",
+    nextStep: "Check the bots and game rules.",
+    tick: 1,
+  };
+  const failing = entry.replace(
+    "defineProject(game, {",
+    text => `${text}\n  check: (_, tick) => (tick === 1 ? "wrong total" : undefined),`,
+  );
+  assert.notEqual(failing, entry);
+  write("simwren.ts", failing);
+  write(
+    "game.ts",
+    `${broken}const log = async () => broken();\n${game.replace("s.hidden +", "(void log(), 0) + s.hidden +")}`,
+  );
+  const checked = run(["check"], 1);
+  assert.deepEqual(checked.result, asserted);
+  assertDetail(checked, "game.ts");
+  const recorded = run(["playtest", "--record-failure", "asserted.json"], 1);
+  assert.deepEqual(recorded.result, {
+    ...asserted,
+    nextStep: "Inspect the private trace with inspect FILE --tick 1.",
+    traceRecorded: true,
+  });
+  write("game.ts", game);
+  // The first exit comes before the result and the second comes after it.
+  for (const delay of [0, 100]) {
+    write("simwren.ts", `${failing}\nsetTimeout(() => process.exit(0), ${delay});`);
+    write("game.ts", game);
+    assert.deepEqual(run(["check"], 1).result, asserted, `${delay} ms`);
+  }
+});
+
 test("an import of a compiled name tells the author to use the .ts file", t => {
   const { run, write } = fixture(t);
   write("deck.ts", "export const cards: number = 52;\n");
