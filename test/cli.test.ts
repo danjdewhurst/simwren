@@ -948,6 +948,15 @@ test("retest rejects missing checks, incompatible traces and invalid commands", 
   assert.equal(input.code, "input");
   assert.equal(input.tick, 1);
   assert.equal(input.slot, 1);
+  // New rules can refuse the command as the fix, for example after fuzz.
+  const onPurpose =
+    /new rules refuse this command on purpose.*fresh playtest, or repeat fuzz with the same --seed/;
+  assert.match(input.nextStep, onPurpose);
+  trace.steps[0].inputs = [1];
+  writeFileSync(path, JSON.stringify(trace));
+  const width = await reject();
+  assert.deepEqual([width.code, width.slot], ["input", null]);
+  assert.doesNotMatch(width.nextStep, onPurpose);
 });
 
 test("failure capture skips success and saves replay mismatches", async t => {
