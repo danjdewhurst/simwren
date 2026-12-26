@@ -357,6 +357,11 @@ test("only build inputs start a rebuild", () => {
   ]) {
     assert(!isBuildInput(path, inputs), path);
   }
+  // One that the last build did not read does not count again, unless that build failed.
+  const unread = new Set([resolve("tests/bot.ts"), resolve("game.ts")]);
+  assert(!isBuildInput("tests/bot.ts", inputs, { unread }));
+  assert(isBuildInput("tests/bot.ts", inputs, { unread, any: true }));
+  assert(isBuildInput("game.ts", inputs, { unread }));
   // Files that tsc wrote in the last build never count, even TypeScript declarations in the project.
   const emitted = new Set([resolve("types/game.d.ts")]);
   assert(!isBuildInput("types/game.d.ts", inputs, { emitted }));
@@ -444,6 +449,7 @@ test("watcher failures reach the report and a recreated directory gets a new wat
   let full = false;
   let statError: Error | undefined;
   const dependencies: Partial<WatchDependencies> = {
+    recursive: false,
     watch(directory, _options, listener) {
       if (directory === "full" && !full)
         throw Object.assign(new Error("no watches left"), { code: "ENOSPC" });

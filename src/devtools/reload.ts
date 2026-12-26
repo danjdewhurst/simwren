@@ -9,7 +9,14 @@ import type { BuildStatus, createDevTools } from "./server.ts";
 import { compile, describeBuildFailure } from "./build.ts";
 import type { ClientImports } from "./imports.ts";
 import type { Lag } from "./lag.ts";
-import { errorCode, isBuildInput, projectFiles, watchProject } from "./watch.ts";
+import {
+  errorCode,
+  isBuildInput,
+  isTypeScript,
+  projectFiles,
+  typescriptFiles,
+  watchProject,
+} from "./watch.ts";
 
 /** Replace the project root with ".". Leave a sibling such as "../wren-shared", which also starts with "../wren". */
 function hideRoot(text: string, root: string) {
@@ -111,6 +118,8 @@ export interface WatchOptions {
   ): void;
   /** The files that the first build read. Later builds replace them. */
   inputs?: readonly string[];
+  /** When the first build started, as `Date.now()`. A file saved since then starts another build. */
+  startedAt?: number;
   /** The files that the first build wrote. Changes to them never rebuild. */
   emitted?: readonly string[];
   /** The game modules that the first build of the client imports. Later builds replace them. */
@@ -143,7 +152,14 @@ function signatures(files: Iterable<string>) {
   for (const file of files) {
     try {
       const stats = statSync(file, { throwIfNoEntry: false });
-      result.set(file, stats ? `${stats.ino}:${stats.size}:${stats.mtimeMs}` : "none");
+      result.set(
+        file,
+        !stats
+          ? "none"
+          : stats.isDirectory()
+            ? `directory:${stats.ino}`
+            : `${stats.ino}:${stats.size}:${stats.mtimeMs}:${stats.mode}`,
+      );
     } catch {
       result.set(file, "unreadable");
     }
@@ -151,32 +167,50 @@ function signatures(files: Iterable<string>) {
   return result;
 }
 
+/** Whether a file was saved, replaced or removed since a time. A rename changes only the ctime. */
+function savedSince(file: string, time: number) {
+  try {
+    const stats = statSync(file, { throwIfNoEntry: false });
+    return !stats || stats.ctimeMs >= time;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The files that `assets.json` names, as absolute paths. A missing or invalid file still counts, so
- * its return or fix rebuilds. The room checks the list itself. The watcher reports the name on disk,
- * which differs below a directory link or in letter case, so each file also counts by its real path.
+ * its return or fix rebuilds. The room checks the list itself.
  */
 function declaredAssets() {
   try {
     const list: unknown = JSON.parse(readFileSync(assetListFile, "utf8"));
     const assets = (list as { assets?: unknown } | null)?.assets;
     if (!Array.isArray(assets)) return [];
-    return assets.flatMap((asset: { file?: unknown } | null) => {
-      if (typeof asset?.file !== "string") return [];
-      const file = resolve(asset.file);
-      try {
-        return [file, realpathSync.native(file)];
-      } catch {
-        return [file];
-      }
-    });
+    return assets.flatMap((asset: { file?: unknown } | null) =>
+      typeof asset?.file === "string" ? [resolve(asset.file)] : [],
+    );
   } catch {
     return [];
   }
 }
 
+/** The path itself and its name on disk, which differs below a directory link or in letter case. */
+function withRealPath(file: string) {
+  try {
+    return [file, realpathSync.native(file)];
+  } catch {
+    return [file];
+  }
+}
+
 /** Give up after this many builds in a row whose inputs changed before they could run. */
 export const maxStaleBuilds = 5;
+/** Then build once more after the inputs stay unchanged for this long, because the last save has no build. */
+const quietMs = 1000;
+/** Wait this long for more changes before a build. */
+const debounceMs = 100;
+/** Compare the inputs this long after the watcher starts, because macOS can lose the first events. */
+const startChecksMs = [200, 2000];
 
 function keepsRunning(status: Failure): Failure {
   return { ...status, nextStep: `${status.nextStep} The last successful build keeps running.` };
@@ -219,13 +253,28 @@ export function startReload(
   let sources = options.inputs ?? [];
   let emitted = new Set(options.emitted ?? []);
   let inputs = new Set<string>();
-  /** Join the compiler inputs and the declared assets, which tsc does not read. */
+  /** Join the compiler inputs and the declared assets, which tsc does not read. The watcher reports real paths. */
   const refreshInputs = () => {
-    inputs = new Set([...sources, ...declaredAssets()]);
+    inputs = new Set([...sources, ...declaredAssets()].flatMap(withRealPath));
   };
   refreshInputs();
+  const buildInputs = () => [...inputs, ...projectFiles.map(file => resolve(file))];
+  /** What the last build started from. An event for a file that is still the same arrived late or twice. */
+  let known = signatures(buildInputs());
+  /** TypeScript files that existed before the last successful build and that tsc did not read. */
+  const unread = new Set<string>();
+  /** Paths that changed during a build without a reason to rebuild. The build can fail because of them. */
+  const missed = new Map<string, string>();
+  const nameOf = (path: string) => relative(".", resolve(path)).split(sep).join("/");
   /** The last attempt failed. A file that it could not find may appear under any name. */
   let failing = false;
+  /** After a failure more files can matter, so look again at each change since the build started. */
+  function markFailed() {
+    failing = true;
+    const paths = [...missed];
+    missed.clear();
+    for (const [path, event] of paths) changed(path, event);
+  }
   function fail(status: Failure, diagnostics?: string) {
     if (closed) return;
     const local = {
@@ -234,7 +283,7 @@ export function startReload(
       nextStep: localPaths(status.nextStep),
       ...(status.message ? { message: localPaths(status.message) } : {}),
     };
-    failing = true;
+    markFailed();
     discarded = 0;
     devtools.failed(local);
     options.report(diagnostics ? { ...local, diagnostics } : local);
@@ -255,33 +304,44 @@ export function startReload(
     const seen = changes;
     const files = [...pending].sort();
     pending.clear();
+    missed.clear();
     devtools.building(++attempt, files);
-    const watched = new Set([...inputs, ...projectFiles.map(file => resolve(file))]);
-    const before = signatures(watched);
+    const before = signatures([...buildInputs(), ...files.map(file => resolve(file))]);
+    known = before;
     // A save during the build or import makes this attempt stale. Build again instead of running
     // sources that the compiler did not check. A tool that writes sources during every build would
-    // keep this going forever, so give up after a few attempts and say so.
+    // keep this going forever, so give up after a few attempts and say so. The last of many separate
+    // saves ends the same way, so build once more after a pause.
     const stale = (discovered = false) => {
-      if (
-        !discovered &&
-        changes === seen &&
-        [...signatures(before.keys())].every(([file, sign]) => before.get(file) === sign)
-      )
-        return false;
+      const now = signatures(before.keys());
+      const saved = [...now].filter(([file, sign]) => before.get(file) !== sign);
+      if (!discovered && changes === seen && !saved.length) return false;
+      for (const [file] of saved) pending.add(nameOf(file));
       if (++discarded < maxStaleBuilds) {
         dirty = true;
         return true;
       }
       dirty = false;
       clearTimeout(timer);
-      pending.clear();
-      fail({
+      missed.clear();
+      // The events of these changes can still arrive. They must not start the next series.
+      known = now;
+      const status: Failure = {
         ok: false,
         code: "build",
         reason: `Build inputs changed during each of ${maxStaleBuilds} builds in a row, so none of them ran.`,
         nextStep:
-          "Stop tools that write project sources during the build, such as declaration output inside the project, then save again. The last successful build keeps running.",
-      });
+          "Wait for one more build after the last save. If this message stays, stop tools that write project sources during the build, such as declaration output inside the project, then save again. The last successful build keeps running.",
+      };
+      if (discarded === maxStaleBuilds) {
+        fail(status);
+        discarded = maxStaleBuilds;
+        schedule(quietMs);
+      } else {
+        // stderr already has this message. Wait for the next save.
+        pending.clear();
+        devtools.failed(status);
+      }
       return true;
     };
     compiler = compile(controller.signal);
@@ -295,6 +355,7 @@ export function startReload(
     // Check it again with its signature in the baseline before any import.
     const discovered = build.ok && build.inputs.some(file => !before.has(file) && !emitted.has(file));
     if (discovered) for (const file of files) pending.add(file);
+    if (!build.ok) markFailed();
     if (stale(discovered)) return;
     if (!build.ok) {
       const { failure, messages } = describeBuildFailure(build);
@@ -360,10 +421,70 @@ export function startReload(
     }
     generation++;
     failing = false;
+    for (const [file, sign] of before)
+      if (sign !== "none" && isTypeScript(file) && !inputs.has(file)) unread.add(file);
     discarded = 0;
     devtools.reloaded(generation);
     options.report({ ok: true, generation, client });
     replaced();
+  }
+
+  function schedule(ms: number) {
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      drain().catch(error => fail(keepsRunning(options.describe(error)), errorDetail(error)));
+    }, ms);
+  }
+
+  /** The files at or below a path that differ from the last build. A path without a known file is new. */
+  function differing(file: string) {
+    const inside = file + sep;
+    const files = [...known.keys()].filter(other => other === file || other.startsWith(inside));
+    if (!files.length) return [file];
+    return [...signatures(files)]
+      .filter(([other, sign]) => known.get(other) !== sign)
+      .map(([other]) => other);
+  }
+
+  function changed(path: string, event: string) {
+    // After a failure, a new file of any type can be the module that the build could not find.
+    const created = failing && event === "rename" && existsSync(path);
+    if (!isBuildInput(path, inputs, { emitted, any: created, ...(failing ? {} : { unread }) })) {
+      // Linux reports a new file as "rename" and then "change". Keep the first.
+      if (building && (event === "rename" || !missed.has(path))) missed.set(path, event);
+      return;
+    }
+    const names = differing(resolve(path)).map(nameOf);
+    if (!names.length) return;
+    if (names.includes(assetListFile)) refreshInputs();
+    // A save after the last retry starts a new series.
+    if (discarded > maxStaleBuilds) discarded = 0;
+    changes++;
+    for (const name of names) pending.add(name);
+    schedule(discarded === maxStaleBuilds ? quietMs : debounceMs);
+  }
+
+  /** Compare the inputs with the last build and look for new sources, because an event can get lost. */
+  function check() {
+    for (const [file, sign] of signatures(known.keys()))
+      if (known.get(file) !== sign) changed(nameOf(file), "rename");
+    for (const file of typescriptFiles())
+      if (!known.has(file) && !inputs.has(file) && !unread.has(file)) changed(nameOf(file), "rename");
+  }
+
+  /** Find the files that were saved after the first build started. No watcher ran then. */
+  function checkFirstBuild(startedAt: number) {
+    for (const [file, sign] of known) {
+      // A file such as assets.json can be absent, but not a source that tsc read.
+      if ((sign === "none" && !sources.includes(file)) || !savedSince(file, startedAt)) continue;
+      known.set(file, "");
+      changed(nameOf(file), "rename");
+    }
+    for (const file of typescriptFiles()) {
+      if (inputs.has(file)) continue;
+      if (savedSince(file, startedAt)) changed(nameOf(file), "rename");
+      else unread.add(file);
+    }
   }
 
   async function drain() {
@@ -386,19 +507,8 @@ export function startReload(
   const watcher =
     options.watch !== false
       ? watchProject({
-          changed(path, event) {
-            // After a failure, a new file of any type can be the module that the build could not find.
-            const created = failing && event === "rename" && existsSync(path);
-            if (!isBuildInput(path, inputs, { emitted, any: created })) return;
-            const name = relative(".", resolve(path)).split(sep).join("/");
-            if (name === assetListFile) refreshInputs();
-            changes++;
-            pending.add(name);
-            clearTimeout(timer);
-            timer = setTimeout(() => {
-              drain().catch(error => fail(keepsRunning(options.describe(error)), errorDetail(error)));
-            }, 100);
-          },
+          changed,
+          unnamed: check,
           failed(error) {
             // Report the first failure. Later ones usually repeat it for each directory.
             if (closed || watchBroken) return;
@@ -426,10 +536,13 @@ export function startReload(
         })
       : undefined;
 
+  const checks = watcher ? startChecksMs.map(ms => setTimeout(check, ms)) : [];
+  if (watcher) checkFirstBuild(options.startedAt ?? Number.POSITIVE_INFINITY);
+
   return function stop() {
     closed = true;
     watcher?.close();
-    clearTimeout(timer);
+    for (const pause of [timer, ...checks]) clearTimeout(pause);
     controller.abort();
     cancelLoad?.();
     return compiler;

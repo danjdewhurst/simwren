@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { EventEmitter } from "node:events";
+import fs, { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { maxStaleBuilds } from "../src/dev.ts";
 import type { Project } from "../src/project.ts";
@@ -14,12 +16,13 @@ test("a build that its own tools keep changing stops after a few attempts and sa
   timeout: 60000,
 }, async t => {
   let writes = 0;
-  const { write, until, reports, loaded } = await host(
+  let tool = true;
+  const { write, until, reports, loaded, settle } = await host(
     t,
     {
       compiled() {
         // A tool rewrites a source after every compile, so each build is stale before it can run.
-        if (writes < maxStaleBuilds) write("game.ts", `${game}\n// ${++writes}\n`);
+        if (tool) write("game.ts", `${game}\n// ${++writes}\n`);
       },
     },
     skipCompile,
@@ -30,11 +33,84 @@ test("a build that its own tools keep changing stops after a few attempts and sa
   assert.equal(stuck.build.code, "build");
   assert.match(stuck.build.reason ?? "", new RegExp(`each of ${maxStaleBuilds} builds in a row`));
   assert.match(stuck.build.nextStep ?? "", /last successful build keeps running/);
-  assert(reports.some(event => !event.ok && /in a row/.test(event.reason)));
+  // One more build follows after a pause. The late events of the tool do not start another series.
+  await until(status => !status.building && status.attempt > stuck.attempt);
+  await delay(1500);
+  const quiet = await settle();
+  assert.equal(quiet.attempt, 1 + maxStaleBuilds + 1);
+  assert.equal(quiet.build.ok, false);
+  assert.equal(reports.filter(event => !event.ok && /in a row/.test(event.reason)).length, 1);
+  assert.equal(reports.length, 1);
   // The next save builds again.
+  tool = false;
   write("simwren.ts", revision("3"));
   await until(status => !status.building && status.build.ok && loaded.includes("3"));
   assert.equal(loaded.at(-1), "3");
+});
+
+test("separate saves during every build still get a build of the last one", {
+  timeout: 60000,
+}, async t => {
+  let saves = 1;
+  const { write, until, loaded, settle } = await host(
+    t,
+    {
+      async compiled() {
+        if (saves > maxStaleBuilds) return;
+        write("simwren.ts", revision(String(++saves)));
+        // The watcher reports this save while the build still runs.
+        await delay(60);
+      },
+    },
+    skipCompile,
+  );
+  write("simwren.ts", revision("1"));
+  const last = await until(status => status.generation === 2);
+  assert.equal(last.attempt, 1 + maxStaleBuilds + 1);
+  assert.deepEqual(loaded, ["1", String(saves)]);
+  assert.equal((await settle()).generation, 2);
+});
+
+/** Replace the system watcher. The result reports an event for a path in the project. */
+function fakeWatcher(t: TestContext) {
+  let listener: (event: string, name: string) => void = assert.fail;
+  const watching = t.mock.method(fs, "watch", (path: string, _options: object, listen: typeof listener) => {
+    // Linux has another watcher for each directory.
+    if (path === ".") listener = listen;
+    return Object.assign(new EventEmitter(), { close() {} });
+  });
+  syncBuiltinESMExports();
+  t.after(() => {
+    watching.mock.restore();
+    syncBuiltinESMExports();
+  });
+  return (event: string, name: string) => listener(event, name);
+}
+
+test("a save that the system reports late, twice or never gets one build", { timeout: 30000 }, async t => {
+  // macOS can lose events while a watcher starts and can deliver events from before its start.
+  const listener = fakeWatcher(t);
+  const { write, until, watch, settle } = await host(t, {}, project => {
+    skipCompile(project);
+    mkdirSync(project.file("art"));
+    project.write("art/hero.png", "first");
+    project.write(
+      "assets.json",
+      JSON.stringify({ version: 1, assets: [{ name: "hero", type: "image", file: "art/hero.png" }] }),
+    );
+  });
+  for (const file of ["game.ts", "index.html", "simwren.ts", "art"]) listener("rename", file);
+  assert.equal(watch.status().building, false);
+  write("simwren.ts", revision("2"));
+  const found = await until(status => status.generation === 2);
+  assert.deepEqual([found.attempt, found.changed], [2, ["simwren.ts"]]);
+  listener("change", "simwren.ts");
+  assert.equal((await settle()).attempt, 2);
+  // A new save of the same file still counts. An event for its directory names the file.
+  write("art/hero.png", "second");
+  listener("rename", "art");
+  const again = await until(status => status.generation === 3);
+  assert.deepEqual(again.changed, ["art/hero.png"]);
 });
 
 test("a save after the compile and before the import never runs unchecked sources", {
@@ -125,6 +201,20 @@ test("an import that never settles times out and a reload that keeps the project
   assert(reports.some(event => !event.ok && /same project/.test(event.reason)));
 });
 
+test("a new source file whose event is lost still gets one build", { timeout: 30000 }, async t => {
+  fakeWatcher(t);
+  const { write, until, settle } = await host(t, {}, project => {
+    skipCompile(project);
+    project.write("notes.ts", "export {};");
+  });
+  write("extra.ts", "export const value = 1;");
+  const found = await until(status => !status.building && status.attempt === 2);
+  assert.deepEqual(found.changed, ["extra.ts"]);
+  // The second check comes two seconds after the start.
+  await delay(2200);
+  assert.equal((await settle()).attempt, 2);
+});
+
 test("a newly discovered dependency can invalidate the import before its file event", {
   timeout: 30000,
 }, async t => {
@@ -171,6 +261,131 @@ test("after a failed build, the missing module or config file rebuilds when it a
   const extended = await until(status => !status.building && !status.build.ok);
   assert.deepEqual(extended.changed, ["config/base.json"]);
   write("config/base.json", JSON.stringify({ compilerOptions: { resolveJsonModule: true } }));
+  await until(status => status.generation === 3);
+});
+
+test("a missing module that appears while its build fails starts another build", {
+  timeout: 60000,
+}, async t => {
+  const { write, until, loaded, file, reports } = await host(t, {}, ({ write, file }) => {
+    mkdirSync(file("levels"));
+    write(
+      "tsconfig.json",
+      JSON.stringify({ ...config, compilerOptions: { ...config.compilerOptions, resolveJsonModule: true } }),
+    );
+  });
+  // The author saves the level after tsc looked for it. The event arrives before the build fails.
+  useCompiler(
+    { file, write },
+    `
+    import { spawnSync } from "node:child_process";
+    import { existsSync, writeFileSync } from "node:fs";
+    const result = spawnSync(process.execPath, [${JSON.stringify(resolve(checkout, "node_modules/typescript/bin/tsc"))}, ...process.argv.slice(2)], { stdio: "inherit" });
+    if (!existsSync("levels/two.json")) {
+      writeFileSync("levels/two.json", '{"name":"two"}');
+      await new Promise(resolve => setTimeout(resolve, 300));
+    }
+    process.exitCode = result.status;
+  `,
+  );
+  write(
+    "simwren.ts",
+    `import level from "./levels/two.json" with { type: "json" };\n${entry.replace('rulesRevision: "1"', "rulesRevision: level.name")}`,
+  );
+  await until(status => status.generation === 2);
+  assert.equal(loaded.at(-1), "two");
+  assert(reports.every(event => event.ok));
+});
+
+test("a new input that is corrected during a failing build gets another build, also after a failure", {
+  timeout: 60000,
+}, async t => {
+  const event = fakeWatcher(t);
+  const { write, until, file, settle } = await host(t, {}, project => {
+    mkdirSync(project.file("levels"));
+    for (const name of ["one", "two", "three"]) project.write(`levels/${name}.json`, "wrong");
+    // This compiler reads the level that simwren.ts names, then waits for its correction.
+    useCompiler(
+      project,
+      `
+      import { existsSync, readFileSync, writeFileSync } from "node:fs";
+      import { resolve } from "node:path";
+      const [level] = /levels\\/\\w+\\.json/.exec(readFileSync("simwren.ts", "utf8")) ?? [];
+      const right = !level || readFileSync(level, "utf8") === "right";
+      for (const name of ["client", "game", "simwren"]) {
+        console.log(resolve(name + ".ts"));
+        if (right) console.log("TSFILE: " + resolve("dist", name + ".js"));
+      }
+      if (level) console.log(resolve(level));
+      if (!right) {
+        writeFileSync(".read", level);
+        for (let n = 0; n < 500 && !existsSync(".corrected"); n++) await new Promise(resolve => setTimeout(resolve, 10));
+        console.log("simwren.ts(1,1): error TS1: Wrong level.");
+        process.exitCode = 1;
+      }
+    `,
+    );
+  });
+  async function correctDuringBuild(level: string) {
+    for (const name of [".read", ".corrected"]) rmSync(file(name), { force: true });
+    write("simwren.ts", `${revision(level)}\n// levels/${level}.json`);
+    event("change", "simwren.ts");
+    while (!existsSync(file(".read"))) await delay(10, undefined, { signal: t.signal });
+    write(`levels/${level}.json`, "right");
+    // Linux reports a write in place as "change".
+    event("change", `levels/${level}.json`);
+    write(".corrected", "");
+  }
+  // The build before this one worked.
+  await correctDuringBuild("one");
+  await until(status => status.generation === 2);
+  assert.equal((await settle()).build.ok, true);
+  // Now the build before it failed. It did not read the next level.
+  write(".corrected", "");
+  write("simwren.ts", `${revision("bad")}\n// levels/three.json`);
+  event("change", "simwren.ts");
+  await until(status => !status.building && !status.build.ok);
+  await correctDuringBuild("two");
+  await until(status => status.generation === 3);
+});
+
+test("an edit of a TypeScript module behind a directory link rebuilds", { timeout: 60000 }, async t => {
+  const { write, until } = await host(t, {}, project => {
+    project.write("tsconfig.json", JSON.stringify({ ...config, include: ["*.ts"] }));
+    mkdirSync(project.file("shared"));
+    project.write("shared/bonus.ts", "export const bonus = 1;");
+    symlinkSync("shared", project.file("rules"), "junction");
+  });
+  write("simwren.ts", `import { bonus } from "./rules/bonus.ts";\nvoid bonus;\n${entry}`);
+  await until(status => status.generation === 2);
+  // Wait for the checks that follow the start of the watcher.
+  await delay(2100);
+  write("shared/bonus.ts", "export const bonus = 2;");
+  const linked = await until(status => status.generation === 3);
+  assert(linked.changed.includes("shared/bonus.ts"), linked.changed.join());
+  write("shared/bonus.ts", 'export const bonus: number = "x";');
+  const failed = await until(status => !status.building && !status.build.ok);
+  assert.equal(failed.build.file, "rules/bonus.ts");
+});
+
+test("an edit of a TypeScript file outside the build does not reset the match", {
+  timeout: 60000,
+}, async t => {
+  const { write, until, settle } = await host(t, {}, project => {
+    skipCompile(project);
+    mkdirSync(project.file("tests"));
+    project.write("tests/old.ts", "export {};");
+  });
+  // Wait for the checks that follow the start of the watcher.
+  await delay(500);
+  write("tests/old.ts", "export const value = 1;");
+  assert.equal((await settle()).attempt, 1);
+  // The compiler can include a new file, so the first save counts and later ones do not.
+  write("tests/new.ts", "export {};");
+  await until(status => status.generation === 2);
+  write("tests/new.ts", "export const value = 1;");
+  assert.equal((await settle()).attempt, 2);
+  write("simwren.ts", revision("2"));
   await until(status => status.generation === 3);
 });
 

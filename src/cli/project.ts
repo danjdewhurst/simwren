@@ -493,6 +493,7 @@ async function serve(
         };
       host = await listenLocal(await create(), port, address);
     } else {
+      const startedAt = Date.now();
       const compiled = await compileProject();
       if (!compiled.ok) return compiled;
       const build = await importProject();
@@ -511,6 +512,7 @@ async function serve(
         const watch = await startWatchHost(build.project, port, {
           load: loadProject,
           inputs: compiled.inputs,
+          startedAt,
           emitted: compiled.emitted,
           client: compiled.client,
           bots: options.has("bots"),

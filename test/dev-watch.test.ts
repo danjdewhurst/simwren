@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 
+import type { DevStatus } from "../src/devtools/model.ts";
 import type { Project } from "../src/project.ts";
 import { config, entry, fixture } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
@@ -104,6 +106,33 @@ test("dev rebuilds for build inputs only, including nested helpers, renames and 
     const edited = await until(data => !data.building && data.generation > generation);
     assert(edited.changed.includes("levels/one.ts"), edited.changed.join());
     assert.equal(await rules(), "1-2-three");
+  } finally {
+    child.kill("SIGTERM");
+    await exited;
+  }
+});
+
+const current = async (port: number): Promise<DevStatus> =>
+  (await fetch(`http://127.0.0.1:${port}/simwren-dev/status`)).json();
+
+test("a save during the first build of dev starts another build", { timeout: 30000 }, async t => {
+  const { cwd, bin, stubCompiler } = fixture(t);
+  // The first compile reads the sources. Then the author saves one and adds another.
+  stubCompiler(`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+for (const name of ["simwren", "game", "client"]) console.log(resolve(name + ".ts") + "\\nTSFILE: " + resolve("dist", name + ".js"));
+if (!existsSync("tests.ts")) {
+  appendFileSync("client.ts", "\\n// saved\\n");
+  writeFileSync("tests.ts", "export {};");
+  await new Promise(resolve => setTimeout(resolve, 500));
+}`);
+  const { child, exited, port, until } = await startDev(t, cwd, bin);
+  try {
+    const status = await until(data => data.generation === 2);
+    assert.deepEqual(status.changed, ["client.ts", "tests.ts"]);
+    assert.equal(status.attempt, 2);
+    await delay(500);
+    assert.equal((await current(port)).attempt, 2);
   } finally {
     child.kill("SIGTERM");
     await exited;
