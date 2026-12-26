@@ -1,4 +1,4 @@
-import { courseOf, hurt, move, type Player, type State } from "./game.ts";
+import { advance, courseOf, hurt, type Player, type State } from "./game.ts";
 import { groundTicks, type Move } from "./motion.ts";
 
 /** Try a plan for one runner: hold a direction, wait, then jump with a hold of some ticks. */
@@ -26,17 +26,11 @@ function command(plan: Plan, tick: number, { hold }: Player): Move {
 /** Look ahead until the runner stands again. A plan that ends in a danger scores nothing. */
 function score(state: State, slot: number, plan: Plan) {
   const course = courseOf(state);
-  let next = state;
+  let player = state.players[slot] as Player;
   let air = false;
   for (let tick = 0; tick < horizon; tick++) {
-    const before = next.players[slot] as Player;
-    const player = move(next, slot, command(plan, tick, before));
-    next = {
-      ...next,
-      clock: next.clock + 1,
-      players: next.players.map((other, i) => (i === slot ? player : other)),
-    };
-    if (hurt(course, next.clock, player)) return -Infinity;
+    player = advance(course, player, command(plan, tick, player));
+    if (hurt(course, state.clock + tick + 1, player)) return -Infinity;
     // A mushroom leads almost 100 units up, and the bot plans again on the way.
     if (player.vy < -15) return player.x - (player.y - 99) * climb - tick * 0.5;
     const stands = player.ground === groundTicks;
@@ -57,17 +51,25 @@ function runner(slot: number, delay: number) {
       return { x: 0, jump: false, presses: state.over > 40 ? (hold.presses + 1) % 256 : hold.presses };
     // Release the button after a landing, so the next jump is a new press.
     if (hold.jump && player.ground === groundTicks) return { ...hold, jump: false };
+    // The later form of one plan is often another plan of the list.
+    const scores = new Map<string, number>();
+    const rate = (plan: Plan) => {
+      const key = `${plan.x},${plan.after},${plan.jump}`;
+      const value = scores.get(key) ?? score(state, slot, plan);
+      scores.set(key, value);
+      return value;
+    };
     let best = go;
-    let most = score(state, slot, go);
+    let most = rate(go);
     // Search only if the runner cannot simply go on.
     if (most > player.x - player.y * climb + 40) return command(go, 0, player);
     let rank = -1;
     for (const plan of player.ground ? onGround : inAir) {
-      const value = score(state, slot, plan);
+      const value = rate(plan);
       if (value === -Infinity) continue;
       // An input can reach the room late, so prefer a jump that also works two ticks later. Wait only without a jump.
       const later = { ...plan, after: plan.after + 2 };
-      const next = !player.ground ? 1 : plan.x < 1 ? 0 : score(state, slot, later) > -Infinity ? 2 : 1;
+      const next = !player.ground ? 1 : plan.x < 1 ? 0 : rate(later) > -Infinity ? 2 : 1;
       if (next < rank || (next === rank && value <= most)) continue;
       [best, most, rank] = [plan, value, next];
     }
