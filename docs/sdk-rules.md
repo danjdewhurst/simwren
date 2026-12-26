@@ -195,7 +195,7 @@ const both = move.accepts({ build: 12, sell: 3 }); // false
 
 Start a pattern with `^` and end it with `$`. Without them, a part of the text can match. The length check runs first, so keep `max` low if a pattern is slow. A pattern with the `g` or `y` flag throws `RangeError`, because it keeps state between checks. Text from a player is not safe HTML: show it with `textContent`.
 
-Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command with nested objects or lists.
+Put checks that depend on the slot or state in `legal`. To add your own shape check, call `move.accepts(value)` first in your `accepts`. Write `accepts` by hand for a command with nested objects or lists. The host never passes `NaN`, an infinite number or -0 to it, because it decodes each command from JSON. It ignores a command with a number that is too large, such as `1e999`. Check the range of each number yourself.
 
 **In the browser.** `dev`, `rooms` and the Docker image serve this module as `/simwren-input.js`. [Solo games](sdk-projects.md#solo-game-templates) map it. For another game, add `"simwren/input": "/simwren-input.js"` to the import map before you import it in `client.ts`. A custom host that serves `game.js` must also serve each module that the rules import.
 

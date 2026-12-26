@@ -20,7 +20,7 @@ import { createCapture } from "../examples/seed-dash/capture.ts";
 import { type Field, game } from "../examples/seed-dash/game.ts";
 import { gameId, rulesRevision } from "../examples/seed-dash/revision.ts";
 import type { Snapshot } from "../src/game.ts";
-import { createRoomHost } from "../src/server/host.ts";
+import { createHost, createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { decode } from "../src/server/match.ts";
 import { peer } from "./room-peer.ts";
@@ -264,6 +264,61 @@ test("decode removes only the sign of zero", () => {
   // The longest private frame can hold this depth.
   decode("[".repeat(1023) + "-0" + "]".repeat(1023));
   assert.throws(() => decode("-"), SyntaxError);
+});
+
+test("decode refuses a number that becomes infinite", () => {
+  const long = "9".repeat(400);
+  for (const text of ["1e999", "-1E+999", long, `{"a":[1,{"b":${long}}]}`])
+    assert.throws(() => decode(text), SyntaxError);
+  assert.deepEqual(decode('{"a":1.7e308,"b":"1e999"}'), { a: 1.7e308, b: "1e999" });
+});
+
+test("no client can send an infinite number to the rules of a room", { timeout: 5000 }, async t => {
+  // This check is a common mistake. It is right for every number that JSON can store.
+  const turning = {
+    slots: 1,
+    tickMs: 10,
+    initial: () => ({ heading: 0, inputs: 0 }),
+    accepts: (value: unknown): value is number => typeof value === "number",
+    step: (state: { heading: number; inputs: number }, [input]: readonly (number | null)[]) => ({
+      heading: (state.heading + (input ?? 0)) % 360,
+      inputs: state.inputs + (input === null ? 0 : 1),
+    }),
+  };
+  const rooms = createRoomHost(turning, {});
+  for (const [server, hello, wrap] of [
+    [createHost(turning, {}).server, "", (_: number, text: string) => text],
+    [
+      rooms.server,
+      '{"type":"create"}',
+      (sequence: number, input: string) =>
+        `{"type":"input","epoch":1,"sequence":${sequence},"input":${input}}`,
+    ],
+  ] as const) {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const socket = new WebSocket(`ws://127.0.0.1:${address.port}/play`);
+    t.after(() => {
+      socket.terminate();
+      server.close();
+    });
+    let sent = false;
+    const state = await new Promise(resolve => {
+      socket.on("open", () => hello && socket.send(hello));
+      socket.on("message", data => {
+        const frame = JSON.parse(data.toString());
+        if (frame.type === "seat") return socket.send('{"type":"ready"}');
+        // The last command of a tick counts, so the second one must not replace the first.
+        if (!sent) for (const [index, text] of ["90", "1e999"].entries()) socket.send(wrap(index + 1, text));
+        sent = true;
+        if (frame.state.inputs) resolve(frame.state);
+      });
+    });
+    assert.deepEqual(state, { heading: 90, inputs: 1 });
+  }
+  await rooms.rooms.stop();
 });
 
 test("a single room and a private room decode -0 as 0, so the trace survives", { timeout: 5000 }, async t => {
