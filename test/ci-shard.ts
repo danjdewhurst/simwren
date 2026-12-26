@@ -1,6 +1,6 @@
 import { availableParallelism, tmpdir } from "node:os";
 import { globSync, mkdtempSync, rmSync } from "node:fs";
-import { basename, join, relative } from "node:path";
+import { basename, join, relative, resolve, sep } from "node:path";
 import { run } from "node:test";
 import { spec } from "node:test/reporters";
 
@@ -77,11 +77,38 @@ export function shards() {
   return jobs.map(({ files }) => files);
 }
 
-// Without a number, run every shard's files in one go.
-if (process.argv[1] === import.meta.filename) {
-  const [, , index] = process.argv;
-  const files = index === undefined ? suite() : shards()[Number(index) - 1];
+function usage(reason: string): never {
+  console.error(reason);
+  console.error(`Usage: node test/ci-shard.ts [1-${count} | --list [substring] | --match substring]`);
+  process.exit(2);
+}
+
+function select(args: string[]) {
+  const [mode, filter] = args;
+  if (mode === undefined) return suite();
+  if (mode === "--list" || mode === "--match") {
+    if (args.length > 2 || (mode === "--match" && !filter)) usage("Expected one path substring.");
+    const matches = shards()
+      .flatMap((files, index) => files.map(path => ({ file: path.split(sep).join("/"), shard: index + 1 })))
+      .filter(({ file }) => file.includes(filter ?? ""));
+    if (mode === "--list") {
+      console.log(JSON.stringify(matches));
+      return;
+    }
+    if (!matches.length) usage(`No test paths contain ${JSON.stringify(filter)}.`);
+    return matches.map(({ file }) => file);
+  }
+  if (args.length !== 1) usage("Unexpected arguments.");
+  const files = shards()[Number(mode) - 1];
   if (!files?.length) throw Error("Expected a valid CI shard number");
+  return files;
+}
+
+function runTests(files: string[]) {
+  const limit = process.env.SIMWREN_TEST_CONCURRENCY;
+  const concurrency = limit === undefined ? Math.ceil(availableParallelism() * 1.5) : Number(limit);
+  if (!Number.isSafeInteger(concurrency) || concurrency < 1)
+    usage("SIMWREN_TEST_CONCURRENCY must be a positive integer.");
   console.log(files.join("\n"));
   // The suite runs the native compiler many times at once. More threads for each run only cost CPU time.
   process.env.GOMAXPROCS ??= "2";
@@ -95,19 +122,41 @@ if (process.argv[1] === import.meta.filename) {
     process.env.NODE_COMPILE_CACHE = cache;
     process.on("exit", () => rmSync(cache, { recursive: true, force: true }));
   }
+  const selected = new Set(files.map(file => resolve(file)));
+  const failed = new Set<string>();
+  function recordFailure(file: string) {
+    if (selected.has(resolve(file))) failed.add(relative(".", file).split(sep).join("/"));
+  }
   const times: [seconds: number, file: string][] = [];
   process.on("exit", () => {
     console.log("Longest files, to balance the shards:");
     for (const [seconds, file] of times.sort(([a], [b]) => b - a).slice(0, 10))
       console.log(`${seconds.toFixed(1).padStart(6)} s ${file}`);
+    if (failed.size) {
+      const paths = [...failed].sort();
+      if (paths.every(path => /^[\w./-]+$/.test(path))) console.log("Rerun: node --test", ...paths);
+      else console.log("Failed test files:", JSON.stringify(paths));
+    }
   });
   // Explicit file order starts the longest tests first. The CLI sorts paths.
   // Many files spend part of their time in waits for a process or a timer, so run more files than cores.
-  run({ files, concurrency: Math.ceil(availableParallelism() * 1.5) })
+  run({ files, concurrency })
+    // A file that fails during import can have no per-file summary.
+    .on("test:fail", ({ file, todo }) => {
+      if (file && !todo) recordFailure(file);
+    })
     .on("test:summary", ({ success, file, duration_ms }) => {
-      if (!success) process.exitCode = 1;
+      if (!success) {
+        process.exitCode = 1;
+        if (file) recordFailure(file);
+      }
       if (file) times.push([duration_ms / 1000, relative(".", file)]);
     })
     .compose(spec)
     .pipe(process.stdout);
+}
+
+if (process.argv[1] === import.meta.filename) {
+  const files = select(process.argv.slice(2));
+  if (files) runTests(files);
 }
