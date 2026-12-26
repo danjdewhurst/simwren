@@ -60,6 +60,12 @@ case "$cmd" in
  *"exec simwren-host status"*)
    echo '{"ok":true,"release":"${"c".repeat(64)}","url":"https://game.example.test","routed":true,"draining":false,"total":3,"waiting":1,"playing":2,"paused":0,"secret":"redacted"}'; exit 0;;
  *"exec simwren-host publish"*)
+   case "$FAULT" in
+     exists) echo '{"ok":false,"code":"exists"}'; exit 1;;
+     health) cat >/dev/null; echo '{"ok":false,"code":"health"}'; exit 1;;
+     protocol) cat >/dev/null; echo '{"ok":false,"code":"protocol"}'; exit 2;;
+     cleanup) cat >/dev/null; echo '{"ok":false,"code":"health","cleanup":false}'; exit 1;;
+   esac
    if [ "$FAULT" = success ] || [ "$FAULT" = invalid ]; then
      cat >/dev/null
      hash=\${cmd##* }
@@ -167,6 +173,12 @@ esac`,
   });
   assert.equal(run(publish, 1, "invalid").code, "transfer");
   assert.equal(run(publish, 1, "startup").code, "startup");
+  for (const code of ["health", "protocol", "cleanup"]) assert.equal(run(publish, 1, code).code, code);
+  const page = join(cwd, "index.html");
+  const html = readFileSync(page, "utf8");
+  writeFileSync(page, html + " ".repeat(3 * 1024 * 1024));
+  assert.equal(run(publish, 1, "exists").code, "exists");
+  writeFileSync(page, html);
   const original = readFileSync(entry, "utf8");
   writeFileSync(entry, "const bad: number = 'bad';\n" + original);
   assert.equal(run(publish, 1, "success").ok, false);

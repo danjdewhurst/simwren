@@ -175,6 +175,12 @@ export async function release(
         );
       return install(current, grant, randomUUID());
     }
+    if (!current && previous)
+      return problem(
+        "stale",
+        "A route has no matching container.",
+        "Check the registered route and use unroute before retrying.",
+      );
     if (!creating) {
       if (!current || !isAction(action))
         return problem("missing", "No matching release.", "Check the project and hostname.");
@@ -273,7 +279,10 @@ export async function release(
       await docker(["network", "rm", network]);
       rmSync(directory, { recursive: true, force: true });
     } catch {
-      if (!failed.ok) failed.nextStep += " Check the candidate and network " + network + " before retrying.";
+      if (!failed.ok) {
+        failed.cleanup = false;
+        failed.nextStep += " Check the candidate and network " + network + " before retrying.";
+      }
     }
     return failed;
   });

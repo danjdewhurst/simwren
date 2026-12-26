@@ -255,7 +255,7 @@ test("a failed first publication removes only its candidate, route, network and 
 set -eu
 case "$1" in
 ps|info|start) exit 0;;
-network) echo "$2" >>"$HOME/actions";;
+network) echo "$2" >>"$HOME/actions"; if [ "$2" = rm ] && [ -e "$HOME/fail" ]; then exit 1; fi;;
 image) echo project-v1;;
 --config) echo ${id};;
 inspect) echo running healthy;;
@@ -267,12 +267,13 @@ rm) echo "$@" >>"$HOME/actions";;
 esac`,
     { mode: 0o700 },
   );
-  const child = spawnSync(
-    process.execPath,
-    [
-      "--input-type=module",
-      "-e",
-      `
+  const invoke = () =>
+    spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
  import http from "node:http";
  import {syncBuiltinESMExports} from "node:module";
  import {release} from "./src/cli/releases.ts";
@@ -282,12 +283,13 @@ esac`,
  const result=await release(["publish","1","${project}","${host}","${hash}"],async()=>({ok:true,image:"sha256:${id}"}));
  console.log(JSON.stringify(result));
  `,
-    ],
-    {
-      encoding: "utf8",
-      env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
-    },
-  );
+      ],
+      {
+        encoding: "utf8",
+        env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
+      },
+    );
+  const child = invoke();
   assert.equal(child.status, 0, child.stderr);
   assert.equal(JSON.parse(child.stdout).code, "control");
   assert.ok(!child.stdout.includes("/enter#"));
@@ -295,4 +297,11 @@ esac`,
   assert.equal(readFileSync(join(routes, "other.test"), "utf8"), "unchanged");
   assert.ok(!existsSync(join(routes, host)));
   assert.ok(!existsSync(join(state, host)));
+  writeFileSync(join(home, "fail"), "");
+  assert.equal(JSON.parse(invoke().stdout).cleanup, false);
+  writeFileSync(
+    join(routes, host),
+    JSON.stringify({ host, project, hash, port: 19101, container: id, grant: hash, generation: project }),
+  );
+  assert.equal(JSON.parse(invoke().stdout).code, "stale");
 });

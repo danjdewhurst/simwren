@@ -75,6 +75,8 @@ A project from an earlier SDK keeps its own `index.html` and `export.mjs`. To ge
 
 Use [target stage](deploy.md#stage-a-standalone-candidate) to build an inactive image over SSH.
 
+Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the returned link private. Use `status` for room counts without the link.
+
 Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
 
 In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
