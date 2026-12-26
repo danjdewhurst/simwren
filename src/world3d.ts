@@ -91,7 +91,7 @@ export function defineWorld(value: unknown): World {
   for (const [i, p] of spawns.entries()) {
     if (
       !inside(world, p.x, p.z) ||
-      terrain(world, p.x, p.z).slope > maxSlope ||
+      steep(world, terrain(world, p.x, p.z)) ||
       placements.some(box => overlaps(p.x, p.z, box))
     ) {
       throw new RangeError(`Expected walkable terrain at spawns[${i}]`);
@@ -122,6 +122,11 @@ function terrain(world: World, x: number, z: number) {
   return f + g <= 1
     ? { y: a + f * (b - a) + g * (c - a), slope: Math.hypot(b - a, c - a) }
     : { y: d + (1 - f) * (c - d) + (1 - g) * (b - d), slope: Math.hypot(d - c, d - b) };
+}
+
+// Decimal heights can put a slope that equals the limit a rounding error above it.
+function steep(world: World, ground: { slope: number }) {
+  return ground.slope > world.maxSlope + epsilon;
 }
 
 /** Terrain only. Split each unit square from (1,0) to (0,1). Includes outer vertices. */
@@ -183,7 +188,7 @@ export function travel(
   function support(x: number, z: number, feet: number) {
     const ground = terrain(world, x, z);
     const top = topAt(x, z);
-    if (top + epsilon < ground.y && ground.slope > world.maxSlope) return;
+    if (top + epsilon < ground.y && steep(world, ground)) return;
     if (top > feet + stepHeight + epsilon) return;
     return Math.max(ground.y, top);
   }
@@ -222,7 +227,7 @@ export function travel(
       // constant. Both ends must be covered to cross an unwalkable slope.
       const end = heightAt(world, atX(t), atZ(t));
       if (
-        terrain(world, atX(mid), atZ(mid)).slope > world.maxSlope &&
+        steep(world, terrain(world, atX(mid), atZ(mid))) &&
         Math.max(end, heightAt(world, atX(previous), atZ(previous))) > top + epsilon
       )
         return;

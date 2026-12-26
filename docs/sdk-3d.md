@@ -41,7 +41,7 @@ const ground = heightAt(world, 0, 0); // 0.25 m
 const next = enterWorld(world).map(point => travel(world, point, 0.1, 0));
 ```
 
-`defineWorld` validates and freezes a detached copy. Use finite metres with Y up. The rectangular grid needs at least two rows and two columns. Start at `origin` and advance one metre along +X per column and +Z per row. Split each cell from its (1, 0) corner to (0, 1). `heightAt` samples the terrain triangle, including outer vertices, and throws `RangeError` outside the grid. `maxSlope` limits the magnitude of the triangle’s gradient in metres of rise per horizontal metre.
+`defineWorld` validates and freezes a detached copy. Use finite metres with Y up. The rectangular grid needs at least two rows and two columns. Start at `origin` and advance one metre along +X per column and +Z per row. Split each cell from its (1, 0) corner to (0, 1). `heightAt` samples the terrain triangle, including outer vertices, and throws `RangeError` outside the grid. `maxSlope` limits the magnitude of the triangle’s gradient in metres of rise per horizontal metre. A gradient equal to the limit is walkable.
 
 Each placement has a nonblank `kind` and a `Box` with centre `x`, `z`, positive full `width` and `depth`, and an absolute `top` above the terrain at its centre. Supply at least one walkable spawn clear of placements. Invalid worlds throw `TypeError` or `RangeError`. Keep the world outside snapshots. On a transition, call `enterWorld(destination)` for fresh foot points in spawn order and reset the game’s other level state in the same tick.
 
