@@ -50,15 +50,39 @@ export function skipLibraries(cwd: string) {
   configure(cwd, { compilerOptions: { skipLibCheck: true } });
 }
 
+const unchecked = {
+  include: ["**/*.ts"],
+  compilerOptions: { noCheck: true, noResolve: true, types: [], lib: ["es5"] },
+};
+
 /**
  * Compile without type checks, for a project whose types another test checks. The compiler writes the same files
  * but reads no declarations, which take most of its time. It also follows no import, so name every source.
  */
 export function emitOnly(cwd: string) {
-  configure(cwd, {
-    include: ["**/*.ts"],
-    compilerOptions: { noCheck: true, noResolve: true, types: [], lib: ["es5"] },
-  });
+  configure(cwd, unchecked);
+}
+
+/**
+ * Let the CLI compile a project without type checks, for a project whose types another step checks. The CLI turns
+ * noCheck off, so replace its compiler with a script that runs the real one with the options of `emitOnly`.
+ */
+export function skipTypeChecks(cwd: string) {
+  const project = "unchecked.json";
+  const compilerOptions = { ...unchecked.compilerOptions, rootDir: "." };
+  writeFileSync(
+    join(cwd, project),
+    JSON.stringify({ extends: "./tsconfig.json", ...unchecked, compilerOptions }),
+  );
+  const compiler = join(cwd, "node_modules/typescript");
+  rmSync(compiler, { recursive: true });
+  mkdirSync(join(compiler, "bin"), { recursive: true });
+  const args = [join(tools[0] ?? "", "bin/tsc"), "--project", project, "--listFiles", "--listEmittedFiles"];
+  writeFileSync(
+    join(compiler, "bin/tsc"),
+    `import { spawnSync } from "node:child_process";
+process.exitCode = spawnSync(process.execPath, ${JSON.stringify(args)}, { stdio: "inherit" }).status;`,
+  );
 }
 
 export function buildStarter(cwd: string) {

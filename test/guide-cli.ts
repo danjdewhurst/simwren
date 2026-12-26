@@ -18,7 +18,8 @@ import { createInterface } from "node:readline";
 import { puzzle } from "../examples/studio/two-switch.ts";
 import { counter } from "./guide-sdk.ts";
 import type { Snippet } from "./guides.ts";
-import { linkStarter, skipLibraries } from "./starter-fixture.ts";
+import { commandHere } from "./cli-process.ts";
+import { emitOnly, linkStarter, skipLibraries, skipTypeChecks } from "./starter-fixture.ts";
 
 // CI has already installed, built and entered check. Never recurse into it.
 const setup = ["(", ")", "set -e", "umask 077", "npm ci", "npm run build", "trace_dir=$(mktemp -d)"];
@@ -101,6 +102,17 @@ export function copyMedia(root: string, cwd: string, line: string) {
     const target = join(dest, name);
     assert(!lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink());
     copyFileSync(file, target);
+  }
+}
+
+/** Run a checkout command in this process. The CLI tests launch each command. */
+async function checkoutCommand(cwd: string, args: string[]) {
+  const home = process.cwd();
+  process.chdir(cwd);
+  try {
+    return await commandHere(args);
+  } finally {
+    process.chdir(home);
   }
 }
 
@@ -306,6 +318,8 @@ export async function checkCommands(directory: string, blocks: Snippet[], checko
         if (line === "npm run export") {
           const manifest = JSON.parse(readFileSync(join(cwd, "package.json"), "utf8"));
           assert.equal(manifest.scripts.export, "node export.mjs");
+          // The template test checks the types of each export.
+          emitOnly(cwd);
           run("export.mjs");
           continue;
         }
@@ -325,10 +339,15 @@ export async function checkCommands(directory: string, blocks: Snippet[], checko
             command,
           ),
         );
-        if (["dev", "rooms"].includes(command))
+        if (["dev", "rooms"].includes(command)) {
+          // The check command of the agent guide covers the starter, and the media test both media examples.
+          if (executable === local) skipTypeChecks(cwd);
           await serve(cwd, [executable, ...args, "--port", "0", "--json"]);
-        else {
-          const result = JSON.parse(run(executable, ...args, "--json"));
+        } else {
+          const result =
+            executable === "examples/cli.ts"
+              ? await checkoutCommand(cwd, args)
+              : JSON.parse(run(executable, ...args, "--json"));
           assert.equal(result.ok, true);
           if (kind === "counter" && command === "playtest") {
             assert.equal(result.gameId, "counter");

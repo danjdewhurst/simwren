@@ -71,6 +71,9 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
     files.push(file);
     if (kind !== "fragment") runs.push(cwd);
   }
+  // This program must fail for exactly one import, so an example cannot pass unchecked.
+  const broken = join(directory, "broken.ts");
+  writeFileSync(broken, 'import { missingGame } from "simwren";');
   const result = spawnSync(
     process.execPath,
     [
@@ -89,12 +92,17 @@ export function checkSdk(directory: string, snippets: Snippet[]) {
       "--verbatimModuleSyntax",
       // The package test checks the library declarations.
       "--skipLibCheck",
+      "--pretty",
+      "false",
       ...files,
+      broken,
     ],
     { cwd: directory, timeout: 30000, encoding: "utf8" },
   );
   if (result.error) throw result.error;
-  assert.equal(result.status, 0, result.stdout + result.stderr);
+  const report = result.stdout + result.stderr;
+  assert.notEqual(result.status, 0);
+  assert.match(report, /^broken\.ts\(.*missingGame.*\n$/, report);
   const main = join(directory, "examples.mjs");
   writeFileSync(
     main,
