@@ -67,10 +67,15 @@ function isPlainJson(value: unknown, depth = 0): boolean {
   const prototype = Object.getPrototypeOf(value);
   const keys = Object.keys(value);
   if (Array.isArray(value)) {
-    // With equal counts, a hole is the only way to hide a field that is not an index.
+    // Each key must be the next index, so an array with a hole or a named field takes the full search.
     if (prototype !== Array.prototype || keys.length !== value.length) return false;
     for (let index = 0; index < value.length; index++)
-      if (getterOf.call(value, index) || !isPlainJson(value[index], depth + 1)) return false;
+      if (
+        keys[index] !== String(index) ||
+        getterOf.call(value, index) ||
+        !isPlainJson(value[index], depth + 1)
+      )
+        return false;
     return true;
   }
   if (prototype !== Object.prototype && prototype !== null) return false;
