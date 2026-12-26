@@ -11,8 +11,12 @@ import {
   type SaveOptions,
 } from "./saves.ts";
 
-/** @internal The limit for each storage wait. Tests shorten it. */
-export const storage = { ms: 5000 };
+/** @internal Limits for storage waits. Tests shorten them. */
+export const storage = {
+  ms: 5000,
+  /** The limit for a final write while other writes still complete. It leaves time to close the store before `docker stop --time 15` ends the host. */
+  finalMs: 9000,
+};
 
 /** Server-only profile data for one seat. The seat token never selects a save. */
 export interface SeatProfile<Progress> {
@@ -72,11 +76,20 @@ export function describe(error: unknown): string {
   return detail.replace(/[a-f0-9]{64}/g, id => short(id) + "…");
 }
 
-/** Stop a wait, not the work. The caller keeps the underlying operation in order. */
-function within<T>(promise: Promise<T>, ms = storage.ms) {
+/**
+ * Stop a wait, not the work. The caller keeps the underlying operation in order.
+ * At the limit, `extended` can return more milliseconds to wait.
+ */
+function within<T>(promise: Promise<T>, extended: () => number = () => 0) {
   let timer: NodeJS.Timeout | undefined;
+  const { ms } = storage;
   const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new UnconfirmedWrite(`Save storage took more than ${ms} ms`)), ms);
+    const expire = () => {
+      const more = extended();
+      if (more > 0) timer = setTimeout(expire, more);
+      else reject(new UnconfirmedWrite(`Save storage took more than ${ms} ms`));
+    };
+    timer = setTimeout(expire, ms);
   });
   return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }
@@ -110,6 +123,10 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
   // Log at most one write failure a minute. Count the rest.
   let quietUntil = 0;
   let suppressed = 0;
+  /** Ended seats whose last progress is not stored. */
+  let dropped = 0;
+  /** When a write last completed. */
+  let written = 0;
 
   function writer(id: string) {
     let found = writers.get(id);
@@ -181,6 +198,7 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       }
       writer.persisted = text;
       writer.generation++;
+      written = performance.now();
     }
   }
   /**
@@ -217,8 +235,17 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
           return flush(writer);
         })
       : flush(writer);
-    const final = within(pending).catch(error => {
+    // Many seats can end at once and share the store. Wait longer while writes still complete.
+    const started = performance.now();
+    const remaining = () => Math.min(written + storage.ms, started + storage.finalMs) - performance.now();
+    const final = within(pending, remaining).catch(error => {
       expired = true;
+      dropped++;
+      // A write that outlived its wait can still finish.
+      void pending.then(
+        () => dropped--,
+        () => {},
+      );
       writeFailed(writer, error);
       drop(writer);
     });
@@ -437,6 +464,11 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       await within(saves.store.close?.() ?? Promise.resolve());
     } catch (error) {
       console.error(`Could not close the save store: ${describe(error)}.`);
+    }
+    if (dropped || suppressed) {
+      console.error(
+        `The host stopped player saves. Seats that lost their latest progress: ${dropped}. Write failures without a log line: ${suppressed}. Check the stored saves.`,
+      );
     }
   }
 
