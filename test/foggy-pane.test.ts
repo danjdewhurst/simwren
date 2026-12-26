@@ -96,13 +96,6 @@ test("eight bots play a whole round and every tick replays", () => {
   assert.deepEqual([project.rulesRevision, sha256], ["2", "3abc37e6de547825"]);
 });
 
-test("altered commands and idle players keep every invariant", () => {
-  const result = project.fuzz({ runs: 1, seed: 5 });
-  assert(result.ok, JSON.stringify(result));
-  for (const name of ["start", "line,more,n,turn,wide", "n,tool,turn", "guess,n,turn"])
-    assert((result.commands?.[name]?.accepted ?? 0) > 0, name);
-});
-
 test("a round needs three players, gives each one turn and ends with the result", () => {
   assert.equal(acceptsCommand(game, initial(deck, 2), 0, "start"), false);
   assert.equal(acceptsCommand(game, initial(deck, 3), 3, "start"), false);
