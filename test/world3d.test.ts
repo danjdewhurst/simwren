@@ -121,6 +121,18 @@ test("a blocked walk settles after a platform disappears", () => {
   assert.throws(() => travel(world, start, 1e9, 0.01), RangeError);
 });
 
+test("a decimal gradient equal to the slope limit is walkable along the whole hill", () => {
+  for (const [maxSlope, row] of [
+    [0.3, [0, 0.3, 0.6, 0.9, 1.2, 1.5]],
+    [0.1, [0, 0.1, 0.2, 0.3, 0.4, 0.5]],
+  ] as const) {
+    const hill = { ...scene, origin: { x: 0, z: 0 }, heights: [row, row, row], maxSlope };
+    const world = defineWorld({ ...hill, spawns: row.slice(1).map((_, x) => ({ x: x + 0.5, z: 1 })) });
+    assert.ok(travel(world, { x: 0.5, y: 0, z: 1 }, 4, 0).x > 4.49);
+    assert.throws(() => defineWorld({ ...world, maxSlope: maxSlope - 1e-6 }), /walkable terrain/);
+  }
+});
+
 test("distant boxes do not multiply support scans", () => {
   let reads = 0;
   const distant = Array.from({ length: 100 }, (_, i) => ({
