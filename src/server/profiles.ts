@@ -1,10 +1,12 @@
 import {
   UnconfirmedWrite,
+  checkProgress,
   createProfileKey,
   encodeSave,
   isSaveGameId,
   profileId,
   readSave,
+  savedProgress,
   SaveError,
   type SaveOptions,
 } from "./saves.ts";
@@ -22,7 +24,9 @@ export interface SeatProfile<Progress> {
   version?: 1 | 2;
   /** False after a rejected save, so the host never replaces that file. */
   writable: boolean;
-  /** The encoded progress after the latest observed step. */
+  /** True after the host logged a value that accepts() refused. */
+  refused?: boolean;
+  /** The encoded progress after the latest observed step, without the values that accepts() refused. */
   last?: string;
   /** The writer generation when the host read the save. */
   generation?: number;
@@ -264,17 +268,34 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       );
     }
   }
+  /**
+   * A save that accepts() rejects would freeze the profile, so keep the last good one instead. Check the value that
+   * a load would read. This runs during the match step, so do not validate or hash the text again.
+   */
+  function restorable(profile: SeatProfile<Progress>, text: string) {
+    try {
+      checkProgress(savedProgress(text), saves.accepts);
+      return true;
+    } catch (error) {
+      if (!profile.refused) {
+        console.error(
+          `Skipped a save for profile ${short(profile.id)}: ${describe(error)}. The previous save remains. Make accepts() take every value that progress() returns.`,
+        );
+      }
+      profile.refused = true;
+      return false;
+    }
+  }
   // Compare each player's encoded progress after every step. Write only a change.
   function save(players: readonly { profile?: SeatProfile<Progress> }[], before: State, after: State) {
     players.forEach(({ profile }, slot) => {
       if (!profile?.writable) return;
       const writer = writers.get(profile.id);
       if (writer?.owner?.profile !== profile) return;
-      const last = profile.last ?? encoded(profile, before, slot);
+      profile.last ??= encoded(profile, before, slot);
       const next = profile.writable ? encoded(profile, after, slot) : undefined;
-      if (next === undefined) return;
+      if (!next || next === profile.last || !restorable(profile, next)) return;
       profile.last = next;
-      if (next === last) return;
       writer.wanted = next;
       // A running drain writes the latest text next.
       if (!writer.busy) retry(writer);

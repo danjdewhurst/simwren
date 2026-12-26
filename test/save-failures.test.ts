@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { createRoomHost } from "../src/server/host.ts";
-import { storage } from "../src/server/profiles.ts";
+import { createProfiles, storage } from "../src/server/profiles.ts";
 import {
   createLocalSaveStore,
   createProfileKey,
@@ -507,3 +507,135 @@ for (const result of ["success", "SaveError"])
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.deepEqual(events, ["read", "write", "write", "write", "close"]);
   });
+
+/** Keep saves in memory. Tests replace write() to fail or to wait. */
+function memory(saves = new Map<string, string>()) {
+  return {
+    saves,
+    store: {
+      read: async (_, key) => saves.get(key),
+      async write(_, key, text) {
+        saves.set(key, text);
+      },
+    } satisfies SaveStore,
+  };
+}
+const points = (text: string | undefined) => text && JSON.parse(text).progress.points;
+
+test("an accepts function that throws admits the player and keeps the save", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const key = createProfileKey();
+  const text = encodeSave("tally", profileId(key), { points: 5 });
+  const { store, saves } = memory(new Map([[profileId(key), text]]));
+  const accepts = (value: unknown): value is Points => {
+    const { items } = value as { items: unknown[] };
+    return items.length >= 0;
+  };
+  const host = createRoomHost(tally, {}, { saves: { ...tallySaves(store), accepts } });
+  const { a } = await pair(await serve(t, host), key);
+  assert.deepEqual(a.frame.state.points, [0, 0]);
+  await score(a, 2);
+  await host.rooms.stop();
+  assert.equal(saves.get(profileId(key)), text);
+  assert.match(errors[0] ?? "", /Could not restore saved profile .*accepts\(\) failed.*TypeError/);
+  assert(!errors.some(message => message.includes("Check the save storage")));
+});
+
+test("the host skips a value that accepts refuses and saves the next good one", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const written: number[] = [];
+  const { store, saves } = memory();
+  const base = tallySaves({
+    ...store,
+    async write(game, key, text) {
+      written.push(points(text));
+      await store.write(game, key, text);
+    },
+  });
+  // Points 2 and 3 are temporary values, like the score on a win screen.
+  const accepts = (value: unknown): value is Points =>
+    base.accepts(value) && value.points !== 2 && value.points !== 3;
+  const host = createRoomHost(tally, {}, { saves: { ...base, accepts } });
+  const url = await serve(t, host);
+  const { a } = await pair(url);
+  const key = a.seat.profile;
+  assert(key);
+  await score(a, 3);
+  assert.deepEqual(written, [1]);
+  assert.equal(points(saves.get(profileId(key))), 1);
+  // One line for the seat, however many steps keep the value.
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /Skipped a save for profile .*Make accepts\(\) take every value/);
+  await score(a, 4);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await a.closed;
+  assert.deepEqual(written, [1, 4]);
+  const again = peer<Tally>(url, { type: "create", profile: key });
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [4, 0]);
+});
+
+test("the host keeps the last save if accepts refuses the value that a load would read", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const { store, saves } = memory();
+  const base = tallySaves(store);
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: {
+        ...base,
+        // JSON does not keep the missing prototype.
+        progress: (state, slot) => Object.assign(Object.create(null), base.progress(state, slot)) as Points,
+        accepts: (value): value is Points =>
+          base.accepts(value) && (value.points <= 1 || Object.getPrototypeOf(value) === null),
+      },
+    },
+  );
+  const url = await serve(t, host);
+  const { a } = await pair(url);
+  const key = a.seat.profile;
+  assert(key);
+  await score(a, 3);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await a.closed;
+  assert.equal(points(saves.get(profileId(key))), 1);
+  const again = peer<Tally>(url, { type: "create", profile: key });
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [1, 0]);
+});
+
+test("a step checks changed progress once and does not validate or hash the save again", async t => {
+  const { store, saves } = memory();
+  let checks = 0;
+  const base = tallySaves(store);
+  const profiles = createProfiles({
+    ...base,
+    accepts: (value): value is Points => {
+      checks++;
+      return base.accepts(value);
+    },
+  });
+  for (const version of [1, 2] as const) {
+    const profile = { ...profiles.issue(), version };
+    profiles.claimSeat({ profile, roomId: "room", live: () => true, check() {}, end() {} });
+    checks = 0;
+    const parse = t.mock.method(JSON, "parse");
+    const stringify = t.mock.method(JSON, "stringify");
+    const state = (value: number) => ({ points: [value, 0], steps: value });
+    for (let step = 0; step < 100; step++) profiles.save([{ profile }], state(step), state(step + 1));
+    const parses = parse.mock.callCount();
+    const texts = stringify.mock.callCount();
+    parse.mock.restore();
+    stringify.mock.restore();
+    assert.equal(parses, 100);
+    // The first step also encodes the state before it. Version 2 encodes the progress once more for its checksum.
+    assert.equal(texts, 101 * version);
+    assert.equal(checks, 100);
+    profiles.release(profile);
+    await poll(() => points(saves.get(profile.id)) === 100);
+  }
+  await profiles.stop();
+});
