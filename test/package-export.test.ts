@@ -147,6 +147,48 @@ export const sound = [tone, () => [import("simwren/input"), import(
   ]);
 });
 
+/** Import a module of the exported file in Node. `names` replaces its import map. */
+async function load(url: string, names: Record<string, string>) {
+  let code = Buffer.from(url.split(",")[1] ?? "", "base64").toString("utf8");
+  for (const [name, target] of Object.entries(names)) code = code.replaceAll(`"${name}"`, `"${target}"`);
+  return import("data:text/javascript," + encodeURIComponent(code));
+}
+
+test("an exported game shows its client only a copy of the player view", async t => {
+  const { cwd, run, importMap } = await platformer(t);
+  writeFileSync(
+    join(cwd, "game.ts"),
+    `export const game = {
+  slots: 1,
+  tickMs: 100,
+  initial: () => ({ hidden: 7, path: [], skipped: undefined }),
+  accepts: move => typeof move?.x === "number",
+  step: (state, [move]) => ({ ...state, path: move ? [...state.path, move.x] : state.path }),
+  view: (state, slot) => ({ slot, path: state.path, skipped: state.skipped }),
+};
+`,
+  );
+  const { status, stderr } = run();
+  assert.equal(status, 0, stderr);
+  const imports = importMap();
+  const { connect } = await load(imports["simwren/client"], { "play:/game.js": imports["play:/game.js"] });
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const frames: unknown[] = [];
+  const room = connect((frame: { state: { path: number[] } }) => {
+    frames.push(structuredClone(frame.state));
+    frame.state.path.push(9);
+  });
+  const move = { x: 1 };
+  room.send(move);
+  move.x = 2;
+  t.mock.timers.tick(200);
+  assert.deepEqual(frames, [
+    { slot: 0, path: [] },
+    { slot: 0, path: [1] },
+    { slot: 0, path: [1] },
+  ]);
+});
+
 test("an export refuses each unsupported import and keeps the previous file", async t => {
   const { cwd, target, run, add, restore } = await platformer(t);
   mkdirSync(join(cwd, "dist"));
