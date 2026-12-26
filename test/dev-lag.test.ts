@@ -10,7 +10,7 @@ import type { Game } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { commandHere, linkedFixture as fixture } from "./project-fixture.ts";
-import { host } from "./watch-fixture.ts";
+import { host, skipCompile } from "./watch-fixture.ts";
 
 /** A clock that moves only with `wait`, and jitter from a list of numbers from 0 to 1. */
 function clock(t: TestContext, random: number[] = []) {
@@ -432,9 +432,9 @@ export default {
 } as typeof project;
 `;
 
-const prepare = ({ write }: { write(name: string, text: string): void }) => {
-  write("simwren.ts", project("1"));
-  write("client.ts", "export {};\n");
+const prepare: Parameters<typeof host>[2] = fixture => {
+  skipCompile(fixture);
+  fixture.write("simwren.ts", project("1"));
 };
 const direct = () => (globalThis as { lagTest?: boolean[] }).lagTest ?? [];
 

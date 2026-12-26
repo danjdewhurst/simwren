@@ -6,7 +6,7 @@ import { WebSocket } from "ws";
 import { seatName } from "../src/devtools/model.ts";
 import { reserveMs, seatMemory } from "../src/devtools/seat-memory.ts";
 import { entry } from "./project-fixture.ts";
-import { host } from "./watch-fixture.ts";
+import { host, skipCompile } from "./watch-fixture.ts";
 
 /** A room of `slots` seats without a server. The clock moves only when a test moves it. */
 function room(slots: number) {
@@ -309,7 +309,7 @@ async function join(t: TestContext, port: number, key?: string) {
 }
 
 test("the dev host keeps seats across builds and a new number of slots", { timeout: 60000 }, async t => {
-  const { watch, write, until } = await host(t);
+  const { watch, write, until } = await host(t, {}, skipCompile);
   const three = entry
     .replace("defineProject(game,", "defineProject({ ...game, slots: 3 },")
     .replace("() => null]", "() => null, () => null]");
@@ -337,7 +337,7 @@ test("the dev host keeps seats across builds and a new number of slots", { timeo
 });
 
 test("--no-overlay adds no seat memory and no seats page", { timeout: 60000 }, async t => {
-  const { watch, write, until } = await host(t, { overlay: false });
+  const { watch, write, until } = await host(t, { overlay: false }, skipCompile);
   assert.deepEqual([await join(t, watch.port, "a"), await join(t, watch.port, "b")], [0, 1]);
   write("simwren.ts", `${entry}\n// edited\n`);
   await until(status => status.generation === 2);
