@@ -121,6 +121,21 @@ simwren-host unroute 1 "$PROJECT" "$HOST" "$SHA256"
 
 Use `--help` for syntax. Invalid syntax exits 2. Host and route failures exit 1 with JSON guidance. A successful change exits 0 and reports the URL, release and routed flag without the grant. Verify through HTTPS separately. See the [private routing checks](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/private-routes.md).
 
+## Check a private release
+
+Run this on the prepared host after installing the matching helper, gate and image. The host must resolve the game name, trust its certificate and have permission to reach the same HTTPS endpoint as players. Supply the original private grant on standard input. Do not put it in command arguments or diagnostics.
+
+<!-- guide: privileged -->
+```sh
+simwren-host check 1 "$PROJECT" "$HOST" "$SHA256" < grant
+```
+
+The helper pins the registered route and container. It compares every HTTPS response with the running game's release ID, asset type, byte length and content hash. It sends a WebSocket ping to /play and checks through the private control socket that the selected container received it. It does not create a room, join a seat or write player saves. Solo and open-roster games need no score predicate. Use the existing `verify` command separately for a scored two-player exercise.
+
+Success exits 0 and reports the release digest and asset count. Invalid syntax exits 2. Other failures exit 1 with a stage code, reason and recovery step. Use `simwren-host check --help` for syntax. Allow five seconds for grant input and 90 seconds for verification plus cleanup. The helper ends the probe and signs out its temporary session. If interrupted, the probe expires after 20 seconds and the session after two minutes. Checking all assets downloads them once. Check the route again after any change.
+
+The Linux regression test uses a local HTTPS proxy with a temporary certificate and real room servers. It expects solo, two-player and four-slot open-roster checks to pass, an older release to fail at the page, changed image bytes to fail at the asset and another server answering the ping to fail at the socket. It also checks an asset timeout, failed cleanup and empty room lists. Run `node --test test/route-check.test.ts` after building.
+
 ## Start from a clean checkout
 
 Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.

@@ -47,6 +47,9 @@ interface Asset {
   gzip?: { headers: Record<string, string>; body?: Promise<Buffer> };
 }
 
+// Reuse the validators computed at startup for the private deployment check.
+export const assetManifest = new WeakMap<import("node:http").Server, () => string[][]>();
+
 export function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown>["allowRequest"]) {
   const assets = new Map<string, Asset>();
   for (const [path, [mime, file]] of Object.entries(files)) {
@@ -94,6 +97,14 @@ export function serveAssets(files: Assets, policy?: RoomOptions<unknown, unknown
       () => res.writeHead(200, asset.headers).end(asset.body),
     );
   });
+  assetManifest.set(server, () =>
+    Array.from(assets, ([path, asset]) => [
+      path,
+      asset.headers["Content-Type"] as string,
+      asset.headers.ETag as string,
+      String(asset.body.length),
+    ]),
+  );
   return server;
 }
 

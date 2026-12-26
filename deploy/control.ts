@@ -2,18 +2,33 @@ import { randomBytes } from "node:crypto";
 import type { WebSocket } from "ws";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import type { createRoomHost } from "../src/server/host.ts";
+import { assetManifest, type createRoomHost } from "../src/server/host.ts";
 import { type Action, isAction } from "./config.ts";
 
 // Linux abstract sockets are local to this container's network namespace.
 // The control listener has no TCP port and needs no writable filesystem.
 const address = "\0simwren-control-v1";
 type Rooms = ReturnType<typeof createRoomHost>["rooms"];
-export type VerifyAction = "verify-start" | "verify-route" | "verify-read" | "verify-stop";
+export type VerifyAction =
+  | "route-assets"
+  | "route-start"
+  | "route-read"
+  | "route-stop"
+  | "verify-start"
+  | "verify-route"
+  | "verify-read"
+  | "verify-stop";
 
 function isVerification(value: unknown): value is VerifyAction {
   return (
-    value === "verify-start" || value === "verify-route" || value === "verify-read" || value === "verify-stop"
+    value === "route-assets" ||
+    value === "route-start" ||
+    value === "route-read" ||
+    value === "route-stop" ||
+    value === "verify-start" ||
+    value === "verify-route" ||
+    value === "verify-read" ||
+    value === "verify-stop"
   );
 }
 
@@ -24,7 +39,7 @@ function status(rooms: Rooms) {
 }
 
 export async function startControl(
-  { rooms, sockets }: ReturnType<typeof createRoomHost>,
+  { rooms, sockets, server: gameServer }: ReturnType<typeof createRoomHost>,
   report: (draining: boolean) => void,
   path = address,
   origin?: string,
@@ -34,8 +49,19 @@ export async function startControl(
     | { id: string; probe: string; routed: boolean; room: Extract<ReturnType<Rooms["verify"]>, { ok: true }> }
     | undefined;
   let lease: NodeJS.Timeout | undefined;
+  // A route check never reserves a player or a room.
+  let route: { id: string; probe: string; routed: boolean } | undefined;
+  let expiry: NodeJS.Timeout | undefined;
+  function clearRoute() {
+    clearTimeout(expiry);
+    route = undefined;
+  }
   // A proxy may still point at an older deployment. Never send the room code over the probe.
   function connected(socket: WebSocket) {
+    if (route && !route.routed)
+      socket.once("ping", data => {
+        if (route && data.toString() === route.probe) route.routed = true;
+      });
     if (!active || active.routed || socket.readyState !== socket.OPEN) return;
     socket.once("ping", data => {
       if (active && data.toString() === active.probe) active.routed = true;
@@ -51,6 +77,19 @@ export async function startControl(
     lease = setTimeout(release, 20_000).unref();
   }
   function verify(action: VerifyAction, id: string) {
+    if (action === "route-assets")
+      return { origin, release: process.env.SIMWREN_RELEASE, assets: assetManifest.get(gameServer)?.() };
+    if (action === "route-start") {
+      if (route) return { code: "busy" };
+      route = { id, probe: randomBytes(16).toString("hex"), routed: false };
+      expiry = setTimeout(clearRoute, 20000).unref();
+      return { probe: route.probe };
+    }
+    if (action === "route-read") return { routed: route?.id === id && route.routed };
+    if (action === "route-stop") {
+      if (route?.id === id) clearRoute();
+      return { stopped: true };
+    }
     if (action === "verify-start") {
       if (active) return { code: "busy" };
       const room = rooms.verify();
@@ -99,6 +138,7 @@ export async function startControl(
   sockets.on("connection", connected);
   return () => {
     sockets.off("connection", connected);
+    clearRoute();
     release();
     server.close();
   };
