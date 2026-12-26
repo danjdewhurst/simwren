@@ -6,7 +6,7 @@ import { runCli } from "./cli.ts";
 import { createCommand } from "./create.ts";
 import { projectCommands } from "./project.ts";
 import { screenshot } from "./screenshot.ts";
-import { targetCommand } from "./target.ts";
+import { publishingCommand, targetCommand } from "./target.ts";
 import { verifyCommand } from "./verify.ts";
 
 // Leave stdout to the CLI even if a trusted project logs during import.
@@ -19,6 +19,8 @@ await runCli(
     ...projectCommands(),
     screenshot,
     targetCommand,
+    publishingCommand("publish"),
+    publishingCommand("status"),
     deployCommand("project"),
     hostCommand,
     verifyCommand,

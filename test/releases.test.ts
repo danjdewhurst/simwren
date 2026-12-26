@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import test from "node:test";
@@ -81,7 +81,7 @@ esac`,
       "1",
       owner,
       name,
-      ...(action === "release" ? [hash] : []),
+      ...(action === "release" || action === "publish" ? [hash] : []),
     ];
     const child = spawnSync(
       locked ? "flock" : process.execPath,
@@ -95,6 +95,7 @@ esac`,
     return JSON.parse(child.stdout);
   }
   assert.equal(invoke("release", other).code, "owner");
+  assert.equal(invoke("publish").code, "exists");
   assert.equal(invoke("open", other).code, "owner");
   assert.equal(invoke("release", project, "new.test").code, "exists");
   assert.equal(invoke("release", other, "new.test").code, "capacity");
@@ -238,4 +239,60 @@ test("check validates the route and private input before contacting Docker", {
   run("2" + project.slice(1), grant, "route");
   run(project, grant, "access");
   run(project, grant + grant, "access");
+});
+
+test("a failed first publication removes only its candidate, route, network and admission state", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const state = join(home, ".local/state/simwren");
+  const routes = join(state, "routes");
+  mkdirSync(routes, { recursive: true });
+  writeFileSync(join(routes, "other.test"), "unchanged");
+  writeFileSync(
+    join(home, "docker"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+ps|info|start) exit 0;;
+network) echo "$2" >>"$HOME/actions";;
+image) echo project-v1;;
+--config) echo ${id};;
+inspect) echo running healthy;;
+port) echo 127.0.0.1:19101;;
+container) echo 1;;
+exec) test -f "$HOME/.local/state/simwren/routes/${host}" && echo verified >>"$HOME/actions"; echo '{}';;
+rm) echo "$@" >>"$HOME/actions";;
+*) exit 1;;
+esac`,
+    { mode: 0o700 },
+  );
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `
+ import http from "node:http";
+ import {syncBuiltinESMExports} from "node:module";
+ import {release} from "./src/cli/releases.ts";
+ http.get=(opts,cb)=>{cb({statusCode:200,headers:opts.headers,resume(){}});return {on(){}}};
+ syncBuiltinESMExports();
+ globalThis.fetch=async()=>Response.json({ok:true});
+ const result=await release(["publish","1","${project}","${host}","${hash}"],async()=>({ok:true,image:"sha256:${id}"}));
+ console.log(JSON.stringify(result));
+ `,
+    ],
+    {
+      encoding: "utf8",
+      env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.equal(JSON.parse(child.stdout).code, "control");
+  assert.ok(!child.stdout.includes("/enter#"));
+  assert.equal(readFileSync(join(home, "actions"), "utf8"), "create\nverified\nrm --force " + id + "\nrm\n");
+  assert.equal(readFileSync(join(routes, "other.test"), "utf8"), "unchanged");
+  assert.ok(!existsSync(join(routes, host)));
+  assert.ok(!existsSync(join(state, host)));
 });

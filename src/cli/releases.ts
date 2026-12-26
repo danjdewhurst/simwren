@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import {
   chmodSync,
   closeSync,
@@ -14,7 +14,8 @@ import {
 import { get } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { containerId, deploy, localEngine, manage } from "../../deploy/docker.ts";
+import { digest } from "./bundle.ts";
+import { containerId, deploy, localEngine, manage, verificationHost } from "../../deploy/docker.ts";
 import { hostname, projectIdPattern } from "./target.ts";
 import { isAction } from "../../deploy/config.ts";
 import type { CommandResult } from "./cli.ts";
@@ -91,13 +92,14 @@ export async function release(
   stage: (hash: string) => Promise<CommandResult>,
 ): Promise<CommandResult> {
   const [action, version, project, host, hash = "", grant = ""] = args;
+  const creating = action === "release" || action === "publish";
   const routing = action === "route" || action === "unroute";
   if (
     version !== "1" ||
     !project ||
     !projectIdPattern.test(project) ||
     !hostname(host) ||
-    (action === "release" || routing
+    (creating || routing
       ? args.length !== (action === "route" ? 6 : 5) ||
         !hashPattern.test(hash) ||
         (action === "route" && !hashPattern.test(grant))
@@ -124,7 +126,7 @@ export async function release(
       return { ok: true, url, release: hash, routed: false };
     }, folder);
   return exclusive(async () => {
-    const previous = routing ? readRoute(host) : undefined;
+    const previous = readRoute(host);
     const docker = await localEngine(new AbortController().signal, "SIGKILL");
     // Docker retains labels and fixed bindings even for stopped containers.
     const ids = await docker(["ps", "-aq", "--no-trunc", "--filter", "label=org.simwren.release"]);
@@ -144,6 +146,24 @@ export async function release(
     );
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
+    async function install(entry: RecordEntry, digest: string, generation: string) {
+      return exclusive(async () => {
+        if (readRoute(entry.host)?.generation !== previous?.generation)
+          return problem(
+            "busy",
+            "The route changed during verification.",
+            "Confirm the current route before retrying.",
+          );
+        const temp = join(folder, "next");
+        writeFileSync(temp, JSON.stringify({ ...entry, grant: digest, generation }), {
+          mode: 0o600,
+          flush: true,
+        });
+        renameSync(temp, file);
+        syncDirectory(folder);
+        return { ok: true, url, release: hash, routed: true };
+      }, folder);
+    }
     if (routing) {
       if (previous && previous.project !== project)
         return problem("owner", "Route belongs to another project.", "Check the registered project.");
@@ -153,33 +173,24 @@ export async function release(
           "Release unavailable or mismatched.",
           "Check ownership, digest, matching image version and game startup.",
         );
-      return exclusive(async () => {
-        if (readRoute(host)?.generation !== previous?.generation)
-          return problem(
-            "busy",
-            "The route changed during verification.",
-            "Confirm the current route before retrying.",
-          );
-        const temp = join(folder, "next");
-        writeFileSync(temp, JSON.stringify({ ...current, grant, generation: randomUUID() }), {
-          mode: 0o600,
-          flush: true,
-        });
-        renameSync(temp, file);
-        syncDirectory(folder);
-        return { ok: true, url, release: hash, routed: true };
-      }, folder);
+      return install(current, grant, randomUUID());
     }
-    if (action !== "release") {
+    if (!creating) {
       if (!current || !isAction(action))
         return problem("missing", "No matching release.", "Check the project and hostname.");
       if (action === "drain") admission(join(state, current.host), "drain");
       const result = await manage(current.container, action);
       if (!result.ok) return result;
       if (action === "open") admission(join(state, current.host), "open");
-      return { ...result, url, release: current.hash, port: current.port };
+      const routed =
+        previous?.container === current.container &&
+        previous.hash === current.hash &&
+        previous.project === project &&
+        previous.port === current.port &&
+        readRoute(host)?.generation === previous.generation;
+      return { ...result, url, release: current.hash, port: current.port, routed };
     }
-    if (records.some(r => r.project === project))
+    if (previous || records.some(r => r.project === project))
       return problem("exists", "Project already has a release.", "Check status before updating.");
     const port = slots.find(p => !records.some(r => r.port === p));
     if (!port)
@@ -215,18 +226,56 @@ export async function release(
       },
       new AbortController().signal,
     );
-    if (!result.ok) {
+    if (result.ok && action === "release")
+      return { ok: true, url, release: hash, port, container: result.container, image: built.image };
+    let failed: CommandResult = result;
+    if (result.ok) {
+      const entry = { host, project, port, container: result.container, hash };
+      const secret = randomBytes(32).toString("hex");
+      const generation = randomUUID();
       try {
-        const remaining = await docker(["ps", "-aq", "--filter", "label=org.simwren.hostname=" + host]);
-        if (remaining) throw new Error();
-        await docker(["network", "rm", network]);
-        rmSync(directory, { recursive: true, force: true });
+        const target = await verificationHost(entry.container, AbortSignal.timeout(15000));
+        if (target.port !== port || !(await ready(entry))) throw new Error();
+        failed = await install(entry, digest(Buffer.from(secret)), generation);
+        if (failed.ok) {
+          const { verifyRelease } = await import("../../deploy/verify.ts");
+          failed = await verifyRelease(target, url, project + "." + hash, secret, AbortSignal.timeout(90000));
+          if (failed.ok) {
+            if (readRoute(host)?.generation === generation)
+              return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
+            failed = problem(
+              "route",
+              "The route changed during verification.",
+              "Check the target and retry.",
+            );
+          }
+        }
       } catch {
-        result.nextStep += " Check the candidate and network " + network + " before retrying.";
+        failed = problem("route", "Cannot activate this release.", "Check the gateway and image health.");
       }
-      return result;
+      try {
+        if (readRoute(host)?.generation === generation) {
+          rmSync(file);
+          syncDirectory(folder);
+        }
+        await docker(["rm", "--force", entry.container]);
+      } catch {
+        return problem(
+          "cleanup",
+          "Failed publication needs cleanup.",
+          "Check the route and candidate container before retrying.",
+        );
+      }
     }
-    return { ok: true, url, release: hash, port, container: result.container, image: built.image };
+    try {
+      const remaining = await docker(["ps", "-aq", "--filter", "label=org.simwren.hostname=" + host]);
+      if (remaining) throw new Error();
+      await docker(["network", "rm", network]);
+      rmSync(directory, { recursive: true, force: true });
+    } catch {
+      if (!failed.ok) failed.nextStep += " Check the candidate and network " + network + " before retrying.";
+    }
+    return failed;
   });
 }
 
