@@ -16,11 +16,16 @@ const parse = `
   import { readFileSync } from "node:fs";
   import { SourceTextModule } from "node:vm";
   console.log(JSON.stringify(JSON.parse(readFileSync(0, "utf8")).map(code => {
-    const module = new SourceTextModule(code);
-    return module.moduleRequests?.map(r => r.specifier) ?? module.dependencySpecifiers;
+    try {
+      const module = new SourceTextModule(code);
+      return module.moduleRequests?.map(r => r.specifier) ?? module.dependencySpecifiers;
+    } catch (error) {
+      if (error instanceof SyntaxError) return null;
+      throw error;
+    }
   })));
 `;
-/** List the static imports of each source. */
+/** List the static imports of each source, or null for a source with a syntax error. */
 function staticImports(sources) {
   const flags = ["--experimental-vm-modules", "--disable-warning=ExperimentalWarning", "--input-type=module"];
   // A preload from the caller could write to stdout, which carries the result.
@@ -28,13 +33,17 @@ function staticImports(sources) {
   return JSON.parse(execFileSync(process.execPath, [...flags, "--eval", parse], options));
 }
 function importsOf(path) {
-  const [names] = staticImports([read(path)]);
-  // The parser omits import(). Ignore whole-line comments and accept only a fixed name.
-  const code = read(path).replace(/^\s*\/\/.*$/gm, "");
-  // The lookahead finds each import() on a line.
-  for (const [, rest] of code.matchAll(/(?<![.\w$])import\s*\(\s*(?=([^\n]*))/g)) {
-    names.push(/^(["'`])([^"'`$\\]+)\1\s*[,)]/.exec(rest)?.[2] ?? `import(${rest}`);
-  }
+  const code = read(path);
+  // The parser omits import(). The lookahead skips comments before the name, but it does not hide a later import().
+  const found = [...code.matchAll(/(?<![.\w$])import\s*\((?=(?:\s|\/\/.*|\/\*[^]*?\*\/)*(.*))/g)];
+  // An @ after the word breaks a real import(), but not the same text in a comment or a string.
+  const broken = found.map(({ index }) => code.slice(0, index + 6) + "@" + code.slice(index + 6));
+  const [names, ...lists] = staticImports([code, ...broken]);
+  if (!names) throw new Error(`Node.js cannot parse ${path}.`);
+  found.forEach(([, rest], i) => {
+    // Accept only a fixed name.
+    if (!lists[i]) names.push(/^(["'`])([^"'`$\\]+)\1\s*[,)]/.exec(rest)?.[2] ?? `import(${rest}`);
+  });
   return names;
 }
 /** Give each static import in `names` its new name. Other text can look like an import, so the parser decides. */
@@ -45,7 +54,7 @@ function rename(code, names) {
   // A real import gives the mark to the parser. Text in a string or a comment does not.
   const lists = staticImports(found.map(match => put(match, mark)));
   // Start at the end, so each earlier index stays correct.
-  for (const match of found.filter((_, i) => lists[i].includes(mark)).reverse()) code = put(match, names.get(match[3]));
+  for (const match of found.filter((_, i) => lists[i]?.includes(mark)).reverse()) code = put(match, names.get(match[3]));
   return code;
 }
 // A data: URL has no folder, so each game module gets a fixed name in the import map.
