@@ -582,6 +582,58 @@ test("deploy names an import that the image cannot contain before it needs Docke
   assert(nextStep);
 });
 
+test("deploy names an input that it cannot copy and shows why Docker cannot build", {
+  skip: process.platform === "win32",
+  timeout: 60_000,
+}, t => {
+  const { cwd, bin, file, stubCompiler } = splitGame(t);
+  stubCompiler();
+  mkdirSync(file("fake"));
+  writeFileSync(
+    file("fake/docker"),
+    `#!/bin/sh
+[ "$1" != info ] || exit 0
+printf "$*" > "$PATH/called"
+echo "COPY failed: no space left" >&2
+exit 1
+`,
+    { mode: 0o700 },
+  );
+  function deploy(...args: string[]) {
+    const child = spawnSync(process.execPath, [bin, "deploy", ...args, "--json"], {
+      cwd,
+      env: { ...process.env, DOCKER_HOST: "unix:///fake.sock", PATH: file("fake") },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
+    assert.equal(child.status, 1, child.stderr);
+    return { stdout: child.stdout, stderr: child.stderr, ...JSON.parse(child.stdout) };
+  }
+  // The fixture leaves out the licence of the SDK.
+  const incomplete = deploy("--output", "copy");
+  assert.equal(incomplete.code, "build");
+  assert.match(incomplete.reason, /simwren[\\/]LICENSE is missing/);
+  assert.equal(incomplete.nextStep, "Check the SDK installation.");
+  cpSync("LICENSE", file("node_modules/simwren/LICENSE"));
+  renameSync(file("index.html"), file("page.html"));
+  symlinkSync(file("page.html"), file("index.html"));
+  for (const args of [["--output", "copy"], []]) {
+    const { code, reason, nextStep } = deploy(...args);
+    assert.equal(code, "build");
+    assert.equal(reason, "index.html is missing or is not a regular file.");
+    assert.match(nextStep, /replace a symbolic link/);
+  }
+  assert(!existsSync(file("copy")) && !existsSync(file("fake/called")));
+
+  rmSync(file("index.html"));
+  renameSync(file("page.html"), file("index.html"));
+  const { code, stdout, stderr } = deploy();
+  assert.equal(code, "build");
+  assert.match(readFileSync(file("fake/called"), "utf8"), /^build /);
+  assert.match(stderr, /^COPY failed: no space left$/m);
+  assert.doesNotMatch(stdout, /COPY failed/);
+});
+
 /** Run the import walk on a hand-written dist folder. `extra` files exist, but this build did not emit them. */
 async function walk(
   t: TestContext,

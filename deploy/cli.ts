@@ -5,7 +5,7 @@ import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
 import { settings } from "./config.ts";
 import { deploy, manage, imageId, volumeName, type Deployment, type GameModules } from "./docker.ts";
-import { canOutput, outputProject, projectModules, StageImportError } from "./stage.ts";
+import { canOutput, outputProject, projectModules, StageError } from "./stage.ts";
 
 export function deployCommand(kind: "examples" | "project"): Command {
   const project = kind === "project";
@@ -54,8 +54,7 @@ export function deployCommand(kind: "examples" | "project"): Command {
         ok: false,
         code: "output",
         reason: `Cannot write the folder ${directory}.`,
-        nextStep:
-          "Choose an unused name outside dist, in an existing writable directory. Check the generated game files.",
+        nextStep: "Choose an unused name outside dist, in an existing writable directory.",
       } as const;
       // Check before the compile, which can create the path.
       if (directory && !(await canOutput(directory))) return refused;
@@ -94,13 +93,8 @@ export function deployCommand(kind: "examples" | "project"): Command {
           return { ...refused, reason: "Deployment cancelled.", nextStep: "Retry the command." };
         const failure = assetFailure(error);
         if (failure) return failure;
-        if (error instanceof StageImportError)
-          return {
-            ...refused,
-            code: "build",
-            reason: error.message,
-            nextStep: "Check the SDK installation.",
-          };
+        if (error instanceof StageError)
+          return { ok: false, code: "build", reason: error.message, nextStep: error.nextStep };
         return refused;
       } finally {
         process.off("SIGINT", stop);

@@ -3,7 +3,7 @@ import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
-import { accessPolicy, listenAddress, type Settings, settings } from "./config.ts";
+import { accessPolicy, listenAddress, type Settings, settings, startFailures } from "./config.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
 
@@ -28,14 +28,10 @@ class ListenError extends Error {
 
 /** A host opens its assets and any SQLite store at creation, so a file error can come from either. */
 function startFailure(error: unknown) {
-  if (error instanceof SaveStoreError)
-    return "The player save store cannot open. Keep the store in ./data. Give a container a volume with deploy --data NAME. Without a container, the user of the host must own ./data with mode 0700.";
-  if (error instanceof ListenError)
-    return "The host cannot listen. Set PORT to a free port and SIMWREN_HOST to an address of this machine.";
+  if (error instanceof SaveStoreError) return startFailures.saves;
+  if (error instanceof ListenError) return startFailures.listen;
   const code = error instanceof Error && "code" in error ? error.code : undefined;
-  if (code === "EROFS" || code === "EACCES")
-    return "The host cannot open or write a file. A container has a read-only file system. Check the game assets. If the game has player saves, keep them in ./data. Use deploy --data NAME for a container. Without a container, the user of the host must own ./data.";
-  return "Cannot start the private host. Check the game, player saves, room limit, origin, assets and port.";
+  return code === "EROFS" || code === "EACCES" ? startFailures.file : startFailures.other;
 }
 
 export async function runImage(
@@ -88,6 +84,8 @@ export async function runImage(
     log({ type: "ready", game: config.game, maxRooms: config.maxRooms, host: address.host, port });
   } catch (error) {
     console.error(startFailure(error));
+    // The game can throw here. Only the log of the operator shows its error.
+    console.error(error);
     process.exitCode = 1;
   }
 }
