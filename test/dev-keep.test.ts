@@ -411,9 +411,9 @@ test("dev --keep-match needs the overlay and names the kept match after each rel
   assert.match((await commandHere(["dev", "--help"])).help, /--keep-match/);
   const refused = await commandHere(["dev", "--keep-match", "--no-overlay"], 2);
   assert.match(refused.nextStep, /Remove --no-overlay/);
-  const { cwd, bin, write } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = fixture(t);
+  stubCompiler();
   write("simwren.ts", project());
-  write("client.ts", "export {};\n");
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, ["--keep-match"]);
   const sockets: WebSocket[] = [];
   const join = async () => {

@@ -18,7 +18,6 @@ import {
 } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { linkedFixture as fixture } from "./project-fixture.ts";
-import { skipCompile } from "./watch-fixture.ts";
 
 type Host = ReturnType<typeof createHost>;
 
@@ -332,7 +331,9 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
   timeout: 60000,
 }, async t => {
   type State = { match: string; step: number; lights: number; turn: number };
-  const { cwd, file, bin, run, write } = fixture(t);
+  const { cwd, file, bin, run, write, stubCompiler } = fixture(t);
+  // The create tests compile the starter. Node runs its sources here.
+  stubCompiler();
   for (const name of ["game.ts", "simwren.ts", "client.ts", "index.html"])
     cpSync(`templates/starter/${name}`, file(name));
   const starter = readFileSync(file("simwren.ts"), "utf8");
@@ -354,8 +355,6 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
 
   write("simwren.ts", starter);
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, ["--bots"]);
-  // The starter compiled. Node runs the sources, so the reloads do not need the output.
-  skipCompile({ file, write });
   try {
     /** Take one light in slot 0 and wait until the bot answers. */
     async function play() {

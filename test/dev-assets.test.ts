@@ -6,15 +6,15 @@ import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
-import { linkedFixture as fixture } from "./project-fixture.ts";
+import { installedCommands, linkedFixture as fixture } from "./project-fixture.ts";
 import { assertNoDevRoutes, overlayTag } from "./dev-routes.ts";
 import { rawGet } from "./raw-get.ts";
-import { skipCompile } from "./watch-fixture.ts";
 
 test("dev and rooms serve declared assets by name and report an invalid asset list", {
   timeout: 30000,
 }, async t => {
-  const { cwd, file, bin, start, write } = fixture(t);
+  const { cwd, file, bin, write, stubCompiler } = fixture(t);
+  stubCompiler();
   writeMedia(cwd);
   write("assets.json", readFileSync("examples/assets/assets.json", "utf8"));
   for (const command of ["dev", "rooms"]) {
@@ -92,25 +92,27 @@ test("dev and rooms serve declared assets by name and report an invalid asset li
       child.kill("SIGTERM");
       await exited;
     }
-    // The sources stay the same, so the next command can use this build.
-    skipCompile({ file, write });
   }
 
   // Each command that serves, checks or captures the game reports the field at fault before it starts a host.
   // Screenshot needs no browser for this: Playwright fails to load if the command reaches it.
   write("node_modules/playwright-core.js", "throw Error('unavailable');");
-  const commands = [["check"], ["rooms", "--port", "0"], ["dev", "--port", "0"], ["screenshot", "view.png"]];
+  const call = await installedCommands({ cwd, file });
+  const commands: [string, Record<string, string>?, string?][] = [
+    ["check"],
+    ["rooms", { port: "0" }],
+    ["dev", { port: "0" }],
+    ["screenshot", {}, "view.png"],
+  ];
   const list = JSON.parse(readFileSync(file("assets.json"), "utf8"));
   write("assets.json", JSON.stringify({ ...list, assets: [...list.assets, list.assets[0]] }));
-  const refused = await Promise.all(commands.map(async args => ({ args, ...(await start(args, 1)) })));
-  for (const { args, ...duplicate } of refused) {
-    assert.equal(duplicate.result.code, "assets", args[0]);
-    assert.equal(duplicate.result.path, "$.assets[4].name");
-    assert.match(
-      duplicate.result.reason,
-      /Duplicate asset name "wren" at \$\.assets\[0\] and \$\.assets\[4\]/,
-    );
-    assert.equal(duplicate.result.nextStep, "Give each asset a unique name.");
+  for (const [name, options, argument] of commands) {
+    const { result } = await call(t, name, options, argument);
+    assert(!result.ok);
+    assert.equal(result.code, "assets", name);
+    assert.equal(result.path, "$.assets[4].name");
+    assert.match(result.reason, /Duplicate asset name "wren" at \$\.assets\[0\] and \$\.assets\[4\]/);
+    assert.equal(result.nextStep, "Give each asset a unique name.");
   }
   assert(!existsSync(file("view.png")));
 });

@@ -9,7 +9,7 @@ import { buildProject } from "../src/dev.ts";
 import { commandHere, config, entry, linkedFixture as fixture, game } from "./project-fixture.ts";
 
 test("check and dev refuse stale builds and keep compiler output off stdout", async t => {
-  const { start, write, file } = fixture(t);
+  const { start, write, file, stubCompiler } = fixture(t);
   mkdirSync(file("dist"));
   write("dist/client.js", "stale");
   write(
@@ -19,13 +19,16 @@ test("check and dev refuse stale builds and keep compiler output off stdout", as
     }),
   );
   write("client.ts", "export function fail(x) { return x; }");
-  // Both fail before they write any output, so they can run at the same time.
-  const refused = [["check"], ["dev", "--port", "0"]].map(command => start(command, 1));
-  for (const { result, stderr } of await Promise.all(refused)) {
+  for (const command of [["check"], ["dev", "--port", "0"]]) {
+    const { result, stderr } = await start(command, 1);
     assert.equal(result.code, "build");
     assert.match(stderr, /client.ts.*TS7006/);
     assert.doesNotMatch(stderr, /project loaded/);
     assert.equal(readFileSync(file("dist/client.js"), "utf8"), "stale");
+    // Both commands use one build function, so dev only needs the answer that TypeScript gave.
+    stubCompiler(
+      'console.log("client.ts(1,22): error TS7006: Parameter implicitly has an any type."); process.exitCode = 2;',
+    );
   }
 });
 
