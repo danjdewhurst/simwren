@@ -28,6 +28,18 @@ function natural(value: unknown): value is number {
   );
 }
 
+/** The checksum covers the game ID in the record, which can differ from the ID of this host. */
+function recordedGame(data: string) {
+  try {
+    const value: unknown = JSON.parse(data);
+    if (value && typeof value === "object" && "gameId" in value && typeof value.gameId === "string")
+      return value.gameId;
+  } catch {
+    // The full check reports the damage.
+  }
+  return "";
+}
+
 /** A full room commits before publication. One process owns the database until stop. */
 export function openRecovery<State>(options: RoomRecovery<State>, slots: number, limit: number) {
   const codec = checkpointCodec(options, slots, limit);
@@ -66,43 +78,67 @@ export function checkpointCodec<State>(
   const restored: Checkpoint<State>[] = [];
   const tokens = new Set<string>();
   const expired: string[] = [];
-  function valid(value: unknown): value is Checkpoint<State> {
+  /** The parts of a record that do not depend on the current rules. */
+  function sealed(value: unknown): value is Checkpoint<unknown> {
     if (!value || typeof value !== "object") return false;
-    const record = value as Partial<Checkpoint<State>>;
+    const record = value as Partial<Checkpoint<unknown>>;
     return (
       typeof record.roomId === "string" &&
       /^[a-f0-9-]{36}$/.test(record.roomId) &&
       natural(record.tick) &&
       natural(record.epoch) &&
       Array.isArray(record.seats) &&
-      record.seats.length === slots &&
+      record.seats.length > 0 &&
       record.seats.every(
         seat =>
           seat &&
-          (combined
-            ? (seat.version === 1 || seat.version === 2) &&
-              typeof seat.profile === "string" &&
-              /^[a-f0-9]{64}$/.test(seat.profile)
-            : seat.profile === undefined) &&
           natural(seat.expires) &&
           typeof seat.token === "string" &&
           /^[a-f0-9]{64}$/.test(seat.token) &&
           (seat.replacement === undefined ||
             (typeof seat.replacement === "string" && /^[a-f0-9]{64}$/.test(seat.replacement))),
-      ) &&
-      acceptsState(record.state)
+      )
     );
+  }
+  /** Only a persistent host links its seats to player saves. */
+  function linked(record: Checkpoint<unknown>) {
+    return record.seats.every(({ profile, version }) =>
+      combined
+        ? (version === 1 || version === 2) && typeof profile === "string" && /^[a-f0-9]{64}$/.test(profile)
+        : profile === undefined,
+    );
+  }
+  function fits(record: Checkpoint<unknown>): record is Checkpoint<State> {
+    return record.seats.length === slots && acceptsState(record.state);
   }
   function load(rows: Iterable<{ id?: unknown; data?: unknown }>) {
     for (const { id, data } of rows) {
       if (typeof id !== "string" || typeof data !== "string") throw new Error("Invalid room record.");
-      const { version, progress } = readSave(data, gameId, fingerprint(id), valid);
+      const owner = recordedGame(data);
+      const { version, progress } = readSave(data, owner, fingerprint(id), sealed);
       if (version !== 2) throw new Error("Expected a checksummed room checkpoint.");
       if (progress.roomId !== id) throw new Error("Invalid room ID.");
       if (progress.seats.some(seat => seat.expires <= Date.now())) {
+        // Nobody can resume it, so the current rules do not have to accept it.
         expired.push(id);
         continue;
       }
+      const remedy = `Start the previous build to finish the match, wait until its reconnect time ends or delete row ${id} from simwren_rooms.`;
+      if (owner !== gameId)
+        throw new SaveError(
+          "unsupported",
+          `A saved match belongs to another game or rules revision, ${owner}. ${remedy}`,
+        );
+      if (!linked(progress))
+        throw new SaveError(
+          "unsupported",
+          `A saved match comes from a host ${combined ? "without" : "with"} combined player saves. ${remedy}`,
+        );
+      if (!fits(progress))
+        throw new SaveError(
+          "progress",
+          `The game rejected the state or slot count of a saved match. ${remedy}`,
+        );
       for (const seat of progress.seats) {
         for (const key of [seat.token, seat.replacement]) {
           if (!key) continue;
@@ -116,7 +152,8 @@ export function checkpointCodec<State>(
     return { restored, expired };
   }
   function encode(record: Checkpoint<State>) {
-    if (!valid(record)) throw new Error("Game rejected room checkpoint.");
+    if (!sealed(record) || !linked(record) || !fits(record))
+      throw new Error("Game rejected room checkpoint.");
     let text: string;
     try {
       text = encodeSave(gameId, fingerprint(record.roomId), record, 2);

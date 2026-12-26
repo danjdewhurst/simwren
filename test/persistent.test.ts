@@ -1,6 +1,7 @@
 import { createProfileKey, profileId, encodeSave } from "../src/server/saves.ts";
 import { createSqliteSaveStore } from "../src/server/sqlite.ts";
-import { createPersistentRoomHost } from "../src/server/index.ts";
+import { createPersistentRoomHost, createRoomHost } from "../src/server/index.ts";
+import { listenHost } from "../src/server/listen.ts";
 import { game, recovery } from "./recovery-host.ts";
 import { DatabaseSync } from "node:sqlite";
 import assert from "node:assert/strict";
@@ -215,6 +216,29 @@ test("startup rejects a mismatched profile and releases the database lock", boun
   db.close();
   await assert.rejects(start(database), /ownership or progress/);
   await assert.rejects(start(database), /ownership or progress/);
+});
+
+test("an expired match from a host without combined saves does not block startup", bounded, async t => {
+  const path = directory();
+  const acceptsState = (value: unknown): value is Tally => !!value && typeof value === "object";
+  const host = createRoomHost(tally, {}, { recovery: { path, gameId: "tally", acceptsState } });
+  const listener = await listenHost(host, 0, "127.0.0.1");
+  t.after(() => Promise.all([listener.close(), closePeers()]));
+  await pair(url(listener.port));
+  await listener.close();
+  await assert.rejects(
+    start({ path }),
+    /host without combined player saves\. .* delete row [a-f0-9-]{36} from simwren_rooms/,
+  );
+  const now = Date.now();
+  const clock = t.mock.method(Date, "now", () => now + 61000);
+  const next = await serve(t, { path });
+  clock.mock.restore();
+  assert.deepEqual(next.rooms.list(), []);
+  await next.close();
+  const db = new DatabaseSync(path);
+  assert.deepEqual(db.prepare("SELECT id FROM simwren_rooms").all(), []);
+  db.close();
 });
 
 for (const mode of ["shutdown", "leave", "expiry", "backlog", "batch", "split", "split-last", "resume"])
