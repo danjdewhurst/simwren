@@ -15,7 +15,13 @@ import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 test("every CI job runs on a fresh hosted worker", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   const routes = [...yaml.matchAll(/^ +runs-on: (.*)$/gm)].map(([, label]) => label);
-  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04-arm", "ubuntu-24.04", "ubuntu-24.04"]);
+  assert.deepEqual(routes, [
+    "ubuntu-24.04-arm",
+    "ubuntu-24.04-arm",
+    "ubuntu-24.04",
+    "ubuntu-24.04",
+    "ubuntu-24.04",
+  ]);
 });
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {
