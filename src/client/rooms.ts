@@ -260,7 +260,9 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
           socket.send(JSON.stringify({ type: "resync", version: 1, epoch: probe.epoch }));
           return;
         }
-        socket.send(JSON.stringify({ type: "received", version: 1, epoch: probe.epoch, tick: probe.tick }));
+        // A receipt only clears events that the host still keeps.
+        if (Array.isArray(frame.retained) && frame.retained.length)
+          socket.send(JSON.stringify({ type: "received", version: 1, epoch: probe.epoch, tick: probe.tick }));
         frame = decoded;
       }
       if (!isObject(frame) || !isFrame(frame, seat, epoch, tick, slots)) throw new Error();

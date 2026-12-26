@@ -617,6 +617,32 @@ test("the paired SDK client resyncs a missing baseline and handles skipped event
   );
 });
 
+test("a paired client confirms only updates that carry critical events", { timeout: 5000 }, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const connection = once(server, "connection");
+  const client = connectRoom(
+    { type: "create" },
+    { seat() {}, partial: partialDecoder(() => {}), draw() {}, closed() {} },
+  );
+  const [socket] = await connection;
+  await once(socket, "message");
+  socket.send(JSON.stringify(seat));
+  await once(socket, "message");
+  const answers: unknown[] = [];
+  socket.on("message", (data: Buffer) => answers.push(JSON.parse(String(data))));
+  const { state: _, ...header } = frame;
+  for (const [tick, retained] of [[], [{ tick: 1, events: ["hit"] }], []].entries()) {
+    const base = tick ? tick - 1 : null;
+    const fields = { type: "partial", version: 1, base, fields: {}, changed: [], removed: [], order: [] };
+    socket.send(JSON.stringify({ ...header, ...fields, tick, retained }));
+  }
+  const answered = once(socket, "pong");
+  socket.ping();
+  await answered;
+  assert.deepEqual(answers, [{ type: "received", version: 1, epoch: 1, tick: 1 }]);
+  client.close();
+});
+
 test("a paired client drains the full journal before the first resumed step", { timeout: 8000 }, async t => {
   const { server, sockets, rooms } = createRoomHost(
     {
