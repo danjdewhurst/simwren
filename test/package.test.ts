@@ -25,6 +25,13 @@ import { checkSdkInventory } from "./package-inventory.ts";
 import { latestRelease, publishProblems, validReleaseDate } from "./prepublish.ts";
 import { link } from "./starter-fixture.ts";
 
+test("Git ignores the private traces, saves and worlds of a checkout", () => {
+  for (const file of ["traces/match.json", "saves/seed-dash/ana.json", "garden/garden/world.json"]) {
+    const { status } = spawnSync("git", ["check-ignore", "--quiet", ".simwren/" + file]);
+    assert.equal(status, 0, file);
+  }
+});
+
 test("the manifest describes a public release that matches the changelog", () => {
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   assert.equal(manifest.name, "simwren");

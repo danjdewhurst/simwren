@@ -11,7 +11,7 @@ import { Parser, Lexer, Evaluator, data } from "@actions/expressions";
 test("every CI job runs on a fresh hosted worker", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   const routes = [...yaml.matchAll(/^ +runs-on: (.*)$/gm)].map(([, label]) => label);
-  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04"]);
+  assert.deepEqual(routes, ["ubuntu-24.04-arm", "ubuntu-24.04", "ubuntu-24.04"]);
 });
 
 test("only newer runs for the same PR cancel earlier CI runs", () => {
@@ -51,6 +51,35 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
   assert.match(job, /bash test\/ci-install\.sh[\s\S]*playwright-core install --only-shell chromium &/);
   assert.match(job, /browser=\$!\s+node build\.mjs --shard\s+wait "\$browser"/);
   assert.doesNotMatch(job, /upload-artifact|continue-on-error/);
+});
+
+test("the PostgreSQL job runs every database test and fails without a database", () => {
+  const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
+  const job = yaml.split("\n  postgres:\n")[1]?.split(/\n {2}\w+:/)[0];
+  assert(job);
+  assert.match(job, /^ {8}image: postgres:17\.\d+-alpine@sha256:[a-f0-9]{64}$/m);
+  assert.match(job, /^ {10}SIMWREN_REQUIRE_POSTGRES: 1$/m);
+  assert.match(job, /^ {10}SIMWREN_TEST_POSTGRES_URL: postgres:/m);
+  assert.doesNotMatch(job, /continue-on-error/);
+  const files = job.match(/^ {6}- run: node --test (.+)$/m)?.[1]?.split(" ") ?? [];
+  const users = globSync("test/*.test.ts").filter(file =>
+    /^import .* from "\.\/postgres-url\.ts";$/m.test(readFileSync(file, "utf8")),
+  );
+  assert.deepEqual(files.sort(), users.sort());
+  assert(files.length > 0);
+  for (const file of files) {
+    const result = spawnSync(process.execPath, [file], {
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        NODE_TEST_CONTEXT: undefined,
+        SIMWREN_REQUIRE_POSTGRES: "1",
+        SIMWREN_TEST_POSTGRES_URL: undefined,
+      },
+    });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Set SIMWREN_TEST_POSTGRES_URL/);
+  }
 });
 
 test("smoke diagnostics reject stale commands and omit malformed frame contents", () => {

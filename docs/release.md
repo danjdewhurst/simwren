@@ -225,15 +225,15 @@ First check the Actions logs, GitHub release, tag, `npm view simwren@VERSION ver
 
 | Failure | Recovery |
 | --- | --- |
-| No release PR | Check the commit subjects, push CI and repository permission for Actions to open PRs. Retry the failed workflow once the cause is clear. |
-| Push CI failed | Fix the failure or rerun transient failures on the same commit. Manual CI does not replace successful push CI for publication. |
+| No release PR | Check the commit subjects, push CI and repository permission for Actions to open PRs. If the Release workflow names a merged release PR, [recover it](#recover-an-untagged-release-merge). Retry the failed workflow once the cause is clear. |
+| Push CI failed | Rerun transient failures on the same commit. If a release merge needs a fix commit, first [recover the untagged merge](#recover-an-untagged-release-merge). Manual CI does not replace successful push CI for publication. |
 | Missing GitHub release or tag | Inspect the Release workflow logs and permissions. Resolve any partial release before retry. Manual npm recovery needs both the tag and GitHub release. |
 | Publish guard or build failed | The newest changelog heading must match the package version and contain a real date on or before today in UTC. The guard also checks built files. A delayed merge needs no date edit. If the tagged source needs a correction, release a new version. |
 | npm rejected authentication | Check the owner, repository, workflow filename, environment, direct publish permission and OIDC access. Correct the configuration before retry. |
 | Upload timeout or version conflict | If the version exists, verify it before any further action. Never upload it again. If it remains absent, use manual recovery below. |
 | Registry tests failed | Repeat verification after propagation. If the package is defective, [roll back](#roll-back-a-release). |
 
-Only retry while the release PR merge commit is still the tip of `main`. The workflow identity and npm provenance must refer to that commit. If main has advanced, prepare a new release. For the latest stable GitHub release created by this workflow with successful push CI on the tagged `main` commit, use **Actions → `release.yml` → Run workflow** on `main`. Enter the exact tag including `v`. The equivalent CLI command requires the real tag in place of `vVERSION`.
+Only retry while the release PR merge commit is still the tip of `main`. The workflow identity and npm provenance must refer to that commit. If main has advanced and the release has no tag, [recover the untagged merge](#recover-an-untagged-release-merge). If it has a tag, prepare a new release. For the latest stable GitHub release created by this workflow with successful push CI on the tagged `main` commit, use **Actions → `release.yml` → Run workflow** on `main`. Enter the exact tag including `v`. The equivalent CLI command requires the real tag in place of `vVERSION`.
 
 <!-- guide: privileged -->
 ```sh
@@ -241,6 +241,18 @@ gh workflow run release.yml --ref main -f tag=vVERSION
 ```
 
 This dispatch can publish to `latest`. If the same version, commit, integrity and latest tag already match, it skips the upload and repeats verification. Monitor it through [registry verification](#verify-the-published-version). Keep the normal workflow as the only publisher.
+
+### Recover an untagged release merge
+
+A release merge gets no tag if its push CI fails or if another commit reaches `main` before the Release workflow runs. The release PR then keeps the label `autorelease: pending`. Release Please opens no new release PR while a merged PR has that label. The Release workflow fails on later commits and names the PR.
+
+First check that the version has no tag, GitHub release or npm version. If the tag exists, do not revert. Replace the label `autorelease: pending` with `autorelease: tagged` and prepare a new release.
+
+1. Revert the release merge commit in a new PR. Use a subject such as `chore: revert the untagged release X.Y.Z`. This restores the last published version in the package files, the changelog and `.release-please-manifest.json`. Without this step, Release Please finds no tag for the version in the manifest and collects commits from earlier releases again.
+2. Merge the revert PR. Then remove the label `autorelease: pending` from the old release PR.
+3. If the Release workflow for the revert commit failed before you removed the label, rerun it.
+
+Release Please then opens a new release PR with all commits since the last tag. It can use the same version again, because that version was never tagged or published. Add any fix before you merge the new release PR.
 
 ## SDK stability and the path to 1.0
 

@@ -12,6 +12,7 @@ import test, { type TestContext } from "node:test";
 import { reply } from "../src/server/pg-rooms.ts";
 import { type Database, start } from "./persistent-child.ts";
 import { closePeers, peer } from "./room-peer.ts";
+import { connectionString } from "./postgres-url.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
 import { type Points, type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
@@ -118,6 +119,27 @@ test("expiry releases the saved profiles and verification leaves them untouched"
   assert.deepEqual(again.a.frame.state.points, [2, 1]);
 });
 
+test("a lost first commit reply keeps the tokens of both seats retryable", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql === "COMMIT") throw new Error("reply lost");
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  const a = peer(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  const b = peer(host.url, { type: "join", invite: a.seat.invite });
+  assert.equal(await b.closed, 1012);
+  for (const user of [a, b])
+    assert.equal(await peer(host.url, { type: "resume", token: user.seat.token }).closed, 1012);
+});
+
 test("a silent PostgreSQL connection closes every match and lets the host stop", bounded, async t => {
   const errors: string[] = [];
   t.mock.method(console, "error", (text: string) => errors.push(text));
@@ -157,7 +179,6 @@ test("a silent PostgreSQL connection closes every match and lets the host stop",
   await assert.rejects(host.close(), /did not answer/);
 });
 
-const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL restores a paused match and releases both profiles on leave", {
   ...bounded,
   skip: !connectionString,

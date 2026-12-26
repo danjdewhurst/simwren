@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import test from "node:test";
 import { createPostgresSaveStore } from "../src/server/postgres.ts";
+import { connectionString } from "./postgres-url.ts";
 import { createRoomHost } from "../src/server/host.ts";
 import { tally, tallySaves } from "./save-game.ts";
 import { serve, pair, score } from "./save-peers.ts";
@@ -133,7 +134,6 @@ test("PostgreSQL retries only a table creation that another host wins", async ()
   assert.equal(queries.length, 1);
 });
 
-const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL isolates profiles and retains the last save after a rejected replacement", {
   skip: !connectionString,
 }, async () => {
