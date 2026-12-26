@@ -105,8 +105,9 @@ test("recovery rejects incompatible records and counts downtime toward expiry", 
   await host.stop();
   assert.throws(
     () => createRoomHost(game, {}, { recovery: { ...recovery(path), gameId: "different" } }),
-    /another game/,
+    /another game or rules revision, counter-v1\. Start the previous build .* delete row [a-f0-9-]{36} from simwren_rooms/,
   );
+  assert.throws(() => createRoomHost({ ...game, slots: 3 }, {}, { recovery: recovery(path) }), /slot count/);
   assert.throws(
     () =>
       createRoomHost(game, {}, { recovery: { ...recovery(path), acceptsState: (_): _ is number => false } }),
@@ -119,6 +120,44 @@ test("recovery rejects incompatible records and counts downtime toward expiry", 
   await next.stop();
   clock.mock.restore();
   assert.deepEqual((await serve(t, path)).rooms.list(), []);
+});
+
+for (const change of ["gameId", "acceptsState", "slots"])
+  test(`an expired match from old rules does not block a new ${change}`, bounded, async t => {
+    const path = directory();
+    const host = await serve(t, path);
+    await pair(host.url);
+    await host.stop();
+    const now = Date.now();
+    const clock = t.mock.method(Date, "now", () => now + 61000);
+    const next = createRoomHost(
+      { ...game, slots: change === "slots" ? 3 : 2 },
+      {},
+      {
+        recovery: {
+          ...recovery(path),
+          ...(change === "gameId" ? { gameId: "counter-v2" } : {}),
+          ...(change === "acceptsState" ? { acceptsState: (_): _ is number => false } : {}),
+        },
+      },
+    );
+    assert.deepEqual(next.rooms.list(), []);
+    await next.rooms.stop();
+    clock.mock.restore();
+    const db = new DatabaseSync(path);
+    assert.deepEqual(db.prepare("SELECT id FROM simwren_rooms").all(), []);
+    db.close();
+  });
+
+test("a damaged expired record still prevents startup", bounded, async t => {
+  const path = directory();
+  const host = await serve(t, path);
+  await pair(host.url);
+  await host.stop();
+  const db = new DatabaseSync(path);
+  db.exec(`UPDATE simwren_rooms SET data = replace(data, '"expires":', '"expires":0,"old":')`);
+  db.close();
+  assert.throws(() => createRoomHost(game, {}, { recovery: recovery(path) }), /checksum/);
 });
 
 test("a restored seat keeps only the rest of its reconnect time", bounded, async t => {
