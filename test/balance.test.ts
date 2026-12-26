@@ -175,6 +175,98 @@ test("an unrelated worker can import the public API without dispatch from worker
   assert.equal(code, 0);
 });
 
+test("a state that JSON cannot store aborts the batch on any seed", async () => {
+  const broken = (initial: string, step: string) =>
+    factory(`
+      return {
+        game: {slots: 2, initial: () => ${initial}, step: s => ${step}},
+        bots: [() => null, () => null],
+        done: s => s.tick === 2, outcome: s => ({winner: s.x >= 0 ? 0 : 1, objective: true})
+      };
+    `);
+  const start = "({x: 0, tick: 0})";
+  // Seed 3 is not in the samples. The state is valid again at the end.
+  const transient = broken(start, "({x: job.seed === 3 && s.tick === 0 ? 0 / 0 : 0, tick: s.tick + 1})");
+  await assert.rejects(
+    runBalance(transient, { ...config, pairs: 4 }),
+    /"seed":3.*\$\.steps\[0\]\.expectedState\.x: expected a JSON value with finite numbers/,
+  );
+  await assert.rejects(
+    runBalance(broken("({x: job.seed === 3 ? NaN : 0, tick: 0})", "({...s, tick: s.tick + 1})"), {
+      ...config,
+      pairs: 4,
+    }),
+    /"seed":3.*\$\.initialState\.x: expected/,
+  );
+  const report = await runBalance(transient, { ...config, pairs: 2 });
+  assert.deepEqual(
+    report.results[0]?.seats.map(seat => seat.wins),
+    [4, 0],
+  );
+});
+
+test("a bot or a step that edits the state in place aborts the batch", async () => {
+  const fixture = factory(`
+    return {
+      game: {slots: 2, initial: () => ({hand: [3, 1, 2], tick: 0}), step: s => ({...s, tick: s.tick + 1})},
+      bots: [() => null, s => { s.hand.sort(); return null }],
+      done: s => s.tick === 1, outcome: () => ({winner: 0, objective: true})
+    };
+  `);
+  await assert.rejects(
+    runBalance(fixture, { ...config, pairs: 1 }),
+    /"seed":1.*Tick 1: bot in slot 1 changed the existing state at \$\.hand\[0\]/,
+  );
+  const rules = factory(`
+    return {
+      game: {slots: 2, initial: () => ({tick: 0}), step: s => { s.tick++; return s }},
+      bots: [() => null, () => null],
+      done: s => s.tick === 1, outcome: () => ({winner: 0, objective: true})
+    };
+  `);
+  await assert.rejects(
+    runBalance(rules, { ...config, pairs: 1 }),
+    /"seed":1.*Tick 1: step changed the existing state at \$\.tick/,
+  );
+});
+
+test("a batch ends each match at done and accepts a command of any size", async () => {
+  const fixture = factory(`
+    const spots = [0, 10, 20, 30];
+    return {
+      game: {
+        slots: 2, initial: () => ({lap: 0, at: 0}), accepts: text => text.length === 3000,
+        step({lap}) {
+          const at = spots[lap + 1];
+          if (at === undefined) throw new Error("No spot after the finish");
+          return {lap: lap + 1, at};
+        }
+      },
+      bots: [() => "x".repeat(3000), () => null],
+      done: s => s.lap === 3, outcome: () => ({winner: 0, objective: true})
+    };
+  `);
+  const report = await runBalance(fixture, { ...config, variants: ["control"], pairs: 2 });
+  assert.deepEqual([report.matches, report.results[0]?.meanTicks], [4, 3]);
+});
+
+test("a view that edits the state aborts the batch", async () => {
+  const fixture = factory(`
+    return {
+      game: {
+        slots: 2, initial: () => ({tick: 0, seen: 0}), step: s => ({...s, tick: s.tick + 1}),
+        view(s) { s.seen++; return s.tick }
+      },
+      bots: [() => null, () => null],
+      done: s => s.tick === 1, outcome: () => ({winner: 0, objective: true})
+    };
+  `);
+  await assert.rejects(
+    runBalance(fixture, { ...config, pairs: 1 }),
+    /"seed":1.*Tick 1: view for slot 0 changed the existing state at \$\.seen/,
+  );
+});
+
 test("worker progress messages cannot replace a balance report", async () => {
   const fixture = new URL(
     `data:text/javascript,${encodeURIComponent(`

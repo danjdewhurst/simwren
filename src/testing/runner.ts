@@ -194,18 +194,21 @@ export function skipsSnapshot({ cadence }: Pick<Game<never, never>, "cadence">, 
 
 /**
  * @internal Share the exact initial state with a project recorder.
- * With strict, check everything that a live room needs. This needs JSON states. Compare the state and inputs around
- * each callback, project every state for every slot, limit the size of a command and run some ticks after the end.
+ * With "mutations", compare the state and inputs around each callback. This needs JSON states. "room" adds everything
+ * else that a live room needs: project every state for every slot, limit the size of a command, refuse a match that
+ * is done before the first step and run some ticks after the end.
  * onTick receives the tick of the callbacks that run next, so a caller can place an error that one throws.
  */
 export function runFromState<State, Input, View>(
   game: Game<State, Input> | PrivateGame<State, Input, View>,
   match: BotMatch<State, Input, State | View>,
   initialState: State,
-  strict = false,
+  checks?: "mutations" | "room",
   onTick?: (tick: number) => void,
 ): ProjectResult<State> {
   const { maxTicks } = match;
+  const strict = checks !== undefined;
+  const live = checks === "room";
   let state = initialState;
   let ticks = 0;
   if (!Number.isSafeInteger(maxTicks) || maxTicks < 0) {
@@ -281,14 +284,14 @@ export function runFromState<State, Input, View>(
     let mutation = match.check && changed(ticks, "check");
     if (mutation) return { ...mutation, state, ticks };
     if (reason !== undefined) return { ok: false, state, ticks, tick: ticks, code: "assertion", reason };
-    const failed = before === undefined ? undefined : show(state, ticks, before);
+    const failed = live && before !== undefined ? show(state, ticks, before) : undefined;
     if (failed) return { ...failed, state, ticks };
     const complete = match.done(state);
     mutation = changed(ticks, "done");
     if (mutation) return { ...mutation, state, ticks };
     if (complete) {
       // Zero only checks the initial state.
-      if (!strict || maxTicks === 0) return { ok: true, state, ticks };
+      if (!live || maxTicks === 0) return { ok: true, state, ticks };
       const failed =
         ticks === 0 ? ({ ok: false, code: "config", tick: 0, reason: doneAtStart } as const) : rest();
       return failed ? { ...failed, state, ticks } : { ok: true, state, ticks };
@@ -310,7 +313,9 @@ export function runFromState<State, Input, View>(
     const texts: string[] = [];
     const invalid: unknown[] = [];
     for (const [slot, bot] of bots.entries()) {
-      const view = (strict && game.view ? views[slot] : playerView(game, state, slot)) as State | View;
+      const view = (live && game.view ? views[slot] : playerView(game, state, slot)) as State | View;
+      mutation = game.view && !live ? changed(tick, `view for slot ${slot}`) : undefined;
+      if (mutation) return { ...mutation, state, ticks };
       let input = bot(view, tick);
       mutation = changed(tick, `bot in slot ${slot}`);
       if (mutation) return { ...mutation, state, ticks };
@@ -353,7 +358,7 @@ export function runFromState<State, Input, View>(
         mutation = edit(input, text);
         if (mutation) return { ...mutation, state, ticks };
         if (accepted) {
-          // The rules can edit a decoded command. Without strict, this is still the bot's own object.
+          // The rules can edit a decoded command. Without checks, this is still the bot's own object.
           command = game.normalizeInput(text === undefined ? structuredClone(input) : input);
           if (text !== undefined) {
             try {
@@ -370,7 +375,7 @@ export function runFromState<State, Input, View>(
       mutation = edit(command, canonical);
       if (mutation) return { ...mutation, state, ticks };
       if (!accepted) return refuse(sent => `Check the invalid command from bot in slot ${slot}: ${sent}`);
-      const size = text && oversize(text);
+      const size = live && text && oversize(text);
       if (size) return refuse(() => `The command from bot in slot ${slot} ${size}`);
       inputs[slot] = command;
     }
