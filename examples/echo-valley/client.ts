@@ -1,6 +1,6 @@
 import { bindSound } from "../../src/client/audio.ts";
 import { connect } from "../../src/client/connection.ts";
-import { trailControls } from "../trail-controls.ts";
+import { standWhilePaused, trailControls } from "../trail-controls.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
 import { blend } from "./display.ts";
@@ -55,8 +55,9 @@ async function start() {
   const { read, clear, turn } = trailControls(canvas, follow, false);
   function frame(now: number) {
     turn(now);
-    const state = display.view(performance.now());
-    if (state && latest) {
+    const view = display.view(performance.now());
+    if (view && latest) {
+      const state = standWhilePaused(latest, view);
       const { slot, connected } = latest;
       draw(state, slot, connected);
       const player = state.players[slot];

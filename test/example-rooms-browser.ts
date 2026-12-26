@@ -463,6 +463,63 @@ async function play(browser: Browser, { name, create, act, sound, named }: Game)
   }
 }
 
+/** A fox that moves when the rival drops must stand while the match is paused. */
+async function pausedFox(browser: Browser, name: string, { server, sockets, rooms }: Host) {
+  const pages: Page[] = [];
+  try {
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    const url = `http://127.0.0.1:${address.port}`;
+    const open = async () => {
+      const page = await browser.newPage({ hasTouch: true });
+      pages.push(page);
+      page.setDefaultTimeout(20_000);
+      // Record the state of each frame instead of a slow software picture.
+      const body = `
+        import { createScene as create } from "/scene.js?real";
+        export * from "/scene.js?real";
+        export const createScene = async canvas => ({
+          ...(await create(canvas)),
+          draw: state => { window.motions = state.players.map(player => player.motion); },
+        });`;
+      await page.route("**/scene.js", route => route.fulfill({ contentType: "text/javascript", body }));
+      await page.route("**/scene.js?real", async route =>
+        route.fulfill({ response: await route.fetch({ url: `${url}/scene.js` }) }),
+      );
+      const player = follow(page);
+      await page.goto(url);
+      await page.locator("#invite").waitFor();
+      return player;
+    };
+    const a = await open();
+    const b = await open();
+    await start([a, b]);
+    const motion = ({ state }: RoomSnapshot<unknown>) => (state as Valley | Forest).players[1]?.motion;
+    await Promise.all([
+      b.until("walk", frame => motion(frame) === "walk"),
+      b.page.waitForFunction(() => "motions" in window && String(window.motions).includes("walk")),
+      b.page.keyboard.down("d"),
+    ]);
+    const paused = b.until("paused", ({ phase }) => phase === "paused");
+    await a.page.close();
+    await paused;
+    assert.equal(motion(b.frame), "walk", `${name}: the fox stopped before the pause`);
+    await lobby(b.page).getByText("Match paused").waitFor();
+    // Forget the frames from before the pause.
+    await b.page.evaluate(() => Reflect.deleteProperty(window, "motions"));
+    const drawn = await b.page.waitForFunction(() => "motions" in window && String(window.motions));
+    assert.equal(await drawn.jsonValue(), "idle,idle", `${name}: a fox moves during a pause`);
+  } finally {
+    await Promise.allSettled(pages.map(page => page.close()));
+    for (const socket of sockets.clients) socket.terminate();
+    sockets.close();
+    server.close();
+    await rooms.stop();
+  }
+}
+
 /** Play every other two-player example by invite. The WebGL games need their own browser. */
 export async function exampleRooms(only: readonly string[] = []) {
   const names = games.map(({ name }) => name);
@@ -470,6 +527,11 @@ export async function exampleRooms(only: readonly string[] = []) {
   const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
   try {
     for (const game of games) if (chosen.includes(game.name)) await play(browser, game);
+    for (const [name, create] of [
+      ["Echo Valley", createValleyRooms],
+      ["Wildwood", createWildwoodRooms],
+    ] as const)
+      if (chosen.includes(name)) await pausedFox(browser, name, create());
     console.log(`Example rooms browser check passed: ${chosen.join(", ")}`);
   } finally {
     await browser.close();

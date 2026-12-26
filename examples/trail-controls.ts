@@ -1,9 +1,18 @@
 import { bindControls, bindLook, bindMovement } from "../src/client/ui.ts";
 import type { createFollowCamera } from "../src/client/follow3d.ts";
+import type { Snapshot } from "../src/game.ts";
 import { pressCounter } from "./press-counter.ts";
 function required<T>(node: T | null) {
   if (!node) throw new Error("Missing trail interface");
   return node;
+}
+/** A paused private match repeats its last state. Show every fox standing, so none runs or steps on the spot. */
+export function standWhilePaused<S extends { players: { motion: string }[] }>(
+  snapshot: Snapshot<S>,
+  state: S,
+): S {
+  if (!("phase" in snapshot) || snapshot.phase === "playing") return state;
+  return { ...state, players: state.players.map(player => ({ ...player, motion: "idle" })) };
 }
 export function trailControls(
   canvas: HTMLCanvasElement,

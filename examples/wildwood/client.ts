@@ -1,5 +1,5 @@
 import { connect } from "../../src/client/connection.ts";
-import { trailControls } from "../trail-controls.ts";
+import { standWhilePaused, trailControls } from "../trail-controls.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { gems, type Move, type State } from "./game.ts";
 import { createDisplay } from "./prediction.ts";
@@ -76,7 +76,7 @@ async function start() {
     const playing = director.playing;
     if (snapshot)
       draw(
-        display.view(performance.now()) ?? snapshot.state,
+        standWhilePaused(snapshot, display.view(performance.now()) ?? snapshot.state),
         snapshot.slot,
         snapshot.connected,
         mode === "Orbit",
