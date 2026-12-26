@@ -4,7 +4,7 @@ Simwren runs the same game rules in a live multiplayer room and in a headless te
 
 ## Design rules
 
-1. **Keep the simulation independent.** Given the same initial state and sequence of input frames, the rules must produce the same state at every tick. Keep clocks, sockets, files, browser APIs and unseeded randomness outside the rules.
+1. **Keep the simulation independent.** Given the same initial state and sequence of input frames, the rules must produce the same state at every tick. Keep clocks, sockets, files, browser APIs and unseeded randomness outside the rules. Do not store results of `Math.sin` and similar functions, because [their last digits depend on the processor](docs/sdk-rules.md#angles-and-directions).
 2. **Share one TypeScript SDK.** Put reusable operations in functions that both agents and application developers can call. The [CLI](src/cli/cli.ts) handles arguments, output and exit codes. Keep game logic and replay comparisons in the SDK.
 3. **Test each boundary.** Test rules with input frames, rooms with real WebSocket clients and CLI commands in separate processes. Use browser tests for controls, visual feedback and agreement between players.
 

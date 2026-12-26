@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [RPG progression](rpg.md) · [Physics](physics.md)
 
-[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Repeatable randomness](#repeatable-randomness) · [Command shapes](#command-shapes) · [Levels and scenes](#levels-and-scenes)
+[Inventory](#inventory) · [Combat](#combat) · [Environment](#environment) · [Repeatable randomness](#repeatable-randomness) · [Angles and directions](#angles-and-directions) · [Command shapes](#command-shapes) · [Levels and scenes](#levels-and-scenes)
 
 ## Inventory
 
@@ -139,6 +139,31 @@ const next = game.step(game.initial(), ["draw"]);
 A seed or position is an unsigned 32-bit integer. Invalid seeds, limits and empty `pick` lists throw `RangeError` before a draw. The same seed always gives the same sequence. A change to that sequence is a breaking change.
 
 If you forget to store `state`, the next step repeats the same draws. Keep the seed and position out of every player view in a private game. A player who knows either can predict each draw, and a player who sees enough results can work out the position. Do not use this module for credentials, invitations or prizes. A 32-bit position cannot reach every order of a list with more than 12 items.
+
+## Angles and directions
+
+Do not store the result of `Math.sin`, `Math.cos`, `Math.tan`, `Math.atan2`, `Math.exp`, `Math.log` or `Math.pow` with a fraction in the game state. JavaScript lets each engine choose the last digits. Node gives different digits on arm64 and x64, so a trace from an Apple silicon Mac can stop with `divergence` on an x64 server. Import `sin`, `cos` and `atan2` from `simwren/physics` in game rules. They use only arithmetic that gives the same digits everywhere.
+
+<!-- guide: sdk -->
+```ts
+import { atan2, cos, sin } from "simwren/physics";
+
+type Ship = { x: number; y: number; heading: number };
+
+const forward = ({ x, y, heading }: Ship, speed: number): Ship => ({
+  x: x + cos(heading) * speed,
+  y: y + sin(heading) * speed,
+  heading,
+});
+const face = (ship: Ship, x: number, y: number): Ship => ({ ...ship, heading: atan2(y - ship.y, x - ship.x) });
+const next = forward(face({ x: 0, y: 0, heading: 0 }, 3, 4), 0.5);
+```
+
+- Angles are in radians. `atan2(y, x)` takes `y` first, like `Math.atan2`, and returns a value from −π to π.
+- Results agree with `Math` to 15 decimals for angles up to one million radians and take about the same time. No result is a negative zero. A value that is not finite gives `NaN`.
+- `+`, `-`, `*`, `/`, `%`, `Math.sqrt` and the rounding functions already give the same digits everywhere. You can also round another result to a coarse grid before you store it, but a value near the middle of two grid steps can still differ.
+- `Math.hypot` gives the same digits in every supported Node build, but not in every JavaScript engine. If a stored distance must also match outside Node, use `Math.sqrt(x * x + y * y)`.
+- Code that only draws can use `Math.sin` and the others.
 
 ## Command shapes
 

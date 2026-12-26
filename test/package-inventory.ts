@@ -58,6 +58,7 @@ const internal = [
   "rules3d",
   "server",
   "trace-file",
+  "trig",
   ...[
     "bin",
     "cli",
