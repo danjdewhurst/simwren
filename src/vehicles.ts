@@ -98,16 +98,17 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
   function surface(x: number, z: number) {
     const y = world.surface(x, z);
     if (!Number.isFinite(y)) throw new RangeError("Expected a finite vehicle surface height");
-    return y;
+    // Adding 0 turns -0 into 0, which JSON can store.
+    return y + 0;
   }
 
   function initial(position: Point): VehicleState {
     const { x, y, z } = position;
     if (![x, y, z].every(Number.isFinite)) throw new RangeError("Expected a finite vehicle position");
     return {
-      x,
-      y,
-      z,
+      x: x + 0,
+      y: y + 0,
+      z: z + 0,
       heading: 0,
       speed: 0,
       verticalSpeed: 0,
@@ -180,7 +181,7 @@ export function createVehicle(options: VehicleConfig, world: VehicleWorld) {
           const z = state.z + side * Math.cos(state.heading);
           const y = world.exitHeight(x, z, slot, { x: state.x, y: state.y, z: state.z });
           if (y === null || !Number.isFinite(y) || Math.abs(state.y - y) > 1) continue;
-          const position = { x, y, z };
+          const position = { x, y: y + 0, z };
           const footprint = { x, z, width: 2 * radius, depth: 2 * radius, top: y };
           if (onFoot.some(point => point && overlaps(point.x, point.z, footprint))) continue;
           onFoot[slot] = position;
