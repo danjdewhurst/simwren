@@ -4,6 +4,7 @@ import { linkSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "n
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createCommand } from "../src/cli/create.ts";
+import { environmentAt as fromSource } from "../src/environment.ts";
 import { linkStarter, workspace } from "./starter-fixture.ts";
 
 /** A new platformer whose type checks are off, because the template test already checks its types. */
@@ -35,6 +36,38 @@ async function platformer(t: TestContext) {
   };
   return { cwd, target, run, importMap, add, restore };
 }
+
+test("an export embeds every rule helper that needs no other module", async t => {
+  const { run, importMap, add } = await platformer(t);
+  const helpers = [
+    "simwren",
+    "simwren/character",
+    "simwren/combat",
+    "simwren/construction",
+    "simwren/environment",
+    "simwren/input",
+    "simwren/inventory",
+    "simwren/level",
+    "simwren/physics",
+    "simwren/plugins",
+    "simwren/predict",
+    "simwren/random",
+    "simwren/rpg",
+    "simwren/world3d",
+  ];
+  add("game.ts", helpers.map((name, i) => `export * as helper${i} from "${name}";`).join("\n"));
+  const { status, stderr } = run();
+  assert.equal(status, 0, stderr);
+  const imports = importMap();
+  assert.deepEqual(
+    helpers.filter(name => !imports[name]),
+    [],
+  );
+  // The module in the file works on its own.
+  const { environmentAt } = await import(imports["simwren/environment"]);
+  const calendar = { ticksPerDay: 8, daysPerSeason: 1, weatherTicks: 3, seed: 42, westWind: 3, eastWind: -3 };
+  assert.deepEqual(environmentAt(calendar, 9), fromSource(calendar, 9));
+});
 
 test("an export embeds its imports and does not write through a link to the previous file", async t => {
   const { cwd, target, run, importMap, add } = await platformer(t);

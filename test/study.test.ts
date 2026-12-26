@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { compare, evaluate, fixture, scoreSession, tasks } from "./study/protocol.ts";
+import { compare, evaluate, fixture, scoreSession, tasks, version } from "./study/protocol.ts";
 
 test("the held-out project needs both the original and a playable copy as start", () => {
   const project = fixture("fork");
@@ -81,7 +81,7 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   const project = JSON.parse(run("fixture", "rename").stdout);
   project.levels[0].name = "Reed Hollow";
   const valid = {
-    version: 1,
+    version,
     cohort: "agent",
     rows: [
       { task: "rename", phase: "cold", interventions: 0, authorMs: 42, project, private: "sensitiveMarker" },
@@ -90,6 +90,7 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   writeFileSync(file, JSON.stringify(valid));
   const result = run("sessions", file);
   assert.equal(result.status, 0);
+  assert.equal(JSON.parse(result.stdout).version, version);
   assert.equal(JSON.parse(result.stdout).comparison[0].completed, 1);
   assert(!result.stdout.includes("sensitiveMarker"));
   writeFileSync(file, "sensitiveMarker{");
@@ -105,7 +106,7 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
   });
   process.argv = [process.execPath, "run.ts", "sessions", file];
   for (const [index, input] of [
-    JSON.stringify({ ...valid, version: 2 }),
+    JSON.stringify({ ...valid, version: version - 1 }),
     JSON.stringify({ ...valid, cohort: "other" }),
     JSON.stringify({ ...valid, rows: Array(501).fill({}) }),
   ].entries()) {
@@ -113,7 +114,7 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
     await assert.rejects(import(`./study/run.ts?check=${index}`), error => {
       // An uncaught error prints this text.
       const text = inspect(error);
-      assert.match(text, /^Error: Expected 1–500 version 1 sessions/);
+      assert.match(text, /^Error: Expected 1–500 version 2 sessions/);
       return !text.includes("sensitiveMarker");
     });
   }

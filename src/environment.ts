@@ -1,3 +1,5 @@
+import { createRandom } from "./random.ts";
+
 export type Calendar = {
   ticksPerDay: number;
   daysPerSeason: number;
@@ -45,7 +47,8 @@ export type Environment = {
 function sample(c: Calendar, tick: number) {
   const day = Math.floor(tick / c.ticksPerDay);
   const interval = Math.floor(tick / c.weatherTicks);
-  let hash = Math.imul(interval ^ c.seed, 0x9e3779b1);
+  // Mix the seed first. Without this, seeds 42 and 43 give the same forecast with each pair of intervals swapped.
+  let hash = Math.imul(interval ^ createRandom(c.seed).integer(2 ** 32), 0x9e3779b1);
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
   const bits = (hash ^ (hash >>> 13)) >>> 0;
   return {

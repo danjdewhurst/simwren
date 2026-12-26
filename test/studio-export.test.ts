@@ -110,12 +110,22 @@ test("Studio exports only the start scene and a self-contained player", async t 
       assert.equal((await fetch(url + "/" + path)).status, 404, path);
     const level = await (await fetch(url + "/level.json")).json();
     assert.deepEqual(level.environment, first.environment);
-    assert.equal((await fetch(url + "/src/environment.js")).status, 200);
     assert.deepEqual(level.npc, first.npc);
     assert.deepEqual(level.rules, first.rules);
     assert.deepEqual(level.appearance, first.appearance);
-    for (const path of ["/appearance.js", "/display.js", "/src/predict.js"])
-      assert.equal((await fetch(url + path)).status, 200, path);
+    // Follow each import from the player, so no module can be missing.
+    const seen = new Set<string>();
+    const open = ["/player.js"];
+    for (let file = open.pop(); file; file = open.pop()) {
+      if (seen.has(file)) continue;
+      seen.add(file);
+      const response = await fetch(url + file);
+      assert.equal(response.status, 200, file);
+      for (const [, path = ""] of (await response.text()).matchAll(/(?:from|import) ?"(\.[^"]+)"/g))
+        open.push(new URL(path, url + file).pathname);
+    }
+    for (const path of ["/appearance.js", "/display.js", "/src/environment.js", "/src/predict.js"])
+      assert(seen.has(path), path);
     assert.deepEqual(
       level.assets,
       project.assets.filter(a => a.id === "crate"),

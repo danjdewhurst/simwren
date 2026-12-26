@@ -13,6 +13,7 @@ import {
   phases,
   scoreSession,
   tasks,
+  version,
   type Task,
   type Trial,
 } from "./protocol.ts";
@@ -136,13 +137,13 @@ if (mode === "sessions" && arg && !extra.length) {
   )
     throw new Error("Invalid session envelope");
   if (
-    data?.version !== 1 ||
+    data?.version !== version ||
     !["agent", "human"].includes(data.cohort) ||
     !Array.isArray(data.rows) ||
     !data.rows.length ||
     data.rows.length > 500
   )
-    throw new Error("Expected 1–500 version 1 sessions for one agent or human cohort");
+    throw new Error(`Expected 1–500 version ${version} sessions for one agent or human cohort`);
   cohort = data.cohort;
   for (const row of data.rows) rows.push(scoreSession(row));
 } else if ((mode === "rename" || mode === "fork") && !extra.length && /^([1-9]|10)$/.test(arg ?? "3")) {
@@ -172,7 +173,7 @@ const playwright = JSON.parse(await readFile("node_modules/playwright-core/packa
 console.log(
   JSON.stringify(
     {
-      version: 1,
+      version,
       cohort,
       revision,
       fixtures,

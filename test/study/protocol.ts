@@ -4,16 +4,18 @@ import { parseProject, projectLevel } from "../../src/project3d.ts";
 import { inspectLayout, runLayout } from "../layout-corpus.ts";
 import { createGame } from "../../examples/studio/game.ts";
 
+// Reports and session files carry this version. Raise it with every change to a brief, layout or outcome.
+export const version = 2;
 export const tasks = {
   rename: {
     seed: 42,
-    hash: "2f5a5f369c67afadf0cae7334045647edc1a3d0ee29e0ff8679ab7ea5212db18",
+    hash: "212a10db4223a12341f5b47e752ddeb8fd8a4ba5504cec0f45da4bf90885dd97",
     name: "Reed Hollow",
     brief: "Rename the starting level to Reed Hollow and save the complete project.",
   },
   fork: {
     seed: 127,
-    hash: "82b8935fbc2f69e17f399db6a21cab81871c17aa10bf46e07258278621f3cab7",
+    hash: "1d1745f1d5e329e22a1b58c45e364006ea26713d70502f26e0f431960643c013",
     name: "North Pier",
     brief:
       "Keep the original level. Copy it, name the copy North Pier, set it as start and save the complete project.",

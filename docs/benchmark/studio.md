@@ -1,4 +1,4 @@
-# Studio workflow benchmark v1
+# Studio workflow benchmark v2
 
 Use a clean checkout with Node 24 or 26, npm, Git and Chrome. Run `npm ci`. Use a quiet host and the same browser binary, GPU configuration and machine limits on both revisions. Keep the JSON reports outside the checkout.
 
@@ -9,7 +9,7 @@ npm run --silent benchmark:studio -- rename 3 > /tmp/rename.json
 npm run --silent benchmark:studio -- fork 3 > /tmp/fork.json
 ```
 
-The [protocol](../../test/study/protocol.ts) freezes the briefs, layout seeds and expected outcomes. The [runner](../../test/study/run.ts) includes the evaluator revision, OS, CPU, visible parallelism, physical RAM, Node, Playwright, browser version and SHA-256 of each generated level. Compare only matching hashes and versions of the protocol. Record any container limits separately. Rerun each revision in alternate order. Use 1–10 pairs per command.
+The [protocol](../../test/study/protocol.ts) freezes the briefs, layout seeds and expected outcomes. The [runner](../../test/study/run.ts) includes the evaluator revision, OS, CPU, visible parallelism, physical RAM, Node, Playwright, browser version and SHA-256 of each generated level. Compare only matching hashes and versions of the protocol. Version 2 has new layouts for both seeds, so do not compare its results with version 1 reports. The runner refuses version 1 session files. Record any container limits separately. Rerun each revision in alternate order. Use 1–10 pairs per command.
 
 ## Tasks and scoring
 
@@ -28,7 +28,7 @@ Measure integer milliseconds from brief delivery until submission or abandonment
 
 <!-- guide: data -->
 ```json
-{"version":1,"cohort":"agent","rows":[{"task":"rename","phase":"cold","authorMs":540000,"interventions":0,"failure":"timeout"}]}
+{"version":2,"cohort":"agent","rows":[{"task":"rename","phase":"cold","authorMs":540000,"interventions":0,"failure":"timeout"}]}
 ```
 
 Use `agent` or `human` and 1–500 rows within 4 MiB. Run `node test/study/run.ts sessions /tmp/sessions.json`. The output omits submissions. Recorded author time and intervention counts depend on the observer. Script timings and zero interventions describe automation only. Never pool them with participant results.
