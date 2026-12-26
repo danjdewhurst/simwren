@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { encodeSave, isSaveGameId, maxSaveBytes, readSave, SaveError } from "./saves.ts";
-import { openPrivateDatabase } from "./sqlite.ts";
+import { openPrivateDatabase, sqliteRoomStatements } from "./sqlite.ts";
 
 export interface RoomRecovery<State> {
   /** A dedicated SQLite file for this host. */
@@ -33,19 +33,8 @@ export function openRecovery<State>(options: RoomRecovery<State>, slots: number,
   const codec = checkpointCodec(options, slots, limit);
   const db = openPrivateDatabase(options.path);
   try {
-    db.exec(`PRAGMA locking_mode=EXCLUSIVE;
-      BEGIN EXCLUSIVE;
-      CREATE TABLE IF NOT EXISTS simwren_rooms (id TEXT PRIMARY KEY, data TEXT NOT NULL);
-      COMMIT;`);
-    const remove = db.prepare("DELETE FROM simwren_rooms WHERE id = ?");
-    const put = db.prepare("INSERT OR REPLACE INTO simwren_rooms(id, data) VALUES (?, ?)");
-    const { restored, expired } = codec.load(
-      db
-        .prepare(
-          "SELECT id, CASE WHEN length(CAST(data AS BLOB)) <= ? THEN data END AS data FROM simwren_rooms",
-        )
-        .iterate(maxSaveBytes),
-    );
+    const { load, put, remove } = sqliteRoomStatements(db);
+    const { restored, expired } = codec.load(load());
     for (const id of expired) remove.run(id);
     return {
       restored,
