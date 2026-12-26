@@ -14,6 +14,7 @@ import {
   compilerError,
   configChain,
   devPage,
+  earlyScripts,
   errorDetail,
   isBuildInput,
   localPaths,
@@ -316,6 +317,13 @@ test("the overlay goes before the last closing body tag in any case", () => {
     "<!-- <script> --><i><SCRIPT>1</SCRIPT><script>2</script><script></script></body>",
   );
   assert.equal(devPage("<p></p></body>", tag, "<i>"), "<p></p><i><script></script></body>");
+  // A page error in an inline script names its line in index.html.
+  const [client = "", script = ""] = ['<script src="/client.js">', "null.boom;"];
+  const page = `<body>\n${client}</script>\n<script>\n${script}\n</script>\n</body>`;
+  assert.equal(
+    devPage(page, tag, earlyScripts).split("\n").indexOf(script),
+    page.split("\n").indexOf(script),
+  );
 });
 
 test("a frame shrinks to fit its column and the window, and the page names missing seats", () => {
@@ -710,7 +718,11 @@ test("developer routes inspect an opened trace and leave other paths to the game
     headers: json,
     body: JSON.stringify({ trace: summary.trace }),
   });
-  assert.deepEqual(await replayed.json(), { ok: true, ticks: 3, ran: { generation: 1, buildOk: true } });
+  assert.deepEqual(await replayed.json(), {
+    ok: true,
+    ticks: 3,
+    ran: { generation: 1, buildOk: true },
+  });
   const restored = await open(base, { ...trace, restored: true });
   assert.notEqual(restored, summary.trace);
   // Both traces stay open, so two debugger tabs do not replace each other's trace.
