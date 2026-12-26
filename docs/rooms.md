@@ -302,6 +302,12 @@ const host = await createPersistentRoomHost(game, files, {
 });
 ```
 
+This host never plays with a save that it cannot use, because each checkpoint must match the player saves:
+
+- If a save does not pass every [check](#save-format-and-storage), for example because `accepts` rejects it, the player cannot create or join a room with that profile. Each try closes with 4013 until you fix the save or `accepts`. A refused guest does not end the room.
+- If `restore` throws, the room closes for everyone with 4013.
+- If `progress` throws, returns data that is not JSON or exceeds 1 MiB, or returns a value that `accepts` rejects, the transaction fails. The match closes with 1012, and the host pauses new rooms. The last committed checkpoint stays.
+
 For PostgreSQL, replace `database` with `{ client }`. Supply a dedicated connected `pg.Client` in autocommit mode with a fixed trusted schema. Disable client query timeouts and automatic reconnect. Do not share the connection with other operations or use a pool. The host creates `simwren_rooms` and `simwren_saves`. It holds a session advisory lock on the schema. Handle client errors, await `host.rooms.stop()` before shutdown and end the client in a `finally` block even if startup or shutdown fails. The host waits for outstanding transactions. Set database-side statement and lock timeouts for your deployment.
 
 Use one host per private SQLite file or PostgreSQL schema. Keep other writers out, including standalone profile stores. Existing player saves work with the same game ID and compatible rules. Each player keeps their save version. New players use version 1. Keep `maxRooms` at least as large as the number of stored checkpoints at startup, including expired rows. Use a database without active standalone room records. Back up both tables together. Change the recovery ID when rules change and drain active matches before incompatible upgrades.
@@ -474,7 +480,7 @@ Send `{ type: "input", epoch, sequence, input }` during play. Use the current ep
 | 4010 | `busy` | Host at capacity or stopped |
 | 4011 | `draining` | The operator paused new rooms. Existing invitations and seats remain valid. |
 | 4012 | `verification` | The operator ended the verification room. Check the CLI report for the result. |
-| 4013 | `storage` | The host reached its profile load limit, storage failed or the wait exceeded five seconds. Retry later. |
+| 4013 | `storage` | The host reached its profile load limit, storage failed or the wait exceeded five seconds. Retry later. A [persistent host](#save-players-and-matches-together) also sends this code when it cannot use a save. Then each retry fails until you fix the save or the game. |
 | 4014 | `removed` | The player in the first seat of an open roster [removed this player](#remove-a-player) |
 | 1008, 1009, 1011, 4002, 4008 | `invalid` | Policy, payload, game, snapshot or admission failure |
 | Other | `disconnected` | Transport loss or server shutdown |
