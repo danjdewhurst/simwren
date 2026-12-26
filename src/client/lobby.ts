@@ -257,6 +257,11 @@ function mount() {
     dialog.scrollTop = 0;
     title.focus({ preventScroll: true });
   }
+  /** Change the texts of an open view. The buttons and the focus stay. */
+  function reword(heading: string, text: string) {
+    title.textContent = heading;
+    if (detail.textContent !== text) detail.textContent = text;
+  }
   function button(label: string, click: () => void, style = "") {
     const node = document.createElement("button");
     node.textContent = label;
@@ -371,6 +376,7 @@ function mount() {
   }
   return {
     show,
+    reword,
     button,
     row,
     list,
@@ -460,6 +466,14 @@ export function connect<View, Input>(
   let first = true;
   /** The connection that asked to give up its seat. With fixed seats, the match can start first. */
   let leaving: typeof current;
+  /** The player ended the match, but the host has not confirmed it. A lost request goes out again. */
+  let ending = false;
+  /** The create or join request of a seat without a snapshot. The host forgets such a seat if the connection drops. */
+  let unconfirmed: Admission | undefined;
+  /** A button in the view of a lost connection. It shows whether that view is still open. */
+  let lostView: HTMLButtonElement | undefined;
+  /** Another page held the seat at the last attempt, and this page never did. */
+  let copied = false;
   let stopped = false;
   /** One seat owns this decoder. A resume in this page keeps it, so no event runs twice. */
   let decoder: ReturnType<typeof partialDecoder> | undefined;
@@ -618,8 +632,15 @@ export function connect<View, Input>(
     notice = undefined;
     ui.labelTab();
   }
+  /** Forget the current connection first, so its close changes no view. */
+  function dropClient() {
+    const client = current;
+    current = undefined;
+    client?.close();
+  }
   function home(text?: string, reason: "full" | "disconnected" = "disconnected") {
     clearTimeout(retry);
+    dropClient();
     remember();
     stopBots();
     saveless = false;
@@ -633,7 +654,8 @@ export function connect<View, Input>(
         closed(reason);
       });
     }
-    seat = undefined;
+    seat = unconfirmed = undefined;
+    ending = false;
     failures = refusals = 0;
     // The field owns the code from here, so a later edit wins over the link.
     const ready = linked !== undefined;
@@ -664,8 +686,11 @@ export function connect<View, Input>(
    */
   const givesUpSeat = () => !!seat?.slot && (openRoster || (phase === "waiting" && !profile()));
   function end() {
-    if (!current?.leave()) return;
-    remember();
+    const client = current;
+    if (!client?.leave()) return;
+    // Keep the token until the host answers. After a drop, the next connection asks again.
+    ending = true;
+    setTimeout(client.close, 5000);
     phase = undefined;
     ui.show("Match over", "Closing the room…");
   }
@@ -826,17 +851,32 @@ export function connect<View, Input>(
   }
   ui.options.onclick = openMenu;
 
+  /** Show a lost connection. Later attempts keep the open view, so its buttons and the focus stay. */
+  function showLost(heading: string, text: string) {
+    if (lostView?.isConnected && ui.dialog.open) return ui.reword(heading, text);
+    ui.show(heading, text);
+    ui.button("Retry now", resume, "primary");
+    lostView = ui.button("Return to lobby", () => home());
+  }
+  const restoring = () => (ending ? "Trying to end the match…" : "Trying to restore your seat…");
+  function resume() {
+    if (!token) return;
+    // A press can come during an attempt that gets no answer.
+    dropClient();
+    showLost("Reconnecting", restoring());
+    start({ type: "resume", token });
+  }
   /** `seated` is false when a create or join closed before the host offered a seat. */
-  function recover(reason: RoomClose, seated: boolean) {
+  function recover(reason: RoomClose, seated: boolean, resumed: boolean) {
     clearTimeout(retry);
     phase = undefined;
     current = undefined;
     if (stopped) return;
+    copied = !seat && reason === "occupied";
+    if (resumed && reason === "expired" && unconfirmed) return start(unconfirmed);
     // A refused create or join must not resume an older seat in this tab.
     if (!seated) remember();
     if (token && (reason === "disconnected" || reason === "occupied" || reason === "busy")) {
-      const value = token;
-      const resume = () => start({ type: "resume", token: value });
       const offline = !navigator.onLine;
       // The first refusal starts a two-second check of the old connection on the host. Count refusals
       // apart and restart the other count once, so earlier failures cannot use up the retries after it.
@@ -844,22 +884,26 @@ export function connect<View, Input>(
       if (occupied && !refusals) failures = 0;
       const tries = occupied ? refusals : failures;
       const automatic = !offline && tries < (occupied && !seat ? 4 : 16);
-      const message =
-        automatic && reason === "disconnected" ? "Trying to restore your seat…" : messages[reason];
-      if (offline) ui.show("Offline", "We’ll try to restore your seat when the connection returns.");
-      else ui.show(automatic ? "Reconnecting" : "Connection lost", message);
-      ui.button("Retry now", resume, "primary");
-      ui.button("Return to lobby", () => home());
+      if (offline)
+        showLost(
+          "Offline",
+          `We’ll try to ${ending ? "end the match" : "restore your seat"} when the connection returns.`,
+        );
+      else if (automatic) showLost("Reconnecting", occupied ? messages.occupied : restoring());
+      else showLost("Connection lost", messages[reason]);
       if (automatic) {
         if (occupied) refusals++;
         else failures++;
-        retry = setTimeout(resume, Math.min(5000, 300 * 2 ** tries));
+        const again: Admission = { type: "resume", token };
+        retry = setTimeout(() => start(again), Math.min(5000, 300 * 2 ** tries));
       }
       return;
     }
     // After a lost reply, the resume finds that the seat is gone. An open roster leaves no token to resume.
     const left = leaving && (!token || reason === "ended" || reason === "expired");
-    const text = left ? "You left the room." : messages[reason];
+    // Both answers mean that a room with fixed seats is gone.
+    const over = ending && reason === "expired" && !openRoster;
+    const text = left ? "You left the room." : messages[over ? "ended" : reason];
     home(text, reason === "unavailable" ? "full" : "disconnected");
   }
   function critical(tick: number, events: readonly unknown[]) {
@@ -877,13 +921,14 @@ export function connect<View, Input>(
     // A new seat has its own ticks and events. The baseline of another seat must never reach it.
     if (request.type !== "resume" || !decoder) decoder = partialDecoder(critical);
     if (request.type !== "resume") {
+      unconfirmed = request;
       const saved = profile();
       if (saved) request = { ...request, profile: saved };
       // Another script can store a longer text, and the host refuses more than 80 units.
       const name = ui.name.value.trim().slice(0, 80);
       if (name) request = { ...request, name };
     }
-    ui.show(request.type === "resume" ? "Reconnecting" : "Connecting", "Contacting the room host…");
+    if (request.type !== "resume") ui.show("Connecting", "Contacting the room host…");
     if (cleaning) {
       // Critical events do not wait for a draw, so the cleanup of the old seat would erase those of a new one.
       const next = () => start(request);
@@ -910,8 +955,6 @@ export function connect<View, Input>(
             // Progress still saves for this room. A later room starts a new profile.
           }
         }
-        ui.invite.value = "";
-        linked = undefined;
       },
       invite(value) {
         // Without an invite here, its time ended while the answer was on its way.
@@ -919,6 +962,8 @@ export function connect<View, Input>(
       },
       async draw(frame) {
         failures = refusals = 0;
+        unconfirmed = undefined;
+        if (ending) return end();
         ({ tick, epoch } = frame);
         if (seat?.invite && frame.phase === "playing") {
           const owner = seat;
@@ -937,6 +982,11 @@ export function connect<View, Input>(
         ({ connected, names } = frame);
         if (!pending) leaving = undefined;
         if (!pending) {
+          if (!phase) {
+            // The seat is sure now. Until here, the player can still need the invite.
+            ui.invite.value = "";
+            linked = undefined;
+          }
           const same = frame.phase === phase;
           phase = frame.phase;
           deadline = frame.expiresInMs === undefined ? undefined : performance.now() + frame.expiresInMs;
@@ -968,10 +1018,11 @@ export function connect<View, Input>(
       transportClosed(reason) {
         // A player who leaves does not wait for a slow draw either.
         const settled = token || leaving === client;
-        if (current === client && reason === "disconnected" && settled && seated) recover(reason, seated);
+        if (current === client && reason === "disconnected" && settled && seated)
+          recover(reason, seated, resumed);
       },
       closed(reason) {
-        if (current === client) recover(reason, seated);
+        if (current === client) recover(reason, seated, resumed);
       },
     });
     current = client;
@@ -1008,7 +1059,8 @@ export function connect<View, Input>(
   addEventListener(
     "online",
     () => {
-      if (!stopped && token && !current) start({ type: "resume", token });
+      // The player with the seat may be in another tab and also come back online now. Leave the seat to them.
+      if (!stopped && !current && !copied) resume();
     },
     options,
   );
@@ -1025,7 +1077,7 @@ export function connect<View, Input>(
     () => {
       if (!takeInvite()) return;
       // A live seat wins over a link.
-      if (seat) linked = undefined;
+      if (phase) linked = undefined;
       else if (!ui.form.hidden) home();
     },
     options,
@@ -1058,7 +1110,7 @@ export function connect<View, Input>(
   }
   if (token) {
     restoreBots();
-    start({ type: "resume", token });
+    resume();
   } else home();
   return {
     send: (input: Input) => current?.send(input) ?? false,
