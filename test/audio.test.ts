@@ -928,8 +928,9 @@ function soundButton(
   });
   const view = new EventTarget();
   let pressed = "";
+  const page = Object.assign(new EventTarget(), { defaultView: view, visibilityState: "visible" });
   const button = Object.assign(new EventTarget(), {
-    ownerDocument: { defaultView: view },
+    ownerDocument: page,
     setAttribute(name: string, value: string) {
       assert.equal(name, "aria-pressed");
       pressed = value;
@@ -949,6 +950,10 @@ function soundButton(
     problems,
     click: () => button.dispatchEvent(new Event("click")),
     pressed: () => pressed,
+    show(visible: boolean) {
+      page.visibilityState = visible ? "visible" : "hidden";
+      page.dispatchEvent(new Event("visibilitychange"));
+    },
     states: () => contexts.map(context => context.state),
     /** Remove Web Audio from the page. */
     remove: () => Reflect.deleteProperty(globalThis, "AudioContext"),
@@ -1027,6 +1032,116 @@ test("a refused start leaves sound off and reports one problem", async t => {
   await settle();
   assert.deepEqual([problems.length, problems[2]?.code, problems[2]?.asset], [3, "unavailable", null]);
   assert.deepEqual([pressed(), sound.output, changes.length], ["false", null, 0]);
+});
+
+test("sound that the browser stops starts again with the same output", async t => {
+  const { sound, contexts, changes, problems, click, pressed, show } = soundButton(t);
+  click();
+  await settle();
+  const { output } = sound;
+  const [context] = contexts;
+  assert(output && context);
+  // While the player sees the page, ask at once.
+  context.change("suspended");
+  await settle();
+  assert.deepEqual([context.state, context.resumes], ["running", 2]);
+  // In the background, wait until the player returns.
+  show(false);
+  context.change("suspended");
+  await settle();
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([context.state, context.resumes, pressed()], ["suspended", 2, "true"]);
+  show(true);
+  await settle();
+  assert.deepEqual([context.state, context.resumes, pressed()], ["running", 3, "true"]);
+  assert.equal(sound.output, output);
+  assert.deepEqual([changes, problems, contexts.length], [[output], [], 1]);
+});
+
+test("sound that stays silent goes off with one problem, and one click starts it again", async t => {
+  const { sound, contexts, changes, problems, click, pressed, states } = soundButton(t);
+  click();
+  await settle();
+  const first = sound.output;
+  const [context] = contexts;
+  assert(first && context);
+  context.gesture = false;
+  context.change("suspended");
+  t.mock.timers.tick(1999);
+  await settle();
+  assert.equal(pressed(), "true");
+  t.mock.timers.tick(1);
+  await settle();
+  assert.deepEqual([pressed(), sound.output, states()], ["false", null, ["closed"]]);
+  assert.deepEqual(
+    problems.map(problem => problem.code),
+    ["blocked"],
+  );
+  click();
+  await settle();
+  assert.deepEqual([pressed(), states()], ["true", ["closed", "running"]]);
+
+  // The player does not have to wait for the limit. A click while sound is silent starts it at once.
+  const [, second] = contexts;
+  assert(second);
+  second.gesture = false;
+  second.change("suspended");
+  click();
+  await settle();
+  assert.deepEqual([pressed(), states()], ["true", ["closed", "closed", "running"]]);
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([problems.length, changes.length, changes.at(-1)], [1, 5, sound.output]);
+});
+
+test("sound gets the full wait after the player returns to the page", async t => {
+  const { sound, contexts, changes, problems, click, pressed, show } = soundButton(t);
+  click();
+  await settle();
+  const { output } = sound;
+  const [context] = contexts;
+  assert(output && context);
+  // A call stops sound while the page still shows. The player leaves and returns within the limit.
+  context.gesture = false;
+  context.change("suspended");
+  t.mock.timers.tick(300);
+  show(false);
+  t.mock.timers.tick(1600);
+  show(true);
+  t.mock.timers.tick(1999);
+  await settle();
+  assert.deepEqual([pressed(), sound.output, problems], ["true", output, []]);
+  context.change("running");
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([pressed(), changes, problems], ["true", [output], []]);
+});
+
+test("a refused restart leaves sound on until the limit", async t => {
+  const { sound, contexts, problems, click, pressed } = soundButton(t);
+  click();
+  await settle();
+  const { output } = sound;
+  const [context] = contexts;
+  assert(output && context);
+  const refusal = new DOMException("In a call", "InvalidStateError");
+  context.onresume = () => Promise.reject(refusal);
+  // The browser refuses during a short call and then starts sound itself.
+  context.change("suspended");
+  t.mock.timers.tick(1999);
+  await settle();
+  assert.deepEqual([pressed(), sound.output, problems], ["true", output, []]);
+  context.change("running");
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([pressed(), sound.output, problems], ["true", output, []]);
+  context.change("suspended");
+  await settle();
+  t.mock.timers.tick(2000);
+  await settle();
+  assert.deepEqual([pressed(), sound.output, context.state], ["false", null, "closed"]);
+  assert.deepEqual([problems.length, problems[0]?.code, problems[0]?.cause], [1, "blocked", refusal]);
 });
 
 test("off, pagehide and unbind close the context, also during a start", async t => {
