@@ -450,8 +450,8 @@ for (const lag of [undefined, { lag: 0, jitter: 0 }])
 test("dev reloads, keeps the seats and stops without a wait for the delayed messages", {
   timeout: 90000,
 }, async t => {
-  const { watch, write, until } = await host(t, { lag: { lag: 400, jitter: 100 } }, prepare);
-  assert.deepEqual([watch.status().lag, watch.status().jitter], [400, 100]);
+  const { watch, write, until } = await host(t, { lag: { lag: 1200, jitter: 100 } }, prepare);
+  assert.deepEqual([watch.status().lag, watch.status().jitter], [1200, 100]);
   const join = async (key: string) => {
     const socket = new WebSocket(`ws://127.0.0.1:${watch.port}/play?simwren-tab=${key}`);
     t.after(() => socket.terminate());
@@ -464,12 +464,13 @@ test("dev reloads, keeps the seats and stops without a wait for the delayed mess
   const page = await fetch(`http://127.0.0.1:${watch.port}/`);
   assert.equal(page.status, 200);
   const [a, b] = [await join("a"), await join("b")];
-  // The answer to each upgrade waits. The delay is 300 ms at least.
-  assert(performance.now() - started >= 599);
+  // The answer to each upgrade waits. The delay is 1100 ms at least.
+  assert(performance.now() - started >= 2199);
   assert.deepEqual([a.slot, b.slot, direct()], [0, 1, [false, false]]);
   write("simwren.ts", project("2"));
   await until(({ generation }) => generation === 2);
-  // The host forces a disconnect after one second. A close with the right code did not need that.
+  // The host forces a disconnect after one second, before a delayed close can arrive. A close with the right code did
+  // not wait for the delay.
   assert.deepEqual([(await a.closed)[0], (await b.closed)[0]], [1012, 1012]);
   // The new room has a delay again, and the tabs keep their players.
   const [second, first] = await Promise.all([join("b"), join("a")]);
