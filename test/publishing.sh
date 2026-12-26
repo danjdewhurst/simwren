@@ -11,7 +11,7 @@ TRIAL=$(mktemp -d "$HOME/publishing.XXXXXXXX")
 root=$PWD
 cleanup() {
   set +e
-  if [[ -s "$TRIAL/sshd.pid" ]]; then sudo kill "$(cat "$TRIAL/sshd.pid")"; fi
+  if [[ -s "$TRIAL/sshd.pid" ]]; then sudo kill "$(sudo cat "$TRIAL/sshd.pid")"; fi
   if [[ -n ${gate:-} ]]; then kill "$gate"; fi
   if [[ -n ${proxy:-} ]]; then kill "$proxy"; fi
   for name in solo pair; do
@@ -111,7 +111,13 @@ for name in solo pair; do
     cd "$name"
     npm install --no-audit --no-fund
     simwren target add --name trial --ssh trial --address 127.0.0.1 --hostname "$name.games.test" --json
-    simwren publish --target trial --json >"$TRIAL/$name.json"
+    if ! simwren publish --target trial --json >"$TRIAL/$name.json"; then
+      echo "First publish failed for $name" >&2
+      jq -r '.code | select(type == "string" and test("^[a-z-]{1,32}$"))' "$TRIAL/$name.json" 2>/dev/null
+      kill -0 "$gate" || echo "Gate exited"
+      kill -0 "$proxy" || echo "Proxy exited"
+      exit 1
+    fi
   )
 done
 export CHROME_PATH
@@ -126,3 +132,10 @@ sudo systemctl restart docker
 HOME="$TRIAL/host" simwren-host gate 1 >"$TRIAL/gate.log" 2>&1 &
 gate=$!
 node test/publishing.ts recover
+
+for name in solo pair; do
+  filter="label=org.simwren.hostname=$name.games.test"
+  containers=$(docker ps -aq --filter "$filter")
+  networks=$(docker network ls -q --filter "$filter")
+  [[ -z $containers && -z $networks ]] || { echo "Leftover resources for $name"; exit 1; }
+done

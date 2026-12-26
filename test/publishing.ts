@@ -16,7 +16,10 @@ const pair = read(receipt);
 const update = ["publish", "--target", "trial", "--update", receipt];
 let step = "startup";
 function expect(ok: unknown, label: string) {
-  if (!ok) throw Error(label);
+  if (!ok) {
+    console.error("Failed assertion", label);
+    throw Error();
+  }
   console.log(label);
 }
 function cli(game: string, ...args: string[]) {
@@ -26,6 +29,9 @@ function cli(game: string, ...args: string[]) {
     timeout: 300000,
   });
   const response = JSON.parse(child.stdout);
+  if (!response.ok && /^[a-z-]{1,32}$/.test(response.code)) {
+    console.log(game, args[0], child.status, response.code);
+  }
   if (child.status !== (response.ok ? 0 : 1)) throw Error();
   return response;
 }
@@ -75,6 +81,8 @@ async function scenario() {
           "removed " + name,
         );
         expect(cli(name, "status").code === "missing", "absent " + name);
+        const old = new URL("/enter", read(file(name + ".json")).url);
+        expect((await fetch(old)).status === 404, "private entry removed for " + name);
       }
       return;
     }
@@ -104,11 +112,16 @@ async function scenario() {
         read(journal).next &&
         readFileSync(file("host/.local/state/simwren/pair.games.test/admission"), "utf8") === "drain",
     );
-    expect(cli("pair", "status").code === "busy", "host lock held");
+    expect(
+      cli("pair", "unpublish", "--target", "trial", "--confirm", receipt).code === "busy",
+      "host lock held",
+    );
+    step = "stop the updating helper";
     const pid = Number(readFileSync(file("updater"), "utf8"));
     if (!readFileSync("/proc/" + pid + "/cmdline", "utf8").includes("simwren-host")) throw Error();
     process.kill(pid, "SIGKILL");
     expect((await interrupted) === 1, "no success after interruption");
+    step = "recover the interrupted update";
     await until(() => !existsSync(journal));
     const restored = cli("pair", "status");
     expect(
