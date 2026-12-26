@@ -32,7 +32,16 @@ test("setup installs once, respects other units and recovers a partial installat
     });
     assert.equal(r.status, expected, r.stderr);
   };
-  tool("systemctl", '[ "$2" != cat ]');
+  tool(
+    "systemctl",
+    `case "$2" in
+cat) exit 1;;
+is-active) test -f "$4.running";;
+start) if [ "$3" = simwren-proxy.service ] && [ -f fail ]; then exit 1; fi; touch "$3.running";;
+stop) rm -f "$3.running";;
+esac`,
+  );
+  tool("ss", "if [ -f occupied ]; then echo busy; fi");
   tool("loginctl", "echo yes");
   tool("node", "exit 0");
   tool("caddy", "exit 0");
@@ -51,6 +60,9 @@ touch simwren-host`,
   mkdirSync(file(".config/simwren/tls"), { recursive: true });
   for (const suffix of ["crt", "key"])
     writeFileSync(file(".config/simwren/tls/" + host + "." + suffix), "fixture");
+  writeFileSync(file("occupied"), "");
+  run(27);
+  rmSync(file("occupied"));
   run(22, Buffer.from("truncated"));
   const unit = file(".config/systemd/user/simwren-proxy.service");
   writeFileSync(unit, "keep");
@@ -58,12 +70,19 @@ touch simwren-host`,
   assert.equal(readFileSync(unit, "utf8"), "keep");
   assert.equal(existsSync(file("installs")), false);
   rmSync(unit);
+  writeFileSync(file("fail"), "");
+  run(25);
+  assert.equal(existsSync(file("simwren-gate.service.running")), false);
+  rmSync(file("fail"));
   run(0);
   run(0);
   rmSync(unit);
+  run(23);
+  rmSync(file("simwren-proxy.service.running"));
   rmSync(file(".local/bin/simwren-host"));
   run(0);
   assert.match(readFileSync(unit, "utf8"), /caddy run/);
+  assert.match(readFileSync(unit, "utf8"), /XDG_CONFIG_HOME=.*simwren-publisher\/config/);
   assert.ok(existsSync(file(".local/bin/simwren-host")));
   assert.equal(readFileSync(file("installs"), "utf8"), "install\n");
 });

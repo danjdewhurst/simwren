@@ -18,6 +18,9 @@ echo private-diagnostic >&2
 echo login-banner
 if [ "$STATUS" = 255 ]; then exit 255; fi
 for command do :; done
+case "$command" in
+  *checkPort*) exit "$SETUP_EXIT";;
+esac
 PATH="$PWD" /bin/sh -c "$command"
 `,
     { mode: 0o700 },
@@ -56,6 +59,7 @@ syncBuiltinESMExports();`,
         env: {
           ...process.env,
           HELPER: "simwren-host 1",
+          SETUP_EXIT: "0",
           SSH_CONNECTION: "192.0.2.1 23456 192.0.2.7 22",
           PATH: cwd + delimiter + process.env.PATH,
           ...env,
@@ -101,9 +105,16 @@ syncBuiltinESMExports();`,
   assert.equal(preview.applied, false);
   assert.equal(preview.plan.host, "a.games.test");
   assert.match(preview.approval, /^[0-9a-f]{64}$/);
-  assert.doesNotMatch(readFileSync(join(cwd, "arguments"), "utf8"), /mkdir|systemctl|npm install/);
+  assert.doesNotMatch(
+    readFileSync(join(cwd, "arguments"), "utf8"),
+    /mkdir|systemctl --user start|npm install/,
+  );
   assert.equal(run([...doctor, "--approve", preview.approval], 2).code, "usage");
   assert.equal(run([...setup, "--approve", "yes"], 2).code, "usage");
+  const apply = [...setup, "--approve", preview.approval];
+  assert.equal(run(apply).applied, true);
+  assert.equal(run(apply, 1, { STATUS: "13" }).code, "helper");
+  assert.equal(run(setup, 1, { SETUP_EXIT: "27" }).code, "setup");
   writeFileSync(join(cwd, "sdk.tgz"), "changed");
   assert.equal(run([...setup, "--approve", preview.approval], 1).code, "approval");
   assert.equal(run(setup, 1, { NO_DNS: "1" }).code, "dns");

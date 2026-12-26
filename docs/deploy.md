@@ -28,12 +28,12 @@ Both actions accept `--help`. With `--json`, read one result from stdout. Succes
 
 Run `target add` first. Use one dedicated Linux account and one private game hostname for this setup. The operator still supplies the server, private DNS, a trusted TLS certificate and private network restrictions. For multiple sites or an existing proxy, use the [manual configuration](#serve-private-links). Setup never edits the system Caddy configuration or runs sudo.
 
-- Install Node.js 24 or 26, npm, local Docker, Caddy, util-linux and standard GNU tools. Allow the account to use Docker and fetch npm dependencies. Put `$HOME/.local/bin` on the non-interactive SSH PATH. Use absolute executable paths without spaces. The user service manager also needs Docker on PATH.
-- Enable lingering for the systemd user manager. Reserve loopback ports 19100–19104. Provide a Caddy executable that the account can use to bind the private address on port 443. Restrict ingress before setup. Use the same private IPv4 address for SSH and HTTPS. Both client and server must resolve the game name to that address.
+- Install Node.js 24 or 26, npm, local Docker, Caddy, iproute2 (`ss`), util-linux and standard GNU tools. Allow the account to use Docker and fetch npm dependencies. Put `$HOME/.local/bin` on the non-interactive SSH PATH. Use absolute executable paths without spaces. The user service manager also needs Docker on PATH.
+- Enable lingering for the systemd user manager. Reserve TCP port 443 and loopback ports 19100–19104. Setup refuses other listeners on 443 or 19100. Provide a Caddy executable that the account can use to bind the private address on port 443. Restrict ingress before setup. Use the same private IPv4 address for SSH and HTTPS. Both client and server must resolve the game name to that address.
 - Put the readable certificate chain and private key in `~/.config/simwren/tls/HOST.crt` and `~/.config/simwren/tls/HOST.key` on the host. Replace HOST with the registered name. Keep the key private. The operator owns renewal and must restart the user proxy after renewal.
 - Use a trusted SDK tarball from `npm pack` matching the client version. Set ARCHIVE to its absolute local path. The limit is 64 MiB.
 
-Preview the plan from the game directory. This checks the registered address, Linux, Docker, Caddy and client DNS without installing anything.
+Preview the plan from the game directory. This checks the registered address, Linux, Docker, Caddy, client DNS, certificate paths, user manager and port availability without installing anything. Setup checks the archive contents and file conflicts during apply.
 
 <!-- guide: privileged -->
 ```sh
@@ -47,9 +47,9 @@ Review the alias, address, hostname, archive digest and proposed changes. Obtain
 simwren target setup --name friends --archive "$ARCHIVE" --approve "$APPROVAL" --json
 ```
 
-Setup transfers the archive over SSH. It installs into `~/.local/share/simwren-publisher` with npm lifecycle scripts disabled, links the helper, and enables `simwren-gate.service` and `simwren-proxy.service` under `~/.config/systemd/user`. It checks HTTPS, service status and doctor before reporting `applied: true`. Then [publish a new game](#publish-a-new-private-game).
+Setup transfers the archive over SSH. It installs into `~/.local/share/simwren-publisher` with npm lifecycle scripts disabled, links the helper, and enables `simwren-gate.service` and `simwren-proxy.service` under `~/.config/systemd/user`. Caddy uses private configuration and data directories under the installation. Setup checks HTTPS and service status before enabling the units at boot. It runs doctor before reporting `applied: true`. Then [publish a new game](#publish-a-new-private-game).
 
-After an interruption, check `systemctl --user status simwren-gate simwren-proxy` on the server. Retry the same approved command. It reuses the installed archive and restores missing links or units. It does not upgrade installations or replace conflicting files. Inspect any conflict with the operator. Changes made before an error can remain. A successful preview or apply exits 0. Invalid syntax exits 2. Other errors exit 1 with a code and next step.
+After an interruption, check `systemctl --user status simwren-gate simwren-proxy` on the server. Retry the same approved command. It reuses the installed archive and restores missing links or units. It does not upgrade installations or replace conflicting files. Inspect any conflict with the operator. Never remove the installation while either unit is running. To change versions, schedule downtime, end all rooms, unpublish and stop both units before replacing the installation. An unsuccessful start stops the services started by that attempt. Files created before an error can remain. A successful preview or apply exits 0. Invalid syntax exits 2. Other errors exit 1 with a code and next step.
 
 ## Publish a new private game
 

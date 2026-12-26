@@ -30,7 +30,7 @@ export function setupPlan(alias: string, address: string, host: string, path: st
     ],
   };
   // Only validated IPv4, DNS names and hex digests are interpolated in shell commands.
-  const script = `set -eu
+  const preflight = `set -eu
 umask 077
 set -- $SSH_CONNECTION
 [ "$3" = "${address}" ] || exit 14
@@ -47,11 +47,27 @@ node --version >/dev/null
 npm --version >/dev/null
 systemctl --user show-environment >/dev/null
 [ "$(loginctl show-user "$(id -u)" -p Linger --value)" = yes ] || exit 20
+checkPort() {
+  if systemctl --user is-active --quiet "$1"; then
+    [ -d "$base" ] && [ -f "$units/$1" ] || exit 23
+  else
+    listeners=$(ss -H -ltn "sport = :$2") || exit 27
+    [ -z "$listeners" ] || exit 27
+  fi
+}
+checkPort simwren-gate.service 19100
+checkPort simwren-proxy.service 443`;
+  const script = `${preflight}
 mkdir -p "$HOME/.local/share" "$HOME/.local/bin" "$units"
 exec 3<"$HOME/.local/share"
 flock -n 3 || exit 21
 work=$(mktemp -d "$HOME/.local/share/.simwren.XXXXXXXX")
-trap 'rm -rf "$work"' EXIT
+started=""
+cleanup() {
+  for service in $started; do systemctl --user stop "$service" || true; done
+  rm -rf "$work"
+}
+trap cleanup EXIT
 cat >"$work/sdk.tgz"
 echo "${hash}  $work/sdk.tgz" | sha256sum -c - >/dev/null || exit 22
 cat >"$work/Caddyfile" <<CONFIG
@@ -68,12 +84,13 @@ https://${host} {
  reverse_proxy 127.0.0.1:19100
 }
 CONFIG
-caddy validate --config "$work/Caddyfile" >/dev/null || exit 20
+XDG_CONFIG_HOME="$work" XDG_DATA_HOME="$work" caddy validate --config "$work/Caddyfile" >/dev/null || exit 20
 unit() {
   cat <<UNIT
 [Unit]
 Description=Simwren private publishing $1
 [Service]
+$3
 ExecStart=$2
 Restart=on-failure
 RestartSec=5
@@ -81,8 +98,8 @@ RestartSec=5
 WantedBy=default.target
 UNIT
 }
-unit gate "$(command -v node) $bin gate 1" >"$work/simwren-gate.service"
-unit proxy "$(command -v caddy) run --config $base/Caddyfile" >"$work/simwren-proxy.service"
+unit gate "$(command -v node) $bin gate 1" "" >"$work/simwren-gate.service"
+unit proxy "$(command -v caddy) run --config $base/Caddyfile" "Environment=XDG_CONFIG_HOME=$base/config XDG_DATA_HOME=$base/data" >"$work/simwren-proxy.service"
 helper="$base/node_modules/.bin/simwren-host"
 if [ -e "$bin" ] || [ -L "$bin" ]; then
   [ "$(readlink "$bin")" = "$helper" ] || exit 23
@@ -110,7 +127,12 @@ for name in simwren-gate.service simwren-proxy.service; do
   [ -f "$units/$name" ] || ln "$work/$name" "$units/$name"
 done
 systemctl --user daemon-reload
-systemctl --user enable --now simwren-gate.service simwren-proxy.service || exit 25
+for service in simwren-gate.service simwren-proxy.service; do
+  if ! systemctl --user is-active --quiet "$service"; then
+    started="$service $started"
+    systemctl --user start "$service" || exit 25
+  fi
+done
 # A simple service can be active before its listener binds. Require a trusted HTTPS response.
 for attempt in 1 2 3 4 5; do
   if node -e 'fetch("https://${host}/enter",{redirect:"manual",signal:AbortSignal.timeout(3000)}).then(r=>process.exit(r.status===404||r.status===200?0:1),()=>process.exit(1))'; then break; fi
@@ -118,8 +140,10 @@ for attempt in 1 2 3 4 5; do
   sleep 1
 done
 systemctl --user is-active --quiet simwren-gate.service || exit 25
-systemctl --user is-active --quiet simwren-proxy.service || exit 25`;
-  return { plan, archive, script, approval: digest(Buffer.from(JSON.stringify([plan, script]))) };
+systemctl --user is-active --quiet simwren-proxy.service || exit 25
+systemctl --user enable simwren-gate.service simwren-proxy.service || exit 25
+started=""`;
+  return { plan, archive, preflight, script, approval: digest(Buffer.from(JSON.stringify([plan, script]))) };
 }
 
 export function setupError(status: number | null): CommandResult {
@@ -132,6 +156,7 @@ export function setupError(status: number | null): CommandResult {
     [24, "Check npm access and use a matching trusted Simwren archive."],
     [25, "Check the user service logs, host DNS, TLS trust and private port bindings."],
     [26, "Add ~/.local/bin to the non-interactive SSH PATH."],
+    [27, "Install ss and reserve ports 443 and 19100. Keep an existing proxy on the manual setup."],
   ]);
   return {
     ok: false,
