@@ -52,6 +52,9 @@ export function listImports(sources: string[]) {
 
 const origin = "http://localhost";
 
+/** The lists of the last walk by source. Most rebuilds change no client module, so they need no child process. */
+let known = new Map<string, ImportList>();
+
 /** Resolve a specifier or an import map key as a browser does. A bare name stays as it is. */
 function resolveName(name: string, base: string) {
   if (!/^\.{0,2}\//.test(name) && !URL.canParse(name)) return name;
@@ -138,10 +141,25 @@ export async function clientImports(
     return undefined;
   }
 
+  const before = known;
+  const listed = new Map<string, ImportList>();
+  known = listed;
+  /** List the imports of each source. Only a source that the last walk did not read starts a process. */
+  async function importsOf(sources: string[]) {
+    const added = sources.filter(source => !before.has(source));
+    const lists = added.length ? await listImports(added) : [];
+    if (!lists) return undefined;
+    return sources.map(source => {
+      const list = before.get(source) ?? lists[added.indexOf(source)];
+      if (list) listed.set(source, list);
+      return list;
+    });
+  }
+
   // Each round reads the files that the previous round found, with the warning to give if one is unsuitable.
   let found = [{ file: "client.js", bytes: client, warn: (_fix: string) => {} }];
   while (found.length) {
-    const lists = await listImports(found.map(({ bytes }) => bytes.toString("utf8")));
+    const lists = await importsOf(found.map(({ bytes }) => bytes.toString("utf8")));
     if (!lists) {
       warnings.add(unchecked);
       break;

@@ -243,6 +243,25 @@ test("a failed import check serves no game module and says so", async t => {
   }
 });
 
+test("a rebuild reads the imports of only the changed modules again", async t => {
+  const files = { "client.js": 'import "./rules/a.js";', "rules/a.js": 'import "./b.js";', "rules/b.js": "" };
+  const first = await walk(t, files);
+  assert.deepEqual([first.names, first.warnings], [["rules/a.js", "rules/b.js"], []]);
+  const node = process.execPath;
+  process.execPath = join(tmpdir(), "missing-node");
+  try {
+    const again = await walk(t, files);
+    assert.deepEqual([again.names, again.warnings], [first.names, []]);
+    // A changed module needs the process that is missing here.
+    const changed = await walk(t, { ...files, "rules/a.js": 'import "./b.js";\n' });
+    assert.match(changed.warnings[0] ?? "", /^Cannot check the imports of client\.ts/);
+  } finally {
+    process.execPath = node;
+  }
+  // The new text decides, not the text of the last walk.
+  assert.deepEqual((await walk(t, { ...files, "rules/a.js": "" })).names, ["rules/a.js"]);
+});
+
 test("the list of server entries matches the imports of each public SDK module", async () => {
   const { exports } = JSON.parse(readFileSync("package.json", "utf8"));
   const entries = Object.entries(exports as Record<string, { import?: string }>).flatMap(([name, target]) =>
