@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
@@ -18,16 +18,9 @@ process.on("SIGTERM", stop);
 
 mkdirSync("dist", { recursive: true });
 const stage = mkdtempSync("dist/.build-");
-try {
-  // Shard 1 checks the full project. Other shards run tests directly from source.
-  const project = process.argv.includes("--shard") ? ["--project", "tsconfig.shard.json"] : [];
-  compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", ...project, "--outDir", stage], {
-    stdio: "inherit",
-  });
-  const [code] = await once(compiler, "close");
-  compiler = undefined;
-  if (cancelled || code !== 0) throw new Error("Checkout compilation stopped.");
-  await build({
+
+function bundleModules() {
+  return build({
     // The browser loads each of these as one file, so its imports cannot meet a game file of the same name.
     // The arcade exporter embeds only modules without imports.
     entryPoints: ["src/client/ui.ts", "src/environment.ts", "src/physics.ts"],
@@ -36,7 +29,11 @@ try {
     bundle: true,
     format: "esm",
     target: "es2023",
+    write: false,
   });
+}
+
+function minifyThree() {
   // Players download Three.js before the first frame, and the package has no minified files.
   const three = dirname(fileURLToPath(import.meta.resolve("three")));
   const addons = [
@@ -45,7 +42,7 @@ try {
     "utils/BufferGeometryUtils",
     "utils/SkeletonUtils",
   ];
-  await build({
+  return build({
     entryPoints: Object.fromEntries([
       ...["three.core", "three.module"].map(name => [name, join(three, name + ".js")]),
       ...addons.map(name => ["addons/" + name, join(three, "../examples/jsm", name + ".js")]),
@@ -53,7 +50,28 @@ try {
     outdir: join(stage, "three"),
     target: "es2023",
     minify: true,
+    write: false,
   });
+}
+
+try {
+  // The bundles come straight from the sources, so they do not wait for the compiler.
+  const bundles = Promise.all([bundleModules(), minifyThree()]);
+  // Report a compiler error first.
+  bundles.catch(() => {});
+  // Shard 1 checks the full project. Other shards run tests directly from source.
+  const project = process.argv.includes("--shard") ? ["--project", "tsconfig.shard.json"] : [];
+  compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", ...project, "--outDir", stage], {
+    stdio: "inherit",
+  });
+  const [code] = await once(compiler, "close");
+  compiler = undefined;
+  if (cancelled || code !== 0) throw new Error("Checkout compilation stopped.");
+  // Replace the compiled entries with their bundles.
+  for (const { path, contents } of (await bundles).flatMap(({ outputFiles }) => outputFiles)) {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, contents);
+  }
 
   if (cancelled) throw new Error("Checkout build cancelled.");
 
