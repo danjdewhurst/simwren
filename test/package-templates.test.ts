@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { pathToFileURL } from "node:url";
 import { copyPackage } from "./package-fixture.ts";
-import { linkStarter, skipLibraries, tools } from "./starter-fixture.ts";
+import { emitOnly, linkStarter, skipLibraries, tools } from "./starter-fixture.ts";
 
 // Moves that lose each game.
 const losses: Record<string, string[]> = {
@@ -21,12 +21,22 @@ test("packaged templates compile, play and export", async t => {
   const run = (cwd: string, ...args: string[]) =>
     execFileSync(process.execPath, args, { cwd, encoding: "utf8", timeout: 30000 });
   const config = readFileSync("templates/starter/tsconfig.json", "utf8");
-  for (const genre of genres) {
-    run(directory, "node_modules/.bin/simwren", "create", genre, "--template", genre);
+  const packed: typeof import("../src/cli/create.ts") = await import(
+    pathToFileURL(join(directory, "node_modules/simwren/dist/src/cli/create.js")).href
+  );
+  for (const [i, genre] of genres.entries()) {
+    // One launch shows that the installed command runs.
+    if (i === 0) run(directory, "node_modules/.bin/simwren", "create", genre, "--template", genre);
+    else {
+      const options = new Map([["template", genre]]);
+      const created = await packed.createCommand.run({ argument: join(directory, genre), options });
+      assert(created.ok, genre);
+    }
     assert.equal(readFileSync(join(directory, genre, "tsconfig.json"), "utf8"), config, genre);
     linkStarter(join(directory, genre));
   }
-  // One program checks every template and the full library declarations with the unchanged project options.
+  // One program checks every template and the package declarations with the unchanged project options. The package
+  // test checks the default library with the same target and types.
   writeFileSync(
     join(directory, "tsconfig.json"),
     JSON.stringify({
@@ -35,7 +45,7 @@ test("packaged templates compile, play and export", async t => {
       include: genres.map(genre => `${genre}/*.ts`),
     }),
   );
-  run(directory, join(tools[0] ?? "", "bin/tsc"));
+  run(directory, join(tools[0] ?? "", "bin/tsc"), "--skipDefaultLibCheck");
 
   for (const genre of genres) {
     const load = (file: string) => import(pathToFileURL(join(directory, "built", genre, file)).href);
@@ -65,7 +75,9 @@ test("packaged templates compile, play and export", async t => {
     assert.deepEqual(game.step(state, ["reset"]), game.initial());
 
     const cwd = join(directory, genre);
-    skipLibraries(cwd);
+    // One export compiles with the type checks of the project. The program above checked the other templates.
+    if (genre === genres[0]) skipLibraries(cwd);
+    else emitOnly(cwd);
     const html = join(cwd, "index.html");
     writeFileSync(html, readFileSync(html, "utf8").replace("</body>", "</BODY>"));
     run(cwd, "export.mjs");
