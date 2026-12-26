@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { extname, isAbsolute, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { assetListFile } from "../server/assets.ts";
@@ -153,16 +153,23 @@ function signatures(files: Iterable<string>) {
 
 /**
  * The files that `assets.json` names, as absolute paths. A missing or invalid file still counts, so
- * its return or fix rebuilds. The room checks the list itself.
+ * its return or fix rebuilds. The room checks the list itself. The watcher reports the name on disk,
+ * which differs below a directory link or in letter case, so each file also counts by its real path.
  */
 function declaredAssets() {
   try {
     const list: unknown = JSON.parse(readFileSync(assetListFile, "utf8"));
     const assets = (list as { assets?: unknown } | null)?.assets;
     if (!Array.isArray(assets)) return [];
-    return assets.flatMap((asset: { file?: unknown } | null) =>
-      typeof asset?.file === "string" ? [resolve(asset.file)] : [],
-    );
+    return assets.flatMap((asset: { file?: unknown } | null) => {
+      if (typeof asset?.file !== "string") return [];
+      const file = resolve(asset.file);
+      try {
+        return [file, realpathSync.native(file)];
+      } catch {
+        return [file];
+      }
+    });
   } catch {
     return [];
   }
