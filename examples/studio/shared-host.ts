@@ -192,6 +192,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
             }
           : undefined;
       let superseded = false,
+        accepted = false,
         conflict = false,
         blocked = false;
       if (action !== undefined || "project" in data) {
@@ -200,6 +201,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
           throw Error();
         if (member.last?.id === id) {
           superseded = member.last.revision !== revision;
+          accepted = action === "edit" && !superseded;
         } else if (base !== revision) conflict = true;
         else {
           let next: Project | undefined;
@@ -240,6 +242,7 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
             revision = randomUUID();
             owner = member.name;
             member.last = { id, revision };
+            accepted = action === "edit";
           }
         }
       }
@@ -259,7 +262,8 @@ export function sharedHost(assets: Server, initial: Project, members: ReturnType
           blocked,
           undo: !!member.undo.length,
           redo: !!member.redo.length,
-          project: base !== revision || conflict ? project : undefined,
+          // The author of an accepted edit already has the project. It can be large.
+          project: conflict || (base !== revision && !accepted) ? project : undefined,
         }),
       );
     } catch {

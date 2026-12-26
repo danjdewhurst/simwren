@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { connect, createServer } from "node:net";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost, parseMembers } from "../examples/studio/serve.ts";
+import { join } from "../examples/studio/shared.ts";
 import { parseProject, type Project } from "../src/project3d.ts";
 
 test("shared Studio authenticates edits, detects stale deletes and isolates author history", async t => {
@@ -37,6 +40,8 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
       owner: string;
       conflict: boolean;
       blocked: boolean;
+      superseded: boolean;
+      session: string;
       people: { name: string; selection: string }[];
     };
   }
@@ -61,15 +66,26 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   const duplicate = await sync("A", write);
   assert.equal(duplicate.revision, one.revision);
   assert.equal(duplicate.conflict, false);
+  assert.equal(duplicate.superseded, false);
+  // The author of an accepted edit has the project. A large reply would only delay the confirmation.
+  assert.equal(one.project, undefined);
+  assert.equal(duplicate.project, undefined);
+  assert.equal(one.session, start.session);
   const b = parseProject(start.project);
   b.levels[0]?.objects.shift();
   const stale = await sync("B", edit(start.revision, b));
   assert(stale.conflict);
-  assert.deepEqual(stale.project, one.project);
-  const other = parseProject(one.project);
+  assert.deepEqual(stale.project, a);
+  const other = parseProject(a);
   other.levels[0]?.objects.splice(1, 1);
   const two = await sync("B", edit(one.revision, other));
   assert.equal(two.owner, "B");
+  // The reply to A was lost. The retry must bring B's work, or A's next edit would drop it.
+  const late = await sync("A", write);
+  assert.equal(late.superseded, true);
+  assert.equal(late.conflict, false);
+  assert.equal(late.revision, two.revision);
+  assert.deepEqual(late.project, other);
   const view = await sync("V", { selection: { level: "level-1", x: 2, z: 3 } });
   assert.match(view.people.find(p => p.name === "V")?.selection ?? "", /edited by A/);
   const request = history(two.revision);
@@ -87,7 +103,7 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   assert.deepEqual(retry.project, renamed);
   const reset = await sync("B", history(newer.revision));
   const redo = await sync("A", history(reset.revision, "redo"));
-  assert.deepEqual(redo.project, two.project);
+  assert.deepEqual(redo.project, other);
   const changed = parseProject(redo.project);
   const obj = changed.levels[0]?.objects[0];
   assert(obj);
@@ -96,18 +112,18 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
   const ordered = await sync("B", history(scaled.revision));
   assert.deepEqual(ordered.project.levels[0]?.objects, [obj, ...scene.objects.slice(1)]);
   const restored = await sync("A", history(ordered.revision));
-  assert.deepEqual(restored.project, one.project);
+  assert.deepEqual(restored.project, a);
   const deleted = await sync("B", edit(restored.revision, b));
   assert((await sync("A", history(deleted.revision))).blocked);
   for (const name of ["A", "B", "V"]) assert.deepEqual(parseProject((await sync(name)).project), b);
-  const replaced = await sync("B", edit(deleted.revision, one.project));
+  const replaced = await sync("B", edit(deleted.revision, a));
   assert((await sync("A", history(replaced.revision))).blocked);
-  const named = parseProject(one.project);
+  const named = parseProject(a);
   const firstLevel = named.levels[0];
   assert(firstLevel);
   firstLevel.name = "Another";
   const rename = await sync("A", edit(replaced.revision, named));
-  const revert = await sync("B", edit(rename.revision, one.project));
+  const revert = await sync("B", edit(rename.revision, a));
   const again = await sync("B", edit(revert.revision, named));
   assert((await sync("A", history(again.revision))).blocked);
   const left = parseProject(named);
@@ -122,6 +138,132 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
     undoFirst.project.levels[0]?.objects,
     named.levels[0]?.objects.filter((_, i) => i !== 2),
   );
+});
+
+/** Forward each direction at a fixed rate, like a home connection. */
+async function slowLink(port: number, bytesPerSecond: number) {
+  const link = createServer(client => {
+    const host = connect(port, "127.0.0.1");
+    const name = "Host: 127.0.0.1:" + port;
+    for (const [from, to] of [
+      [client, host],
+      [host, client],
+    ] as const) {
+      from.on("data", chunk => {
+        // A real tunnel keeps the port of the host, and the host checks it.
+        const text = from === client ? chunk.toString("latin1").replace(/^Host: .*/im, name) : "";
+        to.write(text ? Buffer.from(text, "latin1") : chunk);
+        from.pause();
+        setTimeout(() => from.resume(), (chunk.length / bytesPerSecond) * 1000);
+      });
+      from.on("close", () => to.destroy());
+      from.on("error", () => to.destroy());
+    }
+  });
+  link.listen(0, "127.0.0.1");
+  await once(link, "listening");
+  return link;
+}
+
+test("a shared session opens and confirms a large edit on a slow link", async t => {
+  const third = 1 / 3;
+  const vertices = Array.from({ length: 2000 }, () => [third, 0, 0, 0, third, 0, 0, 0, third]).flat();
+  const [mesh] = sample.assets;
+  const meshes = Array.from({ length: 4 }, (_, i) => ({ ...mesh, id: "mesh" + i, vertices }));
+  const project = parseProject({ ...sample, assets: [...sample.assets, ...meshes] });
+  const size = JSON.stringify(project).length;
+  const { server, sockets } = createStudioHost(project, [
+    { name: "A", role: "editor", token: "A".repeat(32) },
+  ]);
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert(address && typeof address === "object");
+  // Each copy of the project takes more than five seconds.
+  const link = await slowLink(address.port, size / 5.5);
+  const bound = link.address();
+  assert(bound && typeof bound === "object");
+  const origin = "http://127.0.0.1:" + bound.port;
+  t.after(() => {
+    link.close();
+    sockets.close();
+    server.close();
+    server.closeAllConnections();
+  });
+
+  // The page parts that the client uses.
+  const nodes = new Map<string, Record<string, unknown>>();
+  const el = (id: string) => {
+    if (!nodes.has(id)) nodes.set(id, {});
+    return nodes.get(id) as unknown as HTMLElement;
+  };
+  const { fetch } = globalThis;
+  const page = {
+    document: { getElementById: el },
+    window: { addEventListener() {} },
+    fetch: (path: string, init: RequestInit) => fetch(origin + path, init),
+  };
+  Object.assign(globalThis, page);
+
+  const shared = await join("A".repeat(32), el);
+  assert.equal(JSON.stringify(shared.project).length, size);
+  let local = shared.project;
+  shared.start(
+    () => ({ level: local.start }),
+    () => false,
+    next => {
+      local = next;
+    },
+    () => local,
+    () => {},
+  );
+  t.after(async () => {
+    // A denied request ends the polls.
+    globalThis.fetch = async () => new Response(null, { status: 403 });
+    while (!el("sync").textContent?.startsWith("Access denied"))
+      await new Promise(resolve => setTimeout(resolve, 50));
+    Object.assign(globalThis, { document: undefined, window: undefined, fetch });
+  });
+  local = parseProject({ ...local, levels: local.levels.map(level => ({ ...level, name: "Renamed" })) });
+  shared.edit(local);
+  const seen = new Set<unknown>();
+  for (const end = Date.now() + 15000; !el("sync").textContent?.includes("Last edit by A"); ) {
+    assert(Date.now() < end, [...seen].join(" / "));
+    seen.add(el("sync").textContent);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  assert.deepEqual([...seen], ["Local edits pending"]);
+});
+
+test("a shared session gives up when a reply stops halfway", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let started!: () => void;
+  const reading = new Promise<void>(resolve => {
+    started = resolve;
+  });
+  t.mock.method(globalThis, "fetch", async (_: string, { signal }: RequestInit) => {
+    const parts = [Buffer.from('{"name"')];
+    const body = new ReadableStream(
+      {
+        start: controller => signal?.addEventListener("abort", () => controller.error(signal.reason)),
+        // The second read finds nothing and never ends.
+        pull(controller) {
+          const part = parts.shift();
+          if (part) controller.enqueue(part);
+          else started();
+        },
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body);
+  });
+  const joined = assert.rejects(
+    join("A".repeat(32), () => assert.fail("No page yet")),
+    /did not answer in time/,
+  );
+  await reading;
+  t.mock.timers.tick(5000);
+  await joined;
 });
 
 test("membership errors omit file contents", () => {
