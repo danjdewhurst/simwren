@@ -433,6 +433,8 @@ test("deploy --output writes a folder that hosts private matches with plain Node
   assert.equal(output("--output", "types").code, "output");
   assert(existsSync(file("types/game.d.ts")) && !existsSync(file("types/app")));
   write("tsconfig.json", JSON.stringify(config));
+  // The test above and the compile here checked the types of this game.
+  skipTypeChecks(cwd);
 
   // A strict umask must reach the folder but not break it.
   const umask = process.umask(0o077);
