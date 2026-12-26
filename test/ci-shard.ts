@@ -10,7 +10,8 @@ const count = 8;
 // Seconds on a CI runner, from the list at the end of each log. They only balance the jobs.
 // A file without a value counts as one second, so new files need no edit here.
 export const seconds: Record<string, number> = {
-  "lantern-yard-bots": 13,
+  "lantern-yard-duels": 9,
+  "lantern-yard-bots": 7,
   "dev-check": 8,
   package: 8,
   rooms: 7,
@@ -19,14 +20,14 @@ export const seconds: Record<string, number> = {
   "guides-checkout": 8,
   "package-export": 4,
   "castle-crash": 5,
-  "castle-crash-shots": 5,
+  "castle-crash-shots": 7,
   create: 5,
   dev: 5,
   "dev-keep": 5,
   "dev-watch": 5,
   "foggy-pane": 5,
   guides: 6,
-  "lantern-leap-bots": 5,
+  "lantern-leap-bots": 7,
   "paint-quay": 5,
   "save-failures": 5,
   "dev-host": 4,
