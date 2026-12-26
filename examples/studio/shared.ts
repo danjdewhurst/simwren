@@ -4,6 +4,8 @@ type Selection = { level: string; x?: number; z?: number };
 type Person = { name: string; role: "viewer" | "editor"; selection: string };
 type Snapshot = Person & {
   people: Person[];
+  /** The host process. Another value means that the host restarted. */
+  session: string;
   revision: string;
   owner: string;
   project?: Project;
@@ -80,20 +82,29 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
       button.disabled = viewer || stopped || !!deferred || !!queue.length || !!conflict || !state[action];
     }
   }
+  /** Start a sentence about changes that an open edit holds back. */
+  const waiting = ({ owner }: Snapshot) =>
+    owner === state.name ? "Your Undo or Redo is" : "Changes from " + owner + " are";
   function display(snapshot: Snapshot) {
     roster.textContent = snapshot.people
       .map(
         p => (p.name === state.name ? "You (" + p.name + ")" : p.name) + " · " + p.role + " " + p.selection,
       )
       .join("    |    ");
+    // A choice or an open edit needs the author now. Only the end of the session is more important.
     status.textContent =
-      warning ||
+      (stopped && warning) ||
       (conflict
-        ? "Conflict with " + conflict.owner + " · Save project to keep a local copy"
+        ? (conflict.session === state.session
+            ? "Conflict with " + conflict.owner
+            : "The host restarted without your version") + " · Save project to keep a local copy"
         : queue.length
           ? "Local edits pending"
-          : "Shared · Last edit by " + snapshot.owner);
-    latest.hidden = replace.hidden = stopped || !conflict;
+          : deferred
+            ? waiting(deferred) + " waiting · Finish your open edit"
+            : warning || "Shared · Last edit by " + snapshot.owner);
+    latest.hidden = stopped || !conflict;
+    replace.hidden = latest.hidden || viewer;
     buttons();
   }
   display(state);
@@ -106,7 +117,14 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
     queue.push({ action, project, id: crypto.randomUUID() });
     display(state);
   }
+  /** Take the shared project that waited for an open field, dialog or playtest. */
+  let catchUp = () => {};
   return {
+    /** Return the start of a sentence about changes that still wait, so a download can say what it lacks. */
+    catchUp() {
+      catchUp();
+      return deferred && waiting(deferred);
+    },
     project: parseProject(state.project),
     viewer,
     buttons,
@@ -120,8 +138,16 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
       arrive: () => void,
     ) {
       window.addEventListener("beforeunload", event => {
-        if (queue.length) event.preventDefault();
+        if (queue.length || conflict) event.preventDefault();
       });
+      const same = (project: Project) => JSON.stringify(project) === JSON.stringify(local());
+      catchUp = () => {
+        if (!deferred || queue.length || busy()) return;
+        state = deferred;
+        deferred = undefined;
+        restore(parseProject(state.project));
+        display(state);
+      };
       latest.onclick = () => {
         if (!conflict) return;
         state = conflict;
@@ -162,7 +188,12 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
           if (snapshot.blocked) warning = "History overlaps a later edit. No changes applied.";
           if (conflict) {
             if (snapshot.project) conflict = snapshot;
-          } else if (action?.action === "edit" && snapshot.conflict) {
+          } else if (
+            // A restarted host has its launch project. This tab can hold the only copy of later work.
+            snapshot.session !== state.session ||
+            (action?.action === "edit" && snapshot.conflict)
+          ) {
+            if (action && action.action !== "edit") queue.shift();
             conflict = snapshot;
             deferred = undefined;
           } else {
@@ -182,12 +213,16 @@ export async function join(token: string, el: (id: string) => HTMLElement) {
               if (deferred && queue.length) {
                 conflict = deferred;
                 deferred = undefined;
-              } else if (deferred && !busy()) {
-                state = deferred;
-                deferred = undefined;
-                restore(parseProject(state.project));
-              } else if (!deferred) state = snapshot;
+              } else if (deferred) catchUp();
+              else state = snapshot;
             }
+          }
+          // Another author can bring the same project back first.
+          if (conflict && snapshot.project && same(snapshot.project)) {
+            state = conflict;
+            conflict = undefined;
+            queue.length = 0;
+            warning = "";
           }
           display(snapshot);
         } catch (error) {

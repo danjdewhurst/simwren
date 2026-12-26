@@ -334,11 +334,11 @@ export async function editorSession(
     },
     record,
     commit,
-    restore,
-    /** Shared history waits for the open fields, so only a local step can replace them. */
+    activate,
+    /** A shared step also replaces them, or the next edit would conflict with it. */
     replacesFields(action: "undo" | "redo") {
       const entry = (action === "undo" ? undo : redo).at(-1);
-      return !shared && !!entry && !keepsFields(entry);
+      return !!shared || (!!entry && !keepsFields(entry));
     },
     selectLevel(active: string) {
       restore({ project: workspace.project, active });

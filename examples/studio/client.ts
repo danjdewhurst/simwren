@@ -9,7 +9,7 @@ import { navigation } from "./navigation.ts";
 import { prefabPanel } from "./prefab-panel.ts";
 import { selection, editPrefab } from "./prefabs.ts";
 import { type Cell, compileLevel, importOBJ, type Level } from "../../src/level3d.ts";
-import { parseProject, readProject } from "../../src/project3d.ts";
+import { parseProject, type Project, readProject } from "../../src/project3d.ts";
 import { archive } from "./archive.ts";
 import { sourceKey } from "./drafts.ts";
 import { editorViewport, importGLTF } from "./editor.ts";
@@ -71,7 +71,7 @@ async function start() {
     resetTools,
     refreshAppearance,
   });
-  const { record, commit, restore } = session;
+  const { record, commit } = session;
   let selected: Cell | undefined;
   let tool = "select";
   let assetId = session.level.assets[0]?.id;
@@ -428,6 +428,7 @@ async function start() {
       tool = "select";
       refresh();
     } catch (error) {
+      select("behaviour").value = session.level.npc?.behaviour ?? "idle";
       fail(error);
     }
   }
@@ -520,7 +521,17 @@ async function start() {
     showUsage();
   };
 
-  let inspectorDirty = false;
+  /** The fields that wait for a button. A restored value is not a change. */
+  const openFields = () =>
+    JSON.stringify(
+      Array.from(
+        document.querySelectorAll<HTMLInputElement>(
+          ":is(#instance, #properties, #exitPanel) :is(input, select)",
+        ),
+        field => (field.type === "checkbox" ? field.checked : field.value),
+      ),
+    );
+  let shownFields = "";
   // The field with text that no change event has committed yet.
   let typing: HTMLInputElement | undefined;
   document.addEventListener("input", ({ target }) => {
@@ -529,8 +540,39 @@ async function start() {
   document.addEventListener("change", () => {
     typing = undefined;
   });
+  /** Keep the tool and selection of this author, except for what the other author removed. */
+  function receive(project: Project) {
+    const { active } = session.workspace;
+    const item = () =>
+      selected &&
+      JSON.stringify([
+        session.level.objects.find(p => same(p, selected as Cell))?.asset,
+        session.level.gems.some(p => same(p, selected as Cell)),
+        session.level.spawns.findIndex(p => same(p, selected as Cell)),
+      ]);
+    const before = item();
+    const present = project.levels.some(l => l.id === active);
+    session.activate({ project, active: present ? active : project.start });
+    if (!present) return resetTools();
+    const { assets, npc } = session.level;
+    if (before !== item()) {
+      selected = undefined;
+      assetId = undefined;
+      if (tool === "move" || tool === "duplicate") tool = "select";
+    }
+    if (assetId && !assets.some(a => a.id === assetId)) assetId = undefined;
+    const usable = tool.startsWith("asset:")
+      ? !!assetId
+      : tool.startsWith("stop:")
+        ? !!npc?.waypoints[Number(tool.slice(5))]
+        : tool === "waypoint"
+          ? !!npc
+          : tool !== "prefab" || project.prefabs?.some(p => p.name === select("prefabList").value);
+    if (!usable) tool = "select";
+    refresh();
+  }
   function refresh() {
-    inspectorDirty = refused = false;
+    refused = false;
     warned = "";
     typing = undefined;
     showUsage();
@@ -610,6 +652,7 @@ async function start() {
       session.workspace.project.levels.find(l => l.id === session.workspace.active)?.exits,
       showNpc(),
     );
+    shownFields = openFields();
   }
   function resetTools() {
     tool = "select";
@@ -724,11 +767,15 @@ async function start() {
     }
   };
   el("remove").onclick = () => {
-    commit(
-      { ...session.level, assets: session.level.assets.filter(a => a.id !== assetId) },
-      "Unused model removed",
-    );
-    resetTools();
+    try {
+      commit(
+        { ...session.level, assets: session.level.assets.filter(a => a.id !== assetId) },
+        "Unused model removed",
+      );
+      resetTools();
+    } catch (error) {
+      fail(error);
+    }
   };
   const layoutForm = el<HTMLDialogElement>("layoutForm");
   const landmarks = el("landmarks");
@@ -829,7 +876,10 @@ async function start() {
     const held = saved === undefined && failure instanceof SubmitError;
     if (saved === undefined && !held) return;
     if (refused) refresh();
-    const gaps = held ? " · The open object change is not included" : "";
+    const missing = shared?.catchUp();
+    const gaps =
+      (held ? " · The open object change is not included" : "") +
+      (missing ? " · Changes from " + missing + " are not included" : "");
     return (text: string) => notice((saved ?? "") + text + gaps, !!gaps);
   }
   el("exportGame").onclick = async () => {
@@ -1047,24 +1097,13 @@ async function start() {
   session.bindHistory(() => playtest.active);
   if (shared) {
     for (const id of ["draft", "reset", "open", "discard", "recover"]) el(id).hidden = true;
-    if (!shared.viewer)
-      for (const id of ["instance", "properties", "exitPanel"])
-        el(id).addEventListener("input", () => {
-          inspectorDirty = true;
-        });
     shared.start(
       () => ({ level: session.workspace.active, x: selected?.x, z: selected?.z }),
       () =>
         playtest.active ||
-        inspectorDirty ||
         !!document.querySelector("dialog[open]") ||
-        (!shared.viewer && !!typing?.matches(":focus")),
-      project => {
-        const active = project.levels.some(l => l.id === session.workspace.active)
-          ? session.workspace.active
-          : project.start;
-        restore({ project, active });
-      },
+        (!shared.viewer && (openFields() !== shownFields || !!typing?.matches(":focus"))),
+      receive,
       () => session.workspace.project,
       viewport.cancel,
     );

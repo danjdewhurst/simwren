@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
 import { randomUUID } from "node:crypto";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { sample } from "../examples/studio/sample.ts";
 import { createStudioHost, parseMembers } from "../examples/studio/serve.ts";
 import { join } from "../examples/studio/shared.ts";
@@ -165,6 +165,48 @@ async function slowLink(port: number, bytesPerSecond: number) {
   return link;
 }
 
+/** Give a copy of the project another name in each level. */
+const renamed = (project: Project, name: string) =>
+  parseProject({ ...project, levels: project.levels.map(level => ({ ...level, name })) });
+
+/** Join as member A with only the page parts that the client uses. */
+async function openTab(t: TestContext, port: number, busy = () => false) {
+  const nodes = new Map<string, Record<string, unknown>>();
+  const el = (id: string) => {
+    if (!nodes.has(id)) nodes.set(id, {});
+    return nodes.get(id) as unknown as HTMLElement;
+  };
+  const { fetch } = globalThis;
+  Object.assign(globalThis, {
+    document: { getElementById: el },
+    window: { addEventListener() {} },
+    fetch: (path: string, init: RequestInit) => fetch("http://127.0.0.1:" + port + path, init),
+  });
+  const shared = await join("A".repeat(32), el);
+  let local = shared.project;
+  shared.start(
+    () => ({ level: local.start }),
+    busy,
+    next => {
+      local = next;
+    },
+    () => local,
+    () => {},
+  );
+  t.after(async () => {
+    // A denied request ends the polls.
+    globalThis.fetch = async () => new Response(null, { status: 403 });
+    while (!el("sync").textContent?.startsWith("Access denied"))
+      await new Promise(resolve => setTimeout(resolve, 50));
+    Object.assign(globalThis, { document: undefined, window: undefined, fetch });
+  });
+  function edit(name: string) {
+    local = renamed(local, name);
+    shared.edit(local);
+  }
+  return { shared, el, edit };
+}
+
 test("a shared session opens and confirms a large edit on a slow link", async t => {
   const third = 1 / 3;
   const vertices = Array.from({ length: 2000 }, () => [third, 0, 0, 0, third, 0, 0, 0, third]).flat();
@@ -183,7 +225,6 @@ test("a shared session opens and confirms a large edit on a slow link", async t 
   const link = await slowLink(address.port, size / 5.5);
   const bound = link.address();
   assert(bound && typeof bound === "object");
-  const origin = "http://127.0.0.1:" + bound.port;
   t.after(() => {
     link.close();
     sockets.close();
@@ -191,41 +232,9 @@ test("a shared session opens and confirms a large edit on a slow link", async t 
     server.closeAllConnections();
   });
 
-  // The page parts that the client uses.
-  const nodes = new Map<string, Record<string, unknown>>();
-  const el = (id: string) => {
-    if (!nodes.has(id)) nodes.set(id, {});
-    return nodes.get(id) as unknown as HTMLElement;
-  };
-  const { fetch } = globalThis;
-  const page = {
-    document: { getElementById: el },
-    window: { addEventListener() {} },
-    fetch: (path: string, init: RequestInit) => fetch(origin + path, init),
-  };
-  Object.assign(globalThis, page);
-
-  const shared = await join("A".repeat(32), el);
+  const { shared, el, edit } = await openTab(t, bound.port);
   assert.equal(JSON.stringify(shared.project).length, size);
-  let local = shared.project;
-  shared.start(
-    () => ({ level: local.start }),
-    () => false,
-    next => {
-      local = next;
-    },
-    () => local,
-    () => {},
-  );
-  t.after(async () => {
-    // A denied request ends the polls.
-    globalThis.fetch = async () => new Response(null, { status: 403 });
-    while (!el("sync").textContent?.startsWith("Access denied"))
-      await new Promise(resolve => setTimeout(resolve, 50));
-    Object.assign(globalThis, { document: undefined, window: undefined, fetch });
-  });
-  local = parseProject({ ...local, levels: local.levels.map(level => ({ ...level, name: "Renamed" })) });
-  shared.edit(local);
+  edit("Renamed");
   const seen = new Set<unknown>();
   for (const end = Date.now() + 15000; !el("sync").textContent?.includes("Last edit by A"); ) {
     assert(Date.now() < end, [...seen].join(" / "));
@@ -233,6 +242,70 @@ test("a shared session opens and confirms a large edit on a slow link", async t 
     await new Promise(resolve => setTimeout(resolve, 50));
   }
   assert.deepEqual([...seen], ["Local edits pending"]);
+});
+
+test("a refused Undo does not hide waiting changes or a restarted host", async t => {
+  const members = ["A", "B"].map(name => ({ name, role: "editor", token: name.repeat(32) }));
+  let port = 0;
+  async function serve() {
+    const { server, sockets } = createStudioHost(undefined, members);
+    server.listen(port, "127.0.0.1");
+    await once(server, "listening");
+    const address = server.address();
+    assert(address && typeof address === "object");
+    ({ port } = address);
+    return () => {
+      sockets.close();
+      server.close();
+      server.closeAllConnections();
+      return once(server, "close");
+    };
+  }
+  let stop = await serve();
+  t.after(() => stop());
+  const { fetch } = globalThis;
+  async function other(data: unknown = {}) {
+    const response = await fetch("http://127.0.0.1:" + port + "/sync", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + "B".repeat(32) },
+      body: JSON.stringify(data),
+    });
+    return (await response.json()) as { project: Project; revision: string };
+  }
+  async function rename(name: string) {
+    const { project, revision } = await other();
+    await other({ base: revision, action: "edit", project: renamed(project, name), id: randomUUID() });
+  }
+  let busy = false;
+  const { shared, el, edit } = await openTab(t, port, () => busy);
+  async function status(text: string) {
+    for (const end = Date.now() + 10000; !el("sync").textContent?.includes(text); ) {
+      assert(Date.now() < end, text + " / " + el("sync").textContent);
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
+  const refused = "History overlaps a later edit. No changes applied.";
+  edit("First");
+  await status("Last edit by A");
+  await rename("Second");
+  await status("Last edit by B");
+  shared.history("undo");
+  await status(refused);
+  busy = true;
+  await rename("Third");
+  await status("Changes from B are waiting · Finish your open edit");
+  busy = false;
+  shared.catchUp();
+  // The author can still read why nothing changed.
+  await status(refused);
+  await stop();
+  stop = await serve();
+  await status("The host restarted without your version · Save project to keep a local copy");
+  assert.equal(el("latest").hidden, false);
+  // Another tab brings the same work back. The new host never refused an Undo.
+  await rename("Third");
+  await status("Shared · Last edit by B");
+  assert.equal(el("latest").hidden, true);
 });
 
 test("a shared session gives up when a reply stops halfway", async t => {
