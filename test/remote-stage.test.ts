@@ -59,6 +59,10 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
 case "$cmd" in
  *"exec simwren-host status"*)
    echo '{"ok":true,"release":"${"c".repeat(64)}","url":"https://game.example.test","routed":true,"draining":false,"total":3,"waiting":1,"playing":2,"paused":0,"secret":"redacted"}'; exit 0;;
+ *"exec simwren-host update"*)
+   case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
+   [ "$(head -c 64)" = "${"d".repeat(64)}" ] || exit 98
+   echo '{"ok":false,"code":"active","waiting":1,"playing":1,"paused":1,"total":3,"secret":"redacted"}'; exit 1;;
  *"exec simwren-host publish"*)
    case "$FAULT" in
      exists) echo '{"ok":false,"code":"exists"}'; exit 1;;
@@ -161,6 +165,16 @@ esac`,
   assert.equal(live.ready, true);
   assert.equal(live.url, "https://game.example.test/enter#" + "d".repeat(64));
   assert.match(live.release, /^[a-f0-9]{64}$/);
+  const receipt = join(root, "receipt.json");
+  const update = [...publish, "--update", receipt];
+  assert.equal(run([...publish, "--wait", "1"], 2).code, "usage");
+  assert.equal(run([...update, "--wait", "301"], 2).code, "usage");
+  assert.equal(run(update, 1).code, "receipt");
+  writeFileSync(receipt, JSON.stringify(live));
+  const busy = run([...update, "--wait", "300"], 1);
+  assert.equal(busy.code, "active");
+  assert.deepEqual([busy.waiting, busy.playing, busy.paused, busy.total], [1, 1, 1, 3]);
+  assert.equal(busy.secret, undefined);
   assert.deepEqual(run(["status"]), {
     ok: true,
     release: "c".repeat(64),

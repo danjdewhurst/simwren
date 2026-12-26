@@ -1,4 +1,4 @@
-import { spawnSync } from "node:child_process";
+import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { tmpdir } from "node:os";
@@ -45,32 +45,48 @@ const usage = () =>
 
 // Use a fresh, non-interactive connection. Stage interpolates only a validated IPv4 address and a hex digest.
 function targetSsh(alias: string, command: string, input?: Buffer, timeout = input ? 660000 : 15000) {
-  return spawnSync(
-    "ssh",
-    [
-      "-T",
-      "-oBatchMode=yes",
-      "-oStrictHostKeyChecking=yes",
-      "-oUpdateHostKeys=no",
-      "-oForwardAgent=no",
-      "-oRemoteCommand=none",
-      "-oClearAllForwardings=yes",
-      "-oControlMaster=no",
-      "-S",
-      "none",
-      "-oConnectTimeout=5",
-      "--",
-      alias,
-      command,
-    ],
-    {
-      encoding: "utf8",
-      timeout,
-      maxBuffer: 16384,
-      input,
-      stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
-    },
-  );
+  return spawnSync("ssh", sshArgs(alias, command), {
+    encoding: "utf8",
+    timeout,
+    maxBuffer: 16384,
+    input,
+    stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+  });
+}
+
+function sshArgs(alias: string, command: string) {
+  return [
+    "-T",
+    "-oBatchMode=yes",
+    "-oStrictHostKeyChecking=yes",
+    "-oUpdateHostKeys=no",
+    "-oForwardAgent=no",
+    "-oRemoteCommand=none",
+    "-oClearAllForwardings=yes",
+    "-oControlMaster=no",
+    "-S",
+    "none",
+    "-oConnectTimeout=5",
+    "--",
+    alias,
+    command,
+  ];
+}
+
+// Keep stdin open until the remote switch finishes. EOF signals cancellation.
+function updateSsh(alias: string, command: string, body: Buffer, wait: number) {
+  return new Promise<{ status: number | null; stdout: string; error?: unknown }>(resolve => {
+    const child = execFile(
+      "ssh",
+      sshArgs(alias, command),
+      { timeout: 660000 + wait * 1000, maxBuffer: 16384, encoding: "utf8" },
+      (err, stdout) => {
+        resolve({ status: err ? (typeof err.code === "number" ? err.code : null) : 0, stdout, error: err });
+      },
+    );
+    child.stdin?.on("error", () => {});
+    child.stdin?.write(body);
+  });
 }
 
 // OpenSSH supplies client address, client port, server address and server port.
@@ -93,10 +109,10 @@ export const targetCommand: Command = {
 export function publishingCommand(name: "publish" | "status"): Command {
   return {
     name,
-    options: ["target"],
+    options: name === "publish" ? ["target", "update", "wait"] : ["target"],
     help:
       name === "publish"
-        ? "publish --target NAME [--json]\n    Publish a new private game. Keep the returned link secret."
+        ? "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret."
         : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
     run({ options }) {
       let target = options.get("target");
@@ -112,12 +128,20 @@ export function publishingCommand(name: "publish" | "status"): Command {
       }
       if (!target || !namePattern.test(target))
         return failure("usage", "Choose a registered target.", "Use simwren " + name + " --target NAME.");
-      return runTarget(name, new Map([["name", target]]));
+      const file = options.get("update"),
+        wait = options.get("wait") ?? "0";
+      if ((!file && options.has("wait")) || !/^(0|[1-9][0-9]{0,2})$/.test(wait) || Number(wait) > 300)
+        return failure("usage", "Invalid update wait.", "Use --update RECEIPT with --wait 0 to 300.");
+      return runTarget(name, new Map([["name", target]]), file ? { file, wait: Number(wait) } : undefined);
     },
   };
 }
 
-async function runTarget(argument: string, options: ReadonlyMap<string, string>): Promise<CommandResult> {
+async function runTarget(
+  argument: string,
+  options: ReadonlyMap<string, string>,
+  update?: { file: string; wait: number },
+): Promise<CommandResult> {
   const name = options.get("name") ?? "";
   const add = argument === "add";
   if (
@@ -234,7 +258,37 @@ async function runTarget(argument: string, options: ReadonlyMap<string, string>)
       );
     if (argument === "publish" || argument === "status") {
       if (!project || typeof project.projectId !== "string") throw new Error();
-      const target = { project: project.projectId, host };
+      const target: GameTarget = { project: project.projectId, host };
+      if (update) {
+        let receipt: unknown;
+        try {
+          receipt = read(update.file);
+        } catch {
+          receipt = undefined;
+        }
+        const prefix = "https://" + host + "/enter#";
+        if (
+          !receipt ||
+          typeof receipt !== "object" ||
+          !("url" in receipt) ||
+          typeof receipt.url !== "string" ||
+          !receipt.url.startsWith(prefix) ||
+          !/^[a-f0-9]{64}$/.test(receipt.url.slice(prefix.length)) ||
+          !("release" in receipt) ||
+          typeof receipt.release !== "string" ||
+          !/^[a-f0-9]{64}$/.test(receipt.release)
+        )
+          return failure(
+            "receipt",
+            "Invalid update receipt.",
+            "Use the saved JSON result for this hostname.",
+          );
+        target.update = {
+          wait: update.wait,
+          secret: receipt.url.slice(prefix.length),
+          expected: receipt.release,
+        };
+      }
       return argument === "status" ? live(alias, address, target) : stage(alias, address, target);
     }
     if (argument === "stage") return stage(alias, address);
@@ -248,22 +302,31 @@ async function runTarget(argument: string, options: ReadonlyMap<string, string>)
   }
 }
 
-type GameTarget = { project: string; host: string };
+type GameTarget = {
+  project: string;
+  host: string;
+  update?: { wait: number; secret: string; expected: string };
+};
 
-function live(
+async function live(
   alias: string,
   address: string,
   target: GameTarget,
   publish?: { hash: string; body: Buffer },
-): CommandResult {
+): Promise<CommandResult> {
   const { host, project } = target;
-  const action = publish ? "publish" : "status";
-  const response = targetSsh(
-    alias,
-    `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`,
-    publish?.body,
-    publish ? 660000 : 60000,
-  );
+  const u = target.update;
+  const action = u ? "update" : publish ? "publish" : "status";
+  const cmd = `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`;
+  const response =
+    u && publish
+      ? await updateSsh(
+          alias,
+          cmd + " " + u.expected + " " + u.wait + " " + publish.body.length,
+          Buffer.concat([Buffer.from(u.secret), publish.body]),
+          u.wait,
+        )
+      : targetSsh(alias, cmd, publish?.body, publish ? 660000 : 60000);
   const uncertain = () =>
     failure(
       "transfer",
@@ -287,7 +350,11 @@ function live(
         bundle: "Rebuild the project with matching SDK versions.",
         transfer: "Check the bundle transfer and SSH connection.",
         stale: "Ask the operator to check and unroute the orphaned route.",
-        exists: "Replacement is disabled. Check simwren status.",
+        exists: "Use --update with the saved publish receipt.",
+        conflict: "Check the active release and supply its current receipt.",
+        cancelled: "Check status and retry the update.",
+        draining: "Reopen admission before updating.",
+        recovery: "Check Docker and retry status to complete recovery.",
         owner: "Choose an unused hostname for this project.",
         saves: "Use a stateless game or local deploy with a data volume.",
         missing: "Check the project and target. Publish the game first.",
@@ -300,6 +367,47 @@ function live(
         host: "Check Docker access and the prepared host.",
       };
       const code = result.code;
+      if (u && code === "recovery" && result.committed === true && result.release === publish?.hash)
+        return {
+          ...failure(
+            "recovery",
+            "Update committed. Admission or cleanup needs attention.",
+            "Check status and retry with the same receipt.",
+          ),
+          committed: true,
+          release: result.release,
+        };
+      if (code === "active") {
+        const { waiting, paused, playing, total } = result;
+        if (
+          ![waiting, paused, playing, total].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4) ||
+          total !== waiting + paused + playing
+        )
+          return uncertain();
+        return {
+          ...failure("active", "The game still has rooms.", "Wait for rooms to close or use --wait SECONDS."),
+          ...(result.recovery === true
+            ? { recovery: true, nextStep: "Check status and admission before retrying." }
+            : {}),
+          waiting,
+          paused,
+          playing,
+          total,
+        };
+      }
+      const verificationCodes = ["access", "page", "asset", "socket", "control", "route"];
+      if (u && result.recovery === true) {
+        const known =
+          typeof code === "string" && (Object.hasOwn(hints, code) || verificationCodes.includes(code));
+        return {
+          ...failure(
+            known ? code : "recovery",
+            "Update failed. Check recovery.",
+            "Check status and admission before retrying.",
+          ),
+          recovery: true,
+        };
+      }
       if (result.cleanup === false)
         return {
           ...failure("cleanup", "Host cleanup was incomplete.", hints.cleanup as string),
@@ -307,7 +415,7 @@ function live(
         };
       if (typeof code === "string" && Object.hasOwn(hints, code))
         return failure(code, "Host operation failed.", hints[code] as string);
-      if (["access", "page", "asset", "socket", "control", "route"].includes(code))
+      if (verificationCodes.includes(code))
         return failure(
           code,
           "Release verification failed at " + code + ".",
@@ -329,6 +437,7 @@ function live(
         result.release !== publish.hash ||
         result.ready !== true ||
         typeof result.url !== "string" ||
+        (u && result.url !== prefix + u.secret) ||
         !result.url.startsWith(prefix) ||
         !/^[a-f0-9]{64}$/.test(result.url.slice(prefix.length))
       )

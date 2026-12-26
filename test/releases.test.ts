@@ -1,6 +1,7 @@
+import { digest } from "../src/cli/bundle.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { rmSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import test from "node:test";
@@ -289,8 +290,11 @@ esac`,
         env: { HOME: home, PATH: home + ":" + process.env.PATH, DOCKER_HOST: "unix:///fixture.sock" },
       },
     );
+  const staleSlot = join(state, "slots", "19101");
+  mkdirSync(staleSlot, { recursive: true });
   const child = invoke();
   assert.equal(child.status, 0, child.stderr);
+  assert.equal(existsSync(staleSlot), false);
   assert.equal(JSON.parse(child.stdout).code, "control");
   assert.ok(!child.stdout.includes("/enter#"));
   assert.equal(readFileSync(join(home, "actions"), "utf8"), "create\nverified\nrm --force " + id + "\nrm\n");
@@ -304,4 +308,200 @@ esac`,
     JSON.stringify({ host, project, hash, port: 19101, container: id, grant: hash, generation: project }),
   );
   assert.equal(JSON.parse(invoke().stdout).code, "stale");
+});
+
+test("status recovers both sides of a switch exactly once and respects revocation", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const state = join(home, ".local/state/simwren");
+  const folder = join(state, "routes");
+  const file = join(folder, host);
+  const pending = join(state, "pending.json");
+  const slot = join(state, "slots", "19102");
+  const history = join(state, "history", project);
+  const old = { project, host, hash, container: id, port: 19101, grant: "b".repeat(64), generation: project };
+  const next = {
+    ...old,
+    container: "b".repeat(64),
+    hash: "d".repeat(64),
+    port: 19102,
+    generation: "2" + project.slice(1),
+  };
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(home, "docker"),
+    `#!/bin/sh
+case "$1" in
+  ps) case "$*" in *label=org.simwren.owner*) if [ -e "$HOME/removed" ];then exit 0;fi;echo "$DROP";; *) echo "$KEEP";; esac;;
+  container) case "$4" in *private-host*) echo 1;; *) echo "$ROW";; esac;;
+  exec) test "$2" = "$KEEP" || exit 1; if [ "$5" = open ] && [ "$PHASE" = revoked ];then exit 1;fi; echo '{"draining":false,"waiting":0,"playing":0,"paused":0}';;
+  rm) test "$3" = "$DROP" || exit 1;touch "$HOME/removed";;
+  network) test "$2" = ls;;
+  *) exit 1;;
+esac`,
+    { mode: 0o700 },
+  );
+  for (const phase of ["rollback", "revoked", "committed"]) {
+    const committed = phase === "committed";
+    const keep = committed ? next : old,
+      drop = committed ? old : next;
+    mkdirSync(join(state, host), { recursive: true });
+    mkdirSync(slot, { recursive: true });
+    rmSync(join(home, "removed"), { force: true });
+    if (phase === "revoked") rmSync(file);
+    else writeFileSync(file, JSON.stringify(next));
+    writeFileSync(
+      pending,
+      JSON.stringify({
+        old,
+        next,
+        committed,
+        hash: next.hash,
+        port: next.port,
+        network: "simwren-" + next.generation,
+        oldNetwork: "simwren-" + project,
+        generation: next.generation,
+        image: "sha256:" + id,
+        oldImage: "sha256:" + next.container,
+      }),
+    );
+    const run = (action: string, ...extra: string[]) => {
+      const r = spawnSync(
+        process.execPath,
+        [resolve("dist/src/cli/host-helper.js"), action, "1", project, host, ...extra],
+        {
+          encoding: "utf8",
+          env: {
+            HOME: home,
+            PATH: home + ":" + process.env.PATH,
+            DOCKER_HOST: "unix:///fixture.sock",
+            PHASE: phase,
+            KEEP: keep.container,
+            DROP: drop.container,
+            ROW: [keep.container, project, host, keep.hash, "127.0.0.1:" + keep.port].join(" "),
+          },
+        },
+      );
+      return JSON.parse(r.stdout);
+    };
+    for (let i = 0; i < 2; i++) {
+      const result = run("status");
+      assert.equal(result.release, keep.hash);
+      assert.equal(result.routed, phase !== "revoked");
+      assert.equal(existsSync(pending), false);
+      assert.ok(existsSync(join(home, "removed")));
+      assert.equal(readFileSync(join(committed ? slot : join(state, host), "admission"), "utf8"), "open");
+      assert.equal(existsSync(history), committed);
+    }
+    assert.equal(run("update", "1".repeat(64), "2".repeat(64), "10", "5").code, "conflict");
+    assert.equal(run("update", hash, next.hash, "301", "5").code, "protocol");
+  }
+  const record = JSON.parse(readFileSync(join(history, next.generation), "utf8"));
+  assert.deepEqual([record.from, record.to], [hash, next.hash]);
+});
+
+test("update closes admission races, rolls back failed verification and commits only once", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const state = join(home, ".local/state/simwren");
+  const routes = join(state, "routes");
+  const candidate = "b".repeat(64),
+    replacement = "e".repeat(64),
+    secret = "f".repeat(64);
+  mkdirSync(routes, { recursive: true });
+  mkdirSync(join(state, host));
+  writeFileSync(
+    join(routes, host),
+    JSON.stringify({
+      host,
+      project,
+      hash,
+      port: 19101,
+      container: id,
+      generation: project,
+      grant: digest(Buffer.from(secret)),
+    }),
+  );
+  writeFileSync(
+    join(home, "docker"),
+    `#!/bin/sh
+set -eu
+case "$1" in
+ps) case "$*" in *owner*) if [ "$MODE" = success ];then echo ${id};else echo ${candidate};fi;; *) echo ${id};;esac;;
+container) case "$4" in *private-host*) echo 1;; *) echo '${line}';;esac;;
+exec)
+ d=false; n=0
+ if [ "$5" = drain ];then
+   d=true
+   if [ "$MODE" = race ] || [ "$MODE" = cleanup ];then n=1;fi
+ fi
+ echo "{\\"draining\\":$d,\\"waiting\\":$n,\\"paused\\":0,\\"playing\\":0}";;
+inspect) case "$3" in *NetworkMode*) echo "simwren-${project} sha256:${id}";;*)echo running healthy;;esac;;
+network|info|start) exit 0;;
+rm) [ "$MODE" != cleanup ];;
+image) echo project-v1;;
+--config) echo ${candidate};;
+port) echo 127.0.0.1:19102;;
+*) exit 1;;
+esac`,
+    { mode: 0o700 },
+  );
+  for (const mode of ["cleanup", "race", "cancel", "verification", "success"]) {
+    const child = spawnSync(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+ import http from "node:http";
+ import {syncBuiltinESMExports,registerHooks} from "node:module";
+ import {release,readRoute} from "./src/cli/releases.ts";
+ const controller=new AbortController();
+ http.get=(opts,cb)=>{cb({statusCode:200,headers:opts.headers,resume(){}});return {on(){}}};
+ syncBuiltinESMExports();
+ globalThis.fetch=async()=>Response.json({ok:true});
+ globalThis.verify=()=>{
+   if(readRoute("${host}").hash!=="${replacement}")throw Error();
+   if(process.env.MODE==="cancel")controller.abort();
+   return process.env.MODE==="verification"?{ok:false,code:"access"}:{ok:true};
+ };
+ registerHooks({load(url,context,next){
+   if(url.endsWith("/deploy/verify.ts"))return {format:"module",shortCircuit:true,source:"export const verifyRelease=globalThis.verify;"};
+   return next(url,context);
+ }});
+ console.log(JSON.stringify(await release(["update","1","${project}","${host}","${replacement}","${hash}","0","1"],async()=>({ok:true,image:"sha256:${candidate}"}),{controller,secret:"${secret}"})));
+ `,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          MODE: mode,
+          HOME: home,
+          PATH: home + ":" + process.env.PATH,
+          DOCKER_HOST: "unix:///fixture.sock",
+        },
+      },
+    );
+    assert.equal(child.status, 0, child.stderr);
+    const result = JSON.parse(child.stdout);
+    const live = JSON.parse(readFileSync(join(routes, host), "utf8"));
+    assert.equal(existsSync(join(state, "pending.json")), mode === "cleanup");
+    if (mode === "success") {
+      assert.equal(result.url, "https://" + host + "/enter#" + secret);
+      assert.equal(live.hash, replacement);
+      assert.equal(readFileSync(join(state, "slots", "19102", "admission"), "utf8"), "open");
+      assert.ok(existsSync(join(state, "history", project, live.generation)));
+    } else {
+      assert.equal(live.hash, hash);
+      assert.equal(readFileSync(join(state, host, "admission"), "utf8"), "open");
+      assert.equal(
+        result.code,
+        mode === "verification" ? "access" : mode === "cancel" ? "cancelled" : "active",
+      );
+      if (result.code === "active") assert.equal(result.total, 1);
+      if (mode === "cleanup") assert.equal(result.recovery, true);
+    }
+  }
 });

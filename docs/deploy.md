@@ -40,6 +40,24 @@ Publish checks the target, compiles the game and sends the staged bundle over SS
 
 Status reports the release digest, route registration, draining flag and waiting, playing, paused and total room counts. It omits the private link and does not repeat the HTTPS check. Omit `--target` with exactly one registered target. Both commands support `--help` and return 0 on success, 2 for usage errors and 1 for operational failures. Read `code`, `reason` and `nextStep` before retrying. See the [first publish trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/first-publish.md).
 
+## Update a private game
+
+Save the successful JSON publish receipt in a private file outside the game. Use a separate output file for each attempt. Redirecting to the input file would erase the grant before the command starts.
+
+<!-- guide: privileged -->
+```sh
+umask 077
+simwren publish --target friends --update "$HOME/current.json" --wait 60 --json > "$HOME/next.json"
+```
+
+Keep the new receipt after success. The link stays the same. Players may need to reopen it because the route change invalidates browser sessions. The receipt must match this hostname, grant and current release. A stale receipt returns `conflict`. If a response was lost, check status and retry with the same game files and receipt. If the requested digest is already live, the helper verifies it without replacing it or adding a second history entry.
+
+By default, a busy game returns `active` with waiting, playing, paused and total counts. Set `--wait` to 0 through 300 seconds to allow existing rooms to finish after staging. Build and verification time are separate. Players can keep playing while the candidate starts on a separate bridge. During the wait, the old release refuses new rooms. Matches never migrate. When the count reaches zero, the helper switches the route and checks HTTPS assets and WebSockets before opening the new release. A timeout, failed check or disconnect observed before commit restores the old release unless the operator revoked access. After commit, disconnects leave the new release in place.
+
+The host lock covers staging, waiting and verification. Other management requests can return `busy` during this time. Other games keep serving players. Emergency revocation is still available.
+
+The update request adds the expected digest, wait and bundle byte count after the new digest. The client sends the 64 grant characters followed by the bundle on SSH stdin and keeps it open until the reply. Never put the grant in a command line. Use matching gate and helper builds. Give the gate access to the same Docker engine. Keep the gate running at boot. It retries recovery under the host lock every two seconds while an update is pending. Status also attempts recovery. If recovery fails, check Docker and the admission directories. A result with `committed: true` means the new release won but admission or cleanup needs attention. For a stopped game, restart the retained container and check status. Use the operator open command if it is still draining. Retry with the same files and receipt. Preserve `~/.local/state/simwren/pending.json` until recovery finishes. Completed switches record both digests and image IDs in `history/PROJECT` under the same state directory. Docker can retain unused images. History does not preserve live rooms across a reboot.
+
 ## Stage a standalone candidate
 
 Use a dedicated, approved Linux server for trusted games only. The SSH account needs local Docker access, Node.js 24 or 26, npm, Caddy, util-linux `flock` and a POSIX shell. Do not forward a Docker socket. The helper can build and run code with the account's Docker privileges. Restrict SSH access to trusted operators.
@@ -71,7 +89,7 @@ Success returns exit 0 and one JSON object with `ok`, `protocol`, `hash` and the
 
 Complete each release upload within 60 seconds. After an interrupted release, check for unused Docker networks labelled `org.simwren.hostname` before retrying.
 
-Use one dedicated Linux account and one local Docker engine. Install the matching helper, enable Docker at boot and install util-linux for `flock`. Keep the account's home directory on persistent local storage. Reserve loopback ports 19101 through 19103 and leave enough resources for three games and one transient check. Each container has one CPU, 256 MiB of memory and 96 processes or threads. Leave additional headroom for the system, the bundle and Docker builds. These fixed limits apply to game containers. They do not cap the build daemon.
+Use one dedicated Linux account and one local Docker engine. Install the matching helper, enable Docker at boot and install util-linux for `flock`. Keep the account's home directory on persistent local storage. Reserve loopback ports 19101 through 19104 and leave enough resources for three games and one transient check or update candidate. Each container has one CPU, 256 MiB of memory and 96 processes or threads. Leave additional headroom for the system, the bundle and Docker builds. These fixed limits apply to game containers. They do not cap the build daemon.
 
 These are operator commands on the server. PROJECT is the stable project UUID from the trusted project configuration. HOST is its lowercase DNS hostname. SHA256 and the input file follow [SSH protocol 1](#ssh-protocol-1). The SSH account is trusted to act for all projects. IDs prevent accidental reassignment and are not credentials.
 
