@@ -6,6 +6,7 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chosenParts, chromePath, launchChrome } from "./chrome.ts";
+import { withEnv } from "./cli-process.ts";
 
 test("Chrome paths prefer CHROME_PATH, accept CHROME and preserve Playwright defaults", () => {
   assert.equal(chromePath({}), undefined);
@@ -57,23 +58,31 @@ test("a missing Chrome reports the selected path and retains the launch error", 
   );
 });
 
-test("a browser check refuses an unknown part before it starts Chrome", () => {
+test("a browser check refuses an unknown part before it starts Chrome", async t => {
   const parts = ["solo", "duo", "still"];
   assert.deepEqual(chosenParts(parts, []), parts);
   assert.deepEqual(chosenParts(parts, ["still", "solo"]), ["solo", "still"]);
   assert.throws(() => chosenParts(parts, ["solo", "Duo"]), /Unknown part: Duo\. Choose solo, duo, still\./);
+  // No check can pass without Chrome, so this test never opens a window.
+  const CHROME_PATH = resolve("package.json", "missing-chrome");
+  const { status, stderr } = spawnSync(process.execPath, ["test/seats-browser.ts", "Memory"], {
+    encoding: "utf8",
+    env: { ...process.env, CHROME_PATH },
+  });
+  assert.equal(status, 1);
+  assert(stderr.includes("Unknown part: Memory. Choose "), stderr);
+  // These checks read their arguments on import, so they need no process.
+  const { argv } = process;
+  t.after(() => {
+    process.argv = argv;
+  });
   for (const [name, part] of [
     ["harbour", "Solo"],
     ["lantern-leap", "sol"],
     ["example-rooms", "wildwood"],
-    ["seats", "Memory"],
   ] as const) {
-    const { status, stderr } = spawnSync(process.execPath, [`test/${name}-browser.ts`, part], {
-      encoding: "utf8",
-      // No check can pass without Chrome, so this test never opens a window.
-      env: { ...process.env, CHROME_PATH: resolve("package.json", "missing-chrome") },
-    });
-    assert.equal(status, 1, name);
-    assert(stderr.includes(`Unknown part: ${part}. Choose `), `${name}: ${stderr}`);
+    process.argv = [process.execPath, resolve(`test/${name}-browser.ts`), part];
+    const message = RegExp(`^Unknown part: ${part}\\. Choose `);
+    await withEnv({ CHROME_PATH }, () => assert.rejects(import(`./${name}-browser.ts`), { message }));
   }
 });
