@@ -85,8 +85,9 @@ if (process.argv[1] === import.meta.filename) {
   console.log(files.join("\n"));
   // The suite runs the native compiler many times at once. More threads for each run only cost CPU time.
   process.env.GOMAXPROCS ??= "2";
-  // Each run is short, so it ends before a collection of its memory pays off.
+  // Avoid frequent collections in short compiler runs, but let Go collect under memory pressure.
   process.env.GOGC ??= "off";
+  process.env.GOMEMLIMIT ??= "1GiB";
   // Tests start many Node processes. Let them share compiled code for this run only, because each
   // run adds files under new temporary paths.
   if (!process.env.NODE_COMPILE_CACHE) {
