@@ -863,16 +863,8 @@ export function connect<View, Input>(
     home(text, reason === "unavailable" ? "full" : "disconnected");
   }
   function critical(tick: number, events: readonly unknown[]) {
-    if (onCritical) {
-      try {
-        onCritical(tick, events);
-      } catch (error) {
-        // The SDK closes the connection next, so tell the author the reason first.
-        if (typeof reportError === "function") reportError(error);
-        else console.error(error);
-        throw error;
-      }
-    } else if (!warned) {
+    if (onCritical) onCritical(tick, events);
+    else if (!warned) {
       warned = true;
       // Never log the events, which can hold private state.
       console.warn(`No handler for the critical events of tick ${tick}. Call onCritical() after connect().`);

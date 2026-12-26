@@ -321,6 +321,170 @@ test("an idle lobby checks the link and reports a silent drop without a close ev
   socket.terminate();
 });
 
+/** Open a connection on the fake host and wait for its first message. */
+async function openRoom(
+  server: WebSocketServer,
+  request: Admission,
+  events: Omit<Parameters<typeof connectRoom<number, number>>[1], "closed">,
+) {
+  const reasons: RoomClose[] = [];
+  const connection = once(server, "connection");
+  const client = connectRoom<number, number>(request, { ...events, closed: reason => reasons.push(reason) });
+  const [socket] = await connection;
+  await once(socket, "message");
+  return {
+    client,
+    socket,
+    reasons,
+    /** Send messages, then wait until the client has read them. */
+    async deliver(...messages: object[]) {
+      for (const message of messages) socket.send(JSON.stringify(message));
+      const read = once(socket, "pong");
+      socket.ping();
+      await read;
+    },
+  };
+}
+
+test("a joining player waits for a slow first commit and still notices a dead host", {
+  timeout: 5000,
+}, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const alive of [true, false]) {
+    let draws = 0;
+    const { socket, reasons, deliver } = await openRoom(
+      server,
+      { type: "join", invite: "ABCDEFGHJKLM" },
+      { seat() {}, draw: () => void draws++ },
+    );
+    await deliver(seat);
+    for (let i = 0; i < 2; i++) {
+      t.mock.timers.tick(14_000);
+      const check = once(socket, "message");
+      t.mock.timers.tick(1000);
+      assert.deepEqual(JSON.parse(String((await check)[0])), { type: "ping" });
+      assert.deepEqual(reasons, []);
+      if (!alive) break;
+      await deliver({ type: "pong" });
+    }
+    if (alive) {
+      await deliver(frame);
+      assert.equal(draws, 1);
+      assert.deepEqual(reasons, []);
+    } else {
+      t.mock.timers.tick(10_000);
+      assert.deepEqual(reasons, ["disconnected"]);
+    }
+    socket.terminate();
+  }
+});
+
+const partialFrame = (tick: number) => ({
+  type: "partial",
+  version: 1,
+  roomId: "test",
+  slot: 0,
+  connected: [true, true],
+  phase: "playing",
+  epoch: 1,
+  tick,
+  base: null,
+  fields: {},
+  changed: [],
+  removed: [],
+  order: [],
+  retained: [{ tick, events: ["over"] }],
+});
+
+for (const source of ["seat", "invite", "critical"] as const)
+  test(`an error in the ${source} callback of a custom client reaches the author`, {
+    timeout: 5000,
+  }, async t => {
+    const { server, seat, frame } = await fakeHost(t);
+    const reported = stubReportError(t);
+    const failure = new Error("showInvite is not defined");
+    const fail = (name: string) => {
+      if (name === source) throw failure;
+    };
+    const room = await openRoom(
+      server,
+      { type: "create" },
+      {
+        seat: () => fail("seat"),
+        invite: () => fail("invite"),
+        draw() {},
+        partial: partialDecoder(() => fail("critical")),
+      },
+    );
+    const closed = once(room.socket, "close");
+    room.socket.send(JSON.stringify(seat));
+    if (source === "invite") {
+      await room.deliver({ ...frame, phase: "playing", rosterV1: 1000 });
+      assert(room.client.remove(1, 1));
+      room.socket.send(JSON.stringify({ type: "invite", invite: "ABCDEFGHJKLM" }));
+    } else room.socket.send(JSON.stringify(partialFrame(1)));
+    assert.equal((await closed)[0], 4002);
+    assert.deepEqual(room.reasons, ["invalid"]);
+    assert.equal(reported.length, 1);
+    assert.equal(reported[0], failure);
+  });
+
+test("a malformed partial frame stays out of the diagnostics", { timeout: 5000 }, async t => {
+  const { server, seat } = await fakeHost(t);
+  const reported = stubReportError(t);
+  const room = await openRoom(
+    server,
+    { type: "create" },
+    { seat() {}, draw() {}, partial: partialDecoder(() => {}) },
+  );
+  const closed = once(room.socket, "close");
+  room.socket.send(JSON.stringify(seat));
+  room.socket.send(JSON.stringify({ ...partialFrame(1), order: ["secret"] }));
+  assert.equal((await closed)[0], 4002);
+  assert.deepEqual(room.reasons, ["invalid"]);
+  assert.deepEqual(reported, []);
+});
+
+test("a critical event that closes the connection reports one close", { timeout: 5000 }, async t => {
+  const { server, seat } = await fakeHost(t);
+  let draws = 0;
+  const { client, reasons, socket } = await openRoom(
+    server,
+    { type: "create" },
+    { seat() {}, draw: () => void draws++, partial: partialDecoder(() => client.close()) },
+  );
+  const closed = once(socket, "close");
+  socket.send(JSON.stringify(seat));
+  socket.send(JSON.stringify(partialFrame(1)));
+  await closed;
+  assert.deepEqual(reasons, ["disconnected"]);
+  assert.equal(draws, 0);
+});
+
+test("a player who ends the match during a slow draw gets no queued frame", { timeout: 5000 }, async t => {
+  const { server, seat, frame } = await fakeHost(t);
+  const slow = gate();
+  const drawn: number[] = [];
+  const { client, deliver, socket } = await openRoom(
+    server,
+    { type: "create" },
+    {
+      seat() {},
+      draw({ tick }) {
+        drawn.push(tick);
+        return slow.promise;
+      },
+    },
+  );
+  await deliver(seat, frame, { ...frame, tick: 1 });
+  assert(client.leave());
+  slow.resolve();
+  await deliver({ ...frame, tick: 2 });
+  assert.deepEqual(drawn, [0]);
+  socket.terminate();
+});
+
 test("a slow draw cannot overwrite a pause or finish after the close callback", {
   timeout: 5000,
 }, async t => {
