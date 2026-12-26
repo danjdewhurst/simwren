@@ -51,6 +51,35 @@ function isObject(value: unknown): value is Record<string, unknown> {
   return prototype === Object.prototype || prototype === null;
 }
 
+const { __lookupGetter__: getterOf } = Object.prototype as unknown as {
+  __lookupGetter__(key: string | number): unknown;
+};
+
+/**
+ * True only for data that findInvalid accepts. It finds no reason, and a few accepted values give false, such as a
+ * `toJSON` field that is not a function. Playtests check each state several times, so it reads no descriptors.
+ */
+function isPlainJson(value: unknown, depth = 0): boolean {
+  if (typeof value === "number") return Number.isFinite(value) && !Object.is(value, -0);
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value !== "object" || depth === 128 || "toJSON" in value) return false;
+  // The depth limit also stops at a circular reference.
+  const prototype = Object.getPrototypeOf(value);
+  const keys = Object.keys(value);
+  if (Array.isArray(value)) {
+    // With equal counts, a hole is the only way to hide a field that is not an index.
+    if (prototype !== Array.prototype || keys.length !== value.length) return false;
+    for (let index = 0; index < value.length; index++)
+      if (getterOf.call(value, index) || !isPlainJson(value[index], depth + 1)) return false;
+    return true;
+  }
+  if (prototype !== Object.prototype && prototype !== null) return false;
+  for (const key of keys)
+    if (getterOf.call(value, key) || !isPlainJson((value as Record<string, unknown>)[key], depth + 1))
+      return false;
+  return true;
+}
+
 /** Keys run from the invalid field up to the root. */
 interface Invalid {
   reason: string;
@@ -97,6 +126,7 @@ function findInvalid(value: unknown, ancestors: Set<object>): Invalid | undefine
 
 /** @internal Check a trace value or a state returned by the selected rules. */
 export function validateJson(value: unknown, path: string): void {
+  if (isPlainJson(value)) return;
   const invalid = findInvalid(value, new Set());
   if (!invalid) return;
   const field = invalid.keys.reduceRight((parent, { key, array }) => fieldPath(parent, key, array), path);
