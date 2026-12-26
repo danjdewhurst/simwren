@@ -1,7 +1,8 @@
 import { acceptsCommand, type Game, type PrivateGame, playerView } from "../game.ts";
+import { oversize } from "../limits.ts";
 import { createRandom } from "../random.ts";
 import { firstDifference } from "./replay.ts";
-import { type BotMatch, findMutation } from "./runner.ts";
+import { type BotMatch, doneAtStart, findMutation, restTicks, skipsSnapshot, viewDefect } from "./runner.ts";
 import { createTraceRecorder, type Trace, TraceValidationError, validateJson } from "./trace.ts";
 
 export interface FuzzOptions {
@@ -147,23 +148,34 @@ export function fuzzGame<State, Input, View>(
     }
   }
 
-  /** Propose a raw command. `list` reads the project's `commands` and reports a defect in them. */
-  type Choose = (slot: number, tick: number, state: State, list: () => readonly unknown[]) => unknown;
+  /**
+   * Propose a raw command. `view` returns a fresh copy of what the player receives. `list` reads the project's
+   * `commands` and reports a defect in them.
+   */
+  type Choose = (
+    slot: number,
+    tick: number,
+    view: () => State | View,
+    list: () => readonly unknown[],
+  ) => unknown;
 
   /**
    * Play until a failure, the end of the match or the tick limit. `choose` proposes raw commands. A refused command
    * becomes null, as in a live room, so a shorter candidate stays a legal match. `frames` holds the commands before
    * normalizeInput, so another play normalizes each one once. `states` and `inputs` hold JSON text
    * of what the rules returned and received, so a rule that later edits those objects cannot change the evidence.
+   * With `rest`, play that many ticks after the end instead of up to the limit, because a live room keeps stepping.
    */
-  function play(limit: number, choose: Choose) {
+  function play(limit: number, choose: Choose, rest = 0) {
     let tick = 0;
+    let end = limit;
     let frame: Frame | null = null;
     const frames: Frame[] = [];
     const states: string[] = [];
     const played: string[] = [];
     let failure: Failure | undefined;
-    let finished = false;
+    /** The tick at which `done` returned true. */
+    let ended: number | undefined;
     function fail(code: Failure["code"], source: string, reason: string) {
       failure ??= { code, source, tick, reason, inputs: structuredClone(frame) };
     }
@@ -194,9 +206,14 @@ export function fuzzGame<State, Input, View>(
       }
     }
 
-    function listed(slot: number, state: State, before: string): readonly unknown[] {
+    function listed(
+      slot: number,
+      state: State,
+      before: string,
+      view: () => State | View,
+    ): readonly unknown[] {
       const list = guard("commands", state, before, () => {
-        const all: unknown = commands?.(structuredClone(playerView(game, state, slot)), slot);
+        const all: unknown = commands?.(view(), slot);
         // Copy the items that fuzz can use, so a long list stays cheap.
         return Array.isArray(all) ? (all.slice(0, maxListed) as unknown[]) : undefined;
       });
@@ -227,7 +244,7 @@ export function fuzzGame<State, Input, View>(
         fail("exception", "initial", `initial threw: ${message(error)}`);
       }
     }
-    if (opening === undefined) return { failure, frames, states, played, finished };
+    if (opening === undefined) return { failure, frames, states, played, ended };
     let state = JSON.parse(opening) as State;
     // The object that the rules returned for this state. A later step must not write to it, as a reused buffer does.
     let returned = intact(openingState, opening) ? { value: openingState, text: opening } : undefined;
@@ -235,23 +252,41 @@ export function fuzzGame<State, Input, View>(
       const current = state;
       const before = JSON.stringify(current);
       states.push(before);
-      const checked = guard("invariant", current, before, () => match.check?.(current, tick));
-      if (!checked) break;
-      if (checked.value !== undefined) {
-        fail("assertion", "invariant", message(checked.value));
-        break;
+      // The invariant describes the match, so it does not have to hold after the end.
+      if (ended === undefined) {
+        const checked = guard("invariant", current, before, () => match.check?.(current, tick));
+        if (!checked) break;
+        if (checked.value !== undefined) {
+          fail("assertion", "invariant", message(checked.value));
+          break;
+        }
       }
+      if (skipsSnapshot(game, tick))
+        guard("cadence.urgent", current, before, () => game.cadence?.urgent?.(current));
       // The room sends a view to every player before the first step and after each one, including the last.
-      for (let slot = 0; slot < game.slots && !failure; slot++)
-        guard(`view for slot ${slot}`, current, before, () => playerView(game, current, slot));
-      if (failure) break;
-      const done = guard("done", current, before, () => match.done(current));
-      if (!done) break;
-      if (done.value) {
-        finished = true;
-        break;
+      const views: unknown[] = [];
+      for (let slot = 0; game.view && slot < game.slots && !failure; slot++) {
+        const source = `view for slot ${slot}`;
+        const reason = guard(source, current, before, () => {
+          views[slot] = playerView(game, current, slot);
+          return viewDefect(views[slot], slot);
+        });
+        if (reason?.value) fail("state", source, reason.value);
       }
-      if (tick === limit) break;
+      if (failure) break;
+      if (ended === undefined) {
+        const done = guard("done", current, before, () => match.done(current));
+        if (!done) break;
+        if (done.value) {
+          if (tick === 0 && maxTicks > 0) {
+            fail("assertion", "done", doneAtStart);
+            break;
+          }
+          ended = tick;
+          if (rest) end = tick + rest;
+        }
+      }
+      if (tick === end) break;
       tick++;
 
       const inputs: (Input | null)[] = Array<Input | null>(game.slots).fill(null);
@@ -259,7 +294,18 @@ export function fuzzGame<State, Input, View>(
       frame = inputs;
       frames.push(raws);
       for (let slot = 0; slot < game.slots && !failure; slot++) {
-        const raw = choose(slot, tick, current, () => listed(slot, current, before));
+        // A room sends the view in the field "state", and a toJSON receives that name.
+        const view = () =>
+          game.view
+            ? (JSON.parse(JSON.stringify({ state: views[slot] })) as { state: View }).state
+            : (JSON.parse(before) as State);
+        const raw = choose(slot, tick, view, () => {
+          const list = listed(slot, current, before, view);
+          // The list describes the match, so it can fail after the end. No live room calls it.
+          if (ended !== undefined && failure?.source === "commands" && failure.code !== "mutation")
+            failure = undefined;
+          return list;
+        });
         if (raw === null || raw === undefined) continue;
         const text = JSON.stringify(raw);
         raws[slot] = JSON.parse(text);
@@ -284,6 +330,11 @@ export function fuzzGame<State, Input, View>(
         if (commands) {
           const count = countOf(raws[slot]);
           if (count) count[accepted?.value ? "accepted" : "refused"]++;
+        }
+        const size = accepted?.value && oversize(text);
+        if (size) {
+          fail("state", `command from slot ${slot}`, `The command from slot ${slot} ${size}`);
+          break;
         }
         if (accepted?.value) inputs[slot] = JSON.parse(canonical) as Input;
         else inputs[slot] = raws[slot] = null;
@@ -320,7 +371,7 @@ export function fuzzGame<State, Input, View>(
       state = JSON.parse(result) as State;
       played.push(text);
     }
-    return { failure, frames, states, played, finished };
+    return { failure, frames, states, played, ended };
   }
 
   function disturbed(run: number) {
@@ -333,12 +384,12 @@ export function fuzzGame<State, Input, View>(
     );
     const pool: unknown[] = [];
     const known = new Set<string>();
-    return play(maxTicks, (slot, tick, state, list) => {
+    const choose: Choose = (slot, tick, view, list) => {
       if (tick >= (idleFrom[slot] ?? Infinity)) return null;
       let command: unknown = null;
       try {
         // A scripted bot can fail once the match leaves its script. Only the rules are under test.
-        command = bots[slot]?.(structuredClone(playerView(game, state, slot)), tick) ?? null;
+        command = bots[slot]?.(view(), tick) ?? null;
         validateJson(command, "$");
       } catch {
         command = null;
@@ -360,8 +411,12 @@ export function fuzzGame<State, Input, View>(
       }
       if (!pool.length) return null;
       const chosen = random.pick(pool);
-      return kind === 1 ? tamper(chosen, random) : chosen;
-    });
+      if (kind !== 1) return chosen;
+      const altered = tamper(chosen, random);
+      // A room drops a client that sends too much, so its rules never see the command.
+      return oversize(JSON.stringify(altered)) ? null : altered;
+    };
+    return play(maxTicks, choose, maxTicks && restTicks);
   }
 
   type Played = ReturnType<typeof play>;
@@ -402,8 +457,8 @@ export function fuzzGame<State, Input, View>(
   let finished = 0;
   for (let run = 1; run <= runs; run++) {
     const result = disturbed(seeds.integer(4294967296));
-    ticks += result.played.length;
-    if (result.finished) finished++;
+    ticks += result.ended ?? result.played.length;
+    if (result.ended !== undefined) finished++;
     if (!result.failure) continue;
     // Shorter matches replay recorded commands and never call `commands`, so they cannot repeat its defect.
     const { failure, states, played } =

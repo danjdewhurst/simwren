@@ -127,8 +127,8 @@ test("altered commands and idle players keep every invariant", () => {
   // The bots only build. The list also covers the other commands.
   for (const label of ["build", "ready", "sell"])
     assert((result.commands?.[label]?.accepted ?? 0) > 0, label);
-  // A match ends with its outcome, and only then can a player restart.
-  assert.equal(result.commands?.restart?.accepted, 0);
+  // Only a finished match accepts a restart. Fuzz plays on after the outcome and reaches it.
+  assert((result.commands?.restart?.accepted ?? 0) > 0);
 });
 
 test("the display moves each beetle steadily across a tile change", () => {

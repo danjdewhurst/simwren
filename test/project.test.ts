@@ -6,7 +6,8 @@ import { WebSocket } from "ws";
 import { maxCommandBytes } from "../src/limits.ts";
 import { defineProject } from "../src/project.ts";
 import { listenHost } from "../src/server/listen.ts";
-import { watchPlaytest } from "../src/testing/runner.ts";
+import { createMatch } from "../src/server/match.ts";
+import { runBots, watchPlaytest } from "../src/testing/runner.ts";
 import { TraceValidationError } from "../src/testing/trace.ts";
 import { peer } from "./room-peer.ts";
 
@@ -573,6 +574,172 @@ test("a refused command that has no JSON text still gives a result", () => {
   }
 });
 
+test("a playtest normalizes each command as the live match queue does", () => {
+  type Go = { dx: number };
+  const walk: Game<{ x: number }, Go> = {
+    slots: 1,
+    tickMs: 100,
+    initial: () => ({ x: 0 }),
+    accepts: (input): input is Go => typeof input === "object" && input !== null && "dx" in input,
+    legal: (_, __, { dx }) => Math.abs(dx) <= 1,
+    // An edit of the decoded command is safe here, because no other code holds it.
+    normalizeInput: input => Object.assign(input, { dx: Math.max(-1, Math.min(1, input.dx)) }),
+    step: ({ x }, [input]) => ({ x: x + (input?.dx ?? 0) }),
+  };
+  const bot = () => ({ dx: 5 });
+  const project = defineProject(walk, {
+    ...settings,
+    bots: [bot],
+    maxTicks: 5,
+    done: ({ x }) => x >= 5,
+    invariant: ({ x }, tick) => (x > tick ? "Too fast" : undefined),
+  });
+  const { result, summary, trace } = project.playtest();
+  assert(summary.ok, JSON.stringify(result));
+  assert.deepEqual(trace.steps[0]?.inputs, [{ dx: 1 }]);
+
+  const live = createMatch(walk);
+  for (const step of trace.steps) {
+    live.queue(0, bot());
+    live.advance();
+    assert.deepEqual(live.state, step.expectedState);
+  }
+
+  // runBots gives the rules a copy too, so a bot can send the same object again.
+  const sent = Object.freeze(bot());
+  const played = runBots(walk, { ...walkSettings(() => sent), maxTicks: 5 });
+  assert.deepEqual([played.ok, played.state], [true, { x: 2 }]);
+
+  // accepts still judges the raw command, and a report shows it.
+  const strict = defineProject(
+    { ...walk, accepts: (input): input is Go => (input as Go).dx < 2 },
+    walkSettings(bot),
+  );
+  const refused = strict.playtest().result;
+  assert(!refused.ok && refused.code === "input");
+  assert.equal(refused.command, '{"dx":5}');
+  const illegal = defineProject({ ...walk, legal: () => false }, walkSettings(bot)).playtest().result;
+  assert(!illegal.ok && illegal.code === "input");
+  assert.equal(illegal.command, '{"dx":5}');
+  const lossy = defineProject(
+    { ...walk, legal: undefined, normalizeInput: () => ({ dx: NaN }) },
+    walkSettings(bot),
+  );
+  assert.throws(() => lossy.playtest(), { path: "$.steps[0].inputs[0].dx" });
+});
+
+function walkSettings(bot: () => { dx: number }) {
+  return { ...settings, bots: [bot], done: ({ x }: { x: number }) => x > 1 };
+}
+
+test("a playtest projects the final state and refuses a view that JSON changes", () => {
+  const over: PrivateGame<number, number, unknown> = {
+    ...game,
+    view(state) {
+      if (state === 2) throw new Error("No winner");
+      return state;
+    },
+  };
+  // The end of the match and the last tick of the budget both reach the players.
+  for (const done of [settings.done, () => false]) {
+    let tick: number | null = null;
+    const project = defineProject(over, { ...settings, done });
+    assert.throws(
+      () =>
+        watchPlaytest(project, match => {
+          tick = match.tick;
+        }),
+      /No winner/,
+    );
+    assert.equal(tick, 2);
+  }
+
+  class Point {
+    x = 1;
+  }
+  const loop: unknown[] = [];
+  loop.push(loop);
+  const cases: [unknown, RegExp?][] = [
+    [{ m: new Map() }, /at \$\.m: JSON does not keep the data of a Map$/],
+    [{ list: [1, 0 / 0] }, /at \$\.list\[1\]: JSON changes NaN to null$/],
+    [{ "odd key": 1n }, /at \$\["odd key"\]: JSON cannot store the type bigint$/],
+    [loop, /at \$\[0\]: remove the circular reference$/],
+    [undefined, /at \$: JSON cannot store the type undefined$/],
+    [[undefined], /at \$\[0\]/],
+    [Array(1), /at \$\[0\]/],
+    [new Uint8Array(2), /Uint8Array$/],
+    [{ run() {} }, /type function$/],
+    // JSON stores what toJSON returns.
+    [{ toJSON: () => 1n }, /at \$: JSON cannot store the type bigint$/],
+    [
+      { a: [{ toJSON: () => ({ m: new Map() }) }] },
+      /at \$\.a\[0\]\.m: JSON does not keep the data of a Map$/,
+    ],
+    [{ a: { toJSON: () => ({ b: { toJSON: () => 0 / 0 } }) } }, /at \$\.a\.b: JSON changes NaN to null$/],
+    [[{ toJSON() {} }], /at \$\[0\]: JSON cannot store the type undefined$/],
+    // A client receives useful data for each of these.
+    [{ hand: undefined, x: -0, at: new Date(0), point: new Point(), twice: [cards, cards] }],
+    [Object.assign(Object.create(null), { ok: true })],
+    [{ card: { id: 1n, toJSON: (key: string) => ({ key }) }, none: { toJSON() {} } }],
+    [null],
+  ];
+  for (const [view, reason] of cases) {
+    // Only the final state has the fault.
+    const rules: PrivateGame<number, number, unknown> = { ...game, view: state => (state === 2 ? view : 0) };
+    const project = defineProject(rules, settings);
+    const { result } = project.playtest();
+    const fuzz = project.fuzz({ runs: 5 });
+    if (!reason) {
+      assert(result.ok && fuzz.ok, JSON.stringify([result, fuzz]));
+      continue;
+    }
+    assert(!result.ok && result.code === "assertion" && !fuzz.ok);
+    assert.equal(result.tick, 2);
+    assert.match(result.reason, reason);
+    assert.match(result.reason, /^The view for slot 0 is not JSON /);
+    assert.deepEqual([fuzz.code, fuzz.source, fuzz.reason], ["state", "view for slot 0", result.reason]);
+    assert.equal(fuzz.trace?.steps.length, fuzz.tick);
+  }
+
+  // An error from toJSON would stop a live room at the first snapshot. It is not a failure of the bot.
+  const thrower = { list: [{ toJSON: () => assert.fail("No text") }] };
+  const broken = defineProject<number, number, unknown>({ ...game, view: () => thrower }, settings);
+  let tick: number | null = null;
+  assert.throws(
+    () =>
+      watchPlaytest(broken, match => {
+        tick = match.tick;
+      }),
+    /No text/,
+  );
+  assert.equal(tick, 0);
+  const fuzz = broken.fuzz();
+  assert(!fuzz.ok);
+  assert.deepEqual(
+    [fuzz.code, fuzz.source, fuzz.tick, fuzz.reason],
+    ["exception", "view for slot 0", 0, "view for slot 0 threw: No text"],
+  );
+
+  // A live room sends the view in the field "state", and toJSON receives that name.
+  const keyed = { toJSON: (key: string) => (key === "state" ? 1 : 1n) };
+  const rules: PrivateGame<number, number, unknown> = { ...game, view: () => keyed };
+  const seen = new Set<unknown>();
+  const reader = {
+    ...settings,
+    commands(view: unknown) {
+      seen.add(view);
+      return [1];
+    },
+  };
+  for (const project of [defineProject(rules, settings), defineProject(rules, reader)]) {
+    const { result } = project.playtest();
+    const fuzz = project.fuzz({ runs: 5 });
+    assert(result.ok && fuzz.ok, JSON.stringify([result, fuzz]));
+  }
+  assert.deepEqual([...seen], [1]);
+});
+const cards = { suit: "moon" };
+
 // Each letter takes two bytes, so the limit counts bytes and not characters.
 const plan = (bytes: number) => "é".repeat((bytes - 2) / 2);
 const largest = plan(maxCommandBytes);
@@ -628,6 +795,132 @@ test("both live hosts accept the largest command and close the connection after 
   assert.equal((await ascii.until(({ state }) => state > 340)).state, maxCommandBytes - 2);
   ascii.send("x".repeat(maxCommandBytes), epoch, 3);
   assert.equal(await ascii.closed, 1009);
+});
+
+test("a playtest and fuzz refuse a command that the live hosts refuse", () => {
+  assert(planner(largest).playtest().summary.ok);
+  assert(planner(largest).fuzz().ok);
+  // An altered command can grow past the limit. No room gives it to the rules, so it is not a defect.
+  type Build = { plan: string; layer: number };
+  const build = { plan: "x".repeat(maxCommandBytes - 21), layer: 1 };
+  assert.equal(JSON.stringify(build).length, maxCommandBytes);
+  const builder: Game<number, Build> = {
+    slots: 1,
+    tickMs: 10,
+    initial: () => 0,
+    accepts: (input): input is Build => typeof input === "object" && input !== null && "plan" in input,
+    step: state => state + 1,
+  };
+  assert(
+    defineProject(builder, { ...settings, bots: [() => build], done: () => false, maxTicks: 20 }).fuzz().ok,
+  );
+  const { result } = planner(over).playtest();
+  assert(!result.ok && result.code === "input");
+  assert.deepEqual([result.slot, result.tick], [0, 1]);
+  assert.match(
+    result.reason,
+    /^The command from bot in slot 0 has 2050 bytes of JSON text\. .* at most 2048$/,
+  );
+  const bot = planner(over).fuzz();
+  const listed = planner("a", { done: () => false, maxTicks: 20, commands: () => [over] }).fuzz();
+  for (const fuzz of [bot, listed]) {
+    assert(!fuzz.ok);
+    assert.deepEqual([fuzz.code, fuzz.source], ["state", "command from slot 0"]);
+    assert.match(fuzz.reason, /has 2050 bytes/);
+  }
+  // The rules never carry out a command that they refuse, so its size does not matter.
+  assert(planner("a", { commands: () => [`no${over}`] }).fuzz().ok);
+});
+
+test("a playtest fails if done is true before the first step", () => {
+  const broken: Game<number, number> = { ...game, step: () => assert.fail("The rules never run") };
+  const project = defineProject(broken, { ...settings, done: () => true });
+  const { result, summary } = project.playtest();
+  assert(!result.ok && result.code === "config");
+  assert.deepEqual([result.tick, summary.ok], [0, false]);
+  assert.match(result.reason, /^done returned true before the first step/);
+  const fuzz = project.fuzz();
+  assert(!fuzz.ok);
+  assert.deepEqual([fuzz.code, fuzz.source, fuzz.tick, fuzz.reason], ["assertion", "done", 0, result.reason]);
+  // Zero ticks ask only for the initial state.
+  const start = defineProject(broken, { ...settings, maxTicks: 0, done: () => true });
+  assert(start.playtest().summary.ok);
+  assert(start.fuzz().ok);
+});
+
+test("a playtest keeps stepping after the end but records only the match", () => {
+  const checked: number[] = [];
+  function play(step: typeof game.step) {
+    const project = defineProject(
+      { ...game, step },
+      {
+        ...settings,
+        check: (_, tick) => void checked.push(tick),
+        report: state => ({ state }),
+      },
+    );
+    let tick: number | null = null;
+    try {
+      return {
+        ...watchPlaytest(project, match => {
+          tick = match.tick;
+        }),
+        tick,
+      };
+    } catch {
+      return { result: undefined, summary: undefined, trace: undefined, tick };
+    }
+  }
+  const sound = play((state, inputs) => state + (inputs[0] ?? 1));
+  assert(sound.result?.ok);
+  assert.deepEqual(sound.summary, {
+    ok: true,
+    gameId: "counter",
+    ticks: 2,
+    repeatable: true,
+    report: { state: 2 },
+  });
+  assert.equal(sound.trace?.steps.length, 2);
+  assert.deepEqual(checked, [0, 1, 2]);
+
+  const words = ["one", "two"];
+  const thrown = play((state, inputs) => {
+    if (!words[state]) throw new Error("No word");
+    return state + (inputs[0] ?? 0);
+  });
+  assert.deepEqual([thrown.result, thrown.tick], [undefined, 3]);
+  const invalid = play((state, inputs) => (state === 2 ? NaN : state + (inputs[0] ?? 0)));
+  assert.deepEqual([invalid.result, invalid.tick], [undefined, 3]);
+});
+
+test("the tools call cadence.urgent on the ticks that a live room does", () => {
+  const seen = new Set<number>();
+  function cadence(urgent: (state: number) => boolean) {
+    const rules: Game<number, number> = { ...game, step: state => state + 1, cadence: { every: 4, urgent } };
+    return defineProject(rules, { ...settings, maxTicks: 8, done: state => state === 8 });
+  }
+  // A second answer can differ, because a game can remember what it sent.
+  const sound = cadence(state => !seen.has(state) && !!seen.add(state));
+  assert(sound.playtest().summary.ok);
+  // The last ones come from the idle ticks after the end.
+  assert.deepEqual([...seen], [1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15, 17, 18]);
+  assert(sound.fuzz().ok);
+  const broken = cadence(state => {
+    if (state === 3) throw new Error("No winner yet");
+    return false;
+  });
+  let tick: number | null = null;
+  assert.throws(
+    () =>
+      watchPlaytest(broken, match => {
+        tick = match.tick;
+      }),
+    /No winner yet/,
+  );
+  assert.equal(tick, 3);
+  const result = broken.fuzz();
+  assert(!result.ok);
+  assert.deepEqual([result.code, result.reason], ["exception", "cadence.urgent threw: No winner yet"]);
 });
 
 test("a playtest notes settings that private rooms refuse and still passes", () => {

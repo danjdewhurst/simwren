@@ -309,7 +309,7 @@ const fuzz: Command = {
         : {
             ...failed,
             traceRecorded: true,
-            ...(result.code === "assertion"
+            ...(result.source === "invariant" && result.code === "assertion"
               ? { nextStep: `Fix the rules, then run retest FILE --invariant and ${again}` }
               : {}),
           };
