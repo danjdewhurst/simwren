@@ -18,6 +18,7 @@ import {
 } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
 import { linkedFixture as fixture } from "./project-fixture.ts";
+import { skipCompile } from "./watch-fixture.ts";
 
 type Host = ReturnType<typeof createHost>;
 
@@ -353,6 +354,8 @@ test("dev --bots plays the starter in one tab, survives a bad bot and returns af
 
   write("simwren.ts", starter);
   const { child, exited, port, until, waitForStderr } = await startDev(t, cwd, bin, ["--bots"]);
+  // The starter compiled. Node runs the sources, so the reloads do not need the output.
+  skipCompile({ file, write });
   try {
     /** Take one light in slot 0 and wait until the bot answers. */
     async function play() {
