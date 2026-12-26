@@ -1,4 +1,5 @@
 // Optional Docker acceptance test. Run from a trusted checkout with a local engine.
+import { bundle } from "../src/cli/bundle.ts";
 import { checkSaves } from "./deploy-saves.ts";
 import { verifyDeployment } from "./verify-deploy.ts";
 import assert from "node:assert/strict";
@@ -173,6 +174,23 @@ async function checkProject() {
       /Missing file assets\/chime\.wav/.test(String(e.stdout)),
   );
   writeMedia(project);
+  // Exercise the real helper and image with no activation or external SSH server.
+  const output = join(root, "candidate");
+  await execute(
+    process.execPath,
+    ["node_modules/simwren/dist/src/cli/bin.js", "deploy", "--output", output, "--json"],
+    { cwd: project },
+  );
+  const { body, hash } = bundle(join(output, "app"));
+  const stage = execute(process.execPath, ["dist/src/cli/host-helper.js", "stage", "1", hash], {
+    timeout: 420000,
+  });
+  stage.child.stdin?.end(body);
+  const receipt = JSON.parse((await stage).stdout);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.hash, hash);
+  assert.match(receipt.image, /^sha256:[a-f0-9]{64}$/);
+  assert.equal(await docker("image", "inspect", "--format", "{{.Id}}", receipt.image), receipt.image);
   const hosted = await deploy("project", "--max-rooms", "1");
   const files = await docker("exec", hosted.container, "find", "/app/dist/live", "-type", "f");
   assert.deepEqual(

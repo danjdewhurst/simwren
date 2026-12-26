@@ -237,7 +237,19 @@ async function stage(alias: string, address: string): Promise<CommandResult> {
       `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host stage 1 ${hash}`,
       body,
     );
-    if (response.error || response.status === 255) return transfer();
+    if (response.status === 14)
+      return failure(
+        "address",
+        "The SSH address changed before staging.",
+        "Check the alias and registered IPv4 address.",
+      );
+    if ((response.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+      return failure(
+        "timeout",
+        "Staging exceeded 11 minutes.",
+        "Check the upload and inspect unused images on the target before retrying.",
+      );
+    if (response.status === 255) return transfer();
     let receipt: Record<string, unknown>;
     try {
       receipt = JSON.parse(response.stdout.trim().split("\n").at(-1) ?? "");
@@ -251,8 +263,14 @@ async function stage(alias: string, address: string): Promise<CommandResult> {
       typeof receipt.code === "string" &&
       ["bundle", "build", "host", "saves", "startup", "transfer", "protocol"].includes(receipt.code)
     )
-      return failure(receipt.code, receipt.reason, receipt.nextStep);
+      return {
+        ...failure(receipt.code, receipt.reason, receipt.nextStep),
+        ...(typeof receipt.image === "string" && /^sha256:[a-f0-9]{64}$/.test(receipt.image)
+          ? { image: receipt.image }
+          : {}),
+      };
     if (
+      response.error ||
       response.status !== 0 ||
       receipt?.ok !== true ||
       receipt.protocol !== 1 ||

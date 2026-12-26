@@ -66,7 +66,7 @@ export function createArgs(options: Deployment, image: string, name: string, cid
   ];
 }
 
-async function localEngine(signal: AbortSignal) {
+export async function localEngine(signal: AbortSignal, killSignal: NodeJS.Signals = "SIGTERM") {
   // Resolve once and pin every operation, including failure cleanup, to that socket.
   const endpoint =
     !process.env.DOCKER_CONTEXT && process.env.DOCKER_HOST
@@ -74,6 +74,7 @@ async function localEngine(signal: AbortSignal) {
       : (
           await execute("docker", ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], {
             timeout: 15000,
+            killSignal,
             signal,
           })
         ).stdout.trim();
@@ -85,6 +86,7 @@ async function localEngine(signal: AbortSignal) {
     const { stdout, stderr } = await execute("docker", args, {
       encoding: "utf8",
       timeout,
+      killSignal,
       maxBuffer: 4 * 1024 * 1024,
       env,
       signal,

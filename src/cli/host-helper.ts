@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { localEngine, imageId, containerId } from "../../deploy/docker.ts";
+import { sdkVersion } from "./cli.ts";
+import { copyFileSync, readFileSync, mkdtempSync, rmSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { digest, maxTransfer, unpack } from "./bundle.ts";
@@ -18,23 +20,17 @@ const invalid = () =>
 
 // Run trusted project initialization only inside the disposable image, with no live volume or route.
 const check = `
+import {writeSync} from "node:fs";
+process.stdout.write=process.stderr.write.bind(process.stderr);
 const {default:project}=await import("./dist/live/simwren.js");
 const {hostPersistence}=await import("./dist/src/server/rooms.js");
 const host=await project.createRoomHost({}, {});
 const persistent=hostPersistence.get(host.server);
 if(persistent===undefined)process.exit(1);
-process.stdout.write(persistent?"persistent":"stateless",()=>process.exit());
+writeSync(1,persistent?"persistent":"stateless");
+process.exit();
 `;
-function docker(args: string[], cwd: string) {
-  return spawnSync("docker", args, {
-    cwd,
-    encoding: "utf8",
-    timeout: 300000,
-    maxBuffer: 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-}
-async function receive(hash: string) {
+async function receive(hash: string, app: string) {
   const chunks: Buffer[] = [];
   let length = 0;
   try {
@@ -48,54 +44,95 @@ async function receive(hash: string) {
   }
   const body = Buffer.concat(chunks);
   if (digest(body) !== hash) return interrupted();
+  chunks.length = 0;
+  try {
+    unpack(app, body);
+    if (JSON.parse(readFileSync(join(app, "package.json"), "utf8")).version !== sdkVersion())
+      return failure(
+        "protocol",
+        "The staged SDK version differs from the helper.",
+        "Install the same SDK archive on the client and server.",
+      );
+  } catch {
+    return invalid();
+  }
+}
+
+async function stage(hash: string) {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-stage-"));
   try {
-    try {
-      unpack(join(cwd, "app"), body);
-    } catch {
-      return invalid();
-    }
+    const rejected = await receive(hash, join(cwd, "app"));
+    if (rejected) return rejected;
+    const docker = await localEngine(new AbortController().signal, "SIGKILL").catch(() => undefined);
+    if (!docker)
+      return failure(
+        "host",
+        "Local Docker engine required.",
+        "Use a local Unix socket and unset BUILDX_BUILDER.",
+      );
     copyFileSync(new URL("../../../docker/Dockerfile", import.meta.url), join(cwd, "Dockerfile"));
-    const built = docker(["build", "--network=none", "--target", "project", "--quiet", "."], cwd);
-    const image = built.stdout?.trim();
-    if (built.status !== 0 || !/^sha256:[0-9a-f]{64}$/.test(image))
+    const image = await docker(
+      ["build", "--network=none", "--target", "project", "--quiet", cwd],
+      300000,
+    ).catch(() => "");
+    if (!imageId.test(image))
       return failure(
         "build",
         "Candidate image build failed.",
-        "Check host Docker access, disk space and base image availability.",
+        "Check the local Docker daemon, available disk and base image access.",
       );
-    const tested = docker(
-      [
-        "run",
-        "--rm",
-        "--network=none",
-        "--read-only",
-        "--tmpfs",
-        "/app/data:uid=1000,gid=1000,mode=0700",
-        "--cap-drop=ALL",
-        "--security-opt=no-new-privileges",
-        "--memory=256m",
-        "--pids-limit=96",
+    const cidFile = join(cwd, "container");
+    let tested: string;
+    try {
+      tested = await docker(
+        [
+          "run",
+          "--rm",
+          "--pull=never",
+          "--init",
+          "--cidfile",
+          cidFile,
+          "--cpus=1",
+          "--memory-swap=256m",
+          "--network=none",
+          "--read-only",
+          "--tmpfs",
+          "/app/data:uid=1000,gid=1000,mode=0700",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=256m",
+          "--pids-limit=96",
+          image,
+          "node",
+          "--input-type=module",
+          "-e",
+          check,
+        ],
+        30000,
+      ).catch(() => "");
+    } finally {
+      // The Docker client can time out while its container is still running.
+      const id = await readFile(cidFile, "utf8").catch(() => "");
+      if (containerId.test(id.trim())) await docker(["rm", "--force", id.trim()]).catch(() => {});
+    }
+    if (tested === "persistent")
+      return {
+        ...failure(
+          "saves",
+          "Publishing persistent games is unsupported.",
+          "Use local deploy with a dedicated data volume.",
+        ),
         image,
-        "node",
-        "--input-type=module",
-        "-e",
-        check,
-      ],
-      cwd,
-    );
-    if (tested.stdout === "persistent")
-      return failure(
-        "saves",
-        "Publishing persistent games is unsupported.",
-        "Use local deploy with a dedicated data volume.",
-      );
-    if (tested.status !== 0 || tested.stdout !== "stateless")
-      return failure(
-        "startup",
-        "Cannot verify stateless game startup.",
-        "Check project initialization and private room support.",
-      );
+      };
+    if (tested !== "stateless")
+      return {
+        ...failure(
+          "startup",
+          "The candidate did not confirm stateless startup within 30 seconds.",
+          "Check game initialization, private room support and container resource limits.",
+        ),
+        image,
+      };
     return { ok: true as const, protocol: 1, image, hash };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
@@ -114,7 +151,7 @@ else {
     !/^[0-9a-f]{64}$/.test(hash) ||
     process.argv.length !== 5
       ? failure("protocol", "Unsupported stage request.", "Use simwren-host stage 1 SHA256.")
-      : await receive(hash).catch(() =>
+      : await stage(hash).catch(() =>
           failure("host", "Host staging failed.", "Check temporary storage and helper installation."),
         );
   console.log(JSON.stringify(result));
