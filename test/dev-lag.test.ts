@@ -9,7 +9,7 @@ import { createLag, delayLine, type Lag, maxQueuedBytes } from "../src/devtools/
 import type { Game } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
-import { linkedFixture as fixture } from "./project-fixture.ts";
+import { commandHere, linkedFixture as fixture } from "./project-fixture.ts";
 import { host } from "./watch-fixture.ts";
 
 /** A clock that moves only with `wait`, and jitter from a list of numbers from 0 to 1. */
@@ -318,17 +318,26 @@ test("a player who closes and connects again at once gets the seat", { timeout: 
     accepts: (value): value is number => value === 1,
     step: state => state + 1,
   };
+  const wait = clock(t);
   const { port, sockets } = await listen(t, { lag: 2000, jitter: 0 }, game);
-  let player = open(t, port);
-  await once(player, "message");
+  /** Join while time passes, because the answer to the upgrade has the delay. */
+  async function join() {
+    const player = open(t, port);
+    let joined = false;
+    player.once("message", () => (joined = true));
+    while (!joined) {
+      wait(100);
+      await settle();
+    }
+    return player;
+  }
+  let player = await join();
   for (let round = 0; round < 2; round++) {
+    // The clock stands still, so a close that waits for the delay never arrives.
     player.close();
-    const started = performance.now();
-    await once(player, "close");
-    assert(performance.now() - started < 1900, "the close waits for the delay");
-    while (sockets.clients.size) await new Promise(resolve => setTimeout(resolve, 5));
-    player = open(t, port);
-    await once(player, "message");
+    await once(player, "close", { signal: t.signal });
+    while (sockets.clients.size) await settle();
+    player = await join();
   }
 });
 
@@ -441,8 +450,8 @@ for (const lag of [undefined, { lag: 0, jitter: 0 }])
 test("dev reloads, keeps the seats and stops without a wait for the delayed messages", {
   timeout: 90000,
 }, async t => {
-  const { watch, write, until } = await host(t, { lag: { lag: 800, jitter: 200 } }, prepare);
-  assert.deepEqual([watch.status().lag, watch.status().jitter], [800, 200]);
+  const { watch, write, until } = await host(t, { lag: { lag: 400, jitter: 100 } }, prepare);
+  assert.deepEqual([watch.status().lag, watch.status().jitter], [400, 100]);
   const join = async (key: string) => {
     const socket = new WebSocket(`ws://127.0.0.1:${watch.port}/play?simwren-tab=${key}`);
     t.after(() => socket.terminate());
@@ -455,8 +464,8 @@ test("dev reloads, keeps the seats and stops without a wait for the delayed mess
   const page = await fetch(`http://127.0.0.1:${watch.port}/`);
   assert.equal(page.status, 200);
   const [a, b] = [await join("a"), await join("b")];
-  // The answer to each upgrade waits. The delay is 600 ms at least.
-  assert(performance.now() - started >= 1199);
+  // The answer to each upgrade waits. The delay is 300 ms at least.
+  assert(performance.now() - started >= 599);
   assert.deepEqual([a.slot, b.slot, direct()], [0, 1, [false, false]]);
   write("simwren.ts", project("2"));
   await until(({ generation }) => generation === 2);
@@ -471,8 +480,7 @@ test("dev reloads, keeps the seats and stops without a wait for the delayed mess
 });
 
 test("dev checks --lag and --jitter and repeats them in the ready JSON", { timeout: 60000 }, async t => {
-  const { cwd, bin, run } = fixture(t);
-  assert.match(run(["dev", "--help"]).result.help, /--lag MS\] \[--jitter MS/);
+  assert.match((await commandHere(["dev", "--help"])).help, /--lag MS\] \[--jitter MS/);
   for (const [flags, reason] of [
     [["--lag", "2001"], "Invalid --lag."],
     [["--lag=-1"], "Invalid --lag."],
@@ -481,9 +489,10 @@ test("dev checks --lag and --jitter and repeats them in the ready JSON", { timeo
     [["--lag", "100", "--jitter", "101"], "--jitter is longer than --lag."],
     [["--jitter", "1"], "--jitter is longer than --lag."],
   ] as const) {
-    const { result } = run(["dev", ...flags], 2);
+    const result = await commandHere(["dev", ...flags], 2);
     assert.deepEqual([result.code, result.reason], ["usage", reason]);
   }
+  const { cwd, bin } = fixture(t);
   const { child, exited, until } = await startDev(t, cwd, bin, ["--lag", "100", "--jitter=40"], {
     lag: 100,
     jitter: 40,

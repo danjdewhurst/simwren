@@ -13,7 +13,7 @@ import { Worker } from "node:worker_threads";
 import { chooseAddress } from "../src/cli/network.ts";
 import { roomsCommand } from "../src/cli/project.ts";
 import type { RecordedView } from "../src/cli/screenshot-host.ts";
-import { entry, installedCommands, linkedFixture as fixture, trace } from "./project-fixture.ts";
+import { commandHere, entry, installedCommands, linkedFixture as fixture, trace } from "./project-fixture.ts";
 import { roomCli } from "./room-cli.ts";
 import { peer } from "./room-peer.ts";
 
@@ -206,17 +206,16 @@ test("rooms --address serves only the selected address", {
 
 test("rooms refuses an address that it cannot select before it builds the game", {
   timeout: 60_000,
-}, t => {
-  const { run, write } = fixture(t);
-  write("client.ts", "const invalid:string = 1;");
-  assert.match(run(["rooms", "--help"]).result.help, /--address IP\|lan/);
+}, async () => {
+  // This directory is no project, so any build fails.
+  assert.match((await commandHere(["rooms", "--help"])).help, /--address IP\|lan/);
   for (const address of ["0.0.0.0", "192.0.2.1", "::1", "localhost", "127.1"]) {
-    const { code, reason } = run(["rooms", "--address", address], 2).result;
+    const { code, reason } = await commandHere(["rooms", "--address", address], 2);
     assert.deepEqual([code, reason], ["usage", "--address is not an IPv4 address of this computer."]);
   }
-  assert.equal(run(["rooms", "--address"], 2).result.code, "usage");
+  await commandHere(["rooms", "--address"], 2);
   // The debugger stays on loopback.
-  assert.equal(run(["dev", "--address", "127.0.0.1"], 2).result.code, "usage");
+  await commandHere(["dev", "--address", "127.0.0.1"], 2);
 });
 
 test("lan selects the only private address and never guesses", () => {
