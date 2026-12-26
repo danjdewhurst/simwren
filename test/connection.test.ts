@@ -3,7 +3,9 @@ import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { type WebSocket as Peer, WebSocketServer } from "ws";
 import { connect } from "../src/client/connection.ts";
-import type { Snapshot } from "../src/game.ts";
+import type { Game, Snapshot } from "../src/game.ts";
+import { createHost } from "../src/server/host.ts";
+import { runBots } from "../src/testing/runner.ts";
 import { stubReportError } from "./report-error.ts";
 
 const generic = "Could not render the room snapshot. Check the host and client versions.";
@@ -195,11 +197,12 @@ test("practice bots take real seats, answer once for each tick from their own vi
   const again = once(first, "message", { signal: t.signal });
   first.send(frame(2, "go", 3));
   await again;
-  assert.deepEqual(moves, ['"move 2"', '"move 3"']);
+  // A bot gets the tick of the next step, as in a playtest and with dev --bots.
+  assert.deepEqual(moves, ['"move 3"', '"move 4"']);
   assert.deepEqual(seen, [
-    [2, "wait", 1],
-    [2, "go", 2],
+    [2, "wait", 2],
     [2, "go", 3],
+    [2, "go", 4],
   ]);
 
   const broken = gone(second);
@@ -224,6 +227,67 @@ test("practice bots take real seats, answer once for each tick from their own vi
   await orphan;
   assert.equal(practice.active, 0);
   assert.equal(practice.start(), false);
+});
+
+test("a practice bot gets the same views and ticks as in a playtest", { timeout: 5000 }, async t => {
+  type State = { steps: number };
+  const game: Game<State, 1> = {
+    slots: 2,
+    tickMs: 100,
+    requireFullRoom: true,
+    initial: () => ({ steps: 0 }),
+    accepts: (value): value is 1 => value === 1,
+    step: ({ steps }) => ({ steps: steps + 1 }),
+  };
+  const calls = () => {
+    const seen: [number, number][] = [];
+    const bot = ({ steps }: State, tick: number) => {
+      seen.push([steps, tick]);
+      return null;
+    };
+    return { seen, bot };
+  };
+  const headless = calls();
+  runBots(game, { bots: [headless.bot, () => null], maxTicks: 3, done: ({ steps }) => steps === 3 });
+  assert.deepEqual(headless.seen, [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+  ]);
+
+  const { server, sockets } = createHost(game, {});
+  t.after(() => {
+    for (const socket of sockets.clients) socket.terminate();
+    server.close();
+    Reflect.deleteProperty(globalThis, "location");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening", { signal: t.signal });
+  const address = server.address();
+  assert(address && typeof address === "object");
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: new URL(`http://127.0.0.1:${address.port}/`),
+  });
+  const live = calls();
+  const progress = new EventTarget();
+  const ready = once(progress, "ready", { signal: t.signal });
+  const played = once(progress, "played", { signal: t.signal });
+  const room = connect<State, 1>(
+    ({ state }) => {
+      progress.dispatchEvent(new Event("ready"));
+      if (state.steps > 3) progress.dispatchEvent(new Event("played"));
+    },
+    () => {},
+  );
+  const practice = room.practice([() => null, live.bot]);
+  await ready;
+  assert.equal(practice.start(), true);
+  await played;
+  practice.stop();
+  // A slow page can miss a tick, but each view keeps its tick.
+  assert(live.seen.length > 0);
+  for (const [steps, tick] of live.seen) assert.equal(tick, steps + 1);
 });
 
 test("a page reports a connection that fails without a close, but not a page that slept or a silent host", t => {

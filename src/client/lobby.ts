@@ -562,7 +562,8 @@ export function connect<View, Input>(
           if (bot.client !== client || !bots.has(bot) || tick === bot.last) return;
           bot.last = tick;
           try {
-            const input = practice?.[slot]?.(state, tick) ?? null;
+            // Like the playtest and dev, give the tick of the step that takes this command.
+            const input = practice?.[slot]?.(state, tick + 1) ?? null;
             if (input !== null) client.send(input);
           } catch (error) {
             dropBot(bot);

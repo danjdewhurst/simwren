@@ -15,7 +15,7 @@ import { createLocalSaveStore } from "../src/server/saves.ts";
 import { launchChrome } from "./chrome.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
-type Call = { slot: number; tick: number; view: { owner: number } };
+type Call = { slot: number; tick: number; view: { owner: number; steps: number } };
 type Tools = { practice: Practice; calls: Call[]; fail: boolean; errors: string[]; room: { close(): void } };
 const lobby = (page: Page) => page.locator("dialog[aria-labelledby=title]");
 const roomButton = (page: Page) => page.getByRole("button", { name: "Room options" });
@@ -211,14 +211,14 @@ const page = `<!doctype html><html lang="en"><meta charset="utf-8">
       return 1;
     }));
   </script><body></body></html>`;
-type State = { sum: number };
-const game: PrivateGame<State, 1, { entities: []; sum: number; owner: number }> = {
+type State = { sum: number; steps: number };
+const game: PrivateGame<State, 1, { entities: []; sum: number; steps: number; owner: number }> = {
   slots: 4,
   tickMs: 50,
-  initial: () => ({ sum: 0 }),
+  initial: () => ({ sum: 0, steps: 0 }),
   accepts: (value): value is 1 => value === 1,
-  step: (state, inputs) => ({ sum: state.sum + inputs.filter(Boolean).length }),
-  view: (state, owner) => ({ entities: [], sum: state.sum, owner }),
+  step: ({ sum, steps }, inputs) => ({ sum: sum + inputs.filter(Boolean).length, steps: steps + 1 }),
+  view: (state, owner) => ({ entities: [], ...state, owner }),
 };
 const host = (options: RoomOptions<State, 1, number>, rules = game) =>
   createRoomHost(
@@ -254,6 +254,8 @@ async function openRoster(browser: Browser) {
     const calls = await tool(a, ({ calls }) => calls);
     assert.deepEqual([...new Set(calls.map(({ slot }) => slot))].sort(), [1, 2, 3]);
     assert(calls.every(({ slot, view }) => view.owner === slot));
+    // Each call names the next step, as in a playtest.
+    assert(calls.every(({ tick, view }) => tick === view.steps + 1));
     assert.equal(new Set(calls.map(({ slot, tick }) => `${slot}:${tick}`)).size, calls.length);
     await a.waitForFunction(() => Number(document.body.dataset.sum) > 10);
 
@@ -493,7 +495,7 @@ const recovery: Record<string, (browser: Browser) => Promise<void>> = {
       // The next draw needs some milliseconds after the new token.
       await a.waitForTimeout(500);
       const calls = await tool(a, ({ calls }) => calls.map(({ slot, tick }) => `${slot}:${tick}`));
-      assert.deepEqual(calls, ["1:0"], "The bot answered twice in one tick");
+      assert.deepEqual(calls, ["1:1"], "The bot answered twice in one tick");
     });
   },
 
