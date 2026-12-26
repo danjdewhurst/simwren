@@ -334,15 +334,15 @@ const { server } = createRoomHost(game, files, {
 Here `isProgress` belongs to the game. It must check every field of untrusted saved data.
 
 - `progress(state, slot)` returns one player's durable JSON data. Return only what the player should keep, such as wins or unlocked levels. Return the same value for the same state.
-- `accepts(value)` checks saved data before restore. Reject anything the current rules cannot use.
+- `accepts(value)` checks saved data before restore, and each new value before a write. Reject anything the current rules cannot use, but accept every value that `progress` returns.
 - `restore(state, slot, saved)` returns a fresh state with that player's progress. The host calls it once for each new seat, before the first step. A resume never restores again.
 - `gameId` names the game in each save and in the local store's folder. Use 1–64 letters, digits, dots, hyphens or underscores. Start with a letter or digit. A save for another game is unsupported.
 
-The host never changes a save that `accepts` rejects. Such a profile keeps its old progress and never saves again, and the host logs each rejection. When you change the progress shape, `accepts` must take every shape that the game wrote before, and `restore` must convert it. For example, accept both `{ wins }` and `{ wins, level }` and supply a default level in `restore`. The next write then stores the new shape.
+The host never changes a save that `accepts` rejects. Such a profile keeps its old progress and never saves again, and the host logs each rejection. The same applies if `accepts` throws. When you change the progress shape, `accepts` must take every shape that the game wrote before, and `restore` must convert it. For example, accept both `{ wins }` and `{ wins, level }` and supply a default level in `restore`. The next write then stores the new shape.
 
 After each step, the host compares each player's encoded progress with the previous step. It writes only a change. Writes for one profile stay in order and never overlap. A write failure leaves the last complete save. The host logs the failure, continues the match and retries with the latest progress at the next change. When the seat ends, for example when its room closes, the host tries one more time. If that last try fails, the host drops the progress that it could not write. If the try is still running after five seconds, the host drops that progress when the write fails. Before it reads a profile, the host finishes earlier writes for that profile.
 
-If `progress` throws or returns data that is not JSON or exceeds 1 MiB, the host stops saves for that seat and logs it. If `restore` throws, the player joins without saved progress, and that seat never writes the save. In both cases the match continues.
+These rules apply to `createRoomHost` and `attachRooms`. If `progress` throws or returns data that is not JSON or exceeds 1 MiB, the host stops saves for that seat and logs it. If `accepts` rejects a value from `progress`, the host keeps the previous save, logs this once for the seat and writes the next accepted change. If `restore` throws, the player joins without saved progress, and that seat never writes the save. In each case the match continues. The persistent host [refuses the player or ends the match](#save-players-and-matches-together) instead.
 
 #### How the host associates a save with a player
 
@@ -361,7 +361,7 @@ Each save is UTF-8 JSON of at most 1 MiB. New profiles use v1. The host preserve
 {"format":"simwren-save","version":1,"gameId":"my-game","profile":"<64 hex characters>","progress":{"wins":3}}
 ```
 
-The host restores a save only if every check passes: valid UTF-8 JSON, the exact v1 fields above or the [v2 fields and valid checksum](release.md#upgrade-a-player-save), the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it admits the player without progress, logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration.
+The host restores a save only if every check passes: valid UTF-8 JSON, the exact v1 fields above or the [v2 fields and valid checksum](release.md#upgrade-a-player-save), the same `gameId`, the same profile ID, plain JSON progress and `accepts(progress)`. Otherwise it logs a diagnostic and never writes to that save. The file stays as it was for inspection or migration. `createRoomHost` and `attachRooms` admit the player without progress. The [persistent host](#save-players-and-matches-together) refuses the player with 4013.
 
 Each room host allows up to 16 simultaneous profile loads. A load includes the wait for earlier writes and any retry of the read. At capacity the host refuses additional loads with 4013 instead of queuing them. A disconnect or timeout does not release capacity until the underlying operation settles. If all 16 operations stall, new loads remain unavailable until storage recovers. A seat resume uses memory and needs no load.
 

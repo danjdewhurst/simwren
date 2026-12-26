@@ -49,6 +49,7 @@ export interface SaveOptions<State, Progress> {
    * Check saved progress before restore. The host has already checked the save format and owner.
    * Accept every older progress shape that the game wrote, and convert it in restore.
    * The host never overwrites a rejected save, so a rejection freezes that profile.
+   * The host also checks each value from progress and never writes one that this rejects.
    */
   accepts(value: unknown): value is Progress;
   /** Return a fresh state with saved progress for one slot. Called once per new seat before the first step. */
@@ -148,8 +149,24 @@ export function readSave<Progress>(
   if (version === 2 && save.sha256 !== checksum(gameId, profile, save.progress)) {
     throw new SaveError("corrupt", "Save checksum mismatch. Recover from a backup.");
   }
-  if (!accepts(save.progress)) throw new SaveError("progress", "The game rejected the saved progress.");
-  return { version, progress: save.progress } as const;
+  checkProgress(save.progress, accepts);
+  return { version, progress: save.progress as Progress } as const;
+}
+
+/** Read the progress in a text that encodeSave() has just returned. JSON can change it, for example its prototype. */
+export function savedProgress(text: string) {
+  return (JSON.parse(text) as { progress: unknown }).progress;
+}
+
+/** Ask the game to check plain JSON progress. Throws SaveError. */
+export function checkProgress(progress: unknown, accepts: (value: unknown) => boolean) {
+  let accepted: boolean;
+  try {
+    accepted = accepts(progress);
+  } catch (cause) {
+    throw new SaveError("progress", `accepts() failed on the saved progress: ${cause}`, { cause });
+  }
+  if (!accepted) throw new SaveError("progress", "The game rejected the saved progress.");
 }
 
 export function decodeSave<Progress>(
