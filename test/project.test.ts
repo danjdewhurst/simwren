@@ -797,6 +797,49 @@ test("both live hosts accept the largest command and close the connection after 
   assert.equal(await ascii.closed, 1009);
 });
 
+test("both live hosts count short numbers at the length that JSON.stringify gives them", {
+  timeout: 10_000,
+}, async t => {
+  const lists: Game<number, number[]> = {
+    slots: 1,
+    tickMs: 10,
+    initial: () => 0,
+    accepts: (input): input is number[] => Array.isArray(input),
+    step: (state, [input]) => (input ? input.length : state),
+  };
+  const project = defineProject(lists, { ...settings, bots: [() => [1]], done: state => state > 0 });
+  // Each 1e20 takes 5 bytes on the wire and 22 bytes as JSON text.
+  const list = (length: number) => `[${Array(length).fill("1e20").join()}]`;
+  assert(list(100).length < 512 && JSON.stringify(JSON.parse(list(93))).length <= maxCommandBytes);
+
+  const single = await listenHost(project.createHost({}), 0, "127.0.0.1");
+  t.after(single.close);
+  const socket = new WebSocket(`ws://127.0.0.1:${single.port}/play`);
+  t.after(() => socket.terminate());
+  await once(socket, "message", { signal: t.signal });
+  socket.send(list(93));
+  for (;;) {
+    const [data] = await once(socket, "message", { signal: t.signal });
+    if (JSON.parse(data.toString()).state === 93) break;
+  }
+  socket.send(list(100));
+  assert.equal((await once(socket, "close", { signal: t.signal }))[0], 1009);
+
+  const rooms = project.createRoomHost?.({});
+  assert(rooms);
+  const host = await listenHost(rooms, 0, "127.0.0.1");
+  t.after(host.close);
+  const player = peer<number>(`ws://127.0.0.1:${host.port}/play`, { type: "create" });
+  t.after(() => player.socket.terminate());
+  const { epoch } = await player.until(({ phase }) => phase === "playing");
+  const send = (sequence: number, input: string) =>
+    player.socket.send(`{"type":"input","epoch":${epoch},"sequence":${sequence},"input":${input}}`);
+  send(1, list(93));
+  await player.until(({ state }) => state === 93);
+  send(2, list(100));
+  assert.equal(await player.closed, 1009);
+});
+
 test("a playtest and fuzz refuse a command that the live hosts refuse", () => {
   assert(planner(largest).playtest().summary.ok);
   assert(planner(largest).fuzz().ok);
