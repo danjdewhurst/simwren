@@ -50,6 +50,7 @@ function targetSsh(alias: string, command: string) {
       "-oStrictHostKeyChecking=yes",
       "-oUpdateHostKeys=no",
       "-oForwardAgent=no",
+      "-oRemoteCommand=none",
       "-oClearAllForwardings=yes",
       "-oControlMaster=no",
       "-S",
@@ -63,6 +64,8 @@ function targetSsh(alias: string, command: string) {
   );
 }
 
+// OpenSSH supplies client address, client port, server address and server port.
+const identity = 'set -f; set -- $SSH_CONNECTION; echo "simwren-address $3"';
 const probe = `[ "$(uname -s)" = Linux ] || exit 10
 docker info --format '{{.ServerVersion}}' >/dev/null || exit 11
 caddy version >/dev/null || exit 12
@@ -136,12 +139,26 @@ export const targetCommand: Command = {
           "The hostname or target conflicts with saved configuration.",
           "Keep the project hostname and use a new name for another SSH target.",
         );
-      const result = targetSsh(alias, add ? "true" : probe);
+      const result = targetSsh(alias, add ? identity : identity + "\n" + probe);
+      if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
+        return failure(
+          "timeout",
+          "The target check exceeded 15 seconds.",
+          "Check SSH connectivity and responsiveness of the remote Docker engine, Caddy and helper.",
+        );
       if (result.error || result.status === 255 || (add && result.status !== 0))
         return failure(
           "ssh",
           "Cannot verify the SSH connection.",
           "Install OpenSSH and check the alias, pinned host key and non-interactive login.",
+        );
+      const output = result.stdout.trim().split(/\r?\n/);
+      const marker = output.findLastIndex(line => line.startsWith("simwren-address "));
+      if (marker < 0 || output[marker] !== "simwren-address " + address)
+        return failure(
+          "address",
+          "The SSH server address does not match the target.",
+          "Check the SSH alias and use the same IPv4 address for SSH and game DNS.",
         );
       if (add) {
         const config = project ?? { projectId: randomUUID(), hostname: host };
@@ -162,7 +179,7 @@ export const targetCommand: Command = {
         );
       if (result.status === 12)
         return failure("caddy", "Caddy is unavailable.", "Have the operator install Caddy on the host.");
-      if (result.status !== 0 || result.stdout.trim() !== "simwren-host 1")
+      if (result.status !== 0 || output.slice(marker + 1).join("\n") !== "simwren-host 1")
         return failure(
           "helper",
           "Missing or incompatible publishing helper.",

@@ -15,6 +15,7 @@ test("registration pins the project and doctor only reads configuration", {
     `#!/bin/sh
 printf '%s\\n' "$@" > arguments
 echo private-diagnostic >&2
+echo login-banner
 if [ "$STATUS" = 255 ]; then exit 255; fi
 for command do :; done
 PATH="$PWD" /bin/sh -c "$command"
@@ -39,8 +40,10 @@ echo ${output}
   writeFileSync(
     join(cwd, "resolver.mjs"),
     `import dns from 'node:dns/promises';
+import child from 'node:child_process';
+if(process.env.SLOW)child.spawnSync=()=>({error:{code:"ETIMEDOUT"}});
 import {syncBuiltinESMExports} from 'node:module';
-dns.lookup=async host=>{if(host!=='a.games.test')throw Error();return [{address:process.env.IP||'192.0.2.7',family:4}]};
+dns.lookup=async host=>{if(host!=='a.games.test'||process.env.NO_DNS)throw Error();return [{address:process.env.IP||'192.0.2.7',family:4}]};
 syncBuiltinESMExports();`,
   );
   function run(args: string[], status = 0, env = {}) {
@@ -50,7 +53,13 @@ syncBuiltinESMExports();`,
       {
         cwd,
         encoding: "utf8",
-        env: { ...process.env, HELPER: "simwren-host 1", PATH: cwd + delimiter + process.env.PATH, ...env },
+        env: {
+          ...process.env,
+          HELPER: "simwren-host 1",
+          SSH_CONNECTION: "192.0.2.1 23456 192.0.2.7 22",
+          PATH: cwd + delimiter + process.env.PATH,
+          ...env,
+        },
       },
     );
     assert.equal(child.status, status, child.stderr);
@@ -70,6 +79,7 @@ syncBuiltinESMExports();`,
   assert.equal(run(add, 2).code, "usage");
   assert.equal(run([...add, "--hostname", "invalid/path"], 2).code, "usage");
   assert.equal(run(first, 1, { STATUS: "255" }).code, "ssh");
+  assert.equal(run(first, 1, { SSH_CONNECTION: "192.0.2.1 23456 192.0.2.8 22" }).code, "address");
   assert.equal(existsSync(file), false);
   const project = run(first);
   assert.ok(project.projectId);
@@ -106,7 +116,13 @@ syncBuiltinESMExports();`,
     assert.equal(run(doctor, 1, { STATUS: String(status) }).code, code);
   assert.equal(run(doctor, 1, { HELPER: "simwren-host 2" }).code, "helper");
   assert.equal(run(doctor, 1, { IP: "192.0.2.8" }).code, "dns");
+  assert.equal(run(doctor, 1, { SSH_CONNECTION: "192.0.2.1 23456 192.0.2.8 22" }).code, "address");
+  assert.equal(run(doctor, 1, { NO_DNS: "1" }).code, "dns");
+  assert.equal(run(doctor, 1, { SLOW: "1" }).code, "timeout");
   assert.deepEqual(config(), before);
+  writeFileSync(file, "{}");
+  assert.equal(run(doctor, 1).code, "config");
+  writeFileSync(file, before[0] ?? "");
   writeFileSync(target, '{"ssh":"-invalid","address":"192.0.2.7"}');
   assert.equal(run(doctor, 1).code, "config");
 });
