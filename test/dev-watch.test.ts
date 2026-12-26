@@ -9,6 +9,7 @@ import type { DevStatus } from "../src/devtools/model.ts";
 import type { Project } from "../src/project.ts";
 import { config, entry, fixture, linkedFixture } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
+import { useCompiler } from "./watch-fixture.ts";
 
 const current = async (port: number): Promise<DevStatus> =>
   (await fetch(`http://127.0.0.1:${port}/simwren-dev/status`)).json();
@@ -94,6 +95,16 @@ ${entry}`,
       assert.deepEqual(nested.changed, ["rules/bonus.ts"]);
       assert.equal(nested.attempt, 2);
       assert.equal(await rules(), "1-1-one");
+
+      // Two builds proved that the output of TypeScript starts no build. The rest is about the watcher, so a
+      // stand-in lists the same files.
+      useCompiler(
+        { file, write },
+        `import { globSync } from "node:fs";
+import { resolve } from "node:path";
+for (const name of globSync("{.,rules,levels}/*.ts")) console.log(resolve(name));
+for (const name of globSync("{dist,types}/**/*.{js,ts}")) console.log("TSFILE: " + resolve(name));`,
+      );
 
       // A rename save replaces the file in one step.
       write("rules/bonus.ts.tmp", "export const bonus = 2;\n");
