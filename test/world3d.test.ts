@@ -121,6 +121,39 @@ test("a blocked walk settles after a platform disappears", () => {
   assert.throws(() => travel(world, start, 1e9, 0.01), RangeError);
 });
 
+test("a player that a lowered deck leaves on a steep slope can walk along and down it", () => {
+  const world = defineWorld({
+    ...scene,
+    heights: scene.heights.map(() => [0, 0, 1, 2, 2]),
+    spawns: [{ x: -1.5, z: 0 }],
+  });
+  const deck = { x: 0, z: 0, width: 2, depth: 2, top: 1.5 };
+  const on = travel(world, { x: 0.25, y: 1.5, z: 0 }, 0, 0, [deck]);
+  assert.equal(on.y, 1.5);
+  const lowered = [{ ...deck, top: 1 }];
+  const settled = travel(world, on, 0, 0, lowered);
+  assert.deepEqual(settled, { x: 0.25, y: 1.25, z: 0 });
+  assert.deepEqual(travel(world, settled, 0.25, 0, lowered), settled);
+  assert.deepEqual(travel(world, settled, 0, 0.25, lowered), { ...settled, z: 0.25 });
+  assert.deepEqual(travel(world, settled, -0.5, 0, lowered), { x: -0.25, y: 1, z: 0 });
+  // Without the deck, the way down ends on walkable ground. The slope then blocks a return.
+  const down = travel(world, settled, -1.5, 0);
+  assert.deepEqual(down, { x: -1.25, y: 0, z: 0 });
+  assert.ok(travel(world, down, 1.5, 0).x <= -1);
+});
+
+test("a gate that closes over a player on a ledge leaves the player on the ledge", () => {
+  const ledge = { kind: "ledge", x: 0.5, z: 0, width: 2, depth: 2, top: 1 };
+  const world = defineWorld({ ...scene, placements: [ledge] });
+  const gate = { x: 0.5, z: 0, width: 0.4, depth: 2, top: 3 };
+  const player = { x: 0.2, y: 1, z: 0 };
+  assert.deepEqual(travel(world, player, 0, 0, [gate]), player);
+  assert.deepEqual(travel(world, player, -0.25, 0, [gate]), player);
+  assert.deepEqual(travel(world, player, -0.25, 0), { ...player, x: 0.2 - 0.25 });
+  // The gate still blocks a player who stands clear of it.
+  assert.ok(travel(world, { ...player, x: -0.1 }, 1, 0, [gate]).x < 0);
+});
+
 test("a decimal gradient equal to the slope limit is walkable along the whole hill", () => {
   for (const [maxSlope, row] of [
     [0.3, [0, 0.3, 0.6, 0.9, 1.2, 1.5]],
