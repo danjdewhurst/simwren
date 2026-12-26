@@ -16,7 +16,7 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { npm } from "./guide-npm.ts";
-import { tools, workspace } from "./starter-fixture.ts";
+import { configure, tools, workspace } from "./starter-fixture.ts";
 import { command } from "./cli-process.ts";
 import { syncBuiltinESMExports } from "node:module";
 import { dirname, join, resolve } from "node:path";
@@ -141,6 +141,8 @@ test("a fresh starter builds, runs, records, replays and creates another game of
   // The layouts differ only in index.html and client.ts, so one strict compile checks both.
   copyFileSync("templates/starter/responsive/client.ts", join(cwd, "responsive.ts"));
   npm(cwd, "install", "--no-save", ...tools);
+  // The checkout build has checked the default library.
+  configure(cwd, { compilerOptions: { skipDefaultLibCheck: true } });
   npm(cwd, "run", "build");
   assert.match(read("dist/responsive.js"), /from "simwren\/client"/);
   assert.match(read("dist/client.js"), /from "simwren\/client"/);

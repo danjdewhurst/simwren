@@ -34,7 +34,8 @@ export function linkStarter(cwd: string) {
   link(cwd, dependencies.simwren.slice("file:".length), ...tools);
 }
 
-function configure(
+/** Change the compiler settings of a new project. */
+export function configure(
   cwd: string,
   { compilerOptions = {}, ...rest }: { compilerOptions?: object; include?: string[] },
 ) {
