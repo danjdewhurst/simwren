@@ -30,4 +30,4 @@ The room takes one command per player and tick, and it drops waiting commands wh
 
 [The project](match.ts) seats eight [bots](bot.ts) for a playtest, a [sweep](../../docs/sdk-projects.md#sweep-many-seeds) and [fuzz](../../docs/sdk-projects.md#fuzz-the-rules).
 
-Run `node --test test/foggy-pane.test.ts` for the rules, privacy, lost commands, bots and fuzz. Run `npm run test:foggy-pane` with Playwright Chromium or `CHROME_PATH` for four browser pages with touch, mouse, pen and keyboard.
+Run `node --test test/foggy-pane.test.ts` for the rules, privacy, lost commands and bots, and `test/foggy-pane-fuzz.test.ts` for fuzz. Run `npm run test:foggy-pane` with Playwright Chromium or `CHROME_PATH` for four browser pages with touch, mouse, pen and keyboard.
