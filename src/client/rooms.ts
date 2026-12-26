@@ -146,6 +146,21 @@ function isFrame(
   );
 }
 
+/** The last error from a callback of the caller. A message check can hold private data, so its error stays silent. */
+let fault: { error: unknown } | undefined;
+function guard(callback: () => void) {
+  try {
+    callback();
+  } catch (error) {
+    fault = { error };
+    throw error;
+  }
+}
+function report(error: unknown) {
+  if (typeof reportError === "function") reportError(error);
+  else console.error(error);
+}
+
 /** Open one connection. The caller chooses whether and when to resume after a disconnect. */
 export function connectRoom<View, Input>(request: Admission, events: RoomEvents<View>) {
   const socket = new WebSocket(new URL("/play", location.href));
@@ -207,8 +222,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     } catch (error) {
       // Only the draw callback can throw here. Close first, because an error handler can throw or close the room.
       invalid();
-      if (typeof reportError === "function") reportError(error);
-      else console.error(error);
+      report(error);
     } finally {
       drawing = false;
       if (ended) events.closed(ended);
@@ -226,7 +240,9 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         const { journalV1, ...offer } = frame;
         if (!isSeat(offer)) throw new Error();
         seat = offer;
-        events.seat({ ...offer });
+        // The host can commit the room before the first snapshot. From here, a ping finds a dead host.
+        live();
+        guard(() => events.seat({ ...offer }));
         if (journalV1 !== undefined) {
           if (
             request.type !== "resume" ||
@@ -240,7 +256,7 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         } else if (socket.readyState === WebSocket.OPEN) send({ type: "ready" });
         return;
       }
-      if (tick >= 0 && frame.type === "pong" && Object.keys(frame).length === 1) return live();
+      if (frame.type === "pong" && Object.keys(frame).length === 1) return live();
       if (
         removing !== undefined &&
         frame.type === "invite" &&
@@ -248,7 +264,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
         isInvite(frame.invite)
       ) {
         removing = undefined;
-        return events.invite?.(frame.invite);
+        const { invite } = frame;
+        return guard(() => events.invite?.(invite));
       }
       if (frame.type === "partial" && events.partial) {
         const probe = { ...frame, type: "snapshot", state: null };
@@ -256,6 +273,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
           Reflect.deleteProperty(probe, key);
         if (!isFrame(probe, seat, epoch, tick, slots)) throw new Error();
         const decoded = events.partial(frame);
+        // The handler of a critical event can close this connection.
+        if (ended) return;
         if (!decoded) {
           socket.send(JSON.stringify({ type: "resync", version: 1, epoch: probe.epoch }));
           return;
@@ -279,8 +298,11 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
       // Only the paired game knows the type of its projection.
       next = (names ? { ...frame, names } : frame) as RoomSnapshot<View>;
       void render();
-    } catch {
+    } catch (error) {
+      const own = fault?.error === error && fault;
+      fault = undefined;
       invalid();
+      if (own) report(error);
     }
   };
   socket.onclose = event => finish(reason(event.code));
@@ -332,6 +354,8 @@ export function connectRoom<View, Input>(request: Admission, events: RoomEvents<
     leave() {
       if (tick < 0 || leaving || socket.readyState !== WebSocket.OPEN) return false;
       leaving = true;
+      // A slow draw can still run. The caller must not get a later frame of a match that it ended.
+      next = undefined;
       return send({ type: "leave" });
     },
   };
@@ -386,7 +410,7 @@ export function partialDecoder(onEvents: (tick: number, events: readonly unknown
     function dispatch(batches: readonly { tick: number; events: unknown[] }[]) {
       for (const entry of batches)
         if (entry.tick > handled) {
-          onEvents(entry.tick, entry.events);
+          guard(() => onEvents(entry.tick, entry.events));
           handled = entry.tick;
         }
     }
