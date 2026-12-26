@@ -1,6 +1,10 @@
 import { groups, shards } from "./ci-shard.ts";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { existsSync, globSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -48,7 +52,10 @@ test("browser smoke runs on an isolated hosted worker without artifact uploads",
   assert.match(job, /persist-credentials: false/);
   assert.match(job, /^ {4}timeout-minutes: 5$/m);
   assert.match(job, /^ {6}- run: node test\/browser-smoke\.ts\n {8}timeout-minutes: 2$/m);
-  assert.match(job, /bash test\/ci-install\.sh[\s\S]*playwright-core install --only-shell chromium &/);
+  assert.match(
+    job,
+    /node test\/ci-install\.ts @biomejs[\s\S]*playwright-core install --only-shell chromium &/,
+  );
   assert.match(job, /browser=\$!\s+node build\.mjs --shard\s+wait "\$browser"/);
   assert.doesNotMatch(job, /upload-artifact|continue-on-error/);
 });
@@ -162,35 +169,59 @@ test("only the lint shard uses the full install", () => {
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   assert.match(
     yaml,
-    /if \[\[ "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+bash test\/ci-install.sh\s+else\s+npm ci --prefer-offline --no-fund\n/,
+    /if \[\[ "\$\{\{ matrix\.shard \}\}" != 5 \]\]; then\s+node test\/ci-install\.ts @biomejs\s+else\s+npm ci --prefer-offline --no-fund\n/,
   );
 });
 
-test("fresh workers omit only Biome and preserve the checkout manifests", {
+test("fresh runners install the exact locked packages for their platform", {
   skip: process.platform !== "linux",
-}, t => {
+}, async t => {
   const cwd = mkdtempSync(join(tmpdir(), "simwren-ci-install-"));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
-  const manifest = readFileSync("package.json", "utf8");
-  const lock = readFileSync("package-lock.json", "utf8");
-  writeFileSync(join(cwd, "package.json"), manifest);
-  writeFileSync(join(cwd, "package-lock.json"), lock);
-  const stub = `npm() {
-    test "$1" = ci
-    [[ " $* " == *" --no-audit "* ]]
-    mkdir node_modules
-    cp package*.json node_modules/
+  mkdirSync(join(cwd, "package"));
+  writeFileSync(join(cwd, "package/tool.js"), "#!/usr/bin/env node\nconsole.log('tool ran');");
+  assert.equal(spawnSync("tar", ["-czf", "tool.tgz", "package"], { cwd }).status, 0);
+  const archive = readFileSync(join(cwd, "tool.tgz"));
+  const integrity = `sha512-${createHash("sha512").update(archive).digest("base64")}`;
+  const requests: string[] = [];
+  const registry = createServer((request, response) => {
+    requests.push(request.url ?? "");
+    response.end(archive);
+  }).listen(0, "127.0.0.1");
+  t.after(() => registry.close());
+  await once(registry, "listening");
+  const url = `http://127.0.0.1:${(registry.address() as AddressInfo).port}`;
+  async function install(packages: object) {
+    rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
+    rmSync(join(cwd, "node_modules.partial"), { recursive: true, force: true });
+    writeFileSync(join(cwd, "package-lock.json"), JSON.stringify({ packages: { "": {}, ...packages } }));
+    const script = join(import.meta.dirname, "ci-install.ts");
+    const child = spawn(process.execPath, [script, "@lint"], { cwd });
+    let stderr = "";
+    child.stderr.on("data", chunk => {
+      stderr += chunk;
+    });
+    const [code] = await once(child, "close");
+    return { code, stderr };
   }
-  source "$1"`;
-  const result = spawnSync("bash", ["-c", stub, "bash", join(import.meta.dirname, "ci-install.sh")], {
-    cwd,
-    encoding: "utf8",
+  const tool = (path: string, extra = {}) => ({ resolved: `${url}/${path}`, integrity, ...extra });
+  const bin = { tool: "tool.js" };
+  const result = await install({
+    "node_modules/tool": tool("tool", { bin }),
+    "node_modules/@scope/tool": tool("scoped", { bin: { scoped: "tool.js" }, os: ["linux"] }),
+    "node_modules/tool/node_modules/@scope/nested": tool("nested", { bin }),
+    "node_modules/@lint/lint": tool("omitted"),
+    "node_modules/windows": tool("windows", { os: ["win32"] }),
+    "node_modules/musl": tool("musl", { libc: ["musl"] }),
+    "node_modules/other-cpu": tool("cpu", { cpu: ["none"] }),
   });
-  assert.equal(result.status, 0, result.stderr);
-  const expected = JSON.parse(manifest);
-  delete expected.devDependencies["@biomejs/biome"];
-  assert.deepEqual(JSON.parse(readFileSync(join(cwd, "node_modules/package.json"), "utf8")), expected);
-  assert.equal(readFileSync(join(cwd, "node_modules/package-lock.json"), "utf8"), lock);
-  assert.equal(readFileSync(join(cwd, "package.json"), "utf8"), manifest);
-  assert.equal(readFileSync(join(cwd, "package-lock.json"), "utf8"), lock);
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(requests.sort(), ["/nested", "/scoped", "/tool"]);
+  for (const path of [".bin/tool", ".bin/scoped", "tool/node_modules/.bin/tool"])
+    assert.equal(execFileSync(join(cwd, "node_modules", path), { encoding: "utf8" }), "tool ran\n");
+
+  const changed = await install({ "node_modules/tool": tool("tool", { integrity: "sha512-other" }) });
+  assert.equal(changed.code, 1);
+  assert.match(changed.stderr, /Cannot install .*\/tool\.[\s\S]*the integrity is sha512-/);
+  assert(!existsSync(join(cwd, "node_modules")));
 });
