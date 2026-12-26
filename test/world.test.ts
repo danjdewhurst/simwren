@@ -228,6 +228,72 @@ test("journal-only overflow cannot publish a small checkpoint", async t => {
   await reopened.close();
 });
 
+test("large changes start a new history before the journal outgrows its file", async t => {
+  const dir = await setup(t);
+  type State = { at: number; chunk: string };
+  const chunks: WorldRules<State, string> = {
+    schema: 1,
+    initial: () => ({ at: 0, chunk: "" }),
+    acceptsState: (v): v is State => !!v && typeof v === "object" && "chunk" in v,
+    acceptsChange: (v): v is string => typeof v === "string",
+    apply: ({ at }, chunk) => ({ at: at + 1, chunk }),
+  };
+  const chunk = (at: number) => String(at).padEnd(40 * 1024, "x");
+  let world = await openWorld(dir, "garden", chunks);
+  let shortened = false;
+  for (let at = 1; at <= 40; at++) {
+    const { undoDepth } = await world.commit(at - 1, chunk(at));
+    shortened ||= at < 32 && undoDepth < at;
+  }
+  assert(shortened);
+  const { undoDepth } = world.snapshot();
+  assert(undoDepth > 1 && undoDepth < 32);
+  await world.rollback(40);
+  await world.close();
+  // The shorter history also replays from its new base.
+  await rm(file(dir, "2"));
+  world = await openWorld(dir, "garden", chunks);
+  assert.deepEqual(world.snapshot(), {
+    revision: 41,
+    state: { at: 39, chunk: chunk(39) },
+    undoDepth: undoDepth - 1,
+  });
+  // A change that never fits still fails.
+  await assert.rejects(world.commit(41, "x".repeat(1024 * 1024)), /1 MiB/);
+  assert.equal(world.snapshot().undoDepth, undoDepth - 1);
+  await world.close();
+});
+
+test("a rollback lets the host work between the changes that it replays", async t => {
+  const dir = await setup(t);
+  let applied = 0;
+  const world = await openWorld(dir, "garden", {
+    ...rules,
+    apply: (state, n) => {
+      applied++;
+      return state + n;
+    },
+  });
+  for (let i = 0; i < 9; i++) await world.commit(i, 1);
+  applied = 0;
+  let longest = 0;
+  let before = 0;
+  // A match tick on this host also waits for the event loop.
+  const probe = () => {
+    longest = Math.max(longest, applied - before);
+    before = applied;
+    if (applied < 8) setImmediate(probe);
+  };
+  setImmediate(probe);
+  const rolling = world.rollback(9);
+  await assert.rejects(world.commit(9, 1), /busy/);
+  assert.equal(world.snapshot().state, 9);
+  assert.equal((await rolling).state, 8);
+  assert.equal(applied, 8);
+  assert(longest <= 2, `${longest} changes without a break`);
+  await world.close();
+});
+
 test("world predicates check only fields that survive JSON storage", async t => {
   const dir = await setup(t);
   type Player = { id: string };
