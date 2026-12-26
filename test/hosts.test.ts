@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync } from "node:fs";
+import { get } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -106,6 +107,45 @@ test("an example names a used port or a missing file in one line", { timeout: 30
     syscall: "listen",
     port,
   });
+});
+
+test("an example host refuses a website that points its own name at this computer", {
+  timeout: 30000,
+}, async t => {
+  await Promise.all(
+    ["seed-dash/serve.ts", "tide-call/serve.ts", "seed-dash/chat-host.ts", "lantern-leap/serve.ts"].map(
+      async file => {
+        const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", `examples/${file}`], {
+          env: { ...process.env, PORT: "0" },
+          stdio: ["ignore", "pipe", "inherit"],
+        });
+        t.after(() => child.kill());
+        const [line] = await once(createInterface({ input: child.stdout }), "line", { signal: t.signal });
+        const port = Number(/ready on port (\d+)$/.exec(line)?.[1]);
+        assert(port, line);
+        const status = async (host: string) => {
+          const request = get({ host: "127.0.0.1", port, headers: { Host: host } });
+          const [response] = await once(request, "response", { signal: t.signal });
+          response.resume();
+          return response.statusCode;
+        };
+        const seat = async (host: string) => {
+          const socket = new WebSocket(`ws://127.0.0.1:${port}/play`, {
+            headers: { Host: host, Origin: `http://${host}` },
+          });
+          t.after(() => socket.terminate());
+          return Promise.race([
+            once(socket, "message").then(() => "seat"),
+            once(socket, "close").then(([code]) => code),
+          ]);
+        };
+        const foreign = `game.invalid:${port}`;
+        assert.deepEqual([await status(foreign), await seat(foreign)], [403, 1008], file);
+        for (const own of [`127.0.0.1:${port}`, `localhost:${port}`])
+          assert.deepEqual([await status(own), await seat(own)], [200, "seat"], file);
+      },
+    ),
+  );
 });
 
 test("hosts serve only their explicit browser assets", { timeout: 5000 }, async t => {

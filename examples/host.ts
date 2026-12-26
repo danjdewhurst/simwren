@@ -1,5 +1,6 @@
 import { existsSync, realpathSync } from "node:fs";
 import type { Server } from "node:http";
+import { requireLocalHost } from "../src/server.ts";
 
 /** Print one line and end the process, because an open host can keep it alive. */
 function stop(message: string): never {
@@ -30,6 +31,8 @@ export function runHost(
     if (missingInput(error)) stop(`File not found: ${JSON.stringify(process.argv[2])}. Check the path.`);
     throw error;
   }
+  // Another website could reach this port through a name that it points at this computer.
+  requireLocalHost(server);
   function failed(error: Error) {
     // Another port cannot repair any other error, so keep its details.
     if ("code" in error && (error.code === "EADDRINUSE" || error.code === "EACCES"))
