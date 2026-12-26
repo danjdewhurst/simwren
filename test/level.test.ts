@@ -79,6 +79,11 @@ test("invalid tile references, shapes and spawns fail with a path and code", () 
   );
   rejects(data => ({ ...data, tiles: [] }), "format", "$.tiles");
   rejects(data => ({ ...data, tiles: ["#####", "#..#", "#####"] }), "format", "$.tiles[1]");
+  for (const width of [0, 1025])
+    assert.throws(() => parseLevel({ ...source(), tiles: ["#".repeat(width)] }), /Expected 1–1024 tiles/);
+  for (const width of [0, 1025])
+    assert.throws(() => parseLevel({ ...source(), tiles: ["###", "#".repeat(width)] }), /Expected 3 tiles/);
+  assert.equal(parseLevel({ ...source(), tiles: ["#".repeat(1024)], spawns: [] }).tiles[0]?.length, 1024);
   rejects(data => ({ ...data, tiles: ["#####", "#.~.#", "#####"] }), "tile", "$.tiles[1][2]");
   rejects(data => ({ ...data, tiles: ["#####", "#..é#", "#####"] }), "tile", "$.tiles[1][3]");
   rejects(

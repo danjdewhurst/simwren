@@ -242,7 +242,7 @@ Put checks that depend on the slot or state in `legal`. To add your own shape ch
 }
 ```
 
-Each legend key is one printable ASCII character. `tiles` lists rows from top to bottom. All rows have the same length. Coordinates are zero-based tile columns `x` and rows `y`. A spawn ID uses 1–64 ASCII letters, digits, underscores or hyphens and must be unique in its level. Optional `data` must be JSON.
+Each legend key is one printable ASCII character. `tiles` lists 1–1024 rows from top to bottom. All rows have the same length, 1–1024 tiles. Coordinates are zero-based tile columns `x` and rows `y`. A spawn ID uses 1–64 ASCII letters, digits, underscores or hyphens and must be unique in its level. Optional `data` must be JSON.
 
 | Function | Effect |
 | --- | --- |
