@@ -9,7 +9,7 @@ import type { WatchOptions } from "../src/dev.ts";
 import { changedShape } from "../src/devtools/keep-match.ts";
 import { liveNotes, matchText } from "../src/devtools/model.ts";
 import { startDev } from "./dev-process.ts";
-import { fixture } from "./project-fixture.ts";
+import { linkedFixture as fixture } from "./project-fixture.ts";
 import { host, skipCompile } from "./watch-fixture.ts";
 
 test("two initial states have one shape if their keys and JSON types agree", () => {

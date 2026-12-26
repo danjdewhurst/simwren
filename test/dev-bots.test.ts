@@ -17,7 +17,7 @@ import {
   SeatBotsError,
 } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
-import { fixture } from "./project-fixture.ts";
+import { linkedFixture as fixture } from "./project-fixture.ts";
 
 type Host = ReturnType<typeof createHost>;
 

@@ -20,7 +20,7 @@ import { listImports, serverEntries } from "../src/devtools/imports.ts";
 import { defineProject } from "../src/project.ts";
 import { moduleRoutes } from "../src/server/client-files.ts";
 import { startDev } from "./dev-process.ts";
-import { client, fixture, game, html } from "./project-fixture.ts";
+import { client, linkedFixture as fixture, game, html } from "./project-fixture.ts";
 import { rawGet } from "./raw-get.ts";
 
 /** Run the client walk on a hand-written dist folder. `extra` files exist, but this build did not emit them. */
