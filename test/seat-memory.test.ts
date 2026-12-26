@@ -74,10 +74,11 @@ test("a seat waits three seconds for its tab, and only for a tab that was connec
   assert.equal(join("b").slot, undefined);
 
   const other = room(2);
-  other.join("a").leave();
+  const closed = other.join("a");
   other.join("b");
+  closed.leave();
   other.reload();
-  assert.equal(other.join("new").slot, 1);
+  assert.equal(other.join("new").slot, 0);
 });
 
 test("a second reload keeps the seat of a tab that still loads, but not for ever", () => {

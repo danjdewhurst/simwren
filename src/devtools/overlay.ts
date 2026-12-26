@@ -96,7 +96,7 @@ export function element<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-function readSession(key: string) {
+export function readSession(key: string) {
   try {
     return sessionStorage.getItem(key);
   } catch {
@@ -104,7 +104,7 @@ function readSession(key: string) {
   }
 }
 
-function writeSession(key: string, value: string | null) {
+export function writeSession(key: string, value: string | null) {
   try {
     if (value === null) sessionStorage.removeItem(key);
     else sessionStorage.setItem(key, value);
@@ -213,9 +213,11 @@ const matchClose = element("button", { type: "button", "aria-label": "Hide this 
 matchNotice.append(matchStatus, noticeRestart, matchClose);
 const panelMatch = element("p", { class: "kept" });
 const panelRestart = restartButton();
-let closedText = "";
+/** The closed message and its build. The next build can start a new match for the same reason. */
+let closedMatch = "";
+const matchKey = (text: string | null) => `${status?.boot} ${status?.generation} ${text}`;
 matchClose.addEventListener("click", () => {
-  closedText = matchStatus.textContent ?? "";
+  closedMatch = matchKey(matchStatus.textContent);
   render();
   pill.focus();
 });
@@ -362,7 +364,7 @@ try {
 function renderMatch() {
   const match = status?.match;
   const text = [matchText(match), match && !match.kept ? match.message : ""].filter(Boolean).join("\n");
-  const hidden = !text || text === closedText || !panel.hidden || pill.hidden;
+  const hidden = !text || matchKey(text) === closedMatch || !panel.hidden || pill.hidden;
   if (matchNotice.hidden !== hidden) matchNotice.hidden = hidden;
   if (matchStatus.textContent !== text) matchStatus.textContent = text;
   if (panelMatch.textContent !== text) panelMatch.textContent = text;

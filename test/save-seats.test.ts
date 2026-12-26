@@ -64,7 +64,7 @@ for (const maxRooms of [1, 2])
     const { a, b } = await pair(url);
     const key = a.seat.profile;
     assert(key);
-    // The same key cannot join its own room while that seat is live.
+    // An unknown invite is refused before the host reads the profile.
     assert.equal(await peer(url, { type: "join", invite: "AAAAAAAAAAAA", profile: key }).closed, 4001);
     const own = peer(url, { type: "create", profile: key });
     assert.equal(await own.closed, maxRooms === 1 ? 4010 : 4009);

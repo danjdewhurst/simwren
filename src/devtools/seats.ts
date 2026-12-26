@@ -2,7 +2,7 @@
 // hold every view. Each frame is an ordinary player. This page reads no game state.
 // Deployed hosts never serve it.
 import { frameScale, frameSizes, maxFrames, seatName, seatsNote } from "./model.ts";
-import { element, onStatus } from "./overlay.ts";
+import { element, onStatus, readSession, writeSession } from "./overlay.ts";
 
 interface Seat {
   readonly figure: HTMLElement;
@@ -73,14 +73,14 @@ document.body.append(header, main);
 const pageItem = "simwren-dev-seats";
 let pageId = "";
 const takeId = () => {
-  pageId = sessionStorage.getItem(pageItem) ?? (pageId || Math.random().toString(36).slice(2));
-  sessionStorage.removeItem(pageItem);
+  pageId = readSession(pageItem) ?? (pageId || Math.random().toString(36).slice(2));
+  writeSession(pageItem, null);
 };
 takeId();
 addEventListener("pageshow", event => {
   if (event.persisted) takeId();
 });
-addEventListener("pagehide", () => sessionStorage.setItem(pageItem, pageId));
+addEventListener("pagehide", () => writeSession(pageItem, pageId));
 
 const seats: Seat[] = [];
 let queue: Seat[] = [];

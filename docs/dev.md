@@ -179,6 +179,7 @@ Open `/simwren-dev/seats` on the `dev` port. The page shows the game once for ea
 - **Restart match** loads all frames again, one after the other. Each join resets the match as usual.
 - If another tab has a seat, its frame tries for two seconds and then says **Room full: close the other tab**. Close that tab and choose **Restart match**.
 - One overlay on the outer page covers all frames. It shows the page errors of the frames, but not those of other tabs.
+- A [practice bot](sdk-ui.md#browser-ui) cannot join from a frame, because a frame can take only its own seat. Use an ordinary tab for it.
 - The page needs its inline script to give each frame the right player. If a Content Security Policy blocks inline scripts, the frames show a message and no game. They load after the next build that allows them.
 - All frames share `localStorage` and `sessionStorage`. If the client stores a player value there, the frames can mix it up. Then use separate browser profiles.
 - Several 3D views on one page can be slow. Measure frame times in a single tab.
