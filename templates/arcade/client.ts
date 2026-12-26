@@ -74,8 +74,9 @@ export function play(
       const current = "epoch" in snapshot && snapshot.epoch;
       if (epoch !== current) clear();
       epoch = current;
-      if (state.result !== "play") waiting.length = 0;
       if (ack >= sent) {
+        // A frame from before a restart can still show the old result. Keep the presses that follow the restart.
+        if (state.result !== "play") waiting.length = 0;
         sent = 0;
         next();
       }
