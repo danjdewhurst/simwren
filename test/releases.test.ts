@@ -336,14 +336,23 @@ case "$1" in
   ps) case "$*" in *label=org.simwren.owner*) if [ -e "$HOME/removed" ];then exit 0;fi;echo "$DROP";; *) echo "$KEEP";; esac;;
   container) case "$4" in *private-host*) echo 1;; *) echo "$ROW";; esac;;
   exec) test "$2" = "$KEEP" || exit 1; if [ "$5" = open ] && [ "$PHASE" = revoked ];then exit 1;fi; echo '{"draining":false,"waiting":0,"playing":0,"paused":0}';;
+  inspect) echo false;;
+  start) test -e "$HOME/removed" && touch "$HOME/restart";exit 1;;
   rm) test "$3" = "$DROP" || exit 1;touch "$HOME/removed";;
   network) test "$2" = ls;;
   *) exit 1;;
 esac`,
     { mode: 0o700 },
   );
-  for (const phase of ["rollback", "revoked", "committed"]) {
-    const committed = phase === "committed";
+  const head = join(state, "saves", project);
+  const previous = "simwren-" + project + "-" + project;
+  const candidate = "simwren-" + project + "-" + next.generation;
+  for (const phase of ["rollback", "revoked", "broken", "committed", "saved"]) {
+    const committed = phase === "committed" || phase === "saved";
+    const persistent = phase === "broken" || phase === "saved";
+    mkdirSync(join(state, "saves"), { recursive: true });
+    if (persistent) writeFileSync(head, JSON.stringify({ host, volume: previous }));
+    else rmSync(head, { force: true });
     const keep = committed ? next : old,
       drop = committed ? old : next;
     mkdirSync(join(state, host), { recursive: true });
@@ -364,6 +373,7 @@ esac`,
         generation: next.generation,
         image: "sha256:" + id,
         oldImage: "sha256:" + next.container,
+        saves: persistent ? { previous, candidate } : undefined,
       }),
     );
     const run = (action: string, ...extra: string[]) => {
@@ -381,7 +391,8 @@ esac`,
             DROP: drop.container,
             ROW:
               (committed ? line + "\n" : "") +
-              [keep.container, project, host, keep.hash, "127.0.0.1:" + keep.port].join(" "),
+              [keep.container, project, host, keep.hash, "127.0.0.1:" + keep.port].join(" ") +
+              (persistent ? " " + (committed ? candidate : previous) : ""),
           },
         },
       );
@@ -395,9 +406,16 @@ esac`,
       assert.ok(existsSync(join(home, "removed")));
       assert.equal(readFileSync(join(committed ? slot : join(state, host), "admission"), "utf8"), "open");
       assert.equal(existsSync(history), committed);
+      if (phase === "broken") assert.ok(existsSync(join(home, "restart")));
+      if (persistent)
+        assert.equal(JSON.parse(readFileSync(head, "utf8")).volume, committed ? candidate : previous);
     }
     assert.equal(run("update", "1".repeat(64), "2".repeat(64), "10", "5").code, "conflict");
     assert.equal(run("update", hash, next.hash, "301", "5").code, "protocol");
+    if (persistent) {
+      rmSync(head);
+      assert.equal(run("route", keep.hash, hash).code, "saves");
+    }
   }
   const record = JSON.parse(readFileSync(join(history, next.generation), "utf8"));
   assert.deepEqual([record.from, record.to], [hash, next.hash]);
