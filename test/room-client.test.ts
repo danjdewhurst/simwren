@@ -5,6 +5,7 @@ import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { WebSocketServer } from "ws";
 import { type Field, game, type Point } from "../examples/seed-dash/game.ts";
+import { connect } from "../src/client/connection.ts";
 import {
   type Admission,
   connectRoom,
@@ -378,6 +379,40 @@ test("a joining player waits for a slow first commit and still notices a dead ho
     }
     socket.terminate();
   }
+});
+
+test("the socket URL has a scheme that every browser accepts", async t => {
+  const { WebSocket } = globalThis;
+  const opened: string[] = [];
+  Object.defineProperty(globalThis, "WebSocket", {
+    configurable: true,
+    value: class {
+      constructor(url: URL) {
+        // Browsers refused http: and https: here until 2024.
+        if (!/^wss?:/.test(url.href)) throw new SyntaxError(`The scheme of ${url.href} is not allowed.`);
+        opened.push(url.href);
+      }
+      close() {}
+    },
+  });
+  t.after(() => {
+    Object.defineProperty(globalThis, "WebSocket", { configurable: true, value: WebSocket });
+    Reflect.deleteProperty(globalThis, "location");
+  });
+  for (const page of ["http://127.0.0.1:3000/game/?mode=duel#a", "https://play.example/"]) {
+    Object.defineProperty(globalThis, "location", { configurable: true, value: new URL(page) });
+    connectRoom({ type: "create" }, { seat() {}, draw() {}, closed() {} }).close();
+    connect(
+      () => {},
+      () => {},
+    );
+  }
+  assert.deepEqual(opened, [
+    "ws://127.0.0.1:3000/play",
+    "ws://127.0.0.1:3000/play",
+    "wss://play.example/play",
+    "wss://play.example/play",
+  ]);
 });
 
 const partialFrame = (tick: number) => ({

@@ -8,7 +8,10 @@ export function connect<View, Input>(
   traffic?: (direction: "rx" | "tx", bytes: number) => void,
   chat?: (packet: ArrayBuffer) => void,
 ) {
-  const socket = new WebSocket(new URL("/play", location.href));
+  // Older browsers with import maps accept only ws: and wss: here.
+  const url = new URL("/play", location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url);
   if (chat) socket.binaryType = "arraybuffer";
   const encoder = traffic ? new TextEncoder() : undefined;
   function observe(direction: "rx" | "tx", payload: string) {

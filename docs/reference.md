@@ -22,6 +22,10 @@ Use TypeScript with `module: "NodeNext"` for the declarations. Set `rewriteRelat
 
 To test unreleased SDK changes, build an archive in a clean directory. First, [set up a checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout). Then run `npm run check` and `npm pack`. In a separate ESM project, run `npm install /absolute/path/to/ARCHIVE`. Replace the path with the checkout directory and the filename that `npm pack` prints. Rebuild and reinstall after SDK changes.
 
+## Browser versions
+
+The browser modules need import maps and recent array methods. These are in Chrome and Edge 110, Safari and iOS 16.4, Firefox 115 and later versions. A game can need more, for example WebGL 2. The automated checks run only in a current Chromium, so test older browsers yourself.
+
 ## Guides by task
 
 | Guide | Task |
