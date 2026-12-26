@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { gateway } from "./gate.ts";
 import { localEngine, imageId, containerId } from "../../deploy/docker.ts";
 import { exclusive, release } from "./releases.ts";
 import { sdkVersion } from "./cli.ts";
@@ -156,10 +157,17 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST",
+    "simwren-host version | stage 1 SHA256 < bundle | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
+    if (action === "gate" && version === "1" && args.length === 2) {
+      const server = gateway();
+      await new Promise<void>((resolve, reject) =>
+        server.once("error", reject).listen(19100, "127.0.0.1", resolve),
+      );
+      return { ok: true as const, port: 19100 };
+    }
     if (action !== "stage") return release(args, hash => stage(hash, true));
     if (version !== "1" || !hash || !/^[0-9a-f]{64}$/.test(hash) || args.length !== 3)
       return failure("protocol", "Unsupported stage request.", "Use simwren-host stage 1 SHA256.");

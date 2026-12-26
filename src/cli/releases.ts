@@ -6,10 +6,12 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
+  readFileSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { get } from "node:http";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { containerId, deploy, localEngine, manage } from "../../deploy/docker.ts";
@@ -69,6 +71,10 @@ function admission(directory: string, mode: "open" | "drain") {
   writeFileSync(temp, mode, { mode: 0o644, flush: true });
   chmodSync(temp, 0o644);
   renameSync(temp, join(directory, "admission"));
+  syncDirectory(directory);
+}
+
+function syncDirectory(directory: string) {
   const fd = openSync(directory, "r");
   try {
     fsyncSync(fd);
@@ -81,14 +87,17 @@ export async function release(
   args: string[],
   stage: (hash: string) => Promise<CommandResult>,
 ): Promise<CommandResult> {
-  const [action, version, project, host, hash = ""] = args;
+  const [action, version, project, host, hash = "", grant = ""] = args;
+  const routing = action === "route" || action === "unroute";
   if (
     version !== "1" ||
     !project ||
     !projectIdPattern.test(project) ||
     !hostname(host) ||
-    (action === "release"
-      ? args.length !== 5 || !hash || !hashPattern.test(hash)
+    (action === "release" || routing
+      ? args.length !== (action === "route" ? 6 : 5) ||
+        !hashPattern.test(hash) ||
+        (action === "route" && !hashPattern.test(grant))
       : args.length !== 4 || !action || !isAction(action))
   )
     return problem("protocol", "Invalid release request.", "Run simwren-host --help.");
@@ -107,10 +116,40 @@ export async function release(
           ]),
         )
       : [];
-    const current = records.find(r => r.host === host);
+    const current = records.find(
+      r => r.host === host && (!routing || (r.hash === hash && r.project === project)),
+    );
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
     const url = "https://" + host;
+    if (routing) {
+      const folder = join(state, "routes");
+      const file = join(folder, host);
+      const previous = readRoute(host);
+      if (previous && previous.project !== project)
+        return problem("owner", "Route belongs to another project.", "Check the registered project.");
+      if (action === "unroute") {
+        if (!previous || previous.hash !== hash)
+          return problem("missing", "No matching route.", "Check the active release.");
+        rmSync(file);
+      } else {
+        if (!current || !(await ready(current)))
+          return problem(
+            "route",
+            "Release unavailable or mismatched.",
+            "Check ownership, digest and game startup.",
+          );
+        mkdirSync(folder, { recursive: true, mode: 0o700 });
+        const temp = join(folder, "next");
+        writeFileSync(temp, JSON.stringify({ ...current, grant, generation: randomUUID() }), {
+          mode: 0o600,
+          flush: true,
+        });
+        renameSync(temp, file);
+      }
+      syncDirectory(folder);
+      return { ok: true, url, release: hash, routed: action === "route" };
+    }
     if (action !== "release") {
       if (!current || !isAction(action))
         return problem("missing", "No matching release.", "Check the project and hostname.");
@@ -168,5 +207,44 @@ export async function release(
       return result;
     }
     return { ok: true, url, release: hash, port, container: result.container, image: built.image };
+  });
+}
+
+export type Route = RecordEntry & { grant: string; generation: string };
+export function readRoute(host: string): Route | undefined {
+  if (!hostname(host)) return;
+  try {
+    const route = JSON.parse(readFileSync(join(state, "routes", host), "utf8"));
+    if (
+      route.host === host &&
+      projectIdPattern.test(route.project) &&
+      hashPattern.test(route.hash) &&
+      hashPattern.test(route.grant) &&
+      projectIdPattern.test(route.generation) &&
+      slots.includes(route.port) &&
+      containerId.test(route.container)
+    )
+      return route;
+  } catch {
+    // Missing or unreadable routes never admit traffic.
+  }
+}
+
+function ready(entry: RecordEntry) {
+  const release = entry.project + "." + entry.hash;
+  return new Promise<boolean>(resolve => {
+    get(
+      {
+        host: "127.0.0.1",
+        port: entry.port,
+        path: "/",
+        headers: { host: entry.host, "x-simwren-release": release },
+        signal: AbortSignal.timeout(5000),
+      },
+      res => {
+        res.resume();
+        resolve(res.statusCode === 200 && res.headers["x-simwren-release"] === release);
+      },
+    ).on("error", () => resolve(false));
   });
 }

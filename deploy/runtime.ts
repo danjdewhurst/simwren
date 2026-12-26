@@ -11,7 +11,7 @@ type Host = ReturnType<typeof createRoomHost>;
 export function hostOptions(config: Settings, report: (event: RoomEvent) => void) {
   return {
     maxRooms: config.maxRooms,
-    allowRequest: accessPolicy(config.origin),
+    allowRequest: accessPolicy(config.origin, process.env.SIMWREN_RELEASE),
     onEvent: report,
     capture: undefined,
   };
@@ -60,6 +60,9 @@ export async function runImage(
     // Fail closed before the listener opens, including on Docker restart.
     if (process.env.SIMWREN_MANAGED === "1")
       host.rooms.setDraining(readFileSync("/run/simwren/admission", "utf8") !== "open");
+    const release = process.env.SIMWREN_RELEASE;
+    if (release)
+      host.server.prependListener("request", (_, res) => res.setHeader("X-Simwren-Release", release));
     host.server.maxConnections = host.rooms.capacity + 64;
     host.server.headersTimeout = 10_000;
     host.server.requestTimeout = 15_000;

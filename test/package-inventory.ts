@@ -62,6 +62,7 @@ const internal = [
   ...[
     "bin",
     "bundle",
+    "gate",
     "host-helper",
     "cli",
     "commands",

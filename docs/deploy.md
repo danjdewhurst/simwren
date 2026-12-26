@@ -73,6 +73,50 @@ The helper emits JSON. A successful release reports the container, image, releas
 
 Use the helper for admission changes. It records drain before telling the game to stop accepting new rooms. It records open only after the running game accepts the change. Docker restarts running releases after reboot unless explicitly stopped. Before listening, each game reads the admission file from its read-only mount. A missing file prevents startup. A reboot loses in-memory matches, invitations and seat tokens even when the address stays the same. Check status before admitting new players.
 
+## Serve private links
+
+Use a dedicated private host for trusted games. Prepare DNS and trusted certificates for each name. Restrict ingress to intended clients. Run one `simwren-host gate 1` under the same service account as the release helper. It listens on 127.0.0.1:19100, prints a JSON startup result and stays running. Supervise it at boot. Keep Docker ports and the gate private. Local users must be trusted.
+
+Configure Caddy once, before any matches. Use a separate site for each prepared name with an exact certificate. Bind only to the private interface. Disable access logs, request body capture and caching. Do not rewrite Host or Origin. This fragment uses example names and addresses. Check the settings against the installed Caddy version.
+
+<!-- guide: fragment -->
+```text
+{
+    auto_https disable_redirects
+    servers {
+        strict_sni_host on
+    }
+}
+https://game.games.test {
+    bind 192.0.2.10
+    tls /private/game.crt /private/game.key
+    reverse_proxy 127.0.0.1:19100
+}
+```
+
+Use a fresh random grant per game. Keep the original in private storage. The helper accepts only the SHA-256 digest of the 64 lowercase hex characters with no newline. Use the project, hostname and bundle digest from the registered release. These commands assume a new private working directory on the server.
+
+<!-- guide: privileged -->
+```sh
+umask 077
+openssl rand -hex 32 | tr -d '\n' > grant
+GRANT_DIGEST=$(sha256sum grant | cut -d' ' -f1)
+simwren-host route 1 "$PROJECT" "$HOST" "$SHA256" "$GRANT_DIGEST"
+```
+
+Share `https://HOST/enter#GRANT` privately. Substitute the hostname and original grant. Never put the link in logs, command arguments, issues or screenshots. The entry page clears the fragment, exchanges the grant in a same-origin POST and redirects to the game. Each new browser needs this link before using a room invite. Only the entry page and exchange are public on an active route. The gate strips credentials before forwarding assets and /play.
+
+Each hostname admits 32 sessions and 32 simultaneous game sockets. Sessions expire after 12 hours or a gate restart. An existing session can reuse the link. New admissions over the limit return 429. The gate accepts at most 256 simultaneous connections. Keep the proxy stable as described in the [two-game trial](trials/two-games.md).
+
+The helper checks Docker ownership, the recorded loopback port and a matching response from the release before atomically replacing the route. Each successful route command invalidates that game's sessions. To revoke the old link, use a fresh grant or remove the route. Do not switch an occupied game. The gate checks live sockets every 250 ms. Removing a route does not remove its container. Remove the route before freeing a port.
+
+<!-- guide: privileged -->
+```sh
+simwren-host unroute 1 "$PROJECT" "$HOST" "$SHA256"
+```
+
+Use `--help` for syntax. Invalid syntax exits 2. Host and route failures exit 1 with JSON guidance. A successful change exits 0 and reports the URL, release and routed flag without the grant. Verify through HTTPS separately. See the [private routing checks](trials/private-routes.md).
+
 ## Start from a clean checkout
 
 Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.
