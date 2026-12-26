@@ -59,7 +59,7 @@ try {
   const bundles = Promise.all([bundleModules(), minifyThree()]);
   // Report a compiler error first.
   bundles.catch(() => {});
-  // Shard 1 checks the full project. Other shards run tests directly from source.
+  // The static job checks the full project. Test shards run tests directly from source.
   const project = process.argv.includes("--shard") ? ["--project", "tsconfig.shard.json"] : [];
   compiler = spawn(process.execPath, ["node_modules/typescript/bin/tsc", ...project, "--outDir", stage], {
     stdio: "inherit",
