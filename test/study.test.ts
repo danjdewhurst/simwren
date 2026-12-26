@@ -110,7 +110,7 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
     ] as const
   ).entries()) {
     writeFileSync(file, input);
-    const { stdout } = await capture(() =>
+    const { stdout, stderr } = await capture(() =>
       assert.rejects(import(`./study/run.ts?check=${index}`), error => {
         // An uncaught error prints this text.
         const text = inspect(error);
@@ -119,5 +119,6 @@ test("study CLI rejects invalid envelopes and hides project contents", async t =
       }),
     );
     assert.equal(stdout, "");
+    assert(!stderr.includes("sensitiveMarker"));
   }
 });
