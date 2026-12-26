@@ -237,9 +237,10 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   return {
     /**
      * Store an authoritative snapshot. Frames arrive in order on one connection, so an earlier tick starts a new
-     * match. A new epoch, slot or roster also clears every prediction.
+     * match. A new epoch, slot or roster also clears every prediction. Return true for each of these and for the
+     * first snapshot, because the view then starts again and a game should not smooth its way there.
      */
-    receive(snapshot: Snapshot<View> & { epoch?: unknown; phase?: unknown }, now: number) {
+    receive(snapshot: Snapshot<View> & { epoch?: unknown; phase?: unknown }, now: number): boolean {
       const frameEpoch = "epoch" in snapshot ? snapshot.epoch : undefined;
       const { tick, ack } = snapshot;
       if (
@@ -254,6 +255,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         )
       )
         reset();
+      const started = !latest;
       const previous = latest?.tick;
       latest = snapshot;
       receivedAt = now;
@@ -263,7 +265,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         held = true;
         history = [];
         pending = [];
-        return;
+        return started;
       }
       const phase = "phase" in snapshot ? snapshot.phase : undefined;
       // A match that starts at tick 0 may wait for players: a waiting single room repeats tick 0 with no phase.
@@ -282,7 +284,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       history.push({ tick, state: snapshot.state });
       if (ack === undefined) {
         pending = [];
-        return;
+        return started;
       }
       sequence = Math.max(sequence, ack);
       // After a missed snapshot, the handling tick is too uncertain. Learn only across the usual gap or less.
@@ -296,6 +298,7 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
         if (after !== undefined) push(leads, { low: after - entry.sentTick, high: tick - entry.sentTick });
         return false;
       });
+      return started;
     },
     /** Record a command that send() accepted, with the sequence that send() returned. */
     input(sent: number | false, input: Input, now: number) {

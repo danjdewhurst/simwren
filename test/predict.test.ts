@@ -172,11 +172,13 @@ test("a new epoch, roster or match clears every stale prediction", () => {
     ["tick", { ...base, epoch: 1, tick: 0, ack: 0 }],
   ] as const) {
     display.reset();
-    display.receive({ ...base, epoch: 1 } as Snapshot<View>, 0);
+    // The first snapshot starts a view and the next tick goes on with it.
+    assert.equal(display.receive({ ...base, tick: 8, epoch: 1 } as Snapshot<View>, 0), true, change);
+    assert.equal(display.receive({ ...base, epoch: 1 } as Snapshot<View>, 0), false, change);
     display.input(3, { step: 1 }, 10);
     display.input(4, { step: 1 }, 20);
     assert.equal(display.stats().pending, 2, change);
-    display.receive(next as Snapshot<View>, 30);
+    assert.equal(display.receive(next as Snapshot<View>, 30), true, change);
     assert.equal(display.stats().pending, 0, change);
     assert.deepEqual(display.view(30), next.state, change);
   }

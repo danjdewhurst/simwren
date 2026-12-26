@@ -28,10 +28,6 @@ const fade = 200;
 /** Show a larger correction at once, in metres. */
 const far = 6;
 
-/** Another seat, connection, roster or race starts a new path. The predictor resets on the first three too. */
-const identity = (snapshot: Snapshot<State> & { epoch?: unknown }) =>
-  JSON.stringify([snapshot.slot, snapshot.epoch, snapshot.connected, snapshot.state.round]);
-
 /** Predict the boat of this page and draw the rival between two snapshots. */
 export function createDisplay() {
   const local = createPredictor<State, Move>({
@@ -73,16 +69,14 @@ export function createDisplay() {
   return {
     reset,
     receive(snapshot: Snapshot<State>, now: number) {
-      const { latest } = local;
-      // An earlier tick is a new match.
-      const older = (snapshot.tick ?? -1) < (latest?.tick ?? 0);
-      if (latest && (older || identity(latest) !== identity(snapshot))) reset();
+      // Another race starts a new path. The predictor does not know the rounds.
+      if (local.latest?.state.round !== snapshot.state.round) reset();
       const before = own(now);
-      local.receive(snapshot, now);
+      const started = local.receive(snapshot, now);
       remote.receive(snapshot, now);
       error = { x: 0, z: 0, heading: 0, at: now };
       const after = own(now);
-      if (!before || !after) return;
+      if (started || !before || !after) return;
       if (Math.hypot(before.x - after.x, before.z - after.z) > far) return;
       error = {
         x: before.x - after.x,
