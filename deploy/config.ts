@@ -64,3 +64,9 @@ export function accessPolicy(origin?: string) {
     return /^(127\.0\.0\.1|localhost)(:\d{1,5})?$/.test(host) && (!source || source === "http://" + host);
   };
 }
+
+/** What an operator can ask of the private control socket. It is here so the CLI need not load that server. */
+export type Action = "status" | "drain" | "open";
+export function isAction(value: unknown): value is Action {
+  return value === "status" || value === "drain" || value === "open";
+}

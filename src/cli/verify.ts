@@ -3,7 +3,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeQR } from "qr";
 import { containerId, verificationHost } from "../../deploy/docker.ts";
-import { verifyPlayers } from "../../deploy/verify.ts";
 import type { Command } from "./cli.ts";
 import { printQr } from "./network.ts";
 
@@ -75,6 +74,8 @@ export const verifyCommand: Command = {
       );
     }
     try {
+      // The WebSocket library makes every other command start slower.
+      const { verifyPlayers } = await import("../../deploy/verify.ts");
       return await verifyPlayers(
         signal => verificationHost(argument, signal),
         Number(timeout) * 1000,

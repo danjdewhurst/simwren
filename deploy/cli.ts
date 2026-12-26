@@ -1,9 +1,8 @@
 import { join, resolve } from "node:path";
-import { isAction } from "./control.ts";
 import { assetFailure, compileProject } from "../src/cli/project.ts";
 import { readAssetList } from "../src/server/assets.ts";
 import type { Command } from "../src/cli/cli.ts";
-import { settings } from "./config.ts";
+import { isAction, settings } from "./config.ts";
 import { deploy, manage, imageId, volumeName, type Deployment, type GameModules } from "./docker.ts";
 import { canOutput, outputProject, projectModules, StageError } from "./stage.ts";
 

@@ -1,4 +1,4 @@
-import type { Action, VerifyAction } from "./control.ts";
+import type { VerifyAction } from "./control.ts";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
@@ -10,7 +10,7 @@ import { printDetail } from "../src/cli/commands.ts";
 import { AssetListError } from "../src/server/assets.ts";
 import type { ClientModules } from "../src/server/client-files.ts";
 import { type ProjectModules, StageError, stageProject } from "./stage.ts";
-import { type Settings, startFailures } from "./config.ts";
+import { type Action, type Settings, startFailures } from "./config.ts";
 
 const execute = promisify(execFile);
 export const imageId = /^sha256:[a-f0-9]{64}$/;

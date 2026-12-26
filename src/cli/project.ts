@@ -1,21 +1,13 @@
 import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import {
-  buildProject,
-  errorDetail,
-  listenLocal,
-  privateHost,
-  readClientImports,
-  startWatchHost,
-} from "../dev.ts";
-import { describeBuildFailure } from "../devtools/build.ts";
+import type { listenLocal, privateHost } from "../dev.ts";
+import { buildProject, describeBuildFailure } from "../devtools/build.ts";
 import type { ClientImports } from "../devtools/imports.ts";
 import { type Lag, maxLagMs } from "../devtools/lag.ts";
+import { errorDetail } from "../devtools/reload.ts";
 import type { Project } from "../project.ts";
-import { SeatBotsError } from "../server.ts";
 import { AssetListError, readAssetList } from "../server/assets.ts";
-import { RoomSettingsError } from "../server/rooms.ts";
 import { type ThrownMatch, watchPlaytest } from "../testing/runner.ts";
 import type { Trace } from "../testing/trace.ts";
 import { type Command, type CommandResult, escapeControls, exitSoon, isGuarded } from "./cli.ts";
@@ -33,6 +25,17 @@ import {
   thrownFailure,
   writeTrace,
 } from "./commands.ts";
+
+/** Only a host needs these modules. They load the HTTP and WebSocket libraries, so other commands start without them. */
+async function hostModules() {
+  const [dev, { SeatBotsError }, { RoomSettingsError }] = await Promise.all([
+    import("../dev.ts"),
+    import("../server.ts"),
+    import("../server/rooms.ts"),
+  ]);
+  return { ...dev, SeatBotsError, RoomSettingsError };
+}
+type HostModules = Awaited<ReturnType<typeof hostModules>>;
 
 let importKey = 0;
 let hooked = false;
@@ -159,7 +162,7 @@ function seedHint(command: string, seed?: string, recorded?: number) {
 }
 
 /** Report bots that cannot fill the seats and settings that no room can run. Other errors use the asset report. */
-function hostFailure(error: unknown) {
+function hostFailure(error: unknown, { RoomSettingsError, SeatBotsError }: HostModules) {
   if (error instanceof RoomSettingsError)
     return {
       ok: false as const,
@@ -354,6 +357,7 @@ export async function compileProject() {
     if (messages) printDetail(messages);
     return failure;
   }
+  const { readClientImports } = await import("../dev.ts");
   const client = await readClientImports(build.emitted);
   reportClient(client);
   return { ...build, client: client.modules };
@@ -477,6 +481,8 @@ async function serve(
   }
   let address: string | undefined;
   let stopping = false;
+  const modules = await hostModules();
+  const { listenLocal, privateHost, startWatchHost } = modules;
   try {
     const selected = options.get("address");
     if (selected !== undefined) {
@@ -536,7 +542,7 @@ async function serve(
               return projectFailure(error);
             }
           },
-          describe: error => hostFailure(error) ?? gameFailure(error, true),
+          describe: error => hostFailure(error, modules) ?? gameFailure(error, true),
           report(event) {
             if (event.ok) {
               console.error(`Reloaded build ${event.generation}.`);
@@ -587,7 +593,7 @@ async function serve(
       url,
     };
   } catch (error) {
-    const failed = hostFailure(error);
+    const failed = hostFailure(error, modules);
     if (failed) return failed;
     if (error instanceof Error && "syscall" in error && error.syscall === "listen") {
       return {
