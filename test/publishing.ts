@@ -57,9 +57,13 @@ async function scenario() {
     await page.waitForURL(new URL(url).origin + "/");
     return page;
   }
-  async function match() {
-    const a = await enter(pair.url),
-      b = await enter(pair.url);
+  async function match(url = pair.url, lights = 11, returning?: Page) {
+    const a = returning ?? (await enter(url)),
+      b = await enter(url);
+    if (returning) {
+      await a.goto(url);
+      await a.waitForURL(new URL(url).origin + "/");
+    }
     await a.getByText("Create room", { exact: true }).click();
     await b.locator("#invite").fill(await a.getByLabel("Invite code", { exact: true }).inputValue());
     await b.locator("#join").click();
@@ -67,7 +71,7 @@ async function scenario() {
     await b.locator("#one:enabled").waitFor();
     await b.reload();
     await b.locator("#one:enabled").waitFor();
-    expect((await b.locator("#count").textContent()) === "10 lights left", "multiplayer resumed");
+    expect((await b.locator("#count").textContent()) === lights - 1 + " lights left", "multiplayer resumed");
     return a;
   }
   try {
@@ -84,6 +88,51 @@ async function scenario() {
         const old = new URL("/enter", read(file(name + ".json")).url);
         expect((await fetch(old)).status === 404, "private entry removed for " + name);
       }
+      step = "publish with player saves";
+      const entry = file("pair/simwren.ts");
+      const source = readFileSync(entry, "utf8")
+        .replace("import { createHost,", "import { createLocalSaveStore, createHost,")
+        .replace(
+          "...options,",
+          `...options,
+        saves: {
+          gameId:"garden", store:createLocalSaveStore("data"),
+          progress:(s:State)=>s.lights,
+          accepts:(v:unknown):v is number=>typeof v==="number",
+          restore:(s:State,slot:number,v:number)=>slot===0?{...s,lights:v}:s
+        },`,
+        );
+      writeFileSync(entry, source);
+      function publish(...args: string[]) {
+        const result = cli("pair", "publish", "--target", "trial", ...args);
+        expect(result.ready, "persistent release ready");
+        writeFileSync(receipt, JSON.stringify(result));
+        return result;
+      }
+      const first = publish();
+      const player = await match(first.url);
+      await end(player);
+      step = "retain progress on update";
+      appendFileSync(file("pair/index.html"), "\n<!-- saves -->");
+      const next = publish("--update", receipt);
+      expect(next.release !== first.release, "updated saved game");
+      await end(await match(next.url, 10, player));
+      step = "restore original writer after incompatible startup";
+      writeFileSync(entry, source.replace('typeof v==="number"', 'typeof v==="number" && v===11'));
+      expect(cli("pair", ...update).code === "health", "rejected incompatible saves");
+      expect(cli("pair", "status").release === next.release, "old release restored");
+      await end(await match(next.url, 9, player));
+      step = "retain progress on removal";
+      const remove = () =>
+        expect(
+          cli("pair", "unpublish", "--target", "trial", "--confirm", receipt).removed,
+          "removed persistent release",
+        );
+      remove();
+      writeFileSync(entry, source);
+      const again = publish();
+      await end(await match(again.url, 8, player));
+      remove();
       return;
     }
     step = "private access and solo play";

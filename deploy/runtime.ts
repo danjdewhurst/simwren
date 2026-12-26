@@ -3,7 +3,7 @@ import { startControl } from "./control.ts";
 import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { assetManifest, type createRoomHost } from "../src/server/host.ts";
-import type { RoomEvent } from "../src/server/rooms.ts";
+import { hostPersistence, type RoomEvent } from "../src/server/rooms.ts";
 import { accessPolicy, listenAddress, type Settings, settings, startFailures } from "./config.ts";
 
 type Host = ReturnType<typeof createRoomHost>;
@@ -55,11 +55,27 @@ export async function runImage(
     return;
   }
   try {
-    await probe(await create(config, () => {}), config);
+    const candidate = await create(config, () => {});
+    if (process.env.SIMWREN_MANAGED === "1") {
+      const validate = hostPersistence.get(candidate.server);
+      if (process.env.SIMWREN_LOCAL_SAVES === "1") {
+        if (typeof validate !== "function") throw new SaveStoreError();
+        await validate().catch(() => {
+          throw new SaveStoreError();
+        });
+      } else if (validate !== false) throw new SaveStoreError();
+    }
+    await probe(candidate, config);
+    if (process.env.SIMWREN_PROBE_ONLY === "1") return;
     const host = await create(config, event => log({ ...event }));
     // Fail closed before the listener opens, including on Docker restart.
     if (process.env.SIMWREN_MANAGED === "1")
       host.rooms.setDraining(readFileSync("/run/simwren/admission", "utf8") !== "open");
+    if (
+      process.env.SIMWREN_MANAGED === "1" &&
+      typeof hostPersistence.get(host.server) !== typeof hostPersistence.get(candidate.server)
+    )
+      throw new SaveStoreError();
     const release = process.env.SIMWREN_RELEASE;
     if (release)
       host.server.prependListener("request", (_, res) => res.setHeader("X-Simwren-Release", release));

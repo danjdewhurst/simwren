@@ -244,6 +244,31 @@ async function privateDirectory(path: string, create: boolean) {
   return true;
 }
 
+/** @internal Only the built-in local store can use a managed publishing volume. */
+const localRoots = new WeakMap<SaveStore, string>();
+
+export function publishedSaves<State, Progress>(options: SaveOptions<State, Progress>) {
+  const { store, gameId, accepts } = options;
+  const root = localRoots.get(store);
+  if (root !== resolve("data")) return;
+  return async () => {
+    // Use the normal bounded reader and the candidate's predicate for every retained profile.
+    for (const folder of await readdir(root, { withFileTypes: true })) {
+      if (folder.isFile() && folder.name.startsWith(".lock")) continue;
+      if (!folder.isDirectory() || folder.name !== gameId) throw new Error("Unexpected save directory.");
+      for (const file of await readdir(join(root, gameId), { withFileTypes: true })) {
+        if (!file.isFile()) throw new Error("Unexpected save entry.");
+        if (/^\.[a-f0-9]{64}\.[a-f0-9-]+\.tmp$/.test(file.name)) continue;
+        if (!/^[a-f0-9]{64}\.json$/.test(file.name)) throw new Error("Unexpected save file.");
+        const id = file.name.slice(0, 64);
+        const text = await store.read(gameId, id);
+        if (text === undefined) throw new Error("Missing save.");
+        readSave(text, gameId, id, accepts);
+      }
+    }
+  };
+}
+
 /**
  * Store each save as `<directory>/<gameId>/<profile ID>.json`. Create private directories
  * (Unix mode 0700) and private files (0600). Write a temporary file, flush it and rename it
@@ -416,7 +441,7 @@ export function createLocalSaveStore(
     if (!idPattern.test(key)) throw new RangeError("Use a 64-character hex profile ID as the save key.");
     return { folder: join(root, gameId), file: join(root, gameId, key + ".json") };
   }
-  return {
+  const store: SaveStore & { close(): Promise<void> } = {
     async read(gameId, key) {
       const { folder, file } = path(gameId, key);
       await ready();
@@ -469,6 +494,8 @@ export function createLocalSaveStore(
       return closing;
     },
   };
+  localRoots.set(store, root);
+  return store;
   async function save(gameId: string, key: string, text: string) {
     const { folder, file } = path(gameId, key);
     if (Buffer.byteLength(text) > maxSaveBytes) throw new RangeError("Save exceeds 1 MiB.");

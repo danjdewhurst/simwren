@@ -29,7 +29,13 @@ const {hostPersistence}=await import("./dist/src/server/rooms.js");
 const host=await project.createRoomHost({}, {});
 const persistent=hostPersistence.get(host.server);
 if(persistent===undefined)process.exit(1);
-writeSync(1,persistent?"persistent":"stateless");
+if(typeof persistent==="function"){
+  process.env.SIMWREN_PROBE_ONLY="1";
+  const {startProject}=await import("./dist/deploy/project.js");
+  await startProject();
+  if(process.exitCode)process.exit(1);
+}
+writeSync(1,typeof persistent==="function"?"local":persistent?"persistent":"stateless");
 process.exit();
 `;
 type Upload = { size: number; secret: string; controller: AbortController };
@@ -145,16 +151,17 @@ async function checkCandidate(cwd: string, hash: string) {
     return {
       ...failure(
         "saves",
-        "Publishing persistent games is unsupported.",
+        "Managed saves require createLocalSaveStore('data').",
         "Use local deploy with a dedicated data volume.",
       ),
       image,
     };
+  if (tested === "local") return { ok: true as const, protocol: 1, image, hash, localSaves: true };
   if (tested !== "stateless")
     return {
       ...failure(
         "startup",
-        "The candidate did not confirm stateless startup within 30 seconds.",
+        "The candidate did not confirm startup within 30 seconds.",
         "Check game initialization, resource limits and any leftover org.simwren.stage-check containers.",
       ),
       image,

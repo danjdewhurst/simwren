@@ -83,7 +83,7 @@ Set up a private HTTPS route and [verify a game on two devices](deploy.md#verify
 
 ## Publish to a prepared private host
 
-Get permission to deploy this game. Ask the operator for a [prepared target](deploy.md#check-a-publishing-target) with a pinned SSH alias, private DNS, trusted HTTPS and the matching helper and gate. Register it once. Keep the project ID and hostname across edits. Use a trusted standalone game without player saves. Run the checks above before publishing.
+Get permission to deploy this game. Ask the operator for a [prepared target](deploy.md#check-a-publishing-target) with a pinned SSH alias, private DNS, trusted HTTPS and the matching helper and gate. Register it once. Keep the project ID and hostname across edits. Use a trusted standalone game. For [player saves](deploy.md#publish-with-player-saves), use the local store in `data`, test compatibility and agree on downtime. Unpublish retains progress. Obtain separate approval for deletion. Run the checks above before publishing.
 
 With the project CLI and a target named `friends`, run the following commands in one shell. Stop on any failure. Record the printed directory path privately. In a later shell, restore `receipts` to that absolute path and run `umask 077` again. Use a private directory outside the game and retain the receipt for the life of the deployment.
 
