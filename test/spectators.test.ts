@@ -202,6 +202,38 @@ for (const token of ["denied", "guest"])
     await closed;
   });
 
+test("viewers of one camera share one live message for each tick", { timeout: 5000 }, async t => {
+  const server = createServer();
+  const url = (await listen(server)) + "/watch";
+  const capture = attachSpectators<object>(server, {
+    limit: 4,
+    cameras: 2,
+    history: 3,
+    delayTicks: 1,
+    admit: req => [Number(req.headers.authorization)],
+    project: (state, camera) => ({ ...state, camera }),
+  });
+  const match = capture({ at: 0 });
+  const viewers = ["0", "0", "0", "1"].map(camera => client(url, camera));
+  t.after(() => {
+    for (const { socket } of viewers) socket.terminate();
+    capture.close();
+    server.close();
+  });
+  for (const viewer of viewers) assert.deepEqual(await viewer.read(), { type: "waiting" });
+  const write = t.mock.method(JSON, "stringify");
+  const parse = t.mock.method(JSON, "parse");
+  match.record([], { at: 1 });
+  // The cost per viewer must not grow with the size of the view.
+  assert.deepEqual([write.mock.callCount(), parse.mock.callCount()], [2, 0]);
+  write.mock.restore();
+  parse.mock.restore();
+  for (const [index, viewer] of viewers.entries()) {
+    const camera = index === 3 ? 1 : 0;
+    assert.deepEqual(await viewer.read(), { type: "live", tick: 0, camera, view: { at: 0, camera } });
+  }
+});
+
 test("a live viewer on a slow link gets a large highlight and then the latest frame", {
   timeout: 10000,
 }, async t => {
