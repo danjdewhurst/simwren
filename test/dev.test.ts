@@ -56,9 +56,11 @@ test("screenshot checks the request before it builds the game", async t => {
     assert.equal((await call(t, "screenshot", { trace: name }, "view.png")).result.code, code);
 });
 
-test("screenshot refuses an unknown seat and explains missing browser tools", () => {
-  const recorded = ["screenshot", "view.png", "--trace", "match.json"];
-  const slot = run([...recorded, "--slot", "2"], 2).result;
+test("screenshot refuses an unknown seat and explains missing browser tools", async t => {
+  const recorded = (options: Record<string, string>) =>
+    call(t, "screenshot", { trace: "match.json", ...options }, "view.png");
+  const slot = (await recorded({ slot: "2" })).result;
+  assert(!slot.ok);
   assert.equal(slot.code, "usage");
   assert.match(slot.nextStep, /0 to 1/);
   // The recorded view needs no room, so broken rules cannot stop it. The missing browser does.
@@ -67,7 +69,8 @@ test("screenshot refuses an unknown seat and explains missing browser tools", ()
     entry.replace("export default", "const project =") +
       "\nexport default {...project, createHost() { throw Error('room started'); }};",
   );
-  const { result } = run([...recorded, "--tick", "0", "--slot", "1"], 1);
+  const { result } = await recorded({ tick: "0", slot: "1" });
+  assert(!result.ok);
   assert.equal(result.code, "browser");
   assert.match(result.nextStep, /CHROME_PATH/);
 });
