@@ -38,6 +38,15 @@ test("a temporary bonus defect becomes a standalone one-frame regression", () =>
   assert.equal(example.expected[0]?.score, 1);
 });
 
+test("rules that edit the state in place still leave the preceding state in the fixture", () => {
+  const { rules } = example.current;
+  const step: typeof rules.step = (s, inputs) => Object.assign(s, rules.step(s, inputs));
+  const current = { ...example.current, rules: { ...rules, step } };
+  const { report, privateReview } = reviewReplayFix({ ...example, current });
+  assert.deepEqual(privateReview.reproduction?.fixture.initialState, example.expected[0]);
+  assert.deepEqual(report, reviewReplayFix(example).report);
+});
+
 test("a fix must pass later frames and independent controls on both versions", () => {
   const proposed = {
     ...example.proposed,
