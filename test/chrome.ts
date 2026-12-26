@@ -24,6 +24,13 @@ export async function launchChrome(options: Omit<LaunchOptions, "executablePath"
   }
 }
 
+/** The parts of a browser check to run: the names in `requested`, or all. A wrong name must not pass as a check. */
+export function chosenParts(known: readonly string[], requested: readonly string[] = process.argv.slice(2)) {
+  for (const name of requested)
+    if (!known.includes(name)) throw new Error(`Unknown part: ${name}. Choose ${known.join(", ")}.`);
+  return requested.length ? known.filter(name => requested.includes(name)) : known;
+}
+
 /**
  * Change the window size and pixel ratio of an open page, then wait for the new canvas bitmap.
  * Change the size each time. Emulation sends no media query event for the ratio alone, but a real zoom does.

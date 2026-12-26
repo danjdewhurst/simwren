@@ -5,7 +5,7 @@ import { type AddressInfo, connect, createServer } from "node:net";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import type { Browser, BrowserContext, Page } from "playwright-core";
-import { launchChrome } from "./chrome.ts";
+import { chosenParts, launchChrome } from "./chrome.ts";
 import { startDev } from "./dev-process.ts";
 import { fixture } from "./project-fixture.ts";
 
@@ -486,17 +486,12 @@ addEventListener("keydown", () => { throw new Error("test lamp: frame"); });
     pages: ["--keep-match"],
   };
   const only = process.env.SIMWREN_SEAT_CHECK;
-  requireName(only, Object.keys(checks));
+  const chosen = chosenParts(Object.keys(checks), only ? [only] : []);
   for (const [name, check] of Object.entries(checks)) {
-    if (only && only !== name) continue;
+    if (!chosen.includes(name)) continue;
     await withStarter(browser, flags[name] ?? [], check);
     console.log(`Passed on the seats page: ${name}.`);
   }
-}
-
-/** A check that does not exist must not pass. */
-function requireName(name: string | undefined, names: string[]) {
-  if (name && !names.includes(name)) throw new Error(`Unknown check: ${name}. Choose ${names.join(", ")}.`);
 }
 
 /** Each player sees only their own hand. The client sends the first card. */
@@ -716,12 +711,11 @@ if (import.meta.main) {
     page: () => seatsPage(browser, process.env.SIMWREN_SCREENSHOTS),
   };
   // Name one check to run it alone. SIMWREN_SEAT_CHECK names one part of failures.
-  const only = process.argv[2];
-  requireName(only, Object.keys(checks));
+  const chosen = chosenParts(Object.keys(checks));
   const browser = await launchChrome();
   try {
     for (const [name, check] of Object.entries(checks)) {
-      if (only && only !== name) continue;
+      if (!chosen.includes(name)) continue;
       await check();
       console.log(`Passed: ${name}.`);
     }

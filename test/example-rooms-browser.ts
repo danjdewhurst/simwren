@@ -21,7 +21,7 @@ import { createWildwoodRooms } from "../examples/wildwood/serve.ts";
 import type { State as Forest } from "../examples/wildwood/game.ts";
 import type { createRoomHost } from "../src/server/host.ts";
 import type { RoomSnapshot } from "../src/room.ts";
-import { launchChrome } from "./chrome.ts";
+import { chosenParts, launchChrome } from "./chrome.ts";
 import { recordTones, tones } from "./tone-browser.ts";
 
 type Host = Pick<ReturnType<typeof createRoomHost>, "server" | "sockets" | "rooms">;
@@ -464,13 +464,16 @@ async function play(browser: Browser, { name, create, act, sound, named }: Game)
 }
 
 /** Play every other two-player example by invite. The WebGL games need their own browser. */
-export async function exampleRooms(only?: string) {
+export async function exampleRooms(only: readonly string[] = []) {
+  const names = games.map(({ name }) => name);
+  const chosen = chosenParts(names, only);
   const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
   try {
-    for (const game of games) if (!only || game.name === only) await play(browser, game);
+    for (const game of games) if (chosen.includes(game.name)) await play(browser, game);
+    console.log(`Example rooms browser check passed: ${chosen.join(", ")}`);
   } finally {
     await browser.close();
   }
 }
 
-if (process.argv[1] === import.meta.filename) await exampleRooms(process.argv[2]);
+if (process.argv[1] === import.meta.filename) await exampleRooms(process.argv.slice(2));

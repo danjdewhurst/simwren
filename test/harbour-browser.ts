@@ -5,7 +5,7 @@ import { bots } from "../examples/harbour/bot.ts";
 import { goal, type Move, type State } from "../examples/harbour/game.ts";
 import { createHarbourHost, createHarbourRooms } from "../examples/harbour/serve.ts";
 import type { Snapshot } from "../src/game.ts";
-import { launchChrome } from "./chrome.ts";
+import { chosenParts, launchChrome } from "./chrome.ts";
 import { fakeGamepad } from "./input-browser.ts";
 
 declare global {
@@ -23,7 +23,6 @@ const sizes = { desk: [1280, 720], phone: [390, 844], side: [844, 390] } as cons
 const touch = { hasTouch: true, isMobile: true };
 const screen = ([width, height]: readonly [number, number]) => ({ viewport: { width, height } });
 
-const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
 const errors: string[] = [];
 
 /** The host is often busy, so wait for a state and give it a long time. */
@@ -427,11 +426,12 @@ const parts: Record<string, () => Promise<void>> = {
     }),
 };
 
+const chosen = chosenParts(Object.keys(parts));
+const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
 try {
-  const only = process.argv.slice(2);
-  for (const [name, play] of Object.entries(parts)) if (!only.length || only.includes(name)) await play();
+  for (const name of chosen) await parts[name]?.();
   assert.deepEqual(errors, []);
-  console.log("Harbour Run browser check passed");
+  console.log(`Harbour Run browser check passed: ${chosen.join(", ")}`);
 } finally {
   await browser.close();
 }

@@ -1,10 +1,11 @@
+import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { chromePath, launchChrome } from "./chrome.ts";
+import { chosenParts, chromePath, launchChrome } from "./chrome.ts";
 
 test("Chrome paths prefer CHROME_PATH, accept CHROME and preserve Playwright defaults", () => {
   assert.equal(chromePath({}), undefined);
@@ -54,4 +55,25 @@ test("a missing Chrome reports the selected path and retains the launch error", 
     launch.mock.calls.map(call => call.arguments),
     [[{ args, executablePath: process.env.CHROME_PATH }]],
   );
+});
+
+test("a browser check refuses an unknown part before it starts Chrome", () => {
+  const parts = ["solo", "duo", "still"];
+  assert.deepEqual(chosenParts(parts, []), parts);
+  assert.deepEqual(chosenParts(parts, ["still", "solo"]), ["solo", "still"]);
+  assert.throws(() => chosenParts(parts, ["solo", "Duo"]), /Unknown part: Duo\. Choose solo, duo, still\./);
+  for (const [name, part] of [
+    ["harbour", "Solo"],
+    ["lantern-leap", "sol"],
+    ["example-rooms", "wildwood"],
+    ["seats", "Memory"],
+  ] as const) {
+    const { status, stderr } = spawnSync(process.execPath, [`test/${name}-browser.ts`, part], {
+      encoding: "utf8",
+      // No check can pass without Chrome, so this test never opens a window.
+      env: { ...process.env, CHROME_PATH: resolve("package.json", "missing-chrome") },
+    });
+    assert.equal(status, 1, name);
+    assert(stderr.includes(`Unknown part: ${part}. Choose `), `${name}: ${stderr}`);
+  }
 });
