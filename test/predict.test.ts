@@ -6,7 +6,7 @@ import { game as seedDash, type Field, type Point } from "../examples/seed-dash/
 import { displayOptions, distance, motion, scene } from "../examples/seed-dash/motion.ts";
 import { connect } from "../src/client/connection.ts";
 import { connectRoom, type RoomSnapshot } from "../src/client/rooms.ts";
-import type { PrivateGame, Snapshot } from "../src/game.ts";
+import type { Game, PrivateGame, Snapshot } from "../src/game.ts";
 import { createPredictor } from "../src/predict.ts";
 import { createRandom } from "../src/random.ts";
 import { createHost, createRoomHost } from "../src/server/host.ts";
@@ -551,7 +551,8 @@ test("the clock keeps the look-ahead in range and its rate clamped under jitter,
     tick,
     ack: 0,
   });
-  // A server tick of 100 ms, 250 ms (slow) and 40 ms (fast), against a client tickMs of 100.
+  // A server tick of 100 ms, 250 ms (slow) and 40 ms (fast), against a client tickMs of 100. The rate follows a
+  // slow server down, with 0.8 of its real rate for the jitter. A fast one never speeds it up by more than 1.25.
   for (const scale of [1, 2.5, 0.4]) {
     const display = createPredictor<View, Move>(walk);
     const rates: number[] = [];
@@ -571,7 +572,74 @@ test("the clock keeps the look-ahead in range and its rate clamped under jitter,
       if (first > 0 && second < 10) rates.push((second - first) / 0.2);
     }
     assert(rates.length > 100, String(scale));
-    for (const rate of rates) assert(rate >= 0.8 - 1e-9 && rate <= 1.25 + 1e-9, `${scale} ${rate}`);
+    const slowest = 0.8 / Math.max(1, scale);
+    for (const rate of rates) assert(rate >= slowest - 1e-9 && rate <= 1.25 + 1e-9, `${scale} ${rate}`);
+  }
+});
+
+/** A walker with 60 ms each way. The player starts, stops and turns every `tapMs`. Return each correction. */
+function walker(options: {
+  tapMs: number;
+  /** The real length of the room's tick. The game asks for 50 ms. */
+  roomMs?: number;
+}) {
+  type Walk = { x: number; speed: number };
+  const { tapMs, roomMs = 50 } = options;
+  const rules: Game<Walk, number> = {
+    slots: 1,
+    tickMs: 50,
+    initial: () => ({ x: 0, speed: 0 }),
+    accepts: (value): value is number => typeof value === "number",
+    step: ({ x, speed }, [input]) => ({ x: x + (input ?? speed), speed: input ?? speed }),
+  };
+  const match = createMatch(rules);
+  const display = createPredictor<Walk, number>({
+    tickMs: 50,
+    predict: (view, _slot, input) => rules.step(view, [input]),
+    blend: (from, to, t) => ({ ...to, x: from.x + (to.x - from.x) * t }),
+  });
+  const arrivals = new Map<number, (() => void)[]>();
+  const corrections: { at: number; by: number; ahead: number }[] = [];
+  let [ack, sent] = [0, 0];
+  for (let now = 0; now < 30_000; now++) {
+    const deliver = (run: () => void) => {
+      const at = now + 60;
+      arrivals.set(at, [...(arrivals.get(at) ?? []), run]);
+    };
+    for (const run of arrivals.get(now) ?? []) run();
+    if (now && now % roomMs === 0) {
+      match.advance();
+      const frame = { ...match.snapshot(0, [true]), tick: match.tick, ack } as Snapshot<Walk>;
+      deliver(() => {
+        const before = display.view(now)?.x ?? 0;
+        display.receive(frame, now);
+        const by = Math.abs((display.view(now)?.x ?? 0) - before);
+        corrections.push({ at: now, by, ahead: display.stats().aheadTicks });
+      });
+    }
+    if (now > 1000 && now % tapMs === 13) {
+      const sequence = ++sent;
+      const speed = [1, 0, -1, 0][sequence % 4] ?? 0;
+      display.input(sequence, speed, now);
+      deliver(() => {
+        ack = sequence;
+        match.queue(0, speed);
+      });
+    }
+  }
+  return (from: number, to: number) => {
+    const part = corrections.filter(({ at }) => at >= from && at < to);
+    assert(part.length > 5, String(part.length));
+    return { by: Math.max(...part.map(({ by }) => by)), ahead: Math.max(...part.map(({ ahead }) => ahead)) };
+  };
+}
+
+test("a stop does not overrun on a host that ticks slower than the game asks", () => {
+  for (const roomMs of [50, 60, 75, 100, 150, 400]) {
+    const { by, ahead } = walker({ tapMs: 700, roomMs })(10_000, 30_000);
+    // A round trip takes 120 ms and the command waits for one tick. One tick of doubt remains.
+    assert(by <= 1.1, `${roomMs} ms: ${by} steps`);
+    assert(ahead <= 120 / roomMs + 2, `${roomMs} ms: ${ahead} ticks ahead`);
   }
 });
 

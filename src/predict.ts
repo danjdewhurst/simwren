@@ -94,7 +94,9 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let played = -Infinity;
 
   // The earliest arrivals have the least network delay. A line under them maps server ticks to local time.
-  // Its slope follows a host clock that runs slow or fast, as a late interval timer does.
+  // Its slope follows a host clock that runs slow or fast, as a late interval timer does. A host with slow
+  // storage can take several times tickMs for each tick. One stall also stretches the window, so follow a much
+  // slower clock only while the latest arrivals are slow too.
   function clock() {
     let interval = tickMs;
     if (arrivals.length >= 8) {
@@ -107,7 +109,9 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       const second = lowest(arrivals.slice(half));
       if (second.tick - first.tick >= 4) {
         const measured = (second.at - first.at) / (second.tick - first.tick);
-        interval = Math.min(tickMs * 1.25, Math.max(tickMs * 0.8, measured));
+        const [from, to] = [arrivals[arrivals.length - offsetSamples], arrivals[arrivals.length - 1]];
+        const recent = from && to ? (to.at - from.at) / (to.tick - from.tick) : tickMs;
+        interval = Math.min(Math.max(tickMs * 1.25, recent), Math.max(tickMs * 0.8, measured));
       }
     }
     const offset = Math.min(...arrivals.slice(-offsetSamples).map(entry => entry.at - entry.tick * interval));

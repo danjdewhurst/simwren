@@ -52,6 +52,8 @@ Pass every snapshot to `receive`. Pass each command and the value that `send` re
 
 The predictor learns the command delay from the snapshots that handle each command. It also does this when a [snapshot cadence](rooms.md#snapshot-cadence) skips ticks. Fewer snapshots give a coarser estimate, so an unsteady link then needs slightly more corrections.
 
+The predictor also measures the real tick length from the arrivals. The display then slows down with a host that takes longer than `tickMs` for each tick, for example because of [slow storage](rooms.md#save-players-and-matches-together). After such a change it needs a few seconds to settle.
+
 The display runs ahead only while the room steps. When a snapshot has a `phase` other than `playing`, or repeats the first tick after a start or a roster change, `view` shows that snapshot as it is. A repeat after the tick advanced does not hold the display, because `attachRoom` also [repeats the last snapshot](rooms.md#single-room-failures) of a quiet connection while the match runs.
 
 ### Private views and new matches
