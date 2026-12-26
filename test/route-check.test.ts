@@ -11,7 +11,7 @@ import { control, startControl, type VerifyAction } from "../deploy/control.ts";
 import { verifyRelease } from "../deploy/verify.ts";
 import { game } from "../examples/seed-dash/game.ts";
 import { gateway } from "../src/cli/gate.ts";
-import { createRoomHost } from "../src/server/host.ts";
+import { assetManifest, createRoomHost } from "../src/server/host.ts";
 import { listenHost } from "../src/server/listen.ts";
 import { workspace } from "./starter-fixture.ts";
 
@@ -93,7 +93,7 @@ test("HTTPS checks compare all assets and prove the ping without creating a room
     gate.emit("request", req, res);
   });
   proxy.on("upgrade", (req, s, head) => {
-    if (mode === "wrong") other.server.emit("upgrade", req, s, head);
+    if (mode === "wrong" || mode === "both") other.server.emit("upgrade", req, s, head);
     else gate.emit("upgrade", req, s, head);
   });
   t.after(() => {
@@ -115,7 +115,7 @@ test("HTTPS checks compare all assets and prove the ping without creating a room
     const { port, close } = await listenHost(candidate, 0, "127.0.0.1");
     route.port = port;
     const path = "\0check-" + randomUUID();
-    const stop = await startControl(candidate, () => {}, path, origin);
+    const stop = await startControl(candidate, () => {}, path, origin, assetManifest.get(candidate.server));
     try {
       for (const [fault, expected] of Object.entries({
         ok: "",
@@ -124,13 +124,18 @@ test("HTTPS checks compare all assets and prove the ping without creating a room
         wrong: "socket",
         timeout: "asset",
         cleanup: "cleanup",
+        busy: "busy",
+        control: "control",
+        both: "socket",
       })) {
         mode = fault;
         const id = randomUUID().replaceAll("-", "");
         const before = left;
         const request = async (action: VerifyAction) => {
+          if (action === "route-read" && mode === "control") throw new Error();
+          if (action === "route-start" && mode === "busy") return { code: "busy" };
           const result = JSON.parse(await control(action, path, id));
-          return action === "route-stop" && mode === "cleanup" ? {} : result;
+          return action === "route-stop" && (mode === "cleanup" || mode === "both") ? {} : result;
         };
         const result = await verifyRelease(
           { port, request },
@@ -140,6 +145,7 @@ test("HTTPS checks compare all assets and prove the ping without creating a room
           AbortSignal.timeout(mode === "timeout" ? 500 : 3000),
         );
         assert.equal(result.ok ? "" : result.code, expected, JSON.stringify(result));
+        if (mode === "both") assert.ok("cleanup" in result && result.cleanup === false);
         assert.equal(left, before + 1);
         assert.ok(!JSON.stringify(result).includes(grant));
         assert.deepEqual(candidate.rooms.list(), []);
