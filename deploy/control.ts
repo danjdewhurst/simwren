@@ -3,22 +3,18 @@ import type { WebSocket } from "ws";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
 import type { createRoomHost } from "../src/server/host.ts";
+import { type Action, isAction } from "./config.ts";
 
 // Linux abstract sockets are local to this container's network namespace.
 // The control listener has no TCP port and needs no writable filesystem.
 const address = "\0simwren-control-v1";
 type Rooms = ReturnType<typeof createRoomHost>["rooms"];
-export type Action = "status" | "drain" | "open";
 export type VerifyAction = "verify-start" | "verify-route" | "verify-read" | "verify-stop";
 
 function isVerification(value: unknown): value is VerifyAction {
   return (
     value === "verify-start" || value === "verify-route" || value === "verify-read" || value === "verify-stop"
   );
-}
-
-export function isAction(value: unknown): value is Action {
-  return value === "status" || value === "drain" || value === "open";
 }
 
 function status(rooms: Rooms) {
