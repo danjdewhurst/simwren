@@ -63,6 +63,33 @@ test("PostgreSQL surfaces setup, read and write failures", async () => {
   await assert.rejects(store.write(game, profile, save), { cause: failure });
 });
 
+test("PostgreSQL retries only a table creation that another host wins", async () => {
+  for (const code of ["23505", "42P07", "42710"]) {
+    const queries: string[] = [];
+    await createPostgresSaveStore({
+      async query(sql) {
+        queries.push(sql);
+        if (queries.length === 1) throw Object.assign(new Error("already exists"), { code });
+        return { rows: [], rowCount: 0 };
+      },
+    });
+    assert.match(queries[1] ?? "", /^CREATE TABLE/);
+    assert.equal(queries.length, 2);
+  }
+  const queries: string[] = [];
+  const failure = Object.assign(new Error("permission denied for schema public"), { code: "42501" });
+  await assert.rejects(
+    createPostgresSaveStore({
+      async query(sql) {
+        queries.push(sql);
+        throw failure;
+      },
+    }),
+    failure,
+  );
+  assert.equal(queries.length, 1);
+});
+
 const connectionString = process.env.SIMWREN_TEST_POSTGRES_URL;
 test("PostgreSQL isolates profiles and retains the last save after a rejected replacement", {
   skip: !connectionString,
@@ -118,6 +145,32 @@ test("PostgreSQL isolates profiles and retains the last save after a rejected re
     }
   } finally {
     await client.end();
+  }
+});
+
+test("hosts that start together on a new PostgreSQL schema all create their store", {
+  skip: !connectionString,
+}, async () => {
+  const { Client } = createRequire(import.meta.url)("pg");
+  const schema = `simwren_parallel_${process.pid}`;
+  const clients = Array.from(
+    { length: 6 },
+    () => new Client({ connectionString, options: `-c search_path=${schema}` }),
+  );
+  const [first] = clients;
+  try {
+    for (const client of clients) await client.connect();
+    for (let trial = 0; trial < 5; trial++) {
+      await first.query(`CREATE SCHEMA ${schema}`);
+      try {
+        const stores = await Promise.all(clients.map(client => createPostgresSaveStore(client)));
+        await Promise.all(stores.map((store, i) => store.write(game, String(i).repeat(64), save)));
+      } finally {
+        await first.query(`DROP SCHEMA ${schema} CASCADE`);
+      }
+    }
+  } finally {
+    await Promise.all(clients.map(client => client.end()));
   }
 });
 

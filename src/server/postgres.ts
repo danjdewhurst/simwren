@@ -15,6 +15,19 @@ function checkText(text: unknown): asserts text is string {
   if (Buffer.byteLength(text) > maxSaveBytes) throw new SaveError("size", "Save exceeds 1 MiB.");
 }
 
+function sqlState(error: unknown) {
+  return error && typeof error === "object" && "code" in error ? error.code : undefined;
+}
+
+// Text preserves the exact JSON used for the version 2 checksum.
+const createTable = `CREATE TABLE IF NOT EXISTS simwren_saves (
+    game_id text COLLATE "C" NOT NULL,
+    profile_id text COLLATE "C" NOT NULL,
+    revision bigserial NOT NULL,
+    save_text text NOT NULL CHECK (octet_length(save_text) <= ${maxSaveBytes}),
+    PRIMARY KEY (game_id, profile_id)
+  )`;
+
 /**
  * Create simwren_saves in the current schema. Supply a pg Client or Pool in
  * autocommit mode. The caller owns it and must drain it after the host stops.
@@ -24,15 +37,15 @@ export async function createPostgresSaveStore(
   client: PostgresClient,
   options: { createTable?: boolean } = {},
 ): Promise<SaveStore> {
-  // Text preserves the exact JSON used for the version 2 checksum.
-  if (options.createTable !== false)
-    await client.query(`CREATE TABLE IF NOT EXISTS simwren_saves (
-    game_id text COLLATE "C" NOT NULL,
-    profile_id text COLLATE "C" NOT NULL,
-    revision bigserial NOT NULL,
-    save_text text NOT NULL CHECK (octet_length(save_text) <= ${maxSaveBytes}),
-    PRIMARY KEY (game_id, profile_id)
-  )`);
+  if (options.createTable !== false) {
+    try {
+      await client.query(createTable);
+    } catch (error) {
+      // IF NOT EXISTS does not cover a table that another host creates at the same moment.
+      if (!["23505", "42P07", "42710"].includes(String(sqlState(error)))) throw error;
+      await client.query(createTable);
+    }
+  }
   return {
     async read(gameId, key) {
       checkKey(gameId, key);
