@@ -505,6 +505,53 @@ test("a half-closed player cannot hold back the frames of the others", bounded, 
   for (const player of [a, b]) player.socket.terminate();
 });
 
+test("a storage failure names the room, the tick and the database cause", bounded, async t => {
+  let refuse = false;
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (refuse && sql.startsWith("INSERT INTO simwren_saves"))
+          throw Object.assign(new Error("permission denied for table simwren_saves"), { code: "42501" });
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  const errors = t.mock.method(console, "error", () => {});
+  const { a } = await pair(host.url);
+  refuse = true;
+  assert.equal(await a.closed, 1012);
+  assert.equal(errors.mock.callCount(), 1);
+  assert.match(
+    String(errors.mock.calls[0]?.arguments[0]),
+    new RegExp(
+      `write tick \\d+ of room ${a.frame.roomId}: .*: permission denied for table simwren_saves \\(42501\\)\\. `,
+    ),
+  );
+});
+
+test("a game failure removes the match and keeps the player saves", bounded, async t => {
+  const database = { path: directory() };
+  const host = await serve(t, database, {
+    rules: {
+      step(state, inputs) {
+        if (inputs[1]) throw new Error("rule bug");
+        return tally.step(state, inputs);
+      },
+    },
+  });
+  const { a, b } = await pair(host.url);
+  await score(a, 2);
+  b.send(1);
+  assert.equal(await b.closed, 1011);
+  await host.close();
+  const next = await serve(t, database);
+  assert.deepEqual(next.rooms.list(), []);
+  const again = await pair(next.url, a.seat.profile, b.seat.profile);
+  assert.deepEqual(again.a.frame.state.points, [2, 0]);
+});
+
 test("mixed save versions survive full checkpoints and seat recovery", bounded, async t => {
   const database = { path: directory() };
   const key = createProfileKey();
@@ -751,12 +798,18 @@ for (const failure of ["timeout", "no row"])
         },
       },
     });
-    t.mock.method(console, "error", () => {});
+    const errors = t.mock.method(console, "error", () => {});
     const first = await pair(host.url);
     const second = await pair(host.url);
     first.a.socket.send(JSON.stringify({ type: "leave" }));
     assert.equal(await first.b.closed, 1012);
     assert(host.rooms.draining);
+    assert.match(
+      String(errors.mock.calls[0]?.arguments[0]),
+      failure === "timeout"
+        ? /remove the record of room \S+: canceling statement due to statement timeout \(57014\)\. /
+        : /remove the record of room \S+: Room checkpoint was not removed\. /,
+    );
     await score(second.a, 3);
     assert.deepEqual(
       host.rooms.list().map(room => room.phase),

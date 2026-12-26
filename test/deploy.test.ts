@@ -444,6 +444,38 @@ test("the image names the save store only when that store cannot open", {
   }
 });
 
+test("the image caps connections just above its player seats", { timeout: 60_000 }, () => {
+  const child = spawnSync(
+    process.execPath,
+    [
+      "--input-type=module",
+      "-e",
+      `import { hostOptions, runImage } from "./deploy/runtime.ts";
+       import { createRoomHost } from "./src/server/index.ts";
+       import { tally } from "./test/save-game.ts";
+       let host;
+       await runImage("project", (config, report) =>
+         (host = createRoomHost(tally, ${JSON.stringify(probeFiles)}, hostOptions(config, report))));
+       console.log(JSON.stringify({ limit: host.server.maxConnections }));
+       process.emit("SIGTERM");`,
+    ],
+    {
+      env: {
+        ...process.env,
+        SIMWREN_GAME: "project",
+        SIMWREN_MAX_ROOMS: "3",
+        PORT: "0",
+        SIMWREN_CONTROL: "",
+      },
+      encoding: "utf8",
+      timeout: 30_000,
+    },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  // Three rooms of two players, and room for 64 asset requests.
+  assert(child.stdout.split("\n").includes('{"limit":70}'), child.stdout);
+});
+
 test("startup accepts a host that sends partial snapshots", { timeout: 15000 }, async () => {
   const config = settings("seed-dash", "1");
   const partial = {

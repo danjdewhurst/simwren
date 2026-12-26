@@ -56,11 +56,15 @@ function short(id: string) {
   return id.slice(0, 12);
 }
 
-/** Describe a storage error without full profile IDs. */
-function describe(error: unknown) {
+/** Describe a storage error without full profile IDs or a final period. */
+export function describe(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
   const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-  const detail = typeof code === "string" && !text.includes(code) ? `${text} (${code})` : text;
+  let detail = text.replace(/\.$/, "");
+  if (typeof code === "string" && !text.includes(code)) detail += ` (${code})`;
+  // The cause of a SaveError can quote the saved data. Its own message already names the problem.
+  if (error instanceof Error && error.cause !== undefined && !(error instanceof SaveError))
+    detail += `: ${describe(error.cause)}`;
   return detail.replace(/[a-f0-9]{64}/g, id => short(id) + "…");
 }
 

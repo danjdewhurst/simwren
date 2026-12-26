@@ -5,7 +5,7 @@ import type { Game, PrivateGame } from "../game.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
 import { admitSocket, limitMessages } from "../server.ts";
 import { decode, roomTimer, createMatch, type RoomCapture } from "./match.ts";
-import { createProfiles, type SeatProfile } from "./profiles.ts";
+import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
 import { isProfileKey, type SaveOptions } from "./saves.ts";
 
@@ -293,13 +293,16 @@ export function attachManagedRooms<State, Input, View, Progress>(
     let owed = 0;
     let batchWindow = 0;
     const deferred: (() => void)[] = [];
-    function failed() {
+    /** The room closes and new rooms pause until a restart, so the log must name the cause. */
+    function failed(work: string, error: unknown) {
       storageFailed = true;
       draining = true;
-      console.error("Room transaction failed. Check the state and database before restart.");
+      console.error(
+        `Room storage failed to ${work} of room ${roomId}: ${describe(error)}. New rooms are paused. Check the state, record size and storage before restart.`,
+      );
     }
     // Serialize roster changes, confirmations and closure behind the current commit.
-    function hold(operation: () => Promise<void>, success: () => void, failure: () => void) {
+    function hold(work: string, operation: () => Promise<void>, success: () => void, failure: () => void) {
       busy = true;
       const task = Promise.resolve()
         .then(operation)
@@ -308,9 +311,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
             busy = false;
             run(success);
           },
-          () => {
+          error => {
             busy = false;
-            failed();
+            failed(work, error);
             failure();
           },
         )
@@ -325,6 +328,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
       if (!journal || !filled || !players.every(player => player.token)) return done();
       const wall = Date.now();
       const now = performance.now();
+      const work = `write tick ${next.tick}`;
       try {
         const record = {
           roomId,
@@ -341,6 +345,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         if (atomic) {
           attempted = record.seats;
           hold(
+            work,
             () => atomic.write(record),
             () => {
               attempted = undefined;
@@ -355,11 +360,9 @@ export function attachManagedRooms<State, Input, View, Progress>(
         journal.write(record);
         committed = record.seats;
         committedTick = record.tick;
-      } catch {
+      } catch (error) {
         // Keep the last committed record. Never delete it on a failed replacement.
-        storageFailed = true;
-        draining = true;
-        console.error("Room checkpoint failed. Check the state, record size and storage before restart.");
+        failed(work, error);
         throw new Error("Room storage failed");
       }
       done();
@@ -417,6 +420,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         if (code === 1001) checkpoint(finish);
         else
           hold(
+            "remove the record",
             () => atomic.remove(roomId),
             finish,
             () => finishClose(1012, "Room storage failed"),
@@ -431,8 +435,12 @@ export function attachManagedRooms<State, Input, View, Progress>(
         try {
           if (code === 1001) checkpoint();
           else journal.remove(roomId);
-        } catch {
-          console.error("Room storage failed. Inspect the recovery database before restart.");
+        } catch (error) {
+          // checkpoint() reports its own failure.
+          if (!storageFailed)
+            console.error(
+              `Room storage failed to remove the record of room ${roomId}: ${describe(error)}. Inspect the recovery database before restart.`,
+            );
         }
       }
       if (storageFailed && !stopped) {
