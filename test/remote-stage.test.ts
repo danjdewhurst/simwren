@@ -9,9 +9,20 @@ import { workspace, linkStarter, skipLibraries } from "./starter-fixture.ts";
 
 const helper = resolve("dist/src/cli/host-helper.js");
 test("staging rejects incompatible, interrupted and malformed input before invoking Docker", () => {
+  const wrongVersion = JSON.stringify(
+    [
+      "package.json",
+      "dist/deploy/project.js",
+      "dist/live/index.html",
+      "dist/live/client.js",
+      "dist/live/game.js",
+      "dist/live/simwren.js",
+    ].map(path => [path, Buffer.from('{"version":"0.0.0-test"}').toString("base64")]),
+  );
   const complete = '[["../outside",""]]';
   for (const [version, input, code] of [
     ["2", complete, "protocol"],
+    ["1", wrongVersion, "protocol"],
     ["1", complete.slice(0, -1), "transfer"],
     ["1", complete, "bundle"],
     ["1", "[]", "bundle"],
@@ -45,6 +56,14 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
   script(
     join(root, "ssh"),
     `for cmd do :; done
+case "$cmd" in
+ *"exec simwren-host stage"*)
+   case "$FAULT" in
+     address) exit 14;;
+     missing) cat >/dev/null; exit 0;;
+     changed) cat >/dev/null; echo '{"ok":true,"protocol":1,"image":"sha256:${"a".repeat(64)}","hash":"wrong"}'; exit 0;;
+   esac;;
+esac
 PATH="$REMOTE:$PATH" SSH_CONNECTION="192.0.2.1 1234 127.0.0.1 22" /bin/sh -c "$cmd"`,
   );
   script(join(remote, "caddy"), "echo test");
@@ -52,8 +71,20 @@ PATH="$REMOTE:$PATH" SSH_CONNECTION="192.0.2.1 1234 127.0.0.1 22" /bin/sh -c "$c
     join(remote, "docker"),
     `case "$1" in
  info) exit 0;;
- build) find app -type f > "$REMOTE/files"; echo sha256:${"a".repeat(64)};;
- run) cd app; for arg do :; done; exec node --input-type=module -e "$arg";;
+ context) echo unix:///test.sock;;
+ build)
+   [ "$DOCKER_HOST" = unix:///test.sock ]
+   [ "$FAULT" != build ] || exit 1
+   for dir do :; done
+   echo "$dir" > "$REMOTE/context"
+   cd "$dir"
+   find app -type f > "$REMOTE/files"; echo sha256:${"a".repeat(64)};;
+ run)
+   printf '%s\\n' "$@" > "$REMOTE/args"
+   echo ${"b".repeat(64)} > "$6"
+   [ "$FAULT" != startup ] || exit 1
+   cd "$(cat "$REMOTE/context")/app"; for arg do :; done; exec node --input-type=module -e "$arg";;
+ rm) echo "$@" > "$REMOTE/removed";;
  *) exit 1;;
 esac`,
   );
@@ -63,11 +94,23 @@ esac`,
     `import dns from 'node:dns/promises';import {syncBuiltinESMExports} from 'node:module';dns.lookup=async()=>[{address:'127.0.0.1',family:4}];syncBuiltinESMExports();`,
   );
   for (const file of [".env", "personal.log"]) writeFileSync(join(cwd, file), "private");
-  function run(args: string[], status = 0) {
+  function run(args: string[], status = 0, fault = "") {
     const result = spawnSync(
       process.execPath,
       ["--import", join(root, "dns.mjs"), resolve("dist/src/cli/bin.js"), "target", ...args, "--json"],
-      { cwd, encoding: "utf8", env: { ...process.env, REMOTE: remote, PATH: root + ":" + process.env.PATH } },
+      {
+        cwd,
+        encoding: "utf8",
+        env: {
+          ...process.env,
+          REMOTE: remote,
+          FAULT: fault,
+          DOCKER_HOST: fault === "host" ? "tcp://example.invalid:2375" : "",
+          DOCKER_CONTEXT: "",
+          BUILDX_BUILDER: "",
+          PATH: root + ":" + process.env.PATH,
+        },
+      },
     );
     assert.equal(result.status, status, result.stderr + result.stdout);
     return JSON.parse(result.stdout);
@@ -84,13 +127,33 @@ esac`,
     "127.0.0.1",
   ]);
   const args = ["stage", "--name", "test"];
+  const entry = join(cwd, "simwren.ts");
+  writeFileSync(entry, 'console.log("startup log");\n' + readFileSync(entry, "utf8"));
   const result = run(args);
   assert.equal(result.image, "sha256:" + "a".repeat(64));
   assert.match(result.hash, /^[a-f0-9]{64}$/);
   const files = readFileSync(join(remote, "files"), "utf8");
   assert.match(files, /dist\/live\/game.js/);
   assert.doesNotMatch(files, /\.env|personal.log|\.ts$|simwren.publish.json|\.simwren\//m);
-  const entry = join(cwd, "simwren.ts");
+  const flags = readFileSync(join(remote, "args"), "utf8").split("\n");
+  for (const flag of [
+    "--init",
+    "--cpus=1",
+    "--memory=256m",
+    "--memory-swap=256m",
+    "--read-only",
+    "--network=none",
+    "/app/data:uid=1000,gid=1000,mode=0700",
+  ])
+    assert.ok(flags.includes(flag), flag);
+  for (const fault of ["host", "build", "startup", "address", "changed", "missing"]) {
+    const error = run(args, 1, fault);
+    assert.equal(error.code, ["changed", "missing"].includes(fault) ? "transfer" : fault);
+    if (fault === "startup") {
+      assert.equal(error.image, result.image);
+      assert.equal(readFileSync(join(remote, "removed"), "utf8").trim(), "rm --force " + "b".repeat(64));
+    }
+  }
   writeFileSync(
     entry,
     readFileSync(entry, "utf8").replace(

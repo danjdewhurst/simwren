@@ -43,7 +43,7 @@ const builtIns = [
 const helpForms = new Set(["--help", "-h"]);
 const versionForms = new Set<string | undefined>(["version", "--version", "-v"]);
 
-function sdkVersion(): string {
+export function sdkVersion(): string {
   // The package self-reference finds the same file from the source and from the build.
   return JSON.parse(readFileSync(fileURLToPath(import.meta.resolve("simwren/package.json")), "utf8")).version;
 }
