@@ -268,7 +268,7 @@ test("only the checkout rooms command accepts a game, and only one that it has",
 });
 
 test("checkout rooms serves the other two-player games", { timeout: 60000 }, async t => {
-  for (const game of [
+  const games = [
     "thornwall",
     "burrow",
     "burrowbound",
@@ -278,6 +278,11 @@ test("checkout rooms serves the other two-player games", { timeout: 60000 }, asy
     "harbour-run",
     "lantern-leap",
     "lantern-yard",
-  ])
-    await roomCli(t, process.cwd(), "examples/cli.ts", game);
+  ].values();
+  // Three workers share the list.
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      for (const game of games) await roomCli(t, process.cwd(), "examples/cli.ts", game);
+    }),
+  );
 });
