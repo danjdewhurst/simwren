@@ -77,7 +77,8 @@ export function reviewReplayFix<State, Input>(review: Review<State, Input>) {
   }
   let previous = target.initialState;
   const full = compare(target, state => {
-    previous = state;
+    // Defective rules can edit this state in place.
+    previous = structuredClone(state);
   });
   const checks = samples.map(sample => compare(sample));
   const failure = full.before;
