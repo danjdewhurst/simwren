@@ -146,6 +146,12 @@ test("shared Studio authenticates edits, detects stale deletes and isolates auth
  */
 function fastClock(t: TestContext) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
+  // The mocked timers do not reach this limit, so a total limit on a request would keep real time and never expire.
+  t.mock.method(AbortSignal, "timeout", (delay: number) => {
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException("Timed out", "TimeoutError")), delay);
+    return controller.signal;
+  });
   const clock = setInterval(() => t.mock.timers.tick(10), 1);
   // Without this, a test that fails early never ends.
   t.after(() => clearInterval(clock));
