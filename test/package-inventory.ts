@@ -68,6 +68,7 @@ const internal = [
     "project",
     "screenshot",
     "screenshot-host",
+    "target",
     "verify",
   ].map(name => "cli/" + name),
   ...[

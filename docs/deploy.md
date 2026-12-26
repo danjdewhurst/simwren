@@ -6,6 +6,24 @@ Use `deploy` to start a new local Docker container. The checkout builds one imag
 
 This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. To use a host without Docker, see [run without Docker](#run-without-docker). Keep the Docker socket private. Trust every container on the default Docker bridge. Peers there can contact the game directly and bypass proxy access controls. Use a dedicated host or an isolated network if you cannot trust those peers.
 
+## Check a publishing target
+
+Run from the trusted game directory. Use the installed command below or replace `simwren` with `npm run --silent simwren --` in a checkout. Registration and checks are available before remote publishing. They do not provision a server or deploy a game.
+
+<!-- guide: privileged -->
+```sh
+simwren target add --name friends --ssh game-host --address 192.0.2.7 --hostname race.games.test --json
+simwren target doctor --name friends --json
+```
+
+Replace the examples with your own values. Use a trusted OpenSSH alias with a verified host key already in known_hosts and non-interactive authentication. Keep keys in your SSH setup. The CLI uses strict host checking, disables agent forwarding and does not accept new keys. Registration checks the login before saving anything. Choose a name of up to 40 lowercase letters, digits or hyphens starting with a letter.
+
+The first registration requires an explicit lowercase DNS hostname. Keep `simwren.publish.json` with the project across edits. It holds that hostname and a generated project ID. Treat these values as private if they identify a private deployment. Keep `.simwren/targets/` local. Each named record contains only the SSH alias and expected IPv4 address. Repeat registration with the same settings to reuse them. You can omit the saved hostname. A conflicting hostname, alias or address fails without replacement.
+
+Doctor runs read-only checks for Linux, Docker engine access, Caddy and the publishing helper. The SSH account needs a POSIX shell and `simwren-host version` must print `simwren-host 1`. The helper is a prerequisite and is not bundled with this command. The operator must provide a dedicated host with local Docker access, private DNS, trusted individual TLS certificates and a revocable gate protecting pages, assets and WebSockets. Use a stable proxy with prepared names. The client resolver must return only the registered IPv4 address for this hostname. Doctor does not verify live TLS, admission rules or a deployed release.
+
+Both actions accept `--help`. With `--json`, read one result from stdout. Success returns exit 0 with `ok`, `target`, `projectId` and `hostname`. Doctor also returns `protocol`. Usage errors return 2. Other failures return 1. Follow `nextStep` for the reported `code` and `reason`.
+
 ## Start from a clean checkout
 
 Use a Linux Docker engine with a local Unix socket, BuildKit and support for health check start intervals. Use Node.js 24 or 26 and npm in the checkout. The Dockerfile pins the Node 24 base image by digest. A cold build needs access to that base image and the packages in the npm lockfile.

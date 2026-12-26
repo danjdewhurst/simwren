@@ -1,0 +1,187 @@
+import { spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { lookup } from "node:dns/promises";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { isIPv4 } from "node:net";
+import type { Command, CommandResult } from "./cli.ts";
+
+const projectFile = "simwren.publish.json";
+const directory = ".simwren/targets";
+const namePattern = /^[a-z][a-z0-9-]{0,39}$/;
+const aliasPattern = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$/;
+function hostname(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length <= 253 &&
+    /\.[a-z][a-z0-9-]*$/.test(value) &&
+    value.split(".").every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+  );
+}
+
+function read(file: string) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+}
+
+function failure(code: string, reason: string, nextStep: string): CommandResult {
+  return { ok: false, code, reason, nextStep };
+}
+
+const syntax =
+  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target doctor --name NAME [--json]\n    Register a private publishing target or check it without deploying.";
+const usage = () =>
+  failure(
+    "usage",
+    "Invalid publishing target options.",
+    "Run simwren target --help. Use a lowercase target name, SSH alias, IPv4 address and lowercase DNS hostname.",
+  );
+
+// Use a fresh, non-interactive connection. Only fixed commands reach the remote shell.
+function targetSsh(alias: string, command: string) {
+  return spawnSync(
+    "ssh",
+    [
+      "-T",
+      "-oBatchMode=yes",
+      "-oStrictHostKeyChecking=yes",
+      "-oUpdateHostKeys=no",
+      "-oForwardAgent=no",
+      "-oClearAllForwardings=yes",
+      "-oControlMaster=no",
+      "-S",
+      "none",
+      "-oConnectTimeout=5",
+      "--",
+      alias,
+      command,
+    ],
+    { encoding: "utf8", timeout: 15000, maxBuffer: 16384, stdio: ["ignore", "pipe", "pipe"] },
+  );
+}
+
+const probe = `[ "$(uname -s)" = Linux ] || exit 10
+docker info --format '{{.ServerVersion}}' >/dev/null || exit 11
+caddy version >/dev/null || exit 12
+simwren-host version || exit 13`;
+
+export const targetCommand: Command = {
+  name: "target",
+  actions: ["add", "doctor"],
+  argument: "add or doctor",
+  help: syntax,
+  options: ["name", "ssh", "address", "hostname"],
+  async run({ argument, options }) {
+    const name = options.get("name") ?? "";
+    const add = argument === "add";
+    if (
+      (add && (!options.has("ssh") || !options.has("address"))) ||
+      !namePattern.test(name) ||
+      (!add && (argument !== "doctor" || options.size !== 1))
+    )
+      return usage();
+    const file = directory + "/" + name + ".json";
+    try {
+      const project = read(projectFile);
+      const saved = read(file);
+      if (
+        project !== undefined &&
+        (!project ||
+          typeof project !== "object" ||
+          !("projectId" in project) ||
+          typeof project.projectId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(project.projectId) ||
+          !("hostname" in project) ||
+          !hostname(project.hostname))
+      )
+        throw new Error();
+      if (
+        saved !== undefined &&
+        (!saved ||
+          typeof saved !== "object" ||
+          !("ssh" in saved) ||
+          typeof saved.ssh !== "string" ||
+          !aliasPattern.test(saved.ssh) ||
+          !("address" in saved) ||
+          typeof saved.address !== "string" ||
+          !isIPv4(saved.address))
+      )
+        throw new Error();
+      const host = options.get("hostname") ?? project?.hostname;
+      const alias = options.get("ssh") ?? saved?.ssh;
+      const address = options.get("address") ?? saved?.address;
+      if (!add && (!saved || !project))
+        return failure(
+          "unknown-target",
+          "Missing project or target.",
+          "Run simwren target add with the project hostname and prepared SSH alias.",
+        );
+      if (
+        !hostname(host) ||
+        typeof alias !== "string" ||
+        !aliasPattern.test(alias) ||
+        typeof address !== "string" ||
+        !isIPv4(address)
+      )
+        return usage();
+      if (
+        (project && project.hostname !== host) ||
+        (saved && (saved.ssh !== alias || saved.address !== address))
+      )
+        return failure(
+          "conflict",
+          "The hostname or target conflicts with saved configuration.",
+          "Keep the project hostname and use a new name for another SSH target.",
+        );
+      const result = targetSsh(alias, add ? "true" : probe);
+      if (result.error || result.status === 255 || (add && result.status !== 0))
+        return failure(
+          "ssh",
+          "Cannot verify the SSH connection.",
+          "Install OpenSSH and check the alias, pinned host key and non-interactive login.",
+        );
+      if (add) {
+        const config = project ?? { projectId: randomUUID(), hostname: host };
+        mkdirSync(directory, { recursive: true, mode: 0o700 });
+        if (!project)
+          writeFileSync(projectFile, JSON.stringify(config, null, 2) + "\n", { flag: "wx", mode: 0o600 });
+        if (!saved)
+          writeFileSync(file, JSON.stringify({ ssh: alias, address }) + "\n", { flag: "wx", mode: 0o600 });
+        return { ok: true, target: name, projectId: config.projectId, hostname: host };
+      }
+      if (result.status === 10)
+        return failure("platform", "Unsupported publishing host.", "Use a prepared Linux host.");
+      if (result.status === 11)
+        return failure(
+          "docker",
+          "Docker is unavailable.",
+          "Check the host Docker engine and access for the SSH account.",
+        );
+      if (result.status === 12)
+        return failure("caddy", "Caddy is unavailable.", "Have the operator install Caddy on the host.");
+      if (result.status !== 0 || result.stdout.trim() !== "simwren-host 1")
+        return failure(
+          "helper",
+          "Missing or incompatible publishing helper.",
+          "Ask the operator for simwren-host protocol 1 on the SSH account's PATH.",
+        );
+      const records = await lookup(host, { all: true }).catch(() => []);
+      if (!records.length || records.some(record => record.address !== address))
+        return failure(
+          "dns",
+          "The game hostname does not resolve exclusively to the target address.",
+          "Check private DNS and the registered IPv4 address from this client.",
+        );
+      return { ok: true, target: name, hostname: host, projectId: project?.projectId, protocol: 1 };
+    } catch {
+      return failure(
+        "config",
+        "Cannot read or save publishing configuration.",
+        "Check simwren.publish.json and .simwren/targets for invalid data, permissions or concurrent edits.",
+      );
+    }
+  },
+};
