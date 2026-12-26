@@ -1,4 +1,4 @@
-import { groups, shards } from "./ci-shard.ts";
+import { seconds, shards } from "./ci-shard.ts";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -117,10 +117,10 @@ test("the CI matrix runs every test file once per Node version", () => {
   assert.match(yaml, /^ {10}node build\.mjs --shard$/m);
   // The guide tests need the screenshots.
   assert.match(yaml, /^ {6}SCREENSHOTS: \$\{\{ matrix\.shard == 1 \}\}$/m);
-  for (const name of ["guides", "guides-checkout"]) assert(groups[0]?.includes(name), name);
+  for (const name of ["guides", "guides-checkout"]) assert(jobs[0]?.includes(`test/${name}.test.ts`), name);
   assert(jobs.every(files => files.length > 0));
-  // A renamed or deleted file must not leave a stale scheduling hint.
-  for (const name of groups.flat()) assert(existsSync(`test/${name}.test.ts`), name);
+  // A renamed or deleted file must not leave a stale weight.
+  for (const name of Object.keys(seconds)) assert(existsSync(`test/${name}.test.ts`), name);
   assert.deepEqual(
     jobs.flat().sort(),
     [
