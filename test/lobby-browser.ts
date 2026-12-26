@@ -23,6 +23,7 @@ const focused = (page: Page) =>
 const set = (page: Page, values: Partial<Tools>) =>
   page.evaluate(values => void Object.assign(window, values), values);
 const log = (page: Page) => page.evaluate(() => (window as unknown as Tools).log);
+const profile = (page: Page) => page.evaluate(() => localStorage.getItem("simwren.profile:/"));
 
 const html = `<!doctype html><html lang="en"><meta charset="utf-8">
   <meta name="viewport" content="width=device-width"><title>Lobby</title>
@@ -423,9 +424,128 @@ const checks: Record<string, (browser: Browser) => Promise<void>> = {
       assert.equal((await log(a)).closed, 1);
     });
   },
+
+  /** A player copies the progress key and restores it in another browser. */
+  async progressKey(browser) {
+    const saves = new Map<string, string>();
+    const saving = () =>
+      host({
+        saves: {
+          gameId: "wins",
+          store: {
+            read: async (_, key) => saves.get(key),
+            write: async (_, key, text) => void saves.set(key, text),
+          },
+          progress: (state, slot) => state.wins[slot] ?? 0,
+          accepts: (value): value is number => typeof value === "number",
+          restore: (state, slot, wins) => ({ wins: state.wins.with(slot, wins + 6) }),
+        },
+      });
+    await serve(browser, saving(), async open => {
+      const urls: string[] = [];
+      const logs: string[] = [];
+      const [a, b] = [await open(), await open()];
+      for (const page of [a, b]) {
+        page.on("request", request => urls.push(request.url()));
+        page.on("console", message => logs.push(message.text()));
+      }
+      await pair(a, b);
+      const key = await profile(a);
+      assert(key && key !== (await profile(b)));
+      await a.evaluate(() => {
+        const writeText = async (text: string) => {
+          if (document.body.dataset.deny) throw new DOMException("Denied", "NotAllowedError");
+          document.body.dataset.copied = text;
+        };
+        Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+      });
+      await roomButton(a).click();
+      if (process.env.SIMWREN_SHOTS)
+        await a.screenshot({ path: `${process.env.SIMWREN_SHOTS}/room-options.png` });
+      await button(a, "Progress key").click();
+      for (const [width, height] of [
+        [320, 568],
+        [844, 390],
+        [390, 844],
+      ] as const) {
+        await a.setViewportSize({ width, height });
+        const spare = await lobby(a).evaluate(node => [
+          node.clientHeight - node.scrollHeight,
+          node.clientWidth - node.scrollWidth,
+        ]);
+        assert(
+          spare.every(value => value >= 0),
+          `The dialog overflows at ${width}x${height}: ${spare}`,
+        );
+      }
+      if (process.env.SIMWREN_SHOTS)
+        await a.screenshot({ path: `${process.env.SIMWREN_SHOTS}/progress-key.png` });
+      const shows = (page: Page, key: string) =>
+        lobby(page).evaluate(
+          (node, key) =>
+            node.outerHTML.includes(key) || [...node.querySelectorAll("input")].some(i => i.value === key),
+          key,
+        );
+      assert.equal(await shows(a, key), false, "The secret is in view");
+      // Keyboard only: the first press of Tab goes to the copy button.
+      await a.keyboard.press("Tab");
+      await a.keyboard.press("Enter");
+      await says(a, "Progress key copied.");
+      assert.equal(await a.evaluate(() => document.body.dataset.copied), key);
+      assert.equal(await shows(a, key), false);
+      await a.evaluate(() => {
+        document.body.dataset.deny = "yes";
+      });
+      await button(a, "Copy key").click();
+      await says(a, "Select and copy the key.");
+      const text = a.getByRole("textbox", { name: "Progress key", exact: true });
+      assert.equal(await text.inputValue(), key);
+      assert.equal(
+        await text.evaluate(
+          (node: HTMLInputElement) => (node.selectionEnd ?? 0) - (node.selectionStart ?? 0),
+        ),
+        43,
+      );
+      assert.equal(await text.evaluate(node => getComputedStyle(node).textTransform), "none");
+      await button(a, "Back").click();
+      await button(a, "Back to game").click();
+
+      await roomButton(b).click();
+      await button(b, "Progress key").click();
+      const paste = b.getByRole("textbox", { name: "Progress key to restore" });
+      const own = await profile(b);
+      await paste.fill("ABCD EFGH JKLM");
+      await paste.press("Enter");
+      await says(b, "This is not a progress key.");
+      assert.equal(await profile(b), own);
+      await paste.fill(` ${key}\n`);
+      await paste.press("Enter");
+      await says(b, "Key restored. Your next room uses its progress.");
+      assert.equal(await profile(b), key);
+      assert.equal(await shows(b, key), false);
+      await button(b, "Back").click();
+      await button(b, "End match").click();
+      await button(b, "End for everyone").click();
+      await says(b, "A player ended the match.");
+      await a.close();
+      // The other browser now has the saved progress in its next room.
+      const c = await open();
+      await pair(b, c);
+      await b.waitForFunction(() => document.body.dataset.wins?.startsWith("7"));
+      assert(!urls.some(url => url.includes(key)) && !logs.some(line => line.includes(key)));
+    });
+    // Without saves there is no key.
+    await serve(browser, host(), async open => {
+      const [a, b] = [await open(), await open()];
+      await pair(a, b);
+      await roomButton(a).click();
+      await button(a, "End match").waitFor();
+      assert.equal(await button(a, "Progress key").count(), 0);
+    });
+  },
 };
 
-/** Check lost connections and open views in the lobby. */
+/** Check lost connections, open views and the progress key in the lobby. */
 export async function lobbyRecovery(browser: Browser) {
   for (const check of Object.values(checks)) await check(browser);
 }

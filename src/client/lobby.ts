@@ -7,6 +7,9 @@ function inviteCode(text: string) {
   return /^[A-HJ-NP-Z2-9]{12}$/.test(code) ? code : undefined;
 }
 
+/** A seat token or a profile key. */
+const isSecret = (text: string) => /^[A-Za-z0-9_-]{43}$/.test(text);
+
 const spaced = (code: string) => code.match(/.{4}/g)?.join(" ") ?? code;
 
 /** Split a valid invite from a link. The other fragment values belong to the game, so keep their exact text. */
@@ -66,7 +69,7 @@ function mount() {
       button:disabled { opacity: .5; cursor: default; }
       .primary { background: #ffcf76; color: #1f1b34; border-color: transparent; }
       .danger { color: #ffb8ad; background: transparent; border-color: #ae6a78; }
-      button + button, input + button { margin-top: 12px; }
+      button + button, input + button, :is(button, input) + form, form + button { margin-top: 12px; }
       /* Equal widths, except for a longer label on a small phone. */
       .row { display: flex; flex-wrap: wrap; gap: 12px; }
       .row button { flex: 1 1 0; min-width: max-content; margin: 0; }
@@ -77,7 +80,9 @@ function mount() {
       .player, .players + button { margin-top: 12px; }
       input { background: #10122c; font: bold clamp(16px, 4.9vw, 20px)/1.2 monospace;
         letter-spacing: .08em; text-align: center; text-transform: uppercase; }
-      input[readonly] { text-transform: none; }
+      input[readonly], .key { text-transform: none; }
+      .key { font-size: 16px; letter-spacing: 0; }
+      .key::placeholder { font: 500 16px/1.2 system-ui, sans-serif; }
       #name { font: 600 16px/1.2 system-ui, sans-serif; letter-spacing: 0; text-transform: none; margin-bottom: 12px; }
       input::placeholder { color: #9ea0c8; }
       details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
@@ -371,9 +376,53 @@ function mount() {
       button("Copy code", () => copy("code")),
     );
   }
+  /** Let the player copy the progress key or paste another one. Show the secret only if the copy fails. */
+  function progressKey(key: string, restore: (key: string) => void) {
+    async function save() {
+      let copied = true;
+      try {
+        await navigator.clipboard.writeText(key);
+      } catch {
+        copied = false;
+      }
+      // The match can pause before the browser answers.
+      if (!copy.isConnected) return;
+      detail.textContent = `${copied ? "Progress key copied." : "Select and copy the key."} Keep it private.`;
+      if (copied) return;
+      const text = document.createElement("input");
+      text.className = "key";
+      text.readOnly = true;
+      text.value = key;
+      text.setAttribute("aria-label", "Progress key");
+      copy.replaceWith(text);
+      text.focus();
+      text.select();
+    }
+    const copy = button("Copy key", save, "primary");
+    const entry = document.createElement("form");
+    const field = document.createElement("input");
+    field.className = "key";
+    field.placeholder = "Paste a progress key";
+    field.setAttribute("aria-label", "Progress key to restore");
+    field.autocomplete = "off";
+    field.autocapitalize = "none";
+    field.spellcheck = false;
+    const submit = document.createElement("button");
+    submit.textContent = "Restore key";
+    entry.append(field, submit);
+    entry.onsubmit = event => {
+      event.preventDefault();
+      const text = field.value.trim();
+      if (isSecret(text)) return restore(text);
+      detail.textContent = "This is not a progress key. Paste all 43 characters.";
+      field.select();
+    };
+    actions.append(entry);
+  }
   return {
     show,
     reword,
+    progressKey,
     button,
     row,
     list,
@@ -503,7 +552,7 @@ export function connect<View, Input>(
   function profile() {
     try {
       const value = localStorage.getItem(profileKey);
-      if (value && /^[A-Za-z0-9_-]{43}$/.test(value)) return value;
+      if (value && isSecret(value)) return value;
     } catch {
       // Without storage, the host issues a new profile for each room.
     }
@@ -535,7 +584,7 @@ export function connect<View, Input>(
       const tokens: unknown = JSON.parse(sessionStorage.getItem(botKey) ?? "null");
       if (!Array.isArray(tokens)) return;
       saveless = true;
-      for (const token of tokens.slice(0, 63)) if (/^[A-Za-z0-9_-]{43}$/.test(token)) newBot(token);
+      for (const token of tokens.slice(0, 63)) if (isSecret(token)) newBot(token);
     } catch {
       // The player can start new bots in the next room.
     }
@@ -852,10 +901,29 @@ export function connect<View, Input>(
         back,
         ui.button("Players", () => choosePlayer()),
       );
-    const leave = openRoster && ui.button("Leave room", confirmLeave);
+    // Only a host with saves issues a key, and such a host has fixed seats.
+    const key = profile();
+    const other = openRoster
+      ? ui.button("Leave room", confirmLeave)
+      : key && ui.button("Progress key", () => showKey(key));
     const finish = !givesUpSeat() && ui.button("End match", confirmEnd);
-    if (leave && finish) ui.row(leave, finish);
+    if (other && finish) ui.row(other, finish);
     if (seat) ui.reference(seat.roomId, tick);
+  }
+  function showKey(
+    key: string,
+    text = "This secret opens your saved progress. Keep a copy, because Safari deletes it after seven days without a visit. A restored key replaces this one.",
+  ) {
+    ui.show("Progress key", text);
+    ui.progressKey(key, value => {
+      try {
+        localStorage.setItem(profileKey, value);
+        showKey(value, "Key restored. Your next room uses its progress.");
+      } catch {
+        ui.detail.textContent = "This browser refused to store the key.";
+      }
+    });
+    ui.button("Back", openMenu);
   }
   ui.options.onclick = openMenu;
 
