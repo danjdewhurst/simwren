@@ -140,7 +140,12 @@ try {
       let pending = null;
       let tick = 0;
       let sent = 0;
-      const show = () => render({ slot: 0, connected: [true], state, tick, ack: sent });
+      // A host sends JSON, so the client never shares an object with the rules.
+      const copy = value => JSON.parse(JSON.stringify(value));
+      const show = () => {
+        const view = game.view ? game.view(state, 0) : state;
+        render(copy({ slot: 0, connected: [true], state: view, tick, ack: sent }));
+      };
       show();
       setInterval(() => {
         state = game.step(state, [pending]);
@@ -157,7 +162,7 @@ try {
         if (move !== null && game.accepts(move) && (!game.legal || game.legal(state, 0, move))) pending = move;
       }
       return { send(move) {
-        queue(move);
+        queue(copy(move));
         return ++sent;
       } };
     }
