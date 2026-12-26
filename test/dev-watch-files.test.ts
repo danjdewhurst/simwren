@@ -189,6 +189,34 @@ class FakeWatcher extends EventEmitter {
   }
 }
 
+test("with native recursion one watcher covers the tree and a new directory does not restart it", t => {
+  const changes: string[] = [];
+  const started: [string, boolean][] = [];
+  let unnamed = 0;
+  let listener: (event: string, name: string | null) => void = assert.fail;
+  const watch = watchProject(
+    { changed: path => changes.push(path), unnamed: () => unnamed++, failed: assert.fail },
+    {
+      recursive: true,
+      watch(directory, options, listen) {
+        started.push([directory, options.recursive]);
+        listener = listen;
+        return new FakeWatcher() as unknown as FSWatcher;
+      },
+      stat: () => ({ isDirectory: () => true, ino: started.length, dev: 1, birthtimeMs: 1 }),
+    },
+  );
+  t.after(() => watch.close());
+  listener("rename", "levels");
+  listener("rename", join("levels", "one.ts"));
+  listener("change", join("node_modules", "x", "x.ts"));
+  assert.deepEqual(started, [[".", true]]);
+  assert.deepEqual(changes, ["levels", join("levels", "one.ts")]);
+  // The system can drop events. It then reports a change without a name.
+  listener("change", null);
+  assert.equal(unnamed, 1);
+});
+
 test("without native recursion each directory has a watcher that fails and recovers alone", t => {
   const code = (value: string) => Object.assign(new Error(value), { code: value });
   /** Directories by path, with an inode. Files need no entry. */

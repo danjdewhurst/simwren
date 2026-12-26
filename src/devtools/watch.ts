@@ -19,24 +19,44 @@ function ignored(path: string) {
 /** Root files that every build reads, besides the sources that tsc lists. */
 export const projectFiles = ["package.json", "tsconfig.json", "index.html", "assets.json"];
 
+export const isTypeScript = (path: string) => /\.(?:[cm]?ts|tsx)$/.test(path);
+
+/** Each TypeScript file of the project as an absolute path. It skips links, so a loop cannot trap it. */
+export function typescriptFiles(directory = "."): string[] {
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(directory, { withFileTypes: true });
+  } catch {
+    return [];
+  }
+  return entries.flatMap(entry => {
+    const path = join(directory, entry.name);
+    if (ignored(path)) return [];
+    if (entry.isDirectory()) return typescriptFiles(path);
+    return entry.isFile() && isTypeScript(path) ? [resolve(path)] : [];
+  });
+}
+
 /**
  * Decide whether a saved path can change the build. `inputs` holds absolute paths: the files tsc read
  * in the last build, the tsconfig files and the declared assets. A new TypeScript file counts too,
- * because tsc has not listed it yet. Tool output, such as a recorded trace or a README edit, does not
- * rebuild. Files that tsc wrote in the last build (`emitted`) never count. `any` makes every other
- * file count, for a file that a failed build could not find.
+ * because tsc has not listed it yet. One that the last build saw and did not read (`unread`) does not.
+ * Tool output, such as a recorded trace or a README edit, does not rebuild. Files that tsc wrote in the
+ * last build (`emitted`) never count. `any` makes every other file count, for a file that a failed
+ * build could not find.
  */
 export function isBuildInput(
   path: string,
   inputs: ReadonlySet<string>,
-  options: { emitted?: ReadonlySet<string>; any?: boolean } = {},
+  options: { emitted?: ReadonlySet<string>; unread?: ReadonlySet<string>; any?: boolean } = {},
 ) {
   if (ignored(path)) return false;
   const file = resolve(path);
   if (options.emitted?.has(file)) return false;
   if (inputs.has(file) || options.any) return true;
+  if (options.unread?.has(file)) return false;
   const name = relative(".", file).split(sep).join("/");
-  if (projectFiles.includes(name) || /\.(?:[cm]?ts|tsx)$/.test(name)) return true;
+  if (projectFiles.includes(name) || isTypeScript(name)) return true;
   // A directory that holds inputs can disappear or come back as a whole.
   const prefix = file + sep;
   for (const input of inputs) if (input.startsWith(prefix)) return true;
@@ -60,8 +80,10 @@ export interface WatchDependencies {
   isLink: (path: string) => boolean;
   list: (directory: string) => Pick<Dirent, "name" | "isDirectory" | "isSymbolicLink">[];
   /**
-   * Whether the system watches a whole tree through one watcher. On Linux, Node emulates this with a
-   * watcher per path. That emulation misses edits after a file or directory is replaced.
+   * Whether the system watches a whole tree through one watcher. The root then needs no other one. On
+   * macOS, each new watcher restarts the event stream of the process and can lose an edit. On Linux,
+   * Node emulates this with a watcher per path. That emulation misses edits after a file or directory
+   * is replaced.
    */
   recursive: boolean;
 }
@@ -77,6 +99,8 @@ const fileSystem: WatchDependencies = {
 export interface WatchHandlers {
   /** A path changed. `event` is "rename" when a file appeared or disappeared. */
   changed(path: string, event: string): void;
+  /** The system reported a change without a name, for example after it dropped events. */
+  unnamed?(): void;
   /** A directory has no working watcher, so saved edits in it do not reach `changed`. */
   failed(error: unknown): void;
   /** A single event could not be handled, for example a stat that the system refused. Watching goes on. */
@@ -86,9 +110,9 @@ export interface WatchHandlers {
 }
 
 /**
- * Watch the project root and its subdirectories, except dependencies, output and hidden files.
- * A removed directory ends its watcher without an error. Without native recursion, each directory
- * has its own watcher. A link below a top-level directory then reports changes in its direct target.
+ * Watch the project root and its subdirectories. Changes to dependencies, output and hidden files are
+ * not reported. Without native recursion, each directory has its own watcher. A removed directory ends
+ * its watcher without an error. A link below a top-level directory then reports changes in its direct target.
  */
 export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDependencies> = {}) {
   const dependencies = { ...fileSystem, ...overrides };
@@ -134,7 +158,6 @@ export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDe
    * because they can arrive before its watcher.
    */
   function add(path: string, report: boolean) {
-    const root = path === ".";
     const link = !dependencies.recursive && dirname(path) !== "." && dependencies.isLink(path);
     const info = dependencies.stat(path);
     // Most paths are ordinary files or new directories. Nothing below them has a watcher, so skip the search.
@@ -145,13 +168,14 @@ export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDe
     if (known) forget(path);
     let watcher: FSWatcher;
     try {
-      watcher = dependencies.watch(path, { recursive: dependencies.recursive && !root }, (event, name) => {
+      watcher = dependencies.watch(path, { recursive: dependencies.recursive }, (event, name) => {
         if (closed) return;
         try {
+          if (!name && !link) handlers.unnamed?.();
           const changed = name && !link ? join(path, name.toString()) : path;
           if (ignored(changed)) return;
           // Each directory reports the ones that appear, disappear or come back in it.
-          if (name && (root || !dependencies.recursive)) update(() => add(changed, true));
+          if (name && !dependencies.recursive) update(() => add(changed, true));
           handlers.changed(changed, link ? "rename" : event);
         } catch (error) {
           (handlers.warn ?? handlers.failed)(error);
@@ -173,7 +197,7 @@ export function watchProject(handlers: WatchHandlers, overrides: Partial<WatchDe
     });
     watchers.set(path, { watcher, identity });
     // Read the directory after its watcher starts, so no file falls between the two.
-    if (root || !(link || dependencies.recursive)) scan(path, report);
+    if (!link && !dependencies.recursive) scan(path, report);
   }
   function scan(directory: string, report: boolean) {
     let entries: ReturnType<WatchDependencies["list"]>;
