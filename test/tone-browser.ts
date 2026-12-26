@@ -228,6 +228,20 @@ export async function checkSound(browser: Browser, url: string) {
     await until(true);
     await page.evaluate(() => window.dispatchEvent(new Event("finish-resume")));
     await until(true);
+    // The browser stops the context, as a phone does for a call. The helper starts it again.
+    const stopped = await page.evaluate(async () => {
+      const { output } = window.soundCheck.sound;
+      const context = output?.context as AudioContext;
+      Object.assign(window, { output });
+      await context.suspend();
+      return context.state;
+    });
+    assert.equal(stopped, "suspended");
+    await page.waitForFunction(() => {
+      const { output } = window as unknown as { output: AudioNode };
+      return output.context.state === "running" && window.soundCheck.sound.output === output;
+    });
+    await until(true);
     await page.evaluate(() => window.dispatchEvent(new Event("pagehide")));
     await until(false);
 

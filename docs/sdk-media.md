@@ -198,6 +198,8 @@ if (state.score > previous.score) sound.tone({ from: 660, to: 990, seconds: 0.15
 
 Sound starts off, also after a reload, because a browser needs a user action first. The helper stores no choice. A click makes a new `AudioContext` and the next click closes it. Build your nodes in `onchange(output)` and keep none from an earlier output. Sound also goes off on `pagehide`. A newer click replaces a start that still waits.
 
-`onchange` runs after sound goes on or off. A start can take up to 2 seconds, because some audio devices are slow. `unlock()` of `createAudio()` waits only 250 ms, but its context can still start later. If a start fails or takes longer, sound stays off and `onproblem` runs once with the same problem object as `createAudio()`. `code` is `blocked`, or `unavailable` without Web Audio. An error from either callback goes to `reportError()`.
+A call, another app or a screen lock can stop sound that was on. The helper then asks the browser to start it again, also when the player returns to the page. `output` stays the same. If sound does not start within 2 seconds while the player sees the page, it goes off: `onchange(null)` runs, then `onproblem` with `blocked`. A click before that starts sound again and does not turn it off.
+
+`onchange` runs after sound goes on or off. A start can take up to 2 seconds, because some audio devices are slow. `unlock()` of `createAudio()` waits only 250 ms, but its context can still start later. If a start fails or takes longer, sound stays off and `onproblem` runs once with the same kind of problem object as `createAudio()`. `code` is `blocked`, or `unavailable` without Web Audio. An error from either callback goes to `reportError()`.
 
 The helper sets only `aria-pressed`. Write the button text yourself. Show the same information on screen, because some players leave sound off.

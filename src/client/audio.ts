@@ -496,8 +496,10 @@ export function tone(
 /**
  * Make a button turn sound on and off for a game that plays tones or its own nodes. Sound starts off, also
  * after a reload, because a browser needs a user action first. It goes off when the page is hidden by
- * navigation. It stays on after a disconnect unless the game calls `off()`. The helper sets only `aria-pressed`, so write the button text in
- * `onchange` and `onproblem`.
+ * navigation. It also goes off with a `blocked` problem when the browser stops it, for example for a call,
+ * and does not start it again within 2 seconds while the player sees the page. It stays on after a
+ * disconnect unless the game calls `off()`. The helper sets only `aria-pressed`, so write the button text
+ * in `onchange` and `onproblem`.
  */
 export function bindSound(
   button: HTMLButtonElement,
@@ -507,7 +509,10 @@ export function bindSound(
      * context, so build your nodes here and keep none from an earlier output. Errors go to `reportError()`.
      */
     onchange?: (output: AudioNode | null) => void;
-    /** Called once for a click that cannot start sound within 2 seconds. Errors go to `reportError()`. */
+    /**
+     * Called once for a click that cannot start sound within 2 seconds, and when the browser stops sound
+     * that was on and it does not start again. Errors go to `reportError()`.
+     */
     onproblem?: (problem: AudioProblem) => void;
   } = {},
 ): {
@@ -522,11 +527,15 @@ export function bindSound(
 } {
   const controller = new AbortController();
   const { signal } = controller;
+  const doc = button.ownerDocument;
   // The context that runs or starts now. Each start replaces it, so an older start has no effect.
   let context: AudioContext | null = null;
   let output: AudioNode | null = null;
+  // The wait for sound that the browser stopped. Each change of the context or the page starts it again.
+  let limit: ReturnType<typeof setTimeout> | undefined;
 
   function off() {
+    clearTimeout(limit);
     const wasOn = output !== null;
     output = null;
     button.setAttribute("aria-pressed", "false");
@@ -540,6 +549,21 @@ export function bindSound(
     guard(() => options.onproblem?.({ code, asset: null, message, cause }));
   }
 
+  // A call, another app or a screen lock can stop a context that runs. Ask for it again while the player
+  // sees the page. If it stays silent, turn sound off, so the button is honest and one click starts it.
+  function recover() {
+    clearTimeout(limit);
+    if (!context || !output || context.state === "running" || doc.visibilityState === "hidden") return;
+    let cause: unknown;
+    context.resume().catch((error: unknown) => {
+      cause = error;
+    });
+    limit = setTimeout(
+      () => fail("blocked", "The browser stopped sound. Select the sound button to try again.", cause),
+      startWait,
+    );
+  }
+
   async function on() {
     // Drop a start that still waits.
     off();
@@ -551,6 +575,7 @@ export function bindSound(
       return;
     }
     context = next;
+    next.addEventListener("statechange", recover, { signal });
     const cause = await resume(next, startWait);
     if (context !== next) return;
     if (next.state !== "running") {
@@ -565,8 +590,12 @@ export function bindSound(
   }
 
   button.setAttribute("aria-pressed", "false");
-  button.addEventListener("click", () => (output ? off() : void on()), { signal });
-  button.ownerDocument.defaultView?.addEventListener("pagehide", off, { signal });
+  // While the browser keeps sound silent, a click starts it again.
+  button.addEventListener("click", () => (output?.context.state === "running" ? off() : void on()), {
+    signal,
+  });
+  doc.addEventListener("visibilitychange", recover, { signal });
+  doc.defaultView?.addEventListener("pagehide", off, { signal });
   return {
     get output() {
       return output;
