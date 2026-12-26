@@ -75,6 +75,8 @@ export function createDisplay() {
   return {
     reset,
     receive(snapshot: Snapshot<State>, now: number) {
+      // The partner starts a new level at another place. The predictor does not know the levels.
+      if (local.latest?.state.level !== snapshot.state.level) remote.reset();
       glide(() => {
         const started = local.receive(snapshot, now);
         // The commands start again in another seat, connection, roster or match.

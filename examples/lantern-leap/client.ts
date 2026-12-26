@@ -2,7 +2,16 @@ import { connect } from "../../src/client/connection.ts";
 import { bindControls, bindMovement, bindReplay, observeCanvas } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { runners } from "./art.ts";
-import { courseOf, finished, game, homeTicks, resultTicks, sparkTotal, type State } from "./game.ts";
+import {
+  clockText,
+  courseOf,
+  finished,
+  game,
+  homeTicks,
+  resultTicks,
+  sparkTotal,
+  type State,
+} from "./game.ts";
 import { courses } from "./levels.ts";
 import type { Move } from "./motion.ts";
 import { blend, createDisplay } from "./prediction.ts";
@@ -29,10 +38,6 @@ const left = required<HTMLElement>("#left-time");
 const track = required("#track");
 const names = ["The Causeway", "Mushroom Cliffs", "Lighthouse Rock"];
 
-const clockText = (ticks: number) => {
-  const seconds = (ticks * game.tickMs) / 1000;
-  return `${Math.floor(seconds / 60)}:${(seconds % 60).toFixed(1).padStart(4, "0")}`;
-};
 const falls = (count: number) => (count ? `${count} ${count === 1 ? "fall" : "falls"}` : "No falls");
 /** The best time of a complete run in ticks. It lasts until the page closes. */
 let best = Infinity;

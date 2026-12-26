@@ -47,6 +47,11 @@ export const sparkTotal = courses.reduce((sum, { sparks }) => sum + sparks.lengt
 export const courseOf = ({ level }: Pick<State, "level">) => courses[level] as Course;
 /** The great lantern of the last level is lit. */
 export const finished = ({ level, over }: State) => over > 0 && level === courses.length - 1;
+/** Ticks as minutes and seconds for the page. Cut them to tenths once, so the seconds never round up to 60. */
+export function clockText(ticks: number) {
+  const tenths = Math.floor((ticks * game.tickMs) / 100);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+}
 
 function place(course: Course, lit: number, slot: number): Pick<Runner, "x" | "y"> {
   const { x, y } = course.lanterns[lit - 1] ?? { x: course.start.x, y: course.start.y + 16 };

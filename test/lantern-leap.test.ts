@@ -3,6 +3,7 @@ import { once } from "node:events";
 import test from "node:test";
 import { bots } from "../examples/lantern-leap/bot.ts";
 import {
+  clockText,
   courseOf,
   finished,
   game,
@@ -383,6 +384,20 @@ test("a paused replay shows the sparks and lanterns of its tick after a seek in 
   assert.deepEqual([...times.keys()], [0]);
 });
 
+test("the clock never shows 60 seconds", () => {
+  const ticks = [0, 1198, 1199, 1200, 2399, 2400, 12_345];
+  assert.deepEqual(ticks.map(clockText), [
+    "0:00.0",
+    "0:59.9",
+    "0:59.9",
+    "1:00.0",
+    "1:59.9",
+    "2:00.0",
+    "10:17.2",
+  ]);
+  for (let tick = 0; tick < 24_000; tick++) assert.match(clockText(tick), /^\d+:[0-5]\d\.\d$/);
+});
+
 test("a jump goes on after the result, the levels follow by themselves, and the end waits for a jump", () => {
   const goal = (courses[0] as Course).lanterns.at(-1);
   assert(goal);
@@ -750,6 +765,29 @@ test("the page shows falls, sparks and the partner only from the room", () => {
   assert.equal(runner(fallen).falls, 1);
   display.receive({ ...frame, state: fallen, tick: 14 }, 200);
   assert.equal(display.view(200)?.players[0]?.y, runner(fallen).y);
+});
+
+test("the partner stands at the start of a new level at once", () => {
+  const display = createDisplay();
+  const frame = { slot: 0, connected: [true, true], ack: 0 };
+  let state = at(0, [{ column: 60 }, { column: 125 }], { over: resultTicks });
+  let entered = 0;
+  for (let tick = 10; tick < 22; tick++) {
+    const from = state.level;
+    // The first runner ends the result of the first level with a jump.
+    state = game.step(state, [tick < 14 ? null : leap, null]);
+    const now = tick * 50;
+    display.receive({ ...frame, state, tick }, now);
+    if (state.level !== from) entered = now;
+    for (const wait of [0, 17, 33]) {
+      const view = display.view(now + wait);
+      assert(view);
+      assert.equal(view.level, state.level);
+      if (view.level) assert.equal(runner(view, 1).x, runner(state, 1).x, `${now + wait - entered} ms`);
+      else assert.equal(runner(view, 1).x, 125 * 16 + 3);
+    }
+  }
+  assert(entered);
 });
 
 test("both hosts serve the browser modules and no other file", { timeout: 60_000 }, async t => {
