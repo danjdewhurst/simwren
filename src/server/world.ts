@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { setImmediate } from "node:timers/promises";
 import { TraceValidationError, validateJson } from "../testing/trace.ts";
-import { createLocalSaveStore, isSaveGameId, SaveError } from "./saves.ts";
+import { createLocalSaveStore, isSaveGameId, maxSaveBytes, SaveError } from "./saves.ts";
 
 /** Pure server rules. Change schema whenever a stored state or change acquires a new meaning. */
 export interface WorldRules<State, Change> {
@@ -77,18 +78,34 @@ export async function openWorld<State, Change>(
     return checked(rules.apply(structuredClone(before), structuredClone(change)));
   }
 
-  async function publish(next: number, start: State, log: Change[], result: State) {
+  /** Let the host run its matches between the steps, because each one copies and checks the whole state. */
+  async function replay(start: State, log: readonly Change[]) {
+    let result = start;
+    for (const change of log) {
+      result = step(result, change);
+      await setImmediate();
+    }
+    return result;
+  }
+
+  function encode(next: number, start: State, log: Change[], result: State) {
     if (!natural(next)) throw new RangeError("World revision exhausted.");
     const header = { format: "simwren-world", version: 1, worldId, schema, revision: next };
     const checkpoint = { ...header, state: result };
     const data = { ...header, base: start, changes: log, checkpoint: digest(checkpoint) };
     validateJson({ data }, "$");
     validateJson(checkpoint, "$");
+    const journal = JSON.stringify({ data, checksum: digest(data) });
+    return { next, start, log, result, journal, checkpoint: JSON.stringify(checkpoint) };
+  }
+
+  async function publish(files: ReturnType<typeof encode>) {
+    const { next, start, log, result, journal, checkpoint } = files;
     // The journal rename is the commit point. An orphan checkpoint cannot
     // advance the world, even if the process exits between these writes.
-    if (next > 0) await store.write(worldId, checkpointKey(next), JSON.stringify(checkpoint));
-    await store.write(worldId, journalKey, JSON.stringify({ data, checksum: digest(data) }));
-    if (next === 0) await store.write(worldId, checkpointKey(next), JSON.stringify(checkpoint));
+    if (next > 0) await store.write(worldId, checkpointKey(next), checkpoint);
+    await store.write(worldId, journalKey, journal);
+    if (next === 0) await store.write(worldId, checkpointKey(next), checkpoint);
     revision = next;
     base = start;
     changes = log;
@@ -103,7 +120,7 @@ export async function openWorld<State, Change>(
           throw new SaveError("corrupt", "Missing world journal. Restore a backup.");
       }
       const initial = checked(rules.initial());
-      await publish(0, initial, [], initial);
+      await publish(encode(0, initial, [], initial));
       return;
     }
     let journal: Record<string, unknown>;
@@ -160,7 +177,7 @@ export async function openWorld<State, Change>(
           "Reopen with the previous rules to repair the checkpoint before migration.",
         );
       const migrated = checked(rules.migrate(previous, cached.state));
-      await publish(at + 1, migrated, [], migrated);
+      await publish(encode(at + 1, migrated, [], migrated));
       return;
     }
     base = checked(record.base);
@@ -168,7 +185,7 @@ export async function openWorld<State, Change>(
       throw new SaveError("progress", "Game rejected world history.");
     changes = log;
     revision = at;
-    state = cached ? checked(cached.state) : changes.reduce(step, base);
+    state = cached ? checked(cached.state) : await replay(base, changes);
     if (!cached) {
       const restored = { format: "simwren-world", version: 1, worldId, schema, revision, state };
       if (digest(restored) !== checkpoint)
@@ -198,17 +215,17 @@ export async function openWorld<State, Change>(
         // Predicates and rules must see the same representation as replay.
         const change: unknown = JSON.parse(JSON.stringify(operation.change));
         if (!rules.acceptsChange(change)) throw new SaveError("progress", "Game rejected world change.");
-        const compact = changes.length === limit;
-        await publish(
-          revision + 1,
-          compact ? state : base,
-          compact ? [change] : [...changes, change],
-          step(state, change),
-        );
+        const next = revision + 1;
+        const result = step(state, change);
+        let files = changes.length < limit ? encode(next, base, [...changes, change], result) : undefined;
+        // A history that is full or does not fit starts again from the current state.
+        if (!files || Buffer.byteLength(files.journal) > maxSaveBytes)
+          files = encode(next, state, [change], result);
+        await publish(files);
       } else {
         if (!changes.length) throw new RangeError("No world change to roll back.");
         const log = changes.slice(0, -1);
-        await publish(revision + 1, base, log, log.reduce(step, base));
+        await publish(encode(revision + 1, base, log, await replay(base, log)));
       }
       return snapshot();
     } finally {
