@@ -193,7 +193,7 @@ CI and `npm run check` cover argument validation, missing browser tools and buil
 
 ## Lantern Yard
 
-Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. It also checks hits, misses, bounces, ties, solo play and new rounds. Bots play 32 duels to compare the seats and the sides. After wild rounds each courier must still cross the yard. The CLI test uses fresh processes and rejects a substituted initial physics snapshot.
+Run `node --test test/lantern-yard.test.ts` for input rejection, collisions, jumps, ball reuse and JSON trace replay. It also checks hits, misses, bounces, ties, solo play and new rounds. Bots play 32 duels to compare the seats and the sides. After wild rounds each courier must still cross the yard. The CLI test records a match in a new process and replays it in the test process. It also rejects a substituted initial physics snapshot.
 
 Run `npm run test:yard` with Playwright Chromium installed or set `CHROME_PATH` to a Chrome executable. This separate WebGL check uses software graphics. It compares the two clients at matching ticks, exercises keyboard, emulated touch and simulated gamepad controls, switches cameras and replays the live server trace in memory. Then it plays a duel and a solo round to the result with real keys and checks the layout at four sizes. With chosen states it checks that no touch button hides a courier in a front corner, that a replay keeps the best time and that each phase is announced once. After a build, `node test/yard-browser.ts staged` runs only this part. Set `SIMWREN_SHOTS` to a directory for screenshots. It does not test physical phone GPUs.
 

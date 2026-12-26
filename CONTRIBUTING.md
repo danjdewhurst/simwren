@@ -18,7 +18,7 @@ Run `npm run --silent playtest` for a Seed Dash bot match. Choose a [checkout ex
 
 ## Test and release
 
-The [evidence archive](docs/archive/README.md) indexes past trials, benchmark results and screenshots. Keep new results separate from the current procedures.
+The [evidence archive](docs/archive/README.md) indexes past trials, benchmark results and screenshots. Keep new results separate from the current procedures. Attach review screenshots to the pull request. Commit an image only when a guide, report or the archive links to it in the same change.
 
 - Between edits, use [the fast local check](docs/testing.md#fast-local-check) with the default tests or your own selection.
 - Before a PR, [choose coverage for your change](docs/testing.md#choose-coverage-by-change) and run `npm run check`. See [local checks and CI jobs](docs/testing.md#current-checks) for coverage and [optional browser checks](docs/testing.md#optional-browser-checks) for visual changes.

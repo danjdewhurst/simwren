@@ -95,9 +95,10 @@ const audio = createAudio(assets, {
   effects: 0.8,
   onproblem: problem => showHint(problem.message),
 });
-// Browsers play sound only after an input event. After the player turns sound on, ask again from each input handler.
+// Browsers play sound only after an input event. After the player turns sound on, ask again from each
+// input handler while sound does not run.
 button.addEventListener("click", () => {
-  if (soundChosen) void audio.unlock();
+  if (soundChosen && audio.status !== "running") void audio.unlock();
 });
 
 const scene = sceneTracker({
@@ -117,7 +118,7 @@ if (state.score > previous.score) void audio.effect("chime");
 | `effect(name)` | Plays a clip once. Clips can overlap. Resolves `false` without sound while audio is locked or the clip fails. Effects never queue for later. |
 | `setVolume(channel, value)`, `volume(channel)` | `channel` is `"music"` or `"effects"`. Values run from 0 to 1. A value below 0 becomes 0 and a value above 1 becomes 1. `NaN` or a non-number throws `RangeError`. The default for each channel is 1. Changes ramp over a few milliseconds, so they do not click. |
 | `mute(muted)`, `muted` | Silences both channels and keeps the volumes. The music keeps its position, so unmute continues it. |
-| `track`, `playing` | The requested track and the track that plays now. Both are null when no music plays. |
+| `track`, `playing` | `track` is the track that the game requested last. It keeps its name while audio is locked and after a failed load. It is null before the first request, after `music(null)` and after `close()`. `playing` is the track that plays now, or null. Use `playing` to check whether music plays. |
 | `stopEffects()` | Stops the effects that play now. An effect whose clip still loads never starts. Call it when a scene ends. |
 | `close()` | Stops all sound, disconnects its nodes, removes listeners and closes the context that the module created. A context from `options.context` stays open. Later calls, `setVolume()` and `mute()` change nothing. Release the assets separately. |
 

@@ -548,6 +548,31 @@ async function sceneSession(t: TestContext, source: unknown) {
   return { file, text, call, revision, saved, preview, refused };
 }
 
+test("the level format in the package describes each scene field and a complete NPC", async t => {
+  const guide = readFileSync("docs/sdk-studio.md", "utf8");
+  const file = fixture(t);
+  writeFileSync(file, JSON.stringify(flatProject()));
+  const { call, request } = await client(t, file, "--write");
+  const { tools } = (await request("tools/list")).result;
+  const scene = tools.find((tool: { name: string }) => tool.name === "preview_scene").inputSchema.properties;
+  for (const name of Object.keys(scene.set.properties))
+    assert(guide.includes("`" + name + "`"), `docs/sdk-studio.md lacks ${name}`);
+  const npc = scan("docs/sdk-studio.md", guide)
+    .snippets.filter(snippet => snippet.language === "json" && snippet.code.includes('"behaviour"'))
+    .map(snippet => JSON.parse(snippet.code))[0];
+  assert(npc);
+  for (const name of [npc, npc.tree, npc.tree.branches[0]].flatMap(Object.keys))
+    assert(guide.includes("`" + name + "`"), `docs/sdk-studio.md lacks ${name}`);
+  const { revision } = (await call("list_scenes")).structuredContent;
+  const { structuredContent: plan } = await call("preview_scene", {
+    revision,
+    scene: "level-1",
+    set: { npc },
+  });
+  assert(!(await call("commit", { revision, preview: plan.preview })).isError);
+  assert.deepEqual(JSON.parse(readFileSync(file, "utf8")).levels[0].npc, npc);
+});
+
 test("the documented example turns a flat map into a level with two plates", async t => {
   const { snippets } = scan("docs/studio-mcp.md", readFileSync("docs/studio-mcp.md", "utf8"));
   const [edit, play] = snippets.filter(s => s.language === "json").map(s => JSON.parse(s.code));

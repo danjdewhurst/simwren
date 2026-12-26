@@ -38,7 +38,7 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 ## Solo game templates
 
-The npm 0.1.0 release lacks solo templates. With the [0.2.0 SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+The npm 0.1.0 release lacks solo templates. With the [published SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
 <!-- guide: checkout -->
 ```sh
@@ -129,6 +129,8 @@ export default defineProject(game, {
   start: seed => ({ ...game.initial(), random: seed }),
 });
 ```
+
+This setting does not change `dev`, `rooms` or a deployment. Their matches still start from `initial()`, so every room gets the same deal. To deal each room at random, [replace `initial()` for the live hosts](agent-guide.md#give-each-live-match-a-random-start).
 
 `simwren sweep [--runs N] [--seed N] [--json]` then plays the project's bots on consecutive seeds. The defaults are 100 runs from seed 1. Use 1–10000 runs. Each match uses the normal playtest with its `invariant`, `check`, tick budget and replay.
 

@@ -28,3 +28,14 @@ For a new run, use the [paired protocol](../benchmark/protocol.md), [effort prot
 ## Browser and host evidence
 
 The [local test records](local.md) cover [Tide Call and Seed Dash](local.md#browser-checks), [private rooms and replay](local.md#room-recovery), [Studio graphics](local.md#scene-appearance), [container admission](local.md#private-container) and [solo starter screenshots](local.md#solo-templates). Report commits identify the source of the notes where the exact test build was not recorded. Screenshots remain in [the original asset directory](../assets).
+
+## Screenshots
+
+These images show how the main tools and games looked when they changed. Most have a matching `-before.png`. Run `git log -- docs/assets/NAME` to find the change that added any other image.
+
+| Area | Images |
+| --- | --- |
+| Studio editor | [First version](../assets/studio.png) · [Models and puzzles](../assets/studio-interactive.png) · [Level projects](../assets/projects-after.png) · [Rule editor](../assets/rule-editor-after.png) · [Generated layouts](../assets/layout-after.png) · [Player panels](../assets/studio114-after.png) · [Two-player playtest](../assets/studio-two-player-playtest-after.png) |
+| Development page | [Seats](../assets/dev-seats.png) · [Bots](../assets/dev-bots-after.png) · [Traffic](../assets/dev-traffic-after.png) · [Lag](../assets/dev-lag-after.png) · [Live match debugger](../assets/debugger-live-after.png) |
+| Private rooms | [Invite link](../assets/invite-link-after.png) · [Waiting room](../assets/waiting-room-waits-after.png) · [Player names](../assets/player-names-start.png) · [Practice bots](../assets/practice-bots-after.png) · [Remove a player](../assets/remove-player-after.png) |
+| Games | [Foggy Pane](../assets/foggy-pane.png) · [Paint the Quay](../assets/paint-quay.png) · [Lantern Yard ball game](../assets/lantern-yard-game-after.png) · [Thornwall waves](../assets/thornwall-wave-after.png) · [Landscape phones](../assets/landscape-phones-after.png) |

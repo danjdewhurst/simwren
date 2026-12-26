@@ -136,8 +136,8 @@ interface Track {
 
 /**
  * Create music and effect channels for clips from `openAssets()`. Create it once per page. Browsers block
- * sound until a user gesture, so call `unlock()` from your input handlers. The game stays playable while
- * audio is locked or a clip fails to load.
+ * sound until a user gesture, so call `unlock()` from your input handlers while `status` is not
+ * `running`. The game stays playable while audio is locked or a clip fails to load.
  */
 export function createAudio(assets: Pick<Assets, "audio">, options: AudioOptions = {}): GameAudio {
   const volumes: Record<AudioChannel, number> = {

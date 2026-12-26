@@ -6,7 +6,7 @@
 
 ## Optional 3D modules
 
-[Install Simwren 0.2.0 or a local archive](reference.md#use-the-sdk) to use these entry points. The controller has no graphics dependencies. For the Three.js display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
+[Install Simwren or a local archive](reference.md#use-the-sdk) to use these entry points. The controller has no graphics dependencies. For the Three.js display modules, install the versions used by [Wildwood](https://github.com/danjdewhurst/simwren/blob/main/examples/wildwood/scene.ts) with `npm install three@0.187.0` and, for TypeScript, `npm install -D @types/three@0.187.0`. Supply your own Three.js instance and loader. Bundle the browser modules or serve them with an import map.
 
 ## Character movement
 
