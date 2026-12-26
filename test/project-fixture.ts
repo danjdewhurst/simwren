@@ -17,6 +17,9 @@ import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import type { TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
+import { runCli } from "../src/cli/cli.ts";
+import { projectCommands } from "../src/cli/project.ts";
+import { capture, parseResult } from "./cli-process.ts";
 
 export const config = {
   compilerOptions: {
@@ -122,7 +125,11 @@ export function fixture(t: { after(hook: () => void): void }, install = installS
   /** Like `run`, but other work can go on until the command ends. */
   async function start(args: string[], status = 0) {
     const child = spawn(process.execPath, [bin, ...args, "--json"], { cwd, timeout: 45_000 });
-    const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+    const [stdout, stderr] = await Promise.all([
+      text(child.stdout),
+      text(child.stderr),
+      once(child, "close"),
+    ]);
     return read({ status: child.exitCode, stdout, stderr }, status);
   }
   return { cwd, file, write, bin, run, start, reset, stubCompiler };
@@ -148,13 +155,18 @@ export function linkedFixture(t: { after(hook: () => void): void }) {
   });
 }
 
+/** Run a project command in this process, for a result that needs neither a build nor the project. */
+export async function commandHere(args: string[], status = 0) {
+  return parseResult(await capture(() => runCli([...args, "--json"], projectCommands(), "simwren")), status);
+}
+
 /** Run commands of the installed SDK in this process and directory. Use it only where the launch is not under test. */
 export async function installedCommands({ cwd, file }: Pick<ReturnType<typeof fixture>, "cwd" | "file">) {
   const load = (name: string) =>
     import(pathToFileURL(file(`node_modules/simwren/dist/src/cli/${name}`)).href);
-  const { loadProject, projectCommands }: typeof import("../src/cli/project.ts") = await load("project.js");
+  const project: typeof import("../src/cli/project.ts") = await load("project.js");
   const { screenshot }: typeof import("../src/cli/screenshot.ts") = await load("screenshot.js");
-  const commands = [...projectCommands(), screenshot];
+  const commands = [...project.projectCommands(), screenshot];
   let key = 1;
   return async (t: TestContext, name: string, options: Record<string, string> = {}, argument = "") => {
     const home = process.cwd();
@@ -164,7 +176,7 @@ export async function installedCommands({ cwd, file }: Pick<ReturnType<typeof fi
     const consoles = [t.mock.method(console, "error", print), t.mock.method(console, "log", print)];
     try {
       // A new key makes Node read the edited project again. The command reports any error itself.
-      await loadProject(++key).catch(() => {});
+      await project.loadProject(++key).catch(() => {});
       lines.length = 0;
       const command = commands.find(item => item.name === name);
       assert(command, name);

@@ -11,15 +11,7 @@ import { pathToFileURL } from "node:url";
 import { replayChanged } from "../src/cli/commands.ts";
 import { describeBuildFailure } from "../src/devtools/build.ts";
 import { errorDetail } from "../src/devtools/reload.ts";
-import {
-  client,
-  entry,
-  fixture,
-  game,
-  installedCommands,
-  linkedFixture,
-  trace,
-} from "./project-fixture.ts";
+import { client, entry, fixture, game, installedCommands, linkedFixture, trace } from "./project-fixture.ts";
 
 // Most cases break only the rules or simwren.ts, so they share one project and need no TypeScript.
 const { cwd, run, start, write, file, reset, stubCompiler } = fixture({ after });

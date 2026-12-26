@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { projectCommands } from "../src/cli/project.ts";
 import { buildProject } from "../src/dev.ts";
-import { config, entry, linkedFixture as fixture, game } from "./project-fixture.ts";
+import { commandHere, config, entry, linkedFixture as fixture, game } from "./project-fixture.ts";
 
 test("check and dev refuse stale builds and keep compiler output off stdout", t => {
   const { run, write, file } = fixture(t);
@@ -96,11 +96,10 @@ test("check accepts a game directory entered through a link or in another letter
   }
 });
 
-test("dev refuses an invalid port and check takes none", async t => {
-  const { run } = fixture(t);
-  assert.match(run(["dev", "--help"]).result.help, /--bots.*--json/);
-  assert.equal(run(["check", "--port=0"], 2).result.code, "usage");
-  assert.equal(run(["dev", "--port=65536"], 2).result.code, "usage");
+test("dev refuses an invalid port and check takes none", async () => {
+  assert.match((await commandHere(["dev", "--help"])).help, /--bots.*--json/);
+  await commandHere(["check", "--port=0"], 2);
+  await commandHere(["dev", "--port=65536"], 2);
   const dev = projectCommands().find(({ name }) => name === "dev");
   assert(dev);
   for (const value of ["-1", "1.5", "0x80", "1e2"]) {
