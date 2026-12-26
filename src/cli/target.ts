@@ -44,7 +44,7 @@ const usage = () =>
   );
 
 // Use a fresh, non-interactive connection. Stage interpolates only a validated IPv4 address and a hex digest.
-function targetSsh(alias: string, command: string, input?: Buffer) {
+function targetSsh(alias: string, command: string, input?: Buffer, timeout = input ? 660000 : 15000) {
   return spawnSync(
     "ssh",
     [
@@ -65,7 +65,7 @@ function targetSsh(alias: string, command: string, input?: Buffer) {
     ],
     {
       encoding: "utf8",
-      timeout: input ? 660000 : 15000,
+      timeout,
       maxBuffer: 16384,
       input,
       stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
@@ -262,6 +262,7 @@ function live(
     alias,
     `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`,
     publish?.body,
+    publish ? 660000 : 60000,
   );
   const uncertain = () =>
     failure(
@@ -271,11 +272,21 @@ function live(
     );
   if (response.status === 14)
     return failure("address", "Target address changed.", "Check the SSH alias and registered address.");
-  if (response.error || response.status === 255) return uncertain();
+  if (response.status === 255) return uncertain();
   try {
     const result = JSON.parse(response.stdout.trim().split("\n").at(-1) ?? "");
-    if (result?.ok === false && response.status === 1) {
+    if (
+      result?.ok === false &&
+      (response.status === 1 || (response.status === 2 && result.code === "protocol"))
+    ) {
       const hints: Record<string, string> = {
+        docker: "Check the Docker engine and Unix socket.",
+        image: "Check the staged image and matching SDK.",
+        start: "Check the assigned port and container limits.",
+        health: "Check game initialization, player views and image health.",
+        bundle: "Rebuild the project with matching SDK versions.",
+        transfer: "Check the bundle transfer and SSH connection.",
+        stale: "Ask the operator to check and unroute the orphaned route.",
         exists: "Replacement is disabled. Check simwren status.",
         owner: "Choose an unused hostname for this project.",
         saves: "Use a stateless game or local deploy with a data volume.",
@@ -289,6 +300,11 @@ function live(
         host: "Check Docker access and the prepared host.",
       };
       const code = result.code;
+      if (result.cleanup === false)
+        return {
+          ...failure("cleanup", "Host cleanup was incomplete.", hints.cleanup as string),
+          cleanup: false,
+        };
       if (typeof code === "string" && Object.hasOwn(hints, code))
         return failure(code, "Host operation failed.", hints[code] as string);
       if (["access", "page", "asset", "socket", "control", "route"].includes(code))
@@ -300,6 +316,7 @@ function live(
       return uncertain();
     }
     if (
+      response.error ||
       response.status !== 0 ||
       result?.ok !== true ||
       typeof result.release !== "string" ||
