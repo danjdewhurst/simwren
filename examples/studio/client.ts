@@ -522,16 +522,12 @@ async function start() {
   };
 
   /** The fields that wait for a button. A restored value is not a change. */
-  const openFields = () =>
-    JSON.stringify(
-      Array.from(
-        document.querySelectorAll<HTMLInputElement>(
-          ":is(#instance, #properties, #exitPanel) :is(input, select)",
-        ),
-        field => (field.type === "checkbox" ? field.checked : field.value),
-      ),
+  const openFields = (panels = "#instance, #properties, #exitPanel") =>
+    Array.from(document.querySelectorAll<HTMLInputElement>(`:is(${panels}) :is(input, select)`)).filter(
+      field => shownFields.get(field) !== content(field),
     );
-  let shownFields = "";
+  const content = (field: HTMLInputElement) => (field.type === "checkbox" ? field.checked : field.value);
+  const shownFields = new Map<HTMLInputElement, string | boolean>();
   // The field with text that no change event has committed yet.
   let typing: HTMLInputElement | undefined;
   document.addEventListener("input", ({ target }) => {
@@ -652,7 +648,7 @@ async function start() {
       session.workspace.project.levels.find(l => l.id === session.workspace.active)?.exits,
       showNpc(),
     );
-    shownFields = openFields();
+    for (const field of openFields()) shownFields.set(field, content(field));
   }
   function resetTools() {
     tool = "select";
@@ -871,15 +867,25 @@ async function start() {
    * or undefined if the open object change is invalid.
    */
   function beforeDownload() {
+    // These fields have their own buttons, so a download leaves them open.
+    const open = shared?.viewer
+      ? []
+      : openFields("#properties, #exitPanel").map(field => ({ field, value: field.value }));
     const saved = keepObject();
     // The host can refuse every edit. The author must still get a file.
     const held = saved === undefined && failure instanceof SubmitError;
     if (saved === undefined && !held) return;
     if (refused) refresh();
+    for (const { field, value } of open) field.value = value;
     const missing = shared?.catchUp();
-    const gaps =
-      (held ? " · The open object change is not included" : "") +
-      (missing ? " · Changes from " + missing + " are not included" : "");
+    const gaps = [
+      held && "The open object change is",
+      open.some(({ field }) => field.closest("#properties")) && "The open model change is",
+      open.some(({ field }) => field.closest("#exitPanel")) && "The open exit change is",
+      missing,
+    ]
+      .map(gap => (gap ? " · " + gap + " not included" : ""))
+      .join("");
     return (text: string) => notice((saved ?? "") + text + gaps, !!gaps);
   }
   el("exportGame").onclick = async () => {
@@ -1102,7 +1108,7 @@ async function start() {
       () =>
         playtest.active ||
         !!document.querySelector("dialog[open]") ||
-        (!shared.viewer && (openFields() !== shownFields || !!typing?.matches(":focus"))),
+        (!shared.viewer && (!!openFields().length || !!typing?.matches(":focus"))),
       receive,
       () => session.workspace.project,
       viewport.cancel,

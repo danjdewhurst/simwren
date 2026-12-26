@@ -332,6 +332,30 @@ async function everyPath(page: Page) {
     assert.match(text, new RegExp(`"x":8,"z":4,"asset":"[^"]+","scale":${size}[,}]`), id);
     await notice.filter({ hasText: /^Object updated · E/ }).waitFor();
   }
+  // Model and exit changes have their own buttons. The file lacks them, but they stay open.
+  await edit();
+  const [width, condition] = [page.locator("#width"), page.locator("#condition")];
+  const oldWidth = await width.inputValue();
+  assert.equal(await condition.inputValue(), "complete");
+  await width.fill("1.3");
+  await condition.selectOption("touch");
+  const partial = await downloadFrom(page, "#saveProject");
+  assert(!(await readFile(await partial.path(), "utf8")).includes('"width":1.3'));
+  await notice
+    .filter({
+      hasText:
+        /^Object updated · .*The open model change is not included · The open exit change is not included$/,
+    })
+    .waitFor();
+  assert.equal(await width.inputValue(), "1.3");
+  assert.equal(await condition.inputValue(), "touch");
+  await width.fill(oldWidth);
+  await condition.selectOption("complete");
+  await downloadFrom(page, "#saveProject");
+  await notice
+    .filter({ hasText: /^Exported project\.json · npm run start:studio -- project\.json$/ })
+    .waitFor();
+
   // An invalid change stops the download once. The second attempt discards it.
   await door.click();
   await page.locator("#scale").fill("9");
