@@ -250,7 +250,7 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | [mechanics](../test/studio-browser/mechanics.ts) | Paint terrain with a mouse and a finger, cancel and undo a stroke, and refuse a cliff at a gem. Edit NPC behaviour, joints and linked prefab instances. |
 | [rules](../test/studio-browser/rules.ts) | Author custom rules and check routes for both players. Win with gems and lose to the NPC and the timer in Playtest and the exported game. |
 | [exportsAndTravel](../test/studio-browser/exportsAndTravel.ts) | Check loss conditions and travel between scenes in the editor and standalone game. |
-| [rejoin](../test/studio-browser/rejoin.ts) | Finish a browser export with keyboard and touch controls, then rejoin after a dropped connection. |
+| [rejoin](../test/studio-browser/rejoin.ts) | Finish a browser export with keyboard and touch controls, then rejoin after a dropped connection. In a private room, leave the tab while the room waits, with the room options open and during play. |
 | [assets](../test/studio-browser/assets.ts) | Review, import and place generated models. |
 | [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. Check the pictures between two ticks, the direction of the explorer, reduced motion and a still view that draws nothing. |
 | [coop](../test/studio-browser/coop.ts) | Playtest a draft with both players on one computer: keys, gamepad, on-screen buttons, panels and a level that needs two. Keep an Inspector change that the author did not apply. |

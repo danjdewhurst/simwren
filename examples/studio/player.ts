@@ -34,8 +34,13 @@ if (status && canvas && title) {
       menu.close();
     };
     menu.oncancel = resetInput;
+    /** A private room shows its lobby, its pause and its options in a dialog of its own. */
+    const roomDialog = () =>
+      [...document.body.children].some(node => node.shadowRoot?.querySelector("dialog[open]"));
     document.addEventListener("visibilitychange", () => {
-      if (document.hidden) suspend();
+      if (!document.hidden) return;
+      if (roomDialog()) resetInput();
+      else suspend();
     });
     const ui = document.getElementById("playerUI");
     if (!ui) throw new Error("Missing player interface");

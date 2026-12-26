@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import type { Browser, Page } from "playwright-core";
 import { puzzle } from "../../examples/studio/two-switch.ts";
 import { withGame } from "../studio-export.ts";
 import { downloadFrom, type StudioFixture } from "./fixture.ts";
@@ -49,4 +50,40 @@ export async function rejoin({ browser, open, serve, errors }: StudioFixture) {
     await mobile.close();
     await desktop.close();
   });
+  await withGame(await game.path(), url => privateRoom(browser, url), false, "examples/studio/private.js");
+}
+
+/** Leave the page and return, for example to send the invite in another app. */
+const switchTab = (page: Page) =>
+  page.evaluate(() => {
+    for (const hidden of [true, false]) {
+      Object.defineProperty(document, "hidden", { configurable: true, value: hidden });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }
+  });
+
+/** The pause dialog must not cover a dialog of the room. */
+async function privateRoom(browser: Browser, url: string) {
+  const [host, guest] = [await browser.newPage(), await browser.newPage()];
+  for (const page of [host, guest]) await page.goto(url);
+  const pause = host.locator("#break");
+  await host.getByRole("button", { name: "Create room" }).waitFor();
+  await switchTab(host);
+  await host.getByRole("button", { name: "Create room" }).click();
+  // The waiting room already shows the level.
+  await host.locator("#score").filter({ hasText: "P1" }).waitFor();
+  await switchTab(host);
+  assert(await pause.isHidden());
+  await host.getByRole("button", { name: "Copy code" }).click({ timeout: 5000 });
+  await guest.locator("#invite").fill(await host.getByLabel("Invite code", { exact: true }).inputValue());
+  await guest.getByRole("button", { name: "Join room" }).click();
+  const options = host.getByRole("button", { name: "Room options" });
+  await options.click();
+  await switchTab(host);
+  assert(await pause.isHidden());
+  await host.getByRole("button", { name: "Back to game" }).click({ timeout: 5000 });
+  await switchTab(host);
+  assert(await pause.isVisible());
+  await host.locator("#resume").click();
+  for (const page of [host, guest]) await page.close();
 }
