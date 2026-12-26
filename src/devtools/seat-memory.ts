@@ -16,6 +16,7 @@ const maxKeys = 64;
  * The first room socket of a page is its player. Each further one, such as a practice bot, gets a mark after the key.
  * When the socket of the player closes, the next one takes its place.
  * The frame stays invisible until this script runs, because without a key it can get the view of another player.
+ * It is one line, so an error in a later inline script keeps its line in index.html.
  */
 export const tabSeat = `<script>{const item="simwren-dev-tab",frame=name.startsWith("${seatPrefix}")&&frameElement;
 let player,key=frame&&name+"-"+frame.dataset.page;
@@ -35,7 +36,7 @@ url.search+=(url.search?"&":"?")+(build?"simwren-build="+build+"&":"")+"simwren-
 const socket=Reflect.construct(target,args,self);
 if(room&&!extra)player=socket;
 if(frame&&room)socket.addEventListener("close",event=>{if(event.code===4001)tell("full")});
-return socket}})}</script>`;
+return socket}})}</script>`.replaceAll("\n", "");
 
 /** The connections of a replaced room. */
 export interface SeatedTabs {
