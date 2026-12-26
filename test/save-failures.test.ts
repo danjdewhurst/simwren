@@ -639,3 +639,139 @@ test("a step checks changed progress once and does not validate or hash the save
   }
   await profiles.stop();
 });
+
+test("a store that refuses a save for good gets no more writes from that seat", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  let writes = 0;
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        ...memory().store,
+        async write() {
+          writes++;
+          throw new SaveError("limit", "The save directory is full.");
+        },
+      }),
+    },
+  );
+  const { a } = await pair(await serve(t, host));
+  await score(a, 6);
+  await host.rooms.stop();
+  assert.equal(writes, 1);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0] ?? "", /Stopped saving profile .*\(limit\)/);
+});
+
+test("a rejected write from any store clears the cached value", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const written: number[] = [];
+  const { store, saves } = memory();
+  const base = tallySaves({
+    ...store,
+    async write(game, key, text) {
+      // The second write commits, but its reply is lost.
+      await store.write(game, key, text);
+      if (written.push(points(text)) === 2) throw new Error("Connection reset");
+    },
+  });
+  const host = createRoomHost(
+    tally,
+    {},
+    { saves: { ...base, progress: (state, slot) => ({ points: (state.points[slot] ?? 0) % 2 }) } },
+  );
+  const { a } = await pair(await serve(t, host));
+  await score(a, 3);
+  await host.rooms.stop();
+  assert.deepEqual(written, [1, 0, 1]);
+  assert.deepEqual([...saves.values()].map(points), [1]);
+});
+
+test("a load reads again when the store refused a write after an unconfirmed one", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const { store, saves } = memory();
+  const attempts: number[] = [];
+  let reads = 0;
+  let finish: () => void = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  t.after(() => finish());
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        async read(_, key) {
+          const text = saves.get(key);
+          if (++reads === 1) await gate;
+          return text;
+        },
+        async write(game, key, text) {
+          attempts.push(points(text));
+          if (points(text) === 3) throw new SaveError("limit", "The save directory is full.");
+          await store.write(game, key, text);
+          // This write commits, but its reply is lost.
+          if (points(text) === 2) throw new Error("Connection reset");
+        },
+      }),
+    },
+  );
+  const url = await serve(t, host);
+  const { a, b } = await pair(url);
+  const { profile, token } = a.seat;
+  assert(profile);
+  await score(a, 1);
+  a.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  // This load holds the one-point save while the owner returns and scores.
+  const again = peer<Tally>(url, { type: "create", profile });
+  await poll(() => reads === 1);
+  const resumed = peer<Tally>(url, { type: "resume", token });
+  await resumed.until(frame => frame.phase === "playing");
+  await score(resumed, 3);
+  assert.deepEqual(attempts, [1, 2, 3]);
+  await b.until(frame => frame.phase === "playing" && frame.state.points[0] === 3);
+  resumed.socket.terminate();
+  await b.until(frame => frame.phase === "paused");
+  finish();
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [2, 0]);
+  assert.equal(reads, 2);
+});
+
+test("progress that changes during a failing write gets its own try", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const attempts: number[] = [];
+  let fail: () => void = () => {};
+  const failed = new Promise<void>(resolve => {
+    fail = resolve;
+  });
+  const { store, saves } = memory();
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        ...store,
+        async write(game, key, text) {
+          if (attempts.push(points(text)) === 1) {
+            await failed;
+            throw new Error("Disk busy");
+          }
+          await store.write(game, key, text);
+        },
+      }),
+    },
+  );
+  const { a } = await pair(await serve(t, host));
+  await score(a, 3);
+  fail();
+  // The match stays open and progress never changes again.
+  await poll(() => attempts.length === 2);
+  assert.deepEqual(attempts, [1, 3]);
+  assert.deepEqual([...saves.values()].map(points), [3]);
+  assert.equal(host.rooms.list()[0]?.phase, "playing");
+});

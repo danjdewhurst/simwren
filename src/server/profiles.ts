@@ -51,7 +51,7 @@ interface Writer<Progress> {
   persisted?: string;
   wanted?: string;
   busy?: Promise<void>;
-  /** Counts completed writes, so a load can detect a write during its read. */
+  /** Counts stored and refused writes, so a load can detect a write during its read. */
   generation: number;
 }
 
@@ -146,14 +146,10 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       return;
     }
     quietUntil = now + 60_000;
-    const status =
-      error instanceof UnconfirmedWrite
-        ? "The database may have committed the write."
-        : "The previous save remains.";
     const more = suppressed ? ` ${suppressed} more write failures were not logged.` : "";
     suppressed = 0;
     console.error(
-      `Could not save player progress for profile ${short(writer.id)}: ${describe(error)}. ${status} Check storage permissions and free space.${more}`,
+      `Could not save player progress for profile ${short(writer.id)}: ${describe(error)}. The previous save remains unless the store committed this write. Check storage permissions and free space.${more}`,
     );
   }
   async function drain(writer: Writer<Progress>, store: (typeof saves)["store"], gameId: string) {
@@ -164,15 +160,20 @@ export function createProfiles<State, Progress>(saves: SaveOptions<State, Progre
       try {
         await store.write(gameId, writer.id, text);
       } catch (error) {
-        if (error instanceof UnconfirmedWrite) {
+        if (!(error instanceof SaveError)) {
           // A lost reply can hide a commit. Even a return to the previous value must write again.
+          // Until then, stale() refuses a load that read the save before this failure.
           writer.persisted = undefined;
-          writer.generation++;
+          // Progress that changed during this write gets its own try. An ended seat has a final try instead.
+          if (!writer.owner || writer.wanted === text) throw error;
+          writeFailed(writer, error);
+          continue;
         }
-        if (!(error instanceof SaveError)) throw error;
         // The store refuses this save for good. Stop saving the profile in this seat.
         if (writer.owner) writer.owner.profile.writable = false;
         writer.wanted = writer.persisted;
+        // An earlier failed write can have changed the store, so a load must read it again.
+        writer.generation++;
         console.error(
           `Stopped saving profile ${short(writer.id)}: ${describe(error)}. The previous save, if any, remains.`,
         );

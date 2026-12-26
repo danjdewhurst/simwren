@@ -24,8 +24,9 @@ export const maxSaveBytes = 1024 * 1024;
  * Durable text storage. `gameId` is the game's save ID and `key` is the 64-character
  * lowercase hex profile ID. `read` returns undefined when no save exists. `write` must
  * replace the text atomically and keep the previous text after a failure. Reject on any
- * storage error. A lost remote acknowledgement can leave commit status unknown. Reject with a SaveError to refuse a save for good, for example above a
- * size or profile limit. `rooms.stop()` calls the optional `close` after the final writes
+ * storage error. A lost remote reply can hide a commit, so the host then assumes that the
+ * stored text is unknown and writes again. Reject with a SaveError to refuse a save for
+ * good, for example above a size or profile limit. `rooms.stop()` calls the optional `close` after the final writes
  * finish or time out. `close` must wait for writes that still run, and a write must not
  * replace the text after `close` starts.
  */
