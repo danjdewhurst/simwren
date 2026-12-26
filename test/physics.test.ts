@@ -11,6 +11,7 @@ import {
   snap,
   stepBodies,
 } from "../src/physics.ts";
+import { createRandom } from "../src/random.ts";
 
 const floor: Box = { x: -100, y: 100, width: 400, height: 10 };
 const crate = (x: number, y: number, vx = 0, vy = 0): Body => ({ x, y, width: 10, height: 10, vx, vy });
@@ -318,18 +319,34 @@ test("simultaneous collisions do not depend on the order of the bodies", () => {
   ]);
   assert.deepEqual(result.bodies[3], crate(0, 80));
   assert.deepEqual(result.bodies[4], crate(80, 90));
-  // A seeded crowd checks every order-free property and the overlap rule over several ticks.
-  let seed = 7;
-  const next = () => {
-    seed = (seed * 1103515245 + 12345) % 2 ** 31;
-    return seed % 64;
+});
+
+test("seeded crowds never depend on the order of the bodies", () => {
+  const options = {
+    gravity: 1,
+    solids: [floor, wall(-20), wall(140), { x: 30, y: 40, width: 20, height: 5 }],
   };
-  const crowd = Array.from({ length: 12 }, () => crate(next() * 2, next(), next() / 8 - 4, next() / 8 - 4));
-  run(
-    crowd,
-    { ...options, solids: [floor, wall(-20), wall(140), { x: 30, y: 40, width: 20, height: 5 }] },
-    60,
-  );
+  const contacts = { x: 0, y: 0 };
+  // A fault in one velocity rule shows in few crowds, so run many short ones.
+  for (let seed = 0; seed < 200; seed++) {
+    const { integer } = createRandom(seed);
+    // One crate starts in each cell of a loose grid, so no pair overlaps and passes through.
+    let crowd = Array.from({ length: 12 }, (_, i) =>
+      crate(
+        (i % 4) * 14 + integer(4),
+        50 + Math.floor(i / 4) * 13 + integer(3),
+        integer(64) / 8 - 4,
+        integer(64) / 8 - 4,
+      ),
+    );
+    for (let tick = 0; tick < 12; tick++) {
+      const result = assertOrderFree(crowd, options, shuffled(crowd.length, seed + tick));
+      assert.deepEqual(result.overlaps, []);
+      for (const { axis } of result.contacts) contacts[axis]++;
+      crowd = result.bodies;
+    }
+  }
+  assert.ok(contacts.x > 1000 && contacts.y > 1000, JSON.stringify(contacts));
 });
 
 test("rows and stacks of any length separate in one step", () => {
@@ -374,6 +391,21 @@ test("rows and stacks of any length separate in one step", () => {
   assert.deepEqual(run(tall, options, 5), tall);
   const falling = Array.from({ length: 40 }, (_, i) => crate(0, 80 - i * 12));
   assert.deepEqual(run(falling, options, 120), tall);
+});
+
+test("a row pressed against a solid stops every body on both sides of both axes", () => {
+  for (const sign of [-1, 1])
+    for (const axis of ["x", "y"] as const) {
+      const at = (place: number, speed: number) =>
+        axis === "x" ? crate(place, 0, speed) : crate(0, place, 0, speed);
+      const row = [0, 1, 2].map(i => at(i * 10 * -sign, sign));
+      const solid = at(10 * sign, 0);
+      assert.deepEqual(
+        assertOrderFree(row, { solids: [solid] }).bodies,
+        [0, 1, 2].map(i => at(i * 10 * -sign + 0, 0)),
+        `${axis} ${sign}`,
+      );
+    }
 });
 
 test("bodies that overlap before a step pass through each other and leave solids", () => {
