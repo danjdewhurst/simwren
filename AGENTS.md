@@ -56,5 +56,6 @@ We are happy to remove features, simplify APIs and reconsider earlier decisions 
 - Keep state and inputs JSON-compatible. Return fresh state. Avoid clocks, I/O and unseeded randomness inside game rules.
 - Validate all commands with the game predicate. The server owns slots and scores.
 - Use explicit `.ts` import paths. Node executes the tests directly and TypeScript rewrites imports for the browser.
+- Find tests and CI shards with `node test/ci-shard.ts --list replay`. Replace `replay` with a path fragment. After `npm run build`, use `node test/ci-shard.ts --match replay` to run that selection. For exact files plus lint and build, use `npm run check:fast -- test/replay.test.ts`.
 - Run `npm run --silent playtest` for a JSON result. Run `npm run check` before handoff. Test every behaviour change and add a regression test for each fix. Update affected docs and examples.
 - Treat the upstream projects in `docs/references.md` as external references. Do not vendor their checkouts.

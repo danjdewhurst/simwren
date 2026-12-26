@@ -12,6 +12,18 @@ To replace the default selection, pass one or more test files after `--`. For ex
 
 Use this command between edits. It skips the format check, other tests and the standalone playtest. Run `npm run check` before every handoff.
 
+### Find and rerun tests
+
+From the checkout root, use `node test/ci-shard.ts --list` to get a JSON array of files and their one-based CI shard numbers. It uses the CI file list, including benchmark tests. It needs no build and runs no tests.
+
+1. Narrow the list with `node test/ci-shard.ts --list replay`. Each entry has the form `{"file":"test/replay.test.ts","shard":8}`. Assignments can change as files and timings change.
+2. Run `npm run build` after source edits to refresh compiled assets.
+3. Run `node test/ci-shard.ts --match replay` to execute the same selection. Both commands use a case-sensitive literal substring of the checkout-relative path with forward slashes. An empty result gives `[]` for a list. A missing, empty or unmatched run filter exits with status 2.
+
+For a failed run, look for the `Rerun: node --test …` line below the timings. It lists failed files once each. Run it from the same checkout with the same build. For failures that depend on parallel work or the runner environment, repeat the original command.
+
+On a busy machine, use `SIMWREN_TEST_CONCURRENCY=2 npm run check` to run at most two test files at once. This positive integer also applies to a shard or a filtered run. It does not limit processes started inside a test. The default remains 1.5 times Node’s available parallelism, rounded up.
+
 ## Current checks
 
 See the [Studio workflow benchmark](benchmark/studio.md) for reproducible browser trials and separate human or agent results.

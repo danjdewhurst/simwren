@@ -144,6 +144,7 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   const failed = run("1");
   assert.equal(failed.status, 1);
   assert.match(failed.stdout + failed.stderr, /fixture failed/);
+  assert.match(failed.stdout, /Rerun: node --test test\/fixture.test.ts/);
   assert.equal(run("0").status, 1);
   writeFileSync(
     join(cwd, "test/fixture.test.ts"),
@@ -156,8 +157,53 @@ test("a CI shard reports a failing test and rejects an empty selection", t => {
   const result = run("1");
   assert.equal(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /unfinished/);
+  assert.doesNotMatch(result.stdout, /Rerun:/);
   assert.match(result.stdout, /limit 1GiB/);
   assert.match(run("1", "512MiB").stdout, /limit 512MiB/);
+});
+
+test("list and run the same subset without silently accepting an empty run", t => {
+  const cwd = mkdtempSync(join(tmpdir(), "simwren-select-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  mkdirSync(join(cwd, "test"));
+  writeFileSync(join(cwd, "test/a.test.ts"), 'console.log("selected");');
+  writeFileSync(join(cwd, "test/b.test.ts"), 'throw Error("unselected");');
+  let concurrency = "1";
+  const run = (...args: string[]) =>
+    spawnSync(process.execPath, [join(import.meta.dirname, "ci-shard.ts"), ...args], {
+      cwd,
+      encoding: "utf8",
+      env: { ...process.env, NODE_TEST_CONTEXT: undefined, SIMWREN_TEST_CONCURRENCY: concurrency },
+    });
+  const list = run("--list", "a.");
+  assert.equal(list.status, 0, list.stderr);
+  assert.deepEqual(JSON.parse(list.stdout), [{ file: "test/a.test.ts", shard: 1 }]);
+  assert.deepEqual(JSON.parse(run("--list").stdout), [
+    { file: "test/a.test.ts", shard: 1 },
+    { file: "test/b.test.ts", shard: 2 },
+  ]);
+  assert.deepEqual(JSON.parse(run("--list", "missing").stdout), []);
+  const match = run("--match", "a.");
+  assert.equal(match.status, 0, match.stderr);
+  assert.match(match.stdout, /selected/);
+  assert.doesNotMatch(match.stdout, /unselected/);
+  for (const args of [["--match"], ["--match", ""], ["--match", "missing"], ["1", "extra"]]) {
+    const invalid = run(...args);
+    assert.equal(invalid.status, 2);
+    assert.match(invalid.stderr, /--list/);
+  }
+  writeFileSync(
+    join(cwd, "test/a.test.ts"),
+    'import test from "node:test"; test("bad", () => { throw Error("bad"); });',
+  );
+  const both = run("--match", ".test.ts");
+  assert.equal(both.status, 1);
+  assert.match(both.stdout, /Rerun: node --test test\/a.test.ts test\/b.test.ts/);
+  concurrency = "0";
+  const invalidLimit = run();
+  assert.equal(invalidLimit.status, 2);
+  assert.match(invalidLimit.stderr, /SIMWREN_TEST_CONCURRENCY/);
+  assert.equal(invalidLimit.stdout, "");
 });
 
 test("one CI job installs with npm, checks all types and runs every static check", () => {
