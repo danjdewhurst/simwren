@@ -2,7 +2,7 @@ import { createChat, type ChatPolicy } from "./server/chat.ts";
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { type Game, playerView, type PrivateGame, type Rules } from "./game.ts";
-import { maxCommandBytes } from "./limits.ts";
+import { maxCommandBytes, tooLarge } from "./limits.ts";
 import { decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./server/match.ts";
 
 // Internal to the SDK. Only dev hosts opt in, so deployed hosts keep their own proxy policy.
@@ -441,6 +441,7 @@ export function attachRoom<State, Input, View = State>(
         } catch {
           return;
         }
+        if (tooLarge(input, (data as Buffer).length)) return socket.close(1009, "Command too large");
         match.queue(slot, input);
       }),
     );
