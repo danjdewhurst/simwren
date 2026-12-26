@@ -131,6 +131,7 @@ test("a coarse coordinate cannot round the circle into a corner", () => {
   assert.deepEqual(end, p(n + 1.5, -0.25));
 });
 
+const difference = (a: Point, b: Point) => [a.x - b.x, a.y - b.y] as const;
 const flip = ({ x, y }: Point) => p(y, x);
 function repeat(pos: Point, d: Point, r: number, solid: (x: number, y: number) => boolean, times: number) {
   for (let i = 0; i < times; i++) pos = slide(pos, d, r, solid);
@@ -196,7 +197,7 @@ test("seeded decimal walks stay within the corner tolerance and never freeze", (
       for (let i = 0; i < 6; i++) {
         pos = slide(pos, p(d.x * size, d.y * size), r, solid);
         const depth = overlap(pos);
-        const scale = Math.max(Math.abs(pos.x), Math.abs(pos.y), r);
+        const scale = Math.max(Math.abs(pos.x), Math.abs(pos.y), r, 1);
         assert.ok(depth <= Math.min(r * 1e-8, 4 * Number.EPSILON * scale), `trial ${trial}, leg ${leg}`);
         if (depth > 0) tangent++;
       }
@@ -213,6 +214,48 @@ test("seeded decimal walks stay within the corner tolerance and never freeze", (
     }
   }
   assert.ok(tangent > 1000);
+});
+
+test("a small circle never freezes at a corner on the map origin", () => {
+  const { pick } = createRandom(40);
+  const tile = (x: number, y: number) => x === -1 && y === -1;
+  for (const r of [0.02, 0.05, 0.1, 0.12, 0.3])
+    for (let walk = 0; walk < 500; walk++) {
+      let pos = p(0.5, pick([-0.6, 0.5]));
+      for (let leg = 0; leg < 30; leg++) {
+        const size = pick([0.01, 0.03, 0.1]);
+        pos = repeat(pos, p(pick([-size, 0, size]), pick([-size, 0, size])), r, tile, 5);
+      }
+      // One tile can stop a circle on one side only.
+      const free = [1, -1].some(x => [1, -1].every(y => slide(pos, p(x, y), r, tile).x !== pos.x));
+      const loose = [1, -1].some(y => [1, -1].every(x => slide(pos, p(x, y), r, tile).y !== pos.y));
+      assert.ok(free && loose, `radius ${r}, walk ${walk}: ${JSON.stringify(pos)}`);
+    }
+});
+
+test("a circle wider than a diagonal gap can go back the way it came", () => {
+  const gap = (x: number, y: number) => (x === 1 && y === 1) || (x === -1 && y === -1);
+  for (const r of [0.71, 0.72, 0.8, 0.85, 0.9])
+    for (const size of [0.05, 0.1, 0.25]) {
+      const held = repeat(p(-1.5, 2.5), p(size, -size), r, gap, 200);
+      const label = `radius ${r}, step ${size}`;
+      assert.ok(held.x < 0.5, label);
+      // The way ahead and a step along one axis stay blocked, at any length.
+      for (const d of [p(size, -size), p(5, -5), p(-size, 0), p(0, size)])
+        assert.ok(Math.hypot(...difference(slide(held, d, r, gap), held)) < 1e-6, label);
+      assert.deepEqual(slide(held, p(-size, size), r, gap), p(held.x - size, held.y + size), label);
+      // The way back is also open before the circle comes to rest between the corners.
+      for (const ticks of [5, 10, 15, 20, 30, 40, 60, 80, 100, 150]) {
+        const early = repeat(p(-1.5, 2.5), p(size, -size), r, gap, ticks);
+        const [x, y] = difference(slide(early, p(-size, size), r, gap), early);
+        assert.ok(Math.max(Math.abs(x + size), Math.abs(y - size)) < 1e-12, `${label}, ${ticks} ticks`);
+      }
+      // A tile behind the circle blocks the way back.
+      const closed = (x: number, y: number) => gap(x, y) || (x === -2 && y === 2);
+      assert.ok(Math.hypot(...difference(slide(held, p(-1.5, 1.5), r, closed), held)) < 1e-6, label);
+    }
+  // A smaller circle fits through.
+  assert.ok(repeat(p(-1.5, 2.5), p(0.1, -0.1), 0.7, gap, 200).x > 5);
 });
 
 test("seeded walks and rays keep their recorded results", () => {

@@ -468,6 +468,40 @@ function contact(edge: number, offset: number) {
   return bits.getFloat64(0);
 }
 
+// Rounded steps can leave a tangent circle a few ulps inside a tile. A tile is one unit wide, so the slack never
+// shrinks below the rounding of 1, not even beside the origin.
+function contactRadius({ x, y }: Point, r: number) {
+  return r - Math.min(r * 1e-8, 4 * Number.EPSILON * Math.max(Math.abs(x), Math.abs(y), r, 1));
+}
+
+// True if a circle wider than the diagonal of a tile can go straight to the end. The path is then nearest to a tile
+// at one of its own ends or beside a corner of the tile.
+function clear(start: Point, delta: Point, r: number, blocks: Blocks) {
+  const end = { x: start.x + delta.x, y: start.y + delta.y };
+  const left = Math.floor(Math.min(start.x, end.x) - r),
+    right = Math.floor(Math.max(start.x, end.x) + r),
+    top = Math.floor(Math.min(start.y, end.y) - r),
+    bottom = Math.floor(Math.max(start.y, end.y) + r);
+  if ((right - left + 1) * (bottom - top + 1) > maxTileChecks) return false;
+  const tangent = Math.min(contactRadius(start, r), contactRadius(end, r));
+  const square = delta.x * delta.x + delta.y * delta.y;
+  for (let x = left; x <= right; x++)
+    for (let y = top; y <= bottom; y++) {
+      if (!blocks(x, y)) continue;
+      const times = [0, 1];
+      for (const i of [x, x + 1])
+        for (const j of [y, y + 1]) times.push(((i - start.x) * delta.x + (j - start.y) * delta.y) / square);
+      for (const time of times) {
+        const t = Math.max(0, Math.min(1, time));
+        const cx = start.x + delta.x * t,
+          cy = start.y + delta.y * t;
+        if (Math.hypot(Math.max(0, x - cx, cx - x - 1), Math.max(0, y - cy, cy - y - 1)) < tangent)
+          return false;
+      }
+    }
+  return true;
+}
+
 // Sweep each axis against the rounded expansion of every candidate unit square.
 export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
   validate(start.x, start.y, delta.x, delta.y, r, start.x + delta.x, start.y + delta.y);
@@ -481,8 +515,7 @@ export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
     const to = Math.floor(b + r);
     if ((last - first + 1) * (to - from + 1) > maxTileChecks)
       throw new RangeError("Sweep exceeds the tile budget");
-    // Rounded steps can leave a tangent circle a few ulps inside a tile.
-    const tangent = r - Math.min(r * 1e-8, 4 * Number.EPSILON * Math.max(Math.abs(a), Math.abs(b), r));
+    const tangent = contactRadius({ x: a, y: b }, r);
     // Settle it on that face before it slides. The overlap then cannot outgrow a later, smaller tolerance.
     for (let j = from; move && j <= to; j++) {
       if (Math.max(j - b, b - j - 1) < tangent) continue;
@@ -520,7 +553,14 @@ export function slide(start: Point, delta: Point, r: number, blocks: Blocks) {
   if (!horizontal) return { ...start };
   const { end: x, b: y } = horizontal;
   const vertical = sweep(y, x, delta.y, true);
-  return vertical ? { x: vertical.b, y: vertical.end } : { x, y };
+  const end = vertical ? { x: vertical.b, y: vertical.end } : { x, y };
+  // Between two diagonal tiles, a circle wider than the gap touches a corner on each side. Each corner blocks one
+  // axis, but the way back is free. The circle comes to rest there over many moves, so compare the progress with the
+  // request. A test for no progress would miss the last of those moves.
+  const held = () => Math.hypot(end.x - start.x, end.y - start.y) < Math.hypot(delta.x, delta.y) / 2;
+  if (r > Math.SQRT1_2 && delta.x && delta.y && held() && clear(start, delta, r, blocks))
+    return { x: start.x + delta.x, y: start.y + delta.y };
+  return end;
 }
 
 // Compare near-simultaneous crossings before any subtraction can round away a difference.
