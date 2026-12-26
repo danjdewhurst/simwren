@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { isIPv4 } from "node:net";
+import { setupPlan, setupError } from "./setup.ts";
 import type { Command, CommandResult } from "./cli.ts";
 
 export const projectIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -35,7 +36,7 @@ function failure(code: string, reason: string, nextStep: string): CommandResult 
 }
 
 const syntax =
-  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target doctor --name NAME [--json]\n  target stage --name NAME [--json]\n    Register a target, check it or stage a standalone candidate without activation.";
+  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target setup --name NAME --archive SDK.tgz [--approve DIGEST] [--json]\n  target doctor --name NAME [--json]\n  target stage --name NAME [--json]\n    Register a target, preview or approve setup, check it or stage a standalone candidate without activation.";
 const usage = () =>
   failure(
     "usage",
@@ -91,19 +92,20 @@ function updateSsh(alias: string, command: string, body: Buffer, wait: number) {
 
 // OpenSSH supplies client address, client port, server address and server port.
 const identity = 'set -f; set -- $SSH_CONNECTION; echo "simwren-address $3"';
-const probe = `[ "$(uname -s)" = Linux ] || exit 10
+const prerequisites = `[ "$(uname -s)" = Linux ] || exit 10
 docker info --format '{{.ServerVersion}}' >/dev/null || exit 11
-caddy version >/dev/null || exit 12
+caddy version >/dev/null || exit 12`;
+const probe = `${prerequisites}
 simwren-host version || exit 13`;
 
 export const targetCommand: Command = {
   name: "target",
-  actions: ["add", "doctor", "stage"],
-  argument: "add, doctor or stage",
+  actions: ["add", "setup", "doctor", "stage"],
+  argument: "add, setup, doctor or stage",
   help: syntax,
-  options: ["name", "ssh", "address", "hostname"],
+  options: ["name", "ssh", "address", "hostname", "archive", "approve"],
   run: ({ argument, options }) =>
-    ["add", "doctor", "stage"].includes(argument) ? runTarget(argument, options) : usage(),
+    ["add", "setup", "doctor", "stage"].includes(argument) ? runTarget(argument, options) : usage(),
 };
 
 export function publishingCommand(name: "publish" | "status" | "unpublish"): Command {
@@ -157,10 +159,17 @@ async function runTarget(
 ): Promise<CommandResult> {
   const name = options.get("name") ?? "";
   const add = argument === "add";
+  const setup = argument === "setup";
+  const archive = options.get("archive");
+  const approve = options.get("approve");
   if (
     (add && (!options.has("ssh") || !options.has("address"))) ||
     !namePattern.test(name) ||
+    (setup
+      ? !archive || options.size !== (approve ? 3 : 2) || (approve && !/^[0-9a-f]{64}$/.test(approve))
+      : archive || approve) ||
     (!add &&
+      !setup &&
       (!["doctor", "stage", "publish", "status", "unpublish"].includes(argument) || options.size !== 1))
   )
     return usage();
@@ -217,7 +226,7 @@ async function runTarget(
         "The hostname or target conflicts with saved configuration.",
         "Keep the project hostname and use a new name for another SSH target.",
       );
-    const result = targetSsh(alias, add ? identity : identity + "\n" + probe);
+    const result = targetSsh(alias, add ? identity : identity + "\n" + (setup ? prerequisites : probe));
     if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
       return failure(
         "timeout",
@@ -257,7 +266,8 @@ async function runTarget(
       );
     if (result.status === 12)
       return failure("caddy", "Caddy is unavailable.", "Have the operator install Caddy on the host.");
-    if (result.status !== 0 || output.slice(marker + 1).join("\n") !== "simwren-host 1")
+    if (setup && result.status !== 0) return setupError(result.status);
+    if (!setup && (result.status !== 0 || output.slice(marker + 1).join("\n") !== "simwren-host 1"))
       return failure(
         "helper",
         "Missing or incompatible publishing helper.",
@@ -270,6 +280,26 @@ async function runTarget(
         "The game hostname does not resolve exclusively to the target address.",
         "Check private DNS and the registered IPv4 address from this client.",
       );
+    if (setup && archive) {
+      let prepared: ReturnType<typeof setupPlan>;
+      try {
+        prepared = setupPlan(alias, address, host, archive);
+      } catch {
+        return failure(
+          "archive",
+          "Cannot read the SDK archive.",
+          "Use a trusted npm pack archive up to 64 MiB.",
+        );
+      }
+      const { plan, approval, script, archive: bytes } = prepared;
+      if (!approve) return { ok: true, applied: false, plan, approval };
+      if (approve !== approval)
+        return failure("approval", "The setup plan changed.", "Review a new plan without --approve.");
+      const installed = targetSsh(alias, script, bytes);
+      if (installed.error || installed.status !== 0) return setupError(installed.status);
+      const checked = await runTarget("doctor", new Map([["name", name]]));
+      return checked.ok ? { ...checked, applied: true } : checked;
+    }
     if (argument === "publish" || argument === "status" || argument === "unpublish") {
       if (!project || typeof project.projectId !== "string") throw new Error();
       const target: GameTarget = { project: project.projectId, host };

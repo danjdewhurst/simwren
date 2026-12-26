@@ -93,6 +93,20 @@ syncBuiltinESMExports();`,
     ).code,
     "conflict",
   );
+  const setup = ["setup", "--name", "friends", "--archive", "sdk.tgz"];
+  assert.match(run(["setup", "--help"]).help, /--approve DIGEST/);
+  assert.equal(run(setup, 1).code, "archive");
+  writeFileSync(join(cwd, "sdk.tgz"), "sample");
+  const preview = run(setup, 0, { STATUS: "13" });
+  assert.equal(preview.applied, false);
+  assert.equal(preview.plan.host, "a.games.test");
+  assert.match(preview.approval, /^[0-9a-f]{64}$/);
+  assert.doesNotMatch(readFileSync(join(cwd, "arguments"), "utf8"), /mkdir|systemctl|npm install/);
+  assert.equal(run([...doctor, "--approve", preview.approval], 2).code, "usage");
+  assert.equal(run([...setup, "--approve", "yes"], 2).code, "usage");
+  writeFileSync(join(cwd, "sdk.tgz"), "changed");
+  assert.equal(run([...setup, "--approve", preview.approval], 1).code, "approval");
+  assert.equal(run(setup, 1, { NO_DNS: "1" }).code, "dns");
   const config = () => [file, target].map(f => readFileSync(f, "utf8"));
   const before = config();
   assert.equal(run(doctor).projectId, project.projectId);
