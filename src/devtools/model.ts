@@ -549,7 +549,12 @@ export function liveNotes({ ticks, startTick, keptTick, stopped, failed }: LiveS
 }
 
 /** Tell the reader whether a replay result still matches the rules that run now. */
-export function replayNote(ran: { generation: number; buildOk: boolean }, now: { generation: number }) {
+export function replayNote(
+  ran: { boot: string; generation: number; buildOk: boolean },
+  now: { boot: string; generation: number },
+) {
+  // Each start of dev counts its builds from 1 and keeps no earlier trace.
+  if (ran.boot !== now.boot) return "Stale: dev restarted after this replay. Open the match or trace again.";
   if (ran.generation !== now.generation) {
     return `Stale: build ${now.generation} replaced the rules after this replay. Replay again.`;
   }

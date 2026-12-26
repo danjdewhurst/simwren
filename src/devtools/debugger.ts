@@ -30,7 +30,7 @@ type Inspected = {
   changes: string[];
   changesTruncated?: true;
 };
-type Ran = { ran?: { generation: number; buildOk: boolean } };
+type Ran = { ran?: { boot: string; generation: number; buildOk: boolean } };
 type Replay = Ran &
   (
     | { ok: true; ticks: number; recordedRulesRevision: string; rulesRevision: string; note?: string }
@@ -234,8 +234,8 @@ let pending = 0;
 /** The result box shows a request failure that a later success clears. */
 let failureShown = false;
 let dev: DevStatus | undefined;
-/** The build that ran the last replay, to mark its result stale after a reload. */
-let replayed: { generation: number; buildOk: boolean; note: HTMLElement } | undefined;
+/** The build that ran the last replay, to mark its result stale after a reload or a restart. */
+let replayed: { boot: string; generation: number; buildOk: boolean; note: HTMLElement } | undefined;
 
 /** Keep focus on a button that has nothing to do. A disabled button would drop focus to the page. */
 function enable(button: HTMLButtonElement, enabled: boolean) {

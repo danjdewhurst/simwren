@@ -220,9 +220,15 @@ test("the banner, pill and debugger text explain the build state", () => {
   assert.equal(changeSummary(["$.a", "$.b"]), "Changed: $.a, $.b.");
   assert.equal(changeSummary(["$.a", "$.b", "$.c"], false, 2), "Changed: $.a, $.b and 1 more.");
   assert.equal(changeSummary(["$.a"], true), "Changed: $.a and more.");
-  assert.equal(replayNote({ generation: 2, buildOk: true }, { generation: 2 }), "");
-  assert.match(replayNote({ generation: 2, buildOk: true }, { generation: 3 }), /^Stale: build 3/);
-  assert.match(replayNote({ generation: 2, buildOk: false }, { generation: 2 }), /last successful build, 2/);
+  const ran = { boot: "b", generation: 2, buildOk: true };
+  assert.equal(replayNote(ran, { boot: "b", generation: 2 }), "");
+  assert.match(replayNote(ran, { boot: "b", generation: 3 }), /^Stale: build 3/);
+  // A restart of dev counts its builds from 1 again.
+  assert.match(replayNote(ran, { boot: "c", generation: 2 }), /^Stale: dev restarted/);
+  assert.match(
+    replayNote({ ...ran, buildOk: false }, { boot: "b", generation: 2 }),
+    /last successful build, 2/,
+  );
 });
 
 test("debugger lines mark changed and divergent fields with text, not colour alone", () => {
@@ -687,7 +693,7 @@ async function open(base: string, body: unknown = trace) {
 }
 
 test("developer routes inspect an opened trace and leave other paths to the game", async t => {
-  const { base } = await serve(t);
+  const { base, devtools } = await serve(t);
   const root = base.replace("/simwren-dev/", "");
   assert.equal((await fetch(`${root}/`)).status, 418);
   assert.equal((await fetch(`${root}/simwren-dev`)).status, 418);
@@ -721,7 +727,7 @@ test("developer routes inspect an opened trace and leave other paths to the game
   assert.deepEqual(await replayed.json(), {
     ok: true,
     ticks: 3,
-    ran: { generation: 1, buildOk: true },
+    ran: { boot: devtools.status().boot, generation: 1, buildOk: true },
   });
   const restored = await open(base, { ...trace, restored: true });
   assert.notEqual(restored, summary.trace);
@@ -824,7 +830,7 @@ test("the live route opens a copy of the current match, or says why it has none"
     ok: true,
     ticks: 2,
     restored: true,
-    ran: { generation: 1, buildOk: true },
+    ran: { boot: devtools.status().boot, generation: 1, buildOk: true },
   });
   // Later ticks do not change the open copy, and the same ticks keep one id.
   assert.equal((await openLive()).trace, summary.trace);
