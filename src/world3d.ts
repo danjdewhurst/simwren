@@ -160,7 +160,8 @@ export function overlaps(x: number, z: number, box: Box) {
 
 /**
  * Walk a displacement in metres, X then Z per substep. A square footprint with 0.32 m
- * half-width can step up 0.32 m onto a box. Drops settle immediately. Extra boxes last one call.
+ * half-width can step up 0.32 m onto a box. Drops settle immediately. After a drop onto a slope
+ * above the limit, the point can move along or down that slope. Extra boxes last one call.
  */
 export function travel(
   world: World,
@@ -178,19 +179,23 @@ export function travel(
       box.z - box.depth / 2 <= point.z + Math.max(0, dz) + radius,
   );
   let result = { ...point };
-  function topAt(x: number, z: number) {
+  function topAt(x: number, z: number, limit = Infinity) {
     let top = -Infinity;
     for (const box of boxes) {
-      if (overlaps(x, z, box)) top = Math.max(top, box.top);
+      if (box.top <= limit && overlaps(x, z, box)) top = Math.max(top, box.top);
     }
     return top;
   }
   function support(x: number, z: number, feet: number) {
     const ground = terrain(world, x, z);
+    const reach = feet + stepHeight + epsilon;
     const top = topAt(x, z);
-    if (top + epsilon < ground.y && steep(world, ground)) return;
-    if (top > feet + stepHeight + epsilon) return;
-    return Math.max(ground.y, top);
+    return {
+      // A box too high to step onto can close over the point. Lower boxes still carry it.
+      y: Math.max(ground.y, top > reach ? topAt(x, z, reach) : top),
+      blocked: top > reach,
+      steep: steep(world, ground) && top + epsilon < ground.y,
+    };
   }
   function attempt(x: number, z: number) {
     if (!inside(world, x, z)) return;
@@ -214,6 +219,8 @@ export function travel(
         if (t > 0 && t < 1) cuts.push(t);
       }
     }
+    // A removed box can leave the point on a steep slope. Let it leave without a climb.
+    const slipping = support(result.x, result.z, result.y).steep;
     let previous = 0,
       feet = result.y;
     for (const t of cuts.sort((a, b) => a - b)) {
@@ -225,24 +232,26 @@ export function travel(
       if (top > feet + stepHeight + epsilon) return;
       // Within this span the ground is linear and the supporting boxes are
       // constant. Both ends must be covered to cross an unwalkable slope.
+      const start = heightAt(world, atX(previous), atZ(previous));
       const end = heightAt(world, atX(t), atZ(t));
       if (
         steep(world, terrain(world, atX(mid), atZ(mid))) &&
-        Math.max(end, heightAt(world, atX(previous), atZ(previous))) > top + epsilon
+        Math.max(start, end) > top + epsilon &&
+        !(slipping && end <= start + epsilon)
       )
         return;
       feet = Math.max(top, end);
       previous = t;
     }
-    const y = support(x, z, feet);
-    if (y === undefined) return;
-    result = { x, y, z };
+    const next = support(x, z, feet);
+    if (next.blocked || (next.steep && !slipping)) return;
+    result = { x, y: next.y, z };
   }
   // Even the thinnest wall spans a full footprint in centre coordinates.
   const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dz)) / radius));
   if (!Number.isSafeInteger(steps) || steps > 4096)
     throw new RangeError("Travel requires 4096 substeps or fewer");
-  result.y = support(point.x, point.z, point.y) ?? Math.min(point.y, heightAt(world, point.x, point.z));
+  result.y = support(point.x, point.z, point.y).y;
   for (let i = 0; i < steps; i++) {
     const previous = result;
     if (dx) attempt(result.x + dx / steps, result.z);
