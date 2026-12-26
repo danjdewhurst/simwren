@@ -248,10 +248,10 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | [panels](../test/studio-browser/panels.ts) | Check keyboard focus, touch targets and the exported phone layout. |
 | [appearance](../test/studio-browser/appearance.ts) | Change lighting, particles, seasons and reduced effects. |
 | [mechanics](../test/studio-browser/mechanics.ts) | Paint terrain with a mouse and a finger, cancel and undo a stroke, and refuse a cliff at a gem. Edit NPC behaviour, joints and linked prefab instances. |
-| [rules](../test/studio-browser/rules.ts) | Author custom rules and check routes for both players. Win with gems and lose to the NPC and the timer in Playtest and the exported game. |
+| [rules](../test/studio-browser/rules.ts) | Author custom rules and check routes for both players. Win with gems and lose to the NPC in Playtest and the exported game. Lose to the timer in Playtest. |
 | [exportsAndTravel](../test/studio-browser/exportsAndTravel.ts) | Check loss conditions and travel between scenes in the editor and standalone game. |
 | [rejoin](../test/studio-browser/rejoin.ts) | Finish a browser export with keyboard and touch controls, then rejoin after a dropped connection. In a private room, leave the tab while the room waits, with the room options open and during play. |
-| [assets](../test/studio-browser/assets.ts) | Review, import and place generated models. |
+| [assets](../test/studio-browser/assets.ts) | Review, approve and undo generated models. |
 | [movement](../test/studio-browser/movement.ts) | Move with short taps, another keyboard layout and a gamepad. Check that focus loss and the pause dialog stop the player. Check the pictures between two ticks, the direction of the explorer, reduced motion and a still view that draws nothing. |
 | [coop](../test/studio-browser/coop.ts) | Playtest a draft with both players on one computer: keys, short taps, gamepad, on-screen buttons, panels, the tick of a fired rule and a level that needs two. Keep an Inspector change that the author did not apply. |
 | [quests](../test/studio-browser/quests.ts) | Check branches, rewards and seat replacement. |

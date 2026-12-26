@@ -312,7 +312,10 @@ export async function rules({ browser, open }: StudioFixture) {
       await player.getByRole("button", { name: "Play again" }).click();
       await player.locator(".result").waitFor({ state: "detached" });
       await player.keyboard.down("ArrowUp");
-      await score.filter({ hasText: "1 / 2 gems" }).waitFor();
+      // The text shows for only 0.4 s, so check each frame.
+      await player.waitForFunction(() =>
+        document.querySelector("#score")?.textContent?.includes("1 / 2 gems"),
+      );
       await outcome("Level complete!");
       await player.keyboard.up("ArrowUp");
     }

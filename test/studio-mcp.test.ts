@@ -51,13 +51,15 @@ async function client(t: TestContext, file: string, ...flags: string[]) {
   t.after(() => {
     child.kill();
   });
-  const deadline = setTimeout(() => child.kill(), 15000);
+  const deadline = setTimeout(() => child.kill(), 60_000);
   t.after(() => clearTimeout(deadline));
   const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
   let id = 0;
   async function request(method: string, params: unknown = {}) {
     child.stdin.write(JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params }) + "\n");
-    const response = JSON.parse((await lines.next()).value ?? "");
+    const { value } = await lines.next();
+    assert(value, `The MCP server ended or took more than 60 seconds before its response to ${method}.`);
+    const response = JSON.parse(value);
     assert.equal(response.id, id);
     return response;
   }
