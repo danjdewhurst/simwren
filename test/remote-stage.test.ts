@@ -136,6 +136,7 @@ esac`,
   assert.match(files, /dist\/live\/game.js/);
   assert.doesNotMatch(files, /\.env|personal.log|\.ts$|simwren.publish.json|\.simwren\//m);
   const flags = readFileSync(join(remote, "args"), "utf8").split("\n");
+  assert.ok(flags.includes("--label=org.simwren.stage-check=" + result.hash));
   for (const flag of [
     "--init",
     "--cpus=1",
