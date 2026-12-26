@@ -34,12 +34,31 @@ export function linkStarter(cwd: string) {
   link(cwd, dependencies.simwren.slice("file:".length), ...tools);
 }
 
-/** Check only the project's own code. The create and package tests check the library declarations. */
-export function skipLibraries(cwd: string) {
+function configure(
+  cwd: string,
+  { compilerOptions = {}, ...rest }: { compilerOptions?: object; include?: string[] },
+) {
   const file = join(cwd, "tsconfig.json");
   const config = JSON.parse(readFileSync(file, "utf8"));
-  config.compilerOptions.skipLibCheck = true;
+  Object.assign(config, rest);
+  Object.assign(config.compilerOptions, compilerOptions);
   writeFileSync(file, JSON.stringify(config));
+}
+
+/** Check only the project's own code. The create and package tests check the library declarations. */
+export function skipLibraries(cwd: string) {
+  configure(cwd, { compilerOptions: { skipLibCheck: true } });
+}
+
+/**
+ * Compile without type checks, for a project whose types another test checks. The compiler writes the same files
+ * but reads no declarations, which take most of its time. It also follows no import, so name every source.
+ */
+export function emitOnly(cwd: string) {
+  configure(cwd, {
+    include: ["**/*.ts"],
+    compilerOptions: { noCheck: true, noResolve: true, types: [], lib: ["es5"] },
+  });
 }
 
 export function buildStarter(cwd: string) {

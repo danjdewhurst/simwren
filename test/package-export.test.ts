@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { createCommand } from "../src/cli/create.ts";
 import { environmentAt as fromSource } from "../src/environment.ts";
-import { linkStarter, workspace } from "./starter-fixture.ts";
+import { emitOnly, linkStarter, skipLibraries, workspace } from "./starter-fixture.ts";
 
 /** A new platformer whose type checks are off, because the template test already checks its types. */
 async function platformer(t: TestContext) {
@@ -13,9 +13,8 @@ async function platformer(t: TestContext) {
   const created = await createCommand.run({ argument: cwd, options: new Map([["template", "platformer"]]) });
   assert(created.ok);
   linkStarter(cwd);
-  const config = JSON.parse(readFileSync(join(cwd, "tsconfig.json"), "utf8"));
-  config.compilerOptions.noCheck = true;
-  writeFileSync(join(cwd, "tsconfig.json"), JSON.stringify(config));
+  const config = readFileSync(join(cwd, "tsconfig.json"), "utf8");
+  emitOnly(cwd);
   // A preload that writes to stdout must not reach the list of imports.
   const preload = "--import=data:text/javascript,console.log(1)";
   const env = { ...process.env, NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} ${preload}` };
@@ -34,7 +33,11 @@ async function platformer(t: TestContext) {
   const restore = () => {
     for (const [name, source] of Object.entries(sources)) writeFileSync(join(cwd, name), source);
   };
-  return { cwd, target, run, importMap, add, restore };
+  const checkTypes = () => {
+    writeFileSync(join(cwd, "tsconfig.json"), config);
+    skipLibraries(cwd);
+  };
+  return { cwd, target, run, importMap, add, restore, checkTypes };
 }
 
 test("an export embeds every rule helper that needs no other module", async t => {
@@ -233,7 +236,7 @@ test("the arcade page keeps the presses after a restart while old frames arrive"
 });
 
 test("an export refuses each unsupported import and keeps the previous file", async t => {
-  const { cwd, target, run, add, restore } = await platformer(t);
+  const { cwd, target, run, add, restore, checkTypes } = await platformer(t);
   mkdirSync(join(cwd, "dist"));
   writeFileSync(target, "previous");
   writeFileSync(join(cwd, "art.ts"), "export const art = 1;\n");
@@ -261,9 +264,7 @@ test("an export refuses each unsupported import and keeps the previous file", as
   }
   // The compiler names the line, so a stack of the script would only hide it. This case needs the type checks.
   restore();
-  const config = JSON.parse(readFileSync(join(cwd, "tsconfig.json"), "utf8"));
-  Object.assign(config.compilerOptions, { noCheck: false, skipLibCheck: true });
-  writeFileSync(join(cwd, "tsconfig.json"), JSON.stringify(config));
+  checkTypes();
   add("client.ts", 'const wrong: number = "text";');
   const failed = run();
   assert.equal(failed.status, 1);
