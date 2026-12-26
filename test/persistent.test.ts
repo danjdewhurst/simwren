@@ -478,6 +478,33 @@ test("a match is stored only after both players were connected together", bounde
   }
 });
 
+test("a half-closed player cannot hold back the frames of the others", bounded, async t => {
+  const host = await serve(t, { path: directory() }, { reconnectMs: 5000 });
+  const connected = () => host.rooms.list()[0]?.connected;
+  // The peer sends its close frame but never ends the connection. No heartbeat comes in this test.
+  async function halfClose(player: ReturnType<typeof peer<Tally>>, slot: number) {
+    player.socket.pause();
+    player.socket.close();
+    await poll(() => connected()?.[slot] === false);
+  }
+  const a = peer<Tally>(host.url, { type: "create" });
+  await a.until(f => f.phase === "waiting");
+  assert(a.seat.invite);
+  await halfClose(a, 0);
+  const b = peer<Tally>(host.url, { type: "join", invite: a.seat.invite });
+  assert.deepEqual((await b.until(f => f.phase === "waiting")).connected, [false, true]);
+
+  const back = peer<Tally>(host.url, { type: "resume", token: a.seat.token });
+  await b.until(f => f.phase === "playing");
+  back.socket.terminate();
+  await b.until(f => f.phase === "paused");
+  await halfClose(b, 1);
+  const again = peer<Tally>(host.url, { type: "resume", token: back.seat.token });
+  const paused = await again.until(f => f.phase === "paused" && f.expiresInMs !== undefined);
+  assert.deepEqual(paused.connected, [true, false]);
+  for (const player of [a, b]) player.socket.terminate();
+});
+
 test("mixed save versions survive full checkpoints and seat recovery", bounded, async t => {
   const database = { path: directory() };
   const key = createProfileKey();
