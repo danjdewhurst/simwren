@@ -163,7 +163,10 @@ function report(error: unknown) {
 
 /** Open one connection. The caller chooses whether and when to resume after a disconnect. */
 export function connectRoom<View, Input>(request: Admission, events: RoomEvents<View>) {
-  const socket = new WebSocket(new URL("/play", location.href));
+  // Older browsers with import maps accept only ws: and wss: here.
+  const url = new URL("/play", location.href);
+  url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+  const socket = new WebSocket(url);
   let seat: Seat | undefined;
   let playing = false;
   let openRoster = false;
