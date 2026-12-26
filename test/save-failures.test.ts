@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { createRoomHost } from "../src/server/host.ts";
 import { createProfiles, storage } from "../src/server/profiles.ts";
 import {
@@ -15,7 +15,7 @@ import {
 } from "../src/server/saves.ts";
 import { type Points, type Tally, tally, tallySaves } from "./save-game.ts";
 import { peer } from "./room-peer.ts";
-import { bounded, directory, poll } from "./save-fixtures.ts";
+import { bounded, delay, directory, poll } from "./save-fixtures.ts";
 import { serve, pair, score } from "./save-peers.ts";
 import { observed } from "./save-store.ts";
 
@@ -774,4 +774,129 @@ test("progress that changes during a failing write gets its own try", bounded, a
   assert.deepEqual(attempts, [1, 3]);
   assert.deepEqual([...saves.values()].map(points), [3]);
   assert.equal(host.rooms.list()[0]?.phase, "playing");
+});
+
+/** Six matches with unsaved progress for both seats, on a store that completes one write at a time. */
+async function busyHost(t: TestContext, writeMs: number) {
+  const { ms, finalMs } = storage;
+  t.after(() => Object.assign(storage, { ms, finalMs }));
+  const { store, saves } = memory();
+  let queue = Promise.resolve();
+  let open = true;
+  let running = false;
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        ...store,
+        write(game, key, text) {
+          queue = queue.then(async () => {
+            if (running) await delay(writeMs);
+            if (!open) return;
+            await store.write(game, key, text);
+          });
+          return queue.then(() => {
+            if (!open) throw new Error("The save store closed before the write finished.");
+          });
+        },
+        async close() {
+          open = false;
+        },
+      }),
+    },
+  );
+  const url = await serve(t, host);
+  const pairs = [];
+  for (let i = 0; i < 6; i++) pairs.push(await pair(url));
+  running = true;
+  await Promise.all(pairs.flatMap(({ a, b }) => [score(a, 1), score(b, 1)]));
+  return { host, saves };
+}
+
+test("shutdown waits for every final write while the store still completes them", bounded, async t => {
+  t.mock.method(console, "error", () => {});
+  const { host, saves } = await busyHost(t, 60);
+  // Twelve writes need much longer than one storage wait.
+  storage.ms = 300;
+  await host.rooms.stop();
+  assert.equal(saves.size, 12);
+});
+
+test("shutdown stops at its overall limit and counts the lost progress", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const { host, saves } = await busyHost(t, 100);
+  storage.ms = 400;
+  storage.finalMs = 700;
+  const started = performance.now();
+  await host.rooms.stop();
+  const elapsed = performance.now() - started;
+  assert(elapsed >= 650, `The shutdown took ${elapsed} ms.`);
+  assert(saves.size > 0 && saves.size < 12);
+  // One line names a profile. The summary counts every seat.
+  assert.equal(errors.length, 2);
+  assert.match(errors[1] ?? "", new RegExp(`lost their latest progress: ${12 - saves.size}\\.`));
+});
+
+test("shutdown does not count a final write that finishes while the store closes", bounded, async t => {
+  const { ms, finalMs } = storage;
+  t.after(() => Object.assign(storage, { ms, finalMs }));
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const { store, saves } = memory();
+  let finish: () => void = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  t.after(() => finish());
+  const writes: Promise<void>[] = [];
+  const host = createRoomHost(
+    tally,
+    {},
+    {
+      saves: tallySaves({
+        ...store,
+        write(game, key, text) {
+          const write = gate.then(() => store.write(game, key, text));
+          writes.push(write);
+          return write;
+        },
+        async close() {
+          finish();
+          await Promise.all(writes);
+        },
+      }),
+    },
+  );
+  const { a, b } = await pair(await serve(t, host));
+  await score(a, 1);
+  await score(b, 1);
+  Object.assign(storage, { ms: 100, finalMs: 200 });
+  await host.rooms.stop();
+  assert.equal(saves.size, 2);
+  // Both final waits ended first. The second one has no line of its own.
+  assert.equal(errors.length, 2);
+  assert.match(errors[1] ?? "", /lost their latest progress: 0\. Write failures without a log line: 1\./);
+});
+
+test("shutdown reports lost progress after an earlier failure in the same minute", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const disk = observed(memory().store);
+  const host = createRoomHost(tally, {}, { saves: tallySaves(disk.store) });
+  const { a, b } = await pair(await serve(t, host));
+  disk.fail(true);
+  await score(a, 1);
+  await poll(() => errors.length === 1);
+  disk.fail(false);
+  await score(a, 2);
+  await disk.until(writes => writes.length === 1);
+  disk.fail(true);
+  await score(a, 3);
+  await score(b, 1);
+  await host.rooms.stop();
+  assert.equal(errors.length, 2);
+  // Both changes during play and both final writes failed without a line.
+  assert.match(errors[1] ?? "", /lost their latest progress: 2\. Write failures without a log line: 4\./);
 });
