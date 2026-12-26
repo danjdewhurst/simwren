@@ -224,7 +224,11 @@ const retest: Command = {
               : requireDone
                 ? "Use a fresh playtest trace."
                 : "Use a fresh playtest trace and define a project check callback."
-            : `Inspect the original trace with inspect FILE --tick ${result.tick}.`),
+            : `Inspect the original trace with inspect FILE --tick ${result.tick}.${
+                result.code === "input" && result.slot !== null
+                  ? " If the new rules refuse this command on purpose, retest cannot go further. Check the fix with a fresh playtest, or repeat fuzz with the same --seed and --runs."
+                  : ""
+              }`),
       };
     } catch (error) {
       return projectFailure(error);
