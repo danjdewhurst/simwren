@@ -454,7 +454,7 @@ test("a returning player replaces a half-closed connection while the match is pa
 });
 
 test("a heartbeat frees a half-closed seat while a match waits or is paused", bounded, async t => {
-  for (const phase of ["waiting", "paused"] as const) {
+  async function check(phase: "waiting" | "paused") {
     const host = createRoomHost(
       { ...counter, slots: 3, initial: () => [0, 0, 0] },
       {},
@@ -482,6 +482,7 @@ test("a heartbeat frees a half-closed seat while a match waits or is paused", bo
     if (phase === "paused") assert.equal(await a.closed, 4003);
     b.socket.terminate();
   }
+  await Promise.all([check("waiting"), check("paused")]);
 });
 
 test("a live player keeps the seat through repeated attempts and heartbeats", bounded, async t => {
@@ -2357,6 +2358,7 @@ for (const partial of [false, true])
   test(`a ${partial ? "partial" : "full"} open roster drops the name with the player`, bounded, async t => {
     let now = 0;
     t.mock.method(performance, "now", () => now);
+    t.mock.timers.enable({ apis: ["setTimeout"] });
     const game = { ...counter, view: () => ({ entities: [] }) };
     const host = createRoomHost(game, {}, { reconnectMs: 1000, partial, roster: state => [...state] });
     const url = await serve(t, host);
@@ -2381,6 +2383,7 @@ for (const partial of [false, true])
       now += 1000;
     }
     // Without a replacement, the timer frees the seat and tells the players.
+    t.mock.timers.tick(1000);
     await freed;
     const seen = rosters.map(({ connected, names }) => [connected[1], names]);
     assert.deepEqual(seen, [
