@@ -7,11 +7,11 @@ import { pathToFileURL } from "node:url";
 import { WebSocket } from "ws";
 import type { DevStatus } from "../src/devtools/model.ts";
 import type { Project } from "../src/project.ts";
-import { config, entry, fixture } from "./project-fixture.ts";
+import { config, entry, fixture, linkedFixture } from "./project-fixture.ts";
 import { startDev } from "./dev-process.ts";
 
 test("dev says once at the start that it cannot watch the project", { timeout: 30000 }, async t => {
-  const { cwd, bin, write, stubCompiler } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = linkedFixture(t);
   stubCompiler();
   // The project loads before the watcher starts, so it can stand in for a system without free watches.
   write(
@@ -117,7 +117,7 @@ const current = async (port: number): Promise<DevStatus> =>
   (await fetch(`http://127.0.0.1:${port}/simwren-dev/status`)).json();
 
 test("a save during the first build of dev starts another build", { timeout: 30000 }, async t => {
-  const { cwd, bin, stubCompiler } = fixture(t);
+  const { cwd, bin, stubCompiler } = linkedFixture(t);
   // The first compile reads the sources. Then the author saves one and adds another.
   stubCompiler(`import { appendFileSync, existsSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -141,7 +141,7 @@ if (!existsSync("tests.ts")) {
 });
 
 test("dev keeps running after a promise or timer of the project fails", { timeout: 60000 }, async t => {
-  const { cwd, bin, write, stubCompiler } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = linkedFixture(t);
   stubCompiler();
   const headers = { "Content-Type": "application/json" };
   const { child, exited, port, until, waitForStderr, stderr } = await startDev(t, cwd, bin);
@@ -200,7 +200,7 @@ test("dev keeps running after a promise or timer of the project fails", { timeou
 });
 
 test("dev reports project code that fails after a stop and exits 1", { timeout: 30000 }, async t => {
-  const { cwd, bin, write, stubCompiler } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = linkedFixture(t);
   stubCompiler();
   // The timer throws 20 different errors, the most that dev shows for one build. They must not hide the failed save.
   write(
@@ -243,7 +243,7 @@ export default {
 test("dev prints a late error of unknown origin once and stops cleanly while timers throw", {
   timeout: 60000,
 }, async t => {
-  const { cwd, bin, write, stubCompiler } = fixture(t);
+  const { cwd, bin, write, stubCompiler } = linkedFixture(t);
   stubCompiler();
   const { child, exited, port, until, waitForStderr, stderr } = await startDev(t, cwd, bin);
   const throwing = (name: string) => `setInterval(() => { throw new Error("${name}"); }, 20);\n`;

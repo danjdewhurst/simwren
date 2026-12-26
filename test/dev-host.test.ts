@@ -11,7 +11,7 @@ import { acceptsHost } from "../src/server.ts";
 import { earlyScripts, startDevHost } from "../src/dev.ts";
 import { defineProject } from "../src/project.ts";
 
-import { entry, fixture, game, html, trace as recorded } from "./project-fixture.ts";
+import { entry, linkedFixture as fixture, game, html, trace as recorded } from "./project-fixture.ts";
 import { overlayTag } from "./dev-routes.ts";
 import { startDev } from "./dev-process.ts";
 

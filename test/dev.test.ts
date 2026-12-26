@@ -13,7 +13,7 @@ import { Worker } from "node:worker_threads";
 import { chooseAddress } from "../src/cli/network.ts";
 import { roomsCommand } from "../src/cli/project.ts";
 import type { RecordedView } from "../src/cli/screenshot-host.ts";
-import { entry, fixture, installedCommands, trace } from "./project-fixture.ts";
+import { entry, installedCommands, linkedFixture as fixture, trace } from "./project-fixture.ts";
 import { roomCli } from "./room-cli.ts";
 import { peer } from "./room-peer.ts";
 

@@ -11,17 +11,25 @@ import { pathToFileURL } from "node:url";
 import { replayChanged } from "../src/cli/commands.ts";
 import { describeBuildFailure } from "../src/devtools/build.ts";
 import { errorDetail } from "../src/devtools/reload.ts";
-import { client, entry, fixture, game, installedCommands, trace } from "./project-fixture.ts";
+import {
+  client,
+  entry,
+  fixture,
+  game,
+  installedCommands,
+  linkedFixture,
+  trace,
+} from "./project-fixture.ts";
 
 // Most cases break only the rules or simwren.ts, so they share one project and need no TypeScript.
-const { cwd, run, write, file, reset, stubCompiler } = fixture({ after });
+const { cwd, run, start, write, file, reset, stubCompiler } = fixture({ after });
 stubCompiler();
 write("match.json", trace);
 beforeEach(reset);
 const call = await installedCommands({ cwd, file });
 
 test("check compiles the project, plays it and exits despite an open project handle", t => {
-  const { run, write } = fixture(t);
+  const { run, write } = linkedFixture(t);
   // The interval never ends. The timeout is finite work, which still completes after the result.
   write(
     "simwren.ts",
@@ -86,7 +94,7 @@ test("a build failure without a position keeps every compiler line", () => {
 });
 
 test("check names the file and line of the first compile error", t => {
-  const { run, write } = fixture(t);
+  const { run, write } = linkedFixture(t);
   write("game.ts", `${game}\nconst wrong: number = "text";\n`);
   const line = `${game}\n`.split("\n").length;
   const { result, stderr } = run(["check"], 1);
@@ -129,7 +137,7 @@ test("check and playtest reject rules that edit the existing state in place", as
 });
 
 test("a build warns about each import that the default page cannot load", t => {
-  const { run, write } = fixture(t);
+  const { run, write } = linkedFixture(t);
   write("art.ts", "export const art = 1;\nexport type Art = number;\n");
   write("files.ts", 'import { platform } from "node:os";\nexport const files = platform();\n');
   write(
@@ -188,6 +196,10 @@ test("a compiler spawn failure without pipes returns a build failure", async t =
 
 // The message holds a terminal control that stderr must escape.
 const broken = `function broken(): never { throw new Error("private detail\\u001b[31m"); }\n`;
+
+/** Run commands on the same sources at the same time, each in its own process. */
+const startAll = (commands: string[][], status: number) =>
+  Promise.all(commands.map(async args => ({ args, ...(await start(args, status)) })));
 
 /** Expect the usual result on stdout and the message with its first project frame once on stderr. */
 function assertDetail({ result, stderr }: { result: object; stderr: string }, file = "simwren.ts") {
@@ -251,8 +263,7 @@ test("every command that loads the project names an error at its top level", asy
     assert.deepEqual(failed.result, failedGame, name);
     assertDetail(failed);
   }
-  for (const args of [["check"], ["screenshot", "view.png"]]) {
-    const failed = run(args, 1);
+  for (const { args, ...failed } of await startAll([["check"], ["screenshot", "view.png"]], 1)) {
     assert.deepEqual(failed.result, failedGame, args[0]);
     assertDetail(failed);
     // The detail comes before the general failure.
@@ -263,8 +274,8 @@ test("every command that loads the project names an error at its top level", asy
 test("check notes a game that private rooms refuse, and rooms names the setting", async t => {
   write("game.ts", game.replace(/tickMs: \d+/, "tickMs: 0"));
   const reason = "Private rooms cannot host this game. Use an integer from 1 to 2147483647 for tickMs.";
-  const { result } = run(["check"]);
-  assert.equal(result.note, reason);
+  const { result } = await call(t, "check");
+  assert.deepEqual([result.ok, result.note], [true, reason]);
   assert.deepEqual((await call(t, "rooms", { port: "0" })).result, {
     ok: false,
     code: "config",
@@ -274,34 +285,34 @@ test("check notes a game that private rooms refuse, and rooms names the setting"
 
   write("game.ts", game.replace(/tickMs: \d+/, "$&, batch: { limit: 65, select: () => null }"));
   const batch = "Private rooms cannot host this game. Use batch.limit from 1 to 64 without inputPolicy.";
-  assert.equal(run(["check"]).result.note, batch);
+  assert.equal((await call(t, "check")).result.note, batch);
   const rooms = (await call(t, "rooms", { port: "0" })).result;
   assert.deepEqual([rooms.code, rooms.reason], ["config", batch]);
 });
 
-test("a rejected promise that nothing awaits fails the command that ran the rules", () => {
+test("a rejected promise that nothing awaits fails the command that ran the rules", async () => {
   write(
     "game.ts",
     `${broken}const log = async () => broken();\n${game.replace("s.hidden +", "(void log(), 0) + s.hidden +")}`,
   );
-  for (const args of [["check"], ["playtest"], ["fuzz", "--runs", "3"], ["replay", "match.json"]]) {
-    const failed = run(args, 1);
+  const commands = [["check"], ["playtest"], ["fuzz", "--runs", "3"], ["replay", "match.json"]];
+  for (const { args, ...failed } of await startAll(commands, 1)) {
     assert.deepEqual(failed.result, failedGame, args[0]);
     assertDetail(failed, "game.ts");
   }
   write("game.ts", game);
   write("simwren.ts", `${broken}${entry}\nsetImmediate(() => broken());`);
-  for (const args of [
+  const hosts = [
     ["dev", "--port", "0"],
     ["rooms", "--port", "0"],
-  ]) {
-    const failed = run(args, 1);
+  ];
+  for (const { args, ...failed } of await startAll(hosts, 1)) {
     assert.deepEqual(failed.result, failedGame, args[0]);
     assertDetail(failed);
   }
 });
 
-test("project code that ends the process cannot pass a check", () => {
+test("project code that ends the process cannot pass a check", async () => {
   const ended = {
     ok: false,
     code: "game",
@@ -309,22 +320,21 @@ test("project code that ends the process cannot pass a check", () => {
     nextStep: "Check simwren.ts and its imports for process.exit or for a promise that never settles.",
   };
   write("game.ts", game.replace("s.hidden +", "process.exit(0) + s.hidden +"));
-  for (const args of [["check"], ["playtest"], ["fuzz"], ["replay", "match.json"]])
-    assert.deepEqual(run(args, 1).result, ended, args[0]);
+  const commands = [["check"], ["playtest"], ["fuzz"], ["replay", "match.json"]];
+  for (const { args, result } of await startAll(commands, 1)) assert.deepEqual(result, ended, args[0]);
   write("game.ts", `${game}\nprocess.exit(0);`);
-  for (const args of [["check"], ["dev", "--port", "0"]]) {
-    const { result, stderr } = run(args, 1);
+  for (const { args, result, stderr } of await startAll([["check"], ["dev", "--port", "0"]], 1)) {
     assert.deepEqual(result, ended, args[0]);
     assert.equal(stderr, `${ended.reason} ${ended.nextStep}\n`);
   }
 });
 
-test("an error in a timer or immediate that is already due fails the command", () => {
+test("an error in a timer or immediate that is already due fails the command", async () => {
   for (const late of ["setTimeout(() => broken(), 0)", "setImmediate(() => broken())"]) {
     write("game.ts", `${broken}${game.replace("s.hidden +", `(${late}, 0) + s.hidden +`)}`);
     // One run can pass by chance, because the timer phase can come before or after the immediates.
-    for (const args of [["check"], ["playtest"], ["playtest"], ["replay", "match.json"]]) {
-      const failed = run(args, 1);
+    const commands = [["check"], ["playtest"], ["playtest"], ["replay", "match.json"]];
+    for (const { args, ...failed } of await startAll(commands, 1)) {
       assert.deepEqual(failed.result, failedGame, `${args[0]} ${late}`);
       assertDetail(failed, "game.ts");
     }
@@ -367,29 +377,32 @@ test("a failed match keeps its own result and exit code despite other project er
   }
 });
 
-test("an import of a compiled name tells the author to use the .ts file", t => {
-  const { run, write } = fixture(t);
-  write("deck.ts", "export const cards: number = 52;\n");
+test("an import of a compiled name tells the author to use the .ts file", async t => {
+  const deck = "export const cards: number = 52;\n";
   const hint = "End the import with .ts. Node runs ./deck.ts directly.\n";
-  // The compiler accepts this name and suggests it for an import without an extension.
-  write("game.ts", `import { cards } from "./deck.js";\nvoid cards;\n${game}`);
-  const commands = [
-    ["check"],
-    ["playtest"],
-    ["dev", "--port", "0"],
-    ["rooms", "--port", "0"],
-    ["screenshot", "view.png"],
-  ];
-  for (const args of commands) {
-    const { result, stderr } = run(args, 1);
-    assert.deepEqual(result, failedGame, args.join(" "));
-    assert(stderr.includes(`Cannot find module './deck.js' imported from ./game.ts\n${hint}`), stderr);
+  const importing = (name: string) => `import { cards } from "${name}";\nvoid cards;\n${game}`;
+  function assertHint({ result, stderr }: { result: object; stderr: string }, name: string) {
+    assert.deepEqual(result, failedGame, name);
+    const missing = `Cannot find module './deck.js' imported from ./game.ts\n${hint}`;
+    assert(`${stderr}\n`.includes(missing), stderr);
   }
-  write("game.ts", `import { cards } from "./deck";\nvoid cards;\n${game}`);
-  assert(run(["playtest"], 1).stderr.includes(hint));
+  // The compiler accepts this name and suggests it for an import without an extension.
+  const compiled = linkedFixture(t);
+  compiled.write("deck.ts", deck);
+  compiled.write("game.ts", importing("./deck.js"));
+  assertHint(compiled.run(["check"], 1), "check");
+  write("deck.ts", deck);
+  write("game.ts", importing("./deck.js"));
+  assertHint(run(["screenshot", "view.png"], 1), "screenshot");
+  for (const [name, options] of [["playtest"], ["dev", { port: "0" }], ["rooms", { port: "0" }]] as const)
+    assertHint(await call(t, name, options), name);
+  write("game.ts", importing("./deck"));
+  assert(`${(await call(t, "playtest")).stderr}\n`.includes(hint));
   // Without such a file the hint would be wrong.
-  write("game.ts", `import { cards } from "./cards.js";\nvoid cards;\n${game}`);
-  assert.doesNotMatch(run(["playtest"], 1).stderr, /End the import/);
+  write("game.ts", importing("./cards.js"));
+  const other = await call(t, "playtest");
+  assert.match(other.stderr, /Cannot find module/);
+  assert.doesNotMatch(other.stderr, /End the import/);
 });
 
 test("the hint for a compiled name stays inside the project", t => {
@@ -449,7 +462,7 @@ test("a host that the project cannot create names the error before the general f
 });
 
 test("screenshot names an error that stops its host later", t => {
-  const { run, write, file, stubCompiler } = fixture(t);
+  const { run, write, file, stubCompiler } = linkedFixture(t);
   stubCompiler();
   // This browser opens a page that never loads, so only the host can end the capture.
   mkdirSync(file("node_modules/playwright-core"));

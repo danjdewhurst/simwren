@@ -9,7 +9,7 @@ import { createLag, delayLine, type Lag, maxQueuedBytes } from "../src/devtools/
 import type { Game } from "../src/game.ts";
 import { attachRoom } from "../src/server.ts";
 import { startDev } from "./dev-process.ts";
-import { fixture } from "./project-fixture.ts";
+import { linkedFixture as fixture } from "./project-fixture.ts";
 import { host } from "./watch-fixture.ts";
 
 /** A clock that moves only with `wait`, and jitter from a list of numbers from 0 to 1. */

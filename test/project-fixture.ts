@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import {
   cpSync,
   existsSync,
@@ -13,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { text } from "node:stream/consumers";
 import type { TestContext } from "node:test";
 import { pathToFileURL } from "node:url";
 
@@ -51,23 +53,31 @@ for (const name of ["simwren.ts", "game.ts", "client.ts"]) console.log(resolve(n
 for (const name of readdirSync("dist", { recursive: true }))
   if (name.endsWith(".js")) console.log("TSFILE: " + resolve("dist", name));`;
 
+const manifest = JSON.parse(readFileSync("package.json", "utf8"));
+
+/** Install only files from the package allowlist, with offline links to npm ci dependencies. */
+function installSdk(modules: string) {
+  mkdirSync(join(modules, "@types"), { recursive: true });
+  for (const path of ["package.json", ...manifest.files])
+    cpSync(path, join(modules, "simwren", path), { recursive: true });
+  linkDependencies(modules);
+}
+
+function linkDependencies(modules: string) {
+  for (const name of ["typescript", ...Object.keys(manifest.dependencies)])
+    symlinkSync(resolve("node_modules", name), join(modules, name), "junction");
+}
+
 /** A standalone game directory with the packed SDK files and offline links to dependencies. */
-export function fixture(t: { after(hook: () => void): void }) {
+export function fixture(t: { after(hook: () => void): void }, install = installSdk) {
   // macOS links /var to /private/var. A process in the directory sees only the real path.
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), "simwren dev ")));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const file = (name: string) => join(cwd, name);
-  const write = (name: string, text: string) => writeFileSync(file(name), text);
+  const write = (name: string, source: string) => writeFileSync(file(name), source);
 
-  // Install only files from the package allowlist, with offline links to npm ci dependencies.
-  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-  const sdk = file("node_modules/simwren");
-  for (const path of ["package.json", ...manifest.files]) cpSync(path, join(sdk, path), { recursive: true });
-  mkdirSync(file("node_modules/@types"));
-  for (const name of ["typescript", ...Object.keys(manifest.dependencies)]) {
-    symlinkSync(resolve("node_modules", name), file(`node_modules/${name}`), "junction");
-  }
-  const bin = join(sdk, manifest.bin.simwren);
+  install(file("node_modules"));
+  const bin = file(`node_modules/simwren/${manifest.bin.simwren}`);
   write("package.json", '{"type":"module","private":true}');
 
   /** Restore the valid sources, for tests that share a fixture. */
@@ -93,6 +103,13 @@ export function fixture(t: { after(hook: () => void): void }) {
       if (!existsSync(file(`dist/${name}.js`))) write(`dist/${name}.js`, "");
   }
 
+  function read(child: { status: number | null; stdout: string; stderr: string }, status: number) {
+    assert.equal(child.status, status, child.stderr);
+    const result = JSON.parse(child.stdout);
+    assert.equal(result.ok, status === 0);
+    if (status) assert(result.nextStep && child.stderr.includes(result.nextStep));
+    return { result, stderr: child.stderr };
+  }
   function run(args: string[], status = 0) {
     const child = spawnSync(process.execPath, [bin, ...args, "--json"], {
       cwd,
@@ -100,13 +117,35 @@ export function fixture(t: { after(hook: () => void): void }) {
       timeout: 45_000,
     });
     assert.ifError(child.error);
-    assert.equal(child.status, status, child.stderr);
-    const result = JSON.parse(child.stdout);
-    assert.equal(result.ok, status === 0);
-    if (status) assert(result.nextStep && child.stderr.includes(result.nextStep));
-    return { result, stderr: child.stderr };
+    return read(child, status);
   }
-  return { cwd, file, write, bin, run, reset, stubCompiler };
+  /** Like `run`, but other work can go on until the command ends. */
+  async function start(args: string[], status = 0) {
+    const child = spawn(process.execPath, [bin, ...args, "--json"], { cwd, timeout: 45_000 });
+    const [stdout, stderr] = await Promise.all([text(child.stdout), text(child.stderr), once(child, "close")]);
+    return read({ status: child.exitCode, stdout, stderr }, status);
+  }
+  return { cwd, file, write, bin, run, start, reset, stubCompiler };
+}
+
+let shared: string | undefined;
+/**
+ * A game directory that links to one copy of the SDK for this process. Node then loads the SDK once for
+ * all of them. Use `fixture` where the place of the SDK in the project matters or a test edits its files.
+ */
+export function linkedFixture(t: { after(hook: () => void): void }) {
+  if (!shared) {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), "simwren sdk ")));
+    process.on("exit", () => rmSync(root, { recursive: true, force: true }));
+    shared = join(root, "node_modules");
+    installSdk(shared);
+  }
+  const sdk = join(shared, "simwren");
+  return fixture(t, modules => {
+    mkdirSync(join(modules, "@types"), { recursive: true });
+    symlinkSync(sdk, join(modules, "simwren"), "junction");
+    linkDependencies(modules);
+  });
 }
 
 /** Run commands of the installed SDK in this process and directory. Use it only where the launch is not under test. */

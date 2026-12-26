@@ -8,7 +8,7 @@ import { startWatchHost, type WatchOptions } from "../src/dev.ts";
 import type { DevStatus } from "../src/devtools/model.ts";
 import type { Project } from "../src/project.ts";
 import { devEvents } from "./dev-events.ts";
-import { entry, fixture } from "./project-fixture.ts";
+import { entry, linkedFixture as fixture } from "./project-fixture.ts";
 
 const start = process.cwd();
 const sources = ["client.ts", "game.ts", "simwren.ts"];

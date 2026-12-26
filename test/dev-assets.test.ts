@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import test from "node:test";
 
-import { fixture } from "./project-fixture.ts";
+import { linkedFixture as fixture } from "./project-fixture.ts";
 import { assertNoDevRoutes, overlayTag } from "./dev-routes.ts";
 import { rawGet } from "./raw-get.ts";
 import { skipCompile } from "./watch-fixture.ts";

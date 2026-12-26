@@ -6,7 +6,7 @@ import test from "node:test";
 
 import { projectCommands } from "../src/cli/project.ts";
 import { buildProject } from "../src/dev.ts";
-import { config, entry, fixture, game } from "./project-fixture.ts";
+import { config, entry, linkedFixture as fixture, game } from "./project-fixture.ts";
 
 test("check and dev refuse stale builds and keep compiler output off stdout", t => {
   const { run, write, file } = fixture(t);
