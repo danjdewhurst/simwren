@@ -244,7 +244,7 @@ To run one suite, use `CHROME_PATH=/path/to/chrome npm run test:studio -- drafts
 | Suite | Checks |
 | --- | --- |
 | [layouts](../test/studio-browser/layouts.ts) | Generate seeded layouts and compare the browser and Node results. |
-| [drafts](../test/studio-browser/drafts.ts) | Recover drafts, handle conflicts across tabs and test storage failures. |
+| [drafts](../test/studio-browser/drafts.ts) | Recover drafts, handle conflicts across tabs and test storage failures. Undo a recovery, find the drafts of other files and free full storage. |
 | [panels](../test/studio-browser/panels.ts) | Check keyboard focus, touch targets and the exported phone layout. |
 | [appearance](../test/studio-browser/appearance.ts) | Change lighting, particles, seasons and reduced effects. |
 | [mechanics](../test/studio-browser/mechanics.ts) | Paint terrain with a mouse and a finger, cancel and undo a stroke, and refuse a cliff at a gem. Edit NPC behaviour, joints and linked prefab instances. |

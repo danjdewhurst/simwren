@@ -263,6 +263,9 @@ async function start() {
       },
       { capture: true },
     );
+  el("otherDrafts").onclick = () => {
+    if (keepObject() !== undefined) session.listDrafts();
+  };
   el("saveObject").onclick = saveObject;
   function saveObject() {
     if (selection(session.workspace, selected).link) return panel.override();
@@ -994,11 +997,7 @@ async function start() {
   );
   window.addEventListener("keydown", e => {
     if (
-      !dialog.open &&
-      !review.open &&
-      !layoutForm.open &&
-      !panelDialog.open &&
-      !questDialog.open &&
+      !document.querySelector("dialog[open]") &&
       !playtest.active &&
       (e.metaKey || e.ctrlKey) &&
       e.key.toLowerCase() === "z" &&
