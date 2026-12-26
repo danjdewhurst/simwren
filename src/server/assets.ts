@@ -112,7 +112,7 @@ function declaration(entry: unknown, at: string): AssetDeclaration {
   if (typeof file !== "string" || file.length > 256 || !filePattern.test(file)) {
     throw new AssetListError(
       `Asset "${name}" needs a relative file path inside the project.`,
-      'Use forward slashes and no "..", hidden or absolute segments, for example "assets/hero.png".',
+      'Use up to 256 characters: ASCII letters, digits, dots, hyphens and underscores between forward slashes. Start each segment with a letter, digit or underscore, for example "assets/hero.png".',
       at + ".file",
     );
   }

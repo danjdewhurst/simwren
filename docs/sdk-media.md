@@ -27,7 +27,7 @@ The file contains only `version` and `assets`. A game without the file has no as
 | --- | --- |
 | `name` | Unique. 1 to 64 letters, digits, underscores or hyphens. Start with a letter or digit. The host serves the file at `/assets/NAME`. |
 | `type` | `image`, `sheet`, `font` or `audio`. Other fields fail. |
-| `file` | A relative path inside the project with forward slashes and a file extension. Hidden segments, `..` and absolute paths fail. A link, named pipe or other non-regular file as the final segment fails. A linked directory passes only when it resolves inside the project. |
+| `file` | A relative path inside the project with forward slashes and a file extension. Each segment uses only ASCII letters, digits, dots, hyphens and underscores, and starts with a letter, digit or underscore. Spaces, hidden segments, `..` and absolute paths fail. The path can have up to 256 characters. A link, named pipe or other non-regular file as the final segment fails. A linked directory passes only when it resolves inside the project. |
 | `frameWidth`, `frameHeight` | Sheets only. Whole pixels from 1 to 4096. The image must divide into equal frames. |
 | `family` | Fonts only and optional. A string of 1 to 64 letters, digits, spaces, underscores or hyphens. The default is the asset name. Use the family in quotes in CSS and Canvas fonts, for example `'16px "Last Light Icons"'`. |
 

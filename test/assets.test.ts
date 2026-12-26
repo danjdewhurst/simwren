@@ -127,6 +127,7 @@ test("an invalid asset list names the field at fault and a next step", t => {
     [asset({ file: "/etc/wren.png" }), "$.assets[0].file", /relative file path/],
     [asset({ file: "assets/.wren.png" }), "$.assets[0].file", /relative file path/],
     [asset({ file: "assets\\wren.png" }), "$.assets[0].file", /relative file path/],
+    [asset({ file: `assets/${"a".repeat(250)}.png` }), "$.assets[0].file", /relative file path/],
     [asset({ file: "assets/chime.wav" }), "$.assets[0].file", /unsupported image file/],
     [
       asset({ file: "assets/missing.png" }),
@@ -155,6 +156,9 @@ test("an invalid asset list names the field at fault and a next step", t => {
     writeFileSync(join(root, "assets.json"), typeof list === "string" ? list : JSON.stringify(list));
     rejects(root, path, pattern);
   }
+  // The next step names the allowed characters and the length limit, because the reason does not.
+  writeFileSync(join(root, "assets.json"), JSON.stringify(asset({ file: "assets/my hero.png" })));
+  assert.throws(() => assetFiles(root), /up to 256 characters: ASCII letters, digits, dots, hyphens/);
   // A directory with an image name is not a regular file.
   mkdirSync(join(root, "assets/folder.png"));
   writeFileSync(join(root, "assets.json"), JSON.stringify(asset({ file: "assets/folder.png" })));
