@@ -103,10 +103,7 @@ function mount() {
         h2 { font-size: 24px; }
         p, label { margin: 6px 0 10px; font-size: 14px; }
         input + button, button + button, .row, .row + button { margin-top: 8px; }
-        details { margin-top: 16px; color: #d6d6f7; font-size: 14px; }
-      summary { cursor: pointer; padding: 10px; }
-      code { display: block; overflow-wrap: anywhere; padding: 6px 0 14px; user-select: all; }
-      #expiry { margin: 0 0 8px; }
+        #expiry { margin: 0 0 8px; }
       }
     </style>
     <button id="options" aria-haspopup="dialog" aria-label="Room options" hidden>
@@ -420,6 +417,11 @@ interface Bot<View, Input> {
   decoder: ReturnType<typeof partialDecoder>;
 }
 
+function report(error: unknown) {
+  if (typeof reportError === "function") reportError(error);
+  else console.error(error);
+}
+
 const messages: Record<RoomClose, string> = {
   unavailable: "This code is invalid, full or no longer active. Ask for a new invite.",
   expired: "The room or your reserved seat has expired.",
@@ -551,6 +553,7 @@ export function connect<View, Input>(
     bot.client?.release();
     bot.client?.close();
     rememberBots();
+    updateBotButton();
   }
   function stopBots() {
     for (const bot of bots) dropBot(bot);
@@ -581,8 +584,7 @@ export function connect<View, Input>(
             if (input !== null) client.send(input);
           } catch (error) {
             dropBot(bot);
-            if (typeof reportError === "function") reportError(error);
-            else console.error(error);
+            report(error);
           }
         });
       },
@@ -651,7 +653,12 @@ export function connect<View, Input>(
       cleaning = true;
       rendered = rendered.then(() => {
         cleaning = false;
-        closed(reason);
+        try {
+          closed(reason);
+        } catch (error) {
+          // The next room must still draw.
+          report(error);
+        }
       });
     }
     seat = unconfirmed = undefined;
@@ -810,13 +817,14 @@ export function connect<View, Input>(
     const here = connected[slot];
     const name = nameOf(slot);
     let seen = epoch;
-    ui.show(`Remove ${playerName(slot).replace(/^P/, "p")}?`, "They lose the seat.", undefined, () => {
+    const loss = () => `They lose the seat${seat?.invite ? ", and you get a new invite" : ""}.`;
+    ui.show(`Remove ${playerName(slot).replace(/^P/, "p")}?`, loss(), undefined, () => {
+      if (ui.detail.textContent !== loss()) ui.detail.textContent = loss();
       if (epoch === seen) return;
       // One change cannot empty a seat and fill it again. After more, this can be another player.
       if (epoch === seen + 1 && connected[slot] === here && nameOf(slot) === name) seen = epoch;
       else choosePlayer("The players changed. Choose again.");
     });
-    if (seat?.invite) ui.detail.textContent = "They lose the seat, and you get a new invite.";
     ui.button("Cancel", () => choosePlayer(), "primary");
     ui.button(
       "Remove player",
@@ -834,8 +842,8 @@ export function connect<View, Input>(
   function openMenu() {
     const code = seat?.invite;
     ui.show("Private room", player(), count, () => {
-      // A new invite can arrive just after the player opens this view.
-      if (seat?.invite && seat.invite !== code) openMenu();
+      // While this view is open, a new invite can arrive or the invite can expire.
+      if (seat?.invite !== code) openMenu();
     });
     if (code) ui.share(code);
     const back = ui.button("Back to game", status, "primary");
@@ -971,7 +979,7 @@ export function connect<View, Input>(
           const expire = () => {
             if (owner !== seat || stopped) return;
             delete owner.invite;
-            if (ui.dialog.open && phase === "playing") status();
+            if (phase === "playing") ui.refresh();
           };
           if (frame.rosterV1) expiry = setTimeout(expire, frame.rosterV1);
           else expire();

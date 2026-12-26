@@ -168,7 +168,7 @@ A network can fail without closing the old connection. When a client presents th
 
 ## Use the SDK
 
-A generated client can keep its existing `connect(draw, closed)` import from `simwren/client`. The private host serves a different implementation at the same URL. It supplies the invitation dialog, protects the game controls while the dialog is open, forwards snapshots and calls `closed` on terminal loss of an admitted seat. The dialog uses a shadow tree. Set `--simwren-room-inset` in the page CSS to position the room button away from game controls. For example, `:root { --simwren-room-inset: 6px auto auto 6px; }` moves it to the top left.
+A generated client can keep its existing `connect(draw, closed)` import from `simwren/client`. The private host serves a different implementation at the same URL. It supplies the invitation dialog, protects the game controls while the dialog is open, forwards snapshots and calls `closed` on terminal loss of an admitted seat. If `closed` throws, the error goes to `reportError()` and the next room still works. The dialog uses a shadow tree. Set `--simwren-room-inset` in the page CSS to position the room button away from game controls. For example, `:root { --simwren-room-inset: 6px auto auto 6px; }` moves it to the top left.
 
 <!-- guide: host -->
 ```ts
