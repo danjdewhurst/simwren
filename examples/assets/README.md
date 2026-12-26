@@ -47,6 +47,7 @@ Add `"simwren/assets": "/simwren-assets.js"` to the import map. New starters inc
 ```ts
 import { openAssets } from "simwren/assets";
 
+// Connect to the room first, so a slow or failed asset never stops the game.
 const sound = new AudioContext();
 const assets = await openAssets();
 const [wren, lamps, chime] = await Promise.all([
@@ -64,4 +65,4 @@ addEventListener("pagehide", event => {
 });
 ```
 
-[client.ts](client.ts) keeps the starter's controls, including the 1 and 2 keys. It draws the wren and one lamp frame per light on a canvas and plays the chime for the winner.
+[client.ts](client.ts) keeps the starter's controls, including the 1 and 2 keys. It draws the wren and one lamp frame per light on a canvas and plays the chime for the winner. It connects first and catches each failure. If an asset does not load, the page says so and the game continues with the text and the other assets. Without Web Audio it plays no chime.

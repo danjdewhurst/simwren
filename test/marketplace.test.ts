@@ -65,13 +65,12 @@ test("install, update and roll back preserve the exact archive and isolate scrip
   assert.equal(db.getItem(key(script.id)), source(script));
 });
 
-test("tampering, revocation, incompatible runtimes and stale or unknown copies fail closed", async () => {
+test("tampering, revocation and stale or unknown copies fail closed", async () => {
   const db = shelf(),
     item = release("summit"),
     slot = key(item.id);
   await assert.rejects(install(db, item, null, source(item).replace("peak.obj", "evil.txt")), /hash/);
   await assert.rejects(install(db, release("legacy"), null), /withdrawn/);
-  await assert.rejects(validate(item, source(item), "0.2.0"), /Requires/);
   assert.equal(db.getItem(slot), null);
   db.setItem(slot, "unknown");
   assert.equal(plan(item, "unknown"), "Conflict");

@@ -71,7 +71,7 @@ addEventListener("pagehide", event => {
 });
 ```
 
-`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. While sound does not run, the next button press or shortcut tries again. Only **Sound on** and **Retry sound** load a failed clip again, so a missing clip does not load on every move. The [reference](../../docs/sdk-media.md#music-and-sound-effects) lists every method and problem code.
+`music()` runs on every snapshot. A call with the requested name never restarts the track. A new name fades the old track out first. A track that fails to load waits for the next `unlock()` or a different name. If the browser blocks sound or a clip fails, [client.ts](client.ts) shows a short note and a **Sound on** or **Retry sound** button. It logs the technical cause to the console. While sound does not run, the next button press or shortcut tries again. Only **Sound on** and **Retry sound** load a failed track again, so a missing track does not load on every move. A failed chime loads again at the next move. The note goes when the clip plays or the game changes to another track. If the asset list failed, the next clip asks for it again. The [reference](../../docs/sdk-media.md#music-and-sound-effects) lists every method and problem code.
 
 ## Accessibility
 

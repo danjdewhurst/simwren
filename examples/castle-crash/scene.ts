@@ -1,6 +1,6 @@
 import * as T from "three";
 import type { Body, View } from "./game.ts";
-import { type Move, trajectory } from "./shared.ts";
+import { type Move, stones, trajectory } from "./shared.ts";
 
 export function createScene(canvas: HTMLCanvasElement) {
   const renderer = new T.WebGLRenderer({ canvas, antialias: true });
@@ -173,19 +173,21 @@ export function createScene(canvas: HTMLCanvasElement) {
         mesh(g, rock, team, x * 1.2, -0.1, z * 1.2, 0.21, 0.26, 0.21);
       }
     } else if (b.kind === "block") {
+      // Choose the trim from the whole castle. A page that reloads after a collapse then draws the same one.
+      const height = stones[index]?.y ?? b.y;
       const stone = [0xe6c396, 0xf3d9b4, 0xffebc5, 0xe5cdae];
       mesh(g, cube, stone[index % 4] ?? 0, 0, 0, 0, b.w - 0.025, b.h - 0.025, b.d - 0.025);
       if (b.w > 2) {
         mesh(g, cube, team, 0, -0.21, 0, 2.17, 0.19, 2.17);
         mesh(g, cube, team, 0, -0.84, 1.06, 0.75, 1.25, 0.05);
         mesh(g, cube, gold, 0, -0.85, 1.1, 0.3, 0.3, 0.05).rotation.z = Math.PI / 4;
-        if (b.y < 5) {
+        if (height < 5) {
           mesh(g, cone, team, 0, 0.98, 0, 2.22, 1.85, 2.22);
           mesh(g, drum, wood, 0, 2.16, 0, 0.07, 1, 0.07);
           mesh(g, cube, team, b.side ? 0.44 : -0.44, 2.38, 0, 0.88, 0.46, 0.06);
           mesh(g, rock, gold, 0, 2.71, 0, 0.16, 0.16, 0.16);
         }
-      } else if (b.h === 1 && b.y > 1) {
+      } else if (b.h === 1 && height > 1) {
         mesh(g, cube, 0x453949, 0, 0, b.d / 2, 0.16, 0.54, 0.03);
         mesh(g, cube, 0x453949, ((b.side ? -1 : 1) * b.w) / 2, 0, 0, 0.03, 0.54, 0.16);
       }

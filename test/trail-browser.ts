@@ -103,6 +103,15 @@ try {
     assert(await guest.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     if (mode === "stream" && process.env.TRAIL_SCREENSHOT)
       await first.screenshot({ path: process.env.TRAIL_SCREENSHOT });
+    // The browser keeps its own shortcuts, and no step leaves the page.
+    const taken = await first.evaluate(() => {
+      const options = { key: "ArrowLeft", code: "ArrowLeft", bubbles: true, cancelable: true };
+      return (["altKey", "ctrlKey", "metaKey"] as const).filter(
+        modifier =>
+          !document.body.dispatchEvent(new KeyboardEvent("keydown", { ...options, [modifier]: true })),
+      );
+    });
+    assert.deepEqual(taken, []);
     await first.keyboard.press("ArrowLeft");
     await position(guest, 63);
     await guest.getByLabel("East").click();

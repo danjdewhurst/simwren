@@ -245,10 +245,12 @@ function near(point: Point | undefined, [x, y]: [number, number], reason: string
   const apart = Math.hypot(point.x / grid - x, point.y / grid - y);
   assert(apart < 0.02, `${reason}: ${point.x / grid}, ${point.y / grid}`);
 }
-/** Read how dark the glass is at one place. Fog is bright and a line is dark. */
+/** Read how dark the glass is at one place once the page has drawn it. Fog is bright and a line is dark. */
 const light = (page: Page, [x, y]: [number, number]) =>
   page.evaluate(
-    ([x, y]) => {
+    async ([x, y]) => {
+      // The page puts new ink on the canvas in its next frame. Do not wait longer, or a late line would pass.
+      for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
       const canvas = document.querySelector("canvas") as HTMLCanvasElement;
       const data = canvas
         .getContext("2d")
@@ -463,7 +465,7 @@ try {
   await bo.getByRole("textbox", { name: "Your guess" }).fill("the light house");
   await bo.keyboard.press("Enter");
   for (const page of pages) {
-    await says(page, "Everyone found the word!");
+    await says(page, "Everyone here found the word!");
     await word(page)
       .filter({ hasText: /^It was lighthouse$/ })
       .waitFor();

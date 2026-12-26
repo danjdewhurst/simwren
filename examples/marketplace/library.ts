@@ -1,5 +1,5 @@
 import { archives } from "./archives.ts";
-import { catalogue, engine, type Release } from "./catalogue.ts";
+import { catalogue, type Release } from "./catalogue.ts";
 
 export function key(id: string) {
   return `simwren:market:v1:${id}`;
@@ -8,10 +8,9 @@ export function source(item: Release) {
   return archives.get(`${item.id}@${item.version}`) ?? "";
 }
 
-export async function validate(item: Release, raw: string, runtime = engine) {
+export async function validate(item: Release, raw: string) {
   if (!catalogue.includes(item) || item.withdrawn)
     throw new Error("Unavailable or withdrawn release. Choose another pack.");
-  if (item.engine !== runtime) throw new Error(`Requires Simwren ${item.engine}. Check your version.`);
   if (!raw || raw.length > 65536) throw new Error("Missing or oversized archive. Restore the sample pack.");
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
   const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");

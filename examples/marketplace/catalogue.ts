@@ -6,14 +6,12 @@ export type Release = {
   creator: string;
   licence: string;
   version: number;
-  engine: string;
   withdrawn?: boolean;
   file: string;
   hash: string;
 };
 
-export const engine = "0.1.0";
-const attribution = { creator: "Simwren contributors", licence: "MIT", engine };
+const attribution = { creator: "Simwren contributors", licence: "MIT" };
 const peak = { ...attribution, id: "summit", title: "Amber Peak", kind: "Model", file: "peak.obj" } as const;
 
 export const catalogue: Release[] = [

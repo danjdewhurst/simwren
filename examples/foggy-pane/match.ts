@@ -11,7 +11,7 @@ export const project = defineProject(
   { ...game, initial: () => start(1) },
   {
     gameId: "foggy-pane",
-    rulesRevision: "1",
+    rulesRevision: "2",
     bots,
     maxTicks: slots * (turnTicks + revealTicks) + 10,
     done: state => state.phase === "final",

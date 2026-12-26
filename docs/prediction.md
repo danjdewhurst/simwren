@@ -110,12 +110,12 @@ Each direction is an ordered link, as TCP is. A late message also holds back the
 
 The first three targets for the local bird were set before the comparison. The step target came later, to show what interpolation buys. A tile is 24 pixels and one tick of movement.
 
-1. **Response.** For 95% of taps, the displayed bird takes the tap as its destination within 50 ms, three frames at 60 Hz.
+1. **Response.** For 95% of taps, the displayed bird takes the tap as its destination within 50 ms, three frames at 60 Hz. A tap that never shows counts as a miss. The target leaves out taps that the rules ignore while a round ends. A run without a response in time misses the target.
 2. **Position error.** On average per frame, the shown bird stays within a quarter tile of the room's bird at the tick on display.
 3. **Settled position.** Three seconds after the last tap, the display matches the room exactly.
 4. **Step.** In 95% of the frames where the shown bird moves, it moves at most half a tile.
 
-The table shows the result for each player, as `slot 0 / slot 1`. Response counts taps that showed before a later tap replaced them. The rules ignore taps while a round ends. Command delay is the time from a tap to the snapshot that handled it. Shown age is how far the displayed tick runs behind the room's current tick, on average. A negative age runs ahead.
+The table shows the result for each player, as `slot 0 / slot 1`. The Response column covers taps that showed before a later tap replaced them. In the JSON, `counted` is the number of taps that the rules did not ignore and `onTime` is how many of those showed within 50 ms. Command delay is the time from a tap to the snapshot that handled it. Shown age is how far the displayed tick runs behind the room's current tick, on average. A negative age runs ahead.
 
 Position error compares each frame with the room's state at the tick on display. `off` and `smooth` show only room states, so their error is 0 by construction. They pay with shown age instead. Opponent error measures the other player's bird in the same way.
 

@@ -18,7 +18,12 @@ const aim = get<HTMLInputElement>("#aim"),
   power = get<HTMLInputElement>("#power");
 const weapons = Array.from(document.querySelectorAll<HTMLButtonElement>("section button"));
 const teams = [get("#red"), get("#blue")];
-const render = createScene(get<HTMLCanvasElement>("canvas"));
+const canvas = get<HTMLCanvasElement>("canvas");
+if (!canvas.getContext("webgl2", { antialias: true })) {
+  status.textContent = "Castle Crash requires WebGL 2.";
+  throw new Error("Castle Crash requires WebGL 2.");
+}
+const render = createScene(canvas);
 const still = matchMedia("(prefers-reduced-motion: reduce)");
 let top = false,
   weapon = 0,

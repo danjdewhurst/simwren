@@ -45,7 +45,7 @@ function card(initial: Release) {
     }
     const operation = plan(item, current);
     const installed = releases.find(r => source(r) === current);
-    required(article.querySelector("small")).textContent = `${item.kind} / Simwren ${item.engine}`;
+    required(article.querySelector("small")).textContent = item.kind;
     required(article.querySelector(".preview")).textContent = item.preview;
     required(article.querySelector(".credit")).textContent = `${item.creator} · ${item.licence}`;
     required(article.querySelector("code")).textContent = item.hash;

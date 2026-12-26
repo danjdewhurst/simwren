@@ -20,6 +20,8 @@ try {
   const search = page.getByRole("searchbox");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await search.fill("amber");
+  // The card shows the type and claims no engine version, because nothing keeps one correct.
+  assert.equal(await page.locator("article small").textContent(), "Model");
   const select = page.getByRole("combobox");
   await select.selectOption("1");
   await button("Install").click();

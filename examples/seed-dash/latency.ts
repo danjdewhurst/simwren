@@ -47,6 +47,14 @@ function percentile(values: readonly number[], share: number) {
   const sorted = [...values].sort((a, b) => a - b);
   return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * share) - 1)] ?? 0;
 }
+interface Tap {
+  at: number;
+  target: Point;
+  shownAt?: number;
+  /** The room applied this tap while a finished round was on hold, so the rules ignored it. */
+  ignored?: boolean;
+}
+
 const round = (value: number) => Math.round(value * 100) / 100;
 // Each summary is 0 for an empty list, so a short run still gives a valid report.
 const mean = (values: readonly number[]) =>
@@ -85,6 +93,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
   const frames: (Point | null)[][] = [];
   const server: Field[] = [match.snapshot(0, [true, true]).state as Field];
   const handled = [0, 0];
+  const queued: (Tap | undefined)[] = [];
   const tickMs = game.tickMs * profile.tickScale;
   const tapsEnd = durationMs - 3000;
 
@@ -93,7 +102,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
     const down = link(slot * 2 + 2);
     // The same display options as the browser client.
     const display = createPredictor<Field, Point>(displayOptions(mode).options);
-    const taps: { at: number; target: Point; shownAt?: number }[] = [];
+    const taps: Tap[] = [];
     const shown: { position: number; view: Field }[] = [];
     const ages: number[] = [];
     const jumps: number[] = [];
@@ -107,7 +116,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
     const draw = createRandom((seed * 7919 + client.slot) >>> 0).next;
     let previous: Point = { x: -1, y: -1 };
     for (let time = 500 + client.slot * 137; time < tapsEnd; time += 300 + draw() * 600) {
-      const tap: { at: number; target: Point; shownAt?: number } = { at: time, target: previous };
+      const tap: Tap = { at: time, target: previous };
       client.taps.push(tap);
       at(time, () => {
         // Half the taps chase the room's current seed, so scores change. The choice never depends on the display.
@@ -121,6 +130,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
         client.up(() => {
           if (sequence <= (handled[client.slot] ?? 0)) return;
           handled[client.slot] = sequence;
+          queued[client.slot] = tap;
           match.queue(client.slot, target);
         });
       });
@@ -129,7 +139,9 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
 
   const ownAt = (client: (typeof clients)[number]) => client.display.view(now)?.birds[client.slot];
   function tick() {
-    match.advance((_, after, inputs) => {
+    match.advance((before, after, inputs) => {
+      if (before.winner !== null)
+        for (const [slot, tap] of queued.entries()) if (inputs[slot] && tap) tap.ignored = true;
       frames.push(inputs.slice());
       server.push(after);
     });
@@ -166,7 +178,7 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
       const position = latest + aheadTicks;
       for (const [index, tap] of client.taps.entries()) {
         const bird = shown.birds[client.slot];
-        // A later tap replaces this one. The rules also ignore taps while a round ends.
+        // A later tap replaces this one.
         const replaced = (client.taps[index + 1]?.at ?? Infinity) <= now;
         if (
           tap.at <= now &&
@@ -212,8 +224,11 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
     // A check of the harness, not of the display: the recorded frames replay to the same final state.
     sanity: { replayed: JSON.stringify(simulate(game, frames)) === JSON.stringify(final) },
     players: clients.map(client => {
-      // A later tap can replace an earlier one before it shows. Count only taps that showed.
-      const shown = client.taps.flatMap(tap => (tap.shownAt === undefined ? [] : [tap.shownAt - tap.at]));
+      // A later tap can replace an earlier one before it shows. The response times cover only taps that showed.
+      const responses = (taps: readonly Tap[]) =>
+        taps.flatMap(tap => (tap.shownAt === undefined ? [] : [tap.shownAt - tap.at]));
+      const shown = responses(client.taps);
+      const counted = client.taps.filter(tap => !tap.ignored);
       // Compare each frame with the room at the tick on display. Off and smooth show only room states,
       // so their error is 0 by construction. They pay with shownAgeMs instead.
       const errors = (slot: number) =>
@@ -228,6 +243,10 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
         slot: client.slot,
         taps: client.taps.length,
         shown: shown.length,
+        /** Taps that the rules did not ignore. The response target covers all of them, shown or not. */
+        counted: counted.length,
+        /** Counted taps that showed within the target time. */
+        onTime: responses(counted).filter(time => time <= targets.responseP95Ms).length,
         /** From a tap to the first frame whose bird has the tap as its destination. */
         responseMs: {
           p50: round(percentile(shown, 0.5)),
@@ -253,7 +272,9 @@ export function measure(profile: Profile, mode: Mode, { seed = 1, durationMs = 6
 export function meetsTargets(report: ReturnType<typeof measure>) {
   return report.players.every(
     player =>
-      player.responseMs.p95 <= targets.responseP95Ms &&
+      // A run without responses shows nothing about the display, so it does not meet the target.
+      player.onTime > 0 &&
+      player.onTime >= player.counted * 0.95 &&
       player.errorTiles.mean <= targets.errorMeanTiles &&
       player.settledError <= targets.settledErrorTiles &&
       player.stepTiles.p95 <= targets.stepP95Tiles,

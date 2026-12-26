@@ -7,6 +7,7 @@ import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { Browser } from "playwright-core";
 import { writeMedia } from "../examples/assets/media.ts";
+import { launchChrome } from "./chrome.ts";
 
 /** Turn a generated Last Light project into the asset example with synthetic media. */
 export function addAssetExample(directory: string) {
@@ -17,6 +18,40 @@ export function addAssetExample(directory: string) {
 }
 
 const undeclared = ["/assets/hero", "/assets/wren.png", "/assets.json", "/assets/../assets.json"];
+
+/** The game goes on when an asset or the whole list does not load, or without Web Audio. */
+async function checkMissingAssets(browser: Browser, url: string) {
+  const notice = "Some art or sound did not load. The game continues without it.";
+  for (const path of ["/assets/chime", "/assets/lamps", "/simwren-assets.json", null]) {
+    const context = await browser.newContext();
+    try {
+      const pages = [await context.newPage(), await context.newPage()] as const;
+      const errors: string[] = [];
+      for (const page of pages) {
+        page.setDefaultTimeout(10_000);
+        page.on("pageerror", error => errors.push(error.message));
+        if (path) await page.route(`**${path}`, route => route.fulfill({ status: 404, body: "" }));
+        else await page.addInitScript(() => Reflect.deleteProperty(window, "AudioContext"));
+        await page.goto(url);
+      }
+      const [first, second] = pages;
+      const tail = path ? ` · ${notice}` : "";
+      await first.getByText(`Player 1 · Your turn${tail}`, { exact: true }).waitFor();
+      await first.getByRole("button", { name: "Take 2" }).click();
+      await second.getByText(`Player 2 · Your turn${tail}`, { exact: true }).waitFor();
+      await second.getByText("9 lights left").waitFor();
+      // The other assets still draw.
+      const wren = () => {
+        const ctx = document.querySelector("canvas")?.getContext("2d");
+        return ctx?.getImageData(36, 44, 1, 1).data[3] === 255;
+      };
+      if (path !== "/simwren-assets.json") await second.waitForFunction(wren);
+      assert.deepEqual(errors, []);
+    } finally {
+      await context.close();
+    }
+  }
+}
 
 /** Load all four asset types in one page, check their contents, release them and request undeclared paths. */
 export async function checkAssets(browser: Browser, url: string, solo: boolean) {
@@ -31,14 +66,12 @@ export async function checkAssets(browser: Browser, url: string, solo: boolean) 
   try {
     await page.goto(url);
     if (solo) {
-      // The example loads every asset before its first draw.
       await page.getByText("Player 1 · Open a second tab to play.").waitFor();
-      const lamp = await page
-        .locator("canvas")
-        .evaluate((canvas: HTMLCanvasElement) =>
-          Array.from(canvas.getContext("2d")?.getImageData(104, 40, 1, 1).data ?? []),
-        );
-      assert.deepEqual(lamp, [196, 120, 40, 255]);
+      // The example joins first and draws the lamps when they arrive.
+      await page.waitForFunction(() => {
+        const ctx = document.querySelector("canvas")?.getContext("2d");
+        return String(ctx?.getImageData(104, 40, 1, 1).data) === "196,120,40,255";
+      });
     }
     const result = await page.evaluate(async paths => {
       const entry = "simwren/assets";
@@ -163,7 +196,9 @@ export async function assetGame(browser: Browser) {
           once(lines, "line", { signal: AbortSignal.timeout(45000) }),
           exited.then(() => assert.fail(stderr)),
         ]);
-        await checkAssets(browser, `http://127.0.0.1:${JSON.parse(line).port}/`, command === "dev");
+        const url = `http://127.0.0.1:${JSON.parse(line).port}/`;
+        await checkAssets(browser, url, command === "dev");
+        if (command === "dev") await checkMissingAssets(browser, url);
       } finally {
         child.kill("SIGTERM");
         await exited;
@@ -171,5 +206,15 @@ export async function assetGame(browser: Browser) {
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+if (import.meta.main) {
+  const browser = await launchChrome();
+  try {
+    await assetGame(browser);
+    console.log("Declared assets passed through dev and private rooms.");
+  } finally {
+    await browser.close();
   }
 }

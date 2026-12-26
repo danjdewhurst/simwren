@@ -3,7 +3,7 @@
 From a checkout with Node 24 or 26, run `npm ci` and `npm run start:trail`. Use `npm run start:trail -- landscape.json` to play a [Terrain Studio](../terrain/README.md) export with at least two grass points. Check that your map has routes from the centre and the most distant grass point. They can be isolated.
 
 1. Open port 3197 in two fresh tabs. Select **Create room** in the first. Enter its invite code in the other and select **Join room**.
-2. Use arrow keys or direction buttons. Orange marks your position and purple marks the other player when in view. A step covers one metre. Both players can share a point. The host applies at most one step per slot every 90 ms. Water, trees, cliffs over 1 m and map edges block travel.
+2. Use arrow keys or direction buttons. The browser keeps shortcuts with Alt, Ctrl or Cmd. Orange marks your position and purple marks the other player when in view. A step covers one metre. Both players can share a point. The host applies at most one step per slot every 90 ms. Water, trees, cliffs over 1 m and map edges block travel.
 3. Reload either tab within 60 seconds to resume its seat. The room pauses while a seat is absent. The SDK needs session storage to recover after reload. Restart of the host ends all rooms.
 4. Append `#kib=150` to the page address and reload for a two-tile cache. The default 1200 KiB fits 16 tiles. Use `#eager` to fetch all 48 tiles before travel. Each tab has its own policy.
 
