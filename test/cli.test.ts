@@ -642,8 +642,27 @@ test("the failure flag reports a match that never started, a callback after the 
   );
   const mismatch = await record("mismatch.json");
   assert.deepEqual([mismatch.code, mismatch.traceRecorded], ["repeatability", true]);
-  assert.match(mismatch.nextStep, /replay FILE/);
+  assert.match(mismatch.nextStep, /variables outside the state\. Inspect .* inspect FILE --tick 1\.$/);
   assert.equal((await run(["inspect", file("mismatch.json"), "--tick", "1"])).result.tick, 1);
+
+  // Here only a step that runs again out of order differs. The replay command passes, so nothing may suggest it.
+  write(
+    "simwren.ts",
+    entry
+      .replace("view => Number(view) + 1", "(_, tick) => (tick % 2 ? 1 : null)")
+      .replace("state.hidden === 1,", "state.hidden === 8,")
+      .replace("maxTicks: 2", "maxTicks: 4"),
+  );
+  const held = "(inputs[0] ? (last = s.hidden + 1) : last)";
+  write("game.ts", `let last = 0;\n${projectGame.replace("(inputs[0] ?? 0)", held)}`);
+  const repeated = await record("repeated.json");
+  assert.deepEqual([repeated.code, repeated.tick, repeated.path], ["repeatability", 2, "$.hidden"]);
+  assert.equal(
+    repeated.reason,
+    "Step 2 gave another value when it ran again after later ticks, at $.hidden.",
+  );
+  assert.doesNotMatch(repeated.nextStep, /replay FILE/);
+  assert.equal((await run(["replay", file("repeated.json")])).result.ticks, 4);
 });
 
 test("a checkout example that throws also names the tick and saves its trace", async t => {

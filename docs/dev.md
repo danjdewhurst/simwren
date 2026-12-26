@@ -93,6 +93,7 @@ Both commands also check what a live room needs:
 - A bot command of more than 2048 bytes of JSON text fails with code `input`.
 - A live room keeps stepping after the end. After `done`, the match runs 10 more ticks without commands. A rule or view that fails there reports a `tick` after the end. The summary and the trace leave these ticks out, and `check` and `invariant` do not run.
 - `done` must return false for the initial state, unless `maxTicks` is 0. Otherwise no rule runs, and the command fails with code `config`.
+- The replay sees another clock, and then some steps run again out of order. A rule that reads a clock or keeps the last command in a variable fails with code `repeatability`.
 
 If private rooms cannot host the game, for example because `tickMs` is a fraction, the result still passes and adds a `note` with the setting.
 
@@ -311,7 +312,7 @@ If the import of `simwren.ts` waits on a promise that nothing can settle, the co
 | 1 | `game` | Read the error and project line on stderr. Check the default export, rules and bot callbacks. A `tick` names where a playtest threw. |
 | 1 | `config`, `input`, `assertion`, `budget` | Check the bot setup and rules at the reported `tick`. From `rooms`, `config` names a game setting that [private rooms](rooms.md#use-the-sdk) refuse. |
 | 1 | `mutation` | Copy the state or inputs before the change. See `reason`, `target` and `path`. |
-| 1 | `repeatability` | The rules gave another result for the same inputs. Check the rules that write the field at `path` in the reported `tick`. At tick 0, check `initial()`. Look for clocks, unseeded randomness and variables outside the state. The result never includes the values. |
+| 1 | `repeatability` | The rules gave another result for the same inputs. Check the rules that write the field at `path` in the reported `tick`. At tick 0, check `initial()`. Look for clocks, unseeded randomness and variables outside the state. `simwren replay` uses the real clock and does not repeat steps, so it can pass for the same trace. The result never includes the values. |
 | 1 | `project` | Use a project with a `createRoomHost` method for private rooms. For `dev --bots`, provide [one bot per slot](#play-against-the-projects-bots). |
 | 1 | `assets` | Correct the field at `path` in `assets.json` or add the missing file. `check` and `screenshot` also report this code. See [game assets](sdk-media.md#game-assets). |
 | 1 | `listen`, `host` | Try `--port 0` or check game initialization and public assets. |

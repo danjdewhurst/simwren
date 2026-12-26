@@ -827,6 +827,107 @@ test("a private game lists commands from the view of each player", () => {
   assert(Object.values(cards.commands).some(({ accepted }) => accepted > 0));
 });
 
+test("rules that keep a command outside the state fail although initial clears it", () => {
+  const held: number[] = [0, 0];
+  const walk: Game<{ x: number[] }, number> = {
+    slots: 2,
+    tickMs: 100,
+    initial() {
+      held.fill(0);
+      return { x: [0, 0] };
+    },
+    accepts: (value): value is number => value === 0 || value === 1,
+    step(state, inputs) {
+      for (const [slot, input] of inputs.entries()) if (input !== null) held[slot] = input;
+      return { x: state.x.map((x, slot) => x + (held[slot] ?? 0)) };
+    },
+  };
+  const identity = { gameId: "walk", rulesRevision: "1", maxTicks: 10 };
+  const project = defineProject(walk, {
+    ...identity,
+    bots: [(_, tick) => (tick === 3 ? 1 : null), () => null],
+    done: () => false,
+  });
+  const { summary } = project.playtest();
+  assert.deepEqual([summary.repeatable, summary.divergence?.path], [false, "$.x[0]"]);
+  const result = project.fuzz();
+  assert(!result.ok);
+  assert.deepEqual([result.code, result.source], ["repeatability", "step"]);
+  assert.match(result.reason, /when it ran again after later ticks at \$\.x\[\d\]$/);
+  // The later ticks caused the difference, so the trace holds the whole match.
+  assert.equal(result.trace?.steps.length, 10);
+  assert.deepEqual(result.trace.steps[result.tick - 1]?.inputs, result.inputs);
+
+  // A recorded null is a state, not a missing one.
+  const blank: Game<number | null, number> = {
+    slots: 2,
+    tickMs: 100,
+    initial: () => 0,
+    accepts: walk.accepts,
+    step: state => (state === 0 ? null : 1),
+  };
+  const nulls = defineProject(blank, { ...identity, bots: [() => null, () => null], done: s => s === 1 });
+  assert.deepEqual(nulls.playtest().summary, { ok: true, gameId: "walk", ticks: 2, repeatable: true });
+
+  // A cache of pure results is not hidden state.
+  const cache = new Map<string, State>();
+  const cached: Game<State, Give> = {
+    ...game,
+    step(state, inputs) {
+      const key = JSON.stringify([state, inputs]);
+      const next = cache.get(key) ?? game.step(state, inputs);
+      cache.set(key, structuredClone(next));
+      return structuredClone(next);
+    },
+  };
+  const pure = defineProject(cached, settings);
+  assert(pure.playtest().summary.ok && pure.fuzz().ok);
+});
+
+test("a state that holds one object in two places fails only if the rules edit it", () => {
+  interface Wall {
+    hits: number;
+    wall: { hp: number }[];
+  }
+  const siege: Game<Wall, number> = {
+    slots: 1,
+    tickMs: 100,
+    initial: () => ({ hits: 0, wall: Array(4).fill({ hp: 30 }) }),
+    accepts: (value): value is number => [0, 1, 2, 3].includes(value as number),
+    step(state, [target]) {
+      const next = structuredClone(state);
+      const cell = next.wall[target ?? -1];
+      if (cell) {
+        cell.hp--;
+        next.hits++;
+      }
+      return next;
+    },
+  };
+  const options = {
+    gameId: "siege",
+    rulesRevision: "1",
+    // The first hit comes late, so the shared cells must survive some steps.
+    bots: [(_: Wall, tick: number) => (tick > 3 ? 1 : null)],
+    maxTicks: 10,
+    done: () => false,
+    commands: () => [0, 1, 2, 3],
+  };
+  const result = defineProject(siege, options).fuzz();
+  assert(!result.ok);
+  assert.deepEqual([result.code, result.source], ["state", "step"]);
+  assert.match(result.reason, /than for its JSON copy at \$\.wall\[\d\]\.hp\. The state holds one object/);
+
+  const fresh: typeof siege = {
+    ...siege,
+    step: ({ hits, wall }, [target]) => ({
+      hits: hits + (typeof target === "number" ? 1 : 0),
+      wall: wall.map((cell, index) => (index === target ? { hp: cell.hp - 1 } : cell)),
+    }),
+  };
+  assert(defineProject(fresh, options).fuzz().ok);
+});
+
 test("fuzz plays on after the end without the invariant and leaves those ticks out of its totals", () => {
   const words = ["moon", "tide"];
   let restarts = 0;

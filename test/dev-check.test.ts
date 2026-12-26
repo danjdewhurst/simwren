@@ -45,7 +45,7 @@ test("check and playtest name the first value that a replay changes", async t =>
     ok: false,
     code: "repeatability",
     reason: "The replay gave another value at tick 1, $.hidden.",
-    nextStep: "Check the initial state and rules for nondeterminism.",
+    nextStep: "Check the initial state and rules for clocks, random values and variables outside the state.",
     tick: 1,
     path: "$.hidden",
   };
@@ -66,7 +66,7 @@ test("a replay difference never brings other project data into the result", () =
     ok: false,
     code: "repeatability",
     reason: "The replay gave another value at tick 3, $.hand.",
-    nextStep: "Check the initial state and rules for nondeterminism.",
+    nextStep: "Check the initial state and rules for clocks, random values and variables outside the state.",
     tick: 3,
     path: "$.hand",
   });
