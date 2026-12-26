@@ -1,7 +1,7 @@
 import { parentPort, workerData } from "node:worker_threads";
 import type { Assignment, BalanceConfig, BalanceMatch } from "./balance.ts";
 import { runFromState } from "./testing/runner.ts";
-import { createTraceRecorder, type Trace } from "./testing/trace.ts";
+import { createTraceRecorder, type Trace, validateJson } from "./testing/trace.ts";
 
 type Factory = (assignment: Assignment) => BalanceMatch<unknown, unknown>;
 export type Job = { config: BalanceConfig; moduleUrl: string; index: number; workers: number };
@@ -33,8 +33,10 @@ function shard(job: Job, createMatch: Factory) {
           const { game, bots } = match;
           if (game.slots !== 2) throw new RangeError("Use a two-seat game");
           const initial = game.initial();
+          validateJson(initial, "$.initialState");
           const recorder =
             pair === 0 ? createTraceRecorder(config.gameId, config.rulesRevision, initial) : undefined;
+          let steps = 0;
           const result = runFromState(
             game,
             {
@@ -45,9 +47,17 @@ function shard(job: Job, createMatch: Factory) {
                 return complete;
               },
               maxTicks: config.maxTicks,
-              onStep: recorder?.record,
+              onStep(inputs, state) {
+                // Any seed can give a value such as NaN, which most comparisons count for one seat.
+                if (recorder) recorder.record(inputs, state);
+                else validateJson(state, `$.steps[${steps}].expectedState`);
+                steps++;
+              },
             },
             initial,
+            // A bot that edits its view changes the match. The comparison is slow, so check only the samples.
+            // No match runs in a live room, so rules can stop at the end.
+            pair === 0 ? "mutations" : undefined,
           );
           if (!result.ok && result.code !== "budget")
             throw new Error(`Tick ${result.tick}: ${result.reason}`);

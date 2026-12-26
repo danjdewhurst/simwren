@@ -40,8 +40,8 @@ const report = await runBalance(new URL("./match.ts", import.meta.url), {
 
 Export a synchronous `createMatch({ variant, seed, seats }: Assignment)` from the trusted ESM module. Import types `Assignment` and `BalanceMatch<State, Input, View>` from `simwren/balance`. Return a fresh match with these fields:
 
-- `game` supplies two-slot public or private rules. Use the seed to initialize the game and any random bot choices. Pin the module revision, including strategy definitions, with the saved configuration. Avoid mutable module state. Workers reuse modules and can run seeds in different orders.
-- `bots` contains two functions in the assigned seat order. Each receives the player view and one-based tick and returns a command or null. The SDK checks each command before the step.
+- `game` supplies two-slot public or private rules. Use the seed to initialize the game and any random bot choices. Pin the module revision, including strategy definitions, with the saved configuration. Every state must be plain JSON with finite numbers. A value such as `NaN` or `-0` stops the batch on any seed. Return fresh state from `step`. Avoid mutable module state. Workers reuse modules and can run seeds in different orders.
+- `bots` contains two functions in the assigned seat order. Each receives the player view and one-based tick and returns a command or null. The SDK checks each command before the step. A public view is the match state itself, so a bot must copy it before a change such as a sort. The batch stops if a bot or the rules edit the existing state in a first-seed match. That check is slow, so the other seeds skip it.
 - `done(state)` runs at tick zero and after each step, including the last allowed step.
 - `outcome(state)` returns `{ winner, objective }` even on timeout. Winner is seat 0, seat 1 or null for a draw. The SDK ignores the winner on timeout. Objective is a boolean for a game-specific goal, independent of the winner.
 

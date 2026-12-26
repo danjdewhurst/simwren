@@ -235,7 +235,7 @@ function createProject<State, Input, View>(
       };
       let tick: number | null = 0;
       try {
-        const result = runFromState(game, match, initial, true, next => {
+        const result = runFromState(game, match, initial, "room", next => {
           tick = next;
         });
         tick = null;
