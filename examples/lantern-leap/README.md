@@ -53,4 +53,4 @@ One tile is 16 units. One tick is 50 ms.
 | 95% of the corrections, 40 ms each way | 0.1 units |
 | Same, 80 ms with 40 ms of jitter | 3.1 units |
 
-`node --test test/lantern-leap.test.ts` prints these values and also checks that every spark can be reached. `npm run test:lantern-leap` needs Playwright Chromium or `CHROME_PATH`. It plays the last part of a level with real keys and emulated touch. No physical phone or gamepad was tested.
+`node --test test/lantern-leap-bots.test.ts` prints these values. `test/lantern-leap.test.ts` checks that every spark can be reached. `npm run test:lantern-leap` needs Playwright Chromium or `CHROME_PATH`. It plays the last part of a level with real keys and emulated touch. No physical phone or gamepad was tested.

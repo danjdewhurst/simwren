@@ -20,55 +20,8 @@ import {
 import { acceptsCommand, type Snapshot } from "../src/game.ts";
 import { roomTimer } from "../src/server/match.ts";
 import { attachRoom } from "../src/server.ts";
+import { advance, flight, miss, move, shoot, sink, starts } from "./castle-crash-fixture.ts";
 import { peer } from "./room-peer.ts";
-
-const move: Move = { match: 0, round: 0, aim: 0, power: 65, weapon: 0, turn: 0 };
-
-function advance(state: State, ticks: number) {
-  for (let i = 0; i < ticks; i++) state = game.step(state, [null, null]);
-  return state;
-}
-
-/** The start of a round for each starter. */
-const starts = [initial(0, 0), initial(0, 1)] as const;
-const landings = new Map<State, Map<string, State>>();
-
-/** Fire for the player whose turn it is and wait for the landing. Tests share the result of an equal shot. */
-function shoot(state: State, shot: Partial<Move>) {
-  const { match, round, turn } = state.view;
-  const command = { ...move, ...shot, match, round, turn };
-  const known = landings.get(state) ?? new Map<string, State>();
-  landings.set(state, known);
-  const key = JSON.stringify(command);
-  let landed = known.get(key);
-  if (!landed) {
-    const straight = state === starts[0] && command.aim === 0 && command.power === move.power;
-    const inputs = turn % 2 === 0 ? [command, null] : [null, command];
-    landed = straight ? flight(command.weapon)(99) : advance(game.step(state, inputs), 99);
-    known.set(key, landed);
-  }
-  assert.equal(landed.view.elapsed, 0);
-  return landed;
-}
-// The weakest shot falls into the sea. A boulder at power 90 hits the crown itself.
-const miss = { power: 0 };
-const sink = { power: 90 };
-
-const flights = new Map<number, State[]>();
-/** Every state of a straight first shot, from its launch to the hand-over at index 99. Tests share the result. */
-function flight(weapon: number) {
-  let states = flights.get(weapon);
-  if (!states) {
-    let state = game.step(starts[0], [{ ...move, weapon }, null]);
-    states = [state];
-    while (states.length < 100) {
-      state = game.step(state, [null, null]);
-      states.push(state);
-    }
-    flights.set(weapon, states);
-  }
-  return (tick: number) => states[tick] as State;
-}
 
 test("Castle Crash checks controls, shot ownership and delayed commands", () => {
   for (const input of [
@@ -133,34 +86,6 @@ test("A Castle Crash bomb disappears at detonation and leaves the crown to the n
   assert.equal(end.view.elapsed, 0);
   assert.equal(end.view.winner, null);
   assert.equal(acceptsCommand(game, end, 1, { ...move, turn: 1 }), true);
-});
-
-test("no first shot up to power 80 sinks a Castle Crash crown, for both starters", () => {
-  // The aims and powers that came closest to a win in a wider grid, and the default power.
-  const shots = [
-    [0, 0, [65, 72, 80]],
-    [1, 0, [65, 68, 69, 74]],
-    [2, 10, [65, 76, 80]],
-    [3, 0, [65, 72, 76, 80]],
-  ] as const;
-  for (const round of [0, 1] as const)
-    for (const [weapon, aim, powers] of shots)
-      for (const power of powers) {
-        const { view } = shoot(starts[round], { weapon, aim, power });
-        assert.equal(sunk(view.bodies, 1 - round), false, `round ${round}, weapon ${weapon}, power ${power}`);
-        assert.equal(view.winner, null);
-      }
-});
-
-test("both Castle Crash starters can win in a few shots at normal power", () => {
-  for (const round of [0, 1] as const) {
-    let state: State = starts[round];
-    for (const shot of [{ weapon: 1 }, { weapon: 3, power: 75 }, { weapon: 3, power: 75 }]) {
-      state = shoot(shoot(state, shot), miss);
-      if (state.view.winner !== null) break;
-    }
-    assert.equal(state.view.winner, round);
-  }
 });
 
 test("a sunk Castle Crash crown gives one last shot, and equal hits make a draw", () => {

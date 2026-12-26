@@ -19,6 +19,6 @@ Replay shows the last shot at reduced speed until the next shot starts. Either p
 
 The server runs deterministic Rapier physics in two 20 ms steps per tick. It stores a private world snapshot and sends poses to each browser. The [packet](shared.ts) rounds each pose to a thousandth and leaves out the stone sizes, which both sides know. The stored state stays exact, so replays do not change. The [snapshot cadence](../../docs/rooms.md#snapshot-cadence) sends every tick of a shot and each result at once. Between shots it sends five updates a second. A shot needs about 0.5 Mbit/s for each connection. Solo play has two connections, one for the bot. The roofs, banners, trees and catapults are decorative. The bot uses the same socket commands as a human and starts with a weak bomb. After each miss it moves its aim and power toward your crown.
 
-Run `node --test test/castle-crash.test.ts` for input, turn, balance, collision, rematch, replay and network traffic checks.
+Run `node --test test/castle-crash.test.ts` for input, turn, collision, rematch, replay and network traffic checks, and `test/castle-crash-shots.test.ts` for the balance.
 
 After `npm run build`, run `node test/castle-browser.ts` with Playwright Chromium available to check solo play, replay, rematches and two tabs.
