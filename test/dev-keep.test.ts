@@ -4,7 +4,7 @@ import test, { type TestContext } from "node:test";
 import { WebSocket } from "ws";
 import type { Game } from "../src/game.ts";
 import { createHost } from "../src/server/host.ts";
-import { type KeptMatch, matchOf } from "../src/server.ts";
+import { type attachRoom, type KeptMatch, matchOf } from "../src/server.ts";
 import type { WatchOptions } from "../src/dev.ts";
 import { changedShape } from "../src/devtools/keep-match.ts";
 import { liveNotes, matchText } from "../src/devtools/model.ts";
@@ -413,15 +413,22 @@ test("the wait for the players ends on time in a game with a long tick", { timeo
 });
 
 /** A room that waits for slot 0 of a kept match at tick 9. */
-async function waitingRoom(t: TestContext, waitMs: number) {
+async function waitingRoom(
+  t: TestContext,
+  waitMs: number,
+  {
+    tickMs = 3_600_000,
+    capture,
+  }: { tickMs?: number; capture?: Parameters<typeof attachRoom<number, number>>[2] } = {},
+) {
   const game: Game<number, number> = {
     slots: 1,
-    tickMs: 3_600_000,
+    tickMs,
     initial: () => 0,
     accepts: (value): value is number => value === 1,
     step: state => state + 1,
   };
-  const room = createHost(game, {});
+  const room = createHost(game, {}, capture);
   const settled: (string | undefined)[] = [];
   const kept: KeptMatch = {
     tick: 9,
@@ -444,10 +451,40 @@ async function waitingRoom(t: TestContext, waitMs: number) {
     const socket = new WebSocket(`ws://127.0.0.1:${(address as { port: number }).port}/play`);
     t.after(() => socket.terminate());
     const [data] = await once(socket, "message", { signal: t.signal });
-    return JSON.parse(data.toString()) as { tick: number; state: number };
+    return { ...(JSON.parse(data.toString()) as { tick: number; state: number }), socket };
   }
   return { room, settled, join };
 }
+
+test("a kept match leaves out the capture of the author, and the next match has one", {
+  timeout: 30000,
+}, async t => {
+  const errors = t.mock.method(console, "error", () => {});
+  const captures: { args: unknown[]; states: number[] }[] = [];
+  const { join } = await waitingRoom(t, 60_000, {
+    tickMs: 10,
+    // The capture of Seed Dash takes a room ID as an optional second value and refuses any other text.
+    capture(...args: unknown[]) {
+      const states: number[] = [];
+      captures.push({ args, states });
+      return { record: (_, state) => void states.push(state), finish() {} };
+    },
+  });
+  const kept = await join();
+  assert.equal(kept.tick, 9);
+  const [data] = await once(kept.socket, "message");
+  assert.equal(JSON.parse(data.toString()).tick, 10);
+  assert.equal(captures.length, 0);
+  // A departure ends the kept match. The next player starts a normal one.
+  kept.socket.terminate();
+  await once(kept.socket, "close");
+  const fresh = await join();
+  assert.equal(fresh.tick, 0);
+  await once(fresh.socket, "message");
+  assert.deepEqual(captures[0]?.args, [0]);
+  assert.equal(captures[0]?.states[0], 1);
+  assert.equal(errors.mock.callCount(), 0);
+});
 
 test("a player who comes back after the limit never resumes, even if the timer is late", {
   timeout: 30000,
