@@ -28,7 +28,8 @@ try {
   if (cancelled || code !== 0) throw new Error("Checkout compilation stopped.");
   await build({
     // The browser loads each of these as one file, so its imports cannot meet a game file of the same name.
-    entryPoints: ["src/client/ui.ts", "src/physics.ts"],
+    // The arcade exporter embeds only modules without imports.
+    entryPoints: ["src/client/ui.ts", "src/environment.ts", "src/physics.ts"],
     outbase: "src",
     outdir: join(stage, "src"),
     bundle: true,

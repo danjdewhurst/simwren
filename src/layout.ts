@@ -1,4 +1,5 @@
 import { parseLevel, type Asset, type Cell, type Placement, type Level } from "./level3d.ts";
+import { createRandom } from "./random.ts";
 
 export type LayoutPlan = {
   seed: number;
@@ -54,11 +55,7 @@ export function generateLayout(plan: LayoutPlan, assets: readonly Asset[]): Layo
     if (!model || model.width > 1 || model.depth > 1)
       return fail("Choose an existing model up to 1 × 1 m for " + id + ".");
   }
-  let state = seed;
-  function pick<T>(items: T[]): T {
-    state = (Math.imul(1664525, state) + 1013904223) >>> 0;
-    return items[Math.floor((state / 4294967296) * items.length)] as T;
-  }
+  const { pick } = createRandom(seed);
   const cells = Array.from({ length: 9 }, (_, i) => i);
   const chosen = [pick(cells)];
   const edges: [number, number][] = [];

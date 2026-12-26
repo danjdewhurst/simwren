@@ -21,13 +21,22 @@ test("layout corpus replays to victory with stable level hashes", () => {
     return hash.slice(0, 12);
   });
   assert.deepEqual(hashes, [
-    "46284deeb261",
-    "2f5a5f369c67",
-    "82b8935fbc2f",
-    "6086c43fe588",
-    "456594640964",
-    "86ee5e498ea7",
+    "99d0d393f452",
+    "212a10db4223",
+    "1d1745f1d5e3",
+    "973a242303ed",
+    "3b32c0ba0038",
+    "1f7cf7ac8d51",
   ]);
+});
+
+test("neighbouring seeds move the start to every site", () => {
+  const starts = Array.from({ length: 64 }, (_, seed) => {
+    const [first] = runLayout(seed).result.sites;
+    return `${first?.x},${first?.z}`;
+  });
+  assert.equal(new Set(starts).size, 9);
+  assert.ok(starts.filter((start, seed) => start !== starts[seed - 1]).length > 48, String(starts));
 });
 
 test("grid connects all adjacent plots and always supplies a goal", () => {

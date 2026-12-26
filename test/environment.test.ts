@@ -165,13 +165,24 @@ test("wind and tick zero round trip through JSON and traces", () => {
   assert(replayTrace(game, JSON.parse(JSON.stringify(trace.snapshot())), "zero").ok);
 });
 
+test("neighbouring seeds give unrelated forecasts", () => {
+  const wind = (seed: number, interval: number) =>
+    JSON.stringify(environmentAt({ ...calendar, seed }, interval * calendar.weatherTicks).wind);
+  let swapped = 0;
+  for (let seed = 0; seed < 200; seed += 2)
+    for (let interval = 0; interval < 10; interval++)
+      swapped += Number(wind(seed + 1, interval) === wind(seed, interval ^ 1));
+  // Nine kinds of wind are possible, so about 111 of the 1000 pairs agree by chance.
+  assert(swapped > 50 && swapped < 200, String(swapped));
+});
+
 test("forecast seeds control weather and frozen outcomes emit no further events", () => {
   const forecast = (seed: number) =>
     Array.from({ length: 6 }, (_, i) => environmentAt({ ...calendar, seed }, i * 3).weather);
-  assert.deepEqual(forecast(42), ["mist", "snow", "snow", "mist", "snow", "clear"]);
-  assert.deepEqual(forecast(0), ["clear", "clear", "mist", "clear", "mist", "mist"]);
+  assert.deepEqual(forecast(42), ["mist", "clear", "snow", "clear", "mist", "mist"]);
+  assert.deepEqual(forecast(0), ["snow", "mist", "snow", "mist", "mist", "clear"]);
   assert(environmentAt(calendar, 3).events.includes("weather"));
-  assert(!environmentAt(calendar, 6).events.includes("weather"));
+  assert(!environmentAt(calendar, 15).events.includes("weather"));
   const game = projectGame(parseProject(level));
   for (const won of [false, true]) {
     const state = game.initial();

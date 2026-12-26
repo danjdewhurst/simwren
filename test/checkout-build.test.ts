@@ -48,8 +48,7 @@ test("a checkout build lets a linked game run each command", {
     writeFileSync(join(cwd, path), text);
   };
   write("package.json", JSON.stringify({ bin: { game: "dist/src/bin.js", tool: "dist/examples/tool.js" } }));
-  write("src/client/ui.ts", "export {};");
-  write("src/physics.ts", "export {};");
+  for (const file of ["src/client/ui.ts", "src/environment.ts", "src/physics.ts"]) write(file, "export {};");
   // Like the real compiler, this one writes files without the permission to execute.
   write(
     "node_modules/typescript/bin/tsc",
