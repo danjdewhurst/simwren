@@ -13,7 +13,7 @@ import { reply } from "../src/server/pg-rooms.ts";
 import { type Database, start } from "./persistent-child.ts";
 import { closePeers, peer } from "./room-peer.ts";
 import { bounded, directory, poll } from "./save-fixtures.ts";
-import { type Tally, tally } from "./save-game.ts";
+import { type Points, type Tally, tally, tallySaves } from "./save-game.ts";
 import { pair, score } from "./save-peers.ts";
 
 function url(port: number) {
@@ -745,6 +745,77 @@ test("a save that a persistent host cannot use refuses the player or ends the ma
   match.a.send(1);
   assert.equal(await match.b.closed, 1012);
   assert(broken.rooms.draining);
+});
+
+test("a commit fails if accepts refuses the value that a load would read", bounded, async t => {
+  const errors: string[] = [];
+  t.mock.method(console, "error", (message: string) => errors.push(message));
+  const path = directory();
+  const { store: _, ...saves } = tallySaves({ read: async () => undefined, write: async () => {} });
+  const host = await listenHost(
+    await createPersistentRoomHost(
+      tally,
+      {},
+      {
+        database: { path },
+        recovery: { gameId: "tally", acceptsState: (value): value is Tally => !!value },
+        saves: {
+          ...saves,
+          // JSON does not keep the missing prototype.
+          progress: (state, slot) => Object.assign(Object.create(null), saves.progress(state, slot)),
+          accepts: (value): value is Points =>
+            saves.accepts(value) && (value.points <= 1 || Object.getPrototypeOf(value) === null),
+        },
+      },
+    ),
+    0,
+    "127.0.0.1",
+  );
+  t.after(() => Promise.allSettled([host.close(), closePeers()]));
+  const { a } = await pair(url(host.port));
+  await score(a, 1);
+  a.send(1);
+  assert.equal(await a.closed, 1012);
+  assert(errors.some(message => message.includes("Game rejected player progress.")));
+});
+
+test("a player returns to a save that a class instance checked", bounded, async t => {
+  const saves = tallySaves({ read: async () => undefined, write: async () => {} });
+  class Saves {
+    gameId = "tally";
+    progress(state: Tally, slot: number) {
+      return saves.progress(state, slot);
+    }
+    accepts(value: unknown): value is Points {
+      return this.gameId === "tally" && saves.accepts(value);
+    }
+    restore(state: Tally, slot: number, saved: Points) {
+      return this.accepts(saved) ? saves.restore(state, slot, saved) : state;
+    }
+  }
+  const host = await listenHost(
+    await createPersistentRoomHost(
+      tally,
+      {},
+      {
+        database: { path: directory() },
+        recovery: { gameId: "tally", acceptsState: (value): value is Tally => !!value },
+        saves: new Saves(),
+      },
+    ),
+    0,
+    "127.0.0.1",
+  );
+  t.after(() => Promise.allSettled([host.close(), closePeers()]));
+  const { a } = await pair(url(host.port));
+  const { profile } = a.seat;
+  assert(profile);
+  await score(a, 2);
+  a.socket.send(JSON.stringify({ type: "leave" }));
+  await a.closed;
+  const again = peer<Tally>(url(host.port), { type: "create", profile });
+  await again.until(frame => frame.phase === "waiting");
+  assert.deepEqual(again.frame.state.points, [2, 0]);
 });
 
 test("automatic shutdown handles a failed unlock and explicit stop still rejects", bounded, async t => {

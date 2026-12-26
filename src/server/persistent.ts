@@ -3,7 +3,7 @@ import { serveAssets } from "./host.ts";
 import { openPgRooms, type RoomClient } from "./pg-rooms.ts";
 import { checkpointCodec, type Checkpoint, type RoomRecovery } from "./recovery.ts";
 import { attachManagedRooms, type RoomOptions } from "./rooms.ts";
-import { encodeSave, isSaveGameId, type SaveOptions } from "./saves.ts";
+import { encodeSave, isSaveGameId, savedProgress, type SaveOptions } from "./saves.ts";
 import { openSqliteRooms } from "./sqlite-rooms.ts";
 
 type Options<State, Input, Progress> = Omit<
@@ -32,12 +32,14 @@ export async function createPersistentRoomHost<State, Input, View = State, Progr
   const db = "path" in database ? openSqliteRooms(database.path) : await openPgRooms(database.client);
   try {
     const { restored, expired } = codec.load(await db.load(limit));
-    function rows(record: Checkpoint<State>) {
+    /** Give the save of each seat. Check the value that a load would read, but not again for the same text. */
+    function rows(record: Checkpoint<State>, last?: readonly string[]) {
       return record.seats.map(({ profile: key, version }, slot) => {
         if (!key) throw new Error("A persistent seat needs a profile.");
-        const value = saves.progress(record.state, slot);
-        if (!saves.accepts(value)) throw new Error("Game rejected player progress.");
-        return { key, text: encodeSave(gameId, key, value, version) };
+        const text = encodeSave(gameId, key, saves.progress(record.state, slot), version);
+        if (text !== last?.[slot] && !saves.accepts(savedProgress(text)))
+          throw new Error("Game rejected player progress.");
+        return { key, text };
       });
     }
     const owners = new Set<string>();
@@ -63,8 +65,8 @@ export async function createPersistentRoomHost<State, Input, View = State, Progr
       restored,
       async write(record: Checkpoint<State>) {
         const data = codec.encode(record);
-        const current = rows(record);
         const last = stored.get(record.roomId);
+        const current = rows(record, last);
         // Forget it during the commit, because a failure can leave either text.
         stored.delete(record.roomId);
         // The text names its profile, so equal text is the same save.
@@ -81,9 +83,17 @@ export async function createPersistentRoomHost<State, Input, View = State, Progr
       },
       close: () => db.close(),
     };
+    // Call each option on the original object. A copy would lose the methods of a class instance.
+    const profiles: SaveOptions<State, Progress> = {
+      store,
+      gameId,
+      progress: (state, slot) => saves.progress(state, slot),
+      accepts: (value): value is Progress => saves.accepts(value),
+      restore: (state, slot, progress) => saves.restore(state, slot, progress),
+    };
     return {
       server,
-      ...attachManagedRooms(server, game, { ...ordinary, saves: { ...saves, store } }, journal),
+      ...attachManagedRooms(server, game, { ...ordinary, saves: profiles }, journal),
     };
   } catch (error) {
     await db.close();
