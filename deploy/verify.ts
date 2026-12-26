@@ -262,6 +262,7 @@ export async function verifyPlayers(
 }
 
 const routeHints = {
+  busy: "Another route probe is running. Wait 20 seconds and retry.",
   control: "Check Docker access, the selected container and matching SDK versions.",
   access: "Check the private certificate, grant and gateway session limit.",
   page: "Check the HTTPS origin and page routing.",
@@ -345,13 +346,21 @@ export async function verifyRelease(
     }
     stage = "asset";
     if (!seen.has("/") || !seen.has("/client.js")) throw new Error();
-    stage = "socket";
+    stage = "control";
     started = true;
     const start = await host.request("route-start", signal);
+    if (object(start) && start.code === "busy") {
+      started = false;
+      stage = "busy";
+      throw new Error();
+    }
     if (!object(start) || typeof start.probe !== "string" || !/^[a-f0-9]{32}$/.test(start.probe))
       throw new Error();
+    stage = "socket";
     await checkSocket(origin, start.probe, AbortSignal.any([signal, AbortSignal.timeout(8000)]), cookie);
+    stage = "control";
     const reply = await host.request("route-read", signal);
+    stage = "socket";
     if (!object(reply) || reply.routed !== true) throw new Error();
     count = seen.size;
   } catch {
@@ -378,6 +387,8 @@ export async function verifyRelease(
     }
   }
   if (!clean) {
+    if (!count)
+      return { ...failure(), cleanup: false, nextStep: routeHints[stage] + " " + routeHints.cleanup };
     stage = "cleanup";
     return failure();
   }

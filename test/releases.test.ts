@@ -203,3 +203,39 @@ test("unroute checks identity and revokes during a build without Docker", {
   assert.equal(revoke().routed, false);
   assert.equal(revoke().code, "missing");
 });
+
+test("check validates the route and private input before contacting Docker", {
+  skip: process.platform !== "linux",
+}, t => {
+  const home = workspace(t);
+  const dir = join(home, ".local/state/simwren/routes");
+  mkdirSync(dir, { recursive: true });
+  const grant = "e".repeat(64);
+  function run(owner: string, input: string, expected: string) {
+    const child = spawnSync(
+      process.execPath,
+      [resolve("dist/src/cli/host-helper.js"), "check", "1", owner, host, hash],
+      { encoding: "utf8", input, env: { HOME: home, PATH: "" } },
+    );
+    assert.equal(child.status, expected === "protocol" ? 2 : 1);
+    assert.equal(JSON.parse(child.stdout).code, expected);
+    assert.ok(!(child.stdout + child.stderr).includes(grant));
+  }
+  run("invalid", grant, "protocol");
+  run(project, grant, "route");
+  writeFileSync(
+    join(dir, host),
+    JSON.stringify({
+      project,
+      host,
+      hash,
+      container: id,
+      port: 19101,
+      grant: "b".repeat(64),
+      generation: project,
+    }),
+  );
+  run("2" + project.slice(1), grant, "route");
+  run(project, grant, "access");
+  run(project, grant + grant, "access");
+});

@@ -224,7 +224,7 @@ else {
         grant.trim(),
         signal,
       );
-      return result.ok && readRoute(host)?.generation !== route.generation ? mismatch() : result;
+      return readRoute(host)?.generation !== route.generation ? mismatch() : result;
     }
     if (action !== "stage") return release(args, hash => stage(hash, true));
     if (version !== "1" || !hash || !/^[0-9a-f]{64}$/.test(hash) || args.length !== 3)

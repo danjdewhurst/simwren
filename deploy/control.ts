@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import type { WebSocket } from "ws";
 import { once } from "node:events";
 import { createServer, request } from "node:http";
-import { assetManifest, type createRoomHost } from "../src/server/host.ts";
+import type { createRoomHost } from "../src/server/host.ts";
 import { type Action, isAction } from "./config.ts";
 
 // Linux abstract sockets are local to this container's network namespace.
@@ -39,10 +39,11 @@ function status(rooms: Rooms) {
 }
 
 export async function startControl(
-  { rooms, sockets, server: gameServer }: ReturnType<typeof createRoomHost>,
+  { rooms, sockets }: ReturnType<typeof createRoomHost>,
   report: (draining: boolean) => void,
   path = address,
   origin?: string,
+  manifest?: () => string[][],
 ) {
   // Only the local control socket can issue an invitation. A lost CLI cannot hold a room indefinitely.
   let active:
@@ -78,7 +79,7 @@ export async function startControl(
   }
   function verify(action: VerifyAction, id: string) {
     if (action === "route-assets")
-      return { origin, release: process.env.SIMWREN_RELEASE, assets: assetManifest.get(gameServer)?.() };
+      return { origin, release: process.env.SIMWREN_RELEASE, assets: manifest?.() };
     if (action === "route-start") {
       if (route) return { code: "busy" };
       route = { id, probe: randomBytes(16).toString("hex"), routed: false };

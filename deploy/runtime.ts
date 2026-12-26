@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { startControl } from "./control.ts";
 import { probe, SaveStoreError } from "./probe.ts";
 import { listenHost } from "../src/server/listen.ts";
-import type { createRoomHost } from "../src/server/host.ts";
+import { assetManifest, type createRoomHost } from "../src/server/host.ts";
 import type { RoomEvent } from "../src/server/rooms.ts";
 import { accessPolicy, listenAddress, type Settings, settings, startFailures } from "./config.ts";
 
@@ -74,6 +74,7 @@ export async function runImage(
         draining => log({ type: "admission", draining }),
         undefined,
         config.origin,
+        assetManifest.get(host.server),
       );
       host.server.once("close", closeControl);
     }
