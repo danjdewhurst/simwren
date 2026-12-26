@@ -225,3 +225,55 @@ test("practice bots take real seats, answer once for each tick from their own vi
   assert.equal(practice.active, 0);
   assert.equal(practice.start(), false);
 });
+
+test("a page reports a connection that fails without a close, but not a page that slept or a silent host", t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  /** A dead network path. No message arrives and the close handshake never ends. */
+  class Silent {
+    static readonly OPEN = 1;
+    readyState = 1;
+    onmessage?: (event: { data: string }) => void;
+    close() {
+      this.readyState = 2;
+    }
+    constructor() {
+      sockets.push(this);
+    }
+  }
+  const sockets: Silent[] = [];
+  t.mock.property(globalThis, "WebSocket", Silent as unknown as typeof WebSocket);
+  Object.defineProperty(globalThis, "location", {
+    configurable: true,
+    value: new URL("http://127.0.0.1/"),
+  });
+  t.after(() => Reflect.deleteProperty(globalThis, "location"));
+  const drawn: number[] = [];
+  const closed: string[] = [];
+  const room = connect<number, number>(
+    ({ state }) => drawn.push(state),
+    reason => closed.push(reason),
+  );
+  const [socket] = sockets;
+  assert(socket);
+  const receive = (state: number, ack?: number) =>
+    socket.onmessage?.({ data: JSON.stringify({ slot: 0, connected: [true], state, ack }) });
+  // A custom host without `ack` can send snapshots only on change.
+  receive(1);
+  t.mock.timers.tick(3_600_000);
+  t.mock.timers.tick(3_600_000);
+  assert.deepEqual([closed, socket.readyState], [[], 1]);
+  // An SDK host repeats the snapshot of a quiet room after 30 seconds at most.
+  receive(1, 0);
+  for (let i = 0; i < 4; i++) {
+    t.mock.timers.tick(30_000);
+    receive(1, 0);
+  }
+  // A late timer runs before the message that waited in a page that slept.
+  t.mock.timers.tick(35_000);
+  receive(2, 0);
+  t.mock.timers.tick(35_000);
+  t.mock.timers.tick(9_999);
+  assert.deepEqual([closed, drawn.at(-1), socket.readyState], [[], 2, 1]);
+  t.mock.timers.tick(1);
+  assert.deepEqual([closed, socket.readyState, room.send(1)], [["disconnected"], 2, false]);
+});

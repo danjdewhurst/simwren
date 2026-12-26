@@ -80,8 +80,8 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
   let receivedAt = 0;
   let epoch: unknown;
   let sequence = 0;
-  // True while the room does not step or may not step: a phase other than "playing", a repeated tick, or a
-  // first frame at tick 0.
+  // True while the room does not step or may not step: a phase other than "playing", a repeated tick before the
+  // match advanced, or a first frame at tick 0.
   let held = false;
   let history: { tick: number; state: View }[] = [];
   let arrivals: { tick: number; at: number; gap: number }[] = [];
@@ -256,10 +256,12 @@ export function createPredictor<View, Input>(options: PredictionOptions<View, In
       }
       const phase = "phase" in snapshot ? snapshot.phase : undefined;
       // A match that starts at tick 0 may wait for players: a waiting single room repeats tick 0 with no phase.
+      // A room that starts to wait later changes the roster, which clears the arrivals. Without that change, a
+      // repeated tick only shows that the connection is alive between two distant snapshots.
       held =
         (previous === undefined && tick === 0) ||
         (phase !== undefined && phase !== "playing") ||
-        tick === previous;
+        (tick === previous && (held || !arrivals.length));
       if (tick !== previous) {
         if (previous !== undefined) push(arrivals, { tick, at: now, gap: tick - previous }, slopeSamples);
         // Keep a snapshot at or before the oldest tick that interpolation can show.

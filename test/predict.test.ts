@@ -423,6 +423,21 @@ test("a paused room or a repeated tick shows the room's state without look-ahead
   assert.deepEqual(waiting.view(1500), { position: 5 });
   assert.equal(waiting.stats().aheadTicks, 0);
 
+  // A running match with distant snapshots repeats the last one to show that the connection is alive.
+  const quiet = createPredictor<View, Move>(walk);
+  const full = { ...solo, connected: [true, true], tick: 200 };
+  quiet.receive({ ...full, tick: 0 }, 0);
+  quiet.receive(full, 20_000);
+  assert.equal(quiet.view(35_000)?.position, 5);
+  assert.equal(quiet.stats().aheadTicks, 10);
+  quiet.receive(full, 35_000);
+  assert.equal(quiet.view(35_020)?.position, 5);
+  assert.equal(quiet.stats().aheadTicks, 10);
+  // The same match then waits, because a player left. The new roster and its repeats hold the display.
+  for (const at of [36_000, 36_100]) quiet.receive({ ...solo, tick: 200 }, at);
+  assert.deepEqual(quiet.view(37_000), { position: 5 });
+  assert.equal(quiet.stats().aheadTicks, 0);
+
   // After a reset the room publishes tick 0 once before the timer repeats it, so the first tick-0 frame waits too.
   const reset = createPredictor<View, Move>(walk);
   reset.receive({ ...solo, tick: 0 }, 500);

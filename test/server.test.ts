@@ -310,6 +310,44 @@ test("the liveness timer never holds the process and stops with the server", asy
   assert(stopped());
 });
 
+test("a quiet room repeats its last snapshot, so a page can tell it from a lost connection", {
+  timeout: 5000,
+}, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const slow = await shortChecks(t, 400, { ...game, tickMs: 3_600_000 });
+  const socket = slow.connect();
+  const texts: string[] = [];
+  socket.on("message", data => texts.push(data.toString()));
+  await once(socket, "message");
+  const [peer] = slow.sockets.clients;
+  assert(peer);
+  // The command waits for the next step, so the repeated snapshot must not acknowledge it.
+  socket.send(JSON.stringify({ x: 6, y: 4 }));
+  const answered = once(peer, "pong");
+  t.mock.timers.tick(400);
+  await flush(socket);
+  // The next check drops a player whose pong the server has not read.
+  await answered;
+  assert.equal(texts.length, 1);
+  t.mock.timers.tick(400);
+  await flush(socket);
+  assert.deepEqual(texts, [texts[0], texts[0]]);
+});
+
+test("a room that sends snapshots repeats none", { timeout: 5000 }, async t => {
+  t.mock.timers.enable({ apis: ["setInterval"] });
+  const busy = await shortChecks(t, 400, { ...game, tickMs: 200 });
+  const player = busy.connect();
+  const ticks: number[] = [];
+  player.on("message", data => ticks.push(JSON.parse(data.toString()).tick));
+  await once(player, "message");
+  for (let i = 0; i < 6; i++) {
+    t.mock.timers.tick(200);
+    await flush(player);
+  }
+  assert.deepEqual(ticks, [0, 1, 2, 3, 4, 5, 6]);
+});
+
 test("a message flood costs only its own connection the seat", { timeout: 10000 }, async t => {
   const { connect } = await shortChecks(t, 15000, { ...game, tickMs: 10 });
   const live = connect();
