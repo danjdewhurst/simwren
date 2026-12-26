@@ -66,7 +66,7 @@ test("the PostgreSQL job runs every database test and fails without a database",
   const yaml = readFileSync(".github/workflows/ci.yml", "utf8");
   const job = yaml.split("\n  postgres:\n")[1]?.split(/\n {2}\w+:/)[0];
   assert(job);
-  assert.match(job, /^ {8}image: postgres:17\.\d+-alpine@sha256:[a-f0-9]{64}$/m);
+  assert.match(job, /^ {6}POSTGRES_IMAGE: postgres:17\.\d+-alpine@sha256:[a-f0-9]{64}$/m);
   assert.match(job, /^ {10}SIMWREN_REQUIRE_POSTGRES: 1$/m);
   assert.match(job, /^ {10}SIMWREN_TEST_POSTGRES_URL: postgres:/m);
   assert.doesNotMatch(job, /continue-on-error/);

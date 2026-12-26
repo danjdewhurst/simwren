@@ -104,24 +104,26 @@ jobs:
     timeout-minutes: 5
     env:
       NODE_VERSION: 24
-    services:
-      postgres:
-        image: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
-        env:
-          POSTGRES_PASSWORD: simwren
-        ports:
-          - 127.0.0.1:5432:5432
-        options: >-
-          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 15
+      POSTGRES_IMAGE: postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     steps:
+      # A service container would delay the checkout until the database is ready.
+      - name: Start PostgreSQL in the background
+        run: |
+          nohup docker run --name postgres -e POSTGRES_PASSWORD=simwren -p 127.0.0.1:5432:5432 \
+            "$POSTGRES_IMAGE" > "$RUNNER_TEMP/postgres.log" 2>&1 &
       - *checkout
       - run: node test/ci-install.ts @biomejs
       # The engine takes the client from its host, so pg stays out of the manifest.
       - run: npm install --no-save --no-audit --no-fund pg@8.23.1
+      - name: Wait for PostgreSQL
+        run: |
+          until docker exec postgres pg_isready -h 127.0.0.1 -U postgres 2> /dev/null; do
+            sleep 0.2
+          done
+        timeout-minutes: 1
       - run: node --test test/postgres.test.ts test/pg-rooms.test.ts test/persistent.test.ts
         env:
           SIMWREN_REQUIRE_POSTGRES: 1
           SIMWREN_TEST_POSTGRES_URL: postgres://postgres:simwren@127.0.0.1:5432/postgres
+      - if: failure()
+        run: cat "$RUNNER_TEMP/postgres.log"
