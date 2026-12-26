@@ -92,6 +92,7 @@ async function stage(hash: string) {
           "--init",
           "--cidfile",
           cidFile,
+          "--label=org.simwren.stage-check=" + hash,
           "--cpus=1",
           "--memory-swap=256m",
           "--network=none",
@@ -129,7 +130,7 @@ async function stage(hash: string) {
         ...failure(
           "startup",
           "The candidate did not confirm stateless startup within 30 seconds.",
-          "Check game initialization, private room support and container resource limits.",
+          "Check game initialization, resource limits and any leftover org.simwren.stage-check containers.",
         ),
         image,
       };
