@@ -482,7 +482,7 @@ async function live(
         stale: "Ask the operator to check and unroute the orphaned route.",
         exists: "Use --update with the saved publish receipt.",
         conflict: target.logs
-          ? "Use status to confirm the current digest and retry with --release SHA256."
+          ? "Use status to confirm the current digest and retry with --release SHA256. If it repeats, ask the operator to check the route and retained containers."
           : "Check the active release and supply its current receipt.",
         cancelled: "Check status and retry the update.",
         draining: "Reopen admission before updating.",

@@ -82,7 +82,7 @@ The result contains `ok`, the selected `release` and an `events` array in log or
 
 For a failed publish, start with the original JSON `code` and `nextStep`. A bundle or build failure can occur before a container exists. Check status before retrying a lost response. If the previous digest is still live after a failed update, its events describe the previous game. For a failed connection, check the target with doctor, then check status, admission and room events. If no join appears, verify that the player reopened the private link before using the room invitation. Never ask for a grant or invitation in a public report.
 
-A missing container returns `missing`. A stale digest returns `conflict`. For `logs`, ask the operator to check the logging driver, oversized output and container retention. For `ssh`, check the pinned alias and host availability. Never attach raw Docker output to an issue. See the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/published-logs.md).
+Like status, this command runs pending recovery under the host lock. For `busy`, wait for the active operation to finish. A missing container returns `missing`. A stale digest returns `conflict`. For `logs`, ask the operator to check the logging driver, oversized output and container retention. For `ssh`, check the pinned alias and host availability. Never attach raw Docker output to an issue. See the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/published-logs.md).
 
 ## Update a private game
 
