@@ -2,6 +2,25 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.4.2](https://github.com/danjdewhurst/simwren/compare/v0.4.1...v0.4.2) (2026-12-27)
+
+
+### Features
+
+* **cli:** list private releases and roll back to a retained image ([3199d23](https://github.com/danjdewhurst/simwren/commit/3199d2348b7aeb0656c1050e0bb282c5d3ef21ab))
+* **cli:** preserve local player saves across private releases ([7a298f9](https://github.com/danjdewhurst/simwren/commit/7a298f96a72427ba7d2097ab70bc83c616d718ca))
+* **cli:** preview and approve private publishing host setup ([e4ae0c6](https://github.com/danjdewhurst/simwren/commit/e4ae0c653aca53ee58d600225bd90eb1a1bf696a))
+* **cli:** publish trusted Studio game archives through private targets ([80a7261](https://github.com/danjdewhurst/simwren/commit/80a72615f21c449ac13caeb0fd6c85f62201f6cd))
+* **cli:** show bounded diagnostics for a published game ([bca392f](https://github.com/danjdewhurst/simwren/commit/bca392fd53af75880b9575e9ef97df89c3dd2c4a))
+
+
+### Bug Fixes
+
+* **cli:** cancel rollback on SSH disconnect and handle damaged history ([381a321](https://github.com/danjdewhurst/simwren/commit/381a32151c215209ceff670f8f999ebe8b321c7d))
+* **cli:** isolate Caddy state and check listeners before host setup ([a2afae2](https://github.com/danjdewhurst/simwren/commit/a2afae256b9a6d13a69719dce703628c04091477))
+* **cli:** recover a stopped save writer without blocking other games ([01289ad](https://github.com/danjdewhurst/simwren/commit/01289adb76e4b2b81e1e0561a59abf3720735530))
+* **cli:** ship the diagnostics module with the SDK ([a6afb45](https://github.com/danjdewhurst/simwren/commit/a6afb457b43f4a22fe2a7abd123ef3435ead2d22))
+
 ## [0.4.1](https://github.com/danjdewhurst/simwren/compare/v0.4.0...v0.4.1) (2026-12-26)
 
 
