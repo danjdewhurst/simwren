@@ -55,6 +55,8 @@ test("a checkout build lets a linked game run each command", {
     `
     const { mkdirSync, writeFileSync } = require("node:fs");
     const out = process.argv.at(-1);
+    mkdirSync(out + "/examples/studio", { recursive: true });
+    writeFileSync(out + "/examples/studio/runtime.js", "exports.runtime = () => new ArrayBuffer(0)");
     for (const file of ["src/bin.js", "src/other.js", "examples/tool.js"]) {
       mkdirSync(out + "/" + file.split("/")[0], { recursive: true });
       writeFileSync(out + "/" + file, "", { mode: 0o644 });

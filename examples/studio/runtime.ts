@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { entry } from "./archive.ts";
+import { join } from "node:path";
+import { entry } from "../../src/tar.ts";
 import { addons, threeFiles, playerFiles } from "./assets.ts";
 
-export function runtime() {
+export function runtime(root = "dist") {
   const files: Uint8Array[] = [];
   const paths = ["package.json", "level.json"];
   function add(path: string, source = path) {
@@ -15,7 +16,7 @@ export function runtime() {
     }
   }
   for (const file of [...threeFiles, ...addons.map(name => "addons/" + name + ".js")])
-    add(file, "dist/three/" + file);
+    add(file, join(root, "three", file));
   add("three-LICENSE", fileURLToPath(new URL("../LICENSE", import.meta.resolve("three"))));
   const ws = new URL(".", import.meta.resolve("ws"));
   for (const file of [
@@ -87,7 +88,7 @@ export function runtime() {
       ...playerFiles,
     ].map(n => "examples/studio/" + n),
   ])
-    add(name + ".js", "dist/" + name + ".js");
+    add(name + ".js", join(root, name + ".js"));
   add("deploy/health.json");
   add("simwren.svg", "docs/assets/simwren.svg");
   add("Dockerfile", "examples/studio/Dockerfile");

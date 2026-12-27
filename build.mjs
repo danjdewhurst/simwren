@@ -2,7 +2,8 @@ import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { build } from "esbuild";
 
 // Hosts cache assets at startup. Never expose TypeScript's intermediate browser entries,
@@ -74,6 +75,13 @@ try {
   }
 
   if (cancelled) throw new Error("Checkout build cancelled.");
+
+  // Studio prepends this exact runtime to every Play archive. Ship only its fingerprint.
+  const { runtime } = await import(pathToFileURL(join(stage, "examples/studio/runtime.js")).href);
+  const prefix = new Uint8Array(runtime(stage));
+  writeFileSync(join(stage, "studio-runtime.json"), JSON.stringify({
+    size: prefix.length, hash: createHash("sha256").update(prefix).digest("hex"),
+  }));
 
   // The compiler makes new files. A game that links to this checkout runs its commands from here.
   const { bin } = JSON.parse(readFileSync("package.json", "utf8"));

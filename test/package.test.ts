@@ -228,6 +228,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
   for (const file of manifest.files) {
     if (docs.includes(file)) continue;
+    if (file === "dist/studio-runtime.json") continue;
     if (file === "docker/Dockerfile" || file === "deploy/health.json") continue;
     if (file.startsWith("dist/examples/studio/")) {
       assert.match(
@@ -257,6 +258,7 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   }
 
   const installed = JSON.parse(readFileSync(join(directory, "node_modules/simwren/package.json"), "utf8"));
+  assert(packed.includes("dist/studio-runtime.json"));
   checkSdkInventory(installed.exports, packed);
   assert.deepEqual(installed.bin, manifest.bin);
 

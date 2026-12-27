@@ -66,6 +66,7 @@ export function createStudioHost(input: unknown = sample, members?: unknown) {
   ])
     files[`/${name}.js`] = ["text/javascript", `dist/examples/studio/${name}.js`];
   for (const name of [
+    "tar",
     "environment",
     "plugins",
     "layout",

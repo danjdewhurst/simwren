@@ -4,6 +4,8 @@
 
 [Studio projects](#studio-projects) · [Studio levels](#studio-levels) · [Studio quests](#studio-quests) · [Studio player panels](#studio-player-panels) · [Custom Studio rules](#custom-studio-rules)
 
+For private multiplayer, choose **Export game** and [publish the original archive](deploy.md#publish-a-studio-game) with the matching SDK.
+
 ## Studio projects
 
 `readProject(text)` from `simwren/project3d` validates a UTF-8 JSON string. `parseProject(value)` validates decoded data. Both return an independent project or throw on invalid input. The raw text and normalised project each have a 4 MiB limit. For decoded data only the normalised size can be checked.
