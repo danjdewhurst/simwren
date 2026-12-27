@@ -180,7 +180,7 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | rollback 1 PROJECT HOST SHA256 EXPECTED (grant, keep stdin open) | releases|status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | rollback 1 PROJECT HOST SHA256 EXPECTED (grant, keep stdin open) | logs 1 PROJECT HOST SHA256|current LIMIT | releases|status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
