@@ -10,5 +10,6 @@ Used a dedicated Ubuntu VM, Docker, private HTTPS and two Chrome profiles with s
 | Select the first version | Restore the original digest at the same URL | Both fields matched the original receipt. Two players joined and saw 11 lights. The second version became available. |
 | Remove the unused second image | Mark it unavailable and refuse selection | The list reported `available: false`. Rollback returned `unavailable_image`. |
 | Select an older save format | Retain the current game and progress | The first game accepted counts of nine or more. Updated at nine and played to seven. Rollback returned `health`. Status matched the current digest. The returning player saw seven. |
+| Close SSH input during rollback | Cancel before commit and retain the current release | Closed input after the journal appeared. Received `cancelled` and confirmed the digest. Retried successfully at the original URL. The returning player kept nine lights. |
 
 The hosted publishing test also routes verification to a different game and checks that the current release survives. Use fresh private receipt files. Remove only approved trial resources.
