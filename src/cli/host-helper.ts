@@ -112,6 +112,14 @@ async function checkCandidate(cwd: string, hash: string) {
       "Candidate image build failed.",
       "Check the local Docker daemon, available disk and base image access.",
     );
+  return testImage(docker, cwd, hash, image);
+}
+async function testImage(
+  docker: Awaited<ReturnType<typeof localEngine>>,
+  cwd: string,
+  hash: string,
+  image: string,
+) {
   const cidFile = join(cwd, "container");
   let tested: string;
   try {
@@ -174,7 +182,7 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | rollback 1 PROJECT HOST SHA256 EXPECTED < grant | releases|status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
@@ -232,6 +240,26 @@ else {
         signal,
       );
       return readRoute(host)?.generation !== route.generation ? mismatch() : result;
+    }
+    if (action === "rollback") {
+      const secret = (await readGrant()).trim();
+      if (!/^[a-f0-9]{64}$/.test(secret))
+        return failure("access", "Invalid grant.", "Supply the current grant on stdin.");
+      const controller = new AbortController();
+      for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) process.on(signal, () => controller.abort());
+      return release(
+        args,
+        async (hash, image) => {
+          if (!image) throw new Error();
+          const cwd = mkdtempSync(join(tmpdir(), "simwren-rollback-"));
+          try {
+            return await testImage(await localEngine(controller.signal, "SIGKILL"), cwd, hash, image);
+          } finally {
+            rmSync(cwd, { recursive: true, force: true });
+          }
+        },
+        { secret, controller },
+      );
     }
     if (action === "unpublish") {
       if (args.length !== 6 || args[5] !== "confirm")

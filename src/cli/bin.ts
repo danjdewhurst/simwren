@@ -21,6 +21,8 @@ await runCli(
     targetCommand,
     publishingCommand("publish"),
     publishingCommand("status"),
+    publishingCommand("releases"),
+    publishingCommand("rollback"),
     publishingCommand("unpublish"),
     deployCommand("project"),
     hostCommand,

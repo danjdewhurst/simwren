@@ -33,6 +33,8 @@ The default bots produce this result. Slots start at zero.
 
 Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link. Use [unpublish --confirm](deploy.md#remove-a-private-game) with the current receipt to remove the game. [Managed local saves](deploy.md#publish-with-player-saves) survive removal. Updates stop the writer while copying and validating progress.
 
+Use [`releases` and `rollback`](deploy.md#roll-back-a-private-game) to select a retained private image and switch an empty game at the same URL. The list omits grants. The rollback result contains a private link.
+
 Use `target setup` to [preview or approve a dedicated host installation](deploy.md#set-up-a-publishing-target). Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
 
 After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary. To let a phone in the same network join `rooms`, see [Play on a phone](rooms.md#play-on-a-phone). `help` and `-h` print the same list. `version`, `--version` and `-v` print the SDK version, or `{"ok":true,"version":"…"}` with `--json`.

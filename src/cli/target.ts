@@ -108,24 +108,32 @@ export const targetCommand: Command = {
     ["add", "setup", "doctor", "stage"].includes(argument) ? runTarget(argument, options) : usage(),
 };
 
-export function publishingCommand(name: "publish" | "status" | "unpublish"): Command {
+export function publishingCommand(
+  name: "publish" | "status" | "unpublish" | "releases" | "rollback",
+): Command {
   return {
     name,
     options:
-      name === "publish"
-        ? ["target", "update", "wait"]
-        : name === "unpublish"
-          ? ["target", "confirm"]
-          : ["target"],
+      name === "rollback"
+        ? ["target", "to", "confirm"]
+        : name === "publish"
+          ? ["target", "update", "wait"]
+          : name === "unpublish"
+            ? ["target", "confirm"]
+            : ["target"],
     help:
-      name === "publish"
-        ? "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret."
-        : name === "unpublish"
-          ? "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private."
-          : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
+      name === "rollback"
+        ? "rollback --target NAME --to SHA256 --confirm RECEIPT [--json]\n    Switch an empty game to a retained release. Keep the returned receipt private."
+        : name === "releases"
+          ? "releases [--target NAME] [--json]\n    List the live release and up to 20 previous releases with local image availability."
+          : name === "publish"
+            ? "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret."
+            : name === "unpublish"
+              ? "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private."
+              : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
     run({ options }) {
       let target = options.get("target");
-      if (name === "status" && !target) {
+      if ((name === "status" || name === "releases") && !target) {
         try {
           const names = readdirSync(directory).filter(
             file => file.endsWith(".json") && namePattern.test(file.slice(0, -5)),
@@ -137,7 +145,14 @@ export function publishingCommand(name: "publish" | "status" | "unpublish"): Com
       }
       if (!target || !namePattern.test(target))
         return failure("usage", "Choose a registered target.", "Use simwren " + name + " --target NAME.");
-      const file = options.get(name === "unpublish" ? "confirm" : "update"),
+      const to = options.get("to");
+      if (name === "rollback" && (!to || !/^[a-f0-9]{64}$/.test(to) || !options.get("confirm")))
+        return failure(
+          "usage",
+          "Choose a release and confirm the current receipt.",
+          "Use --to SHA256 from simwren releases and --confirm RECEIPT.",
+        );
+      const file = options.get(name === "unpublish" || name === "rollback" ? "confirm" : "update"),
         wait = options.get("wait") ?? "0";
       if (name === "unpublish" && !file)
         return failure(
@@ -147,7 +162,11 @@ export function publishingCommand(name: "publish" | "status" | "unpublish"): Com
         );
       if ((!file && options.has("wait")) || !/^(0|[1-9][0-9]{0,2})$/.test(wait) || Number(wait) > 300)
         return failure("usage", "Invalid update wait.", "Use --update RECEIPT with --wait 0 to 300.");
-      return runTarget(name, new Map([["name", target]]), file ? { file, wait: Number(wait) } : undefined);
+      return runTarget(
+        name,
+        new Map([["name", target]]),
+        file ? { file, wait: Number(wait), to } : undefined,
+      );
     },
   };
 }
@@ -155,7 +174,7 @@ export function publishingCommand(name: "publish" | "status" | "unpublish"): Com
 async function runTarget(
   argument: string,
   options: ReadonlyMap<string, string>,
-  update?: { file: string; wait: number },
+  update?: { file: string; wait: number; to?: string | undefined },
 ): Promise<CommandResult> {
   const name = options.get("name") ?? "";
   const add = argument === "add";
@@ -170,7 +189,8 @@ async function runTarget(
       : archive || approve) ||
     (!add &&
       !setup &&
-      (!["doctor", "stage", "publish", "status", "unpublish"].includes(argument) || options.size !== 1))
+      (!["doctor", "stage", "publish", "status", "unpublish", "rollback", "releases"].includes(argument) ||
+        options.size !== 1))
   )
     return usage();
   const file = directory + "/" + name + ".json";
@@ -304,9 +324,10 @@ async function runTarget(
       const checked = await runTarget("doctor", new Map([["name", name]]));
       return checked.ok ? { ...checked, applied: true } : checked;
     }
-    if (argument === "publish" || argument === "status" || argument === "unpublish") {
+    if (["publish", "status", "unpublish", "rollback", "releases"].includes(argument)) {
       if (!project || typeof project.projectId !== "string") throw new Error();
       const target: GameTarget = { project: project.projectId, host };
+      if (argument === "releases") return live(alias, address, { ...target, list: true });
       if (update) {
         let receipt: unknown;
         try {
@@ -341,6 +362,7 @@ async function runTarget(
           secret,
           expected: receipt.release,
         };
+        if (update.to) return live(alias, address, target, { hash: update.to });
       }
       return argument === "status" ? live(alias, address, target) : stage(alias, address, target);
     }
@@ -358,6 +380,7 @@ async function runTarget(
 type GameTarget = {
   project: string;
   host: string;
+  list?: boolean;
   remove?: { secret: string; expected: string };
   update?: { wait: number; secret: string; expected: string };
 };
@@ -366,15 +389,27 @@ async function live(
   alias: string,
   address: string,
   target: GameTarget,
-  publish?: { hash: string; body: Buffer },
+  publish?: { hash: string; body?: Buffer },
 ): Promise<CommandResult> {
   const { host, project } = target;
   const u = target.update;
   const remove = target.remove;
-  const action = remove ? "unpublish" : u ? "update" : publish ? "publish" : "status";
+  const rollback = publish && !publish.body && u;
+  const action = target.list
+    ? "releases"
+    : rollback
+      ? "rollback"
+      : remove
+        ? "unpublish"
+        : u
+          ? "update"
+          : publish
+            ? "publish"
+            : "status";
   const cmd = `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`;
-  const response =
-    u && publish
+  const response = rollback
+    ? targetSsh(alias, cmd + " " + rollback.expected, Buffer.from(rollback.secret), 660000)
+    : u && publish?.body
       ? await updateSsh(
           alias,
           cmd + " " + u.expected + " " + u.wait + " " + publish.body.length,
@@ -401,6 +436,8 @@ async function live(
     ) {
       const hints: Record<string, string> = {
         docker: "Check the Docker engine and Unix socket.",
+        unavailable_image:
+          "Run simwren releases and choose an available digest. Restore a missing image from backup.",
         image: "Check the staged image and matching SDK.",
         start: "Check the assigned port and container limits.",
         health: "Check game initialization, player views, retained save compatibility and image health.",
@@ -460,7 +497,9 @@ async function live(
           ...failure(
             "active",
             "The game still has rooms.",
-            remove ? "Retry after all rooms close." : "Wait for rooms to close or use --wait SECONDS.",
+            remove || rollback
+              ? "Retry after all rooms close."
+              : "Wait for rooms to close or use --wait SECONDS.",
           ),
           ...(result.recovery === true ? { recovery: true, nextStep: admissionHint } : {}),
           waiting,
@@ -514,6 +553,23 @@ async function live(
       !/^[a-f0-9]{64}$/.test(result.release)
     )
       return uncertain();
+    if (target.list) {
+      if (!Array.isArray(result.releases) || result.releases.length > 20) return uncertain();
+      const releases = [];
+      const seen = new Set([result.release]);
+      for (const item of result.releases) {
+        if (
+          typeof item?.release !== "string" ||
+          !/^[a-f0-9]{64}$/.test(item.release) ||
+          seen.has(item.release) ||
+          typeof item.available !== "boolean"
+        )
+          return uncertain();
+        seen.add(item.release);
+        releases.push({ release: item.release, available: item.available });
+      }
+      return { ok: true, release: result.release, releases };
+    }
     if (remove) {
       if (result.release !== remove.expected || result.removed !== true || result.url !== "https://" + host)
         return uncertain();

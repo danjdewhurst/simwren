@@ -66,6 +66,7 @@ test("release ownership, capacity, locking and durable admission", {
     join(home, "docker"),
     `#!/bin/sh
 case "$1" in
+image) case "$*" in *--all*) echo sha256:${id};; *) exit 1;; esac;;
 ps) echo ${id};;
 container) case "$4" in *private-host*) echo 1; exit 0;; esac; echo '${rows}';;
 exec) if [ "$5" = drain ]; then d=true; else d=false; fi; echo "{\\"draining\\":$d,\\"waiting\\":0,\\"paused\\":0,\\"playing\\":0}";;
@@ -95,6 +96,27 @@ esac`,
     assert.ifError(child.error);
     return JSON.parse(child.stdout);
   }
+  assert.equal(invoke("releases", other).code, "owner");
+  const history = join(state, "history", project);
+  mkdirSync(history, { recursive: true });
+  mkdirSync(join(state, "routes"));
+  writeFileSync(
+    join(state, "routes", host),
+    JSON.stringify({ project, host, container: id, hash, grant: id, generation: project, port: 19101 }),
+  );
+  assert.deepEqual(invoke("releases"), { ok: true, release: hash, releases: [] });
+  const old = "f".repeat(64);
+  const record = { from: old, to: hash, previousImage: "sha256:" + id, image: "sha256:" + hash };
+  writeFileSync(join(history, project), JSON.stringify(record));
+  writeFileSync(join(history, other), JSON.stringify({ ...record, host: "other.test", from: id }));
+  assert.deepEqual(invoke("releases"), {
+    ok: true,
+    release: hash,
+    releases: [{ release: old, available: true }],
+  });
+  writeFileSync(join(history, project), JSON.stringify({ ...record, previousImage: "sha256:" + hash }));
+  assert.deepEqual(invoke("releases").releases, [{ release: old, available: false }]);
+  rmSync(join(state, "routes", host));
   assert.equal(invoke("release", other).code, "owner");
   assert.equal(invoke("publish").code, "exists");
   assert.equal(invoke("open", other).code, "owner");
