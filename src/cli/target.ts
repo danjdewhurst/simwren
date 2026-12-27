@@ -1,3 +1,4 @@
+import { diagnostic, logLimit } from "./diagnostics.ts";
 import { execFile, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
@@ -109,31 +110,34 @@ export const targetCommand: Command = {
 };
 
 export function publishingCommand(
-  name: "publish" | "status" | "unpublish" | "releases" | "rollback",
+  name: "publish" | "status" | "unpublish" | "releases" | "rollback" | "logs",
 ): Command {
   return {
     name,
-    options:
-      name === "rollback"
-        ? ["target", "to", "confirm"]
-        : name === "publish"
-          ? ["target", "update", "wait"]
-          : name === "unpublish"
-            ? ["target", "confirm"]
-            : ["target"],
-    help:
-      name === "rollback"
-        ? "rollback --target NAME --to SHA256 --confirm RECEIPT [--json]\n    Switch an empty game to a retained release. Keep the returned receipt private."
-        : name === "releases"
-          ? "releases [--target NAME] [--json]\n    List the live release and up to 20 previous releases with local image availability."
-          : name === "publish"
-            ? "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret."
-            : name === "unpublish"
-              ? "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private."
-              : "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
+    options: {
+      logs: ["target", "release", "limit"],
+      rollback: ["target", "to", "confirm"],
+      publish: ["target", "update", "wait"],
+      unpublish: ["target", "confirm"],
+      status: ["target"],
+      releases: ["target"],
+    }[name],
+    help: {
+      logs: "logs [--target NAME] [--release SHA256] [--limit COUNT] [--json]\n    Show safe events from the current game. Read the last 1 to 100 lines (default 30).",
+      rollback:
+        "rollback --target NAME --to SHA256 --confirm RECEIPT [--json]\n    Switch an empty game to a retained release. Keep the returned receipt private.",
+      releases:
+        "releases [--target NAME] [--json]\n    List the live release and up to 20 previous releases with local image availability.",
+      publish:
+        "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret.",
+      unpublish:
+        "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private.",
+      status:
+        "status [--target NAME] [--json]\n    Show the current release and room counts. Omit --target with one registered target.",
+    }[name],
     run({ options }) {
       let target = options.get("target");
-      if ((name === "status" || name === "releases") && !target) {
+      if ((name === "status" || name === "releases" || name === "logs") && !target) {
         try {
           const names = readdirSync(directory).filter(
             file => file.endsWith(".json") && namePattern.test(file.slice(0, -5)),
@@ -145,6 +149,20 @@ export function publishingCommand(
       }
       if (!target || !namePattern.test(target))
         return failure("usage", "Choose a registered target.", "Use simwren " + name + " --target NAME.");
+      if (name === "logs") {
+        const release = options.get("release"),
+          limit = options.get("limit") ?? "30";
+        if (!logLimit.test(limit) || (release !== undefined && !/^[a-f0-9]{64}$/.test(release)))
+          return failure(
+            "usage",
+            "Invalid log selection.",
+            "Use --limit 1 to 100 and a full lowercase release digest.",
+          );
+        return runTarget(name, new Map([["name", target]]), undefined, {
+          release: release ?? "current",
+          limit: Number(limit),
+        });
+      }
       const to = options.get("to");
       if (name === "rollback" && (!to || !/^[a-f0-9]{64}$/.test(to) || !options.get("confirm")))
         return failure(
@@ -175,6 +193,7 @@ async function runTarget(
   argument: string,
   options: ReadonlyMap<string, string>,
   update?: { file: string; wait: number; to?: string | undefined },
+  logs?: GameTarget["logs"],
 ): Promise<CommandResult> {
   const name = options.get("name") ?? "";
   const add = argument === "add";
@@ -189,7 +208,9 @@ async function runTarget(
       : archive || approve) ||
     (!add &&
       !setup &&
-      (!["doctor", "stage", "publish", "status", "unpublish", "rollback", "releases"].includes(argument) ||
+      (!["doctor", "stage", "publish", "status", "unpublish", "rollback", "releases", "logs"].includes(
+        argument,
+      ) ||
         options.size !== 1))
   )
     return usage();
@@ -246,6 +267,9 @@ async function runTarget(
         "The hostname or target conflicts with saved configuration.",
         "Keep the project hostname and use a new name for another SSH target.",
       );
+    // Diagnostics remain available when game DNS or the proxy is down.
+    if (logs && project && typeof project.projectId === "string")
+      return live(alias, address, { project: project.projectId, host, logs });
     const result = targetSsh(alias, add ? identity : identity + "\n" + (setup ? prerequisites : probe));
     if ((result.error as NodeJS.ErrnoException | undefined)?.code === "ETIMEDOUT")
       return failure(
@@ -381,6 +405,7 @@ type GameTarget = {
   project: string;
   host: string;
   list?: boolean;
+  logs?: { release: string; limit: number };
   remove?: { secret: string; expected: string };
   update?: { wait: number; secret: string; expected: string };
 };
@@ -395,30 +420,34 @@ async function live(
   const u = target.update;
   const remove = target.remove;
   const rollback = publish && !publish.body && u;
-  const action = target.list
-    ? "releases"
-    : rollback
-      ? "rollback"
-      : remove
-        ? "unpublish"
-        : u
-          ? "update"
-          : publish
-            ? "publish"
-            : "status";
+  const action = target.logs
+    ? "logs"
+    : target.list
+      ? "releases"
+      : rollback
+        ? "rollback"
+        : remove
+          ? "unpublish"
+          : u
+            ? "update"
+            : publish
+              ? "publish"
+              : "status";
   const cmd = `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`;
-  const response = rollback
-    ? await updateSsh(alias, cmd + " " + rollback.expected, Buffer.from(rollback.secret), 0)
-    : u && publish?.body
-      ? await updateSsh(
-          alias,
-          cmd + " " + u.expected + " " + u.wait + " " + publish.body.length,
-          Buffer.concat([Buffer.from(u.secret), publish.body]),
-          u.wait,
-        )
-      : remove
-        ? targetSsh(alias, cmd + " " + remove.expected + " confirm", Buffer.from(remove.secret), 120000)
-        : targetSsh(alias, cmd, publish?.body, publish ? 660000 : 60000);
+  const response = target.logs
+    ? targetSsh(alias, cmd + " " + target.logs.release + " " + target.logs.limit, undefined, 60000)
+    : rollback
+      ? await updateSsh(alias, cmd + " " + rollback.expected, Buffer.from(rollback.secret), 0)
+      : u && publish?.body
+        ? await updateSsh(
+            alias,
+            cmd + " " + u.expected + " " + u.wait + " " + publish.body.length,
+            Buffer.concat([Buffer.from(u.secret), publish.body]),
+            u.wait,
+          )
+        : remove
+          ? targetSsh(alias, cmd + " " + remove.expected + " confirm", Buffer.from(remove.secret), 120000)
+          : targetSsh(alias, cmd, publish?.body, publish ? 660000 : 60000);
   const uncertain = () =>
     failure(
       "transfer",
@@ -427,6 +456,12 @@ async function live(
     );
   if (response.status === 14)
     return failure("address", "Target address changed.", "Check the SSH alias and registered address.");
+  if (target.logs && (response.status === 255 || response.error || response.status === 127))
+    return failure(
+      "ssh",
+      "Cannot reach the logging helper.",
+      "Check the SSH alias, host key and target availability.",
+    );
   if (response.status === 255) return uncertain();
   try {
     const result = JSON.parse(response.stdout.trim().split("\n").at(-1) ?? "");
@@ -435,6 +470,7 @@ async function live(
       (response.status === 1 || (response.status === 2 && result.code === "protocol"))
     ) {
       const hints: Record<string, string> = {
+        logs: "Check the Docker logging driver and container. Use status to confirm the release.",
         docker: "Check the Docker engine and Unix socket.",
         unavailable_image:
           "Run simwren releases and choose an available digest. Restore a missing image from backup.",
@@ -445,12 +481,14 @@ async function live(
         transfer: "Check the bundle transfer and SSH connection.",
         stale: "Ask the operator to check and unroute the orphaned route.",
         exists: "Use --update with the saved publish receipt.",
-        conflict: "Check the active release and supply its current receipt.",
+        conflict: target.logs
+          ? "Use status to confirm the current digest and retry with --release SHA256."
+          : "Check the active release and supply its current receipt.",
         cancelled: "Check status and retry the update.",
         draining: "Reopen admission before updating.",
         recovery: "Check Docker and retry status to complete recovery.",
         owner:
-          remove || rollback || target.list
+          remove || rollback || target.list || target.logs
             ? "Run from the project that published this hostname."
             : "Choose an unused hostname for this project.",
         unrouted: "Ask the operator to check the retained container. A revoked grant cannot confirm removal.",
@@ -554,6 +592,21 @@ async function live(
       !/^[a-f0-9]{64}$/.test(result.release)
     )
       return uncertain();
+    if (target.logs) {
+      if (
+        (target.logs.release !== "current" && result.release !== target.logs.release) ||
+        !Array.isArray(result.events) ||
+        result.events.length > target.logs.limit
+      )
+        return uncertain();
+      const events = [];
+      for (const event of result.events) {
+        const safe = diagnostic(event?.type);
+        if (!safe) return uncertain();
+        events.push(safe);
+      }
+      return { ok: true, release: result.release, events };
+    }
     if (target.list) {
       if (!Array.isArray(result.releases) || result.releases.length > 20) return uncertain();
       const releases = [];

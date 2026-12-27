@@ -67,6 +67,23 @@ Publish checks the target, compiles the game and sends the staged bundle over SS
 
 Status reports the release digest, route registration, draining flag and waiting, playing, paused and total room counts. It omits the private link and does not repeat the HTTPS check. Omit `--target` with exactly one registered target. Both commands support `--help` and return 0 on success, 2 for usage errors and 1 for operational failures. Read `code`, `reason` and `nextStep` before retrying. See the [first publish trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/first-publish.md).
 
+## Diagnose a private game
+
+Run `simwren logs --target friends --limit 30 --json` from the registered project. If you have one target, omit `--target`. Supply `--release SHA256` with the full digest from status to reject a different version. The command checks the SSH address and project owner and works independently of game DNS and the proxy. It can read a stopped or unrouted game if its container remains. It cannot retrieve a removed container or a previous version from an image.
+
+The result contains `ok`, the selected `release` and an `events` array in log order. Set `--limit` from 1 to 100. The default is 30 recent container log lines. Each returned event contains only a fixed `stage` and `type`. The helper ignores stderr, malformed lines, lines over 4096 characters and unknown events. The CLI checks the response again. An empty array means no recognized events in that window. Output from trusted game code can imitate events. Use status to confirm current state.
+
+| Stage | Types | What to check |
+| --- | --- | --- |
+| startup | ready | The game opened its listener. Check the route and TLS if the page fails. |
+| admission | draining, open | Check whether the game accepts new rooms. |
+| room | joined, resumed, disconnected, closed | Compare with the player's last action. For repeated disconnects check the proxy WebSocket configuration and client network. |
+| shutdown | stopped | Check Docker health and restart status. |
+
+For a failed publish, start with the original JSON `code` and `nextStep`. A bundle or build failure can occur before a container exists. Check status before retrying a lost response. If the previous digest is still live after a failed update, its events describe the previous game. For a failed connection, check the target with doctor, then check status, admission and room events. If no join appears, verify that the player reopened the private link before using the room invitation. Never ask for a grant or invitation in a public report.
+
+A missing container returns `missing`. A stale digest returns `conflict`. For `logs`, ask the operator to check the logging driver, oversized output and container retention. For `ssh`, check the pinned alias and host availability. Never attach raw Docker output to an issue. See the [two-game trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/published-logs.md).
+
 ## Update a private game
 
 Save the successful JSON publish receipt in a private file outside the game. Use a separate output file for each attempt. Redirecting to the input file would erase the grant before the command starts.

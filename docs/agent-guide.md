@@ -99,6 +99,8 @@ printf '%s\n' "${receipts:?}"
 
 Require `ok` and `ready` in the receipt. Compare its release with the routed release in status. Deliver the full `url` only to the intended players through a private channel. Never include it in logs, commits or screenshots. Each player opens the link first. One creates a room and shares the invitation privately with the other. Play a turn, reload and check the seat and state. End the match for everyone before replacing it.
 
+For a failed publish, keep the error code and next step. For a connection problem, compare status with [bounded game events](deploy.md#diagnose-a-private-game) from `simwren logs --target friends --limit 30 --json`. Check the digest before attributing a failure to a version. Keep raw logs private.
+
 After an edit, repeat the local checks. Use a fresh output file for every attempt. Never redirect over the input receipt.
 
 <!-- guide: privileged -->

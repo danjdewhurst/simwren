@@ -169,6 +169,19 @@ async function scenario() {
     const a = await match();
     appendFileSync(file("pair/index.html"), "\n<!-- update -->");
     expect(cli("pair", ...update).playing === 1, "occupied release refused");
+    step = "isolate game diagnostics";
+    const logs = cli("pair", "logs", "--release", pair.release, "--limit", "20");
+    expect(
+      logs.release === pair.release && logs.events.some((e: { type: string }) => e.type === "resumed"),
+      "pair resume visible",
+    );
+    const other = cli("solo", "logs");
+    expect(
+      other.release !== pair.release && other.events.every((e: { type: string }) => e.type !== "resumed"),
+      "solo logs isolated",
+    );
+    expect(cli("solo", "logs", "--release", pair.release).code === "conflict", "wrong digest refused");
+    expect(cli("pair", "logs", "--limit", "1").events.length <= 1, "bounded output");
     step = "interrupt during drain";
     const interrupted = new Promise<number | null>(resolve => {
       const child = execFile("simwren", [...update, "--wait", "90", "--json"], {

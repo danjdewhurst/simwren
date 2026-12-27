@@ -103,7 +103,12 @@ export async function localEngine(signal: AbortSignal, killSignal: NodeJS.Signal
   // The example context depends on Dockerfile-specific ignore rules.
   const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_HOST: endpoint, DOCKER_BUILDKIT: "1" };
   delete env.DOCKER_CONTEXT;
-  return async (args: string[], timeout = 15_000, signal?: AbortSignal) => {
+  return async (
+    args: string[],
+    timeout = 15_000,
+    signal?: AbortSignal,
+    logStream: "stderr" | "stdout" = "stderr",
+  ) => {
     const { stdout, stderr } = await execute("docker", args, {
       encoding: "utf8",
       timeout,
@@ -113,7 +118,7 @@ export async function localEngine(signal: AbortSignal, killSignal: NodeJS.Signal
       signal,
     });
     // Docker writes the errors of a container to its own stderr.
-    return (args[0] === "logs" ? stderr : stdout).trim();
+    return (args[0] === "logs" && logStream === "stderr" ? stderr : stdout).trim();
   };
 }
 type Docker = Awaited<ReturnType<typeof localEngine>>;

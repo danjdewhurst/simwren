@@ -1,3 +1,4 @@
+import { gameEvents, logLimit } from "./diagnostics.ts";
 import { spawnSync } from "node:child_process";
 import { randomUUID, randomBytes } from "node:crypto";
 import {
@@ -111,7 +112,10 @@ export async function release(
   const protocol = () => problem("protocol", "Invalid release request.", "Run simwren-host --help.");
   if (version !== "1" || !project || !projectIdPattern.test(project) || !hostname(host)) return protocol();
   const rollback = action === "rollback";
-  if (rollback) {
+  if (action === "logs") {
+    if (args.length !== 6 || (hash !== "current" && !hashPattern.test(hash)) || !logLimit.test(grant))
+      return protocol();
+  } else if (rollback) {
     if (!upload || args.length !== 6 || !hashPattern.test(hash) || !hashPattern.test(grant))
       return protocol();
   } else if (action === "unpublish") {
@@ -191,6 +195,29 @@ export async function release(
       records.find(r => r.host === host && (!routing || (r.hash === hash && r.project === project)));
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
+    if (action === "logs") {
+      if (!current)
+        return problem("missing", "No game container.", "Check status and the original publish result.");
+      if (
+        (hash !== "current" && hash !== current.hash) ||
+        (previous &&
+          (previous.container !== current.container ||
+            previous.hash !== current.hash ||
+            previous.project !== project)) ||
+        (!previous && records.filter(r => r.host === host).length !== 1)
+      )
+        return conflict();
+      try {
+        const stdout = await docker(["logs", "--tail", grant, current.container], 10000, undefined, "stdout");
+        return { ok: true, release: current.hash, events: gameEvents(stdout, Number(grant)) };
+      } catch {
+        return problem(
+          "logs",
+          "Cannot read container logs.",
+          "Check the Docker logging driver and container.",
+        );
+      }
+    }
     if (action === "releases") {
       if (!current) return problem("missing", "No current game.", "Publish the game first.");
       if (

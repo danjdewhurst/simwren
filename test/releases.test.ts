@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { text } from "node:stream/consumers";
 import test from "node:test";
 import { workspace } from "./starter-fixture.ts";
+import { gameEvents } from "../src/cli/diagnostics.ts";
 import { inventory } from "../src/cli/releases.ts";
 import { createArgs } from "../deploy/docker.ts";
 
@@ -66,6 +67,10 @@ test("release ownership, capacity, locking and durable admission", {
     join(home, "docker"),
     `#!/bin/sh
 case "$1" in
+logs) test "$4" = ${id} || exit 1
+  echo 'synthetic password' >&2
+  echo '{"type":"joined","slot":0,"invite":"synthetic","input":"synthetic","view":"synthetic"}'
+  echo '{"type":"closed","roomId":"private"}';;
 image) case "$*" in *--all*) echo sha256:${id};; *) exit 1;; esac;;
 ps) echo ${id};;
 container) case "$4" in *private-host*) echo 1; exit 0;; esac; echo '${rows}';;
@@ -83,6 +88,7 @@ esac`,
       "1",
       owner,
       name,
+      ...(action === "logs" ? [hash, "1"] : []),
       ...(action === "release" || action === "publish" ? [hash] : []),
     ];
     const child = spawnSync(
@@ -96,6 +102,10 @@ esac`,
     assert.ifError(child.error);
     return JSON.parse(child.stdout);
   }
+  assert.equal(invoke("logs", other).code, "owner");
+  assert.deepEqual(invoke("logs"), { ok: true, release: hash, events: [{ stage: "room", type: "closed" }] });
+  assert.equal(invoke("logs", "2" + project.slice(1), "two.test").code, "logs");
+  assert.equal(invoke("logs", project, "none.test").code, "missing");
   assert.equal(invoke("releases", other).code, "owner");
   const history = join(state, "history", project);
   mkdirSync(history, { recursive: true });
@@ -664,4 +674,23 @@ esac`,
   assert.equal(run("status").code, "missing");
   assert.equal(readFileSync(join(folder, "other.test"), "utf8"), "neighbour");
   assert.equal(readFileSync(join(dir, "save"), "utf8"), "preserve");
+});
+
+test("diagnostics project only fixed event fields from bounded game output", () => {
+  const lines = [
+    "not JSON",
+    "null",
+    '{"type":"constructor"}',
+    '{"type":"joined","roomId":"private","invite":"secret","view":"private","input":"secret"}',
+    '{"type":"admission","draining":true}',
+    '{"type":"admission","draining":"secret"}',
+    '{"type":"ready","url":"https://private.invalid/enter#secret"}',
+  ];
+  assert.deepEqual(gameEvents(lines.join("\n"), 100), [
+    { stage: "room", type: "joined" },
+    { stage: "admission", type: "draining" },
+    { stage: "startup", type: "ready" },
+  ]);
+  assert.deepEqual(gameEvents("", 30), []);
+  assert.deepEqual(gameEvents(lines.join("\n"), 1), [{ stage: "startup", type: "ready" }]);
 });

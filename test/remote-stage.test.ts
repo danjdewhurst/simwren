@@ -57,6 +57,13 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
     join(root, "ssh"),
     `for cmd do :; done
 case "$cmd" in
+ *"exec simwren-host logs"*)
+   case "$FAULT" in
+     offline) echo "synthetic-secret" >&2;exit 255;;
+     missing) echo '{"ok":false,"code":"logs","reason":"synthetic-secret"}'; exit 1;;
+     unsafe) echo '{"ok":true,"release":"${"a".repeat(64)}","events":[{"type":"synthetic-secret"}]}';exit 0;;
+   esac
+   echo '{"ok":true,"release":"${"a".repeat(64)}","events":[{"type":"resumed","stage":"secret","token":"private"}],"url":"secret"}';exit 0;;
  *"exec simwren-host releases"*)
    echo '{"ok":true,"release":"${"a".repeat(64)}","url":"private","releases":[{"release":"${"b".repeat(64)}","available":false,"grant":"private"}]}';exit 0;;
  *"exec simwren-host rollback"*)
@@ -138,7 +145,7 @@ esac`,
         "--import",
         join(root, "dns.mjs"),
         resolve("dist/src/cli/bin.js"),
-        ...(["publish", "status", "unpublish", "releases", "rollback"].includes(args[0] ?? "")
+        ...(["publish", "status", "unpublish", "releases", "rollback", "logs"].includes(args[0] ?? "")
           ? []
           : ["target"]),
         ...args,
@@ -173,6 +180,25 @@ esac`,
     "--address",
     "127.0.0.1",
   ]);
+  const logs = ["logs", "--target", "test"];
+  for (const limit of ["0", "101", "-1", "01"])
+    assert.equal(run([...logs, "--limit", limit], 2).code, "usage");
+  assert.equal(run([...logs, "--release", "current"], 2).code, "usage");
+  assert.deepEqual(run(["logs"]), {
+    ok: true,
+    release: "a".repeat(64),
+    events: [{ type: "resumed", stage: "room" }],
+  });
+  assert.equal(run([...logs, "--release", "b".repeat(64)], 1).code, "transfer");
+  for (const [fault, code] of [
+    ["offline", "ssh"],
+    ["missing", "logs"],
+    ["unsafe", "transfer"],
+  ] as const) {
+    const error = run(logs, 1, fault);
+    assert.equal(error.code, code);
+    assert.ok(!JSON.stringify(error).includes("synthetic-secret"));
+  }
   const args = ["stage", "--name", "test"];
   const entry = join(cwd, "simwren.ts");
   writeFileSync(entry, 'console.log("startup log");\n' + readFileSync(entry, "utf8"));
