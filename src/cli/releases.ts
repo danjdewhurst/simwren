@@ -8,6 +8,8 @@ import {
   mkdirSync,
   openSync,
   readFileSync,
+  readdirSync,
+  statSync,
   renameSync,
   rmSync,
   rmdirSync,
@@ -18,7 +20,7 @@ import { homedir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
 import { dirname, join } from "node:path";
 import { digest } from "./bundle.ts";
-import { containerId, deploy, localEngine, manage, verificationHost } from "../../deploy/docker.ts";
+import { containerId, imageId, deploy, localEngine, manage, verificationHost } from "../../deploy/docker.ts";
 import { hostname, projectIdPattern } from "./target.ts";
 import { isAction } from "../../deploy/config.ts";
 import type { CommandResult } from "./cli.ts";
@@ -99,7 +101,7 @@ function syncDirectory(directory: string) {
 
 export async function release(
   args: string[],
-  stage: (hash: string) => Promise<CommandResult>,
+  stage: (hash: string, image?: string) => Promise<CommandResult>,
   upload?: { secret: string; controller: AbortController },
   confirmation?: string,
 ): Promise<CommandResult> {
@@ -108,7 +110,11 @@ export async function release(
   const routing = action === "route" || action === "unroute";
   const protocol = () => problem("protocol", "Invalid release request.", "Run simwren-host --help.");
   if (version !== "1" || !project || !projectIdPattern.test(project) || !hostname(host)) return protocol();
-  if (action === "unpublish") {
+  const rollback = action === "rollback";
+  if (rollback) {
+    if (!upload || args.length !== 6 || !hashPattern.test(hash) || !hashPattern.test(grant))
+      return protocol();
+  } else if (action === "unpublish") {
     if (
       args.length !== 6 ||
       grant !== "confirm" ||
@@ -134,7 +140,7 @@ export async function release(
       (action === "route" && !hashPattern.test(grant))
     )
       return protocol();
-  } else if (args.length !== 4 || !action || !isAction(action)) return protocol();
+  } else if (args.length !== 4 || !action || (action !== "releases" && !isAction(action))) return protocol();
   const url = "https://" + host;
   const folder = join(state, "routes");
   const file = join(folder, host);
@@ -185,7 +191,23 @@ export async function release(
       records.find(r => r.host === host && (!routing || (r.hash === hash && r.project === project)));
     if (current && current.project !== project)
       return problem("owner", "Hostname belongs to another project.", "Choose another hostname.");
-    if (current && (routing || action === "unpublish" || action === "update")) {
+    if (action === "releases") {
+      if (!current) return problem("missing", "No current game.", "Publish the game first.");
+      if (
+        !previous ||
+        previous.container !== current.container ||
+        previous.project !== project ||
+        previous.hash !== current.hash
+      )
+        return conflict();
+      const entries = await history(docker, current);
+      return {
+        ok: true,
+        release: current.hash,
+        releases: entries.map(({ release, available }) => ({ release, available })),
+      };
+    }
+    if (current && (rollback || routing || action === "unpublish" || action === "update")) {
       try {
         if (saveHead(project, host)?.volume !== current.volume) return saveFailure();
       } catch {
@@ -297,7 +319,7 @@ export async function release(
         release: hash,
       };
     }
-    if (action === "update" && upload) {
+    if ((rollback || action === "update") && upload) {
       if (
         !current ||
         !previous ||
@@ -313,9 +335,20 @@ export async function release(
       const status = await manage(current.container, "status");
       if (!status.ok) return status;
       if (status.draining) return problem("draining", "Game is draining.", "Check admission.");
-      if (current.hash !== hash && status.total && args[6] === "0") return active(status);
-      const built = await stage(hash);
-      if (!built.ok || typeof built.image !== "string") return built;
+      const wait = rollback ? 0 : Number(args[6]);
+      if (current.hash !== hash && status.total && !wait) return active(status);
+      let image: string | undefined;
+      if (rollback) {
+        if (digest(Buffer.from(upload.secret)) !== previous.grant) return conflict();
+        if (current.hash !== hash) {
+          const selected = (await history(docker, current)).find(entry => entry.release === hash);
+          if (!selected?.available)
+            return problem("unavailable_image", "No retained image.", "Check releases.");
+          image = selected.image;
+        }
+      }
+      const built = rollback && !image ? undefined : await stage(hash, image);
+      if (built && (!built.ok || typeof built.image !== "string")) return built;
       const {
         secret,
         controller: { signal },
@@ -336,18 +369,9 @@ export async function release(
         if (readRoute(host)?.generation !== previous.generation) return conflict();
         return { ok: true, ready: true, release: hash, url: url + "/enter#" + secret };
       }
+      if (!built?.ok || typeof built.image !== "string") return conflict();
       if (Boolean(current.volume) !== Boolean(built.localSaves)) return saveFailure();
-      return update(
-        docker,
-        previous,
-        port,
-        hash,
-        built.image,
-        secret,
-        Number(args[6]),
-        signal,
-        current.volume,
-      );
+      return update(docker, previous, port, hash, built.image, secret, wait, signal, current.volume);
     }
     if (!creating) {
       if (!current || !isAction(action))
@@ -528,6 +552,52 @@ const active = (counts: { waiting: number; playing: number; paused: number; tota
 });
 
 type Engine = Awaited<ReturnType<typeof localEngine>>;
+
+// The host owns the image IDs. Clients can select only a digest in this project's switch log.
+async function history(docker: Engine, current: RecordEntry) {
+  const folder = join(state, "history", current.project);
+  const entries = new Map<string, string>();
+  if (existsSync(folder)) {
+    const files = readdirSync(folder)
+      .filter(name => projectIdPattern.test(name))
+      .map(name => ({ name, time: statSync(join(folder, name)).mtimeMs }))
+      .sort((a, b) => b.time - a.time || b.name.localeCompare(a.name));
+    for (const { name } of files) {
+      const record = JSON.parse(readFileSync(join(folder, name), "utf8"));
+      if (record.host !== undefined && record.host !== current.host) continue;
+      for (const [hash, image] of [
+        [record.to, record.image],
+        [record.from, record.previousImage],
+      ]) {
+        if (
+          typeof hash !== "string" ||
+          !hashPattern.test(hash) ||
+          typeof image !== "string" ||
+          !imageId.test(image)
+        )
+          throw new Error();
+        if (hash !== current.hash && !entries.has(hash)) entries.set(hash, image);
+        if (entries.size === 20) break;
+      }
+      if (entries.size === 20) break;
+    }
+  }
+  const images = new Set(
+    (
+      await docker([
+        "image",
+        "ls",
+        "--all",
+        "--no-trunc",
+        "--quiet",
+        "--filter",
+        "label=org.simwren.private-host=project-v1",
+      ])
+    ).split("\n"),
+  );
+  return Array.from(entries, ([release, image]) => ({ release, image, available: images.has(image) }));
+}
+
 // Never migrate the only copy. Keep the previous volume unmodified through the switch
 // and retain every generation for operator-controlled backup and deletion.
 type SaveHead = { host: string; volume: string };
@@ -750,6 +820,7 @@ async function recover(docker: Engine) {
     syncDirectory(state);
     syncDirectory(dirname(folder));
     save(join(folder, tx.generation), {
+      host: old.host,
       from: old.hash,
       to: tx.hash,
       previousImage: tx.oldImage,

@@ -85,6 +85,22 @@ The host lock covers staging, waiting and verification. Other management request
 
 The update request adds the expected digest, wait and bundle byte count after the new digest. The client sends the 64 grant characters followed by the bundle on SSH stdin and keeps it open until the reply. Never put the grant in a command line. Use matching gate and helper builds. Give the gate access to the same Docker engine. Keep the gate running at boot. It retries recovery under the host lock every two seconds while an update is pending. Status also attempts recovery. If recovery fails, check Docker and the admission directories. A result with `committed: true` means the new release won but admission or cleanup needs attention. For a stopped game, restart the retained container and check status. Use the operator open command if it is still draining. Retry with the same files and receipt. If Docker stalls during container creation and the helper dies, a stopped candidate can appear after cleanup. Compare the full container ID with the route and check the project, hostname, digest and port before removing a confirmed unused candidate. Preserve `~/.local/state/simwren/pending.json` until recovery finishes. Completed switches record both digests and image IDs in `history/PROJECT` under the same state directory. Docker can retain unused images. History does not preserve live rooms across a reboot.
 
+## Roll back a private game
+
+Run `simwren releases --target friends --json` from the registered project. With one target, omit `--target friends`. The top-level `release` is the routed digest. Each item in `releases` has a previous `release` digest and an `available` flag for its local image. The list contains no link, grant, player information or Docker IDs. Use status separately to check room counts.
+
+Choose an available digest and set `DIGEST` to its full 64 lowercase hexadecimal characters. Confirm the current private receipt. Use a new output file.
+
+<!-- guide: privileged -->
+```sh
+umask 077
+simwren rollback --target friends --to "$DIGEST" --confirm "$HOME/current.json" --json > "$HOME/rolled-back.json"
+```
+
+A successful rollback returns a private publish receipt with the same link. Keep it for future changes. The host checks the retained image without rebuilding local files, refuses active rooms and uses the normal update and recovery procedure. Reopen the link after a switch. If the reply was lost, check status and retry with the same inputs. Selecting the live digest verifies it again. Rollback changes code and assets. It never rewinds player progress. The older game must accept the current saves. An incompatible candidate fails at startup and the previous writer resumes.
+
+The helper offers up to 20 distinct earlier digests from completed switches for the project, newest record first by modification time. It skips other hostnames when recorded. Older records identify only the project. For repeated digests it uses the most recently recorded image. The helper keeps history and images across removal. It requires a routed game to use them. It does not prune or download images. Back up the switch records and Docker images before maintenance. A missing image stays listed as unavailable. If you get `unavailable_image`, choose another digest or ask the operator to restore the exact image. See the [rollback trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/rollback.md).
+
 ## Publish with player saves
 
 Use `createLocalSaveStore("data")` in a trusted standalone game. Keep the project ID, target hostname, save game ID and save store type stable. To add saves to a game without them, remove the game and publish again. To start without retained saves, use a new project and hostname. A returning player needs the same browser profile and site storage. The game must accept and restore every earlier progress format still in use. Test restore with representative saves before publishing. Managed publishing checks the stored envelopes and `accepts` for every profile. It cannot prove that your restore code interprets the values correctly. Use local deployment for SQLite, custom stores or match recovery.

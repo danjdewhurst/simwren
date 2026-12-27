@@ -57,6 +57,12 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
     join(root, "ssh"),
     `for cmd do :; done
 case "$cmd" in
+ *"exec simwren-host releases"*)
+   echo '{"ok":true,"release":"${"a".repeat(64)}","url":"private","releases":[{"release":"${"b".repeat(64)}","available":false,"grant":"private"}]}';exit 0;;
+ *"exec simwren-host rollback"*)
+   case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
+   [ "$(cat)" = "${"d".repeat(64)}" ] || exit 98
+   echo '{"ok":false,"code":"unavailable_image","detail":"private"}';exit 1;;
  *"exec simwren-host unpublish"*)
    case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
    [ "$(cat)" = "${"d".repeat(64)}" ] || exit 98
@@ -131,7 +137,9 @@ esac`,
         "--import",
         join(root, "dns.mjs"),
         resolve("dist/src/cli/bin.js"),
-        ...(["publish", "status", "unpublish"].includes(args[0] ?? "") ? [] : ["target"]),
+        ...(["publish", "status", "unpublish", "releases", "rollback"].includes(args[0] ?? "")
+          ? []
+          : ["target"]),
         ...args,
         "--json",
       ],
@@ -180,6 +188,16 @@ esac`,
   assert.equal(run([...update, "--wait", "301"], 2).code, "usage");
   assert.equal(run(update, 1).code, "receipt");
   writeFileSync(receipt, JSON.stringify(live));
+  assert.deepEqual(run(["releases"]), {
+    ok: true,
+    release: "a".repeat(64),
+    releases: [{ release: "b".repeat(64), available: false }],
+  });
+  const rollback = ["rollback", "--target", "test", "--confirm", receipt, "--to"];
+  assert.equal(run([...rollback, "latest"], 2).code, "usage");
+  const missing = run([...rollback, "b".repeat(64)], 1);
+  assert.equal(missing.code, "unavailable_image");
+  assert.ok(!JSON.stringify(missing).includes("private"));
   const remove = ["unpublish", "--target", "test"];
   assert.equal(run(remove, 2).code, "usage");
   assert.equal(run([...remove, "--confirm", "missing"], 1).code, "receipt");

@@ -14,6 +14,8 @@ const receipt = file("pair.json");
 const read = (path: string) => JSON.parse(readFileSync(path, "utf8"));
 const pair = read(receipt);
 const update = ["publish", "--target", "trial", "--update", receipt];
+const rollback = (release: string) =>
+  cli("pair", "rollback", "--target", "trial", "--to", release, "--confirm", receipt);
 let step = "startup";
 function expect(ok: unknown, label: string) {
   if (!ok) {
@@ -102,7 +104,7 @@ async function scenario() {
           restore:(s:State,slot:number,v:number)=>slot===0?{...s,lights:v}:s
         },`,
         );
-      writeFileSync(entry, source);
+      writeFileSync(entry, source.replace('typeof v==="number"', 'typeof v==="number" && v>=10'));
       function publish(...args: string[]) {
         const result = cli("pair", "publish", "--target", "trial", ...args);
         expect(result.ready, "persistent release ready");
@@ -114,6 +116,7 @@ async function scenario() {
       await end(player);
       step = "retain progress on update";
       appendFileSync(file("pair/index.html"), "\n<!-- saves -->");
+      writeFileSync(entry, source);
       const next = publish("--update", receipt);
       expect(next.release !== first.release, "updated saved game");
       await end(await match(next.url, 10, player));
@@ -133,6 +136,9 @@ async function scenario() {
       docker("start", writer);
       await until(() => docker("inspect", "--format", "{{.State.Health.Status}}", writer) === "healthy");
       expect(cli("pair", "status").release === next.release, "writer restarted");
+      step = "refuse rollback to an incompatible save format";
+      expect(rollback(first.release).code === "health", "incompatible rollback refused");
+      expect(cli("pair", "status").release === next.release, "current game survived failed rollback");
       step = "restore original writer after incompatible startup";
       writeFileSync(entry, source.replace('typeof v==="number"', 'typeof v==="number" && v===11'));
       expect(cli("pair", ...update).code === "health", "rejected incompatible saves");
@@ -207,6 +213,31 @@ async function scenario() {
     const next = cli("pair", ...update);
     expect(next.ready && next.url === pair.url && next.release !== pair.release, "same link, new release");
     writeFileSync(receipt, JSON.stringify(next));
+    step = "select a retained image";
+    const listed = cli("pair", "releases");
+    expect(
+      listed.release === next.release &&
+        listed.releases[0].release === pair.release &&
+        listed.releases[0].available &&
+        !JSON.stringify(listed).includes("/enter"),
+      "old release available",
+    );
+    const playing = await match();
+    expect(rollback(pair.release).code === "active", "busy rollback refused");
+    await end(playing);
+    writeFileSync(file("wrong"), "");
+    const bad = rollback(pair.release);
+    rmSync(file("wrong"));
+    expect(
+      bad.code === "access" && cli("pair", "status").release === next.release,
+      "failed rollback restored current release",
+    );
+    const back = rollback(pair.release);
+    expect(
+      back.ready && back.release === pair.release && back.url === pair.url,
+      "rolled back at original link",
+    );
+    writeFileSync(receipt, JSON.stringify(back));
   } finally {
     await browser.close();
   }
