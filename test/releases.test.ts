@@ -80,7 +80,7 @@ esac`,
     { mode: 0o700 },
   );
   const other = "4" + project.slice(1);
-  function invoke(action: string, owner = project, name = host, locked = false) {
+  function invoke(action: string, owner = project, name = host, locked = false, digest = hash) {
     const command = [
       process.execPath,
       resolve("dist/src/cli/host-helper.js"),
@@ -88,7 +88,7 @@ esac`,
       "1",
       owner,
       name,
-      ...(action === "logs" ? [hash, "1"] : []),
+      ...(action === "logs" ? [digest, "1"] : []),
       ...(action === "release" || action === "publish" ? [hash] : []),
     ];
     const child = spawnSync(
@@ -102,6 +102,7 @@ esac`,
     assert.ifError(child.error);
     return JSON.parse(child.stdout);
   }
+  assert.equal(invoke("logs", project, host, false, id).code, "conflict");
   assert.equal(invoke("logs", other).code, "owner");
   assert.deepEqual(invoke("logs"), { ok: true, release: hash, events: [{ stage: "room", type: "closed" }] });
   assert.equal(invoke("logs", "2" + project.slice(1), "two.test").code, "logs");
@@ -114,6 +115,12 @@ esac`,
     join(state, "routes", host),
     JSON.stringify({ project, host, container: id, hash, grant: id, generation: project, port: 19101 }),
   );
+  assert.equal(invoke("logs", project, host, false, "current").release, hash);
+  const routePath = join(state, "routes", host);
+  const route = readFileSync(routePath, "utf8");
+  writeFileSync(routePath, JSON.stringify({ ...JSON.parse(route), container: "b".repeat(64) }));
+  assert.equal(invoke("logs").code, "conflict");
+  writeFileSync(routePath, route);
   assert.deepEqual(invoke("releases"), { ok: true, release: hash, releases: [] });
   writeFileSync(join(history, "3" + project.slice(1)), "{");
   const old = "f".repeat(64);
