@@ -104,7 +104,15 @@ async function scenario() {
       await b.locator("#join").click();
       await a.locator("#score").filter({ hasText: "P1" }).waitFor();
       await b.locator("#score").filter({ hasText: "P2" }).waitFor();
-      const level = () => a.evaluate(async () => (await fetch("/level.json")).json());
+      // A route switch invalidates old sessions even when the private URL stays the same.
+      const level = async () => {
+        const page = await enter(studio.url);
+        try {
+          return await page.evaluate(async () => (await fetch("/level.json")).json());
+        } finally {
+          await page.close();
+        }
+      };
       expect((await level()).assets[0].id === "crate", "Studio asset loaded");
       await end(a);
       step = "Studio update and rollback";
