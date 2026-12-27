@@ -67,6 +67,29 @@ Publish checks the target, compiles the game and sends the staged bundle over SS
 
 Status reports the release digest, route registration, draining flag and waiting, playing, paused and total room counts. It omits the private link and does not repeat the HTTPS check. Omit `--target` with exactly one registered target. Both commands support `--help` and return 0 on success, 2 for usage errors and 1 for operational failures. Read `code`, `reason` and `nextStep` before retrying. See the [first publish trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/first-publish.md).
 
+## Publish a Studio game
+
+Choose **Export game** in Studio. Keep the original `game.tar` intact. The game starts at the starred level and includes reachable levels and their assets. Check the export locally before sharing it. Use only trusted exports.
+
+Run from a directory with a [registered target](#check-a-publishing-target). Keep this directory for future updates. A Studio game needs no standalone project source. Prepare the same private gate, DNS and HTTPS as for a [new private game](#publish-a-new-private-game). Use a private location for the receipts and choose new filenames each time.
+
+<!-- guide: privileged -->
+```sh
+umask 077
+simwren publish --target friends --studio game.tar --json > "$HOME/first.json"
+```
+
+Check that the result has `ok` and `ready`. Give each player the private URL. One player creates a room and shares its invite code with the other. After both players leave and the room closes, export the edited game again. Use the new archive and the current receipt together.
+
+<!-- guide: privileged -->
+```sh
+simwren publish --target friends --studio edited.tar --update "$HOME/first.json" --json > "$HOME/second.json"
+```
+
+A successful update keeps the link. Save the new receipt for rollback or removal. Studio uses the same release history, room checks and access controls as standalone games. Active matches do not transfer. Studio exports have no managed player saves.
+
+Use Studio and the CLI from the same build. The CLI checks the exact runtime bytes and validates the level or linked project (up to 4 MiB) before upload. A missing, repacked, damaged or incompatible archive returns `studio` with exit 1. Rebuild Studio with the matching dependencies, reopen the project and choose **Export game** again. A saved project or a level JSON file alone cannot be published. See the [private trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/studio-publishing.md).
+
 ## Diagnose a private game
 
 Run `simwren logs --target friends --limit 30 --json` from the registered project. If you have one target, omit `--target`. Supply `--release SHA256` with the full digest from status to reject a different version. The command checks the SSH address and project owner and works independently of game DNS and the proxy. It can read a stopped or unrouted game if its container remains. It cannot retrieve a removed container or a previous version from an image.

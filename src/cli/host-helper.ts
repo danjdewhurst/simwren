@@ -22,8 +22,14 @@ const invalid = () =>
 
 // Run trusted project initialization only inside the disposable image, with no live volume or route.
 const check = `
-import {writeSync} from "node:fs";
+import {readFileSync,writeSync} from "node:fs";
 process.stdout.write=process.stderr.write.bind(process.stderr);
+if(JSON.parse(readFileSync("package.json","utf8")).simwrenStudio===1){
+  const {game}=await import("./examples/studio/exported.js");
+  game().initial();
+  writeSync(1,"stateless");
+  process.exit();
+}
 const {default:project}=await import("./dist/live/simwren.js");
 const {hostPersistence}=await import("./dist/src/server/rooms.js");
 const host=await project.createRoomHost({}, {});

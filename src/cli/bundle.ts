@@ -27,9 +27,16 @@ export function bundle(app: string) {
 export function unpack(app: string, body: Buffer) {
   const files: unknown = JSON.parse(body.toString());
   if (!Array.isArray(files) || files.length > 8192) throw new Error();
-  const required = new Set([
-    "package.json",
-    "dist/deploy/project.js",
+  const required = new Set(["package.json", "dist/deploy/project.js"]);
+  const studio = new Set([
+    "examples/studio/private.js",
+    "examples/studio/exported.js",
+    "level.json",
+    "player.html",
+    "dist/deploy/control.js",
+    "dist/deploy/config.js",
+  ]);
+  const project = new Set([
     "dist/live/index.html",
     "dist/live/client.js",
     "dist/live/game.js",
@@ -54,6 +61,10 @@ export function unpack(app: string, body: Buffer) {
     mkdirSync(dirname(file), { recursive: true });
     writeFileSync(file, data, { flag: "wx" });
     required.delete(path);
+    studio.delete(path);
+    project.delete(path);
   }
   if (required.size) throw new Error();
+  const meta = JSON.parse(readFileSync(join(app, "package.json"), "utf8"));
+  if (meta.simwrenStudio === 1 ? studio.size : project.size) throw new Error();
 }

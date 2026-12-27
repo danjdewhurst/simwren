@@ -3,6 +3,10 @@ import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 
 import { join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import type { Page } from "playwright-core";
+import { archive } from "../examples/studio/archive.ts";
+import { runtime } from "../examples/studio/runtime.ts";
+import { puzzle } from "../examples/studio/two-switch.ts";
+import { parseProject } from "../src/project3d.ts";
 import { launchChrome } from "./chrome.ts";
 
 // test/publishing.sh prepares a private, disposable worker. Never log a receipt or a browser error.
@@ -51,7 +55,7 @@ async function end(page: Page) {
   await page.getByText("Create room", { exact: true }).waitFor();
 }
 async function scenario() {
-  const browser = await launchChrome({ chromiumSandbox: true });
+  const browser = await launchChrome({ chromiumSandbox: true, args: ["--enable-unsafe-swiftshader"] });
   async function enter(url: string) {
     const page = await browser.newPage({ ignoreHTTPSErrors: true });
     page.setDefaultTimeout(10000);
@@ -81,6 +85,49 @@ async function scenario() {
       step = "daemon recovery";
       await until(() => ["pair", "solo"].every(name => cli(name, "status").routed));
       await end(await match());
+      step = "publish Studio beside the solo game";
+      const path = file("game.tar");
+      const publishStudio = () => cli("pair", ...update, "--studio", path);
+      const prefix = runtime();
+      async function exportGame(name: string) {
+        const game = archive(prefix, parseProject({ ...puzzle, name }));
+        writeFileSync(path, Buffer.from(await game.arrayBuffer()));
+      }
+      await exportGame("First");
+      const studio = publishStudio();
+      expect(studio.ready && studio.url === pair.url, "Studio published at existing link");
+      writeFileSync(receipt, JSON.stringify(studio));
+      const a = await enter(studio.url),
+        b = await enter(studio.url);
+      await a.getByText("Create room", { exact: true }).click();
+      await b.locator("#invite").fill(await a.getByLabel("Invite code", { exact: true }).inputValue());
+      await b.locator("#join").click();
+      await a.locator("#score").filter({ hasText: "P1" }).waitFor();
+      await b.locator("#score").filter({ hasText: "P2" }).waitFor();
+      const level = () => a.evaluate(async () => (await fetch("/level.json")).json());
+      expect((await level()).assets[0].id === "crate", "Studio asset loaded");
+      await end(a);
+      step = "Studio update and rollback";
+      writeFileSync(path, "invalid");
+      expect(publishStudio().code === "studio", "malformed archive refused");
+      await exportGame("Second");
+      writeFileSync(file("wrong"), "");
+      const failed = publishStudio();
+      rmSync(file("wrong"));
+      expect(failed.code === "access" && (await level()).name === "First", "Studio recovered");
+      const changed = publishStudio();
+      expect(
+        changed.ready && changed.url === studio.url && (await level()).name === "Second",
+        "updated Studio level",
+      );
+      writeFileSync(receipt, JSON.stringify(changed));
+      const restored = rollback(studio.release);
+      expect(
+        restored.ready && restored.url === studio.url && (await level()).name === "First",
+        "restored Studio level",
+      );
+      writeFileSync(receipt, JSON.stringify(restored));
+      expect(cli("solo", "status").release === read(file("solo.json")).release, "solo game unchanged");
       for (const name of ["pair", "solo"]) {
         expect(
           cli(name, "unpublish", "--target", "trial", "--confirm", file(name + ".json")).removed,

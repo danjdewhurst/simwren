@@ -126,6 +126,8 @@ node start.mjs
 
 Open the root page on local port 3185. Use WASD, arrows, touch or the left stick of a gamepad. Open a second tab for the other player. The server runs the same rules as **Join hosted match**, validates moves and owns both players and the result. Solo Playtest can adapt cooperative mechanics. Set `PORT` to change the local port. Press Ctrl+C to stop.
 
+To [publish a private link](../../docs/deploy.md#publish-a-studio-game), keep the original archive and run `simwren publish --target friends --studio game.tar --json` from the registered directory with the matching SDK. Keep the receipt private.
+
 For private invites and seat recovery, [deploy the archive with local Docker](../../docs/deploy.md#deploy-a-studio-export).
 
 The archive contains the compiled SDK modules, Studio game rules, player, referenced models, Three.js and ws. It includes every level reachable through exits from the star. It excludes unlinked levels, unused models, editor controls, drafts and developer routes. Players can read the level, rules, embedded model data and public state. Check model metadata before release. Keep the supplied licence files and add any credits or licences for your own models. See the included README for paths.

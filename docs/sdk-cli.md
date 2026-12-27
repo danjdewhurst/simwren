@@ -31,6 +31,8 @@ The default bots produce this result. Slots start at zero.
 
 ## Local CLI
 
+Use `publish --target NAME --studio game.tar` for a [trusted Studio game](deploy.md#publish-a-studio-game). Include `--studio` with the new archive on each Studio update.
+
 Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link. Use [unpublish --confirm](deploy.md#remove-a-private-game) with the current receipt to remove the game. [Managed local saves](deploy.md#publish-with-player-saves) survive removal. Updates stop the writer while copying and validating progress.
 
 Use [`logs`](deploy.md#diagnose-a-private-game) for recent startup, admission, room and shutdown events. Use `--release SHA256` to require the current digest and `--limit` to select 1 to 100 recent lines.

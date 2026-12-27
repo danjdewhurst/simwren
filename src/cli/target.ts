@@ -117,7 +117,7 @@ export function publishingCommand(
     options: {
       logs: ["target", "release", "limit"],
       rollback: ["target", "to", "confirm"],
-      publish: ["target", "update", "wait"],
+      publish: ["target", "update", "wait", "studio"],
       unpublish: ["target", "confirm"],
       status: ["target"],
       releases: ["target"],
@@ -129,7 +129,7 @@ export function publishingCommand(
       releases:
         "releases [--target NAME] [--json]\n    List the live release and up to 20 previous releases with local image availability.",
       publish:
-        "publish --target NAME [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a new private game or update with its saved JSON receipt. Wait up to 300 seconds. Keep the returned link secret.",
+        "publish --target NAME [--studio GAME.tar] [--update RECEIPT [--wait SECONDS]] [--json]\n    Publish a private project or matching Studio game archive. Use the saved JSON receipt to update. Wait up to 300 seconds. Keep the returned link secret.",
       unpublish:
         "unpublish --target NAME --confirm RECEIPT [--json]\n    Remove an empty private game using its current JSON publish receipt. Keep the receipt private.",
       status:
@@ -184,6 +184,8 @@ export function publishingCommand(
         name,
         new Map([["name", target]]),
         file ? { file, wait: Number(wait), to } : undefined,
+        undefined,
+        options.get("studio"),
       );
     },
   };
@@ -194,6 +196,7 @@ async function runTarget(
   options: ReadonlyMap<string, string>,
   update?: { file: string; wait: number; to?: string | undefined },
   logs?: GameTarget["logs"],
+  studio?: string,
 ): Promise<CommandResult> {
   const name = options.get("name") ?? "";
   const add = argument === "add";
@@ -388,7 +391,7 @@ async function runTarget(
         };
         if (update.to) return live(alias, address, target, { hash: update.to });
       }
-      return argument === "status" ? live(alias, address, target) : stage(alias, address, target);
+      return argument === "status" ? live(alias, address, target) : stage(alias, address, target, studio);
     }
     if (argument === "stage") return stage(alias, address);
     return { ok: true, target: name, hostname: host, projectId: project?.projectId, protocol: 1 };
@@ -657,7 +660,12 @@ async function live(
   }
 }
 
-async function stage(alias: string, address: string, target?: GameTarget): Promise<CommandResult> {
+async function stage(
+  alias: string,
+  address: string,
+  target?: GameTarget,
+  studio?: string,
+): Promise<CommandResult> {
   let temp: string | undefined;
   const transfer = () =>
     failure(
@@ -668,12 +676,25 @@ async function stage(alias: string, address: string, target?: GameTarget): Promi
   try {
     temp = mkdtempSync(join(tmpdir(), "simwren-client-"));
     const directory = join(temp, "output");
-    const { deployCommand } = await import("../../deploy/cli.ts");
-    const result = await deployCommand("project").run({
-      argument: "",
-      options: new Map([["output", directory]]),
-    });
-    if (!result.ok) return result;
+    if (studio) {
+      const { stageStudio } = await import("./studio.ts");
+      try {
+        stageStudio(studio, join(directory, "app"));
+      } catch {
+        return failure(
+          "studio",
+          "Invalid or incompatible Studio archive.",
+          "Use Export game in the matching Studio build and pass the trusted archive with --studio GAME.tar.",
+        );
+      }
+    } else {
+      const { deployCommand } = await import("../../deploy/cli.ts");
+      const result = await deployCommand("project").run({
+        argument: "",
+        options: new Map([["output", directory]]),
+      });
+      if (!result.ok) return result;
+    }
     const { bundle } = await import("./bundle.ts");
     const { body, hash } = bundle(join(directory, "app"));
     if (target) return live(alias, address, target, { hash, body });

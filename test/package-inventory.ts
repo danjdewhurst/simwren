@@ -59,6 +59,7 @@ const internal = [
   "server",
   "trace-file",
   "trig",
+  "tar",
   ...[
     "bin",
     "bundle",
@@ -75,6 +76,7 @@ const internal = [
     "screenshot-host",
     "setup",
     "target",
+    "studio",
     "verify",
   ].map(name => "cli/" + name),
   ...[
