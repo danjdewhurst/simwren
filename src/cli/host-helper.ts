@@ -62,9 +62,7 @@ async function receive(hash: string, app: string, locked: boolean, upload?: Uplo
     if (length !== upload.size + 64) return interrupted();
     upload.secret = body.subarray(0, 64).toString();
     body = body.subarray(64);
-    const cancel = () => upload.controller.abort();
-    process.stdin.once("end", cancel).once("error", cancel).once("data", cancel).resume();
-    if (process.stdin.readableEnded) cancel();
+    watchDisconnect(upload.controller);
   }
   if (digest(body) !== hash) return interrupted();
   chunks.length = 0;
@@ -182,7 +180,7 @@ const [action, version, hash] = args;
 if (action === "version" && args.length === 1) console.log("simwren-host 1");
 else if (action === "--help" || action === "-h" || args[1] === "--help")
   console.log(
-    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | rollback 1 PROJECT HOST SHA256 EXPECTED < grant | releases|status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
+    "simwren-host version | stage 1 SHA256 < bundle | publish 1 PROJECT HOST SHA256 < bundle | unpublish 1 PROJECT HOST SHA256 confirm < grant | update 1 PROJECT HOST SHA256 EXPECTED WAIT SIZE (grant + bundle, keep stdin open) | release 1 PROJECT HOST SHA256 < bundle | rollback 1 PROJECT HOST SHA256 EXPECTED (grant, keep stdin open) | releases|status|drain|open 1 PROJECT HOST | check 1 PROJECT HOST SHA256 < grant | gate 1 | route 1 PROJECT HOST SHA256 GRANT_DIGEST | unroute 1 PROJECT HOST SHA256",
   );
 else {
   async function run() {
@@ -242,10 +240,10 @@ else {
       return readRoute(host)?.generation !== route.generation ? mismatch() : result;
     }
     if (action === "rollback") {
-      const secret = (await readGrant()).trim();
+      const controller = new AbortController();
+      const secret = await readGrant(controller);
       if (!/^[a-f0-9]{64}$/.test(secret))
         return failure("access", "Invalid grant.", "Supply the current grant on stdin.");
-      const controller = new AbortController();
       for (const signal of ["SIGHUP", "SIGINT", "SIGTERM"]) process.on(signal, () => controller.abort());
       return release(
         args,
@@ -286,17 +284,26 @@ else {
   const result = await run().catch(() =>
     failure("host", "Host operation failed.", "Check Docker, flock, helper installation and host state."),
   );
-  if (action === "update") process.stdin.destroy();
+  if (action === "update" || action === "rollback") process.stdin.destroy();
   console.log(JSON.stringify(result));
   if (!result.ok) process.exitCode = result.code === "protocol" ? 2 : 1;
 }
 
-async function readGrant() {
+function watchDisconnect(controller: AbortController) {
+  const cancel = () => controller.abort();
+  process.stdin.once("end", cancel).once("error", cancel).once("data", cancel).resume();
+  if (process.stdin.readableEnded) cancel();
+}
+async function readGrant(controller?: AbortController) {
   let grant = "";
   const timer = setTimeout(() => process.stdin.destroy(new Error()), 5000);
   try {
-    for await (const chunk of process.stdin) {
+    for await (const chunk of process.stdin.iterator({ destroyOnReturn: false })) {
       grant += chunk.toString();
+      if (controller && grant.length >= 64) {
+        watchDisconnect(controller);
+        break;
+      }
       if (grant.length > 65) break;
     }
   } catch {

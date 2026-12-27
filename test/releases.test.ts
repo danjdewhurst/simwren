@@ -105,6 +105,7 @@ esac`,
     JSON.stringify({ project, host, container: id, hash, grant: id, generation: project, port: 19101 }),
   );
   assert.deepEqual(invoke("releases"), { ok: true, release: hash, releases: [] });
+  writeFileSync(join(history, "3" + project.slice(1)), "{");
   const old = "f".repeat(64);
   const record = { from: old, to: hash, previousImage: "sha256:" + id, image: "sha256:" + hash };
   writeFileSync(join(history, project), JSON.stringify(record));

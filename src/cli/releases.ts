@@ -563,7 +563,14 @@ async function history(docker: Engine, current: RecordEntry) {
       .map(name => ({ name, time: statSync(join(folder, name)).mtimeMs }))
       .sort((a, b) => b.time - a.time || b.name.localeCompare(a.name));
     for (const { name } of files) {
-      const record = JSON.parse(readFileSync(join(folder, name), "utf8"));
+      let record: Record<string, unknown>;
+      try {
+        record = JSON.parse(readFileSync(join(folder, name), "utf8"));
+      } catch (error) {
+        if (error instanceof SyntaxError) continue;
+        throw error;
+      }
+      if (!record || typeof record !== "object") continue;
       if (record.host !== undefined && record.host !== current.host) continue;
       for (const [hash, image] of [
         [record.to, record.image],
@@ -575,7 +582,7 @@ async function history(docker: Engine, current: RecordEntry) {
           typeof image !== "string" ||
           !imageId.test(image)
         )
-          throw new Error();
+          continue;
         if (hash !== current.hash && !entries.has(hash)) entries.set(hash, image);
         if (entries.size === 20) break;
       }

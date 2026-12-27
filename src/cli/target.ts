@@ -408,7 +408,7 @@ async function live(
             : "status";
   const cmd = `set -f; set -- $SSH_CONNECTION; [ "$3" = "${address}" ] || exit 14; exec simwren-host ${action} 1 ${project} ${host}${publish ? " " + publish.hash : ""}`;
   const response = rollback
-    ? targetSsh(alias, cmd + " " + rollback.expected, Buffer.from(rollback.secret), 660000)
+    ? await updateSsh(alias, cmd + " " + rollback.expected, Buffer.from(rollback.secret), 0)
     : u && publish?.body
       ? await updateSsh(
           alias,
@@ -449,9 +449,10 @@ async function live(
         cancelled: "Check status and retry the update.",
         draining: "Reopen admission before updating.",
         recovery: "Check Docker and retry status to complete recovery.",
-        owner: remove
-          ? "Run from the project that published this hostname."
-          : "Choose an unused hostname for this project.",
+        owner:
+          remove || rollback || target.list
+            ? "Run from the project that published this hostname."
+            : "Choose an unused hostname for this project.",
         unrouted: "Ask the operator to check the retained container. A revoked grant cannot confirm removal.",
         unavailable:
           "Check the game container and its control socket. Restore service before retrying removal.",

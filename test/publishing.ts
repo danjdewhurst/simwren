@@ -232,6 +232,31 @@ async function scenario() {
       bad.code === "access" && cli("pair", "status").release === next.release,
       "failed rollback restored current release",
     );
+    step = "disconnect from rollback before commit";
+    const project = read(file("pair/simwren.publish.json"));
+    const connection = execFile(
+      "ssh",
+      [
+        "trial",
+        "simwren-host",
+        "rollback",
+        "1",
+        project.projectId,
+        project.hostname,
+        pair.release,
+        next.release,
+      ],
+      { timeout: 180000 },
+    );
+    const closed = new Promise<number | null>(resolve => connection.once("close", resolve));
+    connection.stdin?.write(new URL(next.url).hash.slice(1));
+    await until(() => existsSync(journal));
+    connection.stdin?.end();
+    expect(
+      (await closed) === 1 && cli("pair", "status").release === next.release,
+      "rollback cancelled on EOF",
+    );
+    step = "rollback at the same link";
     const back = rollback(pair.release);
     expect(
       back.ready && back.release === pair.release && back.url === pair.url,

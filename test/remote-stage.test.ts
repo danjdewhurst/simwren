@@ -61,7 +61,8 @@ case "$cmd" in
    echo '{"ok":true,"release":"${"a".repeat(64)}","url":"private","releases":[{"release":"${"b".repeat(64)}","available":false,"grant":"private"}]}';exit 0;;
  *"exec simwren-host rollback"*)
    case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
-   [ "$(cat)" = "${"d".repeat(64)}" ] || exit 98
+   if [ "$FAULT" = owner ]; then echo '{"ok":false,"code":"owner"}';exit 1;fi
+   [ "$(head -c 64)" = "${"d".repeat(64)}" ] || exit 98
    echo '{"ok":false,"code":"unavailable_image","detail":"private"}';exit 1;;
  *"exec simwren-host unpublish"*)
    case "$cmd" in *"${"d".repeat(64)}"*) exit 99;; esac
@@ -195,6 +196,7 @@ esac`,
   });
   const rollback = ["rollback", "--target", "test", "--confirm", receipt, "--to"];
   assert.equal(run([...rollback, "latest"], 2).code, "usage");
+  assert.match(run([...rollback, "b".repeat(64)], 1, "owner").nextStep, /published this hostname/);
   const missing = run([...rollback, "b".repeat(64)], 1);
   assert.equal(missing.code, "unavailable_image");
   assert.ok(!JSON.stringify(missing).includes("private"));
