@@ -93,6 +93,12 @@ Plan downtime after rooms drain. Staging probes the game on temporary storage fi
 
 Unpublish keeps the saves. Publish again on the same target with the same project to resume from a copy. Keep `~/.local/state/simwren/saves/PROJECT` with the host state. It identifies the current volume and hostname. Docker labels each generation with `org.simwren.saves=PROJECT`. Back up the state and stopped volume off the host. Never mount a live volume in another writer. The helper keeps previous and failed copies. It has no purge command. Get separate explicit permission before deleting any player data, including unused volumes. Verify ownership, backup and recovery first. See the [private trial](https://github.com/danjdewhurst/simwren/blob/main/docs/trials/persistent-publishing.md).
 
+### Recover an interrupted first publish
+
+If the helper dies before it records the verified volume, a running container may occupy a slot without a usable receipt. This also applies to republishing after removal. Check status first. If issuing a fresh grant fails with `saves`, stop retrying. Ask the operator to compare the container's project, hostname, release, bridge and mounted volume with the route and saved volume record. Keep all volumes. A mismatch can also mean that host state was lost. Restore the record from a verified backup in that case.
+
+For a confirmed uncommitted deployment only, revoke any matching route with `unroute`, stop the exact container with a 30-second grace period, then remove that container and its unused private bridge. Leave the saved volume record unchanged. Publish again. Never use volume removal or pruning to recover a slot.
+
 ## Remove a private game
 
 Compare the release in your private receipt with `simwren status --target friends --json`. Compare its hostname with `simwren.publish.json`. This command permanently removes the selected game from the host. It needs no interactive prompt.
