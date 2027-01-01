@@ -65,7 +65,7 @@ case "$cmd" in
      interrupt) kill -INT "$PPID"; exit 1;;
      draining) echo '{"ok":false,"code":"draining"}'; exit 1;;
      noisy) filler >&2; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
-     flood) filler; echo; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
+     flood) printf '%9000s' '' | sed 's/ /é/g'; echo; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
    esac;;
 esac
 case "$cmd" in
@@ -268,7 +268,7 @@ esac`,
     ),
   );
   for (const command of [publish, update, args]) {
-    // Remote stderr has no limit, but a long reply does.
+    // Remote stderr has no limit, but a long reply does. The limit counts bytes, and each é has two.
     assert.equal(run(command, 1, "noisy").code, "startup");
     assert.equal(run(command, 1, "flood").code, "transfer");
     // Ctrl+C during the SSH call ends the client before it can clean up.
