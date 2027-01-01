@@ -198,8 +198,11 @@ try {
   await ended();
   await a.keyboard.up("Meta");
   await a.keyboard.up("Space");
-  // Each press adds a processor to the audio thread. A release must also end it.
-  assert.equal(await capturing(), 0, "A finished press must leave no microphone processor");
+  // Each press adds a processor to the audio thread. A release must also end it. A busy audio thread can need more
+  // than one check, but a processor that leaks runs for as long as the page.
+  let left = await capturing();
+  for (let check = 0; left && check < 20; check++) left = await capturing();
+  assert.equal(left, 0, "A finished press must leave no microphone processor");
   await a.keyboard.down("Space");
   await a.getByText("Mic live").waitFor();
   for (const socket of sockets.clients) socket.terminate();
