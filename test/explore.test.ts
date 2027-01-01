@@ -96,6 +96,19 @@ test("exploration steps and reports the normalized command, like a live room", (
   assert.equal(simulate(walk, report.frames), 2);
 });
 
+test("exploration rejects a command that the game normalizes to null, like a live room", () => {
+  const faulty: Game<number, number> = {
+    ...game,
+    slots: 2,
+    normalizeInput: () => null as unknown as number,
+    step: state => state + 1,
+  };
+  const report = explore(faulty, { ...plan, candidates: () => [[1, null]] });
+  assert.equal(report.status, "exhausted");
+  assert.deepEqual(report.frames, []);
+  assert.deepEqual(report.stuck, [{ depth: 0, areas: ["0"] }]);
+});
+
 test("partial searches never prove defects and invalid parameters fail early", () => {
   const result = explore(game, { ...plan, maxActions: 2 });
   assert.equal(result.status, "action-limit");
