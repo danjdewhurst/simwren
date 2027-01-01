@@ -1,7 +1,7 @@
 import { registerHooks } from "node:module";
 import { resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { listenLocal, privateHost } from "../dev.ts";
+import type { privateHost } from "../dev.ts";
 import { buildProject, describeBuildFailure } from "../devtools/build.ts";
 import type { ClientImports } from "../devtools/imports.ts";
 import { type Lag, maxLagMs } from "../devtools/lag.ts";
