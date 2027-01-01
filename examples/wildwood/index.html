@@ -12,7 +12,7 @@ canvas:active{cursor:grabbing}
 header,footer,nav{position:fixed;left:5vw;right:5vw;display:flex;justify-content:space-between;align-items:center;pointer-events:none}
 header{top:max(24px,env(safe-area-inset-top));text-shadow:0 2px 6px #12372ddd}
 h1{font:italic bold 42px Georgia,serif;letter-spacing:-2px;margin:0}
-#status{font-size:14px}
+#line{font-size:14px}
 #count,footer,button{background:#133730e8;border:1px solid #fffa;box-shadow:0 3px 12px #0f2d2938;border-radius:32px}
 #count{font-size:22px;padding:10px 19px;white-space:nowrap}
 #count::before{content:"◆";color:#ffcf42;margin-right:10px}
@@ -25,14 +25,14 @@ button:active{background:#997428}
 .pad>:first-child{grid-column:2}
 .pad>:nth-child(2){grid-column:1}
 .actions{display:grid;grid-template-columns:auto auto;gap:6px}
-@media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}h1{font-size:32px}#count{font-size:18px}#status{font-size:12px;max-width:55vw}}
+@media(pointer:coarse),(max-width:780px){footer{display:none}nav{display:flex}h1{font-size:32px}#count{font-size:18px}#line{font-size:12px;max-width:55vw}}
 #views{position:fixed;right:5vw;top:max(96px,calc(env(safe-area-inset-top) + 66px));display:flex;gap:6px}
 #views button{width:auto;min-width:76px;height:44px;padding:0 14px;font-size:14px}
 #views button:disabled{opacity:.65}
 </style>
 <script type="importmap">{"imports":{"three":"/three.module.js","three/addons/":"/addons/"}}</script>
 <canvas aria-label="Wildwood forest trail"></canvas>
-<header><div><h1>Wildwood</h1><div id="status" role="status">Enter the forest…</div></div><div id="count"><span id="score">0</span> / <span id="total">5</span></div></header>
+<header><div><h1>Wildwood</h1><div id="line"><span id="status" role="status">Enter the forest…</span><span id="restart" aria-hidden="true"></span></div></div><div id="count"><span id="score">0</span> / <span id="total">5</span></div></header>
 <div id="views"><button id="view" disabled>Follow</button><button id="tour" disabled>Tour</button></div>
 <footer><span><b>WASD</b> Move</span><span><b>Shift</b> Sprint</span><span><b>Space</b> Jump</span><span><b>Drag</b> or <b>Q E</b> Look</span><span><b>Wheel</b> Zoom</span></footer>
 <nav aria-label="Game controls">

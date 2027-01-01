@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
+import { restoreContext } from "../context-loss.ts";
 import { type StudioFixture, exportLevel, trackParticles } from "./fixture.ts";
 
 export async function appearance({ open }: StudioFixture) {
   const look = await open();
+  const picture = () => look.locator("canvas").first().screenshot();
+  const before = await picture();
+  await restoreContext(look);
+  assert(before.equals(await picture()), "The level did not return with the WebGL context");
   const usage = look.locator("#usageReport");
   assert(await usage.isHidden());
   await look.click("#usage");

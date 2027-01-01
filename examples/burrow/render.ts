@@ -50,13 +50,13 @@ const palette: Record<string, [string, string]> = {
 type Art = ReturnType<typeof canvas2d>;
 type Size = { readonly width: number; readonly height: number };
 
-export function levelOf(state: Burrow): Level {
+function levelOf(state: Burrow): Level {
   const found = levels.get(state.world.level);
   if (!found) throw new Error(`Burrow Run has no level ${state.world.level}`);
   return found;
 }
 
-export function worldSize(level: Level) {
+function worldSize(level: Level) {
   return { width: (level.tiles[0]?.length ?? 0) * tile, height: level.tiles.length * tile };
 }
 
@@ -112,7 +112,7 @@ export function nextCamera(
 }
 
 /** The wren's box in world units. The two wrens stand apart a little so both stay visible on one tile. */
-export function wrenBox(x: number, y: number, slot: number) {
+function wrenBox(x: number, y: number, slot: number) {
   return { x: x * tile + (slot ? 4 : -4), y: y * tile, width: tile, height: tile };
 }
 

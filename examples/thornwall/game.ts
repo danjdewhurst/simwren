@@ -23,7 +23,7 @@ export const kinds = {
   shell: { hp: 9, pace: 6, bounty: 4 },
 } as const;
 
-export interface Thorn {
+interface Thorn {
   cell: number;
   owner: number;
   /** Ticks to wait before the thorn can shoot. */

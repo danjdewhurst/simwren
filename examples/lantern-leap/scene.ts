@@ -26,7 +26,7 @@ import { walkerAt } from "./levels.ts";
 import { groundTicks, size } from "./motion.ts";
 
 /** Space at the top and bottom of the canvas that other parts of the page cover, in CSS pixels. */
-export type Insets = { top: number; bottom: number };
+type Insets = { top: number; bottom: number };
 type Particle = {
   x: number;
   y: number;

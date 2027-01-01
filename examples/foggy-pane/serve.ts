@@ -26,6 +26,7 @@ export function createFoggyPaneRooms(options: RoomOptions<State, Move> = {}, rul
       "/outbox.js": ["text/javascript", "dist/examples/foggy-pane/outbox.js"],
       "/pen.js": ["text/javascript", "dist/examples/foggy-pane/pen.js"],
       "/art.js": ["text/javascript", "dist/examples/foggy-pane/art.js"],
+      "/player-names.js": ["text/javascript", "dist/examples/player-names.js"],
       "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
       ...roomClientFiles("/src/client/connection.js"),
     },

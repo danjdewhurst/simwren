@@ -1,7 +1,7 @@
 import type { Cell } from "../../src/level3d.ts";
 
 export const terrainTools = ["raise", "lower", "level", "smooth"] as const;
-export type TerrainTool = (typeof terrainTools)[number];
+type TerrainTool = (typeof terrainTools)[number];
 export const brushSizes = [1, 3, 5] as const;
 export type BrushSize = (typeof brushSizes)[number];
 

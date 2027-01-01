@@ -3,6 +3,7 @@ import { once, EventEmitter } from "node:events";
 import type { AddressInfo } from "node:net";
 import { createCastleHost, createCastleRooms } from "../examples/castle-crash/serve.ts";
 import { launchChrome } from "./chrome.ts";
+import { restoreContext } from "./context-loss.ts";
 
 const browser = await launchChrome({ args: ["--enable-unsafe-swiftshader"] });
 const { server, sockets } = createCastleHost();
@@ -254,6 +255,9 @@ try {
     // The aim dots follow the controls, which start again after a reload.
     await host.locator("#power").fill("75");
     assert(before.equals(await picture()), "A reload changed the castle");
+    // No snapshot changes the picture now, so the client must draw it again itself.
+    await restoreContext(host);
+    assert(before.equals(await picture()), "The castle did not return with the WebGL context");
     await friend.close();
     await host.close();
   } finally {

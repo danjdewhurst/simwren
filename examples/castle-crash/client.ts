@@ -47,6 +47,8 @@ function draw() {
   });
 }
 window.onresize = draw;
+// A restored WebGL context starts empty.
+canvas.addEventListener("webglcontextrestored", draw);
 still.onchange = draw;
 aim.oninput = () => {
   get("#direction").textContent = aim.value;

@@ -1,5 +1,6 @@
 import { carry, pushOnTrack, shuttle, triggered } from "../../src/dynamics3d.ts";
 import type { Game } from "../../src/game.ts";
+import { type CommandOf, command, flag, integer } from "../../src/input.ts";
 import { atan2 } from "../../src/trig.ts";
 import {
   type Box,
@@ -12,7 +13,8 @@ import {
   type World,
 } from "../../src/world3d.ts";
 
-export type Move = { x: number; z: number; sprint: boolean };
+const move = command({ x: integer(-100, 100), z: integer(-100, 100), sprint: flag() });
+export type Move = CommandOf<typeof move>;
 export type Player = Point & { yaw: number; motion: "idle" | "walk" | "run" };
 export type State = {
   level: 0 | 1;
@@ -113,22 +115,10 @@ function enter(level: 0 | 1): State {
 }
 
 export const game: Game<State, Move> = {
+  ...move,
   slots: 2,
   tickMs: 50,
   initial: () => enter(0),
-  accepts(value): value is Move {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { x, z, sprint } = value as Move;
-    return (
-      Number.isInteger(x) &&
-      Math.abs(x) <= 100 &&
-      Number.isInteger(z) &&
-      Math.abs(z) <= 100 &&
-      typeof sprint === "boolean" &&
-      Object.keys(value).length === 3
-    );
-  },
-  normalizeInput: ({ x, z, sprint }) => ({ x: x || 0, z: z || 0, sprint }),
   step(state, inputs) {
     if (state.won) return state.resetIn === 1 ? enter(0) : { ...state, resetIn: state.resetIn - 1 };
     const { level, door, plate } = state;

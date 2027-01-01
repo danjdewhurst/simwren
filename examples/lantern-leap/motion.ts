@@ -21,7 +21,7 @@ export type Ground = {
 
 // World units and ticks of 50 ms. One tile is 16 units. Each value is a multiple of 1/1024.
 export const size = { width: 10, height: 14 };
-export const topSpeed = 5.5;
+const topSpeed = 5.5;
 const speedUp = { ground: 1.375, air: 1 };
 const slowDown = { ground: 1.75, air: 0.5 };
 const jumpSpeed = 13;

@@ -1,12 +1,16 @@
 import { goalOf, restTicks, roundTicks, safeTicks, startTicks, tickMs } from "./timing.ts";
 import RAPIER from "@dimforge/rapier3d-deterministic-compat";
 import type { PrivateGame } from "../../src/game.ts";
+import { type CommandOf, command, integer } from "../../src/input.ts";
 import { aim, gravity, hands } from "./aim.ts";
 
 await RAPIER.init();
 
 // Zero means idle. Each positive action number can fire once per slot, even after a delayed ack.
-export type Move = { x: number; z: number; jump: number; throw: number };
+const axis = integer(-1, 1);
+const press = integer(0, Number.MAX_SAFE_INTEGER);
+const move = command({ x: axis, z: axis, jump: press, throw: press });
+export type Move = CommandOf<typeof move>;
 export type Pose = { x: number; y: number; z: number; qx: number; qy: number; qz: number; qw: number };
 /** `safe` counts the ticks in which no ball can hit this courier again. */
 export type Player = Pose & { dx: number; dz: number; safe: number };
@@ -212,11 +216,8 @@ function score(world: RAPIER.World, match: Match, { pilots, cubes, shots }: Bodi
   return { scores, lit };
 }
 
-function axis(value: unknown) {
-  return value === -1 || value === 0 || value === 1;
-}
-
 export const game: PrivateGame<State, Move, View> = {
+  ...move,
   tickMs,
   slots: 2,
   initial: () => launch(1),
@@ -224,26 +225,6 @@ export const game: PrivateGame<State, Move, View> = {
     const pilot = pilots[slot];
     return { ...view, press: Math.max(pilot?.jump ?? 0, pilot?.toss ?? 0) };
   },
-  accepts(value): value is Move {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { x, z, jump, throw: toss } = value as Move;
-    return (
-      axis(x) &&
-      axis(z) &&
-      Number.isSafeInteger(jump) &&
-      jump >= 0 &&
-      Number.isSafeInteger(toss) &&
-      toss >= 0 &&
-      Object.keys(value).length === 4
-    );
-  },
-  normalizeInput: move => ({
-    ...move,
-    x: move.x + 0,
-    z: move.z + 0,
-    jump: move.jump + 0,
-    throw: move.throw + 0,
-  }),
   step(state, inputs) {
     const { view } = state;
     const tick = view.tick + 1;

@@ -13,6 +13,8 @@ function required<T>(value: T | null) {
   return value;
 }
 const status = required(document.querySelector("#status"));
+// The seconds stay outside the status line, so a screen reader does not say each one.
+const restart = required(document.querySelector("#restart"));
 const canvas = required(document.querySelector("canvas"));
 const audio = required(document.querySelector<HTMLButtonElement>("#audio"));
 const roster = required(document.querySelector("#roster"));
@@ -44,7 +46,7 @@ audio.disabled = true;
 
 function objective(state: State, slot: number) {
   const player = state.players[slot];
-  if (state.won) return "Both birds safe! Restart in " + Math.ceil(state.resetIn / 20) + "s";
+  if (state.won) return "Both birds safe!";
   if (!state.open) return "Push the crate onto the gold plate";
   if (!player || player.z > 0) return "Gate open · Find the gold lift";
   if (player.z > -4) return "Ride the lift up and cross the ledge";
@@ -74,6 +76,7 @@ async function start() {
       const { state, slot, connected } = next;
       const hint = objective(state, slot);
       if (status.textContent !== hint) status.textContent = hint;
+      restart.textContent = state.won ? ` Restart in ${Math.ceil(state.resetIn / 20)}s` : "";
       const mode = connected.every(Boolean) ? "Duo" : "Solo";
       if (roster.textContent !== mode) roster.textContent = mode;
       const name = state.level + 1 + "/2 · " + terrain[state.level].id;
@@ -91,6 +94,7 @@ async function start() {
       sound.off();
       audio.disabled = true;
       audio.textContent = "Sound off";
+      restart.textContent = "";
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },

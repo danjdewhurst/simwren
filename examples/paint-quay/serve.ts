@@ -22,6 +22,7 @@ export function createPaintQuayRooms(
       "/steer.js": ["text/javascript", "dist/examples/paint-quay/steer.js"],
       "/src/random.js": ["text/javascript", "dist/src/random.js"],
       "/src/predict.js": ["text/javascript", "dist/src/predict.js"],
+      "/player-names.js": ["text/javascript", "dist/examples/player-names.js"],
       "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
       ...roomClientFiles("/src/client/connection.js"),
     },

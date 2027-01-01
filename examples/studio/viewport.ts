@@ -802,6 +802,8 @@ export function createViewport(canvas: HTMLCanvasElement) {
     if (x >= 0 && x <= 20 && z >= 0 && z <= 16) return { x, z };
   }
   new ResizeObserver(frame).observe(canvas);
+  // A restored WebGL context starts empty, and the editor draws only after a change.
+  canvas.addEventListener("webglcontextrestored", render);
   frame();
   return {
     observeRender(next?: typeof observer) {
