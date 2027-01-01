@@ -8,12 +8,14 @@ Simwren helps an agent build a browser game from a brief, test it with bots, dia
 
 | Source | Available capabilities |
 | --- | --- |
-| **npm package** | Create a two-player or solo game, run bots, replay and inspect matches, and host private rooms with reconnects or [public lobbies](docs/matchmaking.md). Publish, update, roll back and remove a game on a [prepared private host](docs/deploy.md#check-a-publishing-target). Version 0.4.2 has 38 entry points in the [SDK inventory](docs/release.md#sdk-inventory). The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
+| **npm package** | Create a two-player or solo game, run bots, replay and inspect matches, and host private rooms with reconnects. Publish, update, roll back and remove a game on a [prepared private host](docs/deploy.md#check-a-publishing-target). Version 0.4.2 has 38 entry points in the [SDK inventory](docs/release.md#sdk-inventory). The optional [Studio MCP server](docs/studio-mcp.md) lets an agent inspect a local project, preview edits and playtest a route. |
 | **Repository checkout** | Run the [Studio editor](examples/studio/README.md), [browser exports](examples/studio/PLAY.md), example games and benchmark drivers. |
 
 See the [installation guide](docs/reference.md#use-the-sdk) for exact versions and local archives. The [changelog](CHANGELOG.md) lists changes by version. See the [release guide](docs/release.md#release-notes) for how commits become release notes.
 
 ## Current priorities
+
+Seven SDK modules that no game uses are [deprecated](docs/release.md#deprecated-modules). Version 0.6.0 can remove them.
 
 The listed work is complete, including the [maintenance plan](https://github.com/danjdewhurst/simwren/issues/226) and private publishing. One goal below stays open and its studies are on hold. The owner will set the next priorities. The [milestone history](docs/archive/milestones.md) keeps the goals, acceptance criteria and results.
 
@@ -59,7 +61,7 @@ Use benchmark and playtest reports to decide whether to extend the engine furthe
 | Evidence | Candidate work |
 | --- | --- |
 | Snapshot size limits responsiveness after [F7](docs/archive/milestones.md#engine-roadmap) | Evaluate smaller snapshots |
-| Public lobbies need identities that persist across host restarts | Evaluate account support beyond the in-memory matchmaker |
+| A real game needs public lobbies | Evaluate lobbies with accounts that persist across host restarts |
 | Playtests show a repeated need for live event subscriptions or persistent debug sessions | Evaluate live SDK tools beyond the local Studio project operations |
 
 The [MIT licence](LICENSE) covers Simwren. Managed hosting and public game submissions remain separate decisions.

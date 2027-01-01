@@ -1,5 +1,7 @@
 # One private server per match
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/host`. See the [replacement](release.md#deprecated-modules).
+
 The optional Node entry point `simwren/host` allocates one instance per match ID.
 One trusted coordinator owns the ID namespace in memory. Keep the coordinator
 and worker ports private. Authenticate players and route only the assigned

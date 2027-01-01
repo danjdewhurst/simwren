@@ -1,5 +1,7 @@
 # Private fair-play diagnostics
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/fair-play`. See the [replacement](release.md#deprecated-modules).
+
 Use `simwren/fair-play` in a custom server or an offline review. The stock room has no monitor. This optional observer never changes commands, scores or room access. A review flag calls for human investigation. Never use it for automatic sanctions.
 
 <!-- guide: sdk -->

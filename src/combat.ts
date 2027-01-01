@@ -1,6 +1,7 @@
 import type { Game } from "./game.ts";
 import type { Point } from "./world3d.ts";
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export type Weapon = {
   cooldown: number;
   damage: number;
@@ -8,17 +9,20 @@ export type Weapon = {
   mask: number;
 } & ({ kind: "hitscan" } | { kind: "melee"; radius: number } | { kind: "projectile"; speed: number });
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Collider {
   center: Point;
   half: Point;
   layer: number;
 }
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Fighter extends Collider {
   /** Change on every reuse of a slot when rewind is enabled. */
   generation?: number;
   health: number;
   weapon: Weapon;
 }
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Fire {
   tick: number;
   aim: Point;
@@ -39,6 +43,7 @@ interface HistoryFrame {
   tick: number;
   poses: (Pose | null)[];
 }
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface CombatState {
   history?: HistoryFrame[];
 
@@ -151,6 +156,7 @@ function historicalCenter(state: CombatState, slot: number, tick: number): Point
   return { x: blend("x"), y: blend("y"), z: blend("z") };
 }
 
+/** @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules. */
 export function createCombat(options: {
   fighters: readonly Fighter[];
   cover?: readonly Collider[];

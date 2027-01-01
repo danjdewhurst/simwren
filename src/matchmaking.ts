@@ -1,4 +1,7 @@
-/** Only explicitly registered public pools appear in discovery. */
+/**
+ * Only explicitly registered public pools appear in discovery.
+ * @deprecated Since 0.4.3. See docs/release.md#deprecated-modules.
+ */
 export interface PublicLobby {
   id: string;
   game: string;
@@ -9,6 +12,7 @@ export interface PublicLobby {
   spread: number;
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface RatedPlayer {
   id: string;
   skill: number;
@@ -85,7 +89,10 @@ function earlier(next: number[], old: number[] | undefined) {
   return false;
 }
 
-/** One trusted host owns player identity, party consent, ratings and elapsed milliseconds. */
+/**
+ * One trusted host owns player identity, party consent, ratings and elapsed milliseconds.
+ * @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules.
+ */
 export function createMatchmaker(publicLobbies: readonly PublicLobby[], offerMs = 15000) {
   const pools = new Map<string, PublicLobby>();
   if (!Number.isSafeInteger(offerMs) || offerMs < 1 || offerMs > 300000)

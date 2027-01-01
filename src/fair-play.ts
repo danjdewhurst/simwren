@@ -1,3 +1,4 @@
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface FairPlayLimits {
   maxDistancePerTick?: number;
   maxCommandsPerTick?: number;
@@ -7,6 +8,7 @@ export interface FairPlayLimits {
   capacity?: number;
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface FairPlaySample {
   tick: number;
   validCommands: number;
@@ -20,6 +22,7 @@ export interface FairPlaySample {
   };
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export type FairPlayEvidence = { tick: number; observed: number; limit: number } & (
   | { rule: "command"; decision: "invalid" }
   | { rule: "command-rate" | "movement" | "action-timing"; decision: "review" }
@@ -34,7 +37,10 @@ function distance(value: number) {
   if (!Number.isFinite(value) || value < 0) throw new RangeError("Use a finite non-negative distance");
 }
 
-/** One private monitor per server-owned slot and match. No input or state changes. */
+/**
+ * One private monitor per server-owned slot and match. No input or state changes.
+ * @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules.
+ */
 export function createFairPlay({
   maxDistancePerTick,
   maxCommandsPerTick,

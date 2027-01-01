@@ -11,10 +11,10 @@
 | `simwren/project` | Define a local project with `defineProject(game, settings)`. |
 | `simwren/testing` | Run bots, record and validate a versioned trace, replay it, inspect a tick and find when a value changed with `traceTimeline`. Keep this data private. |
 | `simwren/balance` | Compare [seeded two-player batches](balance.md) in Node workers and replay sample matches. |
-| `simwren/rpg` | Define [character progression](rpg.md), abilities and skill trees for host rules. |
-| `simwren/matchmaking` | Browse [public lobbies](matchmaking.md) and match whole parties by region and skill. |
-| `simwren/fair-play` | Review [private server diagnostics](fair-play.md) for movement, command rates and action timing. |
-| `simwren/spectators` | Host [read-only cameras, replay and highlights](spectators.md) on a separate WebSocket endpoint. |
+| `simwren/rpg` | [Deprecated](release.md#deprecated-modules). Define [character progression](rpg.md), abilities and skill trees for host rules. |
+| `simwren/matchmaking` | [Deprecated](release.md#deprecated-modules). Browse [public lobbies](matchmaking.md) and match whole parties by region and skill. |
+| `simwren/fair-play` | [Deprecated](release.md#deprecated-modules). Review [private server diagnostics](fair-play.md) for movement, command rates and action timing. |
+| `simwren/spectators` | [Deprecated](release.md#deprecated-modules). Host [read-only cameras, replay and highlights](spectators.md) on a separate WebSocket endpoint. |
 | `simwren/server` | Attach a room to an HTTP server or create a host with an explicit public asset list. Serve declared game assets with `assetFiles()`. |
 | `simwren/client` | Connect to the current origin’s `/play` endpoint from a browser and send typed commands. |
 | `simwren/rooms` | Build a custom [private lobby](rooms.md#custom-clients) with creation, invitations and seat recovery. |
@@ -26,10 +26,10 @@
 | `simwren/input` | Declare [the shape of a command](sdk-rules.md#command-shapes) once for its type, check and normal form. |
 | `simwren/character` | Move a character across static terrain in fixed 40 ms ticks. See [optional 3D modules](sdk-3d.md#optional-3d-modules). |
 | `simwren/project3d` | Read and validate [multi-level Studio projects](sdk-studio.md#studio-projects) with one asset library. |
-| `simwren/combat` | Resolve [melee, hitscan and projectile attacks](sdk-rules.md#combat) on the host. |
+| `simwren/combat` | [Deprecated](release.md#deprecated-modules). Resolve [melee, hitscan and projectile attacks](sdk-rules.md#combat) on the host. |
 | `simwren/plugins` | Enable [versioned Studio inspectors and game rules](plugins.md) with an explicit host grant. |
-| `simwren/host` | Allocate and drain [private match servers](host.md) with a fixed capacity. |
-| `simwren/inventory` | Manage [private bags, equipment and recipes](sdk-rules.md#inventory) with shared resources. |
+| `simwren/host` | [Deprecated](release.md#deprecated-modules). Allocate and drain [private match servers](host.md) with a fixed capacity. |
+| `simwren/inventory` | [Deprecated](release.md#deprecated-modules). Manage [private bags, equipment and recipes](sdk-rules.md#inventory) with shared resources. |
 | `simwren/voice` | Use [push-to-talk and text chat](chat.md) with an opt-in single-room host. |
 | `simwren/vehicles` | Simulate [cars, boats and aircraft](vehicles.md) with host seat and exit checks. |
 | `simwren/environment` | Restore a [calendar phase and gameplay events](sdk-rules.md#environment) at any tick. |
