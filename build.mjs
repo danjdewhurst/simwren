@@ -103,7 +103,8 @@ try {
   }
   // npm packs these directories whole. Remove the output of modules that no longer exist.
   // Never delete through a link, because its files belong to another folder.
-  const packed = ["dist/src", "dist/deploy"].filter(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  const owned = path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory();
+  const packed = owned("dist") ? ["dist/src", "dist/deploy"].filter(owned) : [];
   for (const file of packed.flatMap(filesIn)) if (!built.has(file)) rmSync(file, { force: true });
 } finally {
   rmSync(stage, { recursive: true, force: true });

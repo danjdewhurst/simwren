@@ -7,6 +7,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -79,11 +80,20 @@ test("a checkout build lets a linked game run each command and removes the outpu
   // A linked output folder holds the files of another project.
   write("outside/keep.js", "");
   symlinkSync("../outside", join(cwd, "dist/deploy"));
-  const [code] = await once(spawn(process.execPath, ["build.mjs"], { cwd, stdio: "inherit" }), "close");
-  assert.equal(code, 0);
+  const build = async () => {
+    const [code] = await once(spawn(process.execPath, ["build.mjs"], { cwd, stdio: "inherit" }), "close");
+    assert.equal(code, 0);
+  };
+  await build();
   assert(!existsSync(join(cwd, "dist/src/deleted.js")));
   assert(existsSync(join(cwd, "dist/notes.txt")));
   assert(existsSync(join(cwd, "outside/keep.js")));
   const executable = (file: string) => (statSync(join(cwd, "dist", file)).mode & 0o111) === 0o111;
   assert.deepEqual(["src/bin.js", "src/other.js", "examples/tool.js"].map(executable), [true, false, true]);
+  // The whole output folder can be a link too.
+  renameSync(join(cwd, "dist"), join(cwd, "project"));
+  write("project/src/keep.js", "");
+  symlinkSync("project", join(cwd, "dist"));
+  await build();
+  assert(existsSync(join(cwd, "project/src/keep.js")));
 });

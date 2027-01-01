@@ -266,6 +266,8 @@ test("a failed registry read after the upload does not fail the publication", t 
   assert.equal(retry.uploads, "");
   const late = publish([{ body: after(sha) }, { status: 404 }]);
   assert.notEqual(late.status, 0);
+  assert.match(late.stderr, /Timed out waiting for npm/);
+  assert.equal(late.uploads, "");
   // A read before the upload still stops it, and a wrong commit still fails.
   const early = publish([{ status: 503 }]);
   assert.notEqual(early.status, 0);
