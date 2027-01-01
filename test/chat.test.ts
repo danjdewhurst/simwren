@@ -214,10 +214,12 @@ for (const rate of [48000, 44100, 16000, 8000])
     type Packetizer = { port: { onmessage?: () => void }; process: (inputs: number[][][]) => boolean };
     let Processor: (new () => Packetizer) | undefined;
     let sent: (data: ArrayBuffer) => void = () => {};
+    let offline = true;
     class FakeContext {
       sampleRate: number;
       audioWorklet = {
         async addModule(url: string) {
+          if (offline) throw new DOMException("No module", "AbortError");
           const code = await resolveObjectURL(url)?.text();
           class Base {
             port = { postMessage: (data: ArrayBuffer) => sent(data) };
@@ -269,6 +271,10 @@ for (const rate of [48000, 44100, 16000, 8000])
       frame => frames.push(Buffer.from(frame, "base64")),
       state => states.push(state),
     );
+    // One failed load must not turn the microphone off until the page reloads.
+    await voice.start();
+    assert.equal(states.at(-1), "Mic unavailable. Use text.");
+    offline = false;
     await voice.start();
     assert.equal(states.at(-1), "Mic live");
     assert(Processor);

@@ -122,6 +122,10 @@ export function createVoice(send: (voice: string) => void, status: (message: str
       if (!ready) {
         const url = URL.createObjectURL(new Blob([processor], { type: "text/javascript" }));
         ready = ctx.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+        // The next press of the button loads the module again.
+        ready.catch(() => {
+          ready = undefined;
+        });
       }
       await ready;
       if (id !== generation) return;
