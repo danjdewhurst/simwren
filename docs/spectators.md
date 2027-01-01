@@ -1,5 +1,7 @@
 # Spectators
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/spectators`. See the [replacement](release.md#deprecated-modules).
+
 Run `node examples/spectators/demo.ts` in the repository after `npm ci`. Two WebSocket clients play a synthetic Tide Call deal. A third joins after the first round, follows slot 1, seeks a recorded score and exports two frames as JSON. The demo prints the results and clip, then closes both listeners. Its fixed seed and credential are for local tests only.
 
 ## Host a feed

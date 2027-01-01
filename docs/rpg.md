@@ -1,5 +1,7 @@
 # Character progression
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/rpg`. See the [replacement](release.md#deprecated-modules).
+
 Use the optional `simwren/rpg` module in deterministic game rules. It has no server imports or runtime dependencies.
 
 <!-- guide: sdk -->

@@ -282,6 +282,30 @@ These proposals preserve current behaviour. The examples use today's API.
 3. Before removal, migrate the starter and examples, test old and new paths during the window and verify the documented migration in a clean consumer. Record the break and upgrade steps. Delay removal if evidence is missing.
 4. Before 1.0, resolve each experimental and internal row by promotion with standalone evidence or completed retirement. Audit signatures, defaults, errors, CLI output, wire compatibility and deterministic results against the last published package. Test historical saves and traces, bot matches, replay and a two-client reconnect. Require a clean starter install, `npm run check` and `npm run test:release` on Node 24 and 26, published migration notes and a rollback rehearsal.
 
+### Deprecated modules
+
+Only demos use these modules. No game needed them, so the SDK will stop shipping them. They are deprecated from 0.4.3 and keep working in every 0.4 and 0.5 release. Version 0.6.0 is the earliest release that can remove them.
+
+| Module in `simwren/` | Replacement |
+| --- | --- |
+| `combat` | Copy [`combat.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/combat.ts). Change the import of `./game.ts` to `simwren` and the import of `./world3d.ts` to `simwren/world3d`. |
+| `fair-play` | Copy [`fair-play.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/fair-play.ts). It imports nothing. |
+| `host` | Copy [`host.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/host.ts). It imports nothing. |
+| `inventory` | Copy [`inventory.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/inventory.ts). It imports nothing. |
+| `matchmaking` | Copy [`matchmaking.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/matchmaking.ts). It imports nothing. |
+| `rpg` | Copy [`rpg.ts`](https://github.com/danjdewhurst/simwren/blob/v0.4.2/src/rpg.ts). It imports nothing. |
+| `spectators` | None is safe to copy, because the module uses internal socket checks. Record the match with `createTraceRecorder` and review it with [`replay` and `inspect`](sdk-cli.md#local-cli). For live viewers, stay on 0.5 until your host has its own read-only endpoint. |
+
+The [MIT licence](../LICENSE) lets you change a copied module. Keep its notice with the copy. For example, save `inventory.ts` beside `game.ts`, then change one import:
+
+<!-- guide: output -->
+```diff
+-import { createInventory } from "simwren/inventory";
++import { createInventory } from "./inventory.ts";
+```
+
+If your game uses one of these modules, [open an issue](https://github.com/danjdewhurst/simwren/issues) before 0.6.0. A real game is a reason to keep it.
+
 ### SDK inventory
 
 The SDK inventory test compares these rows with the package manifest and emitted declarations during `npm test`. Keep paths and names in lexical order. Review signature and behaviour changes separately.

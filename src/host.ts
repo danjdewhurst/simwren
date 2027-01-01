@@ -8,7 +8,10 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 
-/** Return ownership synchronously, before any asynchronous startup work. */
+/**
+ * Return ownership synchronously, before any asynchronous startup work.
+ * @deprecated Since 0.4.3. See docs/release.md#deprecated-modules.
+ */
 export interface MatchInstance<T> {
   /** Resolve only after the endpoint passes its readiness probe. */
   ready: Promise<T>;
@@ -18,6 +21,7 @@ export interface MatchInstance<T> {
   stop(): void;
 }
 
+/** @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules. */
 export class AllocationError extends Error {
   readonly code: "capacity" | "draining" | "launch" | "timeout" | "stopping";
   constructor(code: AllocationError["code"], cause?: unknown) {
@@ -26,6 +30,7 @@ export class AllocationError extends Error {
   }
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Assignment<T> {
   readonly endpoint: T;
   readonly exited: Promise<void>;
@@ -33,7 +38,10 @@ export interface Assignment<T> {
   release(): Promise<void>;
 }
 
-/** One authority per match namespace. Instances own idle expiry and notify us via exited. */
+/**
+ * One authority per match namespace. Instances own idle expiry and notify us via exited.
+ * @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules.
+ */
 export function createMatchHost<T>(options: {
   capacity: number;
   timeoutMs: number;

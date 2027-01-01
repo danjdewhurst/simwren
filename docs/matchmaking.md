@@ -1,5 +1,7 @@
 # Public matchmaking
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/matchmaking`. See the [replacement](release.md#deprecated-modules).
+
 Use `createMatchmaker` from `simwren/matchmaking` on a trusted host. Each instance owns up to 256 registered players in memory. Only explicitly configured public queues appear. The module has no access to private room lists, codes or tickets. Keep the existing private host separate.
 
 <!-- guide: sdk -->

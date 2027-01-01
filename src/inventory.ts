@@ -1,8 +1,10 @@
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Stack {
   item: string;
   count: number;
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Catalogue {
   revision: string;
   slots: number;
@@ -13,6 +15,7 @@ export interface Catalogue {
   recipes: readonly { id: string; inputs: readonly Stack[]; output: Stack }[];
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export type InventoryCommand =
   | { type: "collect"; resource: string }
   | { type: "transfer"; to: number; item: string; count: number }
@@ -25,6 +28,7 @@ interface Pack {
   equipped: string[];
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface InventoryState {
   version: 1;
   revision: string;
@@ -32,6 +36,7 @@ export interface InventoryState {
   available: string[];
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface InventoryView extends Pack {
   available: string[];
 }
@@ -82,7 +87,10 @@ function index<T extends { id: string }>(entries: readonly T[], part: string) {
   return map;
 }
 
-/** Compile a private copy of a JSON catalogue. No mutable definitions escape. */
+/**
+ * Compile a private copy of a JSON catalogue. No mutable definitions escape.
+ * @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules.
+ */
 export function createInventory(definition: Catalogue) {
   const config = structuredClone(definition);
   requireValid(

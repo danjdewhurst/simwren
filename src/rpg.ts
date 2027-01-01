@@ -1,3 +1,4 @@
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface RpgRules {
   /** Change this key when progress would acquire a different meaning. */
   revision: string;
@@ -17,6 +18,7 @@ export interface RpgRules {
   abilities: Record<string, { cost: number; cooldown: number; skill?: string }>;
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface Character {
   revision: string;
   rewards: string[];
@@ -26,6 +28,7 @@ export interface Character {
   paidUses: Record<string, number>;
 }
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export type RpgInput = { kind: "unlock" | "use"; id: string };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -50,7 +53,10 @@ function lookup<T>(table: Record<string, T>, id: string): T {
   return value;
 }
 
-/** Compile trusted game content once. Use accepts and legal on the host before each step. */
+/**
+ * Compile trusted game content once. Use accepts and legal on the host before each step.
+ * @deprecated Since 0.4.3. Copy this module into your game. See docs/release.md#deprecated-modules.
+ */
 export function createRpg(rules: RpgRules) {
   const { revision, attributes, energy, thresholds, rewards, skills, abilities } = structuredClone(rules);
   check(typeof revision === "string" && !!revision.trim(), "revision");

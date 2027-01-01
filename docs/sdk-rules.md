@@ -6,6 +6,8 @@
 
 ## Inventory
 
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/inventory`. See the [replacement](release.md#deprecated-modules).
+
 In a checkout, run `node examples/inventory/run.ts`. In the [workshop](https://github.com/danjdewhurst/simwren/blob/main/examples/inventory/game.ts), two players claim one tree. Slot 0 gets three wood in two stacks. Slot 1 collects stone, receives one wood, crafts an axe and equips it. The script prints slot 1's view.
 
 <!-- guide: sdk -->
@@ -43,6 +45,8 @@ Use the rules as a private game or call them from your own rules. The host assig
 Only send `view(state, slot)` to the assigned player. It copies that player's bag, equipped IDs and the public list of available resource IDs. An invalid slot throws `RangeError`. Keep complete version 1 snapshots and traces on the host. Change the revision when rules change. Invalid JSON data shapes, references, version or revision cause `createInventory` or `restore` to throw `TypeError`. Restore only trusted host saves. Validation cannot prove that a player earned an item.
 
 ## Combat
+
+> **Deprecated from 0.4.3.** Version 0.6.0 can remove `simwren/combat`. See the [replacement](release.md#deprecated-modules).
 
 `createCombat` from `simwren/combat` returns a public `Game<CombatState, Fire>`. Use it with a room or `simulate`. The host assigns each slot its fighter in array order. The rules copy the initial configuration. With rewind off, a game can update centers before combat. With rewind on, call combat with the published centers first, then move fighters for the next snapshot.
 

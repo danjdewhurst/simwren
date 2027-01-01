@@ -3,6 +3,7 @@ import { WebSocket, WebSocketServer } from "ws";
 import { admitSocket, dropSilent, limitMessages, maxFragments } from "./server.ts";
 import type { RoomCapture } from "./server/match.ts";
 
+/** @deprecated Since 0.4.3. See docs/release.md#deprecated-modules. */
 export interface SpectatorOptions<State> {
   limit: number;
   cameras: number;
@@ -15,7 +16,10 @@ export interface SpectatorOptions<State> {
   project(state: State, camera: number): unknown;
 }
 
-/** Attach /watch to a dedicated HTTP server. Supply the result as attachRoom's capture hook. */
+/**
+ * Attach /watch to a dedicated HTTP server. Supply the result as attachRoom's capture hook.
+ * @deprecated Since 0.4.3. No replacement. See docs/release.md#deprecated-modules.
+ */
 export function attachSpectators<State>(server: Server, options: SpectatorOptions<State>) {
   const { limit, cameras, history, delayTicks = 0, heartbeatMs = 30000, admit, project } = options;
   if (
