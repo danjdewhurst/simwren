@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { TestContext } from "node:test";
 import { npm } from "./guide-npm.ts";
+import { packageFiles } from "./package-files.ts";
 import { link } from "./starter-fixture.ts";
 
 function consumer(t: TestContext) {
@@ -28,9 +29,9 @@ export function installPackage(t: TestContext) {
 
 /** Link a copy of the packed files without npm. The package test checks that the archive holds the same files. */
 export function copyPackage(t: TestContext) {
-  const { directory, manifest, dependencies } = consumer(t);
+  const { directory, dependencies } = consumer(t);
   const sdk = join(directory, "sdk");
-  for (const file of ["package.json", "LICENSE", "README.md", ...manifest.files])
+  for (const file of ["package.json", "LICENSE", "README.md", ...packageFiles()])
     cpSync(file, join(sdk, file));
   link(directory, sdk, ...dependencies);
   return directory;

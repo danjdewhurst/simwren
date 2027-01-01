@@ -25,6 +25,7 @@ import { pathToFileURL } from "node:url";
 import { runImage } from "../deploy/runtime.ts";
 import { projectModules, runtimeFiles } from "../deploy/stage.ts";
 import { capture, withEnv } from "./cli-process.ts";
+import { packageFiles } from "./package-files.ts";
 import { peer } from "./room-peer.ts";
 import { client, config, entry, fixture, game } from "./project-fixture.ts";
 import { skipTypeChecks } from "./starter-fixture.ts";
@@ -81,8 +82,9 @@ test("deploy staging covers every public SDK module and its imports", async () =
     ],
   );
   // The image copies these files from the installed package, so npm must ship each one.
+  const shipped = packageFiles();
   assert.deepEqual(
-    files.filter(file => !manifest.files.includes(file)),
+    files.filter(file => !shipped.includes(file)),
     [],
   );
   assert(

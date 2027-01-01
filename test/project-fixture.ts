@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import { runCli } from "../src/cli/cli.ts";
 import { projectCommands } from "../src/cli/project.ts";
 import { capture, parseResult } from "./cli-process.ts";
+import { packageFiles } from "./package-files.ts";
 
 export const config = {
   compilerOptions: {
@@ -61,7 +62,7 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8"));
 /** Install only files from the package allowlist, with offline links to npm ci dependencies. */
 function installSdk(modules: string) {
   mkdirSync(join(modules, "@types"), { recursive: true });
-  for (const path of ["package.json", ...manifest.files])
+  for (const path of ["package.json", ...packageFiles()])
     cpSync(path, join(modules, "simwren", path), { recursive: true });
   linkDependencies(modules);
 }

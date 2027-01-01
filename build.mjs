@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -19,6 +19,12 @@ process.on("SIGTERM", stop);
 
 mkdirSync("dist", { recursive: true });
 const stage = mkdtempSync("dist/.build-");
+
+function filesIn(directory) {
+  return readdirSync(directory, { recursive: true, withFileTypes: true })
+    .filter(file => file.isFile())
+    .map(file => join(file.parentPath, file.name));
+}
 
 function bundleModules() {
   return build({
@@ -88,13 +94,16 @@ try {
   for (const file of Object.values(bin)) chmodSync(join(stage, relative("dist", file)), 0o755);
 
   // Publish each complete file on the same filesystem. Other builds have their own stage.
-  for (const file of readdirSync(stage, { recursive: true, withFileTypes: true })) {
-    if (!file.isFile()) continue;
-    const source = join(file.parentPath, file.name);
+  const built = new Set();
+  for (const source of filesIn(stage)) {
     const target = join("dist", relative(stage, source));
     mkdirSync(dirname(target), { recursive: true });
     renameSync(source, target);
+    built.add(target);
   }
+  // npm packs these directories whole. Remove the output of modules that no longer exist.
+  for (const file of ["dist/src", "dist/deploy"].filter(existsSync).flatMap(filesIn))
+    if (!built.has(file)) rmSync(file, { force: true });
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
