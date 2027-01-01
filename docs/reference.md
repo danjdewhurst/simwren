@@ -50,6 +50,7 @@ For multiplayer operations, see [rooms](rooms.md), [chat](chat.md), [matchmaking
 ### [Create a standalone game](sdk-projects.md#create-a-standalone-game)
 ### [Solo game templates](sdk-projects.md#solo-game-templates)
 ### [Run a trusted game project](sdk-projects.md#run-a-trusted-game-project)
+### [Publish from a project](sdk-projects.md#publish-from-a-project)
 ### [Sweep many seeds](sdk-projects.md#sweep-many-seeds)
 ### [Fuzz the rules](sdk-projects.md#fuzz-the-rules)
 
@@ -59,20 +60,29 @@ For multiplayer operations, see [rooms](rooms.md), [chat](chat.md), [matchmaking
 ### [Local CLI](sdk-cli.md#local-cli)
 
 ## SDK entry points and hosts
+### [Attach a host](sdk-api.md#attach-a-host)
 ### [Player interest](sdk-api.md#player-interest)
 ### [Private rooms](sdk-api.md#private-rooms)
 ### [Self-host a game](sdk-api.md#self-host-a-game)
+### [Tile routes](sdk-api.md#tile-routes)
 
 ## Game rules and worlds
 ### [Inventory](sdk-rules.md#inventory)
 ### [Combat](sdk-rules.md#combat)
 ### [Environment](sdk-rules.md#environment)
 ### [Repeatable randomness](sdk-rules.md#repeatable-randomness)
+### [Angles and directions](sdk-rules.md#angles-and-directions)
 ### [Command shapes](sdk-rules.md#command-shapes)
 ### [Levels and scenes](sdk-rules.md#levels-and-scenes)
 
 ## Controls and Canvas
 ### [Browser UI](sdk-ui.md#browser-ui)
+### [Movement](sdk-ui.md#movement)
+### [Camera look](sdk-ui.md#camera-look)
+### [Tile boards](sdk-ui.md#tile-boards)
+### [Canvas size](sdk-ui.md#canvas-size)
+### [Isometric boards](sdk-ui.md#isometric-boards)
+### [Instant replay](sdk-ui.md#instant-replay)
 
 ## Assets and audio
 ### [Game assets](sdk-media.md#game-assets)
@@ -90,6 +100,7 @@ For multiplayer operations, see [rooms](rooms.md), [chat](chat.md), [matchmaking
 ## Studio project format
 ### [Studio projects](sdk-studio.md#studio-projects)
 ### [Studio levels](sdk-studio.md#studio-levels)
+### [Studio NPCs](sdk-studio.md#studio-npcs)
 ### [Studio quests](sdk-studio.md#studio-quests)
 ### [Studio player panels](sdk-studio.md#studio-player-panels)
 ### [Custom Studio rules](sdk-studio.md#custom-studio-rules)

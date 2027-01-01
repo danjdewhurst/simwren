@@ -15,7 +15,7 @@ For a specific [SDK version](reference.md#use-the-sdk), local archive or minimal
 
 ## Choose the live room rules
 
-Check the installed `Rules` declaration for these optional fields. Older private builds can lack them. Both apply to the live server only.
+These optional fields of `Rules` apply to the live server only.
 
 - Set `requireFullRoom: true` beside `slots` to ignore commands and pause steps until all players connect. Test with one real socket before the second joins. A disabled button cannot enforce the rule on the server.
 - Set `inputPolicy: "first"` to keep each player's first valid command for that tick. To lock a choice for longer, store it in state and reject later attempts in `legal` until the round ends. Keep the default for movement that allows a new destination.

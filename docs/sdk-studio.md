@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [Studio MCP](studio-mcp.md) · [Layout generation](layout.md)
 
-[Studio projects](#studio-projects) · [Studio levels](#studio-levels) · [Studio quests](#studio-quests) · [Studio player panels](#studio-player-panels) · [Custom Studio rules](#custom-studio-rules)
+[Studio projects](#studio-projects) · [Studio levels](#studio-levels) · [Studio NPCs](#studio-npcs) · [Studio quests](#studio-quests) · [Studio player panels](#studio-player-panels) · [Custom Studio rules](#custom-studio-rules)
 
 For private multiplayer, choose **Export game** and [publish the original archive](deploy.md#publish-a-studio-game) with the matching SDK.
 

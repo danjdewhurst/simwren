@@ -21,6 +21,7 @@ Start at the caller. The CLI, Studio and example hosts use the SDK. The SDK call
 | Templates and examples | [Create](src/cli/create.ts) generates a standalone SDK consumer from [starter](templates/starter) or [arcade](templates/arcade) files. [Examples](examples) use repository sources directly and supply their own hosts, controls and bots. |
 | Studio | The [editor](examples/studio/client.ts) and [Studio host](examples/studio/serve.ts) use the [level](src/level3d.ts) and [project](src/project3d.ts) models. The [MCP executable](examples/studio/mcp.ts) provides a separate entry point for agents. |
 | Deployment | The [deployment CLI](deploy/cli.ts) uses the [Docker adapter](deploy/docker.ts). [Project staging](deploy/stage.ts) prepares the game files for the [image](docker/Dockerfile). The [runtime](deploy/runtime.ts) hosts the game independently of the development server. |
+| Private publishing | The [publishing commands](src/cli/target.ts) run on the author's computer. The [host helper](src/cli/host-helper.ts) and [gate](src/cli/gate.ts) run on the prepared server. See [private publishing](#private-publishing). |
 | Tests | [Socket tests](test/capture.test.ts) exercise live capture. [CLI tests](test/cli.test.ts) run commands in child processes. [Package tests](test/package.test.ts) use an installed archive and [consumer fixtures](test/consumer). See [coverage by change](docs/testing.md#choose-coverage-by-change). |
 
 **Package or checkout?** In [package.json](package.json), `exports` defines supported imports, `bin` names executables and `files` selects distribution files. The package includes compiled SDK and CLI code, declarations, templates, selected guides, deployment support and the Studio MCP command with its runtime modules. Use a checkout for the Studio editor, example hosts, benchmarks and repository tests. A file in the archive is not automatically a public import. See [SDK installation](docs/reference.md#use-the-sdk) and [checkout setup](CONTRIBUTING.md#set-up-a-checkout).
@@ -119,6 +120,20 @@ The checkout [deployment command](deploy/cli.ts) delegates container creation an
 
 The [verification command](src/cli/verify.ts) uses the same private control channel to reserve a two-seat room with a short renewable lease. The [verifier](deploy/verify.ts) checks the game route, displays a separate invitation through the CLI and reads per-seat flags. The host observes accepted moves at the step boundary and calls the game’s score predicate there. Both clients use ordinary join and resume requests. The control socket releases the invitation only after the selected host receives a per-run WebSocket ping through the player route. The report excludes identifiers, credentials, moves and private state. The CLI uses `qr` (MIT or Apache-2.0) to encode the game address locally. It has no runtime dependencies and adds no code to the browser or Docker image. A remote QR service would receive the private host address.
 
+## Private publishing
+
+Publishing puts a game on a prepared remote host. It reuses the [stage](deploy/stage.ts), the [Docker adapter](deploy/docker.ts) and the [runtime](deploy/runtime.ts) above. The two sides talk over SSH with a [versioned protocol](docs/deploy.md#ssh-protocol-1).
+
+| Module | Runs on | Owns |
+| --- | --- | --- |
+| [target.ts](src/cli/target.ts) | Author's computer | The `target` and publishing commands, the project ID and hostname in `simwren.publish.json`, the saved SSH alias and address, the upload and the check of each reply. |
+| [setup.ts](src/cli/setup.ts) | Author's computer | The install plan, its approval digest and the shell script that SSH runs on the server. |
+| [host-helper.ts](src/cli/host-helper.ts) | Server, one process per request | The `simwren-host` command. It checks the digest and version of a bundle, builds the image and tests it in a container without a network. |
+| [releases.ts](src/cli/releases.ts) | Server, in the helper and the gate process | The host lock, release slots, routes, history, saves and recovery in `~/.local/state/simwren`. No other module writes this state. |
+| [gate.ts](src/cli/gate.ts) | Server, as the service `simwren-host gate 1` | Player sessions. It reads the routes and forwards requests from the local TLS proxy to the game on loopback. |
+
+There are two trust boundaries. The first is SSH: the client pins the host key, and the host trusts the SSH account to act for every project. Project IDs prevent mistakes and are not credentials. The helper still validates each argument and bundle. The game code is trusted, because its author controls it. The second boundary is the gate: each browser is untrusted until it exchanges the private grant for a session. The host stores only the digest of the grant. The gate never forwards the grant or its cookie to the game. Game logs cross back to the author only as [fixed event names](src/cli/diagnostics.ts).
+
 ## Game assets
 
 A standalone game declares images, sprite sheets, fonts and audio once in `assets.json`. The [asset list reader](src/server/assets.ts) checks names, types, paths and sizes before a host starts. It derives one route per name and a public list without file paths. `dev`, `rooms` and the deploy stage use the same reader, so local play and the container serve the same set. The [browser loader](src/client/assets.ts) fetches that list and loads, caches and releases assets by name. Files stay outside the rules, state and inputs. See the [asset example](examples/assets/README.md). The optional [audio player](src/client/audio.ts) plays those clips on a music and an effects channel. The browser derives the track from each snapshot. A blocked or failed clip never stops the game. See the [audio example](examples/audio/README.md).
@@ -133,4 +148,4 @@ Keep one package while the components share a release cycle. Create a directory 
 
 Use the [repository map](#repository-map) to find the current owner before adding a module. Keep new game-specific behaviour in the game. For a new public import, update the [package manifest](package.json), [SDK reference](docs/reference.md) and [consumer tests](test/consumer) together.
 
-Use the [roadmap](ROADMAP.md) for milestone order and acceptance tests. Run [`npm run check`](docs/testing.md#current-checks) to verify the current build, rules, WebSocket room and bot replay.
+Use the [roadmap](ROADMAP.md) for open goals and decision rules. The [milestone history](docs/archive/milestones.md) has the past acceptance tests. Run [`npm run check`](docs/testing.md#current-checks) to verify the current build, rules, WebSocket room and bot replay.

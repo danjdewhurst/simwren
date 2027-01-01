@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md) · [Local development](dev.md)
 
-[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project) · [Sweep many seeds](#sweep-many-seeds) · [Fuzz the rules](#fuzz-the-rules)
+[Create a standalone game](#create-a-standalone-game) · [Solo game templates](#solo-game-templates) · [Run a trusted game project](#run-a-trusted-game-project) · [Publish from a project](#publish-from-a-project) · [Sweep many seeds](#sweep-many-seeds) · [Fuzz the rules](#fuzz-the-rules)
 
 ## Create a standalone game
 
@@ -38,7 +38,7 @@ For [a private screenshot](dev.md#capture-a-players-view), install `playwright-c
 
 ## Solo game templates
 
-The npm 0.1.0 release lacks solo templates. With the [published SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
+With the [published SDK](reference.md#use-the-sdk) installed, run `./node_modules/.bin/simwren create ../my-game --template pick`. From a Simwren checkout, run `npm ci` and `npm run build` first. Then run `npm run simwren -- create ../my-game --template pick` and enter a menu number or genre. The picker writes prompts to stderr. For scripts, pass the genre directly. An unknown choice or a combination with `--layout` exits with code 2 before directory creation.
 
 <!-- guide: checkout -->
 ```sh
@@ -72,12 +72,6 @@ The import map of each game includes the same browser modules as [`simwren dev`]
 A project from an earlier SDK keeps its own `index.html` and `export.mjs`. To get this behaviour, create a new project with the same template and copy both files. Then repeat your edits to `index.html`.
 
 ## Run a trusted game project
-
-Use [target stage](deploy.md#stage-a-standalone-candidate) to build an inactive image over SSH.
-
-Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link. Use [unpublish --confirm](deploy.md#remove-a-private-game) with the current receipt to remove the game.
-
-Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
 
 In the directory that contains your ESM `package.json`, create `simwren.ts`. Export a single project as the default. This counter example expects a public game with two slots, numeric state and commands of 1. See the [private game example](https://github.com/danjdewhurst/simwren/blob/main/test/consumer/simwren.ts) for a different bot view type.
 
@@ -123,6 +117,22 @@ Add `--invariant` to run the `invariant` but not the `check`. Use it for a trace
 The CLI exits 1 on the first failed assertion (`assertion`, `tick`, `reason`) or rejected frame (`input`, `tick`, `slot`, with `null` for a width mismatch). A correct fix can cause `input`: if the new rules refuse the recorded command on purpose, for example through `legal`, retest stops at that frame. Check such a fix with a fresh playtest or fuzz run instead. Use a trace from the same game. Default retest requires a project `check` or `invariant` callback. With `--invariant`, retest requires an `invariant` and fails with `config` without one. Retest rejects restored saves because their initial state comes from the trace.
 
 The SDK returns `result`, `trace` and `summary` from `project.playtest()`. The CLI returns the summary with `ok`, `gameId`, `ticks`, `repeatable` and optional JSON `report`. Supply one bot per slot. An optional `check(state, tick)` returns an assertion failure message or undefined. A callback that changes the existing state or a command fails with code `mutation`, a `target` and a `path`. A playtest also checks what a live room needs. See [check without a browser](dev.md#check-without-a-browser). `runBots` from `simwren/testing` skips these checks. All of them pass a command through `accepts`, `normalizeInput` and `legal` as a live room does, and the trace stores the normalized command. The tick budget limits simulation steps, not the execution time of trusted code. Use a deterministic initial state. The SDK checks every replay step. A different game's trace fails with `unknown-game` in the CLI or `RangeError` in `project.replay(trace)`.
+
+### Publish from a project
+
+Run these commands of the installed CLI from the project directory. Add `--json` for one result on stdout. Keep each receipt private, because it contains the private link.
+
+| Command | Use |
+| --- | --- |
+| `target add` and `target doctor` | [Register and check a prepared host](deploy.md#check-a-publishing-target). |
+| `target setup` | [Preview or approve a dedicated host installation](deploy.md#set-up-a-publishing-target). |
+| `target stage` | [Build an inactive image over SSH](deploy.md#stage-a-standalone-candidate). |
+| `publish --target NAME` | [Publish a new private game](deploy.md#publish-a-new-private-game). Add `--update RECEIPT` to [replace an empty game](deploy.md#update-a-private-game) at the same link. |
+| `publish --target NAME --studio game.tar` | [Publish a trusted Studio game](deploy.md#publish-a-studio-game). Include `--studio` with the new archive on each update. |
+| `status` | Show the current release and room counts without the link. |
+| `logs` | [Show recent game events](deploy.md#diagnose-a-private-game). Use `--release SHA256` to require the current digest and `--limit` for 1 to 100 lines. |
+| `releases` and `rollback` | [Select a retained image](deploy.md#roll-back-a-private-game) and switch an empty game at the same link. The list omits grants. The rollback result is a new receipt. |
+| `unpublish --confirm RECEIPT` | [Remove an empty game](deploy.md#remove-a-private-game). [Managed local saves](deploy.md#publish-with-player-saves) survive removal. |
 
 ## Sweep many seeds
 
