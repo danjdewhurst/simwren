@@ -121,11 +121,13 @@ export function explore<State, Input>(game: Game<State, Input>, plan: Exploratio
         for (let slot = 0; slot < game.slots && Object.hasOwn(frame, slot); slot++) {
           let input: unknown = frame[slot];
           // Follow the match queue: a live room checks the raw command first and stores the normalized one.
-          if (input !== null && game.normalizeInput) {
-            if (!game.accepts(input)) break;
-            input = game.normalizeInput(structuredClone(input));
+          if (input !== null) {
+            if (game.normalizeInput) {
+              if (!game.accepts(input)) break;
+              input = game.normalizeInput(structuredClone(input));
+            }
+            if (!acceptsCommand(game, parent.state, slot, input)) break;
           }
-          if (input !== null && !acceptsCommand(game, parent.state, slot, input)) break;
           inputs.push(input);
         }
         if (inputs.length < game.slots) continue;
