@@ -2,6 +2,10 @@
 
 These records describe specific builds. Use the [test strategy](../testing.md#current-checks) for current checks and the [roadmap](../../ROADMAP.md) for current decisions. The original reports retain their paths, protocols, patches and raw data where available. Follow each report for reproduction steps.
 
+## Milestones
+
+The [milestone history](milestones.md) holds the original goals, acceptance criteria and results that left the roadmap.
+
 ## Game trials
 
 | Scope and report | Revision and environment | Result and limits |
@@ -11,6 +15,26 @@ These records describe specific builds. Use the [test strategy](../testing.md#cu
 | [Emberstead upgrade](../trials/emberstead.md) | Game `a77eb12`, SDK 0.1.0 to 0.2.0-rc.1, Node 26.15.1, two Chromium profiles | The candidate restored a shared checkpoint and replayed 18 turns. The report separates the disposable upgrade from later test corrections. |
 | [Switchback Race](../trials/race.md) | Game `b445470`, SDK 0.2.0-rc.1, Linux, Node 26.15.1 | Both live replays agreed. Each seat won 100 of 200 mirrored races. This comparison covers the tested bots and rules only. |
 | [Rye & Hearth](../trials/bakery.md) | Game `e71483e`, SDK 0.2.0-rc.1, Linux, Node 26.15.1, headless Chromium 141 | A mid-job restore passed. See the separate [storage failure tests and images](../trials/bakery.md#save-failure-after-the-trial) for later fixes. |
+
+## Engine trials
+
+These reports test one engine feature each. They use two games or two synthetic variants of them.
+
+| Scope and report | Environment | Result and limits |
+| --- | --- | --- |
+| [Crowd routes](../trials/distance.md) | Linux, Node 26.15.1 | Two runs with 512 agents over 300 ticks matched every frame. Tick costs are observations, not thresholds. |
+| [Circle motion and tile rays](../trials/grid.md) | Node 26.15.1 | Two games matched all 1024 positions and first hits. This checks rule parity, not transport. |
+| [Isometric Canvas](../trials/isometric.md) | Node 26.15.1, Chromium | 1350 centre round trips passed. The report has before and after images of two synthetic scenes in emulated views. |
+| [Local point queries](../trials/spatial.md) | Linux, Node 26.15.1 | One CPU sample for 256 to 4096 points, sparse and crowded. Costs vary with load. |
+
+## Publishing trials
+
+| Scope and report | Environment | Result and limits |
+| --- | --- | --- |
+| [Staging over SSH](../trials/ssh-staging.md) | `2580978`, Ubuntu 24.04.5 VM, Docker 29.1.3, Node 26.15.1 | The image matched the local bundle and bad input returned the expected codes. No public route. |
+| [Release ownership and reboot](../trials/release-recovery.md) | Linux VM, Docker 29.1.3, Node 26.15.1 | Ownership, capacity and admission survived a reboot. HTTPS routing is a separate check. |
+
+The [deployment guide](../deploy.md) links the later publishing trials beside each command.
 
 ## Author benchmarks
 
@@ -27,7 +51,7 @@ For a new run, use the [paired protocol](../benchmark/protocol.md), [effort prot
 
 ## Browser and host evidence
 
-The [local test records](local.md) cover [Tide Call and Seed Dash](local.md#browser-checks), [private rooms and replay](local.md#room-recovery), [Studio graphics](local.md#scene-appearance), [container admission](local.md#private-container) and [solo starter screenshots](local.md#solo-templates). Report commits identify the source of the notes where the exact test build was not recorded. Screenshots remain in [the original asset directory](../assets).
+The [local test records](local.md) cover [Tide Call and Seed Dash](local.md#browser-checks), [private rooms and replay](local.md#room-recovery), [Studio graphics](local.md#scene-appearance), [container admission](local.md#private-container) , [solo starter screenshots](local.md#solo-templates) and the [retired CI runners](local.md#retired-ci-runners). Report commits identify the source of the notes where the exact test build was not recorded. Screenshots remain in [the original asset directory](../assets).
 
 ## Screenshots
 

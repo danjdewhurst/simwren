@@ -42,3 +42,11 @@ Report history at 588a5581 and c8c70768. See the [current procedure](../testing.
 Report history at b1251e9a. See the [current procedure](../testing.md#solo-game-templates).
 
 [Before](../assets/templates-before.png) shows the existing responsive Last Light starter with one player. The After views show [Sunset Skip](../assets/templates-platformer-after.png), [Vault of Thorns](../assets/templates-rpg-after.png), [Orbit Patrol](../assets/templates-shooter-after.png) and [Frostwatch](../assets/templates-survival-after.png). Each uses the initial view from the CLI screenshot command in Chrome at 960 × 720. Last Light waits for a second player. The new games start solo.
+
+## Retired CI runners
+
+This is the record of two persistent self-hosted workers on a shared host. CI used them before all jobs moved to GitHub-hosted runners. See the [current runners](../testing.md#ci-runners).
+
+The shared host took two to three times as long for the same shard. Their registration was removed on 1 January 2027. They had separate unprivileged accounts, private temporary directories and restricted filesystem views. Each had a 3 GiB memory limit and a three-CPU quota. The service blocked private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets shared host loopback. Jobs could reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+
+To use persistent workers again, restore the route, the self-hosted checkout step, the full install on those workers and the matching tests together from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm every job on a fresh run.

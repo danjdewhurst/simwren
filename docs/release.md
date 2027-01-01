@@ -151,7 +151,7 @@ Leave the package version, lockfile version and [changelog](../CHANGELOG.md) to 
 
 ### Approve a release
 
-After successful push CI on `main`, Release Please opens or updates a release PR for releasable commits. Review the version, upgrade notes and changed files. If GitHub holds CI for approval, review the bot diff before you approve the run. If no checks appear, dispatch CI on the release branch. Wait for all Node jobs and Last Light (Chrome).
+After successful push CI on `main`, Release Please opens or updates a release PR for releasable commits. Review the version, upgrade notes and changed files. If GitHub holds CI for approval, review the bot diff before you approve the run. If no checks appear, dispatch CI on the release branch. Wait until every CI job passes.
 
 **Merge the release PR to authorize publication.** The rest runs automatically.
 
@@ -173,7 +173,7 @@ npm run check
 npm pack --dry-run
 ```
 
-`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, compiled `dist/src` and `dist/deploy` files, `templates/starter`, `templates/arcade` and `templates/host`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
+`npm publish` does not run the checks, so run `npm run check` here. Use `npm pack --dry-run` for the file list. Expect only `LICENSE`, `README.md`, `CHANGELOG.md`, `SECURITY.md`, `package.json`, the listed `docs`, `docker/Dockerfile`, `deploy/health.json`, `dist/studio-runtime.json`, the compiled `dist/src` and `dist/deploy` directories, `templates/starter`, `templates/arcade` and `templates/host`. `files` in `package.json` leaves out two parts of these directories: the `dist/src/client/ui/*.js` modules, which `ui.js` already bundles, and the checkout host `dist/deploy/serve.*`. The MCP executable also ships eight compiled modules in `dist/examples/studio` (`mcp.js`, `mcp-project.js`, `mcp-request.js`, `game.js`, `behaviour.js`, `navigation.js`, `simulation.js` and `transform.js`). There must be no tests, other examples, TypeScript sources outside the templates, `.env` files, traces or archives. Record the file count, the package size and the unpacked size.
 
 ### Verify the tarball in a clean project
 

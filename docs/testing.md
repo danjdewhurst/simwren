@@ -46,15 +46,13 @@ SIMWREN_TEST_POSTGRES_URL=postgres://postgres:simwren@127.0.0.1:5432/postgres no
 docker stop simwren-postgres
 ```
 
-A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. All test shards, Types, lint and data, PostgreSQL and Last Light (Chrome) must pass on the latest commit before merge. A skipped job does not count as a pass. CI uses read-only repository permissions and fetches the public repository without credentials.
+A new PR run cancels earlier first attempts for the same PR. Retries use the run ID so a retry of an old commit cannot cancel checks for the latest commit. Pushes to main and manual runs also use the run ID. Every CI job must pass on the latest commit before merge. The repository ruleset **Require CI on main** lists each job by name. When a job name or the shard count changes, update that list, or the PR waits for a check that never runs. A skipped job does not count as a pass. CI uses read-only repository permissions and fetches the public repository without credentials.
 
 ### CI runners
 
-All jobs use fresh GitHub-hosted runners: `ubuntu-24.04-arm` for the shards and static checks and `ubuntu-24.04` for the browser and PostgreSQL jobs. The shared `gh-runner` host took two to three times as long for the same shard.
+All jobs use fresh GitHub-hosted runners: `ubuntu-24.04-arm` for the shards and static checks and `ubuntu-24.04` for the other jobs. The [CI test](../test/ci.test.ts) pins these labels. The publishing job passes `runner.environment` to [its script](../test/publishing.sh), which stops on any runner that is not GitHub-hosted, because it changes the host and restarts Docker. The [archive](archive/local.md#retired-ci-runners) describes the earlier self-hosted workers.
 
-Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors`. A PR can change its own workflow. Review every workflow and script before approval, including new commits. Never approve a fork run that targets a self-hosted runner or copy untrusted code to a repository branch. Labels route jobs and provide no access control.
-
-CI no longer routes jobs to the two persistent `simwren-trusted` workers on `gh-runner`, which stay registered. They have separate unprivileged accounts, private temporary directories and restricted filesystem views. Each has a 3 GiB memory limit and a three-CPU quota. The service blocks private networks, carrier-grade NAT, link-local metadata and non-loopback IPv6. Local test sockets share host loopback. Jobs can reach the public internet and retain files under their own account, including runner state. Treat repository write access as trusted code execution. See [GitHub's self-hosted runner risks](https://docs.github.com/en/actions/reference/security/secure-use#hardening-for-self-hosted-runners).
+Keep **Require approval for all external contributors** enabled in Actions settings. Check that `gh api repos/danjdewhurst/simwren/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` returns `all_external_contributors`. A PR can change its own workflow. Review every workflow and script before approval, including new commits. The repository has no registered self-hosted runner. If you add one, never approve a fork run that targets it. Never copy untrusted code to a repository branch. Labels route jobs and provide no access control.
 
 To check a run, replace `RUN_ID` below. Confirm the event, source repository, PR author, labels and every job result. For a PR, replace PR_NUMBER with its number. Subtract job start from finish for duration. Only compare job start with run creation on the first attempt. Use the latest attempt’s run_started_at for a retry.
 
@@ -65,12 +63,10 @@ gh api repos/danjdewhurst/simwren/pulls/PR_NUMBER --jq '[.head.repo.full_name, .
 gh api repos/danjdewhurst/simwren/actions/runs/RUN_ID/jobs --jq '.jobs[] | [.name, .runner_name, .labels, .started_at, .completed_at, .conclusion]'
 ```
 
-To use the persistent workers again, restore the route, the self-hosted checkout step, the full install on those workers and the matching tests together from the Git history. Obtain host approval before any runner stop. If trust is in doubt, remove the affected registration in repository settings, revoke exposed credentials and rebuild from clean files. Verify service restrictions and network filters before registration, then confirm every job on a fresh run.
-
 | Command | What it verifies |
 | --- | --- |
 | `npm run lint` and `npm run format:check` | Biome lint errors, warnings and format changes in TypeScript and JSON |
-| `npm run build` | Strict TypeScript compilation of the engine, examples and tests |
+| `npm run build` | Strict TypeScript compilation of the engine, examples and tests. An unused local or import is an error. |
 | `npm test` | Node tests in `test/*.test.ts` and the benchmark data tests, including real WebSocket clients |
 | `npm run --silent playtest` | A bounded Seed Dash bot match and a replay check at tick 0 and every step |
 
@@ -171,9 +167,9 @@ See the [archived room recovery results](archive/local.md#room-recovery).
 
 The [package test](../test/package.test.ts) packs the build from `npm test`, verifies the archive contents, then installs the tarball in a temporary ESM project. It links dependencies from the local `npm ci` installation so the test can run offline. TypeScript checks the public declarations. It does not check the default library and the Three.js types again, because the build does that. Node runs the compiled consumer, including a rejected deep import. The test also stages the deployment files from that installed archive and checks that unrelated code, local configuration and private traces stay out. The [stage test](../test/stage.test.ts) checks that the image receives every public entry and the modules it imports. It also stages a game with several rule modules, starts the image entry point outside the project and checks that only the modules that the client imports have a URL. The [client module tests](../test/client-modules.test.ts) check the same set in `dev`, `rooms` and private hosts, reloads, refused imports, links and paths outside the project. Refused imports, links and stale files have their own cases. The repository's build excludes the [consumer](../test/consumer/game.ts) so it cannot resolve imports against an earlier build by accident.
 
-The [SDK package inventory](../test/package-inventory.ts) pins the public paths, their JavaScript and declaration targets, and the internal SDK files in the archive. Update it deliberately when the package changes. The [symbol test](../test/sdk-inventory.test.ts) compares the declaration exports with the release guide. Keep the consumer examples independent of these lists.
+The [SDK package inventory](../test/package-inventory.ts) lists the public paths and their JavaScript and declaration targets by hand. Update that list deliberately when a public path changes. The test derives the SDK files in the archive from `src/`, so a new internal module needs no list entry. In `package.json`, `files` names `dist/src` and `dist/deploy` as directories, with exclusions. The build removes the output of deleted modules from both. The [symbol test](../test/sdk-inventory.test.ts) compares the declaration exports with the release guide. Keep the consumer examples independent of these lists.
 
-The metadata test checks the release settings. The package is public, the version matches the newest [changelog](../CHANGELOG.md) heading and the lockfile, both commands name shipped files with Node shebangs, and `files` excludes repository tests, raw example checkouts, private traces, local configuration and archives. Run `npm run check` before release. The publish guard checks the date and build without another test run.
+The metadata test checks the release settings. The package is public, the version matches the newest [changelog](../CHANGELOG.md) heading and the lockfile, each command names a shipped file with a Node shebang, and `files` excludes repository tests, raw example checkouts, private traces, local configuration and archives. Run `npm run check` before release. The publish guard checks the date and build without another test run.
 
 ## Release check
 

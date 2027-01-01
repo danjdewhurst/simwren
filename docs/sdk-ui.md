@@ -2,6 +2,8 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md)
 
+[Browser UI](#browser-ui) · [Movement](#movement) · [Camera look](#camera-look) · [Tile boards](#tile-boards) · [Canvas size](#canvas-size) · [Isometric boards](#isometric-boards) · [Instant replay](#instant-replay)
+
 ## Browser UI
 
 Both starter import maps and the solo games include `simwren/ui`. The responsive layout uses the scoreboard, controls and canvas helpers. The minimal layout loads none until you import one. For an older game, rebuild or reinstall the SDK and add `"simwren/ui": "/simwren-ui.js"` beside `simwren/client` in the import map. The local CLI serves both modules. A custom host must supply the same routes or bundle the modules.
@@ -103,7 +105,7 @@ A code follows the rules of a `key` shortcut, with these differences:
 
 Enter, Tab, Alt, Control, Meta and a duplicate in one call throw. Codes work beside [`bindMovement`](#movement), as in Wildwood and Lantern Yard. If your game stores short taps until its next read, clear them on focus loss and Command, because `hold(false)` does not.
 
-`Control` was an interface with a required `run` before gamepad and hold support. It is now a type alias. Code that reads `control.run` from a `Control` must handle `undefined`. An interface cannot extend `Control`. Use an intersection type instead.
+`Control` is a type alias, so an interface cannot extend it. Use an intersection type. `control.run` can be `undefined`.
 
 **Player preferences.** Import `playerPreferences`, `preferenceProblem`, `subtitle` and the `PlayerPreferences` type from `simwren/ui`. The [Last Light audio example](https://github.com/danjdewhurst/simwren/tree/main/examples/audio) shows a complete editor and game.
 

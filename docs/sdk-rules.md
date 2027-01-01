@@ -78,7 +78,7 @@ Set `rewindMs` to a whole number from 1 to 250 to accept a third field on hitsca
 
 The host samples target centers before each combat step. It interpolates between adjacent centers and keeps at most `ceil(rewindMs / tickMs)` earlier frames. Current shooter position, cover, layers, box sizes and health apply. A missing sample or a different occupant excludes that target. Assign a new unique integer `generation` on each respawn or slot replacement (default 0) and reset the new fighter's cooldown, last shot and delay. Preserve history and delay in saves. Bump the rules revision when you enable rewind. Public snapshots include history, so project private views before use with hidden actors.
 
-Run `node --test test/rewind.test.ts` to check delayed fire through a room and restored trace.
+In a checkout, run `node --test test/rewind.test.ts` to check delayed fire through a room and restored trace.
 
 Run `node examples/combat/run.ts` in the checkout for a headless duel. Run `node --test test/combat.test.ts` to compare both WebSocket clients with replay after every tick.
 

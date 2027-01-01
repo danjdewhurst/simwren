@@ -33,7 +33,7 @@ The [evidence archive](docs/archive/README.md) indexes past trials, benchmark re
 
 ## Engineering standards
 
-- Use strict TypeScript, ESM, explicit `.ts` paths and `import type` for types. Keep syntax compatible with Node's type stripping. Narrow unknown inputs at runtime before use.
+- Use strict TypeScript, ESM, explicit `.ts` paths and `import type` for types. Keep syntax compatible with Node's type stripping. Remove unused locals and imports, because the build refuses them. Narrow unknown inputs at runtime before use.
 - Keep game state and commands JSON-compatible. Return fresh state and preserve prior frames. Keep clocks, I/O and unseeded randomness out of game rules.
 - The server assigns slots and owns scores. Validate incoming commands before use. Keep game-specific rules in the example. Extract a shared helper when a second use demonstrates the need.
 - Keep the engine independent of example code. Reuse engine operations in examples. Keep transport, file access and process control outside the simulation.

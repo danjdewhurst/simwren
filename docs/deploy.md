@@ -6,9 +6,14 @@ Use `deploy` to start a new local Docker container. The checkout builds one imag
 
 This alpha assumes trusted game code, a trusted operator and a private route to the game. An invite protects one match. Anyone who can reach the game can create another room. Put access control in front of the host if other people can reach it. To use a host without Docker, see [run without Docker](#run-without-docker). Keep the Docker socket private. Trust every container on the default Docker bridge. Peers there can contact the game directly and bypass proxy access controls. Use a dedicated host or an isolated network if you cannot trust those peers.
 
+This guide has two halves:
+
+- **Publish to a remote private host over SSH.** Start at [check a publishing target](#check-a-publishing-target). The sections up to [check a private release](#check-a-private-release) cover host setup, publishing, updates, rollback, removal and the host helper.
+- **Run on this machine or a plain host.** Use local Docker from [a clean checkout](#start-from-a-clean-checkout) or for [a standalone game](#deploy-a-standalone-game), or [run without Docker](#run-without-docker). You supply the proxy and control the traffic yourself.
+
 ## Check a publishing target
 
-Run from the trusted game directory. Use the installed command below or replace `simwren` with `npm run --silent simwren --` in a checkout. Registration and checks are available before remote publishing. They do not provision a server or deploy a game.
+Run from the trusted game directory. Use the installed command below. In a checkout, `npm run --silent simwren -- target` has the same actions, but the checkout has no `publish` command. `target add` and `target doctor` do not change the server or deploy a game. To install the helper, gate and proxy on a dedicated host, use [`target setup`](#set-up-a-publishing-target). To put a game online, use [`publish`](#publish-a-new-private-game).
 
 <!-- guide: privileged -->
 ```sh
@@ -123,7 +128,7 @@ By default, a busy game returns `active` with waiting, playing, paused and total
 
 The host lock covers staging, waiting and verification. Other management requests can return `busy` during this time. Other games keep serving players. Emergency revocation is still available.
 
-The update request adds the expected digest, wait and bundle byte count after the new digest. The client sends the 64 grant characters followed by the bundle on SSH stdin and keeps it open until the reply. Never put the grant in a command line. Use matching gate and helper builds. Give the gate access to the same Docker engine. Keep the gate running at boot. It retries recovery under the host lock every two seconds while an update is pending. Status also attempts recovery. If recovery fails, check Docker and the admission directories. A result with `committed: true` means the new release won but admission or cleanup needs attention. For a stopped game, restart the retained container and check status. Use the operator open command if it is still draining. Retry with the same files and receipt. If Docker stalls during container creation and the helper dies, a stopped candidate can appear after cleanup. Compare the full container ID with the route and check the project, hostname, digest and port before removing a confirmed unused candidate. Preserve `~/.local/state/simwren/pending.json` until recovery finishes. Completed switches record both digests and image IDs in `history/PROJECT` under the same state directory. Docker can retain unused images. History does not preserve live rooms across a reboot.
+The update request adds the expected digest, wait and bundle byte count after the new digest. The client sends the 64 grant characters followed by the bundle on SSH stdin and keeps it open until the reply. Never put the grant in a command line. Use matching gate and helper builds. Give the gate access to the same Docker engine. Keep the gate running at boot. It retries recovery under the host lock every two seconds while an update is pending. Status also attempts recovery. If recovery fails, check Docker and the admission directories. A result with `committed: true` means the new release won but admission or cleanup needs attention. For a stopped game, restart the retained container and check status. If it is still draining, ask the host operator to run `simwren-host open 1 PROJECT HOST`. Retry with the same files and receipt. If Docker stalls during container creation and the helper dies, a stopped candidate can appear after cleanup. Compare the full container ID with the route and check the project, hostname, digest and port before removing a confirmed unused candidate. Preserve `~/.local/state/simwren/pending.json` until recovery finishes. Completed switches record both digests and image IDs in `history/PROJECT` under the same state directory. Docker can retain unused images. History does not preserve live rooms across a reboot.
 
 ## Roll back a private game
 
@@ -282,7 +287,7 @@ The helper pins the registered route and container. It compares every HTTPS resp
 
 Success exits 0 and reports the release digest and asset count. Invalid syntax exits 2. Other failures exit 1 with a stage code, reason and recovery step. Use `simwren-host check --help` for syntax. A concurrent probe returns `busy`. If cleanup also fails, the original failure code remains and `cleanup` is false. Allow five seconds for grant input and 90 seconds for verification plus cleanup. The helper ends the probe and signs out its temporary session. If interrupted, the probe expires after 20 seconds and the session after two minutes. Checking all assets downloads them once. Check the route again after any change.
 
-The Linux regression test uses a local HTTPS proxy with a temporary certificate and real room servers. It expects solo, two-player and four-slot open-roster checks to pass, an older release to fail at the page, changed image bytes to fail at the asset and another server answering the ping to fail at the socket. It also checks an asset timeout, failed cleanup and empty room lists. Run `node --test test/route-check.test.ts` after building.
+The Linux regression test uses a local HTTPS proxy with a temporary certificate and real room servers. It expects solo, two-player and four-slot open-roster checks to pass, an older release to fail at the page, changed image bytes to fail at the asset and another server answering the ping to fail at the socket. It also checks an asset timeout, failed cleanup and empty room lists. In a [checkout](https://github.com/danjdewhurst/simwren/blob/main/CONTRIBUTING.md#set-up-a-checkout), run `node --test test/route-check.test.ts` after building.
 
 ## Start from a clean checkout
 

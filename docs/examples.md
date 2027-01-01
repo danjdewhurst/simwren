@@ -20,7 +20,7 @@ Expect a win for player 0 after seven ticks. Open the root page on the reported 
 
 ### Play a solo template
 
-**One player, one tab.** Choose a complete game from the [solo templates](sdk-projects.md#solo-game-templates). Use the [published SDK](reference.md#use-the-sdk) or a [built checkout](#checkout-only-examples). Simwren 0.1.0 lacks these templates.
+**One player, one tab.** Choose a complete game from the [solo templates](sdk-projects.md#solo-game-templates). Use the [published SDK](reference.md#use-the-sdk) or a [built checkout](#checkout-only-examples).
 
 From a project with this SDK installed, run `./node_modules/.bin/simwren create ../my-game --template platformer`. Choose `platformer` to jump gaps, `rpg` to defeat guardians, `shooter` to clear lanes or `survival` to keep a fire lit. From a checkout, use `npm run simwren -- create ../my-game --template platformer` instead.
 

@@ -10,7 +10,7 @@ Use `explore(game, plan)` from `simwren/testing` with a deterministic public `Ga
 
 - Set `seed` to an unsigned 32-bit integer. Set `maxActions` and `timeLimitMs` to non-negative safe integers. Zero permits the initial checks only. The runner checks elapsed wall time between expansions and frame attempts. It cannot interrupt synchronous callbacks. Use an ample time limit for repeatable results.
 - Supply a non-empty array of `objectives` with unique nonblank names and a `progress(state)` function for each. Return a finite number from 0 to 1. The runner expands states by frame count, then higher total progress, then seeded tie order. It checks each child immediately in candidate order. It stops when all objectives equal 1 in one state (`complete`) or the optional `check(state)` returns a defect reason instead of undefined (`defect`). Checks take precedence at each state, including the initial state.
-- Return area names from `areas(state)` and an ordered array of possible simultaneous frames from `candidates(state)`. Each attempt costs one action, even a duplicate or rejected frame. Use one command or null per slot. The runner skips frames with missing or rejected commands and checks legality against the pre-step state. Invalid limits, objectives or frame widths throw. Use lossless JSON for states and commands, as for traces. Equal serialized states must have the same future behaviour. Keep callbacks pure, return fresh states and treat frames and area arrays as immutable.
+- Return area names from `areas(state)` and an ordered array of possible simultaneous frames from `candidates(state)`. Each attempt costs one action, even a duplicate or rejected frame. Use one command or null per slot. The runner skips frames with missing or rejected commands and checks legality against the pre-step state. If the game defines `normalizeInput`, the runner applies it after `accepts`, as a live room does. `frames` holds the normalized commands. Invalid limits, objectives or frame widths throw. Use lossless JSON for states and commands, as for traces. Equal serialized states must have the same future behaviour. Keep callbacks pure, return fresh states and treat frames and area arrays as immutable.
 - The report counts `actions` and distinct `states` by JSON serialization. `visited` lists unique areas in discovery order. `stuck` records depth and areas where no proposed legal frame changed state. A cycle need not have a stuck state. Memory grows with the explored states and retained paths.
 - `frames` and `progress` describe the first terminal route or the best partial route. Replay with `simulate(game, report.frames)` from `simwren` and repeat the same check. A defect route has minimum length among the supplied choices. Only `defect` proves a violated assertion. Neither `action-limit` nor `time-limit` nor an empty frontier (`exhausted`) proves an unreachable goal in the full game.
 
@@ -31,15 +31,7 @@ The default bots produce this result. Slots start at zero.
 
 ## Local CLI
 
-Use `publish --target NAME --studio game.tar` for a [trusted Studio game](deploy.md#publish-a-studio-game). Include `--studio` with the new archive on each Studio update.
-
-Use `publish --target NAME` to [publish a new private game](deploy.md#publish-a-new-private-game). Keep the JSON receipt private. Use [publish --update](deploy.md#update-a-private-game) with the receipt to replace an empty game at the same link. Use `status` for room counts without the link. Use [unpublish --confirm](deploy.md#remove-a-private-game) with the current receipt to remove the game. [Managed local saves](deploy.md#publish-with-player-saves) survive removal. Updates stop the writer while copying and validating progress.
-
-Use [`logs`](deploy.md#diagnose-a-private-game) for recent startup, admission, room and shutdown events. Use `--release SHA256` to require the current digest and `--limit` to select 1 to 100 recent lines.
-
-Use [`releases` and `rollback`](deploy.md#roll-back-a-private-game) to select a retained private image and switch an empty game at the same URL. The list omits grants. The rollback result contains a private link.
-
-Use `target setup` to [preview or approve a dedicated host installation](deploy.md#set-up-a-publishing-target). Use `target add` and `target doctor` to [register and check a prepared publishing host](deploy.md#check-a-publishing-target) from the project directory.
+This section covers the CLI of a Simwren checkout. It has the example games, `target`, `deploy`, `host` and `verify`. The installed CLI of a game has more commands, such as `publish`, `status` and `rollback`. See [publish from a project](sdk-projects.md#publish-from-a-project).
 
 After `npm ci`, run `npm run --silent simwren -- --help` from the repository root. Append `--json` for one JSON object on stdout. The npm separator passes arguments to Simwren. No global installation or build is necessary. To let a phone in the same network join `rooms`, see [Play on a phone](rooms.md#play-on-a-phone). `help` and `-h` print the same list. `version`, `--version` and `-v` print the SDK version, or `{"ok":true,"version":"…"}` with `--json`.
 

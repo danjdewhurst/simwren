@@ -2,7 +2,7 @@
 
 [Reference](reference.md) · [Install the SDK](reference.md#use-the-sdk) · [Examples by task](examples.md)
 
-[Attach a host](#attach-a-host) · [Player interest](#player-interest) · [Private rooms](#private-rooms) · [Self-host a game](#self-host-a-game)
+[Attach a host](#attach-a-host) · [Player interest](#player-interest) · [Private rooms](#private-rooms) · [Self-host a game](#self-host-a-game) · [Tile routes](#tile-routes)
 
 | Entry point | Use |
 | --- | --- |
