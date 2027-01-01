@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { globSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  globSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import test from "node:test";
@@ -60,6 +68,16 @@ test("guide links must resolve to real files and headings", () => {
     const page = scan(file, "[example](" + link + ")");
     assert.throws(() => checkLinks(new Map([[file, page]])), /broken link/);
   }
+});
+
+test("a tracked file names each image in docs/assets", () => {
+  const text = globSync(["*.md", "{docs,examples,templates,test}/**/*.{md,html,ts}"], {
+    exclude: ["**/node_modules/**"],
+  })
+    .map(file => readFileSync(file, "utf8"))
+    .join("\n");
+  const unused = readdirSync("docs/assets").filter(name => !text.includes(name));
+  assert.deepEqual(unused, [], "Link each image from a guide or report, or attach it to the pull request.");
 });
 
 test("guide commands reject unsafe copies and stale scripts or globs", t => {
