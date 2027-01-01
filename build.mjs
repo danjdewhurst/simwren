@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -102,8 +102,9 @@ try {
     built.add(target);
   }
   // npm packs these directories whole. Remove the output of modules that no longer exist.
-  for (const file of ["dist/src", "dist/deploy"].filter(existsSync).flatMap(filesIn))
-    if (!built.has(file)) rmSync(file, { force: true });
+  // Never delete through a link, because its files belong to another folder.
+  const packed = ["dist/src", "dist/deploy"].filter(path => lstatSync(path, { throwIfNoEntry: false })?.isDirectory());
+  for (const file of packed.flatMap(filesIn)) if (!built.has(file)) rmSync(file, { force: true });
 } finally {
   rmSync(stage, { recursive: true, force: true });
 }
