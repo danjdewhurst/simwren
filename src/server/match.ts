@@ -214,19 +214,18 @@ export function stepClock(tickMs: number, origin: number, limit: number) {
 export function roomTimer<State>(game: Pick<Rules<State, unknown>, "tickMs" | "cadence">) {
   const { tickMs, cadence } = game;
   const limit = cadence?.maxCatchUp ?? 4;
+  // A Node timer runs at full speed for a value outside this range.
+  if (!Number.isFinite(tickMs) || tickMs < 1 || tickMs > 2147483647)
+    throw new RangeError("Use a number from 1 to 2147483647 for tickMs.");
   if (
     cadence &&
     (!Number.isSafeInteger(cadence.every) ||
       cadence.every < 1 ||
       !Number.isInteger(limit) ||
       limit < 1 ||
-      limit > 64 ||
-      !Number.isFinite(tickMs) ||
-      !(tickMs >= 1 && tickMs <= 2147483647))
+      limit > 64)
   )
-    throw new RangeError(
-      "Use a positive integer cadence.every, 1–64 catch-up steps and tickMs from 1 to 2147483647.",
-    );
+    throw new RangeError("Use a positive integer cadence.every and 1–64 catch-up steps.");
   return {
     backlog: cadence ? limit : 0,
     due(tick: number, state: State) {

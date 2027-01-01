@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import test from "node:test";
+import { createHost } from "../src/server/host.ts";
 import { createMatch, roomTimer, stepClock } from "../src/server/match.ts";
 import type { Game } from "../src/game.ts";
 import { createPredictor } from "../src/predict.ts";
+import { attachRoom } from "../src/server.ts";
 import { game } from "../examples/seed-dash/game.ts";
 import { motion } from "../examples/seed-dash/motion.ts";
 
@@ -63,7 +66,26 @@ test("the timeout scheduler reaches tick 1800 at exactly one minute", t => {
   stop();
   assert.equal(ticks, 1800);
   assert.equal(sent, 900);
-  assert.throws(() => roomTimer({ tickMs: Number.NaN, cadence: { every: 1 } }), RangeError);
+});
+
+test("every host refuses a tick length that a Node timer would run at full speed", () => {
+  const counter: Game<number, never> = {
+    slots: 1,
+    tickMs: 10,
+    initial: () => 0,
+    accepts: (_value): _value is never => false,
+    step: n => n + 1,
+  };
+  const message = "Use a number from 1 to 2147483647 for tickMs.";
+  for (const tickMs of [0, -1, 0.001, 3e9, Number.NaN, Infinity, undefined as unknown as number])
+    for (const cadence of [undefined, { every: 1 }]) {
+      const rules = { ...counter, tickMs, ...(cadence && { cadence }) };
+      const refused = { name: "RangeError", message };
+      assert.throws(() => roomTimer(rules), refused, String(tickMs));
+      assert.throws(() => attachRoom(createServer(), rules), refused, String(tickMs));
+      assert.throws(() => createHost(rules, {}), refused, String(tickMs));
+    }
+  for (const tickMs of [1, 1000 / 30, 2147483647]) assert.doesNotThrow(() => roomTimer({ tickMs }));
 });
 
 test("prediction learns the command delay at each snapshot cadence", () => {
