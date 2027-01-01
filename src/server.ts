@@ -223,6 +223,30 @@ export function limitMessages(
 }
 
 /**
+ * @internal Ping each connection at this interval. Drop one that did not answer the previous ping. Call this before
+ * the first connection, and clear the returned timer at the end. `before` runs ahead of each check.
+ */
+export function dropSilent(sockets: WebSocketServer, ms: number, before?: () => void) {
+  const pending = new WeakSet<WebSocket>();
+  sockets.on("connection", socket => socket.on("pong", () => pending.delete(socket)));
+  const timer = setInterval(() => {
+    before?.();
+    for (const socket of sockets.clients) {
+      if (pending.has(socket)) {
+        // After a stall, a pong can still be unread. Read the sockets once before the decision.
+        setImmediate(() => {
+          if (pending.has(socket)) socket.terminate();
+        });
+      } else if (socket.readyState === WebSocket.OPEN) {
+        pending.add(socket);
+        socket.ping();
+      }
+    }
+  }, ms);
+  return timer.unref();
+}
+
+/**
  * One room per server. Each nonempty roster starts a fresh capture until the next join or leave.
  * Hooks run synchronously and must leave the game's inputs and states unchanged.
  * A runtime game failure stops this room until the host is replaced.
@@ -413,11 +437,9 @@ export function attachRoom<State, Input, View = State>(
     }
   }
 
-  const pendingPong = new WeakSet<WebSocket>();
   sockets.on("connection", (socket, request) => {
     limitMessages(socket, game);
     if (!admitSocket(server, socket, request)) return;
-    socket.on("pong", () => pendingPong.delete(socket));
     if (failed) return socket.close(1011, "Game failed");
     const free = players.flatMap((player, slot) => (player ? [] : [slot]));
     const choose = (server as Server & { [seatChooser]?: SeatChooser })[seatChooser];
@@ -498,21 +520,7 @@ export function attachRoom<State, Input, View = State>(
   const stopTimer = cadence.start(() => run("tick", tick));
 
   // This timer outlives a game failure, so silent peers cannot hold their sockets open.
-  const liveness = setInterval(() => {
-    repeat();
-    for (const socket of sockets.clients) {
-      if (pendingPong.has(socket)) {
-        // After a stall, a pong can still be unread. Read the sockets once before the decision.
-        setImmediate(() => {
-          if (pendingPong.has(socket)) socket.terminate();
-        });
-      } else if (socket.readyState === WebSocket.OPEN) {
-        pendingPong.add(socket);
-        socket.ping();
-      }
-    }
-  }, heartbeat.ms);
-  liveness.unref();
+  const liveness = dropSilent(sockets, heartbeat.ms, repeat);
 
   server.once("close", () => {
     stopTimer();

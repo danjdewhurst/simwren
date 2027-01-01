@@ -57,7 +57,7 @@ export interface SaveOptions<State, Progress> {
   restore(state: State, slot: number, progress: Progress): State;
 }
 
-export type SaveErrorCode = "corrupt" | "unsupported" | "owner" | "progress" | "size" | "limit";
+type SaveErrorCode = "corrupt" | "unsupported" | "owner" | "progress" | "size" | "limit";
 
 /** A save that the host refuses to restore or write. The host leaves the stored text unchanged. */
 export class SaveError extends Error {
@@ -211,7 +211,7 @@ export function isSaveGameId(value: unknown): value is string {
   return typeof value === "string" && gamePattern.test(value);
 }
 
-export interface LocalSaveOptions {
+interface LocalSaveOptions {
   /** Refuse a new profile when the directory already holds this many saves. Default 10000. */
   maxProfiles?: number;
 }

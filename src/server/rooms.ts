@@ -4,11 +4,16 @@ import { WebSocket, WebSocketServer } from "ws";
 import type { Game, PrivateGame, Rules } from "../game.ts";
 import { maxRoomMessageBytes, tooLarge } from "../limits.ts";
 import type { RoomSnapshot, Seat } from "../room.ts";
-import { admitSocket, limitMessages, maxFragments } from "../server.ts";
-import { checkBatch, decode, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
+import { admitSocket, dropSilent, limitMessages, maxFragments } from "../server.ts";
+import { admission, cleanName, invitation, nameLength, read, type Request, shorten } from "./admission.ts";
+import { checkBatch, roomTimer, createMatch, type RoomCapture, snapshotEncoder } from "./match.ts";
+import { partialStream } from "./partial.ts";
 import { createProfiles, describe, type SeatProfile } from "./profiles.ts";
 import { type Checkpoint, fingerprint, openRecovery, type RoomRecovery } from "./recovery.ts";
-import { isProfileKey, publishedSaves, type SaveOptions } from "./saves.ts";
+import { publishedSaves, type SaveOptions } from "./saves.ts";
+
+// The interest benchmark measures the stream through this module.
+export { partialStream };
 
 export interface RoomOptions<State, Input, Progress = unknown> {
   /** Start with one player. Apply each seat transition before its first projection. */
@@ -76,11 +81,6 @@ interface Player<Progress> {
   name?: string;
 }
 
-type Request =
-  | { type: "create"; profile?: string; name?: string }
-  | { type: "join"; invite: string; profile?: string; name?: string }
-  | { type: "resume"; token: string };
-
 /** A connected player must answer within this time when another connection presents the seat's token or profile key. */
 const replyMs = 2000;
 
@@ -91,39 +91,6 @@ export const hostPersistence = new WeakMap<Server, boolean | (() => Promise<void
 
 /** Outside batch mode, a seat holds this many inputs during a commit. Each queued tick can add one more. */
 const heldInputs = 64;
-
-const nameLength = 20;
-const shorten = (text: string, length: number) => Array.from(text).slice(0, length).join("").trimEnd();
-
-/** Other players see this name, so keep no invisible or direction characters and no tall stack of accents. */
-function cleanName(text: string) {
-  const name = text
-    .replace(/[^\S\uFEFF]|\u2800/g, " ")
-    .replace(/[\p{Cc}\p{Cf}\p{Cs}\p{Default_Ignorable_Code_Point}]/gu, "")
-    .normalize("NFC")
-    .replace(/([\p{Mn}\p{Me}]{3})[\p{Mn}\p{Me}]+/gu, "$1")
-    .replace(/ +/g, " ")
-    // An accent at the start would join the text before the name.
-    .replace(/^[ \p{M}]+/u, "");
-  return shorten(name, nameLength);
-}
-
-function admission(message: Record<string, unknown> | undefined): Request | undefined {
-  if (!message) return;
-  const fields = Object.keys(message).length;
-  const profile = isProfileKey(message.profile) ? message.profile : undefined;
-  if (message.profile !== undefined && !profile) return;
-  const { name } = message;
-  if (name !== undefined && (typeof name !== "string" || name.length > 80)) return;
-  const extra = (profile === undefined ? 0 : 1) + (name === undefined ? 0 : 1);
-  if (message.type === "create" && fields === 1 + extra) return { type: "create", profile, name };
-  if (message.type === "join" && fields === 2 + extra && typeof message.invite === "string") {
-    return { type: "join", invite: message.invite, profile, name };
-  }
-  if (message.type === "resume" && fields === 2 && typeof message.token === "string") {
-    return { type: "resume", token: message.token };
-  }
-}
 
 function limit(value: number, name: string, max = 2_147_483_647) {
   if (!Number.isInteger(value) || value < 1 || value > max) {
@@ -144,23 +111,6 @@ export function roomSettings<State, Input>(game: Rules<State, Input>) {
     return { slots, cadence: roomTimer(game) };
   } catch (cause) {
     throw new RoomSettingsError(cause instanceof Error ? cause.message : String(cause), { cause });
-  }
-}
-
-function invitation(used: { has(code: string): boolean }) {
-  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  let code: string;
-  do code = Array.from(randomBytes(12), byte => alphabet[byte & 31]).join("");
-  while (used.has(code));
-  return code;
-}
-
-function read(data: string): Record<string, unknown> | undefined {
-  try {
-    const value = decode(data);
-    if (value && typeof value === "object" && !Array.isArray(value)) return value as Record<string, unknown>;
-  } catch {
-    // Invalid frames never become commands or diagnostics.
   }
 }
 
@@ -246,7 +196,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
     }
   }
 
-  // Keep this apart from pendingPong, or a heartbeat soon after the ping would drop a live player.
+  // Keep this apart from the pending set of dropSilent, or a heartbeat soon after the ping would drop a live player.
   const checking = new WeakSet<WebSocket>();
   function checkLive(socket: WebSocket | null) {
     if (socket?.readyState !== WebSocket.OPEN || checking.has(socket)) return;
@@ -427,12 +377,13 @@ export function attachManagedRooms<State, Input, View, Progress>(
     const waitingForGuests = (): boolean => invites.get(invite) === room;
     function close(code = 4004, reason = "Match ended", transfer?: () => void) {
       if (closed) return;
+      // Only combined storage makes a room busy. Its seats always count as live, so no profile ever transfers out.
       if (busy) {
         if (!closing) {
           closing = true;
           deferred.push(() => {
             closing = false;
-            close(code, reason, transfer);
+            close(code, reason);
           });
         }
         return;
@@ -441,7 +392,7 @@ export function attachManagedRooms<State, Input, View, Progress>(
         closing = true;
         stopTimer?.();
         clearTimeout(expiry);
-        const finish = () => finishClose(code, reason, transfer);
+        const finish = () => finishClose(code, reason);
         if (code === 1001) checkpoint(finish);
         else
           hold(
@@ -1099,23 +1050,10 @@ export function attachManagedRooms<State, Input, View, Progress>(
     recovery.restored.length = 0;
   }
 
-  const pendingPong = new WeakSet<WebSocket>();
-  const heartbeat = setInterval(() => {
+  const heartbeat = dropSilent(sockets, heartbeatMs, () => {
     // A waiting or paused match has no step that would free a closing seat.
     for (const room of rooms.values()) room.vacate();
-    for (const socket of sockets.clients) {
-      if (pendingPong.has(socket)) {
-        // After a stall, a pong can still be unread. Read the sockets once before the decision.
-        setImmediate(() => {
-          if (pendingPong.has(socket)) socket.terminate();
-        });
-      } else if (socket.readyState === WebSocket.OPEN) {
-        pendingPong.add(socket);
-        socket.ping();
-      }
-    }
-  }, heartbeatMs);
-  heartbeat.unref();
+  });
   let authorized = 0;
   sockets.on("connection", (socket, request) => {
     limitMessages(socket, game);
@@ -1127,7 +1065,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
     socket.once("close", () => {
       authorized--;
     });
-    socket.on("pong", () => pendingPong.delete(socket));
     const timeout = setTimeout(() => socket.close(4000, "Admission timed out"), 5000);
     socket.once("close", () => clearTimeout(timeout));
     socket.once("message", (data, binary) => {
@@ -1289,112 +1226,6 @@ export function attachManagedRooms<State, Input, View, Progress>(
         return !!room;
       },
       stop,
-    },
-  };
-}
-
-/** One projected entity baseline and a bounded delivery journal per seat. */
-export function partialStream() {
-  let baseline = new Map<string | number, string>();
-  let base: number | null = null;
-  let blocked = 0;
-  let sent = -1;
-  let acknowledged = -1;
-  let retained: { tick: number; events: unknown[] }[] = [];
-  function reset() {
-    base = null;
-    baseline.clear();
-    blocked = 0;
-  }
-  return {
-    reset,
-    resync() {
-      base = null;
-    },
-    resumeJournal() {
-      const last = retained.at(-1);
-      if (retained.length < 32 || !last) return;
-      sent = last.tick;
-      return { tick: sent, retained };
-    },
-    acknowledge(tick: unknown) {
-      if (typeof tick === "number" && Number.isSafeInteger(tick) && tick <= sent && tick > acknowledged) {
-        acknowledged = tick;
-        retained = retained.filter(entry => entry.tick > tick);
-      }
-    },
-    encode(
-      frame: RoomSnapshot<unknown>,
-      buffered: number,
-      periodic = true,
-      deliver = true,
-      allowEarly = true,
-    ) {
-      const { state, ...header } = frame;
-      if (!state || typeof state !== "object" || !("entities" in state) || !Array.isArray(state.entities))
-        throw new Error("Partial snapshots require projected entities.");
-      const { entities, ...fields } = state;
-      const critical = "critical" in fields ? fields.critical : undefined;
-      if (critical !== undefined) {
-        if (!Array.isArray(critical)) throw new Error("Use an array of critical events.");
-        Reflect.deleteProperty(fields, "critical");
-        if (periodic && critical.length) {
-          if (retained.length >= 64) return false;
-          const json = JSON.stringify(critical);
-          if (Buffer.byteLength(json) > 1024)
-            throw new Error("Use at most 1024 bytes of critical events per step.");
-          retained.push({ tick: frame.tick, events: JSON.parse(json) });
-        }
-      }
-      // Keep the last batch for resume. A client must acknowledge it before further play.
-      if (periodic && retained.length >= 64) return false;
-      // A very sparse snapshot cadence must still give healthy peers time to acknowledge.
-      if (
-        !deliver &&
-        !(allowEarly && retained.length >= 32 && (base === null || sent < (retained[31]?.tick ?? 0)))
-      )
-        return;
-      if (!periodic) reset();
-      if (buffered > 65536) {
-        base = null;
-        if (!periodic || ++blocked >= 4) return false;
-        return;
-      }
-      blocked = 0;
-      const next = new Map<string | number, string>();
-      const changed = [];
-      if (entities.length > 4096) return false;
-      let bytes = 0;
-      for (const entity of entities) {
-        const id: unknown = entity?.id;
-        if (!(typeof id === "string" || (typeof id === "number" && Number.isSafeInteger(id))) || next.has(id))
-          throw new Error("Use unique string or integer entity IDs.");
-        const json = JSON.stringify(entity);
-        bytes += Buffer.byteLength(json);
-        if (bytes > 1048576) return false;
-        next.set(id, json);
-        if (base === null || baseline.get(id) !== json) changed.push(entity);
-      }
-      const known = [...baseline.keys()];
-      const order = [...next.keys()];
-      const removed = base === null ? [] : known.filter(id => !next.has(id));
-      const ordered =
-        base !== null && known.length === order.length && order.every((id, i) => id === known[i]);
-      const message = {
-        ...header,
-        type: "partial",
-        version: 1,
-        base,
-        fields,
-        changed,
-        removed,
-        // The IDs can outweigh the changes, so send them only when the client needs them.
-        ...(ordered ? {} : { order }),
-        retained,
-      };
-      baseline = next;
-      base = sent = frame.tick;
-      return JSON.stringify(message);
     },
   };
 }

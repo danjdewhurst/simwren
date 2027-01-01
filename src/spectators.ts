@@ -1,6 +1,6 @@
 import type { IncomingMessage, Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
-import { admitSocket, limitMessages, maxFragments } from "./server.ts";
+import { admitSocket, dropSilent, limitMessages, maxFragments } from "./server.ts";
 import type { RoomCapture } from "./server/match.ts";
 
 export interface SpectatorOptions<State> {
@@ -40,21 +40,7 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   });
   // ws mirrors HTTP errors. The caller handles them on its own HTTP server.
   sockets.on("error", () => {});
-  const pending = new WeakSet<WebSocket>();
-  const heartbeat = setInterval(() => {
-    for (const socket of sockets.clients) {
-      if (pending.has(socket)) {
-        // After a stall, a pong can still be unread. Read the sockets once before the decision.
-        setImmediate(() => {
-          if (pending.has(socket)) socket.terminate();
-        });
-      } else if (socket.readyState === WebSocket.OPEN) {
-        pending.add(socket);
-        socket.ping();
-      }
-    }
-  }, heartbeatMs);
-  heartbeat.unref();
+  const heartbeat = dropSilent(sockets, heartbeatMs);
   let stopped = false;
   interface Viewer {
     allowed: Set<number>;
@@ -104,7 +90,6 @@ export function attachSpectators<State>(server: Server, options: SpectatorOption
   sockets.on("connection", (socket, request) => {
     // A denied viewer can keep sending until its close ends. One request a second gets the lowest budget.
     limitMessages(socket, { tickMs: 1000 });
-    socket.on("pong", () => pending.delete(socket));
     if (!admitSocket(server, socket, request)) return;
     const deny = () => socket.close(1008, "Spectator access denied");
     if (viewers.size >= limit || tick < 0) return deny();

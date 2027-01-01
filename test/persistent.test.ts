@@ -912,6 +912,63 @@ test("a pending or failed deletion keeps a disconnected player's token retryable
   }
 });
 
+test("a pending commit holds a bounded number of returning connections", bounded, async t => {
+  let finish = () => {};
+  const gate = new Promise<void>(resolve => {
+    finish = resolve;
+  });
+  let armed = false;
+  let notify = () => {};
+  const blocked = new Promise<void>(resolve => {
+    notify = resolve;
+  });
+  const host = await serve(t, {
+    client: {
+      async query(sql) {
+        if (sql.startsWith("SELECT CASE WHEN")) return { rows: [], rowCount: 0 };
+        if (sql.startsWith("SELECT nextval")) return { rows: [{ revision: "1" }], rowCount: 1 };
+        if (sql === "COMMIT" && armed) {
+          notify();
+          await gate;
+        }
+        return { rows: [{ ok: true }], rowCount: 1 };
+      },
+    },
+  });
+  try {
+    const { a, b } = await pair(host.url);
+    a.socket.terminate();
+    await b.until(f => f.phase === "paused");
+    b.socket.terminate();
+    await poll(() => host.rooms.list().every(room => !room.connected.includes(true)));
+    // The offer to the first player waits for this commit, and the second player returns meanwhile.
+    armed = true;
+    const first = peer<Tally>(host.url, { type: "resume", token: a.seat.token });
+    await blocked;
+    const resume = async () => {
+      const player = peer<Tally>(host.url, { type: "resume", token: b.seat.token });
+      await once(player.socket, "open");
+      // The host answers a ping only after the request, and never on a connection that it closes.
+      const code = await Promise.race([player.closed, player.flush()]);
+      return { player, code };
+    };
+    const held = [];
+    for (let i = 0; i < 6; i++) held.push(await resume());
+    assert.deepEqual(
+      held.map(({ code }) => code),
+      Array(6).fill(undefined),
+    );
+    assert.equal((await resume()).code, 4010);
+    armed = false;
+    finish();
+    // The first connection in the queue gets the seat.
+    await Promise.all([first, held[0]?.player].map(player => player?.until(f => f.phase === "playing")));
+    for (const { player } of held.slice(1)) assert.equal(await player.closed, 4009);
+  } finally {
+    finish();
+  }
+});
+
 test("a silent connection loses its seat only after the pending commit", bounded, async t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   let finish = () => {};

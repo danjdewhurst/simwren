@@ -56,8 +56,8 @@ const filePattern = /^(?:\w[\w.-]*\/)*\w[\w.-]*$/;
 const familyPattern = /^[\w -]{1,64}$/;
 
 export const assetListFile = "assets.json";
-export const assetManifestPath = "/simwren-assets.json";
-export const assetUrl = (name: string) => "/assets/" + name;
+const assetManifestPath = "/simwren-assets.json";
+const assetUrl = (name: string) => "/assets/" + name;
 
 /** The lower case extension after the last dot in the final segment, or "" for a file without one. */
 function extensionOf(file: string) {

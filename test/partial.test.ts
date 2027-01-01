@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { partialDecoder } from "../src/client/rooms.ts";
-import { partialStream } from "../src/server/rooms.ts";
+import { partialStream } from "../src/server/partial.ts";
 import type { RoomSnapshot } from "../src/room.ts";
 
 function frame(
@@ -120,6 +120,27 @@ test("omissions, backlog and resume restore full state and deduplicate events", 
   for (let i = 1; i < 64; i++) assert(stalled.encode(frame(i, [], [i]), 0));
   assert.equal(stalled.encode(frame(64, [], [64]), 0), false);
   assert.equal(parse(stalled.encode(frame(64), 0, false)).retained.length, 64);
+});
+
+test("one step carries at most 1024 bytes of critical events", () => {
+  // Each event is one digit, and the JSON adds a comma or a bracket to each.
+  const send = (count: number) => partialStream().encode(frame(1, [], Array<number>(count).fill(1)), 0);
+  assert.equal(parse(send(511)).retained[0].events.length, 511);
+  assert.throws(() => send(512), /at most 1024 bytes of critical events/);
+});
+
+test("a view over 1 MiB of entities drops the peer", () => {
+  const sized = (bytes: number) => {
+    const entities = [1, 2].map(id => ({ id, x: 0, text: "" }));
+    const [first] = entities;
+    assert(first);
+    // Count bytes, not characters. Each é has two bytes.
+    const empty = entities.reduce((sum, entity) => sum + Buffer.byteLength(JSON.stringify(entity)), 0);
+    first.text = "é".repeat((bytes - empty) >> 1) + "x".repeat((bytes - empty) & 1);
+    return partialStream().encode(frame(1, entities), 0);
+  };
+  assert.equal(parse(sized(1048576)).changed.length, 2);
+  assert.equal(sized(1048577), false);
 });
 
 test("the journal sends early, stops at 64 and validates each event before dispatch", () => {
