@@ -9,6 +9,7 @@ import {
   readdirSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
@@ -75,10 +76,14 @@ test("a checkout build lets a linked game run each command and removes the outpu
   // npm packs dist/src whole. Other parts of dist can hold files that the build did not make.
   write("dist/src/deleted.js", "");
   write("dist/notes.txt", "");
+  // A linked output folder holds the files of another project.
+  write("outside/keep.js", "");
+  symlinkSync("../outside", join(cwd, "dist/deploy"));
   const [code] = await once(spawn(process.execPath, ["build.mjs"], { cwd, stdio: "inherit" }), "close");
   assert.equal(code, 0);
   assert(!existsSync(join(cwd, "dist/src/deleted.js")));
   assert(existsSync(join(cwd, "dist/notes.txt")));
+  assert(existsSync(join(cwd, "outside/keep.js")));
   const executable = (file: string) => (statSync(join(cwd, "dist", file)).mode & 0o111) === 0o111;
   assert.deepEqual(["src/bin.js", "src/other.js", "examples/tool.js"].map(executable), [true, false, true]);
 });
