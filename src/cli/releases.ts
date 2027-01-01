@@ -249,13 +249,7 @@ export async function release(
             "The route changed during verification.",
             "Confirm the current route before retrying.",
           );
-        const temp = join(folder, "next");
-        writeFileSync(temp, JSON.stringify({ ...entry, grant: digest, generation }), {
-          mode: 0o600,
-          flush: true,
-        });
-        renameSync(temp, file);
-        syncDirectory(folder);
+        save(file, { ...entry, grant: digest, generation });
         return { ok: true, url, release: hash, routed: true };
       }, folder);
     }
@@ -440,17 +434,7 @@ export async function release(
     chmodSync(directory, 0o755);
     const network = "simwren-" + randomUUID();
     admission(directory, "open");
-    await docker([
-      "network",
-      "create",
-      "--label",
-      "org.simwren.hostname=" + host,
-      "--driver",
-      "bridge",
-      "--opt",
-      "com.docker.network.bridge.enable_icc=false",
-      network,
-    ]);
+    await createNetwork(docker, host, network);
 
     if (data) save(join(directory, "validate"), true);
     const result = await deploy(
@@ -579,6 +563,20 @@ const active = (counts: { waiting: number; playing: number; paused: number; tota
 });
 
 type Engine = Awaited<ReturnType<typeof localEngine>>;
+
+function createNetwork(docker: Engine, host: string, network: string) {
+  return docker([
+    "network",
+    "create",
+    "--label",
+    "org.simwren.hostname=" + host,
+    "--driver",
+    "bridge",
+    "--opt",
+    "com.docker.network.bridge.enable_icc=false",
+    network,
+  ]);
+}
 
 // The host owns the image IDs. Clients can select only a digest in this project's switch log.
 async function history(docker: Engine, current: RecordEntry) {
@@ -754,7 +752,8 @@ function directoryFor(entry: RecordEntry) {
   return existsSync(slot) ? slot : join(state, entry.host);
 }
 function save(file: string, value: unknown) {
-  const temp = file + ".tmp";
+  // A suffix can make the name of a long hostname longer than the file system permits.
+  const temp = join(dirname(file), "next");
   writeFileSync(temp, JSON.stringify(value), { mode: 0o600, flush: true });
   renameSync(temp, file);
   syncDirectory(dirname(file));
@@ -943,17 +942,7 @@ async function update(
     mkdirSync(directory, { recursive: true, mode: 0o755 });
     chmodSync(directory, 0o755);
     admission(directory, "drain");
-    await docker([
-      "network",
-      "create",
-      "--label",
-      "org.simwren.hostname=" + old.host,
-      "--driver",
-      "bridge",
-      "--opt",
-      "com.docker.network.bridge.enable_icc=false",
-      network,
-    ]);
+    await createNetwork(docker, old.host, network);
     if (previousVolume) {
       tx.saves = { previous: previousVolume };
       save(journal, tx);

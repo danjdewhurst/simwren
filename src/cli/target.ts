@@ -1,5 +1,5 @@
 import { diagnostic, logLimit } from "./diagnostics.ts";
-import { execFile, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import { tmpdir } from "node:os";
@@ -37,7 +37,7 @@ function failure(code: string, reason: string, nextStep: string): CommandResult 
 }
 
 const syntax =
-  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\n  target setup --name NAME --archive SDK.tgz [--approve DIGEST] [--json]\n  target doctor --name NAME [--json]\n  target stage --name NAME [--json]\n    Register a target, preview or approve setup, check it or stage a standalone candidate without activation.";
+  "target add --name NAME --ssh ALIAS --address IPV4 --hostname HOST [--json]\ntarget setup --name NAME --archive SDK.tgz [--approve DIGEST] [--json]\ntarget doctor --name NAME [--json]\ntarget stage --name NAME [--json]\n    Register a target, preview or approve setup, check it or stage a standalone candidate without activation.";
 const usage = () =>
   failure(
     "usage",
@@ -45,14 +45,17 @@ const usage = () =>
     "Run simwren target --help. Use a lowercase target name, SSH alias, IPv4 address and lowercase DNS hostname.",
   );
 
+const maxReply = 16384;
+
 // Use a fresh, non-interactive connection. Stage interpolates only a validated IPv4 address and a hex digest.
+// Drop remote stderr. Node counts it against maxBuffer, so a long build log could hide the structured reply.
 function targetSsh(alias: string, command: string, input?: Buffer, timeout = input ? 660000 : 15000) {
   return spawnSync("ssh", sshArgs(alias, command), {
     encoding: "utf8",
     timeout,
-    maxBuffer: 16384,
+    maxBuffer: maxReply,
     input,
-    stdio: [input ? "pipe" : "ignore", "pipe", "pipe"],
+    stdio: [input ? "pipe" : "ignore", "pipe", "ignore"],
   });
 }
 
@@ -78,16 +81,23 @@ function sshArgs(alias: string, command: string) {
 // Keep stdin open until the remote switch finishes. EOF signals cancellation.
 function updateSsh(alias: string, command: string, body: Buffer, wait: number) {
   return new Promise<{ status: number | null; stdout: string; error?: unknown }>(resolve => {
-    const child = execFile(
-      "ssh",
-      sshArgs(alias, command),
-      { timeout: 660000 + wait * 1000, maxBuffer: 16384, encoding: "utf8" },
-      (err, stdout) => {
-        resolve({ status: err ? (typeof err.code === "number" ? err.code : null) : 0, stdout, error: err });
-      },
-    );
-    child.stdin?.on("error", () => {});
-    child.stdin?.write(body);
+    const child = spawn("ssh", sshArgs(alias, command), {
+      timeout: 660000 + wait * 1000,
+      stdio: ["pipe", "pipe", "ignore"],
+    });
+    let stdout = "";
+    let error: unknown;
+    child.stdout.setEncoding("utf8").on("data", (text: string) => {
+      stdout += text;
+      if (stdout.length <= maxReply) return;
+      error = new Error("The host reply is too long.");
+      child.stdout.destroy();
+      child.kill();
+    });
+    child.on("error", cause => resolve({ status: null, stdout, error: cause }));
+    child.on("close", status => resolve({ status: error ? null : status, stdout, error }));
+    child.stdin.on("error", () => {});
+    child.stdin.write(body);
   });
 }
 
@@ -472,6 +482,7 @@ async function live(
       result?.ok === false &&
       (response.status === 1 || (response.status === 2 && result.code === "protocol"))
     ) {
+      const reopen = `Ask the host operator to run simwren-host open 1 ${project} ${host}`;
       const hints: Record<string, string> = {
         logs: "Check the Docker logging driver and container. Use status to confirm the release.",
         docker: "Check the Docker engine and Unix socket.",
@@ -488,7 +499,7 @@ async function live(
           ? "Use status to confirm the current digest and retry with --release SHA256. If it repeats, ask the operator to check the route and retained containers."
           : "Check the active release and supply its current receipt.",
         cancelled: "Check status and retry the update.",
-        draining: "Reopen admission before updating.",
+        draining: reopen + ". Then retry with the same receipt.",
         recovery: "Check Docker and retry status to complete recovery.",
         owner:
           remove || rollback || target.list || target.logs
@@ -510,7 +521,7 @@ async function live(
         host: "Check Docker access and the prepared host.",
       };
       const code = result.code;
-      const admissionHint = "Check status. Ask the operator to run open if admission did not recover.";
+      const admissionHint = `Check status. ${reopen} if admission did not recover.`;
       if (
         (u || remove) &&
         code === "recovery" &&
@@ -697,6 +708,8 @@ async function stage(
     }
     const { bundle } = await import("./bundle.ts");
     const { body, hash } = bundle(join(directory, "app"));
+    // The SSH call can take minutes, and Ctrl+C skips the finally block. Keep no copy of the game rules on disk.
+    rmSync(temp, { recursive: true, force: true });
     if (target) return live(alias, address, target, { hash, body });
     // Only the validated IPv4 address and locally computed hex digest enter the remote command.
     const response = targetSsh(
