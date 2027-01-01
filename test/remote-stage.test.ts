@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { writeFileSync, readFileSync, symlinkSync, mkdirSync } from "node:fs";
+import { writeFileSync, readFileSync, readdirSync, symlinkSync, mkdirSync } from "node:fs";
 import { join, resolve } from "node:path";
 import test from "node:test";
 import { digest } from "../src/cli/bundle.ts";
@@ -48,7 +48,9 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
   linkStarter(cwd);
   skipLibraries(cwd);
   const remote = join(root, "remote");
+  const temporary = join(root, "temporary");
   mkdirSync(remote);
+  mkdirSync(temporary);
   symlinkSync(helper, join(remote, "simwren-host"));
   function script(path: string, body: string) {
     writeFileSync(path, "#!/bin/sh\nset -eu\n" + body, { mode: 0o700 });
@@ -56,6 +58,16 @@ test("a fresh client transfers the staged runtime and verifies the candidate rec
   script(
     join(root, "ssh"),
     `for cmd do :; done
+filler() { head -c 20000 /dev/zero | tr '\\0' x; }
+case "$cmd" in
+ *"exec simwren-host publish"*|*"exec simwren-host update"*|*"exec simwren-host stage"*)
+   case "$FAULT" in
+     interrupt) kill -INT "$PPID"; exit 1;;
+     draining) echo '{"ok":false,"code":"draining"}'; exit 1;;
+     noisy) filler >&2; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
+     flood) filler; echo; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
+   esac;;
+esac
 case "$cmd" in
  *"exec simwren-host logs"*)
    case "$FAULT" in
@@ -138,8 +150,8 @@ esac`,
     `import dns from 'node:dns/promises';import {syncBuiltinESMExports} from 'node:module';dns.lookup=async()=>[{address:'127.0.0.1',family:4}];syncBuiltinESMExports();`,
   );
   for (const file of [".env", "personal.log"]) writeFileSync(join(cwd, file), "private");
-  function run(args: string[], status = 0, fault = "") {
-    const result = spawnSync(
+  function start(args: string[], fault: string) {
+    return spawnSync(
       process.execPath,
       [
         "--import",
@@ -158,6 +170,7 @@ esac`,
           ...process.env,
           HOME: root,
           REMOTE: remote,
+          TMPDIR: temporary,
           FAULT: fault,
           DOCKER_HOST: fault === "host" ? "tcp://example.invalid:2375" : "",
           DOCKER_CONTEXT: "",
@@ -166,6 +179,9 @@ esac`,
         },
       },
     );
+  }
+  function run(args: string[], status = 0, fault = "") {
+    const result = start(args, fault);
     assert.equal(result.status, status, result.stderr + result.stdout);
     return JSON.parse(result.stdout);
   }
@@ -245,6 +261,23 @@ esac`,
   assert.equal(probe.code, "asset");
   assert.equal(probe.cleanup, false);
   assert.match(probe.nextStep, /two minutes/);
+  const { projectId } = JSON.parse(readFileSync(join(cwd, "simwren.publish.json"), "utf8"));
+  assert.ok(
+    run(update, 1, "draining").nextStep.includes(
+      `operator to run simwren-host open 1 ${projectId} game.example.test.`,
+    ),
+  );
+  for (const command of [publish, update, args]) {
+    // Remote stderr has no limit, but a long reply does.
+    assert.equal(run(command, 1, "noisy").code, "startup");
+    assert.equal(run(command, 1, "flood").code, "transfer");
+    // Ctrl+C during the SSH call ends the client before it can clean up.
+    assert.equal(start(command, "interrupt").signal, "SIGINT");
+    assert.deepEqual(
+      readdirSync(temporary).filter(name => name.startsWith("simwren-client-")),
+      [],
+    );
+  }
   assert.deepEqual(run(["status"]), {
     ok: true,
     release: "c".repeat(64),

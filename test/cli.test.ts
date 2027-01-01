@@ -207,6 +207,9 @@ test("the local entry lists all match commands and provides individual help", as
     assert(help.startsWith(name + " "));
     assert(root.help.includes(help));
   }
+  // Each syntax line of a command with more than one starts in the same column.
+  assert.match(root.help, /^ {2}target add .*\n {2}target setup /m);
+  assert.match((await commandHere(["help", "target"])).help, /^target add .*\ntarget setup /);
 });
 
 test("separate processes record a private baseline, replay it and inspect saved ticks", async t => {

@@ -8,7 +8,10 @@ export type CommandResult =
 
 export interface Command {
   name: string;
-  /** Full command syntax, including the command name, for root and command help. */
+  /**
+   * Full command syntax, including the command name, for root and command help. Start each syntax line in the
+   * first column and indent the description by four spaces.
+   */
   help: string;
   /** Name of the single required positional argument, if any. */
   argument?: string;
@@ -184,7 +187,7 @@ function dispatch(
       const entry = entries.find(item => item.name === topic);
       return entry ? { ok: true, help: entry.help } : unknownCommand(topic);
     }
-    const names = entries.map(entry => `  ${entry.help}`);
+    const names = entries.map(entry => entry.help.replace(/^(?=\S)/gm, "  "));
     return { ok: true, help: [`Usage: ${invocation} [--json] --help`, ...names].join("\n") };
   }
   if (wantsHelp) {
