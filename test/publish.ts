@@ -45,6 +45,12 @@ async function metadata(): Promise<Registry> {
   return (await response.json()) as Registry;
 }
 
+async function archiveExists(version: string) {
+  const url = `https://registry.npmjs.org/simwren/-/simwren-${version}.tgz`;
+  const response = await fetch(url, { method: "HEAD", signal: AbortSignal.timeout(15000) }).catch(() => null);
+  return response?.ok === true;
+}
+
 export function testedIntegrity(file: string) {
   const integrity = "sha512-" + createHash("sha512").update(readFileSync(file)).digest("base64");
   assert.equal(
@@ -81,14 +87,15 @@ async function publish(version: string) {
   if (!shouldPublish(release, before)) return;
   execFileSync("npm", ["publish", file, "--ignore-scripts", "--tag", "latest"], { stdio: "inherit" });
   // The public registry can lag a successful upload by several minutes. Never retry the write.
-  for (let attempt = 0; attempt < 30; attempt++) {
+  for (let attempt = 0; attempt < 54; attempt++) {
     await delay(10000);
     // The upload succeeded, so a failed read must not fail the job. A mismatch below still does.
     const after = await metadata().catch((error: unknown) => console.warn("Registry read failed.", error));
     if (!after?.versions[version] || after["dist-tags"].latest !== version) continue;
     assert.equal(shouldPublish(release, after), false);
     assert.deepEqual(after["dist-tags"], { ...before["dist-tags"], latest: version });
-    return;
+    // The metadata can appear before the archive that the verify job installs.
+    if (await archiveExists(version)) return;
   }
   throw Error("Timed out waiting for npm. Check the registry before recovery.");
 }
