@@ -1,6 +1,7 @@
 import { connect } from "../../src/client/connection.ts";
 import { bindControls, observeCanvas, scoreboard } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
+import { isolate } from "../player-names.ts";
 import { createWindow, doodles } from "./art.ts";
 // Import only types from the rules. Their module holds the word list, and the host does not serve it.
 import type { Guess, Move, View } from "./game.ts";
@@ -53,8 +54,7 @@ const drawing = () => latest?.state.phase === "draw" && latest.state.drawer === 
 const guessing = ({ state, slot }: Frame) =>
   state.phase === "draw" && state.drawer !== slot && !state.found[slot];
 const nameOf = (slot: number) => latest?.names?.[slot] ?? `Player ${slot + 1}`;
-/** Isolate a name in a sentence, so a right-to-left one cannot reorder the text around it. */
-const inText = (slot: number) => (slot === latest?.slot ? "You" : `\u2068${nameOf(slot)}\u2069`);
+const inText = (slot: number) => (slot === latest?.slot ? "You" : isolate(nameOf(slot)));
 const isStroke = (entity: Stroke | Guess): entity is Stroke => "points" in entity;
 const seconds = (ticks: number) => Math.ceil((ticks * tickMs) / 1000);
 

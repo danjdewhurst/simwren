@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { changeScreen, launchChrome } from "./chrome.ts";
+import { checkCountdown } from "./countdown.ts";
 import { fakeGamepad } from "./input-browser.ts";
 import type { State } from "../examples/echo-valley/game.ts";
 import { createValleyHost } from "../examples/echo-valley/serve.ts";
@@ -305,6 +306,7 @@ try {
     return new Set(new Uint32Array(preview?.getImageData(0, 0, 32, 32).data.buffer ?? [])).size;
   }, picture.toString("base64"));
   assert(colours >= 16, `${colours} colours`);
+  await checkCountdown(browser, url, "Both birds safe!", 20);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

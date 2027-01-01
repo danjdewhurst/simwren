@@ -10,6 +10,8 @@ function required<T>(node: T | null) {
   return node;
 }
 const status = required(document.querySelector("#status"));
+// The seconds stay outside the status line, so a screen reader does not say each one.
+const restart = required(document.querySelector("#restart"));
 const canvas = required(document.querySelector("canvas"));
 const score = required(document.querySelector("#score"));
 required(document.querySelector("#total")).textContent = String(gems.length);
@@ -98,13 +100,14 @@ async function start() {
       const count = state.collected.filter(Boolean).length;
       if (score.textContent !== String(count)) score.textContent = String(count);
       const message = state.won
-        ? "All gems found! New trail in " + Math.ceil(state.resetIn / 25) + "s"
+        ? "All gems found!"
         : state.collected.slice(0, 4).every(Boolean)
           ? "Jump the gap for the last gem"
           : connected.every(Boolean)
             ? "Collect the gems together"
             : "Find all five gems · Solo";
       if (status.textContent !== message) status.textContent = message;
+      restart.textContent = state.won ? ` New trail in ${Math.ceil(state.resetIn / 25)}s` : "";
       const current = "epoch" in next && next.epoch;
       if (epoch !== current) {
         // After a private room pauses, the old connection never answers. A reloaded page also needs the last jump ID.
@@ -126,6 +129,7 @@ async function start() {
       display.reset();
       finish();
       tour.disabled = view.disabled = true;
+      restart.textContent = "";
       status.textContent =
         reason === "full" ? "Both places are taken." : "Disconnected. Reload to join again.";
     },

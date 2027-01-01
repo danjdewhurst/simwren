@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import type { Page } from "playwright-core";
 import { changeScreen, launchChrome } from "./chrome.ts";
+import { checkCountdown } from "./countdown.ts";
 import { fakeGamepad } from "./input-browser.ts";
 import { createTraceRecorder, replayTrace } from "../src/testing/index.ts";
 import { game, type Move, type State } from "../examples/wildwood/game.ts";
@@ -123,6 +124,8 @@ try {
    * late move also gives an idle tick. So look at the moves and the states of the next ticks, never at older ones.
    */
   async function stopped(page: Page, action: string) {
+    // Playwright can report a move that the page sent before the release only now. Receive it before the reset.
+    await page.evaluate(() => {});
     latest.delete(page);
     first.clear();
     second.clear();
@@ -319,6 +322,7 @@ try {
   await phone.close();
   await desktop.getByText(/Solo/).waitFor();
   await scene(desktop);
+  await checkCountdown(browser, url, "All gems found!", 25);
   assert.deepEqual(errors, []);
 } finally {
   await browser.close();

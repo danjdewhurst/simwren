@@ -1,27 +1,18 @@
-import { fileURLToPath } from "node:url";
 import { requireLocalHost } from "../../src/server.ts";
 import { roomClientFiles } from "../../src/server/client-files.ts";
 import { createHost, createRoomHost } from "../../src/server/host.ts";
 import type { RoomOptions } from "../../src/server/rooms.ts";
 import { runHost } from "../host.ts";
+import { pageFiles } from "../trail-files.ts";
 import { game, type State, type Move, type View } from "./game.ts";
 
-const three = import.meta.resolve("three");
-const files: Parameters<typeof createHost>[1] = {
-  "/": ["text/html", "examples/lantern-yard/index.html"],
-  "/client.js": ["text/javascript", "dist/examples/lantern-yard/client.js"],
-  "/src/client/ui.js": ["text/javascript", "dist/src/client/ui.js"],
-  "/player-names.js": ["text/javascript", "dist/examples/player-names.js"],
-  "/press-counter.js": ["text/javascript", "dist/examples/press-counter.js"],
-  "/timing.js": ["text/javascript", "dist/examples/lantern-yard/timing.js"],
-  "/aim.js": ["text/javascript", "dist/examples/lantern-yard/aim.js"],
-  "/scene.js": ["text/javascript", "dist/examples/lantern-yard/scene.js"],
-  "/src/trig.js": ["text/javascript", "dist/src/trig.js"],
-  "/src/client/connection.js": ["text/javascript", "dist/src/client/connection.js"],
-  "/three.module.js": ["text/javascript", "dist/three/three.module.js"],
-  "/three.core.js": ["text/javascript", "dist/three/three.core.js"],
-  "/three-license": ["text/plain", fileURLToPath(new URL("../LICENSE", three))],
-};
+const files = pageFiles(
+  "lantern-yard",
+  ["client", "timing", "aim", "scene"],
+  ["trig", "client/connection", "client/ui"],
+);
+files["/player-names.js"] = ["text/javascript", "dist/examples/player-names.js"];
+files["/press-counter.js"] = ["text/javascript", "dist/examples/press-counter.js"];
 
 export function createYardHost(capture?: Parameters<typeof createHost<State, Move, View>>[2]) {
   const host = createHost(

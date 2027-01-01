@@ -1,8 +1,10 @@
 import type { Game } from "../../src/game.ts";
+import { type CommandOf, command, integer } from "../../src/input.ts";
 import { atan2, cos, sin } from "../../src/trig.ts";
 import { createVehicle, type VehicleInput, type VehicleState } from "../../src/vehicles.ts";
 
-export type Move = { throttle: number; steer: number };
+const move = command({ throttle: integer(0, 100), steer: integer(-100, 100) });
+export type Move = CommandOf<typeof move>;
 export type Boat = VehicleState & {
   /** The latest command, and the ticks since it came. */
   move: Move;
@@ -172,22 +174,10 @@ export function sail(state: State, inputs: readonly (Move | null)[]): Pick<State
 }
 
 export const game: Game<State, Move> = {
+  ...move,
   slots: 2,
   tickMs: 50,
   initial: () => launch(1),
-  accepts(value): value is Move {
-    if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    const { throttle, steer } = value as Move;
-    return (
-      Number.isInteger(throttle) &&
-      throttle >= 0 &&
-      throttle <= 100 &&
-      Number.isInteger(steer) &&
-      Math.abs(steer) <= 100 &&
-      Object.keys(value).length === 2
-    );
-  },
-  normalizeInput: ({ throttle, steer }) => ({ throttle: throttle || 0, steer: steer || 0 }),
   step(state, inputs) {
     if (state.resetIn === 1) return launch(state.round + 1);
     const next = { ...state, ...sail(state, inputs) };

@@ -2,6 +2,7 @@ import { connect } from "../../src/client/connection.ts";
 import { bindMovement, observeCanvas } from "../../src/client/ui.ts";
 import type { Snapshot } from "../../src/game.ts";
 import { createPredictor } from "../../src/predict.ts";
+import { isolate } from "../player-names.ts";
 import { createScene, paints, swatch } from "./art.ts";
 import { bots } from "./bot.ts";
 import { game, inResult, type Move, predict, roundTicks, slots, tally, type View } from "./game.ts";
@@ -64,9 +65,10 @@ const givenName = (slot: number) =>
   latest?.state.result.some(line => line.slot === slot && line.gone) ? undefined : latest?.names?.[slot];
 const nameOf = (slot: number, you: number) =>
   slot === you ? "You" : (givenName(slot) ?? paints[slot]?.name ?? "");
-/** Isolate a given name in a sentence, so a right-to-left one cannot reorder the text around it. */
-const inText = (slot: number, you: number) =>
-  slot !== you && givenName(slot) ? `\u2068${givenName(slot)}\u2069` : nameOf(slot, you);
+const inText = (slot: number, you: number) => {
+  const given = slot === you ? undefined : givenName(slot);
+  return given ? isolate(given) : nameOf(slot, you);
+};
 
 const seconds = (ticks: number) => Math.ceil((ticks * game.tickMs) / 1000);
 

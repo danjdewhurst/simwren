@@ -61,7 +61,7 @@ export function lamps() {
 }
 
 /** A TrueType font that maps U+2726 (✦) to a four-point star. */
-export function starFont(family = "Last Light Icons") {
+function starFont(family = "Last Light Icons") {
   const u16 = (...values: number[]) => {
     const data = Buffer.alloc(values.length * 2);
     values.forEach((value, index) => {
