@@ -84,8 +84,10 @@ async function publish(version: string) {
     stdio: "inherit",
     env: { ...process.env, TAG: "v" + version },
   });
-  if (!shouldPublish(release, before)) return;
-  execFileSync("npm", ["publish", file, "--ignore-scripts", "--tag", "latest"], { stdio: "inherit" });
+  if (shouldPublish(release, before))
+    execFileSync("npm", ["publish", file, "--ignore-scripts", "--tag", "latest"], { stdio: "inherit" });
+  // An earlier run uploaded this version, but the archive can still be late.
+  else if (await archiveExists(version)) return;
   // The public registry can lag a successful upload by several minutes. Never retry the write.
   for (let attempt = 0; attempt < 54; attempt++) {
     await delay(10000);
