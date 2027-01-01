@@ -260,6 +260,12 @@ test("a failed registry read after the upload does not fail the publication", t 
   ]);
   assert.equal(live.status, 0, live.stderr);
   assert.equal(live.uploads, "publish\n");
+  // A retry never uploads again, but it waits for a late archive.
+  const retry = publish([{ body: after(sha) }, { status: 404 }, { body: after(sha) }, { status: 200 }]);
+  assert.equal(retry.status, 0, retry.stderr);
+  assert.equal(retry.uploads, "");
+  const late = publish([{ body: after(sha) }, { status: 404 }]);
+  assert.notEqual(late.status, 0);
   // A read before the upload still stops it, and a wrong commit still fails.
   const early = publish([{ status: 503 }]);
   assert.notEqual(early.status, 0);
