@@ -250,7 +250,13 @@ test("a failed registry read after the upload does not fail the publication", t 
     { status: 503 },
     { drop: true },
     { body: before },
+    // The metadata appears first. The archive follows after a missing file and a dropped read.
     { body: after(sha) },
+    { status: 404 },
+    { body: after(sha) },
+    { drop: true },
+    { body: after(sha) },
+    { status: 200 },
   ]);
   assert.equal(live.status, 0, live.stderr);
   assert.equal(live.uploads, "publish\n");
