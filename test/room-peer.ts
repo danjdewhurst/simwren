@@ -38,13 +38,28 @@ export function peer<View>(url: string, request: Admission, options?: WebSocket.
     changes.dispatchEvent(new Event("change"));
   });
 
+  /** Check each frame as it arrives. Two frames can come in one read, so a later look would miss the first. */
   async function until(check: (frame: RoomSnapshot<View>) => boolean, timeout = 4000) {
+    const ended = new AbortController();
     const signal = AbortSignal.timeout(timeout);
-    while (!latest || !check(latest)) {
-      if (socket.readyState === WebSocket.CLOSED) throw new Error("Room closed before expected state.");
-      await once(changes, "change", { signal });
+    try {
+      return await new Promise<RoomSnapshot<View>>((resolve, reject) => {
+        const look = () => {
+          try {
+            if (latest && check(latest)) resolve(latest);
+            else if (socket.readyState === WebSocket.CLOSED)
+              reject(new Error("Room closed before expected state."));
+          } catch (error) {
+            reject(error);
+          }
+        };
+        changes.addEventListener("change", look, { signal: ended.signal });
+        signal.addEventListener("abort", () => reject(signal.reason), { signal: ended.signal });
+        look();
+      });
+    } finally {
+      ended.abort();
     }
-    return latest;
   }
   /** The host has processed all earlier messages from this client when it answers. */
   async function flush() {
