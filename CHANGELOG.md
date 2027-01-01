@@ -2,6 +2,26 @@
 
 Release Please prepares entries from commit messages. Dates refer to release preparation in UTC. See the [release guide](docs/release.md) for compatibility rules, publication and recovery.
 
+## [0.4.3](https://github.com/danjdewhurst/simwren/compare/v0.4.2...v0.4.3) (2027-01-01)
+
+
+### Features
+
+* **sdk:** deprecate combat, inventory, rpg, matchmaking, fair-play, spectators and host. Version 0.6.0 can remove them. See docs/release.md#deprecated-modules for the replacement of each ([7fdf746](https://github.com/danjdewhurst/simwren/commit/7fdf746bd61ab02926225f1d01ccaf11be2bbcd0))
+
+
+### Bug Fixes
+
+* **cli:** count the limit of a host update reply in bytes ([2fae869](https://github.com/danjdewhurst/simwren/commit/2fae8692beb9cfb2856c892eacdb9c5874cbad2f))
+* **cli:** never trust the last line of a host reply that is too long ([8f6ee4d](https://github.com/danjdewhurst/simwren/commit/8f6ee4d8f462f06614a015e3f276ef0a8f82927b))
+* **cli:** report the real publish failure and remove the temporary build ([c47ff8b](https://github.com/danjdewhurst/simwren/commit/c47ff8bb845f31ce7ca08c09add5d076907dc73a))
+* **deps:** update ws for its denial-of-service advisories ([0668a3a](https://github.com/danjdewhurst/simwren/commit/0668a3a58edc719529abeba5fa770986af977748))
+* **examples:** redraw 3D scenes after a lost graphics context ([83a8516](https://github.com/danjdewhurst/simwren/commit/83a8516dbe0d55def81dff929a8e0c6d8bcff928))
+* **server:** refuse a tickMs that runs a room at full speed ([24added](https://github.com/danjdewhurst/simwren/commit/24added3a85df38d9de470df22538cbedd041990))
+* **testing:** normalize inputs in explore as the host does ([1b2be34](https://github.com/danjdewhurst/simwren/commit/1b2be3499e04a752a4b4df196499a2bd5e8827de))
+* **testing:** reject a command that normalizeInput turns into null in explore ([2eded2a](https://github.com/danjdewhurst/simwren/commit/2eded2a54a143893ca287adb18c2500c401afa45))
+* **voice:** let the microphone retry after a failed audio load ([76a1c86](https://github.com/danjdewhurst/simwren/commit/76a1c866f2c74bf808d2bca223abed0ef46426dd))
+
 ## [0.4.2](https://github.com/danjdewhurst/simwren/compare/v0.4.1...v0.4.2) (2026-12-27)
 
 
