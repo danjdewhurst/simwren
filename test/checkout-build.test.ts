@@ -1,7 +1,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 
@@ -36,7 +45,7 @@ test("a cancelled checkout build stops the compiler and removes its stage", {
   assert.deepEqual(readdirSync(join(cwd, "dist")), []);
 });
 
-test("a checkout build lets a linked game run each command", {
+test("a checkout build lets a linked game run each command and removes the output of deleted modules", {
   skip: process.platform === "win32",
   timeout: 20000,
 }, async t => {
@@ -63,8 +72,13 @@ test("a checkout build lets a linked game run each command", {
     }
   `,
   );
+  // npm packs dist/src whole. Other parts of dist can hold files that the build did not make.
+  write("dist/src/deleted.js", "");
+  write("dist/notes.txt", "");
   const [code] = await once(spawn(process.execPath, ["build.mjs"], { cwd, stdio: "inherit" }), "close");
   assert.equal(code, 0);
+  assert(!existsSync(join(cwd, "dist/src/deleted.js")));
+  assert(existsSync(join(cwd, "dist/notes.txt")));
   const executable = (file: string) => (statSync(join(cwd, "dist", file)).mode & 0o111) === 0o111;
   assert.deepEqual(["src/bin.js", "src/other.js", "examples/tool.js"].map(executable), [true, false, true]);
 });

@@ -16,6 +16,7 @@ import fs, {
   writeFileSync,
 } from "node:fs";
 import { npm } from "./guide-npm.ts";
+import { packageFiles } from "./package-files.ts";
 import { configure, tools, workspace } from "./starter-fixture.ts";
 import { command } from "./cli-process.ts";
 import { syncBuiltinESMExports } from "node:module";
@@ -403,7 +404,7 @@ function cpSdk(sdk: string) {
   mkdirSync(sdk, { recursive: true });
   const manifest = JSON.parse(readFileSync("package.json", "utf8"));
   // Copy the packed files by name. Another test can add and remove folders in dist at the same time.
-  for (const name of ["package.json", "LICENSE", ...manifest.files])
+  for (const name of ["package.json", "LICENSE", ...packageFiles()])
     cpSync(name, join(sdk, name), { recursive: true });
   for (const name of Object.keys(manifest.dependencies)) {
     const link = join(sdk, "..", name);

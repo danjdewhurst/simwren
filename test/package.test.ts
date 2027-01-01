@@ -20,6 +20,7 @@ import test from "node:test";
 import { writeMedia } from "../examples/assets/media.ts";
 import { sample } from "../examples/studio/sample.ts";
 import { inventory } from "./guides.ts";
+import { packageFiles } from "./package-files.ts";
 import { installPackage } from "./package-fixture.ts";
 import { checkSdkInventory } from "./package-inventory.ts";
 import { latestRelease, publishProblems, validReleaseDate } from "./prepublish.ts";
@@ -74,16 +75,17 @@ test("the manifest describes a public release that matches the changelog", () =>
     "simwren-host": "dist/src/cli/host-helper.js",
     "simwren-studio-mcp": "dist/examples/studio/mcp.js",
   });
+  const files = packageFiles();
   for (const file of Object.values(manifest.bin) as string[]) {
-    assert(manifest.files.includes(file), file);
+    assert(files.includes(file), file);
     assert.match(readFileSync(file, "utf8"), /^#!\/usr\/bin\/env node\n/, file);
   }
 
   const forbidden =
     /^(test|examples|scratch|coverage|node_modules|src|deploy\/(?!health\.json$))\/|(^|\/)\.(simwren|env|git)|traces?\/|\.tgz$|\.log$/;
-  for (const file of manifest.files) assert.doesNotMatch(file, forbidden, `Private file in package: ${file}`);
+  for (const file of files) assert.doesNotMatch(file, forbidden, `Private file in package: ${file}`);
   for (const file of ["CHANGELOG.md", "SECURITY.md", "docs/release.md", "docs/dev.md"])
-    assert(manifest.files.includes(file), file);
+    assert(files.includes(file), file);
   const readme = readFileSync("README.md", "utf8");
   assert.match(readme, /npm install simwren/);
   assert.match(readme, /npx simwren create/);
@@ -159,13 +161,13 @@ test("the publish guard needs a dated changelog entry for the version and a buil
 });
 
 test("each relative link in a shipped markdown file names a shipped file and heading", () => {
-  const manifest = JSON.parse(readFileSync("package.json", "utf8"));
-  const shipped = new Set(["LICENSE", "README.md", "package.json", ...manifest.files]);
+  const shipped = new Set(["LICENSE", "README.md", "package.json", ...packageFiles()]);
   inventory(shipped);
 });
 
 test("SDK inventory rejects omitted and unexpected entries", () => {
-  const { exports, files } = JSON.parse(readFileSync("package.json", "utf8"));
+  const { exports } = JSON.parse(readFileSync("package.json", "utf8"));
+  const files = packageFiles();
   checkSdkInventory(exports, files);
   const missing = { ...exports };
   delete missing["./client"];
@@ -189,7 +191,8 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
   const options = { encoding: "utf8", timeout: 30000 } as const;
   const { directory, manifest, archive } = installPackage(t);
   const packed = archive.files.map((file: { path: string }) => file.path).sort();
-  assert.deepEqual(packed, ["LICENSE", "README.md", "package.json", ...manifest.files].sort());
+  const files = packageFiles();
+  assert.deepEqual(packed, ["LICENSE", "README.md", "package.json", ...files].sort());
   const docs = [
     "docs/agent-guide.md",
     "docs/examples.md",
@@ -225,8 +228,8 @@ test("a separate game compiles and runs against only the SDK tarball", t => {
     "CHANGELOG.md",
     "SECURITY.md",
   ];
-  for (const file of docs) assert.ok(manifest.files.includes(file), `Missing README resource: ${file}`);
-  for (const file of manifest.files) {
+  for (const file of docs) assert.ok(files.includes(file), `Missing README resource: ${file}`);
+  for (const file of files) {
     if (docs.includes(file)) continue;
     if (file === "dist/studio-runtime.json") continue;
     if (file === "docker/Dockerfile" || file === "deploy/health.json") continue;
