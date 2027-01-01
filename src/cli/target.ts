@@ -89,7 +89,7 @@ function updateSsh(alias: string, command: string, body: Buffer, wait: number) {
     let error: unknown;
     child.stdout.setEncoding("utf8").on("data", (text: string) => {
       stdout += text;
-      if (stdout.length <= maxReply) return;
+      if (Buffer.byteLength(stdout) <= maxReply) return;
       error = new Error("The host reply is too long.");
       child.stdout.destroy();
       child.kill();
