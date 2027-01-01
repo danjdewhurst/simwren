@@ -131,8 +131,8 @@ Run these commands of the installed CLI from the project directory. Add `--json`
 | `publish --target NAME --studio game.tar` | [Publish a trusted Studio game](deploy.md#publish-a-studio-game). Include `--studio` with the new archive on each update. |
 | `status` | Show the current release and room counts without the link. |
 | `logs` | [Show recent game events](deploy.md#diagnose-a-private-game). Use `--release SHA256` to require the current digest and `--limit` for 1 to 100 lines. |
-| `releases` and `rollback` | [Select a retained image](deploy.md#roll-back-a-private-game) and switch an empty game at the same link. The list omits grants. The rollback result is a new receipt. |
-| `unpublish --confirm RECEIPT` | [Remove an empty game](deploy.md#remove-a-private-game). [Managed local saves](deploy.md#publish-with-player-saves) survive removal. |
+| `releases` and `rollback --target NAME --to SHA256 --confirm RECEIPT` | [Select a retained image](deploy.md#roll-back-a-private-game) and switch an empty game at the same link. The list omits grants. The rollback result is a new receipt. |
+| `unpublish --target NAME --confirm RECEIPT` | [Remove an empty game](deploy.md#remove-a-private-game). [Managed local saves](deploy.md#publish-with-player-saves) survive removal. |
 
 ## Sweep many seeds
 
