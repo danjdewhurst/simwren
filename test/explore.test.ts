@@ -72,6 +72,30 @@ test("reject illegal and malformed commands before a step, count attempts and id
   assert.throws(() => explore(game, { ...plan, candidates: () => [[]] }), /slots/);
 });
 
+test("exploration steps and reports the normalized command, like a live room", () => {
+  interface Move {
+    dx: number;
+  }
+  const walk: Game<number, Move> = {
+    slots: 1,
+    tickMs: 10,
+    initial: () => 0,
+    accepts: (value): value is Move => typeof (value as Move | null)?.dx === "number",
+    normalizeInput: ({ dx }) => ({ dx: Math.sign(dx) }),
+    legal: (_state, _slot, { dx }) => Number.isInteger(dx),
+    step: (x, [move]) => x + (move?.dx ?? 0),
+  };
+  const report = explore(walk, {
+    ...plan,
+    objectives: [{ name: "exit", progress: x => Math.max(0, x) / 2 }],
+    areas: x => [String(x)],
+    candidates: () => [["bad" as unknown as Move], [{ dx: 0.5 }]],
+  });
+  assert.equal(report.status, "complete");
+  assert.deepEqual(report.frames, [[{ dx: 1 }], [{ dx: 1 }]]);
+  assert.equal(simulate(walk, report.frames), 2);
+});
+
 test("partial searches never prove defects and invalid parameters fail early", () => {
   const result = explore(game, { ...plan, maxActions: 2 });
   assert.equal(result.status, "action-limit");

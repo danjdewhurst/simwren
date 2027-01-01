@@ -117,26 +117,26 @@ export function explore<State, Input>(game: Game<State, Input>, plan: Exploratio
         actions++;
         if (!Array.isArray(frame) || frame.length !== game.slots)
           throw new Error(`Expected ${game.slots} slots at action ${actions}`);
-        let legal = true;
-        for (let slot = 0; slot < game.slots; slot++) {
-          const input = frame[slot];
-          if (
-            !Object.hasOwn(frame, slot) ||
-            (input !== null && !acceptsCommand(game, parent.state, slot, input))
-          ) {
-            legal = false;
-            break;
+        const inputs: (Input | null)[] = [];
+        for (let slot = 0; slot < game.slots && Object.hasOwn(frame, slot); slot++) {
+          let input: unknown = frame[slot];
+          // Follow the match queue: a live room checks the raw command first and stores the normalized one.
+          if (input !== null && game.normalizeInput) {
+            if (!game.accepts(input)) break;
+            input = game.normalizeInput(structuredClone(input));
           }
+          if (input !== null && !acceptsCommand(game, parent.state, slot, input)) break;
+          inputs.push(input);
         }
-        if (!legal) continue;
-        validateJson(frame, "$.inputs");
-        const state = game.step(parent.state, frame);
+        if (inputs.length < game.slots) continue;
+        validateJson(inputs, "$.inputs");
+        const state = game.step(parent.state, inputs);
         validateJson(state, "$.state");
         const key = JSON.stringify(state);
         if (key !== current) changed = true;
         if (seen.has(key)) continue;
         seen.add(key);
-        const child = visit(state, parent.depth + 1, { parent, frame });
+        const child = visit(state, parent.depth + 1, { parent, frame: inputs });
         const result = inspect(child);
         if (result) return result;
         next.push(child);
