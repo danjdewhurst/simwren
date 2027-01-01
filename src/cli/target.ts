@@ -50,13 +50,17 @@ const maxReply = 16384;
 // Use a fresh, non-interactive connection. Stage interpolates only a validated IPv4 address and a hex digest.
 // Drop remote stderr. Node counts it against maxBuffer, so a long build log could hide the structured reply.
 function targetSsh(alias: string, command: string, input?: Buffer, timeout = input ? 660000 : 15000) {
-  return spawnSync("ssh", sshArgs(alias, command), {
+  const result = spawnSync("ssh", sshArgs(alias, command), {
     encoding: "utf8",
     timeout,
     maxBuffer: maxReply,
     input,
     stdio: [input ? "pipe" : "ignore", "pipe", "ignore"],
   });
+  // Node can keep the last line of a reply that is too long. Never read it. Other errors can have a valid reply:
+  // a host that refuses early closes the upload, and Node reports EPIPE.
+  const long = (result.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS";
+  return long ? { ...result, stdout: "" } : result;
 }
 
 function sshArgs(alias: string, command: string) {

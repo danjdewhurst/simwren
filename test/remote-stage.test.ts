@@ -65,7 +65,7 @@ case "$cmd" in
      interrupt) kill -INT "$PPID"; exit 1;;
      draining) echo '{"ok":false,"code":"draining"}'; exit 1;;
      noisy) filler >&2; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
-     flood) printf '%9000s' '' | sed 's/ /é/g'; echo; echo '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}'; exit 1;;
+     flood) cat "$HOME/flood"; exit 1;;
    esac;;
 esac
 case "$cmd" in
@@ -150,6 +150,9 @@ esac`,
     `import dns from 'node:dns/promises';import {syncBuiltinESMExports} from 'node:module';dns.lookup=async()=>[{address:'127.0.0.1',family:4}];syncBuiltinESMExports();`,
   );
   for (const file of [".env", "personal.log"]) writeFileSync(join(cwd, file), "private");
+  // One write delivers the whole reply, so its valid last line always arrives too.
+  const reply = '{"ok":false,"code":"startup","reason":"failed","nextStep":"retry"}';
+  writeFileSync(join(root, "flood"), "é".repeat(9000) + "\n" + reply + "\n");
   function start(args: string[], fault: string) {
     return spawnSync(
       process.execPath,
