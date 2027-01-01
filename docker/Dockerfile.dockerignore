@@ -33,11 +33,13 @@
 !dist/src/input.js
 !dist/src/predict.js
 !dist/src/server.js
+!dist/src/server/admission.js
 !dist/src/server/client-files.js
 !dist/src/server/host.js
 !dist/src/server/listen.js
 !dist/src/server/match.js
 !dist/src/server/chat.js
+!dist/src/server/partial.js
 !dist/src/server/profiles.js
 !dist/src/server/rooms.js
 !dist/src/server/saves.js
